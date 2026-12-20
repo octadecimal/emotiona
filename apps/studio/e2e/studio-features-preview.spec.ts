@@ -594,9 +594,7 @@ test("composes Free Spins + Cascades + overridden Free Spins strips/paytable acr
     .click();
   await page.getByRole("button", { name: /Cherry, 3 matches/u }).click();
   const payInspector = await openUtilityPanel(page, "Inspector");
-  await payInspector
-    .getByRole("button", { name: "Enter exact award", exact: true })
-    .click();
+  await payInspector.getByRole("switch", { name: "Lock", exact: true }).click();
   await payInspector.getByLabel("Award ×").fill("2");
   await payInspector
     .getByRole("button", { name: "Apply & lock", exact: true })

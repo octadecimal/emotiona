@@ -206,6 +206,10 @@ export interface StudioRegistry<Draft> {
     source: StudioSource,
     stage: Stage,
   ) => string | undefined;
+  readonly stageAttention?: (
+    draft: StudioDraft<Draft>,
+    stage: Stage,
+  ) => string | undefined;
 }
 
 export function readStage(input: string | null): Stage | undefined {

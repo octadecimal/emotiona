@@ -296,6 +296,7 @@ export function StageHeader<Draft>({
   const baseSubtitle = stage
     ? (registry.stageSubtitle?.(draft, source, stage) ?? source.name)
     : source.name;
+  const attention = stage && registry.stageAttention?.(draft, stage);
   const runSuffix =
     registry.contextualHelp &&
     stage !== "generate" &&
@@ -314,6 +315,11 @@ export function StageHeader<Draft>({
             {title}
           </h1>
           {sandbox && <span className="ui-chip">Tour sandbox</span>}
+          {attention && (
+            <span className="ui-chip ui-chip-attention studio-shell-shead-attention">
+              {attention}
+            </span>
+          )}
         </div>
         <div className="studio-shell-shead-sub">
           {baseSubtitle}

@@ -160,9 +160,7 @@ test("walks the full Game tour across every sub-tab and runs standalone Paytable
       "data-tour-target-active",
       "action",
     );
-    await sheetInspector
-      .getByRole("button", { name: "Enter exact award" })
-      .click();
+    await sheetInspector.getByRole("switch", { name: "Lock" }).click();
     await sheetInspector.getByRole("button", { name: "Apply & lock" }).click();
     await expect(dockedCard).toContainText("Completed ✓");
     await expect(sheetInspector).not.toHaveAttribute(
@@ -301,7 +299,7 @@ test("walks the full Game tour across every sub-tab and runs standalone Paytable
 
   await expect(card).toContainText("Edit or lock an award");
   const payInspector = sandbox.locator('[data-tour="paytable-inspector"]');
-  await payInspector.getByRole("button", { name: "Enter exact award" }).click();
+  await payInspector.getByRole("switch", { name: "Lock" }).click();
   await payInspector.getByRole("button", { name: "Apply & lock" }).click();
   await expect(card).toContainText("Completed ✓");
   await card.getByRole("button", { name: "Next" }).click();
@@ -379,7 +377,7 @@ test("walks the full Game tour across every sub-tab and runs standalone Paytable
   await card.getByRole("button", { name: "Next" }).click();
   await sandbox.locator('[data-tour="paytable-cell"]').first().click();
   await expect(card).toContainText("Edit or lock an award");
-  await payInspector.getByRole("button", { name: "Enter exact award" }).click();
+  await payInspector.getByRole("switch", { name: "Lock" }).click();
   await payInspector.getByRole("button", { name: "Apply & lock" }).click();
   await expect(card).toContainText("Completed ✓");
   await expect(
@@ -689,9 +687,7 @@ test("walks all 6 stage tours from Welcome via Continue to next stage with zero 
   await sandbox.locator('[data-tour="paytable-cell"]').first().click();
   await expect(card).toContainText("Edit or lock an award");
   const fullPayInspector = page.locator('[data-tour="paytable-inspector"]');
-  await fullPayInspector
-    .getByRole("button", { name: "Enter exact award" })
-    .click();
+  await fullPayInspector.getByRole("switch", { name: "Lock" }).click();
   await fullPayInspector.getByRole("button", { name: "Apply & lock" }).click();
   await expect(card).toContainText("Completed ✓");
   await card.getByRole("button", { name: "Next" }).click();

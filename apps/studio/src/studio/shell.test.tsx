@@ -2461,13 +2461,33 @@ describe("StageInspector portal contract, and inspector isolation", () => {
 
     function MobileStage({ draft: d }: EditorProps<number>) {
       const { openInspector, closeInspector } = useStageInspector();
+      const [explicitFocus, setExplicitFocus] = useState(false);
       return (
         <div>
-          <button type="button" onClick={openInspector}>
+          <button
+            type="button"
+            onClick={(event) => {
+              setExplicitFocus(event.detail === 0);
+              openInspector();
+            }}
+          >
             Inspect detail
           </button>
           <StageInspector title="Stage details">
             <p>Portaled mobile body</p>
+            <div data-inspector-focus-request={explicitFocus ? "" : undefined}>
+              <button type="button" data-inspector-entry="" disabled>
+                Disabled entry
+              </button>
+              <div hidden>
+                <button type="button" data-inspector-entry="">
+                  Hidden entry
+                </button>
+              </div>
+              <button type="button" data-inspector-entry="">
+                Edit detail
+              </button>
+            </div>
             <button
               type="button"
               onClick={() => d.setPending(true, "optimize")}
@@ -2512,6 +2532,11 @@ describe("StageInspector portal contract, and inspector isolation", () => {
     const dialog = screen.getByRole("dialog", { name: "Stage details" });
     expect(dialog).toBeVisible();
     expect(within(dialog).getByText("Portaled mobile body")).toBeVisible();
+    await waitFor(() =>
+      expect(
+        within(dialog).getByRole("tab", { name: "Inspector" }),
+      ).toHaveFocus(),
+    );
 
     await user.click(
       within(dialog).getByRole("button", { name: "Mark pending" }),
@@ -2526,14 +2551,22 @@ describe("StageInspector portal contract, and inspector isolation", () => {
     await user.click(within(dialog).getByRole("button", { name: "Done" }));
     expect(screen.queryByRole("dialog")).toBeNull();
 
-    // Reopen and verify closeInspector() closes InspectorSheet on mobile.
-    await user.click(screen.getByRole("button", { name: "Inspect detail" }));
+    // Keyboard entry requests the editor. Closing still returns to the opener.
+    const opener = screen.getByRole("button", { name: "Inspect detail" });
+    opener.focus();
+    await user.keyboard("{Enter}");
     const reopened = screen.getByRole("dialog", { name: "Stage details" });
     expect(reopened).toBeVisible();
+    await waitFor(() =>
+      expect(
+        within(reopened).getByRole("button", { name: "Edit detail" }),
+      ).toHaveFocus(),
+    );
     await user.click(
       within(reopened).getByRole("button", { name: "Close from stage" }),
     );
     expect(screen.queryByRole("dialog")).toBeNull();
+    await waitFor(() => expect(opener).toHaveFocus());
   });
 });
 

@@ -27,6 +27,11 @@ import {
   enabledModes,
   resolveModeDraft,
 } from "../model/mode-overrides";
+import {
+  payRowIssues,
+  paysPerLine,
+  paytableAttentionLabel,
+} from "../model/paytable-model";
 import { orchardFreeSpins } from "../model/orchard-free-spins";
 import { pocketFreeSpins, pocketLines } from "../model/pocket-lines";
 import type { StudioEditor, StudioRegistry } from "../model/registry";
@@ -407,6 +412,16 @@ export const studioRegistry: StudioRegistry<LinesDraft> = {
       hitRate: percent(mixHitRate(ledger)),
     };
   },
+  stageAttention(draft, stage) {
+    if (stage !== "game" || gameView(draft).get() !== "Paytable") return;
+    const value = draft.revision.get().value;
+    const { draft: effective } = resolveModeDraft(
+      value,
+      effectiveModeId(value, draft.mode.get()),
+    );
+    const count = payRowIssues(effective).size;
+    if (count) return paytableAttentionLabel(count);
+  },
   stageSubtitle(draft, source, stage) {
     if (stage === "generate") return generateActionState(draft).get()?.subtitle;
     if (stage === "analyze") {
@@ -438,6 +453,15 @@ export const studioRegistry: StudioRegistry<LinesDraft> = {
       return symbolsSubtitle(draft);
     }
     const dims = draftDimensions(value);
+    if (stage === "game" && gameView(draft).get() === "Paytable") {
+      const { draft: effective } = resolveModeDraft(
+        value,
+        effectiveModeId(value, draft.mode.get()),
+      );
+      return paysPerLine(effective)
+        ? "Pays per line as a multiple of the base wager."
+        : "Pays as a multiple of the base wager.";
+    }
     const featureParts: string[] = [];
     if (value.freeSpins) {
       const sym = value.symbols.find((s) => s.id === value.freeSpins?.symbolId);
