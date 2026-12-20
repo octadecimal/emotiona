@@ -341,11 +341,11 @@ test("plays Standard, Ante Bet, and both Buy Bonus rounds with exact bankroll, m
   });
   await expect(playtest).toBeVisible();
   await expect(
-    playtest.getByRole("button", { name: "Natural", exact: true }),
+    playtest.getByRole("button", { name: /^Natural( draft)?$/u }),
   ).toHaveAttribute("aria-pressed", "true");
   await playtest.getByRole("button", { name: "Turbo", exact: true }).click();
 
-  const rail = playtest.getByRole("complementary", {
+  const rail = page.getByRole("complementary", {
     name: "Playtest session telemetry",
   });
   const stat = (label: string) =>
@@ -353,10 +353,18 @@ test("plays Standard, Ante Bet, and both Buy Bonus rounds with exact bankroll, m
       .locator(".pt-bk-stat, .pt-kpi")
       .filter({ has: page.getByText(label, { exact: true }) })
       .locator("strong");
+  const openSession = async () => {
+    if (isPhoneViewport(page))
+      await playtest
+        .getByRole("button", { name: "Session", exact: true })
+        .click();
+  };
+  await openSession();
   await rail.getByLabel("Starting bankroll").selectOption("500");
   const start = 500n * MICROS;
   await expect(stat("Bankroll")).toHaveText("500×");
 
+  await closePhonePanelSheet(page);
   const deck = playtest.getByTestId("playtest-wager-deck");
   const ante = deck.getByTestId("playtest-ante-toggle");
   const buyFreeSpins = deck.getByTestId("playtest-buy-buy-free-spins");
@@ -386,21 +394,21 @@ test("plays Standard, Ante Bet, and both Buy Bonus rounds with exact bankroll, m
     ).toBeVisible();
     const wagered = settled.reduce((sum, item) => sum + item.wager, 0n);
     const paid = settled.reduce((sum, item) => sum + item.payout, 0n);
+    await openSession();
     await expect(stat("Bankroll")).toHaveText(
       formatUnits(start - wagered + paid),
     );
-    await expect(stat("Net return")).toHaveText(
-      formatUnits(paid - wagered, true),
-    );
-    await expect(stat("Paid spins")).toHaveText(String(settled.length));
+    await expect(stat("Net")).toHaveText(formatUnits(paid - wagered, true));
+    await expect(stat("Spins")).toHaveText(String(settled.length));
     await expect(stat("Realized RTP")).toHaveText(formatPercent(paid, wagered));
+    await closePhonePanelSheet(page);
   }
 
-  await play(playtest.getByRole("button", { name: /^SPIN · 1×/u }), "1×");
+  await play(playtest.getByRole("button", { name: /^Spin · 1×/u }), "1×");
   await ante.click();
   await expect(ante).toHaveAttribute("aria-pressed", "true");
   await play(
-    playtest.getByRole("button", { name: /^SPIN · 1\.25×/u }),
+    playtest.getByRole("button", { name: /^Spin · 1\.25×/u }),
     "1.25×",
   );
   await play(buyFreeSpins, "100×");
@@ -408,7 +416,7 @@ test("plays Standard, Ante Bet, and both Buy Bonus rounds with exact bankroll, m
   // A purchase leaves the Ante Bet toggle alone; switching it off returns to 1×.
   await expect(ante).toHaveAttribute("aria-pressed", "true");
   await ante.click();
-  await play(playtest.getByRole("button", { name: /^SPIN · 1×/u }), "1×");
+  await play(playtest.getByRole("button", { name: /^Spin · 1×/u }), "1×");
 
   expect(settled.map(({ wager, modeId }) => ({ wager, modeId }))).toEqual([
     { wager: 1_000_000n, modeId: undefined },
@@ -417,6 +425,8 @@ test("plays Standard, Ante Bet, and both Buy Bonus rounds with exact bankroll, m
     { wager: 80_000_000n, modeId: "buy-hold-spin" },
     { wager: 1_000_000n, modeId: undefined },
   ]);
+  await openSession();
+  await rail.getByText("Session details").click();
   await expect(rail.getByText("Staked 183.25×")).toBeVisible();
   await assertNoHorizontalOverflow(page);
 
@@ -453,22 +463,20 @@ test("plays Standard, Ante Bet, and both Buy Bonus rounds with exact bankroll, m
 });
 
 async function openGenerateRunRail(page: Page): Promise<void> {
-  const saved = page.getByRole("region", { name: "Saved results" });
-  if (await saved.isVisible().catch(() => false)) return;
-  const runTab = page
-    .getByRole("group", { name: "Inspector views" })
-    .getByRole("button", { name: "Run" });
-  if (await runTab.isVisible().catch(() => false)) {
-    await runTab.click();
-    await expect(saved).toBeVisible();
-    return;
+  if (isPhoneViewport(page)) {
+    await page
+      .getByRole("region", { name: "Live search" })
+      .getByRole("button", { name: "Budget", exact: true })
+      .click();
+  } else {
+    await page
+      .getByRole("group", { name: "Inspector views" })
+      .getByRole("button", { name: "Run", exact: true })
+      .click();
   }
-  const budgetBtn = page
-    .getByRole("region", { name: "Live search" })
-    .getByRole("button", { name: "Budget", exact: true });
-  await expect(budgetBtn).toBeVisible({ timeout: 30_000 });
-  await budgetBtn.click();
-  await expect(saved).toBeVisible();
+  await expect(
+    page.getByRole("region", { name: "Saved results" }),
+  ).toBeVisible();
 }
 
 /** Orchard Lines keeps a 5,000× cap, so a 100× buy gets cost-scaled targets. */
@@ -602,17 +610,27 @@ test("scales Targets to each wager cost and applies a discovered Buy Free Spins 
     .first()
     .click();
   const changes = page.getByRole("region", { name: "Candidate changes" });
-  await expect(changes).toContainText(/1 edit/iu);
-  await expect(changes).toContainText("Buy Free Spins cost");
-  const price = /100× → (\d+)×/u.exec(await changes.innerText())?.[1];
+  await expect(changes).toContainText("Showing 1 of 1.");
+  const edit = changes.locator(".opt-diff-row");
+  await expect(edit).toHaveCount(1);
+  await expect(edit).toContainText("Buy Free Spins cost");
+  const price = /100×\s*→\s*(\d+)×/u.exec(await edit.innerText())?.[1];
   expect(Number(price)).toBeGreaterThan(2);
   expect(Number(price)).toBeLessThan(100);
 
-  await page.locator('[data-tour="optimize-apply"]').click();
+  const apply = page.getByRole("button", {
+    name: "Apply Champion A",
+    exact: true,
+  });
+  await expect(apply).toBeVisible();
+  await apply.click();
+  await closePhonePanelSheet(page);
   await expect(
     page.getByText(/Draft updated in one undoable revision/u),
   ).toBeVisible();
-  await closePhonePanelSheet(page);
+  await expect(
+    page.getByRole("button", { name: "Continue to Generate", exact: true }),
+  ).toBeEnabled();
   const prices = wagerSwitcher(page).getByRole("button");
   await expect(prices).toHaveText([
     "Base · 1×",
@@ -662,7 +680,9 @@ test("carries Buy Free Spins from Preview Generate through Analyze, Export, and 
   await expect(result).toHaveAttribute("aria-pressed", "true");
   await closePhonePanelSheet(page);
   await expect(
-    page.getByText("100× Buy Free Spins", { exact: true }),
+    page
+      .getByRole("region", { name: "Live search" })
+      .getByText("100× Buy Free Spins", { exact: true }),
   ).toBeVisible();
   await assertNoHorizontalOverflow(page);
 

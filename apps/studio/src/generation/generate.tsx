@@ -1,3 +1,4 @@
+import { GenerateHeader } from "./actions";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { baseWager } from "../round-contract/composed";
 import { resolveLines } from "../round-contract/resolution";
@@ -66,6 +67,7 @@ import type {
 import { LiveJob, summarizeStatus } from "./generate/live-job";
 import {
   presets,
+  budgetName,
   RailSegmentedSwitcher,
   useIsPhoneViewport,
   useIsTabletViewport,
@@ -76,9 +78,10 @@ import type {
   PresetName,
   RailMode,
 } from "./generate/presets";
+import { validBudget } from "./generate/rail";
 import type { BudgetDraftState } from "./generate/rail";
 import { buildRecoveryModel } from "./generate/recovery-model";
-import { PhoneLaunchStrip, RunConsoleContent } from "./generate/run-console";
+import { RunConsoleContent } from "./generate/run-console";
 import "./generation.css";
 
 export function retainedOutcomesFloor(
@@ -163,14 +166,13 @@ function GenerateWorkspace({
     setCustomBudget,
     setApprovedRevision,
   };
+  const activePresetBudget = customMode
+    ? customBudget
+    : presets[selectedPreset];
   const placeholderGroups = useMemo(
     () =>
-      buildPlaceholderGroups(
-        targets,
-        presets[selectedPreset].maxRetained,
-        wager,
-      ),
-    [selectedPreset, targets, wager],
+      buildPlaceholderGroups(targets, activePresetBudget.maxRetained, wager),
+    [targets, activePresetBudget.maxRetained, wager],
   );
   const [live, setLive] = useState(() =>
     storage === "memory"
@@ -243,8 +245,15 @@ function GenerateWorkspace({
     (run: SavedGenerationRun, report: GenerationReport) => {
       selection?.select(run, report);
       setRefinedId(run.id);
+      if (weightSnapshot?.activePayout) {
+        targetToken.current += 1;
+        setWeightTarget({
+          token: targetToken.current,
+          payout: weightSnapshot.activePayout.payout,
+        });
+      }
     },
-    [selection],
+    [selection, weightSnapshot],
   );
 
   function publish(next: LiveGeneration | null) {
@@ -296,7 +305,7 @@ function GenerateWorkspace({
       setLaunchedJobId(id);
       setSavedExtension(false);
       setSavedConfirmDrop(false);
-      setRailMode("bucket");
+      handleSelectRailMode("bucket");
       publish(next);
       if (isPhone) {
         closeInspector();
@@ -443,9 +452,9 @@ function GenerateWorkspace({
   }
 
   const openRunRail = useCallback(() => {
-    setRailMode("run");
+    handleSelectRailMode("run");
     openInspector();
-  }, [openInspector]);
+  }, [handleSelectRailMode, openInspector]);
 
   const savedReport = selection?.report ?? null;
   const savedRunId = selection?.current?.id ?? null;
@@ -506,23 +515,23 @@ function GenerateWorkspace({
         )
       : 0;
   const isWorkspaceIdle = !live && !savedReport;
-  const activePresetBudget = presets[selectedPreset];
-  const idleCommandBar: Omit<CommandStripProps, "vcr" | "progressPct"> = {
+
+  const idleCommandBar: Omit<CommandStripProps, "progressPct"> = {
     statusText: savedReport
       ? savedStatus.hasGap
         ? "Budget reached"
         : "Quotas filled"
       : "Ready to discover",
     beaconState: savedReport ? (savedStatus.hasGap ? "warn" : "done") : "idle",
-    cursor: null,
-    idleSummary: savedReport
-      ? `${savedReport.searched.toLocaleString()} / ${savedReport.seedBudget.toLocaleString()} seeds`
-      : `0 / ${activePresetBudget.seedBudget.toLocaleString()} seeds · ${selectedPreset}`,
+    cursor: {
+      searched: savedReport?.searched ?? 0,
+      budget: savedReport?.seedBudget ?? activePresetBudget.seedBudget,
+    },
     jobIdShort: selection?.current
       ? selection.current.id.slice(0, 8)
       : undefined,
     wagerBadge,
-    warnProgress: Boolean(savedReport && savedStatus.hasGap),
+
     shortfallBadge: savedGapCount > 0 ? savedGapCount : undefined,
     onReviewShortfall: savedGapCount > 0 ? openRunRail : undefined,
     onExtendBudget:
@@ -538,14 +547,15 @@ function GenerateWorkspace({
       : undefined,
     onStartDefault:
       !savedReport && roundTargetsRevision === undefined
-        ? () =>
-            start({
-              seedBudget: activePresetBudget.seedBudget,
-              maxRetained: activePresetBudget.maxRetained,
-              seconds: activePresetBudget.seconds,
-            })
+        ? () => {
+            if (isCategoryAudible("generation")) unlockAudio();
+            start(activePresetBudget);
+          }
         : undefined,
-    startDisabled: busy || retainedFloor > activePresetBudget.maxRetained,
+    startDisabled:
+      busy ||
+      retainedFloor > activePresetBudget.maxRetained ||
+      !validBudget(activePresetBudget),
     onAnalyze:
       savedReport && !savedStatus.hasGap && onAnalyze ? onAnalyze : undefined,
     onOpenBudget: openRunRail,
@@ -560,7 +570,12 @@ function GenerateWorkspace({
           ? "Run & budget"
           : "Search console";
 
-  function renderIdleRail({ group, shade, isIdle }: DiscoveryInspectorContext) {
+  function renderIdleRail({
+    group,
+    shade,
+    isIdle,
+    displayReport,
+  }: DiscoveryInspectorContext) {
     if (!stageActive) return null;
     return (
       <StageInspector title={idleRailTitle}>
@@ -572,6 +587,8 @@ function GenerateWorkspace({
           />
           {railMode === "bucket" ? (
             <BucketInspectorContent
+              runId={selection?.current?.id}
+              snapshot={displayReport?.snapshotHash}
               group={group}
               shade={shade}
               isIdle={isIdle}
@@ -585,6 +602,7 @@ function GenerateWorkspace({
             />
           ) : railMode === "run" ? (
             <RunConsoleContent
+              slotStart={Boolean(idleCommandBar.onStartDefault && !isPhone)}
               isIdle={!savedReport}
               activeReport={savedReport}
               hasGap={savedStatus.hasGap}
@@ -690,6 +708,8 @@ function GenerateWorkspace({
       )}
       {live ? (
         <LiveJob
+          draft={draft}
+          isPhone={isPhone}
           key={live.id}
           live={live}
           owner={owner}
@@ -724,36 +744,28 @@ function GenerateWorkspace({
         />
       ) : (
         <>
+          <GenerateHeader
+            draft={draft}
+            active={stageActive}
+            command={idleCommandBar}
+            reviewPayoutOnly={
+              !savedReport && roundTargetsRevision !== undefined
+            }
+            phone={isPhone}
+            preset={
+              savedReport
+                ? budgetName(savedReport.seedBudget, savedReport.maxRetained)
+                : customMode
+                  ? "Custom"
+                  : selectedPreset
+            }
+          />
           <Discovery
             frames={savedFrames}
             placeholderGroups={placeholderGroups}
             placeholderMaxRetained={activePresetBudget.maxRetained}
             runId={selection?.current?.id}
             commandBar={idleCommandBar}
-            beforeRunbox={
-              isWorkspaceIdle && isPhone ? (
-                <PhoneLaunchStrip
-                  selectedPreset={selectedPreset}
-                  onSelectPreset={setSelectedPreset}
-                  disabled={
-                    busy || retainedFloor > activePresetBudget.maxRetained
-                  }
-                  payoutOnly={roundTargetsRevision !== undefined}
-                  onLaunch={() => {
-                    if (roundTargetsRevision !== undefined) {
-                      openRunRail();
-                    } else {
-                      if (isCategoryAudible("generation")) unlockAudio();
-                      start({
-                        seedBudget: activePresetBudget.seedBudget,
-                        maxRetained: activePresetBudget.maxRetained,
-                        seconds: activePresetBudget.seconds,
-                      });
-                    }
-                  }}
-                />
-              ) : undefined
-            }
             onSelectBucket={() => handleSelectRailMode("bucket")}
             onViewTarget={onViewTarget}
             weightedPayouts={weightSnapshot?.weightedPayouts}

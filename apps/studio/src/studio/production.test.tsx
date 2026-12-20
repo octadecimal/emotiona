@@ -258,9 +258,7 @@ it("guides the feature example through optional fitting with stage-aware tour he
   ).toBeEnabled();
   await user.click(screen.getByRole("button", { name: /^Optimize$/u }));
   await readHelp("Optimize");
-  await user.click(
-    screen.getByRole("button", { name: "Continue to Generate" }),
-  );
+  await user.click(screen.getByRole("button", { name: "Skip to Generate" }));
   await readHelp("Generate");
   for (const [stage, subsection, heading] of [
     ["Analyze", "Results", "Parameter sweep"],

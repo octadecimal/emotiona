@@ -1,3 +1,5 @@
+import { GenerateHeader } from "../actions";
+import type { StudioDraft } from "../../model/draft";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   StageInspector,
@@ -30,7 +32,7 @@ import type {
   WeightInspectorSnapshot,
   WeightInspectorTarget,
 } from "../weight-inspector";
-import { presets, RailSegmentedSwitcher } from "./presets";
+import { budgetName, presets, RailSegmentedSwitcher } from "./presets";
 import type { Budget, Extension, PresetName, RailMode } from "./presets";
 import type { BudgetDraftState } from "./rail";
 import { buildRecoveryModel } from "./recovery-model";
@@ -68,6 +70,8 @@ export function summarizeStatus(
 }
 
 export function LiveJob({
+  draft,
+  isPhone,
   live,
   owner,
   autoPlay,
@@ -99,6 +103,8 @@ export function LiveJob({
   onAnalyze,
   onPlaytest,
 }: {
+  draft: StudioDraft<LinesDraft>;
+  isPhone: boolean;
   live: LiveGeneration;
   owner: string;
   autoPlay: boolean;
@@ -147,6 +153,16 @@ export function LiveJob({
     unregisterTourEphemeralJob(ref.id);
     emitTourEvent({ type: "generate:completed", runId: ref.id });
   });
+  // The shell resolves locked sections from the selection at render time.
+  // Navigate only after it has seen the run chosen by the Analyze action.
+  const analyzeAfterSelection = useRef<string | null>(null);
+  useEffect(() => {
+    const requested = analyzeAfterSelection.current;
+    if (!requested) return;
+    analyzeAfterSelection.current = null;
+    if (stageActive && selection?.current?.id === requested) onAnalyze?.();
+  }, [stageActive, selection?.current?.id, onAnalyze]);
+
   const [extension, setExtension] = useState(false);
   const [confirmDrop, setConfirmDrop] = useState(false);
   const { job, frames, saved } = run;
@@ -202,14 +218,19 @@ export function LiveJob({
     last?.report ?? null,
   );
   const working = Boolean(job && isWorking(job));
-  const showDiscovery = run.ownerVerified && (frames.length > 0 || working);
+  const showDiscovery =
+    run.ownerVerified &&
+    (frames.length > 0 || working || job?.state === "paused");
   const liveMaxRetained = budgetDraft.customMode
     ? budgetDraft.customBudget.maxRetained
     : presets[selectedPreset].maxRetained;
-  const activeReport =
-    (run.ownerVerified ? last?.report : undefined) ?? selection?.report ?? null;
+  const activeReport = (run.ownerVerified ? last?.report : undefined) ?? null;
   const fallbackGroup = activeReport?.groups[0] ?? placeholderGroups[0];
   const canInspectWeights = Boolean(selection?.current && selection.report);
+  const inspectLivePayout =
+    canInspectWeights && selection?.current?.id === live.id
+      ? onOpenWeightPayout
+      : undefined;
   const statusInfo = activeReport
     ? summarizeStatus(activeReport, job)
     : { hasGap: false, label: job ? stateLabels[job.state] : "Connecting" };
@@ -280,8 +301,9 @@ export function LiveJob({
     onViewTarget,
   });
 
-  const commandBar: Omit<CommandStripProps, "vcr" | "progressPct"> = {
+  const commandBar: Omit<CommandStripProps, "progressPct"> = {
     statusText,
+    elapsedMs: last?.time,
     beaconState,
     cursor:
       job && run.ownerVerified
@@ -290,8 +312,7 @@ export function LiveJob({
     jobIdShort: job && run.ownerVerified ? job.id.slice(0, 8) : undefined,
     wagerBadge,
     roundsPerSecond: job && run.ownerVerified ? workerRate : undefined,
-    warnProgress:
-      beaconState === "warn" || Boolean(job?.failure) || statusInfo.hasGap,
+
     shortfallBadge: gapCount > 0 ? gapCount : undefined,
     onReviewShortfall: gapCount > 0 ? () => openRunRail(false) : undefined,
     onPauseJob:
@@ -310,12 +331,22 @@ export function LiveJob({
     onExtendBudget:
       canExtend && !extension ? () => openRunRail(true) : undefined,
     onAnalyze:
-      terminal && !statusInfo.hasGap && saved && onAnalyze
-        ? onAnalyze
+      terminal &&
+      !statusInfo.hasGap &&
+      saved &&
+      activeReport &&
+      selection &&
+      onAnalyze
+        ? () => {
+            if (selection.current?.id === saved.id) {
+              onAnalyze();
+              return;
+            }
+            analyzeAfterSelection.current = saved.id;
+            selection.select(saved, activeReport);
+          }
         : undefined,
-    // A search whose updates stopped can be replaced as well as reconnected.
-    onOpenBudget:
-      terminal || canReconnect ? () => openRunRail(false) : undefined,
+    onOpenBudget: () => openRunRail(false),
     failureMessage: job && run.ownerVerified ? failureMessage : undefined,
     recoveryActions:
       job && run.ownerVerified ? recovery.commandActions : undefined,
@@ -339,7 +370,12 @@ export function LiveJob({
         ? "Pattern weights"
         : "Run & budget";
 
-  function renderRail({ group, shade, isIdle }: DiscoveryInspectorContext) {
+  function renderRail({
+    group,
+    shade,
+    isIdle,
+    displayReport,
+  }: DiscoveryInspectorContext) {
     if (!stageActive) return null;
     return (
       <StageInspector title={railTitle}>
@@ -351,15 +387,15 @@ export function LiveJob({
           />
           {railMode === "bucket" ? (
             <BucketInspectorContent
+              runId={live.id}
+              snapshot={displayReport?.snapshotHash}
               group={group}
               shade={shade}
               isIdle={isIdle}
               liveRunning={working}
               weightedPayouts={weightSnapshot?.weightedPayouts}
               dirtyPayout={weightSnapshot?.dirtyPayout}
-              onInspectPayout={
-                canInspectWeights ? onOpenWeightPayout : undefined
-              }
+              onInspectPayout={inspectLivePayout}
               onViewTarget={onViewTarget}
               wager={wager}
             />
@@ -376,7 +412,7 @@ export function LiveJob({
               onCloseExtension={
                 extensionSource ? () => setExtension(false) : undefined
               }
-              busy={busy}
+              busy={busy || (!terminal && !canReconnect)}
               selectedPreset={selectedPreset}
               onSelectPreset={onSelectPreset}
               budgetDraft={budgetDraft}
@@ -385,8 +421,11 @@ export function LiveJob({
               roundTargetsRevision={roundTargetsRevision}
               retainedFloor={retainedFloor}
               showSavedResults={run.ownerVerified}
+              onSelected={(selected) => {
+                if (terminal && selected.id !== live.id) forget();
+              }}
               refinedId={refinedId}
-              onAnalyze={saved && onAnalyze ? onAnalyze : undefined}
+              onAnalyze={commandBar.onAnalyze}
               onPlaytest={saved && onPlaytest ? onPlaytest : undefined}
             />
           ) : canInspectWeights && selection?.current ? (
@@ -422,7 +461,10 @@ export function LiveJob({
                   owner={selection.owner}
                   initialTarget={weightTarget}
                   onInspectChange={onInspectChange}
-                  onSaved={onSavedWeights}
+                  onSaved={(run, report) => {
+                    onSavedWeights(run, report);
+                    if (terminal) forget();
+                  }}
                 />
               </div>
             )
@@ -449,6 +491,17 @@ export function LiveJob({
 
   return (
     <>
+      <GenerateHeader
+        draft={draft}
+        command={commandBar}
+        active={stageActive}
+        phone={isPhone}
+        preset={
+          job && run.ownerVerified
+            ? budgetName(job.seedCount, activeReport?.maxRetained)
+            : selectedPreset
+        }
+      />
       {showDiscovery ? (
         <Discovery
           frames={frames}
@@ -462,7 +515,7 @@ export function LiveJob({
           onViewTarget={onViewTarget}
           weightedPayouts={weightSnapshot?.weightedPayouts}
           dirtyPayout={weightSnapshot?.dirtyPayout}
-          onInspectPayout={canInspectWeights ? onOpenWeightPayout : undefined}
+          onInspectPayout={inspectLivePayout}
           renderInspector={renderRail}
           wager={wager}
         />
@@ -491,7 +544,10 @@ export function LiveJob({
               owner={selection.owner}
               initialTarget={weightTarget}
               onInspectChange={onInspectChange}
-              onSaved={onSavedWeights}
+              onSaved={(run, report) => {
+                onSavedWeights(run, report);
+                if (terminal) forget();
+              }}
             />
           </section>
         )}

@@ -24,6 +24,7 @@ export interface CabinetPayline {
 }
 
 export interface OutcomeChip {
+  readonly compactHidden?: boolean;
   readonly text: string;
   readonly tone: "win" | "feature" | "hold-spin" | "nearmiss" | "muted";
 }
@@ -1726,7 +1727,7 @@ export function buildPlaytestChoreography(
             .positions.length || draft.freeSpins.entryThreshold
         : 3;
       settledChips.push({
-        text: `Scatter · ${triggerCount}× ${triggerName} · Free Spins (${freeSpinCount} ${freeSpinCount === 1 ? "spin" : "spins"})`,
+        text: `${triggerCount} ${pluralizeSymbol(triggerName, triggerCount)} · ${freeSpinCount} ${freeSpinCount === 1 ? "spin" : "spins"}`,
         tone: "feature",
       });
     }
@@ -1778,7 +1779,10 @@ export function buildPlaytestChoreography(
 
   if (hardCapReached) {
     settledChips.push({
-      text: `Hard cap · ${fmt(round.payout)}`,
+      text: hasFreeSpins
+        ? `hard stop at ${fmt(round.payout)}`
+        : `Hard cap · ${fmt(round.payout)}`,
+      compactHidden: hasFreeSpins,
       tone: "win",
     });
   } else if (round.playback.maximumReturn) {
@@ -1825,11 +1829,9 @@ export function buildPlaytestChoreography(
               ? "Hold & Spin · Full-grid bonus!"
               : "Hold & Spin complete"
           : hasFreeSpins
-            ? hardCapReached
-              ? "Free Spins complete · Hard cap"
-              : gridEffectStepCount > 0
-                ? "Free Spins + Grid Effects complete"
-                : "Free Spins complete"
+            ? gridEffectStepCount > 0
+              ? "Free Spins + Grid Effects complete"
+              : "Free Spins complete"
             : hasGridEffects
               ? hardCapReached
                 ? "Grid Effects complete · Hard cap"

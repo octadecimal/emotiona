@@ -584,7 +584,7 @@ test("carries uploaded artwork and a custom theme from Studio to a signed-out /v
       "background-color",
       cabinetRgb,
     );
-    const spin = playtest.getByRole("button", { name: /^SPIN · 1×/u });
+    const spin = playtest.getByRole("button", { name: /^Spin · 1×/u });
     await expect(spin).toHaveCSS("background-color", accentRgb);
     await expectDecoded(
       playtest.locator("img.pt-cabinet-logo"),
@@ -605,7 +605,7 @@ test("carries uploaded artwork and a custom theme from Studio to a signed-out /v
     }
     await expectNoHorizontalOverflow(page);
     if (isMobile) await expectTouchTargets(playtest);
-    await button(page, "← Back to Game").click();
+    await openStage(page, "Game");
   });
 
   const runId = await test.step("generate a Preview run", () =>

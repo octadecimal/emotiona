@@ -42,6 +42,7 @@ import {
   revertSection,
 } from "./mode-overrides";
 import { orchardFreeSpins } from "./orchard-free-spins";
+import { solarWays } from "./showcase-starters";
 import { pocketFreeSpins } from "./pocket-lines";
 import { studioRegistry } from "../studio/production";
 import { adoptRevisionParts } from "../studio/saved-history";
@@ -597,7 +598,7 @@ describe("Reactive ModeSelector, ModeInheritanceBar, and per-mode Game tabs", ()
     await user.click(
       screen.getByRole("button", { name: /Cherry, 3 matches/u }),
     );
-    await user.click(screen.getByRole("button", { name: "Enter exact award" }));
+    await user.click(screen.getByRole("switch", { name: "Lock" }));
     const amountInput = screen.getByLabelText("Award ×");
     await user.clear(amountInput);
     await user.type(amountInput, "7");
@@ -826,4 +827,45 @@ describe("Reactive ModeSelector, ModeInheritanceBar, and per-mode Game tabs", ()
     expect(adopted.wagerModes).toEqual(withWagerTargets.wagerModes);
     expect(adopted.wagerTargets).toEqual(withWagerTargets.wagerTargets);
   });
+});
+
+it("describes the effective mode's paytable units in the header and inspector", async () => {
+  const user = userEvent.setup();
+  const { draft } = renderGameShell(orchardFreeSpins);
+  const waysRule = solarWays.winRules?.rules.find(
+    ({ kind }) => kind === "ways",
+  );
+  if (!waysRule) throw new Error("Expected the Solar 243 Ways rules");
+  await user.click(screen.getByRole("button", { name: "Paytable" }));
+  expect(
+    screen.getByText("Pays per line as a multiple of the base wager."),
+  ).toBeVisible();
+  act(() =>
+    draft.edit("Override Free Spins win rules", (value) =>
+      editModeSection(
+        overrideSection(value, "free-spins", "winRules"),
+        "free-spins",
+        "winRules",
+        (mode) => ({
+          ...mode,
+          winRules: {
+            ...classicWinRules,
+            rules: [
+              ...classicWinRules.rules,
+              { ...waysRule, symbols: ["cherry"] },
+            ],
+          },
+        }),
+      ),
+    ),
+  );
+  await user.selectOptions(screen.getByLabelText("Game mode"), "free-spins");
+  expect(
+    screen.getByText("Pays as a multiple of the base wager."),
+  ).toBeVisible();
+  expect(
+    within(screen.getByRole("complementary", { name: "Inspector" })).getByText(
+      "Pays as a multiple of the base wager",
+    ),
+  ).toBeVisible();
 });

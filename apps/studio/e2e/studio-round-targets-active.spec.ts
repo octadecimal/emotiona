@@ -12,10 +12,18 @@ import { share } from "../src/model/live-mix-starter";
 import {
   closePhonePanelSheet,
   expectStageLoaded,
+  isPhoneViewport,
   openStage,
   openUtilityPanel,
+  redoDraft,
+  saveDraft,
+  undoDraft,
+  utilityPanel,
 } from "./studio-panels";
-import { setMaximumReturnPolicy } from "./targets-controls";
+import {
+  openFeatureContributions,
+  setMaximumReturnPolicy,
+} from "./targets-controls";
 
 function scatter(id: string, symbol: string, count: number, amount: string) {
   return {
@@ -115,6 +123,25 @@ async function saveAttainableGame(page: Page, featureAward = "3000000") {
   return gameId;
 }
 
+async function replaySeeds(page: Page, seeds?: string) {
+  const panel = page.getByRole("region", { name: "Round check" });
+  const phone = isPhoneViewport(page);
+  if (phone)
+    await panel.getByRole("button", { name: /^(Enter|Edit) seeds$/u }).click();
+  const fields = phone ? utilityPanel(page, "Inspector") : panel;
+  if (seeds !== undefined)
+    await fields
+      .getByRole("textbox", { name: "Seeds", exact: true })
+      .fill(seeds);
+  await fields
+    .getByRole("button", {
+      name: seeds === undefined ? "Use run seeds" : "Replay seeds",
+      exact: true,
+    })
+    .click();
+  await closePhonePanelSheet(page);
+}
+
 test("keeps excluded rounds and above-range natural returns out of target reconciliation", async ({
   page,
 }) => {
@@ -124,18 +151,9 @@ test("keeps excluded rounds and above-range natural returns out of target reconc
   await page.goto("/?studio-preview=game&studio-draft=" + gameId);
   await openStage(page, "Targets");
   await setMaximumReturnPolicy(page, "pool-exclusion");
-  const panel = page.getByRole("region", { name: "Complete-round partitions" });
-  await panel
-    .getByText("Current game's round targets", { exact: true })
-    .click();
-  const seeds = panel.getByRole("textbox", { name: "Seeds", exact: true });
-  const replay = panel.getByRole("button", {
-    name: "Replay seeds",
-    exact: true,
-  });
+  const panel = await openFeatureContributions(page);
   const selection = Array.from({ length: 16 }, (_, i) => i).join(", ");
-  await seeds.fill(selection);
-  await replay.click();
+  await replaySeeds(page, selection);
   const observed = panel.getByText(
     /rounds? excluded by the maximum return policy/u,
   );
@@ -150,10 +168,10 @@ test("keeps excluded rounds and above-range natural returns out of target reconc
   ).toHaveCount(0);
 
   await setMaximumReturnPolicy(page, "natural-limit");
+  await openFeatureContributions(page);
   await expect(observed).toHaveCount(0);
   await expect(panel.getByText(/Showing replays at/u)).toHaveCount(0);
-  await seeds.fill(selection);
-  await replay.click();
+  await replaySeeds(page, selection);
   await expect(
     panel.getByText(new RegExp(`^${excluded} rounds? exceed`)),
   ).toBeVisible();
@@ -172,8 +190,7 @@ test("keeps excluded rounds and above-range natural returns out of target reconc
     },
     { times: 1 },
   );
-  await seeds.fill("0");
-  await replay.click();
+  await replaySeeds(page, "0");
   await expect(panel.getByRole("alert")).toHaveText(
     /Round execution does not match the requested maximum return policy/u,
   );
@@ -201,26 +218,21 @@ test("replays an attainable editable Free Spins mix from a verified selected gen
   await closePhonePanelSheet(page);
   await openStage(page, "Targets");
 
-  const panel = page.getByRole("region", { name: "Complete-round partitions" });
-  await panel
-    .getByText("Current game's round targets", { exact: true })
-    .click();
-  await panel.getByRole("textbox", { name: "Seeds", exact: true }).fill("0");
-  await panel
-    .getByRole("button", { name: "Replay seeds", exact: true })
-    .click();
+  const panel = await openFeatureContributions(page);
+  await replaySeeds(page, "0");
   await expect(
     panel.getByText("Missing payout coverage in the replayed seeds."),
   ).toBeVisible();
-  const joint = panel
-    .locator("summary")
-    .filter({ hasText: "Joint round targets" });
-  await joint.click();
-  await panel.getByLabel("Target metric").selectOption("visits");
-  await panel.getByLabel("Target value").fill("26");
-  await panel
+  const targets = page.getByRole("region", { name: "Round targets" });
+  await targets
+    .getByRole("button", { name: "Add target", exact: true })
+    .click();
+  await page.getByLabel("Target metric").selectOption("visits");
+  await page.getByLabel("Target value").fill("26");
+  await page
     .getByRole("button", { name: "Apply target to planned mix" })
     .click();
+  await closePhonePanelSheet(page);
   await page.getByRole("button", { name: "Continue to Generate" }).click();
 
   const jobs = "/api/generation/jobs";
@@ -255,15 +267,40 @@ test("replays an attainable editable Free Spins mix from a verified selected gen
   await expect(saved).toHaveAttribute("aria-pressed", "true");
   await closePhonePanelSheet(page);
   await openStage(page, "Targets");
-  await panel
-    .getByRole("button", { name: "Replay selected run seeds" })
-    .click();
+  await openFeatureContributions(page);
+  await replaySeeds(page);
   await expect(
     panel.getByText(/reconcile exactly on these seeds/),
   ).toBeVisible();
   await expect(
     panel.locator('dl[aria-label="Complete-round metrics"] dd'),
   ).toHaveText(["18", "78", "26%", "3×", "0", "1.7784"]);
+  await panel.getByRole("button", { name: /^Below 10×/u }).click();
+  const payouts = isPhoneViewport(page)
+    ? utilityPanel(page, "Inspector")
+    : panel;
+  await payouts.getByRole("button", { name: /^exactly 3×/u }).click();
+  const payout = utilityPanel(page, "Inspector");
+  await expect(
+    payout.getByRole("heading", { name: "3× payout" }),
+  ).toBeVisible();
+  await expect(
+    payout.locator("summary").filter({ hasText: /^Free Spins wins only/u }),
+  ).toBeVisible();
+  if (isPhoneViewport(page)) {
+    await payout.getByRole("button", { name: "Back to Below 10×" }).click();
+    await expect(
+      payout.getByRole("button", { name: /^exactly 2×/u }),
+    ).toBeVisible();
+  } else {
+    await panel
+      .getByRole("textbox", { name: "Seeds", exact: true })
+      .fill("0, 1");
+    await expect(
+      payout.getByText("Replay seeds to inspect a payout."),
+    ).toBeVisible();
+  }
+  await closePhonePanelSheet(page);
 
   await page.getByRole("button", { name: "Continue to Generate" }).click();
   await page.getByRole("button", { name: "Extend budget" }).click();
@@ -278,13 +315,16 @@ test("replays an attainable editable Free Spins mix from a verified selected gen
   await expect(extend).toBeEnabled();
   await closePhonePanelSheet(page);
   await openStage(page, "Targets");
-  if (!(await panel.getByLabel("Target value", { exact: true }).isVisible()))
-    await joint.click();
-  await panel.getByLabel("Target metric").selectOption("extensions");
-  await panel.getByLabel("Target value").fill("0");
-  await panel
+  await openFeatureContributions(page);
+  await targets
+    .getByRole("button", { name: "Add target", exact: true })
+    .click();
+  await page.getByLabel("Target metric").selectOption("extensions");
+  await page.getByLabel("Target value").fill("0");
+  await page
     .getByRole("button", { name: "Apply target to planned mix" })
     .click();
+  await closePhonePanelSheet(page);
   await page.getByRole("button", { name: "Continue to Generate" }).click();
   await expectStageLoaded(page);
   if (!(await consent.isVisible().catch(() => false))) {
@@ -307,14 +347,69 @@ test("replays an attainable editable Free Spins mix from a verified selected gen
   await openStage(page, "Targets");
   await expect(page.getByText("Saved", { exact: true }).first()).toBeVisible();
   await page.reload();
-  await panel
-    .getByText("Current game's round targets", { exact: true })
-    .click();
-  await expect(joint).toHaveText("Joint round targets · 2");
+  await openFeatureContributions(page);
+  await expect(targets.getByText("2 of 16", { exact: true })).toBeVisible();
   await expect(panel.getByText(/Showing replays at/)).toHaveCount(0);
   expect(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= innerWidth,
     ),
   ).toBe(true);
+});
+
+test("uses the actual features for contribution editing, history, and saved drafts", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page
+    .getByRole("button", { name: "Start Pocket Lines", exact: true })
+    .click();
+  await openStage(page, "Targets");
+  await openFeatureContributions(page);
+  const contributions = page.getByRole("region", {
+    name: "Feature contributions",
+  });
+  await expect(contributions.getByRole("button")).toHaveCount(1);
+  await expect(
+    page.getByRole("button", { name: "Apply feature target" }),
+  ).toHaveCount(0);
+  await page
+    .getByRole("button", { name: "Add a feature", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "Enable Free Spins", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "Enable Hold & Spin", exact: true })
+    .click();
+  await openStage(page, "Targets");
+  await openFeatureContributions(page);
+  const feature = contributions.getByRole("button", { name: /^All features/u });
+  await expect(contributions.getByRole("button")).toHaveCount(2);
+  await expect(
+    contributions.getByText("Free Spins", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    contributions.getByText("Hold & Spin", { exact: true }),
+  ).toBeVisible();
+  await feature.click();
+  await page.getByLabel("One entry per N rounds").fill("20");
+  await page.getByLabel("Mean feature award ×").fill("5");
+  await page
+    .getByRole("button", { name: "Apply feature target", exact: true })
+    .click();
+  await closePhonePanelSheet(page);
+  await expect(feature).toContainText("25");
+  await undoDraft(page);
+  await expect(feature).toContainText("No target");
+  await redoDraft(page);
+  await expect(feature).toContainText("25");
+  await saveDraft(page);
+  await page.reload();
+  await openStage(page, "Targets");
+  await openFeatureContributions(page);
+  await expect(feature).toContainText("25");
+  await expect(
+    page.getByRole("region", { name: "Round targets" }).getByText("1 of 16"),
+  ).toBeVisible();
 });

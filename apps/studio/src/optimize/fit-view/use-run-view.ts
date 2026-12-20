@@ -57,6 +57,7 @@ export function useRunView({
   latticeState,
   geneticState,
   appliedRevision,
+  appliedChampionIndex,
   applying,
   priority,
   inspectorMode,
@@ -83,6 +84,7 @@ export function useRunView({
   geneticConfig: GeneticConfigInput;
   latticeState: FitSessionValue<"state">;
   geneticState: GeneticState;
+  appliedChampionIndex: number | undefined;
   appliedRevision: FitSessionValue<"appliedRevision">;
   applying: boolean;
   priority: FitSessionValue<"priority">;
@@ -200,7 +202,11 @@ export function useRunView({
     ? fitBlockReason(currentDraft, scope)
     : geneticBlockReason(currentDraft, geneticScope);
   const weightTotal = fitWeightTotal(priority.weights, targets.rtp !== null);
-  const isApplied = appliedRevision === revision && !activeRunning;
+  const isApplied =
+    appliedRevision === revision &&
+    !activeRunning &&
+    !activeReport &&
+    !activeGeneticReport;
   const canStart =
     Boolean(viewer) &&
     !activeRunning &&
@@ -397,9 +403,10 @@ export function useRunView({
     if (isStale) return { label: "Stale comparison", beacon: "err" };
     if (isApplied)
       return {
-        label: isLattice
-          ? "Applied candidate"
-          : `Applied Champion ${selectedRankCode}`,
+        label:
+          appliedChampionIndex === undefined || appliedChampionIndex < 0
+            ? "Applied candidate"
+            : `Applied Champion ${rankCode(appliedChampionIndex)}`,
         beacon: "",
       };
     if (activeRunning) {
@@ -458,7 +465,7 @@ export function useRunView({
     playing,
     reachableGap,
     reducedMotion,
-    selectedRankCode,
+    appliedChampionIndex,
   ]);
 
   const progressPct = useMemo(() => {
@@ -520,12 +527,6 @@ export function useRunView({
             ? `Until target · ${activeTargetStop.rtpTolerancePpm !== undefined ? `±${(activeTargetStop.rtpTolerancePpm / 10_000).toFixed(2)}pp` : ""}${activeTargetStop.rtpTolerancePpm !== undefined && activeTargetStop.hitTolerancePpm !== undefined ? " / " : ""}${activeTargetStop.hitTolerancePpm !== undefined ? `±${(activeTargetStop.hitTolerancePpm / 10_000).toFixed(2)}pp hit` : ""}`
             : `Genetic · ${geneticConfig.populationSize} pop · ${geneticConfig.trainingRounds}r`;
 
-  const strategyPillClass = isLattice
-    ? "bfs"
-    : isVerifiedGenetic
-      ? "holdout"
-      : "ga";
-
   const evalsPerSecond =
     !isLattice && geneticState.kind === "running"
       ? geneticState.evalsPerSecond
@@ -576,7 +577,7 @@ export function useRunView({
     activeTargetStop,
     isUntilTargetRunning,
     strategyPillText,
-    strategyPillClass,
+
     evalsPerSecond,
     inspectorTitle,
     activePresetLabel,

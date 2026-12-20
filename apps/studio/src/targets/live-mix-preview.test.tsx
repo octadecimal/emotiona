@@ -1,14 +1,25 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { flushSync } from "react-dom";
 import { beforeAll, expect, it } from "vitest";
 import { StudioHost } from "../studio/host";
 import { studioRegistry } from "../studio/production";
-import { decodeLinesDraft } from "../model/lines-draft";
+import {
+  decodeLinesDraft,
+  defaultHoldSpinGridEffects,
+  holdSpinModeId,
+  linesAuthoringJson,
+  type LinesDraft,
+} from "../model/lines-draft";
+import { orchardFreeSpins } from "../model/orchard-free-spins";
 import { orchardLines } from "../model/lines-starter";
 import { createStudioDraft } from "../model/draft";
 import { fraction } from "../round-contract/allocation-fraction";
-import { targetSelection } from "../model/live-mix-display";
+import { resolveLinesMath } from "../round-contract/resolution";
+import { targetSelection, targetView } from "../model/live-mix-display";
+import { defaultAnteBetMode, defaultBuyBonusMode } from "../model/wager-modes";
+import type { TargetRequest } from "../model/round-target-intent";
+import { LiveMix } from "./live-mix-view";
 import { TargetInspector } from "./live-mix-inspector";
 import { buildVolatilityMix } from "../model/volatility-profiles";
 import { loadOnDemandCode } from "../tour/test-helpers";
@@ -79,12 +90,10 @@ it("requires fresh payout-only approval after a round target edit while preservi
 
   await user.click(screen.getByRole("button", { name: /^Targets$/u }));
   await user.click(
-    screen.getByText("Current game's round targets", { exact: true }),
+    screen.getByRole("button", { name: /^Feature contributions$/u }),
   );
-  await user.click(
-    screen.getByText("Joint round targets · 2", { exact: true }),
-  );
-  await user.click(screen.getByRole("button", { name: "Remove target 1" }));
+  await user.click(screen.getByRole("button", { name: /entry chance/u }));
+  await user.click(screen.getByRole("button", { name: /^Remove target$/u }));
   await user.click(
     screen.getByRole("button", { name: "Continue to Generate" }),
   );
@@ -329,7 +338,16 @@ it("keeps locked inspector controls mounted, highlights chance edits, and offers
 it("switches to Feature contributions and applies a Free Spins target", async () => {
   const user = userEvent.setup();
   render(
-    <StudioHost registry={studioRegistry} viewer="targets-feature-tab-test" />,
+    <StudioHost
+      registry={{
+        ...studioRegistry,
+        sources: studioRegistry.sources.map((source) => ({
+          ...source,
+          input: () => ({ ...orchardFreeSpins, targets: orchardLines.targets }),
+        })),
+      }}
+      viewer="targets-feature-tab-test"
+    />,
   );
   await user.click(screen.getByRole("button", { name: "Quick start" }));
   await user.click(
@@ -338,6 +356,11 @@ it("switches to Feature contributions and applies a Free Spins target", async ()
   expect(
     screen.getByRole("heading", { name: "Feature contributions", level: 1 }),
   ).toBeVisible();
+  const featurePanel = within(
+    screen.getByRole("region", { name: "Feature contributions" }),
+  );
+  const feature = featurePanel.getByRole("button", { name: /^Free Spins/u });
+  await user.click(feature);
   const cadence = screen.getByRole("spinbutton", {
     name: "One entry per N rounds",
   });
@@ -348,11 +371,27 @@ it("switches to Feature contributions and applies a Free Spins target", async ()
   await user.type(cadence, "100");
   await user.clear(mean);
   await user.type(mean, "20");
-  expect(screen.getByText("Free spins 20% · Base game 76%")).toBeVisible();
+  expect(screen.getByText("20 pts")).toBeVisible();
+  expect(screen.getByText("76 pts")).toBeVisible();
   await user.click(
     screen.getByRole("button", { name: "Apply feature target" }),
   );
-  expect(screen.getByText("1 in 100 rounds · 20× average")).toBeVisible();
+  expect(feature).toHaveTextContent("1 in 100 rounds");
+  const updatedMean = screen.getByRole("spinbutton", {
+    name: "Mean feature award ×",
+  });
+  await user.clear(updatedMean);
+  await user.type(updatedMean, "10");
+  await user.click(
+    screen.getByRole("button", { name: "Apply feature target" }),
+  );
+  const base = featurePanel.getByRole("button", { name: /^Base game/u });
+  expect(within(base).getByText("86", { exact: true })).toHaveClass(
+    "studio-mix-moved",
+  );
+  expect(screen.getByText("86%", { selector: "b" })).toHaveClass(
+    "studio-mix-moved",
+  );
   await user.click(
     screen.getByRole("button", { name: "Clear feature target" }),
   );
@@ -361,6 +400,189 @@ it("switches to Feature contributions and applies a Free Spins target", async ()
     screen.getByRole("heading", { name: "Planned payout mix" }),
   ).toBeVisible();
 });
+
+function showFeatureTargets(initial: LinesDraft) {
+  const draft = createStudioDraft(initial, decodeLinesDraft, "base");
+  targetView(draft).set("features");
+  const props = {
+    draft,
+    stage: "targets",
+    available: ["targets", "game", "generate"],
+    inspect: draft.select,
+    openStage: () => {},
+    shellSections: true,
+  } as const;
+  render(
+    <>
+      <LiveMix {...props} />
+      <TargetInspector {...props} />
+    </>,
+  );
+  return draft;
+}
+
+function featureDraft(roundTargets: readonly TargetRequest[]) {
+  return decodeLinesDraft({
+    ...orchardFreeSpins,
+    targets: { ...orchardLines.targets, roundTargets },
+  });
+}
+
+it("shows a zero residual when the saved feature target exceeds the whole round", async () => {
+  const user = userEvent.setup();
+  showFeatureTargets(
+    featureDraft([
+      {
+        label: "Feature target",
+        constraints: [
+          { metric: "bonus", relation: "=", value: fraction(98n, 100n) },
+        ],
+      },
+    ]),
+  );
+  expect(
+    screen.getByText(/^Free Spins takes 98 of 96 RTP points/u),
+  ).toBeVisible();
+  const totals = within(screen.getByLabelText("Feature contribution totals"));
+  expect(totals.getByText("0.00%")).toBeVisible();
+  const share = screen.getByRole("list", { name: "RTP contribution by mode" });
+  expect(within(share).getAllByRole("listitem")).toHaveLength(1);
+  const row = screen.getByRole("button", { name: /^Base game/u });
+  expect(within(row).getByText("0", { exact: true })).toBeVisible();
+  await user.click(row);
+  expect(screen.getByText("0 pts")).toBeVisible();
+});
+
+it("recognizes an entry-only target and clears the contribution selection when inspecting a round target", async () => {
+  const user = userEvent.setup();
+  showFeatureTargets(
+    featureDraft([
+      {
+        label: "Entry chance",
+        constraints: [
+          { metric: "visits", relation: "=", value: fraction(26n, 100n) },
+        ],
+      },
+    ]),
+  );
+  expect(screen.getByText("1 in 3.85", { exact: true })).toBeVisible();
+  expect(screen.queryByText("no target yet")).not.toBeInTheDocument();
+  await user.click(
+    within(
+      screen.getByRole("list", { name: "Applied round targets" }),
+    ).getByRole("button"),
+  );
+  expect(
+    within(
+      screen.getByRole("region", { name: "Feature contributions" }),
+    ).queryByRole("button", { pressed: true }),
+  ).not.toBeInTheDocument();
+});
+
+it("reads scoped round targets from the stored comparisons and scopes", async () => {
+  const user = userEvent.setup();
+  const pattern = "a".repeat(64);
+  const scope = {
+    lower: 10_000_000n,
+    upper: 10_000_000n,
+    composition: "base",
+  } as const;
+  const relations = [
+    ["=", "exactly"],
+    [">=", "at least"],
+    ["<=", "at most"],
+  ] as const;
+  showFeatureTargets(
+    featureDraft(
+      [false, true].flatMap((scopedToPattern) =>
+        relations.map(([relation]) => ({
+          label: `10× payout · Base wins only · ${scopedToPattern ? "Pattern 1 (aaaaaaaa) · " : ""}Round chance (%) · ${relation} · 5`,
+          constraints: [
+            {
+              metric: "chance",
+              relation,
+              scope: scopedToPattern ? { ...scope, pattern } : scope,
+              value: fraction(1n, 20n),
+            },
+          ],
+        })),
+      ),
+    ),
+  );
+  const rows = within(
+    screen.getByRole("list", { name: "Applied round targets" }),
+  ).getAllByRole("button");
+  for (const [index, row] of rows.entries()) {
+    const comparison = relations[index % relations.length]?.[1];
+    expect(row).toHaveTextContent("10× payout · Base wins only");
+    expect(row).toHaveTextContent(`${comparison} 5%`);
+    if (index >= relations.length)
+      expect(row).toHaveTextContent("Pattern aaaaaaaa");
+    await user.click(row);
+    expect(
+      screen
+        .getAllByText(`${comparison} 5%`, { exact: true })
+        .some((element) => element.tagName === "DD"),
+    ).toBe(true);
+  }
+});
+
+it("guides users when a restored replay selection has no evidence", () => {
+  const draft = showFeatureTargets(featureDraft([]));
+  act(() => draft.select({ kind: "round-payout", id: "3000000" }));
+  expect(screen.getByText("Replay seeds to inspect a payout.")).toBeVisible();
+});
+
+it.each(["buy-bonus", "ante-bet"] as const)(
+  "uses the effective features of a %s wager",
+  (kind) => {
+    const ante = {
+      ...defaultAnteBetMode(),
+      triggerOverrides: { "free-spins": 2 },
+    };
+    const buy = defaultBuyBonusMode("free-spins");
+    const selected = kind === "buy-bonus" ? buy : ante;
+    const draft = decodeLinesDraft({
+      ...orchardFreeSpins,
+      holdSpin: {
+        modeId: holdSpinModeId,
+        priority: 50,
+        symbolId: "bell",
+        entryThreshold: 3,
+        initialSpins: 3,
+        carryTriggerHolds: true,
+        initialMultiplier: 1,
+        multiplierIncrement: 0,
+      },
+      modeOverrides: {
+        ...orchardFreeSpins.modeOverrides,
+        [holdSpinModeId]: { gridEffects: defaultHoldSpinGridEffects("bell") },
+      },
+      wagerModes: [ante, buy],
+      activeWagerModeId: selected.id,
+    });
+    const features = resolveLinesMath(linesAuthoringJson(draft)).composed
+      ?.features;
+    expect(
+      features?.find(({ modeId }) => modeId === "free-spins")?.trigger
+        .entryThreshold,
+    ).toBe(kind === "ante-bet" ? 2 : 3);
+    showFeatureTargets(draft);
+    const panel = within(
+      screen.getByRole("region", { name: "Feature contributions" }),
+    );
+    if (kind === "buy-bonus") {
+      expect(features?.map(({ modeId }) => modeId)).toEqual(["free-spins"]);
+      expect(panel.getByRole("button", { name: /^Free Spins/u })).toBeVisible();
+      expect(panel.queryByText("Hold & Spin")).not.toBeInTheDocument();
+    } else {
+      expect(
+        panel.getByRole("button", { name: /^All features/u }),
+      ).toBeVisible();
+      expect(panel.getByText(/^Starts on 2\+/u)).toBeVisible();
+    }
+  },
+);
 
 it("falls back to defaultRange in TargetInspector when selection is stale and renders dynamic slider bounds and copy", async () => {
   const user = userEvent.setup();

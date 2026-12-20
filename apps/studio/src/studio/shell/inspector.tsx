@@ -195,9 +195,23 @@ export function InspectorSheet({
           aria-describedby={undefined}
           onOpenAutoFocus={(event) => {
             event.preventDefault();
-            sheet.current
-              ?.querySelector<HTMLButtonElement>('[role="tab"][tabindex="0"]')
-              ?.focus();
+            const candidates = sheet.current?.querySelectorAll<HTMLElement>(
+              "[data-inspector-focus-request] [data-inspector-entry]:enabled",
+            );
+            const requested =
+              candidates &&
+              Array.from(candidates).find(
+                (candidate) =>
+                  !candidate.closest(
+                    '[hidden], [inert], [aria-hidden="true"], [aria-disabled="true"]',
+                  ) &&
+                  (candidate.checkVisibility?.({ visibilityProperty: true }) ??
+                    true),
+              );
+            const tab = sheet.current?.querySelector<HTMLButtonElement>(
+              '[role="tab"][tabindex="0"]',
+            );
+            (requested ?? tab)?.focus();
           }}
           onCloseAutoFocus={(event) => {
             event.preventDefault();

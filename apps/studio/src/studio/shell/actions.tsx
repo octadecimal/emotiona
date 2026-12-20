@@ -108,18 +108,21 @@ export function StageActionSlot<Draft>({
   const actions = playtest
     ? undefined
     : resolveStageActions(registry, editorProps);
-  const docked = Boolean(actions);
+  // Playtest renders its stateful Spin and Auto controls in the same dock.
+  const docked = playtest || Boolean(actions);
   useLayoutEffect(() => {
     if (!phone || !visible) return;
     const root = document.documentElement;
+    if (playtest) root.style.setProperty("--studio-dock-height", "73px");
     root.style.setProperty(
       "--studio-dock-offset",
       docked ? "calc(64px + var(--studio-dock-height))" : "64px",
     );
     return () => {
       root.style.removeProperty("--studio-dock-offset");
+      if (playtest) root.style.removeProperty("--studio-dock-height");
     };
-  }, [phone, visible, docked]);
+  }, [phone, visible, docked, playtest]);
   return actions ? (
     <ActionSlot
       actions={actions}
@@ -134,7 +137,13 @@ function Secondary({ action, phone }: { action: StageAction; phone: boolean }) {
   const button = (
     <button
       type="button"
-      className={phone ? "ui-menu-item" : "button button-secondary"}
+      className={
+        phone
+          ? "ui-menu-item"
+          : action.quiet
+            ? "button studio-action-quiet"
+            : "button button-secondary"
+      }
       disabled={action.disabled}
       data-tour={action.tourId}
       onClick={action.onClick}

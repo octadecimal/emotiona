@@ -73,8 +73,15 @@ test("keeps Playtest Space inactive in both shortcut dialogs", async ({
 }) => {
   await openGame(page);
   await expect(playtestTrigger(page)).toBeEnabled();
+  const spin = page.getByRole("button", { name: /Spin · 1×/u });
+  await page.keyboard.press("?");
+  const help = page.getByRole("dialog", { name: "Keyboard shortcuts" });
+  await expect(help).toBeVisible();
   await page.keyboard.press("p");
-  const spin = page.getByRole("button", { name: /SPIN · 1×/u });
+  await page.keyboard.press("Escape");
+  await expect(help).toBeHidden();
+  await expect(spin).toBeHidden();
+  await page.keyboard.press("p");
   await expect(spin).toBeEnabled();
   const requests: string[] = [];
   page.on("request", (request) => {
@@ -83,7 +90,6 @@ test("keeps Playtest Space inactive in both shortcut dialogs", async ({
   });
 
   await page.keyboard.press("?");
-  const help = page.getByRole("dialog", { name: "Keyboard shortcuts" });
   await help.getByText("Change stage", { exact: true }).click();
   await expect(help).toBeFocused();
   await page.keyboard.press("Space");
@@ -106,6 +112,25 @@ test("keeps Playtest Space inactive in both shortcut dialogs", async ({
   await page.keyboard.press("Space");
   await expect(page.getByText(/Spin #1 settled/u)).toBeVisible();
   expect(requests).toHaveLength(1);
+
+  // Changing breakpoints disconnects the button that opened the palette.
+  const source = await jump(page).elementHandle();
+  await jump(page).click();
+  await expect(search(page)).toBeFocused();
+  await page.setViewportSize(
+    isPhoneViewport(page)
+      ? { width: 1280, height: 800 }
+      : { width: 390, height: 844 },
+  );
+  await expect
+    .poll(() => source?.evaluate((button) => button.isConnected))
+    .toBe(false);
+  await source?.dispose();
+  await page.keyboard.press("Escape");
+  await expect(playtestTrigger(page)).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(spin).toBeHidden();
+  await expect(page.locator('[data-tour="targets-mix"]')).toBeVisible();
 });
 
 test("finds sections, locked results, symbols, and current stage actions", async ({

@@ -1,4 +1,5 @@
 import { createElement } from "react";
+import { generateActionState } from "../generation/actions";
 import { resolveActiveTargets } from "../model/active-targets";
 import { analyzeActions, analyzeActionState } from "../model/analyze-actions";
 import { analyzeView } from "../model/analyze-view";
@@ -11,6 +12,10 @@ import type { GameView } from "../model/lines-game-view";
 import { mixHitRate } from "../model/live-mix";
 import { percent, targetView } from "../model/live-mix-display";
 import type { TargetView } from "../model/live-mix-display";
+import {
+  optimizeActions,
+  optimizeActionState,
+} from "../fit/optimize-action-state";
 import { LiveMix } from "../targets/live-mix-view";
 import { TargetTools } from "../targets/tools";
 import { targetFeasibilityAction } from "../targets/tools-state";
@@ -31,6 +36,11 @@ import {
   enabledModes,
   resolveModeDraft,
 } from "../model/mode-overrides";
+import {
+  payRowIssues,
+  paysPerLine,
+  paytableAttentionLabel,
+} from "../model/paytable-model";
 import { orchardFreeSpins } from "../model/orchard-free-spins";
 import { pocketFreeSpins, pocketLines } from "../model/pocket-lines";
 import type {
@@ -138,10 +148,13 @@ const targetsEditor = {
   actionState: targetFeasibilityAction,
   actions: (props) => {
     const { draft, available, openStage } = props;
-    if (targetView(draft).get() !== "mix" || !available.includes("generate")) {
+    if (!available.includes("generate")) {
       return undefined;
     }
-    const feasibility = targetFeasibilityAction(draft).get();
+    const feasibility =
+      targetView(draft).get() === "mix"
+        ? targetFeasibilityAction(draft).get()
+        : undefined;
     return {
       primary: {
         label: "Continue to Generate",
@@ -172,11 +185,14 @@ const targetsEditor = {
 } satisfies StudioEditor<LinesDraft>;
 
 const optimizeEditor = {
+  ...optimizeActions,
   requires: ["lines-optimizer"],
   View: onDemand(async () => (await import("../optimize/fit-view")).FitView),
 } satisfies StudioEditor<LinesDraft>;
 
 const generateEditor = {
+  actionState: generateActionState,
+  actions: ({ draft }) => generateActionState(draft).get()?.actions,
   requires: ["lines-generation"],
   View: onDemand(async () => (await import("../generation/generate")).Generate),
 } satisfies StudioEditor<LinesDraft>;
@@ -451,7 +467,18 @@ export const studioRegistry: StudioRegistry<LinesDraft> = {
       hitRate: percent(mixHitRate(ledger)),
     };
   },
+  stageAttention(draft, stage) {
+    if (stage !== "game" || gameView(draft).get() !== "Paytable") return;
+    const value = draft.revision.get().value;
+    const { draft: effective } = resolveModeDraft(
+      value,
+      effectiveModeId(value, draft.mode.get()),
+    );
+    const count = payRowIssues(effective).size;
+    if (count) return paytableAttentionLabel(count);
+  },
   stageSubtitle(draft, source, stage) {
+    if (stage === "generate") return generateActionState(draft).get()?.subtitle;
     if (stage === "analyze") {
       const view = analyzeView(draft).get();
       if (view === "Overview")
@@ -463,6 +490,7 @@ export const studioRegistry: StudioRegistry<LinesDraft> = {
       const readiness = exportReadinessChrome(draft).get();
       if (readiness) return readiness.subtitle;
     }
+    if (stage === "optimize") return optimizeActionState(draft).get()?.subtitle;
     const value = draft.revision.get().value;
     if (stage === "game" && gameView(draft).get() === "Reels") {
       const { draft: active } = resolveModeDraft(
@@ -481,6 +509,15 @@ export const studioRegistry: StudioRegistry<LinesDraft> = {
       return symbolsSubtitle(draft);
     }
     const dims = draftDimensions(value);
+    if (stage === "game" && gameView(draft).get() === "Paytable") {
+      const { draft: effective } = resolveModeDraft(
+        value,
+        effectiveModeId(value, draft.mode.get()),
+      );
+      return paysPerLine(effective)
+        ? "Pays per line as a multiple of the base wager."
+        : "Pays as a multiple of the base wager.";
+    }
     const featureParts: string[] = [];
     if (value.freeSpins) {
       const sym = value.symbols.find((s) => s.id === value.freeSpins?.symbolId);

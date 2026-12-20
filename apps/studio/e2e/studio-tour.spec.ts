@@ -160,9 +160,7 @@ test("walks the full Game tour across every sub-tab and runs standalone Paytable
       "data-tour-target-active",
       "action",
     );
-    await sheetInspector
-      .getByRole("button", { name: "Enter exact award" })
-      .click();
+    await sheetInspector.getByRole("switch", { name: "Lock" }).click();
     await sheetInspector.getByRole("button", { name: "Apply & lock" }).click();
     await expect(dockedCard).toContainText("Completed ✓");
     await expect(sheetInspector).not.toHaveAttribute(
@@ -301,7 +299,7 @@ test("walks the full Game tour across every sub-tab and runs standalone Paytable
 
   await expect(card).toContainText("Edit or lock an award");
   const payInspector = sandbox.locator('[data-tour="paytable-inspector"]');
-  await payInspector.getByRole("button", { name: "Enter exact award" }).click();
+  await payInspector.getByRole("switch", { name: "Lock" }).click();
   await payInspector.getByRole("button", { name: "Apply & lock" }).click();
   await expect(card).toContainText("Completed ✓");
   await card.getByRole("button", { name: "Next" }).click();
@@ -379,7 +377,7 @@ test("walks the full Game tour across every sub-tab and runs standalone Paytable
   await card.getByRole("button", { name: "Next" }).click();
   await sandbox.locator('[data-tour="paytable-cell"]').first().click();
   await expect(card).toContainText("Edit or lock an award");
-  await payInspector.getByRole("button", { name: "Enter exact award" }).click();
+  await payInspector.getByRole("switch", { name: "Lock" }).click();
   await payInspector.getByRole("button", { name: "Apply & lock" }).click();
   await expect(card).toContainText("Completed ✓");
   await expect(
@@ -472,7 +470,32 @@ test("runs Targets, Optimize, and Generate tours against the live API without le
   await expect(card).toContainText("Run an ephemeral evolution");
   const runButton = sandbox.locator('[data-tour="optimize-run"]');
   await expect(runButton).toBeVisible();
-  await runButton.click();
+  if (isMobile) {
+    await expect(runButton).toBeInViewport({ ratio: 1 });
+    await expect
+      .poll(() =>
+        runButton.evaluate((run) => {
+          const button = run.getBoundingClientRect();
+          const ring = document
+            .querySelector(".tour-v1-spotlight-ring")
+            ?.getBoundingClientRect();
+          const card = document
+            .querySelector('[data-tour-card="active"]')
+            ?.getBoundingClientRect();
+          return (
+            ring !== undefined &&
+            card !== undefined &&
+            card.bottom <= ring.top &&
+            ring.top <= button.top &&
+            ring.bottom >= button.bottom
+          );
+        }),
+      )
+      .toBe(true);
+    await runButton.tap();
+  } else {
+    await runButton.click();
+  }
 
   await expect(card).toContainText("Watch and scrub the evolution playback", {
     timeout: 60_000,
@@ -689,9 +712,7 @@ test("walks all 6 stage tours from Welcome via Continue to next stage with zero 
   await sandbox.locator('[data-tour="paytable-cell"]').first().click();
   await expect(card).toContainText("Edit or lock an award");
   const fullPayInspector = page.locator('[data-tour="paytable-inspector"]');
-  await fullPayInspector
-    .getByRole("button", { name: "Enter exact award" })
-    .click();
+  await fullPayInspector.getByRole("switch", { name: "Lock" }).click();
   await fullPayInspector.getByRole("button", { name: "Apply & lock" }).click();
   await expect(card).toContainText("Completed ✓");
   await card.getByRole("button", { name: "Next" }).click();
@@ -1280,13 +1301,22 @@ test("walks the 21-step (~2m) Live Tour from the Playtest cold open through a 10
   await expect(
     card.getByRole("button", { name: "Resume tour autoplay" }),
   ).toHaveAttribute("aria-pressed", "false");
-  await sandbox.locator('[data-tour="playtest-auto-50"]').click();
-  await expect.poll(() => played.length).toBeGreaterThan(0);
+  if (isMobile) {
+    // The phone card covers the dock. Run the actual two-click Auto demo.
+    await card.getByRole("button", { name: "Resume tour autoplay" }).click();
+    await expect
+      .poll(() => played.length, { timeout: 10_000 })
+      .toBeGreaterThan(0);
+    await card.getByRole("button", { name: "Pause tour autoplay" }).click();
+  } else {
+    await sandbox.locator('[data-tour="playtest-auto-50"]').click();
+    await expect.poll(() => played.length).toBeGreaterThan(0);
+  }
 
   // Next closes Playtest, and Back opens it again.
   await next();
   await expectLiveTourStep(page, 2);
-  await expect(cabinet).toHaveCount(0);
+  await expect(cabinet).toBeHidden();
   await expect(sandbox.locator('[data-tour="targets-mix"]')).toBeVisible();
   await back();
   await expectLiveTourStep(page, 1);
@@ -1295,6 +1325,18 @@ test("walks the 21-step (~2m) Live Tour from the Playtest cold open through a 10
 
   for (let number = 2; number <= 8; number += 1) {
     await expectLiveTourStep(page, number);
+    if (number === 7 && !isMobile) {
+      await expect(
+        sandbox.getByRole("button", { name: "Start search", exact: true }),
+      ).toHaveCount(1);
+      const run = sandbox.locator('[data-tour="generate-budget"]');
+      await expect(run).toBeVisible();
+      await sandbox
+        .locator(".studio-preview-panel")
+        .getByRole("button", { name: /^Close /u })
+        .press("Enter");
+      await expect(run).toBeHidden();
+    }
     if (number < 8) await next();
   }
   await assertNoHorizontalOverflow(page, width);
@@ -1302,6 +1344,7 @@ test("walks the 21-step (~2m) Live Tour from the Playtest cold open through a 10
   // Going back over the finished search does not submit it again.
   await back();
   await expectLiveTourStep(page, 7);
+  await expect(page.locator('[data-tour="generate-start"]')).toBeVisible();
   await next();
   await expectLiveTourStep(page, 8);
   expect(searches.map(({ seedBudget }) => seedBudget)).toEqual([512, 10_000]);
@@ -1360,7 +1403,7 @@ test("walks the 21-step (~2m) Live Tour from the Playtest cold open through a 10
   await expect(cabinet).toContainText("Final Pool");
   await sandbox.locator('[data-tour="playtest-spin"]').click();
   await expect.poll(() => played.at(-1)).toBe(standard);
-  await sandbox.getByRole("button", { name: "← Back to Game" }).click();
+  await sandbox.locator('[data-tour="stage-game"]').click();
   const sandboxMenuTrigger = isPhoneViewport(page)
     ? sandbox.getByRole("button", { name: "More", exact: true })
     : sandbox.locator(".studio-shell-gsw");
@@ -1447,8 +1490,7 @@ test("auto-advances the Live Tour from Playtest to Targets on desktop with no-pr
   await signInTourMember(page, isMobile);
   const beforeWelcome = await readStorageEntries(page);
 
-  // Below 860px the Playtest header hides its stage pills, so the exit click has
-  // nothing to press and the stage change alone must close Playtest.
+  // The full and compact rails both close Playtest through the Targets item.
   for (const width of [1280, 760]) {
     await page.setViewportSize({ width, height: 840 });
     const scrollY = await scrollHomeToTour(page);
@@ -1459,7 +1501,7 @@ test("auto-advances the Live Tour from Playtest to Targets on desktop with no-pr
     await expect(pauseAutoplay).toHaveAttribute("aria-pressed", "true");
 
     await expectLiveTourStep(page, 2);
-    await expect(cabinet).toHaveCount(0);
+    await expect(cabinet).toBeHidden();
     await expect(sandbox.locator('[data-tour="targets-mix"]')).toBeVisible();
     await pauseAutoplay.click();
     await expect(resumeAutoplay).toHaveAttribute("aria-pressed", "false");
@@ -1484,4 +1526,37 @@ test("switches from the Home live tour to the Targets tour and returns with zero
   await card.getByRole("button", { name: "End tour" }).click();
   await expect(welcomeLiveTourButton(page)).toBeVisible();
   expect(await readStorageEntries(page)).toEqual(before);
+});
+
+test("autoplays the Features contribution edit through its inspector", async ({
+  page,
+  isMobile,
+}) => {
+  test.setTimeout(60_000);
+  await page.setViewportSize(
+    isMobile ? { width: 390, height: 844 } : { width: 1280, height: 840 },
+  );
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await signInTourMember(page, isMobile);
+  await launchWelcomeLiveTour(page);
+  await expectLiveTourStep(page, 1);
+  const card = page.locator('[data-tour-card="active"]');
+  const resume = card.getByRole("button", { name: "Resume tour autoplay" });
+  if (await resume.isVisible()) await resume.click();
+  await expectLiveTourStep(page, 3);
+
+  const inspector = isMobile
+    ? page.getByRole("dialog", { name: "Inspector" })
+    : page.getByRole("complementary", { name: "Inspector" });
+  await expect(
+    inspector.getByRole("spinbutton", { name: "One entry per N rounds" }),
+  ).toHaveValue("10", { timeout: 5_000 });
+  await expect(
+    inspector.getByRole("spinbutton", { name: "Mean feature award ×" }),
+  ).toHaveValue("4");
+  const feature = page.locator('[data-tour="targets-feature-row"]');
+  await expect(feature).toContainText("1 in 10 rounds");
+  await expect(feature).toContainText("40");
+  await card.getByRole("button", { name: "End tour" }).click();
+  await expect(page.locator('[data-tour-sandbox="true"]')).toHaveCount(0);
 });

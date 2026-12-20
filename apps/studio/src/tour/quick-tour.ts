@@ -6,9 +6,10 @@ import type { Stage } from "../model/registry";
 import { targetView } from "../model/live-mix-display";
 import {
   ensureGeneticTourConfig,
-  waitForGeneticCandidatePreview,
+  prepareChampionApply,
   waitForGeneticReport,
 } from "./optimize-tour";
+import { openRunConsole } from "./generate-tour";
 import { isTourBootstrapRun } from "./sandbox-run";
 import {
   emitTourEvent,
@@ -120,36 +121,6 @@ async function showSample(
     await new Promise((resolve) => requestAnimationFrame(resolve));
   }
   await waitForSelector(ctx, result, signal);
-}
-
-async function openRunConsole(
-  ctx: TourStepContext,
-  desiredSelector: string,
-  signal: AbortSignal,
-): Promise<void> {
-  if (signal.aborted || ctx.resolveTarget(desiredSelector) !== null) return;
-  await waitForSelector(
-    ctx,
-    `${desiredSelector}, [data-tour="generate-run-tab"], [aria-label="Live search"] button[title="Budget & new search"]`,
-    signal,
-    5_000,
-  );
-  if (signal.aborted || ctx.resolveTarget(desiredSelector) !== null) return;
-  const runTab = ctx.resolveTarget('[data-tour="generate-run-tab"]');
-  if (runTab) {
-    if (runTab.getAttribute("aria-pressed") !== "true") {
-      runTab.click();
-    }
-    await waitForSelector(ctx, desiredSelector, signal, 5_000);
-    return;
-  }
-  const budgetBtn = ctx.resolveTarget(
-    '[aria-label="Live search"] button[title="Budget & new search"]',
-  );
-  if (budgetBtn) {
-    budgetBtn.click();
-    await waitForSelector(ctx, desiredSelector, signal, 5_000);
-  }
 }
 
 interface QuickGenerateState {
@@ -326,6 +297,18 @@ export const quickTourEntries: readonly QuickTourStepEntry[] = [
         { type: "wait", ms: 500 },
         {
           type: "click",
+          selector: '[data-tour="playtest-auto-menu"]',
+          when: (ctx) =>
+            Boolean(
+              ctx.resolveTarget(
+                '[data-tour="playtest-auto-menu"][aria-expanded="false"]',
+              ),
+            ),
+          moveMs: 240,
+          afterMs: 160,
+        },
+        {
+          type: "click",
           selector: '[data-tour="playtest-auto-50"]',
           moveMs: 460,
           afterMs: 4200,
@@ -431,8 +414,7 @@ export const quickTourEntries: readonly QuickTourStepEntry[] = [
         { type: "wait", ms: 600 },
         {
           type: "click",
-          selector:
-            '[data-tour="targets-features-card"] .studio-mix-table button:nth-child(2)',
+          selector: '[data-tour="targets-feature-row"]',
           moveMs: 440,
           hoverMs: 100,
           afterMs: 320,
@@ -588,22 +570,7 @@ export const quickTourEntries: readonly QuickTourStepEntry[] = [
         }
         await waitForGeneticReport(linesDraft, signal);
         if (signal.aborted) return;
-        await waitForGeneticCandidatePreview(linesDraft, signal);
-        if (signal.aborted) return;
-        if (!ctx.resolveTarget('[data-tour="optimize-apply"]')) {
-          ctx
-            .resolveTarget(
-              '[data-tour="optimize-candidates"] button[data-rank="1"]',
-            )
-            ?.click();
-        }
-        // On phones the open candidate sheet hides the genome behind it.
-        await waitForSelector(
-          ctx,
-          '[data-tour="optimize-genome"], [data-tour="optimize-apply"]',
-          signal,
-          5_000,
-        );
+        await prepareChampionApply(ctx, signal);
       },
       demoActions: [
         { type: "wait", ms: 900 },
@@ -1064,7 +1031,9 @@ export const quickTourEntries: readonly QuickTourStepEntry[] = [
       preparingMessage: "Checking frozen run evidence…",
       entry: { stage: "export", exportView: "Package", requiresRun: true },
       before: async (ctx, signal) => {
-        ctx.resolveTarget('[data-tour="playtest-back"]')?.click();
+        if (ctx.resolveTarget('[data-tour="playtest-cabinet"]')) {
+          ctx.resolveTarget('[data-tour="stage-export"]')?.click();
+        }
         await ctx.closeSheet?.(signal);
         await waitForSelector(
           ctx,

@@ -1,11 +1,19 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import type { FormEvent } from "react";
+import type { FormEvent, ReactNode } from "react";
 import { requireGenerationOwner } from "../runs/client";
 import { useGenerationSelection } from "../runs/selection";
 import type { SavedGenerationRun } from "../runs/selection";
-import { multiplier } from "../model/live-mix-display";
+import { useStudioValue } from "../model/draft";
+import type { StudioDraft } from "../model/draft";
+import type { LinesDraft } from "../model/lines-draft";
+import { usePhoneLayout } from "../stage-kit/sticky-chrome";
+import { RoundInspectorPortal, type RoundInspector } from "./round-inspector";
+import { decimalText, multiplier } from "../model/live-mix-display";
 import type { LinesAllocationLedger } from "../model/lines-allocation";
-import type { AllocationFraction } from "../round-contract/allocation-fraction";
+import {
+  quotient,
+  type AllocationFraction,
+} from "../round-contract/allocation-fraction";
 import { RoundBreakdown } from "./round-breakdown";
 import {
   isFreeSpinsAuthoring,
@@ -15,6 +23,7 @@ import {
 } from "./round-evidence";
 import { exampleAuthoring } from "./round-partition-example";
 import {
+  compositions,
   equalRoundWeights,
   matchesRound,
   mixConstraints,
@@ -23,7 +32,10 @@ import {
   reconcileRoundTargets,
 } from "../model/round-partitions";
 import { maxAssistedSeeds, retainedRoundSeeds } from "./round-run-evidence";
-import type { TargetRound } from "../model/round-partitions";
+import type {
+  RoundTargetConstraint,
+  TargetRound,
+} from "../model/round-partitions";
 import { rareVisitExample, RoundTargetControls } from "./round-target-controls";
 import { maxRoundTargets } from "../model/round-target-intent";
 import type { TargetRequest } from "../model/round-target-intent";
@@ -146,18 +158,33 @@ const statusText = {
     "Resolve the unallocated probability in the planned mix before checking its partitions.",
 };
 
-function ExampleTrials({ rounds }: { rounds: readonly TargetRound[] }) {
-  const [history, setHistory] = useState(() => ({
-    trials: [evaluate(rounds, [], undefined)],
+function ExampleTrials({
+  rounds,
+  check,
+  checked,
+}: {
+  rounds: readonly TargetRound[];
+  check: ReactNode;
+  checked: boolean;
+}) {
+  const initial = () => ({
+    rounds,
+    checked,
+    trials: [evaluate(rounds, [], undefined, undefined, checked)],
     index: 0,
-  }));
+  });
+  const [history, setHistory] = useState(initial);
+  if (history.rounds !== rounds || history.checked !== checked)
+    setHistory(initial());
   const trial = history.trials[history.index];
   if (!trial) throw new Error("Missing target calculation.");
   const apply = (requests: readonly TargetRequest[]) => {
     setHistory(({ trials, index }) => ({
+      rounds,
+      checked,
       trials: [
         ...trials.slice(Math.max(0, index - 31), index + 1),
-        evaluate(rounds, requests, undefined, trials[index]),
+        evaluate(rounds, requests, undefined, trials[index], checked),
       ],
       index: Math.min(index + 1, 32),
     }));
@@ -165,34 +192,42 @@ function ExampleTrials({ rounds }: { rounds: readonly TargetRound[] }) {
   const move = (by: number) =>
     setHistory((state) => ({ ...state, index: state.index + by }));
   return (
-    <>
-      <div className="studio-preview-actions">
-        <button
-          type="button"
-          className="studio-preview-soft"
-          onClick={() => apply([rareVisitExample])}
-        >
-          Try 1 in 150
-        </button>
-        <button
-          type="button"
-          className="studio-preview-outline"
-          disabled={history.index === 0}
-          onClick={() => move(-1)}
-        >
-          Undo round targets
-        </button>
-        <button
-          type="button"
-          className="studio-preview-outline"
-          disabled={history.index === history.trials.length - 1}
-          onClick={() => move(1)}
-        >
-          Redo round targets
-        </button>
-      </div>
-      <RoundTargets rounds={rounds} trial={trial} apply={apply} />
-    </>
+    <RoundTargets
+      rounds={rounds}
+      trial={trial}
+      apply={apply}
+      check={check}
+      active={rounds.length > 0}
+      actions={
+        rounds.length > 0 && (
+          <div className="studio-round-actions">
+            <button
+              type="button"
+              className="button button-secondary"
+              onClick={() => apply([rareVisitExample])}
+            >
+              Try 1 in 150
+            </button>
+            <button
+              type="button"
+              className="button button-secondary"
+              disabled={history.index === 0}
+              onClick={() => move(-1)}
+            >
+              Undo round targets
+            </button>
+            <button
+              type="button"
+              className="button button-secondary"
+              disabled={history.index === history.trials.length - 1}
+              onClick={() => move(1)}
+            >
+              Redo round targets
+            </button>
+          </div>
+        )
+      }
+    />
   );
 }
 
@@ -201,11 +236,19 @@ function ActiveTargets({
   applied,
   active,
   checked = false,
+  check,
+  evidenceDetails,
+  inspector,
+  featureName,
 }: {
   rounds: readonly TargetRound[];
   applied: AppliedTargets;
   active: boolean;
   checked?: boolean;
+  check?: ReactNode;
+  evidenceDetails?: ReactNode;
+  inspector?: RoundInspector | undefined;
+  featureName: string;
 }) {
   const { ledger, requests, change } = applied;
   const trial = useMemo(
@@ -219,6 +262,10 @@ function ActiveTargets({
       apply={change}
       ledger={ledger}
       active={active}
+      check={check}
+      evidenceDetails={evidenceDetails}
+      inspector={inspector}
+      featureName={featureName}
     />
   );
 }
@@ -228,117 +275,414 @@ function RoundTargets({
   trial,
   apply,
   ledger,
-  active = true,
+  active,
+  check,
+  evidenceDetails,
+  actions,
+  inspector,
+  featureName = "Free Spins",
 }: {
   rounds: readonly TargetRound[];
   trial: Trial;
   apply: (requests: readonly TargetRequest[]) => void;
   ledger?: LinesAllocationLedger;
-  active?: boolean;
+  active: boolean;
+  check?: ReactNode;
+  evidenceDetails?: ReactNode;
+  actions?: ReactNode;
+  inspector?: RoundInspector | undefined;
+  featureName?: string;
 }) {
+  const title = useId();
+  const checkTitle = useId();
+  const [exampleAdd, setExampleAdd] = useState(false);
   const optionalLedger = ledger ? { ledger } : {};
   const full = trial.requests.length >= maxRoundTargets;
   const { payouts } = partitionRounds(rounds, trial.weights, ledger?.wager);
   const aboveCap = ledger
     ? rounds.filter(({ base, bonus }) => base + bonus > ledger.cap).length
     : 0;
-  return (
+  const requestIndex =
+    inspector?.selected?.kind === "round-request"
+      ? trial.requests.findIndex(
+          (request, index) =>
+            requestKey(request, index) === inspector.selected?.id,
+        )
+      : -1;
+  const request = trial.requests[requestIndex];
+  const adding = inspector
+    ? inspector.selected?.kind === "round-add"
+    : exampleAdd;
+  const controls = active && adding && (
     <>
-      <div className="studio-round-status" role="status">
-        {aboveCap > 0 && (
-          <p>
-            {aboveCap} {aboveCap === 1 ? "round exceeds" : "rounds exceed"} the
-            planned payout range.
-          </p>
-        )}
-        <p>
-          {active
-            ? statusText[trial.status]
-            : "Enable Free Spins to replay the current targets."}
-        </p>
-        {trial.missing && (
-          <ul>
-            {trial.missing.map((label) => (
-              <li key={label}>{label}</li>
-            ))}
-          </ul>
-        )}
-        {trial.basis === "previous" && (
-          <p>Showing the last feasible weights.</p>
-        )}
-        {trial.basis === "evidence" &&
-          rounds.length > 0 &&
-          trial.status !== "evidence" && (
-            <p>Showing equal-weight seed evidence.</p>
-          )}
-      </div>
-      {rounds.length > 0 && aboveCap === 0 && (
-        <RoundBreakdown
-          rounds={rounds}
-          weights={trial.weights}
-          {...optionalLedger}
-        />
-      )}
-      <details className="studio-round-branch">
-        <summary>
-          Joint round targets
-          {trial.requests.length ? " · " + trial.requests.length : ""}
-        </summary>
+      <div>
+        <h3 className="ui-heading">New round target</h3>
         {ledger && (
-          <p>
-            Every calculation includes the current planned payout chances and
-            known range contributions.
-          </p>
+          <p className="ui-label">Counts together with the planned mix</p>
         )}
-        <ul className="studio-round-requests">
-          {trial.requests.map(({ label }, index) => (
-            <li key={index}>
-              <span>{label}</span>
-              <button
-                type="button"
-                className="studio-preview-outline"
-                aria-label={"Remove target " + (index + 1)}
-                onClick={() =>
-                  apply(
-                    trial.requests.filter((_, position) => index !== position),
-                  )
-                }
-              >
-                Remove
-              </button>
-            </li>
-          ))}
-        </ul>
-        {full && (
-          <p>
-            Remove a target to add another. This check accepts up to 16
-            requests.
-          </p>
-        )}
-        {active && (
-          <RoundTargetControls
-            payouts={payouts}
-            {...optionalLedger}
-            disabled={full}
-            onAdd={(request) => apply([...trial.requests, request])}
-          />
-        )}
-      </details>
+      </div>
+      <RoundTargetControls
+        payouts={payouts}
+        {...optionalLedger}
+        disabled={full || Boolean(inspector?.disabled)}
+        featureName={featureName}
+        onAdd={(entry) => {
+          if (full || inspector?.disabled) return;
+          apply([...trial.requests, entry]);
+          if (inspector)
+            inspector.inspect({
+              kind: "round-request",
+              id: requestKey(entry, trial.requests.length),
+            });
+          else setExampleAdd(false);
+        }}
+      />
     </>
   );
+
+  function remove(index: number) {
+    apply(trial.requests.filter((_, position) => index !== position));
+    if (inspector) inspector.inspect({ kind: "feature-target", id: "feature" });
+  }
+
+  const inspectedRow = request && roundTargetRow(request, featureName);
+  const inspectedScope = request?.constraints[0]?.scope;
+  return (
+    <>
+      <section
+        className="ui-panel studio-round-targets"
+        aria-labelledby={title}
+      >
+        <div className="studio-payout-panel-head">
+          <h2 className="ui-heading" id={title}>
+            Round targets
+          </h2>
+          <span className="ui-chip">
+            {trial.requests.length} of {maxRoundTargets}
+          </span>
+          {actions}
+          {active && (
+            <button
+              type="button"
+              className="button button-secondary studio-round-add"
+              disabled={full || Boolean(inspector?.disabled)}
+              onClick={() =>
+                inspector
+                  ? inspector.inspect({ kind: "round-add", id: "new" })
+                  : setExampleAdd(!exampleAdd)
+              }
+            >
+              <span aria-hidden="true">+</span> Add target
+            </button>
+          )}
+        </div>
+        {full && (
+          <p className="studio-round-note">Remove a target to add another.</p>
+        )}
+        {trial.requests.length > 0 ? (
+          <>
+            <div
+              className="studio-round-request-row studio-round-request-head ui-label"
+              aria-hidden="true"
+            >
+              <span>Target</span>
+              <span>Applies to</span>
+              <span>Value</span>
+            </div>
+            <ul
+              className="studio-round-requests"
+              aria-label="Applied round targets"
+            >
+              {trial.requests.map((item, index) => {
+                const id = requestKey(item, index);
+                const { label, scope, value, featureTarget } = roundTargetRow(
+                  item,
+                  featureName,
+                );
+                return (
+                  <li key={id}>
+                    {inspector ? (
+                      <button
+                        type="button"
+                        className="studio-round-request-row"
+                        aria-pressed={requestIndex === index}
+                        onClick={() =>
+                          inspector.inspect(
+                            featureTarget
+                              ? { kind: "feature-target", id: "feature" }
+                              : { kind: "round-request", id },
+                          )
+                        }
+                      >
+                        <span>{label}</span>
+                        <span className="ui-label">{scope}</span>
+                        <span>{value}</span>
+                      </button>
+                    ) : (
+                      <>
+                        <span>{label}</span>
+                        <button
+                          type="button"
+                          className="button button-secondary"
+                          aria-label={"Remove target " + (index + 1)}
+                          onClick={() => remove(index)}
+                        >
+                          Remove
+                        </button>
+                      </>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          </>
+        ) : (
+          <p className="studio-round-note">
+            None yet. A feature target shows here too, beside any other target
+            for complete rounds.
+          </p>
+        )}
+        {inspector ? (
+          <RoundInspectorPortal draft={inspector.draft}>
+            {controls}
+            {inspectedRow && (
+              <>
+                <h3 className="ui-heading">{inspectedRow.label}</h3>
+                <p className="ui-label">
+                  Round target {requestIndex + 1} of {trial.requests.length}
+                </p>
+                <dl className="studio-round-target-facts">
+                  <div>
+                    <dt>Target scope</dt>
+                    <dd>
+                      {inspectedRow.details
+                        ? inspectedRow.scope
+                        : roundConstraintScope(
+                            inspectedScope,
+                            featureName,
+                            true,
+                          )}
+                    </dd>
+                  </div>
+                  {inspectedRow.value && (
+                    <div>
+                      <dt>Target value</dt>
+                      <dd>{inspectedRow.value}</dd>
+                    </div>
+                  )}
+                  {inspectedRow.details?.map(
+                    ({ label, scope, value }, index) => (
+                      <div key={index}>
+                        <dt>{label}</dt>
+                        <dd>
+                          {scope} · {value}
+                        </dd>
+                      </div>
+                    ),
+                  )}
+                </dl>
+                <button
+                  type="button"
+                  className="button button-secondary"
+                  onClick={() => remove(requestIndex)}
+                  disabled={inspector.disabled}
+                >
+                  Remove target
+                </button>
+                <p className="ui-label">
+                  To change a target, remove it and add it again.
+                </p>
+              </>
+            )}
+            {inspector.selected?.kind === "round-request" && !request && (
+              <p className="ui-label">Select a round target to inspect it.</p>
+            )}
+          </RoundInspectorPortal>
+        ) : (
+          controls && <div className="studio-round-inspector">{controls}</div>
+        )}
+      </section>
+      {check && (
+        <section
+          className="ui-panel studio-round-check"
+          aria-labelledby={checkTitle}
+        >
+          <div className="studio-payout-panel-head">
+            <h2 className="ui-heading" id={checkTitle}>
+              Round check
+            </h2>
+            <span
+              className={`ui-chip studio-round-chip ${trial.status === "feasible" ? "studio-round-fit" : trial.status === "pending" || trial.status === "evidence" ? "" : "studio-round-warning"}`}
+            >
+              {trial.status === "feasible"
+                ? `Adds up exactly on ${rounds.length} seeds`
+                : trial.status === "pending"
+                  ? "Not checked"
+                  : `${rounds.length} seeds · ${trial.basis === "previous" ? "last feasible weights" : "equal weight"}`}
+            </span>
+          </div>
+          <div className="studio-round-check-body">
+            {check}
+            {trial.status !== "pending" && (
+              <div className="studio-round-status" role="status">
+                {aboveCap > 0 && (
+                  <p>
+                    {aboveCap}{" "}
+                    {aboveCap === 1 ? "round exceeds" : "rounds exceed"} the
+                    planned payout range.
+                  </p>
+                )}
+                <p>{statusText[trial.status]}</p>
+                {trial.missing && (
+                  <ul>
+                    {trial.missing.map((label) => (
+                      <li key={label}>{label}</li>
+                    ))}
+                  </ul>
+                )}
+                {trial.basis === "previous" && (
+                  <p>Showing the last feasible weights.</p>
+                )}
+                {trial.basis === "evidence" &&
+                  rounds.length > 0 &&
+                  trial.status !== "evidence" && (
+                    <p>Showing equal-weight seed evidence.</p>
+                  )}
+              </div>
+            )}
+            {rounds.length > 0 && aboveCap === 0 && (
+              <RoundBreakdown
+                rounds={rounds}
+                weights={trial.weights}
+                {...optionalLedger}
+                featureName={featureName}
+                inspector={inspector}
+              />
+            )}
+          </div>
+          {evidenceDetails}
+        </section>
+      )}
+    </>
+  );
+}
+
+type RoundTargetDisplay = ReturnType<typeof roundConstraintRow> & {
+  featureTarget?: boolean;
+  details?: readonly ReturnType<typeof roundConstraintRow>[];
+};
+
+function roundTargetRow(
+  request: TargetRequest,
+  name: string,
+): RoundTargetDisplay {
+  const visits = request.constraints.find(
+    (c) => !c.scope && c.metric === "visits" && c.relation === "=",
+  )?.value;
+  const bonus = request.constraints.find(
+    (c) => !c.scope && c.metric === "bonus" && c.relation === "=",
+  )?.value;
+  if (visits?.numerator && bonus && request.constraints.length === 2) {
+    return {
+      featureTarget: true,
+      label: `${name === "All features" ? "Feature" : name} entry and average`,
+      scope: "All paid rounds",
+      value: `1 in ${decimalText(quotient({ numerator: 1n, denominator: 1n }, visits), 1n, 4)} · ${decimalText(quotient(bonus, visits))}×`,
+    };
+  }
+  const [first] = request.constraints;
+  if (first && request.constraints.length === 1) {
+    return roundConstraintRow(first, name);
+  }
+  return {
+    label: request.label.replaceAll("Free Spins", name),
+    scope: request.constraints.every(({ scope }) => !scope)
+      ? "All paid rounds"
+      : "Selected rounds",
+    value: "",
+    details: request.constraints.map((constraint) =>
+      roundConstraintRow(constraint, name, true),
+    ),
+  };
+}
+
+function roundConstraintRow(
+  { scope, metric, relation, value }: RoundTargetConstraint,
+  featureName: string,
+  includeFullPattern = false,
+) {
+  const label = {
+    chance: "Round chance (%)",
+    payout: "Round RTP points",
+    base: "Base RTP points",
+    bonus: `${featureName} RTP points`,
+    visits: `${featureName} entry chance (%)`,
+    extensions: "Extensions per paid round",
+    secondMoment: "Payout second moment (wager²)",
+  }[metric];
+  const comparison = { "=": "exactly", ">=": "at least", "<=": "at most" }[
+    relation
+  ];
+  const pct = metric === "chance" || metric === "visits";
+  const scale =
+    pct || metric === "payout" || metric === "base" || metric === "bonus"
+      ? 100n
+      : 1n;
+  return {
+    label,
+    scope: roundConstraintScope(scope, featureName, includeFullPattern),
+    value: `${comparison} ${decimalText(value, scale)}${pct ? "%" : ""}`,
+  };
+}
+
+function roundConstraintScope(
+  scope: RoundTargetConstraint["scope"],
+  featureName: string,
+  includeFullPattern: boolean,
+) {
+  if (!scope) return "All paid rounds";
+  const { lower, upper, composition, pattern } = scope;
+  const payout =
+    lower === undefined
+      ? upper === undefined
+        ? undefined
+        : `${multiplier(upper)} or less`
+      : upper === undefined
+        ? `${multiplier(lower)} or more`
+        : lower === upper
+          ? `${multiplier(lower)} payout`
+          : `${multiplier(lower)}–${multiplier(upper)}`;
+  return (
+    [
+      payout,
+      composition &&
+        compositions[composition].replaceAll("Free Spins", featureName),
+      pattern &&
+        `Pattern ${includeFullPattern ? pattern : pattern.slice(0, 8)}`,
+    ]
+      .filter(Boolean)
+      .join(" · ") || "All paid rounds"
+  );
+}
+
+function requestKey(request: TargetRequest, index: number) {
+  return `${index}:${request.label}`;
 }
 
 function EvidencePanel({
   authoring,
   applied,
   selected,
+  inspector,
+  featureName = "Free Spins",
 }: {
   authoring: string;
   applied?: AppliedTargets;
   selected?: { owner: string; run: SavedGenerationRun };
+  inspector?: RoundInspector;
+  featureName?: string;
 }) {
   const [evidence, setEvidence] = useState<{
-    revision: number;
     value: Evidence;
     source?: {
       id: string;
@@ -347,6 +691,10 @@ function EvidencePanel({
       omittedScopes: readonly string[];
     };
   }>();
+  const phone = usePhoneLayout();
+  const [seedsText, setSeedsText] = useState(applied ? "" : "0, 3, 6");
+  const [limitText, setLimitText] = useState<string>();
+  const [lastSeeds, setLastSeeds] = useState("");
   const maxStepLimit = useMemo(
     () => maxRoundEvidenceSteps(authoring),
     [authoring],
@@ -420,9 +768,13 @@ function EvidencePanel({
       );
       if (run && selected)
         await requireGenerationOwner(selected.owner, controller.signal);
-      if (!controller.signal.aborted)
-        setEvidence((previous) => ({
-          revision: (previous?.revision ?? 0) + 1,
+      if (!controller.signal.aborted) {
+        setLastSeeds(
+          run
+            ? seeds.map((seed) => seed.slice(0, 12) + "…").join(", ")
+            : seedsText,
+        );
+        setEvidence({
           value,
           ...(run && selected
             ? {
@@ -434,7 +786,8 @@ function EvidencePanel({
                 },
               }
             : {}),
-        }));
+        });
+      }
     } catch (error) {
       if (!controller.signal.aborted)
         setError(
@@ -448,60 +801,100 @@ function EvidencePanel({
   }
 
   const value = evidence?.value;
-  return (
-    <>
-      <form
-        className="studio-round-form"
-        onChange={clearEvidence}
-        onSubmit={(event) => void replay(event)}
-      >
-        <label>
-          Seeds
-          <input
-            name="seeds"
-            required
-            maxLength={2080}
-            defaultValue={applied ? "" : "0, 3, 6"}
-          />
-        </label>
-        <label>
-          Step limit
-          <input
-            name="step-limit"
-            type="number"
-            min={1}
-            max={maxStepLimit}
-            defaultValue={maxStepLimit}
-            required
-          />
-        </label>
-        <p>
-          Enter up to 32 decimal or full hexadecimal seeds, separated by spaces
-          or commas.
-        </p>
-        <div className="studio-preview-actions">
-          <button className="studio-preview-soft" disabled={pending}>
-            Replay seeds
+  const form = (
+    <form
+      className="studio-round-form studio-round-replay"
+      onChange={clearEvidence}
+      onSubmit={(event) => void replay(event)}
+    >
+      <label>
+        Seeds
+        <input
+          name="seeds"
+          required
+          maxLength={2080}
+          value={seedsText}
+          onChange={({ currentTarget }) => setSeedsText(currentTarget.value)}
+        />
+      </label>
+      <label>
+        Step limit
+        <input
+          name="step-limit"
+          type="number"
+          min={1}
+          max={maxStepLimit}
+          value={limitText ?? maxStepLimit}
+          onChange={({ currentTarget }) => setLimitText(currentTarget.value)}
+          required
+        />
+      </label>
+      <p>
+        Enter up to 32 decimal or full hexadecimal seeds, separated by spaces or
+        commas.
+      </p>
+      <div className="studio-preview-actions">
+        <button
+          className="button button-secondary"
+          disabled={pending || Boolean(inspector?.disabled)}
+        >
+          Replay seeds
+        </button>
+        {selected && (
+          <button
+            className="button button-secondary"
+            disabled={pending || Boolean(inspector?.disabled)}
+            formNoValidate
+            value="retained"
+          >
+            Use run seeds
           </button>
-          {selected && (
-            <button
-              className="studio-preview-outline"
-              disabled={pending}
-              formNoValidate
-              value="retained"
-            >
-              Replay selected run seeds
-            </button>
-          )}
-        </div>
-        {applied && (
-          <p>
-            {selected
-              ? `Selected run ${selected.run.id.slice(0, 8)}. Replay up to ${maxAssistedSeeds} retained seeds across its payout buckets.`
-              : "Open a saved result in Generate to use its retained seeds."}
-          </p>
         )}
-      </form>
+      </div>
+      {applied && (
+        <p>
+          {selected
+            ? `Selected run ${selected.run.id.slice(0, 8)}. Replay up to ${maxAssistedSeeds} retained seeds across its payout buckets.`
+            : "Open a saved result in Generate to use its retained seeds."}
+        </p>
+      )}
+    </form>
+  );
+  const check = (
+    <>
+      {phone && inspector ? (
+        <>
+          <div className="studio-round-seed-summary">
+            <div>
+              <span className="ui-label">Seeds</span>
+              <strong title={lastSeeds}>
+                {(value ? lastSeeds : seedsText) || "None entered"}
+              </strong>
+            </div>
+            <button
+              type="button"
+              className="button button-secondary"
+              onClick={() => inspector.inspect({ kind: "round-seeds", id: "" })}
+            >
+              {seedsText || lastSeeds ? "Edit seeds" : "Enter seeds"}
+            </button>
+          </div>
+          {inspector.selected?.kind === "round-seeds" && (
+            <RoundInspectorPortal draft={inspector.draft}>
+              <h3 className="ui-heading">Seeds to replay</h3>
+              {form}
+              {pending && <p role="status">Replaying complete rounds…</p>}
+              {error && (
+                <p role="alert" className="studio-round-error">
+                  {error}
+                </p>
+              )}
+            </RoundInspectorPortal>
+          )}
+        </>
+      ) : (
+        form
+      )}
       {pending && (
         <p className="studio-round-status" role="status">
           Replaying complete rounds…
@@ -512,8 +905,15 @@ function EvidencePanel({
           {error}
         </p>
       )}
+    </>
+  );
+  const evidenceDetails = (
+    <>
       {value && (
-        <div className="studio-round-status" role="status">
+        <div
+          className="studio-round-status studio-round-evidence-summary"
+          role="status"
+        >
           <p>
             {value.rounds.length} complete{" "}
             {value.rounds.length === 1 ? "round" : "rounds"}.{" "}
@@ -568,21 +968,41 @@ function EvidencePanel({
           )}
         </div>
       )}
-      {applied ? (
-        <ActiveTargets
-          key={evidence?.revision}
-          rounds={value?.rounds ?? noRounds}
-          applied={applied}
-          active
-          checked={Boolean(value)}
-        />
-      ) : (
-        value &&
-        value.rounds.length > 0 && (
-          <ExampleTrials key={evidence.revision} rounds={value.rounds} />
-        )
-      )}
     </>
+  );
+  return applied ? (
+    <ActiveTargets
+      rounds={value?.rounds ?? noRounds}
+      applied={applied}
+      active
+      checked={Boolean(value)}
+      check={check}
+      evidenceDetails={evidenceDetails}
+      featureName={featureName}
+      inspector={inspector}
+    />
+  ) : (
+    <ExampleTrials
+      rounds={value?.rounds ?? noRounds}
+      check={
+        <>
+          {check}
+          {evidenceDetails}
+        </>
+      }
+      checked={Boolean(value)}
+    />
+  );
+}
+
+export function FreeSpinsRoundExample() {
+  return (
+    <div className="studio-round-partitions">
+      <p>
+        A sample game with real seeded replays, separate from your planned mix.
+      </p>
+      <EvidencePanel authoring={exampleAuthoring} />
+    </div>
   );
 }
 
@@ -590,60 +1010,61 @@ export function RoundPartitionView({
   authoring,
   applied,
   revisionKey,
+  featureName,
+  draft,
+  inspect,
+  disabled,
 }: {
   authoring: string;
   applied: AppliedTargets;
   revisionKey: string;
+  featureName: string;
+  draft: StudioDraft<LinesDraft>;
+  inspect: RoundInspector["inspect"];
+  disabled: boolean;
 }) {
-  const title = useId();
   const active = isFreeSpinsAuthoring(authoring);
   const selection = useGenerationSelection();
   const selected = selection?.current
     ? { owner: selection.owner, run: selection.current }
     : undefined;
+  const inspector = {
+    draft,
+    inspect,
+    selected: useStudioValue(draft.selection),
+    disabled,
+  };
+  if (!active && !applied.requests.length) return null;
   return (
-    <section
-      className="studio-preview-card studio-round-partitions"
-      aria-labelledby={title}
-    >
-      <h2 id={title}>Complete-round partitions</h2>
-      {(active || applied.requests.length > 0) && (
-        <details>
-          <summary>Current game's round targets</summary>
-          <p>
-            Applied targets are part of the planned mix. Replay seeds from this
-            game to check how their round weights reconcile.
-          </p>
-          {active ? (
-            <EvidencePanel
-              key={
-                revisionKey +
-                (selected
-                  ? [
-                      selected.owner,
-                      selected.run.id,
-                      selected.run.inputDigest,
-                      selected.run.resultDigest,
-                    ].join("/")
-                  : "")
-              }
-              authoring={authoring}
-              applied={applied}
-              {...(selected ? { selected } : {})}
-            />
-          ) : (
-            <ActiveTargets rounds={noRounds} applied={applied} active={false} />
-          )}
-        </details>
+    <div className="studio-round-partitions">
+      {active ? (
+        <EvidencePanel
+          key={
+            revisionKey +
+            (selected
+              ? [
+                  selected.owner,
+                  selected.run.id,
+                  selected.run.inputDigest,
+                  selected.run.resultDigest,
+                ].join("/")
+              : "")
+          }
+          authoring={authoring}
+          applied={applied}
+          inspector={inspector}
+          featureName={featureName}
+          {...(selected ? { selected } : {})}
+        />
+      ) : (
+        <ActiveTargets
+          rounds={noRounds}
+          applied={applied}
+          active={false}
+          inspector={inspector}
+          featureName={featureName}
+        />
       )}
-      <details>
-        <summary>Free Spins example</summary>
-        <p>
-          Explore a synthetic game with real seeded replays. These trials are
-          separate from the current planned mix.
-        </p>
-        <EvidencePanel authoring={exampleAuthoring} />
-      </details>
-    </section>
+    </div>
   );
 }

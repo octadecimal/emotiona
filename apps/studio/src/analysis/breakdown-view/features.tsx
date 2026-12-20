@@ -3,7 +3,6 @@ import type { LinesDraft } from "../../model/lines-draft";
 import {
   zeroFraction,
   subtractFraction,
-  modeColorAt,
   shareFraction,
   isHoldSpinFeature,
   summarizeHoldSpinAwards,
@@ -34,15 +33,15 @@ export function Features({
   const modes = [
     {
       label: "Base game",
-      color: modeColorAt(0),
+      color: "var(--color-muted)",
       rtp: baseRtp,
       entryText: "Every",
       visitsText: "1",
       feature: null as Breakdown["features"][number] | null,
     },
-    ...report.features.map((feature, index) => ({
+    ...report.features.map((feature) => ({
       label: feature.path.join(" / "),
-      color: modeColorAt(index + 1),
+      color: "var(--color-bucket-5)",
       rtp: feature.rtp,
       entryText: null as string | null,
       visitsText: null as string | null,
@@ -194,7 +193,7 @@ export function Features({
             )}
 
             <div className="analysis-feature-details">
-              {report.features.map((feature, index) => {
+              {report.features.map((feature) => {
                 const {
                   path,
                   entryProbability,
@@ -206,7 +205,7 @@ export function Features({
                   retriggers,
                   resets,
                 } = feature;
-                const color = modeColorAt(index + 1);
+                const color = "var(--color-bucket-5)";
                 const pct = Math.max(
                   0,
                   Math.min(100, ((approximate(rtp) * 100) / maxModeRtp) * 100),

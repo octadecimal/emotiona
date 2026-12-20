@@ -617,7 +617,7 @@ describe("navigation shell rail, phone offsets, and stage locking", () => {
     expect(
       screen.getByRole("navigation", { name: "Studio stages" }),
     ).toBeVisible();
-    await user.click(screen.getByRole("button", { name: "← Back to Game" }));
+    await user.click(screen.getByRole("button", { name: "Game" }));
 
     rerender(renderShell(false));
     expect(root.style.scrollPaddingTop).toBe("");
@@ -2361,6 +2361,17 @@ describe("StageInspector portal contract, and inspector isolation", () => {
               requires: [],
               View: () => null,
               actionState: () => ready,
+              scrollWorkspace: true,
+              heading: () =>
+                ready.get()
+                  ? {
+                      badge: "Verified",
+                      inspectorAction: {
+                        label: "Inspect search",
+                        onClick: vi.fn(),
+                      },
+                    }
+                  : undefined,
               actions: () => ({
                 primary: {
                   label: ready.get() ? "Apply result" : "Stop search",
@@ -2389,6 +2400,10 @@ describe("StageInspector portal contract, and inspector isolation", () => {
       "button-primary",
     );
     expect(screen.getByText("Search complete")).toBeVisible();
+    expect(screen.getByText("Verified")).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "Inspect search" }),
+    ).toBeVisible();
     expect(draft.revision.get()).toBe(revision);
     expect(draft.selection.get()).toBeNull();
   });
@@ -2461,13 +2476,33 @@ describe("StageInspector portal contract, and inspector isolation", () => {
 
     function MobileStage({ draft: d }: EditorProps<number>) {
       const { openInspector, closeInspector } = useStageInspector();
+      const [explicitFocus, setExplicitFocus] = useState(false);
       return (
         <div>
-          <button type="button" onClick={openInspector}>
+          <button
+            type="button"
+            onClick={(event) => {
+              setExplicitFocus(event.detail === 0);
+              openInspector();
+            }}
+          >
             Inspect detail
           </button>
           <StageInspector title="Stage details">
             <p>Portaled mobile body</p>
+            <div data-inspector-focus-request={explicitFocus ? "" : undefined}>
+              <button type="button" data-inspector-entry="" disabled>
+                Disabled entry
+              </button>
+              <div hidden>
+                <button type="button" data-inspector-entry="">
+                  Hidden entry
+                </button>
+              </div>
+              <button type="button" data-inspector-entry="">
+                Edit detail
+              </button>
+            </div>
             <button
               type="button"
               onClick={() => d.setPending(true, "optimize")}
@@ -2512,6 +2547,11 @@ describe("StageInspector portal contract, and inspector isolation", () => {
     const dialog = screen.getByRole("dialog", { name: "Stage details" });
     expect(dialog).toBeVisible();
     expect(within(dialog).getByText("Portaled mobile body")).toBeVisible();
+    await waitFor(() =>
+      expect(
+        within(dialog).getByRole("tab", { name: "Inspector" }),
+      ).toHaveFocus(),
+    );
 
     await user.click(
       within(dialog).getByRole("button", { name: "Mark pending" }),
@@ -2526,14 +2566,22 @@ describe("StageInspector portal contract, and inspector isolation", () => {
     await user.click(within(dialog).getByRole("button", { name: "Done" }));
     expect(screen.queryByRole("dialog")).toBeNull();
 
-    // Reopen and verify closeInspector() closes InspectorSheet on mobile.
-    await user.click(screen.getByRole("button", { name: "Inspect detail" }));
+    // Keyboard entry requests the editor. Closing still returns to the opener.
+    const opener = screen.getByRole("button", { name: "Inspect detail" });
+    opener.focus();
+    await user.keyboard("{Enter}");
     const reopened = screen.getByRole("dialog", { name: "Stage details" });
     expect(reopened).toBeVisible();
+    await waitFor(() =>
+      expect(
+        within(reopened).getByRole("button", { name: "Edit detail" }),
+      ).toHaveFocus(),
+    );
     await user.click(
       within(reopened).getByRole("button", { name: "Close from stage" }),
     );
     expect(screen.queryByRole("dialog")).toBeNull();
+    await waitFor(() => expect(opener).toHaveFocus());
   });
 });
 
@@ -2908,7 +2956,7 @@ describe("status footerSummary hook, Overview Shuffle grid, and header draft con
     expect(persistedWide.layoutWidth).toBe("wide");
   });
 
-  it("mounts Preferences in Playtest header and marks main inert when phone Preferences sheet is open", async () => {
+  it("opens Preferences from the shared menu during Playtest and marks main inert when phone Preferences sheet is open", async () => {
     const user = userEvent.setup();
     const media = createMediaController(false);
     const playtestRegistry: StudioRegistry<number> = {
@@ -2920,7 +2968,7 @@ describe("status footerSummary hook, Overview Shuffle grid, and header draft con
       playtest: () => <p>Playtest body</p>,
     };
 
-    const { container } = render(
+    render(
       <StudioShell
         available={["game"]}
         draft={createStudioDraft(1, Number, "base")}
@@ -2940,25 +2988,23 @@ describe("status footerSummary hook, Overview Shuffle grid, and header draft con
       }),
     );
     expect(screen.getByText("Playtest body")).toBeVisible();
-    const playtestActions = container.querySelector(
-      ".studio-playtest-header-actions",
+    await user.click(
+      within(screen.getByRole("banner")).getByRole("button", {
+        name: source.name,
+      }),
     );
-    expect(playtestActions).not.toBeNull();
-    const prefsBtn = within(playtestActions as HTMLElement).getByRole(
-      "button",
-      { name: "Preferences" },
-    );
-    await user.click(prefsBtn);
+    await user.click(screen.getByRole("button", { name: "Preferences" }));
     expect(
       screen.getByRole("dialog", { name: "Studio preferences" }),
     ).toBeVisible();
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("dialog")).toBeNull();
 
-    // Switch to phone: opening Preferences bottom sheet from Playtest header marks <main> inert and restores focus on close.
+    // Switch to phone: opening Preferences bottom sheet from More marks <main> inert and restores focus on close.
     media.setPhone(true);
-    const phonePrefsBtn = screen.getByRole("button", { name: "Preferences" });
-    await user.click(phonePrefsBtn);
+    const more = screen.getByRole("button", { name: "More" });
+    await user.click(more);
+    await user.click(screen.getByRole("button", { name: "Preferences" }));
     expect(
       screen.getByRole("dialog", { name: "Studio preferences" }),
     ).toBeVisible();
@@ -2966,7 +3012,7 @@ describe("status footerSummary hook, Overview Shuffle grid, and header draft con
     await user.click(screen.getByRole("button", { name: "Close preferences" }));
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(screen.getByRole("main")).not.toHaveAttribute("inert");
-    expect(phonePrefsBtn).toHaveFocus();
+    expect(more).toHaveFocus();
   });
 
   it("does not write preferences to localStorage in tour sandbox mode even when co-mounted with a hidden personal shell", async () => {
