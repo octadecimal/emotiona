@@ -66,6 +66,8 @@ Natural, planned and final are the same quantity at three moments, so they take 
 - **Desktop:** Legend and a one-line note sit under the chart.
 - **Phone:** The same chart, five groups across. The legend wraps.
 
+In Analyze, each range or payout chart control announces its series and values. The exact payouts chart uses a labelled log scale. Its rows use the same figures, including unavailable values, and keep the planned figure in the inspector on phone.
+
 ### Rule 5: One place for the next step
 
 Every stage declares one primary action and at most two secondary ones. The shell places them. While a run is in progress nothing is filled: Pause is secondary and the progress bar carries the mint.
@@ -90,6 +92,8 @@ Collections are hairline-divided rows inside a single panel, never a card per it
 
 - **Desktop:** The inspector is a persistent 320px right column with Inspector and Preview tabs, plus further tabs for Math, Issues and Jobs. Rows show hover.
 - **Phone:** Rows are two-line with a chevron. The same inspector content opens as a bottom sheet. Done returns focus to the opening row. More › Inspector also opens the tabs when there is no row to select.
+
+Symbols pairs a read-only weight table with a share bar in the symbols' art colours. The phone row keeps weight as the figure and puts tier and clustering beneath the name and payout beneath the weight. The inspector shows pays and stops with links that carry the selected symbol to Paytable or Reels.
 
 Register panel views through `StudioRegistry.panels` and stage-specific editors through `StageInspector`. Switching tabs keeps inspector input mounted, including unapplied changes. Arrow keys, Home and End move among available tabs. Finish or discard an unapplied edit before dismissing the sheet. Rotating an open sheet into the desktop inspector retains the editor and its unapplied input. Between 641px and 1000px the inspector opens on demand below the stage header so stage actions and connection recovery remain accessible.
 
@@ -217,6 +221,12 @@ One mint fill per screen. Height `--control-height`, radius 8, side padding 12px
 
 Disabled is 42% opacity and takes no pointer. A disabled primary button is instead raised, with a `--color-line` border and muted text at full opacity.
 
+### Tour steps
+
+A 2px `--color-foreground` outline marks the target against a 60% dim layer. The 340px desktop panel sits beside it. The phone sheet replaces the dock above the 64px stage bar. Reserve its measured height when scrolling a control into view. When a modal inspector opens, keep the card inside its focus trap.
+
+Use a 3px mint line for step progress. The live tour puts the stage and step in the eyebrow and the remaining time beside Pause. Next is the only filled action during playback. End tour stays quiet. Reduced motion starts paused and hides the virtual cursor.
+
 ### Fields
 
 - **Text and number:** `--control-height`, well fill, strong outline, radius 8, side padding 10px, 550.
@@ -258,6 +268,22 @@ Panel fill, strong outline, radius 10, 4px padding, shadow. Items are `--control
 
 - **Sheet (phone):** from the bottom, panel fill, top corners 20px, a strong line on top, a 36×4px grab handle, 16px side padding, scrim behind. Used for the inspector and confirms.
 - **Dialog (desktop):** panel fill, strong outline, radius 12, 16px padding, shadow, scrim behind.
+
+### Jump to
+
+Jump to uses a modal menu surface with a 44px search row, grouped results, and
+the shared keycaps. Keep focus in the search field while the arrow keys move
+the active result. Use the raised tone for that result. A locked destination
+stays searchable and carries the same reason shown in the stage navigation.
+Section and symbol results use the shell's navigation and inspector, and
+actions use the current stage's action registry. Dismissing the palette
+returns focus to its opener. Selecting a result lets the destination take
+focus.
+
+Studio shortcuts yield to text entry, input method composition, menus, sheets,
+dialogs, and active guided tours, including transitions between cards.
+Shortcut actions follow the same availability and pending-edit rules as the
+controls they invoke.
 
 ### Selection and position
 

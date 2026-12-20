@@ -734,7 +734,7 @@ test("composes Free Spins + Cascades + overridden Free Spins strips/paytable acr
     exact: true,
   });
   await expect(
-    analyzeRegion.getByRole("heading", { name: "Overview", exact: true }),
+    analyzeRegion.getByRole("heading", { name: "Payout ranges", exact: true }),
   ).toBeVisible({ timeout: 15_000 });
   const analysisNav = page.getByRole("navigation", { name: "Analysis views" });
   await analysisNav
@@ -1014,7 +1014,7 @@ test("authors Hold & Spin alongside Free Spins with priority ordering, forced/se
     exact: true,
   });
   await expect(
-    analyzeRegion.getByRole("heading", { name: "Overview", exact: true }),
+    analyzeRegion.getByRole("heading", { name: "Payout ranges", exact: true }),
   ).toBeVisible({ timeout: 15_000 });
   const analysisNav = page.getByRole("navigation", { name: "Analysis views" });
   await analysisNav

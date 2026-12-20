@@ -69,9 +69,8 @@ export function WorkflowHelp({
   function launch(id: TourLaunchId) {
     if (!tourHost || pendingBlocked) return;
     setOpen(false);
-    // The tour returns focus to where it started, and this menu will be gone.
-    focusTarget.current?.focus();
-    tourHost.startTour(id);
+    // The phone shell is still inert until the Help sheet finishes closing.
+    tourHost.startTour(id, focusTarget.current);
   }
 
   function handleKeyDown(event: KeyboardEvent<HTMLDivElement>) {

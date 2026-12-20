@@ -261,46 +261,30 @@ Rules:
 
 ### Slice 6: Jump to palette and shortcuts
 
-- **Status:** in progress
+- **Status:** merged in #535
 - **Merge:** on green
 - **Depends on:** Slice 4 and Slice 5
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/474 (100feeaccb53beabe04d49b4f7a9c78ca47b82f1) on Dec 19, 2026.
+Jump to searches stages, sections, draft symbols, and current stage actions. The shortcut set covers navigation, the rail and inspector, Playtest, help, save, undo, and redo.
 
-Mockup: [Jump to palette](mockups/studio-redesign/6.html)
+Rules:
 
-**Outcome** A member can reach any stage, section, symbol or action from the keyboard.
-
-**Changes for members** `Ctrl K` opens "Jump to". `G` then `1` to `6` changes stage, `[` and `]` toggle the rail and the inspector, and `?` lists the shortcuts.
-
-The slice covers:
-
-- The palette, with stages, sections, symbols and actions (Decision 20). A symbol opens in Slice 4's inspector, actions come from its action registry, and a locked section is listed with its reason.
-- The shortcut set from the mockup. Shortcuts don't fire while a field has focus, and they don't replace existing ones (`P` for Playtest, Space for Spin).
-
-**Verify** Standard checks, with a new browser spec for the palette and each shortcut, and `studio-shell.spec.ts`. No shortcut fires while typing in an input or with a dialog, sheet or menu open.
+- Palette actions share the stage action resolver and its eligibility and pending-edit rules.
+- Search lists locked sections with the shell's lock reason. A symbol opens in the existing inspector.
+- Studio shortcuts yield to editable fields, input method composition, visible menus, sheets, and dialogs, and active guided tours.
 
 ### Slice 7: Game › Symbols
 
-- **Status:** in progress
+- **Status:** merged in #525
 - **Merge:** on green
 - **Depends on:** Slice 4 and Slice 5
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/474 (100feeaccb53beabe04d49b4f7a9c78ca47b82f1) on Dec 19, 2026.
+Symbols has a read-only table with a share bar in the symbols' art colours and a two-line list on the phone. The shared inspector and sheet edit weight, clustering, and tier, retain artwork and fit controls, and show where the symbol is used.
 
-Mockup: [Game › Symbols](mockups/studio-redesign/7.html)
+Rules:
 
-**Outcome** Symbols is a table of rows that ends where its data ends, with editing in the inspector or a sheet.
-
-**Changes for members** The symbol table no longer stretches across the page. A share bar in each symbol's art colour sits above it. On the phone each symbol is a two-line row that opens a sheet with 44px controls.
-
-The slice covers:
-
-- The table, share bar and row states in `editor/` (Rule 6). The table stays read-only.
-- The symbol inspector's fields and its links to where the symbol is used.
-- Game › Overview and Features keep their content on the new shell (Decision 18).
-
-**Verify** Standard checks, with `studio-symbols-preview.spec.ts`, `studio-lines-journey.spec.ts` and `studio-tour.spec.ts`. Edit a weight, undo, redo, save and reopen.
+- Change symbol settings through the inspector or phone sheet. Weight and clustering edits use the draft's undo and redo history.
+- Carry the selected symbol into Paytable and Reels when following its usage links. Read usage from the active game mode and keep symbols shared across modes.
 
 ### Slice 8: Game › Reels
 
@@ -443,26 +427,17 @@ Rules:
 
 ### Slice 15: Analyze › Overview and Distribution
 
-- **Status:** in progress
+- **Status:** merged in #529
 - **Merge:** on green
 - **Depends on:** Slice 4 and Slice 5
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/474 (100feeaccb53beabe04d49b4f7a9c78ca47b82f1) on Dec 19, 2026.
+Analyze adds a verified run picker, Review for export in the stage header and phone dock, and a plan match chip. Overview compares the three sources with range colours and a final-minus-planned column. Distribution shows exact payouts on a log scale and in expandable rows, with retained-round evidence and replay in the inspector.
 
-Mockup: [Analyze › Overview and Distribution](mockups/studio-redesign/15.html)
+Rules:
 
-**Outcome** Analyze shows natural, planned and final as one quantity at three moments, and its main action is in the header.
-
-**Changes for members** Bars take each range's colour from Targets: faded for natural, solid for final, a dashed line for the plan. Table numbers are neutral, with a "final − planned" column. "This run matches the current plan" becomes a chip. "Review for export" moves to the header and the dock. Distribution has a log-scale chart over the same data as rows, and ranges expand with a chevron.
-
-The slice covers:
-
-- The Analyze frame: run picker, match chip and the per-view action registration that Slice 16 uses.
-- Series by treatment (Decision 8, Rule 4a), replacing `sourceColors` in `analysis/view.tsx`.
-- The range inspector with heaviest rounds, and the exact-payout inspector with how rounds earn it.
-- The Chance, RTP and Variance switch for chart and rows. On the phone, Distribution drops the Planned and count columns. Their sheet is Slice 17's.
-
-**Verify** Standard checks, with `studio-analysis.spec.ts`, `studio-full-workflow.spec.ts` and `studio-tour.spec.ts`. Chart values match the table for a known run. The legend distinguishes the three treatments without colour. A screen reader reads each bar's series and value.
+- Register a view's primary action through `useAnalyzeViewActions` in `model/analyze-actions.ts`. The view can supply its own action, with Review for export and the run picker provided by the Analyze frame.
+- Use the same metric values for a chart and its rows. Announce the series and value for each chart control, and keep unavailable values distinct from zero.
+- Use the range colour for Natural, Planned and Final. Distinguish them with a faded fill, a dashed mark and a solid fill respectively.
 
 ### Slice 16: Analyze › Parameter sweep
 
@@ -636,25 +611,16 @@ Rules:
 
 ### Slice 26: Live tour
 
-- **Status:** in progress
+- **Status:** merged in #533
 - **Merge:** on green
 - **Depends on:** Slice 4
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/474 (100feeaccb53beabe04d49b4f7a9c78ca47b82f1) on Dec 19, 2026.
+The live tour now shows a white spotlight, a panel with step progress and time left, and one filled Next button. On phones the panel replaces the dock and moves into an open inspector sheet. Ending the tour restores focus to the launcher and the previous scroll position.
 
-Mockup: [Live tour](mockups/studio-redesign/26.html)
+Rules:
 
-**Outcome** A tour step has one target, one card and one filled button.
-
-**Changes for members** The step's target gets a white outline and everything else dims. The card is a product panel with End tour, Pause and time left, and a thin mint progress line. Next is the only filled button while a tour runs. The top bar says "Tour sandbox" where the save state is. On the phone, the card takes the dock's place and the page scrolls the target into view above it.
-
-The slice covers:
-
-- The card, spotlight, dim layer and virtual cursor in `tour/` (Decision 14).
-- The stage's own action under the dim layer while a step shows.
-- Step order, wording, timing and anchors are unchanged.
-
-**Verify** Standard checks, with `studio-tour.spec.ts`, including its colour assertions for the card and the action ring. Play the live tour end to end at both widths, pause and resume it, and end it early. Focus and scroll return to where it started. With reduced motion, steps change without the cursor animation.
+- Keep tour targets, step copy and timing in the catalog. Reduced motion starts paused and hides the virtual cursor.
+- Reserve the measured card height above the phone stage bar. Keep controls in an open inspector reachable inside its focus trap.
 
 ### Slice 27: Accounts and Operations
 

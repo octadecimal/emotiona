@@ -1,37 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { expect, test } from "@playwright/test";
-
-async function mockOwnedGames(
-  page: import("@playwright/test").Page,
-  games: unknown[],
-  summaries?: () => Promise<readonly unknown[]>,
-) {
-  await page.route("**/api/games", async (route) => {
-    const request = route.request();
-    const payload =
-      request.method() === "POST"
-        ? (request.postDataJSON() as {
-            operation?: { type?: string; scope?: string };
-          } | null)
-        : null;
-    if (
-      payload?.operation?.type === "list" &&
-      payload.operation.scope === "owned"
-    ) {
-      await route.fulfill({
-        json: {
-          games,
-          next: null,
-          counts: { active: games.length, archived: 0 },
-        },
-      });
-    } else if (payload?.operation?.type === "studioSummaries" && summaries) {
-      await route.fulfill({ json: { games: await summaries() } });
-    } else {
-      await route.continue();
-    }
-  });
-}
+import { mockOwnedGames } from "./home-games";
 
 test("lands on Studio from the root and every retired path", async ({
   page,

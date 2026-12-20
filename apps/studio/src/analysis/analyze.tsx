@@ -1,23 +1,29 @@
 import {
   useCallback,
   useEffect,
+  useId,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type ReactNode,
 } from "react";
 import { readRunDraft, type RunDraftIdentity } from "../runs/draft-identity";
-import { DraftNotice } from "../runs/draft-notice";
+import { useRunDraftStatus } from "../runs/draft-notice";
 import {
   useGenerationSelection,
+  verifyGenerationSelection,
   type SavedGenerationRun,
 } from "../runs/selection";
 import { useStudioValue } from "../model/draft";
 import { StageInspector } from "../stage-kit/inspector-slot";
 import { analyzeView } from "../model/analyze-view";
 import type { LinesDraft } from "../model/lines-draft";
-import type { EditorProps } from "../model/registry";
+import type { EditorProps, StageActions } from "../model/registry";
+import { generationMessage } from "../runs/client";
+import { StrokeIcon } from "../stage-kit/icons";
 import { useTourHost } from "../stage-kit/signals";
+import { usePhoneLayout } from "../stage-kit/sticky-chrome";
 import { CompareRuns, type CompareRunsInspectorState } from "./compare-runs";
 import type { Analysis } from "./evidence";
 import {
@@ -26,7 +32,90 @@ import {
 } from "./parameter-sweep";
 import { readAnalysisRun } from "./read-run";
 import { AnalysisReport } from "./view";
+import { analyzeActionState } from "../model/analyze-actions";
 import "./experiments.css";
+
+function RunPicker({ disabled = false }: { disabled?: boolean }) {
+  const selection = useGenerationSelection();
+  const label = useId();
+  const [issue, setIssue] = useState("");
+  const [pending, setPending] = useState(false);
+  const request = useRef<AbortController | null>(null);
+  useEffect(() => () => request.current?.abort(), []);
+
+  async function select(id: string) {
+    const run = selection?.saved.find((item) => item.id === id);
+    if (!selection || !run || run.id === selection.current?.id) return;
+    request.current?.abort();
+    const controller = new AbortController();
+    request.current = controller;
+    setIssue("");
+    setPending(true);
+    try {
+      const report = await verifyGenerationSelection(
+        run,
+        selection.owner,
+        controller.signal,
+      );
+      if (!controller.signal.aborted) selection.select(run, report);
+    } catch (error) {
+      if (!controller.signal.aborted) setIssue(generationMessage(error));
+    } finally {
+      if (!controller.signal.aborted) setPending(false);
+    }
+  }
+
+  if (!selection || (!selection.current && !selection.saved.length))
+    return null;
+  const { current, saved } = selection;
+  const options =
+    current && !saved.some(({ id }) => id === current.id)
+      ? [current, ...saved]
+      : saved;
+  return (
+    <div className="analyze-run-field">
+      <label htmlFor={label}>Run</label>
+      <select
+        id={label}
+        className="ui-field"
+        value={current?.id ?? ""}
+        disabled={disabled || selection.settled === false || pending}
+        onChange={(event) => void select(event.currentTarget.value)}
+      >
+        {!current && (
+          <option value="" disabled>
+            Choose a run
+          </option>
+        )}
+        {options.map(({ id }) => (
+          <option key={id} value={id}>
+            {id.slice(0, 8)}
+          </option>
+        ))}
+      </select>
+      {issue && <span role="alert">{issue}</span>}
+    </div>
+  );
+}
+
+function MatchChip({
+  matches,
+  message,
+  phone = false,
+}: {
+  matches: boolean;
+  message: string;
+  phone?: boolean;
+}) {
+  return matches ? (
+    <span className="ui-chip ui-chip-good" role="status" title={message}>
+      <StrokeIcon>
+        <path d="m5 12 4.5 4.5L19 7.5" />
+      </StrokeIcon>
+      {phone ? "Matches plan" : "Matches current plan"}
+    </span>
+  ) : null;
+}
 
 function SelectedAnalysis({
   run,
@@ -35,6 +124,8 @@ function SelectedAnalysis({
   empty,
   onPlaytest,
   shellSections,
+  available,
+  openStage,
 }: {
   run: SavedGenerationRun | null;
   owner: string;
@@ -42,8 +133,14 @@ function SelectedAnalysis({
   empty: ReactNode;
   onPlaytest?: (() => void) | undefined;
   shellSections?: boolean | undefined;
+  available: EditorProps<LinesDraft>["available"];
+  openStage: EditorProps<LinesDraft>["openStage"];
 }) {
+  const selection = useGenerationSelection();
   const revision = useStudioValue(draft.revision);
+  const phone = usePhoneLayout();
+  const draftPending = useStudioValue(draft.pending);
+  const view = useStudioValue(analyzeView(draft));
   const [compareState, setCompareState] =
     useState<CompareRunsInspectorState | null>(null);
   const [sweepState, setSweepState] =
@@ -116,9 +213,64 @@ function SelectedAnalysis({
       <p role="status">Loading generation evidence…</p>
     ));
   const current = state && "analysis" in state ? state : null;
+  const status = useRunDraftStatus(draft, current?.frozen ?? null);
+  const matches = status.matches && view === "Overview";
+  const review = Boolean(current && available.includes("export"));
+  const fallback = useMemo<StageActions | undefined>(
+    () =>
+      review
+        ? {
+            primary: {
+              label: "Review for export",
+              onClick: () => openStage("export"),
+              icon: (
+                <StrokeIcon>
+                  <path d="M5 12h14m-6-6 6 6-6 6" />
+                </StrokeIcon>
+              ),
+            },
+            accessory: ({ phone, disabled }) =>
+              phone ? null : (
+                <div className="analyze-run-field">
+                  <MatchChip matches={matches} message={status.message} />
+                  <RunPicker disabled={disabled} />
+                </div>
+              ),
+          }
+        : undefined,
+    [review, openStage, matches, status.message],
+  );
+  useLayoutEffect(() => {
+    const actions = analyzeActionState(draft);
+    actions.set({ ...actions.get(), activeView: view, fallback });
+    return () => {
+      const current = actions.get();
+      if (current.fallback === fallback && current.activeView === view) {
+        actions.set({ ...current, activeView: undefined, fallback: undefined });
+      }
+    };
+  }, [draft, fallback, view]);
+  const picker =
+    (phone || !review) && (selection?.current || selection?.saved.length) ? (
+      <>
+        <RunPicker disabled={draftPending} />
+        <MatchChip matches={matches} message={status.message} phone={phone} />
+      </>
+    ) : null;
+  const phoneResults =
+    phone && current && (view === "Overview" || view === "Distribution");
   return (
     <>
-      {current && <DraftNotice draft={draft} frozen={current.frozen} />}
+      {!phoneResults && picker && (
+        <div className="analyze-run-field">{picker}</div>
+      )}
+      {current && !status.matches && (
+        <p className="studio-preview-card" role="status">
+          {status.message}
+          {status.changed &&
+            " Review and replay use the frozen run. Generate again to use the current draft."}
+        </p>
+      )}
       <AnalysisReport
         {...(run &&
           current && {
@@ -127,6 +279,8 @@ function SelectedAnalysis({
             selection: { owner, run },
           })}
         draft={revision.value}
+        report={selection?.report}
+        phoneControls={phoneResults ? picker : undefined}
         studioDraft={draft}
         compareState={compareState}
         sweepState={sweepState}
@@ -221,6 +375,8 @@ export function Analyze({
         run={run}
         draft={draft}
         empty={empty}
+        available={available}
+        openStage={openStage}
         onPlaytest={
           openPlaytest
             ? () => openPlaytest({ fromStage: "analyze" })
@@ -228,17 +384,6 @@ export function Analyze({
         }
         {...(shellSections ? { shellSections } : {})}
       />
-      {run && available.includes("export") && (
-        <div className="studio-preview-actions studio-preview-next">
-          <button
-            type="button"
-            className="studio-preview-primary"
-            onClick={() => openStage("export")}
-          >
-            Review selected run for export
-          </button>
-        </div>
-      )}
     </>
   );
 }

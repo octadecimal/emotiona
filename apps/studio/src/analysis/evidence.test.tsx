@@ -576,7 +576,8 @@ describe("analysis evidence", () => {
         screen.getByText("400%", { exact: true, selector: ".analysis-kpis *" }),
       ).toBeVisible();
       const stdDev = () =>
-        screen.getByText("Std. deviation").nextElementSibling?.textContent;
+        screen.getByText("Std. deviation").nextElementSibling?.firstElementChild
+          ?.textContent;
       const standardStdDev = stdDev();
       expect(standardStdDev).toMatch(/×$/u);
       act(() => {
@@ -603,6 +604,55 @@ describe("analysis evidence", () => {
     } finally {
       window.localStorage.clear();
       resetPreferences();
+    }
+  });
+
+  it("uses the same known values in the exact-payout chart and rows", async () => {
+    const user = userEvent.setup();
+    render(
+      <AnalysisReport
+        analysis={decodeAnalysis(identity, input, result, natural)}
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: "Distribution" }));
+    const chart = screen.getByRole("group", { name: "Exact payouts chart" });
+    const bar = within(chart).getByRole("button", { name: "4× payout" });
+    const zeroBar = within(chart).getByRole("button", { name: "0× payout" });
+    const plannedMarker = '[data-series="Planned"]';
+    expect(zeroBar).toHaveAccessibleDescription(
+      "Natural Chance, 75% Planned Chance, 0% Final Chance, 0%",
+    );
+    expect(zeroBar.querySelector(plannedMarker)).toBeNull();
+    expect(bar.querySelector(plannedMarker)).toBeInTheDocument();
+    await user.click(zeroBar);
+    const zeroRow = screen.getByRole("button", { name: "Inspect 0× return" });
+    expect(zeroRow).toHaveAccessibleDescription(
+      "Natural Chance, 75% Planned Chance, 0% Final Chance, 0%",
+    );
+    await user.click(screen.getByRole("button", { name: /^RTP$/u }));
+    expect(zeroBar).toHaveAccessibleDescription(
+      "Natural RTP contribution, 0 pp Planned RTP contribution, 0 pp Final RTP contribution, 0 pp",
+    );
+    expect(zeroBar.querySelector(plannedMarker)).toBeNull();
+    expect(zeroRow).toHaveAccessibleDescription(
+      "Natural RTP contribution, 0 pp Planned RTP contribution, 0 pp Final RTP contribution, 0 pp",
+    );
+    await user.click(bar);
+    const row = screen.getByRole("button", { name: "Inspect 4× return" });
+    for (const [measure, description] of [
+      ["Chance", "Natural Chance, 25% Planned Chance, 100% Final Chance, 100%"],
+      [
+        "RTP",
+        "Natural RTP contribution, 100 pp Planned RTP contribution, 400 pp Final RTP contribution, 400 pp",
+      ],
+      [
+        "Variance",
+        "Natural Variance share, 75% Planned Variance share, unavailable Final Variance share, unavailable",
+      ],
+    ] as const) {
+      await user.click(screen.getByRole("button", { name: measure }));
+      expect(bar).toHaveAccessibleDescription(description);
+      expect(row).toHaveAccessibleDescription(description);
     }
   });
 
@@ -656,20 +706,25 @@ describe("analysis evidence", () => {
     await user.click(screen.getByRole("button", { name: "Payout range 1–5×" }));
     expect(openInspector).toHaveBeenCalledTimes(1);
     expect(inspector).toHaveTextContent("1–5× per paid round");
+    expect(inspector).toHaveTextContent("Largest weight100% of range");
 
     await user.click(
       within(inspector).getByRole("button", { name: "All payouts →" }),
     );
+    await user.click(screen.getByRole("button", { name: /^RTP$/u }));
     const range = screen.getByRole("button", { name: "Payout range 1–5×" });
     expect(range).toHaveAccessibleDescription(
       "Natural RTP contribution, 100 pp Planned RTP contribution, 400 pp Final RTP contribution, 400 pp",
     );
-    const exacts = screen.getByRole("group", { name: "Exact returns in 1–5×" });
+    const exacts = screen.getByRole("rowgroup", {
+      name: "Exact returns in 1–5×",
+    });
     await user.click(
       within(exacts).getByRole("button", { name: "Inspect 4× return" }),
     );
     expect(openInspector).toHaveBeenCalledTimes(2);
     expect(inspector).toHaveTextContent("4× per paid round");
+    await user.click(screen.getByRole("button", { name: "Chance" }));
     expect(within(inspector).getByText("25%")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /^Variance$/u }));
     expect(within(inspector).getByText("75%")).toBeInTheDocument();
@@ -982,7 +1037,7 @@ describe("analysis evidence", () => {
     }
   });
 
-  it("decodes a real 100× Buy Bonus run fixture and validates wager-normalized RTP, breakdown, and MAX_WAGER_COST bounds", () => {
+  it("uses a 100× Buy Bonus cost for RTP and ranges while labelling exact payouts in base wagers", async () => {
     const buyWager = 100_000_000n;
     const buyWagerMode = {
       kind: "buy-bonus" as const,
@@ -1193,5 +1248,22 @@ describe("analysis evidence", () => {
       numerator: 24n,
       denominator: 25n,
     });
+
+    const user = userEvent.setup();
+    render(<AnalysisReport analysis={decoded} />);
+    const ranges = screen.getByRole("group", { name: "Payout ranges chart" });
+    expect(
+      within(ranges).getByRole("button", { name: "Payout range <1× cost" }),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Distribution" }));
+    expect(
+      screen.getByText("payout × base wager", { exact: true }),
+    ).toBeInTheDocument();
+    const chart = screen.getByRole("group", { name: "Exact payouts chart" });
+    expect(
+      within(chart).getByRole("button", { name: "142× payout" }),
+    ).toHaveAccessibleDescription(
+      "Natural Chance, unavailable Planned Chance, 50% Final Chance, 50%",
+    );
   });
 });

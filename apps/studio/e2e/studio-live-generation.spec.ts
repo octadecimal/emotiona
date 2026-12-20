@@ -10,6 +10,7 @@ import {
   isPhoneViewport,
   openSavedHistory,
   openStage,
+  openUtilityPanel,
   saveDraft,
   utilityPanel,
 } from "./studio-panels";
@@ -109,10 +110,11 @@ for (const entry of ["stage action", "Run tab"] as const) {
     }
     const report = page.getByRole("region", { name: "Analyze", exact: true });
     await expect(
-      report.getByRole("heading", { name: "Overview", exact: true }),
+      report.getByRole("heading", { name: "Payout ranges", exact: true }),
     ).toBeVisible();
-    await report.getByRole("button", { name: "Run details" }).click();
-    await expect(report.getByRole("code")).toHaveText([job.id]);
+    await expect(
+      page.getByRole("combobox", { name: "Run", exact: true }),
+    ).toHaveValue(job.id);
   });
 }
 
@@ -175,10 +177,13 @@ test("reopens a verified terminal result from History for its owner", async ({
   await openStage(page, "Analyze");
   const analyze = page.getByRole("region", { name: "Analyze", exact: true });
   await expect(
-    analyze.getByRole("heading", { name: "Overview", exact: true }),
+    analyze.getByRole("heading", { name: "Payout ranges", exact: true }),
   ).toBeVisible();
-  await analyze.getByRole("button", { name: "Run details" }).click();
-  await expect(analyze.getByRole("code")).toHaveText([job.id]);
+  await openUtilityPanel(page, "Inspector");
+  const rangeInspector = utilityPanel(page, "Range inspector");
+  await rangeInspector.getByRole("button", { name: "Run details" }).click();
+  await expect(rangeInspector.getByRole("code")).toHaveText([job.id]);
+  await closePhonePanelSheet(page);
   await expect(
     analyze.getByRole("region", { name: /^(Sessions|Convergence)$/u }),
   ).toHaveCount(0);
@@ -864,12 +869,15 @@ test("runs >4,096 seeds with slim progress, per-bucket saturation, and downstrea
   await openStage(page, "Analyze");
   const analyze = page.getByRole("region", { name: "Analyze", exact: true });
   await expect(
-    analyze.getByRole("heading", { name: "Overview", exact: true }),
+    analyze.getByRole("heading", { name: "Payout ranges", exact: true }),
   ).toBeVisible({ timeout: 15_000 });
-  await analyze.getByRole("button", { name: "Run details" }).click();
+  await openUtilityPanel(page, "Inspector");
+  const rangeInspector = utilityPanel(page, "Range inspector");
+  await rangeInspector.getByRole("button", { name: "Run details" }).click();
   await expect(
-    analyze.getByText(/retained from 10,000 searched/u),
+    rangeInspector.getByText(/retained from 10,000 searched/u),
   ).toBeVisible();
+  await closePhonePanelSheet(page);
 
   await openStage(page, "Export");
   await expect(page.getByRole("heading", { name: "Checks" })).toBeVisible({
