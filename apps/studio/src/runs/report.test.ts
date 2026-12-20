@@ -1,5 +1,12 @@
-import { expect, it } from "vitest";
-import { decodeGenerationProgress, decodeGenerationReport } from "./report";
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import {
+  decodeGenerationProgress,
+  decodeGenerationReport,
+  lacksKeptSplits,
+  withKeptSplits,
+} from "./report";
+import type { GenerationReport } from "./report";
 
 const zero = { numerator: "0", denominator: "1" };
 const report = {
@@ -229,4 +236,196 @@ it("decodes recentSeeds on both slim progress and terminal result and preserves 
     },
   });
   expect(legacyResult.recentSeeds).toBeUndefined();
+});
+
+describe("the latest kept seeds of a run", () => {
+  type Wire = Record<string, unknown>;
+  type Run = { pool: Wire & { buckets: Wire[] } } & Wire;
+  type Seed = {
+    ordinal: number;
+    seedTag: string;
+    payout: string;
+    split?: { base: string; feature: string };
+  };
+  type Document = {
+    version: number;
+    resultDigest: string;
+    buckets: { payout: string; latestKept: Seed[] }[];
+  };
+  const fixture = (name: string): unknown =>
+    JSON.parse(
+      readFileSync(
+        new URL(
+          `../../../../crates/emotiona-contract/tests/fixtures/${name}`,
+          import.meta.url,
+        ),
+        "utf8",
+      ),
+    );
+  // A Free Spins run recorded before kept seeds were listed, and what the API
+  // reports for the same run now. The Rust tests check both files.
+  const saved = fixture("saved-free-spins-run.json") as Record<
+    "progress" | "result",
+    string
+  >;
+  const reported = fixture("kept-seeds-free-spins-run.json") as {
+    progress: (Seed[] | null)[];
+    keptSeeds: Document;
+  };
+  const savedRun = (part: "progress" | "result") =>
+    JSON.parse(saved[part]) as Run;
+  const progress = () => {
+    const run = savedRun("progress");
+    run.pool.buckets.forEach((bucket, index) => {
+      const latestKept = reported.progress[index];
+      if (latestKept) bucket.latestKept = structuredClone(latestKept);
+    });
+    return run;
+  };
+  const invalid = "Studio received invalid generation evidence.";
+  const kept = (report: GenerationReport) =>
+    report.groups.flatMap(({ buckets }) =>
+      buckets.map(({ payout, latestKept }) => ({ payout, latestKept })),
+    );
+  const wire = (seeds: readonly Seed[]) =>
+    seeds.map((seed) => ({
+      ordinal: seed.ordinal,
+      seedTag: seed.seedTag,
+      payout: BigInt(seed.payout),
+      split: seed.split && {
+        base: BigInt(seed.split.base),
+        feature: BigInt(seed.split.feature),
+      },
+    }));
+
+  it("decodes each listed seed with its base and feature parts", () => {
+    const decoded = decodeGenerationProgress(progress());
+    expect(kept(decoded).map(({ latestKept }) => latestKept)).toEqual(
+      reported.progress.map((seeds) => (seeds ? wire(seeds) : undefined)),
+    );
+    expect(lacksKeptSplits(decoded)).toBe(false);
+  });
+
+  it("still decodes progress and results saved before seeds were listed", () => {
+    const older = decodeGenerationProgress(savedRun("progress"));
+    expect(kept(older).every(({ latestKept }) => !latestKept)).toBe(true);
+    expect(lacksKeptSplits(older)).toBe(false);
+
+    const result = decodeGenerationReport(savedRun("result"));
+    expect(
+      kept(result).map(({ latestKept }) =>
+        latestKept?.map(({ ordinal, seedTag }) => ({ ordinal, seedTag })),
+      ),
+    ).toEqual(
+      reported.keptSeeds.buckets.map(({ latestKept }) =>
+        latestKept.map(({ ordinal, seedTag }) => ({ ordinal, seedTag })),
+      ),
+    );
+    expect(lacksKeptSplits(result)).toBe(true);
+  });
+
+  it("adds the splits to a finished result", () => {
+    const { keptSeeds } = reported;
+    const result = decodeGenerationReport(savedRun("result"));
+    const complete = withKeptSplits(result, keptSeeds, keptSeeds.resultDigest);
+    expect(lacksKeptSplits(complete)).toBe(false);
+    expect(kept(complete).map(({ latestKept }) => latestKept)).toEqual(
+      keptSeeds.buckets.map(({ latestKept }) => wire(latestKept)),
+    );
+    expect(complete.retained).toBe(result.retained);
+  });
+
+  const edits: [string, (seeds: Seed[]) => void][] = [
+    ["a split that misses the payout", ([seed]) => (seed!.split!.base = "1")],
+    ["another payout", ([seed]) => (seed!.payout = "2")],
+    ["an unsearched seed", ([seed]) => (seed!.ordinal = 6_000)],
+    ["an older seed first", (seeds) => seeds.reverse()],
+    ["a repeated seed", (seeds) => (seeds[1] = seeds[0]!)],
+    ["a malformed tag", ([seed]) => (seed!.seedTag = "2D2D2D2D")],
+    ["a short list", (seeds) => seeds.pop()],
+    ["a ninth seed", (seeds) => seeds.push({ ...seeds[7]!, ordinal: 0 })],
+  ];
+  it.each(edits)("rejects %s", (_, edit) => {
+    const run = progress();
+    edit(run.pool.buckets[0]!.latestKept as Seed[]);
+    expect(() => decodeGenerationProgress(run)).toThrow(invalid);
+
+    const document = structuredClone(reported.keptSeeds);
+    edit(document.buckets[0]!.latestKept);
+    const result = decodeGenerationReport(savedRun("result"));
+    expect(() =>
+      withKeptSplits(result, document, document.resultDigest),
+    ).toThrow(invalid);
+  });
+
+  it("accepts a listed seed without a split, but not for a finished result", () => {
+    const run = progress();
+    const seeds = run.pool.buckets[0]!.latestKept as Seed[];
+    delete seeds[0]!.split;
+    expect(lacksKeptSplits(decodeGenerationProgress(run))).toBe(true);
+
+    const result = decodeGenerationReport(savedRun("result"));
+    const { resultDigest, buckets } = reported.keptSeeds;
+    for (const document of [
+      { ...reported.keptSeeds, resultDigest: "0".repeat(64) },
+      { ...reported.keptSeeds, version: 2 },
+      { ...reported.keptSeeds, buckets: buckets.slice(1) },
+      { ...reported.keptSeeds, buckets: [{ payout: "1", latestKept: seeds }] },
+    ])
+      expect(() => withKeptSplits(result, document, resultDigest)).toThrow(
+        invalid,
+      );
+  });
+
+  const strays: [string, (buckets: Document["buckets"]) => void][] = [
+    [
+      "another tag for a seed",
+      ([bucket]) => (bucket!.latestKept[0]!.seedTag = "00000000"),
+    ],
+    ["a repeated payout", (buckets) => buckets.push(buckets[0]!)],
+    [
+      "a repeated payout with other seeds first",
+      (buckets) => buckets.unshift({ ...buckets[0]!, latestKept: [] }),
+    ],
+    [
+      "a payout without kept seeds in the result",
+      (buckets) => buckets.push({ payout: "1", latestKept: [] }),
+    ],
+  ];
+  it.each(strays)("rejects a kept-seeds document with %s", (_, edit) => {
+    const document = structuredClone(reported.keptSeeds);
+    edit(document.buckets);
+    const result = decodeGenerationReport(savedRun("result"));
+    expect(() =>
+      withKeptSplits(result, document, document.resultDigest),
+    ).toThrow(invalid);
+  });
+
+  it("accepts a kept-seeds document that leaves out payouts without kept seeds", () => {
+    const { keptSeeds } = reported;
+    const run = savedRun("result");
+    run.pool.buckets.push({
+      ...run.pool.buckets[0]!,
+      payout: "1",
+      saturated: false,
+      diversity: { distinctSeeds: 0, grids: 0, patterns: 0, experiences: 0 },
+      outcomes: [],
+    });
+    run.pool.saturated = false;
+    const complete = withKeptSplits(
+      decodeGenerationReport(run),
+      keptSeeds,
+      keptSeeds.resultDigest,
+    );
+    expect(lacksKeptSplits(complete)).toBe(false);
+    expect(
+      kept(complete).find(({ payout }) => payout === 1n)?.latestKept,
+    ).toBeUndefined();
+  });
+
+  it("rejects a result that lists its latest kept seeds", () => {
+    const run = savedRun("result");
+    run.pool.buckets[0]!.latestKept = reported.keptSeeds.buckets[0]!.latestKept;
+    expect(() => decodeGenerationReport(run)).toThrow(invalid);
+  });
 });

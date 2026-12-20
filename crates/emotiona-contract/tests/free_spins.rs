@@ -5,7 +5,7 @@ use emotiona_contract::{
         inspect_support,
     },
     free_spins::test_final_spin_retrigger,
-    generation::{Error, Generation, Settings},
+    generation::{AwardSplit, Error, Generation, Settings},
     lines::{EnumerationError, enumerate},
     resolution::{read_canonical_lines, resolve_lines},
     round::{Completion, Payload, RoundError, Rules, Scope, Variable, play_resolved_round},
@@ -115,6 +115,54 @@ fn the_last_spin_retriggers_and_the_next_multiplier_does_not_apply_early() {
         ]
     );
     assert_eq!(round.total(), Amount(17_000_000).into());
+}
+
+/// By hand from the ledger above: the entry pays 2x in the base game, then the
+/// five free spins pay 1x to 5x. A cap takes its cut from the last credit.
+#[test]
+fn a_kept_round_splits_its_payout_between_the_base_game_and_the_feature() {
+    let snapshot = resolve_lines(DRAFT).unwrap();
+    for (cap, base, feature) in [
+        (20_000_000, 2_000_000, 15_000_000),
+        (17_000_000, 2_000_000, 15_000_000),
+        (4_500_000, 2_000_000, 2_500_000),
+        (1_500_000, 1_500_000, 0),
+    ] {
+        let run = Generation::prepare(
+            &snapshot,
+            &PlanInput {
+                cap: Amount(cap),
+                hit_rate: None,
+                rtp: None,
+                exacts: vec![ExactTarget {
+                    payout: Amount(base + feature),
+                    probability: Share::new(1, 1).unwrap(),
+                    minima: DiversityMinima::default(),
+                }],
+                ranges: vec![],
+            },
+            Settings {
+                seed_prefix: [0; 24],
+                seed_budget: 4,
+                evidence_seeds: 0,
+                enumeration_limit: 0,
+                max_retained: 4,
+                retention_policy: Default::default(),
+            },
+        )
+        .unwrap();
+        let mut discovery = run.start();
+        run.scan(&mut discovery, 0..4).unwrap();
+        // Ordinal 3 is the seed of the ledger above.
+        assert_eq!(
+            discovery.split(3),
+            Some(AwardSplit {
+                base: Amount(base),
+                feature: Amount(feature),
+            }),
+            "cap {cap}"
+        );
+    }
 }
 
 #[test]

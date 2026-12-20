@@ -7,7 +7,7 @@ use std::{
 use emotiona_contract::compute::ComputePool;
 use rusqlite::{OptionalExtension as _, Transaction, TransactionBehavior};
 use serde::Serialize;
-use tokio::sync::Semaphore;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 use crate::{Auth, auth::CurrentAccount};
 
@@ -22,11 +22,16 @@ use super::{
 };
 
 pub(super) const LEASE_SECONDS: i64 = 30;
+/// The longest a batch can hold a slot and still publish.
+const REPLAY_WAIT: Duration = Duration::from_secs(LEASE_SECONDS.unsigned_abs());
 pub(super) const HEARTBEAT_TIMEOUT_SECONDS: i64 = 60;
 pub(crate) const INSTALLATION_SLOTS: i64 = 2;
 const INTERRUPTED_BATCHES: u32 = 4;
 pub(crate) const WARM_CHECKPOINTS: usize = 8;
 const WARM_PROGRESS_REPORTS: usize = 16;
+/// Replays that may wait for a run slot at once. Each still runs only with a
+/// slot, so this bounds held requests rather than adding compute.
+const WAITING_REPLAYS: usize = 8;
 
 type CachedProgress = (String, Arc<generation::VerifiedProgress>);
 type CachedProgressReport = (String, Arc<[u8]>);
@@ -55,6 +60,7 @@ struct CheckpointCache {
 pub(crate) struct Checkpoints {
     cache: Mutex<CheckpointCache>,
     compute_pool: Arc<ComputePool>,
+    waiting_replays: Semaphore,
 }
 
 impl Default for Checkpoints {
@@ -68,7 +74,30 @@ impl Checkpoints {
         Self {
             cache: Mutex::default(),
             compute_pool,
+            waiting_replays: Semaphore::new(WAITING_REPLAYS),
         }
+    }
+
+    #[cfg(test)]
+    pub(super) fn waiting_replays(&self) -> usize {
+        WAITING_REPLAYS - self.waiting_replays.available_permits()
+    }
+
+    /// Take a run slot, queueing behind the batch that holds it. The worker
+    /// queues in the same order, so neither side can starve the other.
+    pub(super) async fn replay_slot(
+        &self,
+        run_limit: &Arc<Semaphore>,
+    ) -> Result<OwnedSemaphorePermit> {
+        let full = || super::Error::Limit("worker_slots");
+        if let Ok(permit) = run_limit.clone().try_acquire_owned() {
+            return Ok(permit);
+        }
+        let _waiting = self.waiting_replays.try_acquire().map_err(|_| full())?;
+        tokio::time::timeout(REPLAY_WAIT, run_limit.clone().acquire_owned())
+            .await
+            .map_err(|_| full())?
+            .map_err(|_| full())
     }
 
     pub(crate) fn compute_pool(&self) -> &Arc<ComputePool> {
@@ -184,22 +213,23 @@ impl Checkpoints {
         evidence: Evidence,
         ordinal: Option<u32>,
     ) -> Result<Vec<u8>> {
-        if ordinal.is_none()
-            && let Some(bytes) = self.get_progress(&evidence.checkpoint_digest)
-        {
+        if let Some(ordinal) = ordinal {
+            // Never restore the whole search to replay one of its seeds.
+            return match self.get(&evidence.checkpoint_digest) {
+                Some(verified) => verified.trace(ordinal),
+                None => generation::trace_checkpoint(&evidence, ordinal),
+            };
+        }
+        if let Some(bytes) = self.get_progress(&evidence.checkpoint_digest) {
             return Ok(bytes.to_vec());
         }
-        let bytes = self
-            .verified_ref(auth, account, &evidence)?
-            .evidence(ordinal)?;
-        if ordinal.is_none() {
-            let mut cache = self.cache.lock().unwrap();
-            if evidence_is_current(auth, account, &evidence)? {
-                Self::insert_progress(
-                    &mut cache.progress,
-                    (evidence.checkpoint_digest, Arc::from(bytes.as_slice())),
-                );
-            }
+        let bytes = self.verified_ref(auth, account, &evidence)?.progress()?;
+        let mut cache = self.cache.lock().unwrap();
+        if evidence_is_current(auth, account, &evidence)? {
+            Self::insert_progress(
+                &mut cache.progress,
+                (evidence.checkpoint_digest, Arc::from(bytes.as_slice())),
+            );
         }
         Ok(bytes)
     }

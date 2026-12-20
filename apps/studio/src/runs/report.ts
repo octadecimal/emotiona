@@ -9,6 +9,7 @@ import {
   legacyMaxSeedBudget,
   maxRetainedSeeds,
   maxSeedBudget,
+  readGenerationKeptSeeds,
 } from "./client";
 import type { GenerationJob, RetentionPolicy } from "./client";
 
@@ -26,6 +27,17 @@ export type RetainedMatch = {
   ordinal: number;
   seedTag: string;
 };
+
+/** Where a kept payout was credited. The parts sum to the payout. */
+export type AwardSplit = { base: bigint; feature: bigint };
+
+export type KeptSeed = RetainedMatch & {
+  payout: bigint;
+  /** Absent until it is read, and for a server that does not report it. */
+  split?: AwardSplit;
+};
+
+const maxLatestKept = 8;
 
 type Variety = {
   distinctSeeds: number;
@@ -119,6 +131,46 @@ function retainedMatch(
   return { ordinal, seedTag };
 }
 
+function awardSplit(value: unknown, payout: bigint): AwardSplit {
+  const raw = generationRecord(value);
+  const split = { base: amount(raw.base), feature: amount(raw.feature) };
+  if (split.base + split.feature !== payout) invalidGeneration();
+  return split;
+}
+
+/** The newest kept seeds of one payout, newest first. */
+function latestKeptSeeds(
+  value: unknown,
+  payout: bigint,
+  distinctSeeds: number,
+  searched: number,
+): KeptSeed[] {
+  let before = searched;
+  const seeds = list(value, maxLatestKept).map((entry): KeptSeed => {
+    const raw = generationRecord(entry);
+    const { ordinal, seedTag } = raw;
+    if (
+      !isCount(ordinal, before - 1) ||
+      typeof seedTag !== "string" ||
+      !/^[0-9a-f]{8}$/u.test(seedTag) ||
+      amount(raw.payout) !== payout
+    )
+      invalidGeneration();
+    before = ordinal;
+    return {
+      ordinal,
+      seedTag,
+      payout,
+      ...(raw.split === undefined
+        ? {}
+        : { split: awardSplit(raw.split, payout) }),
+    };
+  });
+  if (seeds.length !== Math.min(maxLatestKept, distinctSeeds))
+    invalidGeneration();
+  return seeds;
+}
+
 function bucket(
   value: unknown,
   {
@@ -126,11 +178,13 @@ function bucket(
     maxRetained,
     requireOutcomes,
     seedBudget,
+    searched,
   }: {
     perBucket: boolean;
     maxRetained: number;
     requireOutcomes: boolean;
     seedBudget: number;
+    searched: number;
   },
 ) {
   const raw = generationRecord(value);
@@ -157,6 +211,7 @@ function bucket(
   let outcomes: RetainedMatch[] | undefined;
   if (requireOutcomes || !perBucket) {
     if (
+      (requireOutcomes && raw.latestKept !== undefined) ||
       !Array.isArray(raw.outcomes) ||
       raw.outcomes.length !== diversity.distinctSeeds
     )
@@ -179,6 +234,20 @@ function bucket(
   ) {
     invalidGeneration();
   }
+  // A result lists every kept seed but no splits, so read its newest seeds here
+  // and add the splits with `withKeptSplits`.
+  const latestKept =
+    raw.latestKept === undefined
+      ? outcomes
+          ?.slice(-maxLatestKept)
+          .reverse()
+          .map((match): KeptSeed => ({ ...match, payout }))
+      : latestKeptSeeds(
+          raw.latestKept,
+          payout,
+          diversity.distinctSeeds,
+          searched,
+        );
   return {
     payout,
     probability,
@@ -186,6 +255,7 @@ function bucket(
     retentionCap,
     saturated,
     ...(outcomes ? { outcomes } : {}),
+    ...(latestKept?.length ? { latestKept } : {}),
   };
 }
 
@@ -362,7 +432,13 @@ function decodeReport(
     invalidGeneration();
   }
   const exacts = list(buckets, 1024).map((item) =>
-    bucket(item, { perBucket, maxRetained, requireOutcomes, seedBudget }),
+    bucket(item, {
+      perBucket,
+      maxRetained,
+      requireOutcomes,
+      seedBudget,
+      searched,
+    }),
   );
   const recentSeeds =
     recentSeedsWire === undefined
@@ -431,6 +507,65 @@ export function decodeGenerationReport(value: unknown) {
 
 export function decodeGenerationProgress(value: unknown) {
   return decodeReport(value, { requireOutcomes: false });
+}
+
+export function lacksKeptSplits(report: GenerationReport) {
+  return report.groups.some(({ buckets }) =>
+    buckets.some(({ latestKept }) => latestKept?.some(({ split }) => !split)),
+  );
+}
+
+/**
+ * Add a kept-seeds document, which must list exactly the report's own seeds. The
+ * server lists only payouts that have kept seeds, each once.
+ */
+export function withKeptSplits(
+  report: GenerationReport,
+  value: unknown,
+  resultDigest: string,
+): GenerationReport {
+  const raw = generationRecord(value);
+  if (raw.version !== 1 || raw.resultDigest !== resultDigest)
+    invalidGeneration();
+  const listed = new Map<bigint, unknown>();
+  for (const value of list(raw.buckets, 1024)) {
+    const bucket = generationRecord(value);
+    const payout = amount(bucket.payout);
+    if (listed.has(payout)) invalidGeneration();
+    listed.set(payout, bucket.latestKept);
+  }
+  const groups = report.groups.map((group) => ({
+    ...group,
+    buckets: group.buckets.map((item) => {
+      if (!item.latestKept) return item;
+      const latestKept = latestKeptSeeds(
+        listed.get(item.payout),
+        item.payout,
+        item.diversity.distinctSeeds,
+        report.searched,
+      );
+      listed.delete(item.payout);
+      if (
+        latestKept.some(({ ordinal, seedTag, split }, index) => {
+          const own = item.latestKept?.[index];
+          return !split || ordinal !== own?.ordinal || seedTag !== own.seedTag;
+        })
+      )
+        invalidGeneration();
+      return { ...item, latestKept };
+    }),
+  }));
+  if (listed.size > 0) invalidGeneration();
+  return { ...report, groups };
+}
+
+export async function readKeptSplits(
+  report: GenerationReport,
+  run: { id: string; resultDigest: string },
+  signal: AbortSignal,
+) {
+  const { data } = await readGenerationKeptSeeds(run.id, signal);
+  return withKeptSplits(report, data, run.resultDigest);
 }
 
 export function generationRunHash(value: unknown, job: GenerationJob) {
