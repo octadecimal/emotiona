@@ -265,6 +265,9 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
       await expect(page.locator("aside:visible")).toHaveCount(1);
     } else {
       await expect(page.locator("aside:visible")).toHaveCount(0);
+      await expect(
+        analyze.getByText("payout × wager", { exact: true }),
+      ).toBeVisible();
     }
     if (width > 640) {
       await expect
@@ -331,6 +334,31 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
     ).toBeLessThanOrEqual(viewport.width);
   }
   await navigation.getByRole("button", { name: "Overview" }).click();
+  if (isPhoneViewport(page)) {
+    for (const width of [320, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      const ranges = analyze.getByRole("group", {
+        name: "Payout ranges chart",
+      });
+      await expect(ranges.getByText("0×", { exact: true })).toBeVisible();
+      const summary = analyze.getByRole("region", { name: "Natural to final" });
+      await expect(
+        summary.getByRole("columnheader", { name: "Natural", exact: true }),
+      ).toBeAttached();
+      await expect(
+        summary.getByRole("columnheader", { name: "Final", exact: true }),
+      ).toBeAttached();
+      await expect(
+        summary
+          .getByRole("row", { name: /^RTP/u })
+          .getByText("→", { exact: true }),
+      ).toBeVisible();
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth),
+      ).toBeLessThanOrEqual(width);
+    }
+    await page.setViewportSize(first);
+  }
   if (isPhoneViewport(page)) {
     await openUtilityPanel(page, "Inspector");
   }

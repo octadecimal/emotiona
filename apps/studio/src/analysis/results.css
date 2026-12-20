@@ -427,7 +427,9 @@
 
 .result-card-header .result-n2f-phone,
 .result-variance-short,
-.result-chart-label-short {
+.result-chart-label-short,
+.result-n2f-arrow,
+.result-payout-unit {
   display: none;
 }
 
@@ -441,12 +443,15 @@
 
 @media (max-width: 640px) {
   .result-variance-label,
-  .result-chart-label-full {
+  .result-chart[data-log="true"] .result-chart-label-full,
+  .result-payout-count {
     display: none;
   }
 
   .result-variance-short,
-  .result-chart-label-short {
+  .result-chart-label-short,
+  .result-payout-unit,
+  .result-n2f-arrow {
     display: inline;
   }
 
@@ -467,6 +472,11 @@
 
   .result-chart[data-log="true"] {
     --result-chart-height: 120px;
+  }
+
+  .studio-preview .result-chart[data-log="false"] .result-chart-point {
+    flex-basis: auto;
+    min-width: 44px;
   }
 
   .result-chart-body {
@@ -517,13 +527,26 @@
   .result-table [data-series="Planned"],
   .result-count,
   .result-delta,
-  .result-n2f thead,
   .result-card-header .ui-chip {
     display: none;
   }
 
   .result-card-header .result-n2f-phone {
     display: inline;
+  }
+
+  .result-n2f thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .result-n2f-arrow {
+    margin-inline-end: 6px;
+    color: var(--color-muted);
   }
 
   .result-table :is(th, td) {

@@ -8,6 +8,7 @@ import {
   playtestTrigger,
   redoDraft,
   undoDraft,
+  utilityPanel,
 } from "./studio-panels";
 
 const button = (page: Page, name: string) =>

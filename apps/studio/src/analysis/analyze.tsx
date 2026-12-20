@@ -39,7 +39,7 @@ function RunPicker({ disabled = false }: { disabled?: boolean }) {
   const selection = useGenerationSelection();
   const label = useId();
   const [issue, setIssue] = useState("");
-  const [pending, setPending] = useState<string>();
+  const [pending, setPending] = useState(false);
   const request = useRef<AbortController | null>(null);
   useEffect(() => () => request.current?.abort(), []);
 
@@ -50,7 +50,7 @@ function RunPicker({ disabled = false }: { disabled?: boolean }) {
     const controller = new AbortController();
     request.current = controller;
     setIssue("");
-    setPending(run.id);
+    setPending(true);
     try {
       const report = await verifyGenerationSelection(
         run,
@@ -61,29 +61,33 @@ function RunPicker({ disabled = false }: { disabled?: boolean }) {
     } catch (error) {
       if (!controller.signal.aborted) setIssue(generationMessage(error));
     } finally {
-      if (!controller.signal.aborted) setPending(undefined);
+      if (!controller.signal.aborted) setPending(false);
     }
   }
 
-  if (!selection?.saved.length) return null;
+  if (!selection || (!selection.current && !selection.saved.length))
+    return null;
+  const { current, saved } = selection;
+  const options =
+    current && !saved.some(({ id }) => id === current.id)
+      ? [current, ...saved]
+      : saved;
   return (
     <div className="analyze-run-field">
       <label htmlFor={label}>Run</label>
       <select
         id={label}
         className="ui-field"
-        value={pending ?? selection.current?.id ?? ""}
-        disabled={
-          disabled || selection.settled === false || pending !== undefined
-        }
+        value={current?.id ?? ""}
+        disabled={disabled || selection.settled === false || pending}
         onChange={(event) => void select(event.currentTarget.value)}
       >
-        {!selection.current && (
+        {!current && (
           <option value="" disabled>
             Choose a run
           </option>
         )}
-        {selection.saved.map(({ id }) => (
+        {options.map(({ id }) => (
           <option key={id} value={id}>
             {id.slice(0, 8)}
           </option>
@@ -247,7 +251,7 @@ function SelectedAnalysis({
     };
   }, [draft, fallback, view]);
   const picker =
-    (phone || !review) && selection?.saved.length ? (
+    (phone || !review) && (selection?.current || selection?.saved.length) ? (
       <>
         <RunPicker disabled={draftPending} />
         <MatchChip matches={matches} message={status.message} phone={phone} />

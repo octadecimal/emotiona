@@ -1,6 +1,7 @@
 import { useCallback, useId, useMemo, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
 import { useDisplayFormatters } from "../preferences/format";
+import { usePreference } from "../preferences/store";
 import { maximumReturnLabels } from "../round-contract/maximum-return";
 import { signal, useStudioValue, type StudioDraft } from "../model/draft";
 import { bucketColor } from "../model/bucket-color";
@@ -629,7 +630,8 @@ function ResultsChart({
                   <span className="result-chart-bars" aria-hidden="true">
                     {sources.map(({ label: series }, i) => {
                       const value = values[i];
-                      if (!value) return null;
+                      if (!value || (logarithmic && value.numerator === 0n))
+                        return null;
                       const size = `${height(value)}%`;
                       return (
                         <i
@@ -646,12 +648,14 @@ function ResultsChart({
                   </span>
                   <span className="result-chart-label">
                     <span className="result-chart-label-full">{label}</span>
-                    <span
-                      className="result-chart-label-short"
-                      aria-hidden="true"
-                    >
-                      {label.replace("×", "")}
-                    </span>
+                    {logarithmic && (
+                      <span
+                        className="result-chart-label-short"
+                        aria-hidden="true"
+                      >
+                        {label.replace("×", "")}
+                      </span>
+                    )}
                     {!logarithmic && (
                       <small>{ratioCompact(values[2], 100, unit)}</small>
                     )}
@@ -820,6 +824,11 @@ function NaturalToFinalCard({
               <th scope="row">{label}</th>
               {sources.map(({ label, summary }) => (
                 <td key={label} data-series={label}>
+                  {label === "Final" && (
+                    <span className="result-n2f-arrow" aria-hidden="true">
+                      →
+                    </span>
+                  )}
                   {render(summary)}
                 </td>
               ))}
@@ -1008,6 +1017,9 @@ function ExactPayoutsTable({
   controlsInFrame: boolean;
 }) {
   const payout = usePayoutText();
+  const multiplier = usePreference(
+    (preference) => preference.display.unitMode === "multiplier",
+  );
   const descriptionId = useId();
   const [collapsed, setCollapsed] = useState(false);
   const groups = useMemo(
@@ -1059,7 +1071,16 @@ function ExactPayoutsTable({
       >
         <div className="result-card-header">
           <h2 id="analysis-exact-payouts">Exact payouts</h2>
-          <span>{points.length.toLocaleString()} distinct payouts</span>
+          <span className="result-payout-count">
+            {points.length.toLocaleString()} distinct payouts
+          </span>
+          <span className="result-payout-unit">
+            {multiplier
+              ? final.wager === wager
+                ? "payout × wager"
+                : "payout × base wager"
+              : "payout amount"}
+          </span>
           {!controlsInFrame && (
             <MetricSwitch metric={metric} setMetric={setMetric} />
           )}
@@ -1242,6 +1263,7 @@ function RangeInspectorBody({
           weight.denominator * range.probability.numerator,
         )
       : undefined;
+  const largestShare = share(heaviest[0]?.[1].probability);
   const latest =
     selectedPayout === null
       ? []
@@ -1359,7 +1381,9 @@ function RangeInspectorBody({
                   {range?.returns.length.toLocaleString() ?? "—"}
                 </Definition>
                 <Definition name="Largest weight">
-                  {ratioCompact(share(heaviest[0]?.[1].probability))}
+                  {largestShare
+                    ? `${ratioCompact(largestShare)} of range`
+                    : "—"}
                 </Definition>
               </dl>
               <h3>Heaviest rounds in this range</h3>
