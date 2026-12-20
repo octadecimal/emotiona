@@ -72,21 +72,21 @@ async function assertNoHorizontalOverflow(page: Page) {
   expect(dims.scrollW).toBeLessThanOrEqual(dims.viewW);
 }
 
-async function assertPhoneTouchTargets(container: Locator) {
-  const heights = await container
-    .locator("button, input")
+async function assertDialogControls(dialog: Locator) {
+  const phone = isPhoneViewport(dialog.page());
+  const heights = await dialog
+    .locator(phone ? "button:visible, input:visible" : "button:visible")
     .evaluateAll((elements) =>
-      elements
-        .filter((el) => {
-          const rect = el.getBoundingClientRect();
-          return rect.width > 0 && rect.height > 0;
-        })
-        .map((el) => Math.round(el.getBoundingClientRect().height)),
+      elements.map((element) => element.getBoundingClientRect().height),
     );
   expect(heights.length).toBeGreaterThan(0);
   for (const height of heights) {
-    expect(height).toBeGreaterThanOrEqual(44);
+    if (phone) expect(height).toBeGreaterThanOrEqual(44);
+    else expect(height).toBe(32);
   }
+  expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
+    true,
+  );
 }
 
 async function openRunRail(page: Page) {
@@ -150,30 +150,30 @@ test("completes full Studio 1.x saved-game lifecycle with bookmark reclamation a
       historyMenu.getByRole("button", { name: "Compare with current draft" }),
     ).toBeVisible();
 
-    const detail = await gamesOp(page, { type: "detail", gameId: originalId });
-    expect(detail.status).toBe(200);
-    const published = await gamesOp(page, {
-      type: "setVisibility",
-      gameId: originalId,
-      operationId: randomUUID(),
-      expectedVisibilityRevision: detail.data.visibilityRevision,
-      expectedContentRevision: detail.data.contentRevision,
-      visibility: "public",
+    const shareRevision = historyMenu.getByRole("button", {
+      name: "Share revision",
+      exact: true,
     });
-    expect(published.status).toBe(200);
-
-    await historyMenu
-      .getByRole("button", { name: "Share revision", exact: true })
-      .click();
+    const shareDialog = page.getByRole("alertdialog");
+    async function publish(name: string) {
+      await shareRevision.click();
+      await expect(shareDialog).toHaveAccessibleName(`Share “${name}”?`);
+      await assertDialogControls(shareDialog);
+      await assertNoHorizontalOverflow(page);
+      await shareDialog
+        .getByRole("button", { name: "Make public and share" })
+        .click();
+      await expect(sharedLink).toBeFocused();
+    }
     const sharedLink = historyMenu.getByRole("link", {
       name: "Shared revision link",
     });
+    await publish("Baseline");
     await expect(sharedLink).toBeVisible();
     const sharedHref = await sharedLink.getAttribute("href");
     expect(sharedHref).toBeTruthy();
-    const sharedRevisionId = new URL(sharedHref!).searchParams.get("revision");
+    let sharedRevisionId = new URL(sharedHref!).searchParams.get("revision");
     expect(sharedRevisionId).toBeTruthy();
-    await closeDraftMenu(page);
 
     // Verify guest can read the shared revision before archiving
     const guestContext = await browser.newContext({
@@ -183,12 +183,63 @@ test("completes full Studio 1.x saved-game lifecycle with bookmark reclamation a
     const guestPage = await guestContext.newPage();
     try {
       await signInUi(guestPage, guestName);
-      const beforeRev = await gamesOp(guestPage, {
+      const first = {
         type: "revision",
         gameId: originalId,
         revisionId: sharedRevisionId,
-      });
-      expect(beforeRev.status).toBe(200);
+      };
+      await guestPage.goto(sharedHref!);
+      await guestPage
+        .getByRole("button", { name: "Copy shared revision" })
+        .click();
+      await expect(
+        guestPage.getByRole("heading", { name: "Game overview" }),
+      ).toBeVisible();
+      const copyUrl = guestPage.url();
+      const guestCopy = new URL(copyUrl).searchParams.get("studio-draft");
+      expect(guestCopy).toBeTruthy();
+      try {
+        await historyMenu.getByRole("button", { name: "Make private" }).click();
+        await expect(shareDialog).toHaveAccessibleName(
+          `Make “${initialName}” private?`,
+        );
+        await assertDialogControls(shareDialog);
+        await assertNoHorizontalOverflow(page);
+        await shareDialog.getByRole("button", { name: "Make private" }).click();
+        await expect(
+          historyMenu.getByText("Private. Only you can open this game."),
+        ).toBeFocused();
+        await expect(sharedLink).toHaveCount(0);
+        await expect(shareRevision).toBeVisible();
+        expect((await gamesOp(guestPage, first)).status).toBe(404);
+        await guestPage.reload();
+        await expect(
+          guestPage.getByRole("heading", { name: "Game overview" }),
+        ).toBeVisible();
+        await expect(guestPage).toHaveURL(copyUrl);
+        await historyMenu.getByLabel("Revision name").fill("Follow-up");
+        await historyMenu
+          .getByRole("button", { name: "Name revision" })
+          .click();
+        await expect(
+          historyMenu
+            .getByRole("combobox", { name: "Revision", exact: true })
+            .locator("option:checked"),
+        ).toHaveText("Follow-up");
+        await publish("Follow-up");
+        sharedRevisionId = new URL(
+          (await sharedLink.getAttribute("href"))!,
+        ).searchParams.get("revision");
+        expect(sharedRevisionId).not.toBe(first.revisionId);
+        expect((await gamesOp(guestPage, first)).status).toBe(404);
+        expect(
+          (await gamesOp(guestPage, { ...first, revisionId: sharedRevisionId }))
+            .status,
+        ).toBe(200);
+      } finally {
+        await deleteGameBestEffort(guestPage, guestCopy);
+      }
+      await closeDraftMenu(page);
 
       // 3. Generate a Preview run for the saved game and bookmark it
       await openStage(page, "Generate");
@@ -523,7 +574,7 @@ test("manages a game without a Studio draft from Welcome across desktop and phon
       .getByRole("button", { name: `Rename ${title}` })
       .click();
     const renameDialog = page.getByRole("dialog", { name: "Rename game" });
-    if (isPhoneViewport(page)) await assertPhoneTouchTargets(renameDialog);
+    if (isPhoneViewport(page)) await assertDialogControls(renameDialog);
     await renameDialog.getByLabel("Game name").fill(renamed);
     await renameDialog.getByRole("button", { name: "Save name" }).click();
     await expect(renameDialog).toBeHidden();

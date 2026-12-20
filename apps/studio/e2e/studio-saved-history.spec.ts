@@ -146,6 +146,16 @@ test("reopens private Lines, reconciles a stale save, adopts with undo and copie
   await expect(
     page.getByText("All changes saved", { exact: true }),
   ).toBeVisible();
+  const detail = await operation(page, { type: "detail", gameId: original });
+  const visibility = await operation(page, {
+    type: "setVisibility",
+    gameId: original,
+    operationId: randomUUID(),
+    expectedVisibilityRevision: detail.data.visibilityRevision,
+    expectedContentRevision: detail.data.contentRevision,
+    visibility: "public",
+  });
+  expect(visibility.status).toBe(200);
   const menu = await openSavedHistory(page);
   await expect(menu.getByLabel("Run history", { exact: true })).toContainText(
     "Quotas",
@@ -181,16 +191,6 @@ test("reopens private Lines, reconciles a stale save, adopts with undo and copie
   await menu.getByRole("button", { name: "Save draft", exact: true }).click();
   await expect(menu.getByText("Draft saved", { exact: true })).toBeVisible();
 
-  const detail = await operation(page, { type: "detail", gameId: original });
-  const visibility = await operation(page, {
-    type: "setVisibility",
-    gameId: original,
-    operationId: randomUUID(),
-    expectedVisibilityRevision: detail.data.visibilityRevision,
-    expectedContentRevision: detail.data.contentRevision,
-    visibility: "public",
-  });
-  expect(visibility.status).toBe(200);
   await menu
     .getByRole("button", { name: "Share revision", exact: true })
     .click();
