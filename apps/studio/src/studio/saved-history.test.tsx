@@ -694,6 +694,103 @@ describe("SavedChooser lifecycle management", () => {
     expect(screen.queryByText("Paged active")).not.toBeInTheDocument();
   });
 
+  it("refreshes a renamed row without dropping its search, loaded pages or pending siblings", async () => {
+    const user = userEvent.setup();
+    const alpha = makeGame(GAME_1, "Demo Alpha");
+    const beta = makeGame(GAME_2, "Demo Beta");
+    const gamma = makeGame(GAME_3, "Demo Gamma");
+    const renamed = {
+      ...alpha,
+      title: "Demo Renamed",
+      savedAt: alpha.savedAt + 10,
+    };
+    const server = createMockGamesServer([alpha, beta, gamma]);
+    server.setPageSize(2);
+    const initial = deferred<Response>();
+    const reference = ({ gameId, savedAt, contentRevision }: GameRecord) => ({
+      gameId,
+      savedAt,
+      contentRevision,
+    });
+    const summary = (game: GameRecord, targetRtp: number) => ({
+      ...reference(game),
+      studioSummary: {
+        reels: 5,
+        rows: 3,
+        winModel: "lines",
+        targetRtp,
+        generated: false,
+      },
+    });
+    const requests: unknown[] = [];
+    let searching = false;
+    server.setIntercept((op) => {
+      if (op.type === "list") searching = op.search === "Demo";
+      if (op.type !== "studioSummaries") return undefined;
+      if (!searching) return Response.json({ games: [] });
+      requests.push(op.games);
+      if (requests.length === 1) return initial.promise;
+      const games =
+        requests.length === 2
+          ? [summary(gamma, 0.93)]
+          : [summary(renamed, 0.92)];
+      return Response.json({ games });
+    });
+    const persistence = createPreviewPersistence(OWNER, () => null);
+    render(<persistence.Chooser onOpening={vi.fn()} open={vi.fn()} />);
+    const search = await screen.findByRole("searchbox", {
+      name: "Search saved games",
+    });
+    fireEvent.change(search, { target: { value: "Demo" } });
+    await waitFor(() => expect(requests).toHaveLength(1));
+    await user.click(await screen.findByRole("button", { name: "More games" }));
+    expect(await screen.findByText("93.00%")).toBeVisible();
+    const listRequests = server.operations.filter(
+      (op) => op.type === "list",
+    ).length;
+
+    async function renameGame(title: string, newTitle: string) {
+      await user.click(
+        screen.getByRole("button", { name: `Actions for ${title}` }),
+      );
+      await user.click(screen.getByRole("button", { name: `Rename ${title}` }));
+      const dialog = await screen.findByRole("dialog", { name: "Rename game" });
+      const name = within(dialog).getByRole("textbox", { name: "Game name" });
+      await user.clear(name);
+      await user.type(name, newTitle);
+      await user.click(
+        within(dialog).getByRole("button", { name: "Save name" }),
+      );
+      expect(
+        await screen.findByRole("button", { name: `Open ${newTitle}` }),
+      ).toBeEnabled();
+    }
+
+    await renameGame(alpha.title, renamed.title);
+    expect(await screen.findByText("92.00%")).toBeVisible();
+    expect(requests).toEqual([
+      [reference(alpha), reference(beta)],
+      [reference(gamma)],
+      [reference(renamed)],
+    ]);
+    await act(async () => {
+      initial.settle(
+        Response.json({ games: [summary(alpha, 0.75), summary(beta, 0.84)] }),
+      );
+      await initial.promise;
+    });
+    expect(await screen.findByText("84.00%")).toBeVisible();
+    expect(screen.queryByText("75.00%")).not.toBeInTheDocument();
+    await renameGame(renamed.title, "Demo Again");
+    expect(screen.getByText("92.00%")).toBeVisible();
+    expect(screen.getByText("93.00%")).toBeVisible();
+    expect(search).toHaveValue("Demo");
+    expect(server.operations.filter((op) => op.type === "list")).toHaveLength(
+      listRequests,
+    );
+    expect(requests).toHaveLength(3);
+  });
+
   it("supports search, Active/Archived filtering with counts, pagination deduplication, rename, duplicate, archive/restore, and delete", async () => {
     const user = userEvent.setup();
     const server = createMockGamesServer([

@@ -210,14 +210,25 @@ export function createRevisionClient(owner: string) {
       title: string,
       id: string,
       signal?: AbortSignal,
-    ): Promise<LifecycleReceipt> {
+    ): Promise<LifecycleReceipt & Pick<OwnedGamePage, "readSummaries">> {
       requireId(gameId);
       const context = await games.connect(owner, signal);
-      return games.renameGame(
+      const receipt = await games.renameGame(
         context,
         { gameId, title, operationId: id },
         signal,
       );
+      const { contentRevision, savedAt } = receipt;
+      return {
+        ...receipt,
+        readSummaries: (summarySignal) =>
+          games.studioSummaries(
+            context,
+            "owned",
+            [{ gameId, contentRevision, savedAt }],
+            summarySignal,
+          ),
+      };
     },
     async setArchived(
       gameId: string,

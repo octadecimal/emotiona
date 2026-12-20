@@ -60,6 +60,7 @@ function gamePicture(model: keyof typeof modelNames | undefined) {
 }
 
 type HomeGame = OwnedEntry & { readonly studioSummary?: StudioGameSummary };
+type SummaryBatch = Pick<OwnedGamePage, "games" | "readSummaries">;
 
 export function SavedChooser({
   owner,
@@ -135,7 +136,7 @@ export function SavedChooser({
     }
   }
 
-  const loadPageSummaries = useCallback((page: OwnedGamePage, seq: number) => {
+  const loadPageSummaries = useCallback((page: SummaryBatch, seq: number) => {
     if (!page.games.some((game) => game.hasStudioDraft)) return;
     const abort = new AbortController();
     const requests = summaryRequests.current;
@@ -202,6 +203,7 @@ export function SavedChooser({
         );
     }, delay);
     return () => {
+      querySeqRef.current += 1;
       window.clearTimeout(timer);
       abort.abort();
       for (const request of requests) request.abort();
@@ -283,6 +285,9 @@ export function SavedChooser({
 
   async function runRename(game: OwnedEntry, nextTitle: string) {
     const sig = `rename:${game.gameId}:${nextTitle}`;
+    const seq = querySeqRef.current;
+    const row: HomeGame =
+      games.find((item) => item.gameId === game.gameId) ?? game;
     setPending(true);
     setDialogError("");
     setError("");
@@ -295,17 +300,36 @@ export function SavedChooser({
       );
       clearOpRetry(sig);
       setRenameTarget(null);
+      if (seq !== querySeqRef.current) return;
+      const { studioSummary, ...entry } = row;
+      const renamed = {
+        ...entry,
+        title: receipt.title,
+        savedAt: receipt.savedAt,
+        contentRevision: receipt.contentRevision,
+        visibility: receipt.visibility,
+        visibilityRevision: receipt.visibilityRevision,
+      };
       setGames((prev) =>
-        prev.map((item) =>
-          item.gameId === game.gameId
-            ? {
-                ...item,
-                title: receipt.title,
-                savedAt: receipt.savedAt,
-              }
-            : item,
-        ),
+        prev.map((item) => {
+          if (item.gameId !== game.gameId) return item;
+          if (
+            item.contentRevision === renamed.contentRevision &&
+            item.studioSummary
+          )
+            return { ...renamed, studioSummary: item.studioSummary };
+          return renamed;
+        }),
       );
+      if (
+        renamed.hasStudioDraft &&
+        (!studioSummary || row.contentRevision !== renamed.contentRevision)
+      ) {
+        loadPageSummaries(
+          { games: [renamed], readSummaries: receipt.readSummaries },
+          seq,
+        );
+      }
       setStatus(`Renamed to “${receipt.title}”.`);
     } catch (err) {
       setDialogError(message(err));
