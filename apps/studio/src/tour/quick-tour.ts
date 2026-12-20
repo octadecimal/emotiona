@@ -818,7 +818,7 @@ export const quickTourEntries: readonly QuickTourStepEntry[] = [
     step: {
       id: "quick-analyze-distribution",
       kind: "explain",
-      target: ".analysis-explorer",
+      target: '[data-tour="analyze-distribution-chart"]',
       placement: "bottom",
       title: "Compare Chance, RTP & Variance",
       body: "Switch between hit Chance, RTP share, and Variance to inspect how each payout band shapes volatility.",
@@ -831,7 +831,11 @@ export const quickTourEntries: readonly QuickTourStepEntry[] = [
       },
       before: async (ctx, signal) => {
         await ctx.closeSheet?.(signal);
-        await waitForSelector(ctx, ".analysis-explorer", signal);
+        await waitForSelector(
+          ctx,
+          '[data-tour="analyze-distribution-chart"]',
+          signal,
+        );
         await waitForSelector(
           ctx,
           '[data-tour="analyze-metric-switch"]',

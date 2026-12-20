@@ -257,6 +257,9 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
   if (!first) throw new Error("Expected an explicit test viewport.");
   for (const width of [1280, 1100, 1040, 1030, 900, 768, 600, 390]) {
     await page.setViewportSize({ width, height: 800 });
+    await expect(
+      page.locator(`main.studio-shell.is-${width > 640 ? "desktop" : "phone"}`),
+    ).toBeVisible();
     if (width > 640) {
       await openUtilityPanel(page, "Inspector");
       await expect(page.locator("aside:visible")).toHaveCount(1);
@@ -305,6 +308,11 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
       : { width: 320, height: 640 };
   for (const viewport of [second, first]) {
     await page.setViewportSize(viewport);
+    await expect(
+      page.locator(
+        `main.studio-shell.is-${isPhoneViewport(page) ? "phone" : "desktop"}`,
+      ),
+    ).toBeVisible();
     await expect(navigation).toHaveCount(1);
     const exact = page
       .getByRole("rowgroup", { name: "Exact returns in 1–5×" })

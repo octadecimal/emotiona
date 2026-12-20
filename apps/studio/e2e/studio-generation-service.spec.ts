@@ -1132,10 +1132,13 @@ test("refines a real 197-of-200 payout without moving its exact mass", async ({
   await openStage(page, "Analyze");
   const analyze = page.getByRole("region", { name: "Analyze", exact: true });
   await expect(
-    analyze.getByRole("heading", { name: "Overview", exact: true }),
+    analyze.getByRole("heading", { name: "Payout ranges", exact: true }),
   ).toBeVisible();
-  await analyze.getByRole("button", { name: "Run details" }).click();
-  await expect(analyze.getByRole("code")).toHaveText([refined]);
+  await openUtilityPanel(page, "Inspector");
+  const rangeInspector = utilityPanel(page, "Range inspector");
+  await rangeInspector.getByRole("button", { name: "Run details" }).click();
+  await expect(rangeInspector.getByRole("code")).toHaveText([refined]);
+  await closePhonePanelSheet(page);
   await openStage(page, "Export");
   const refinedSettings = await openExportSettings(page);
   await expect(

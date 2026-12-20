@@ -460,26 +460,17 @@ The slice covers:
 
 ### Slice 15: Analyze › Overview and Distribution
 
-- **Status:** in progress
+- **Status:** merged in #529
 - **Merge:** on green
 - **Depends on:** Slice 4 and Slice 5
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/474 (100feeaccb53beabe04d49b4f7a9c78ca47b82f1) on Dec 19, 2026.
+Analyze adds a verified run picker, Review for export in the stage header and phone dock, and a plan match chip. Overview compares the three sources with range colours and a final-minus-planned column. Distribution shows exact payouts on a log scale and in expandable rows, with retained-round evidence and replay in the inspector.
 
-Mockup: [Analyze › Overview and Distribution](mockups/studio-redesign/15.html)
+Rules:
 
-**Outcome** Analyze shows natural, planned and final as one quantity at three moments, and its main action is in the header.
-
-**Changes for members** Bars take each range's colour from Targets: faded for natural, solid for final, a dashed line for the plan. Table numbers are neutral, with a "final − planned" column. "This run matches the current plan" becomes a chip. "Review for export" moves to the header and the dock. Distribution has a log-scale chart over the same data as rows, and ranges expand with a chevron.
-
-The slice covers:
-
-- The Analyze frame: run picker, match chip and the per-view action registration that Slice 16 uses.
-- Series by treatment (Decision 8, Rule 4a), replacing `sourceColors` in `analysis/view.tsx`.
-- The range inspector with heaviest rounds, and the exact-payout inspector with how rounds earn it.
-- The Chance, RTP and Variance switch for chart and rows. On the phone, Distribution drops the Planned and count columns. Their sheet is Slice 17's.
-
-**Verify** Standard checks, with `studio-analysis.spec.ts`, `studio-full-workflow.spec.ts` and `studio-tour.spec.ts`. Chart values match the table for a known run. The legend distinguishes the three treatments without colour. A screen reader reads each bar's series and value.
+- Register a view's primary action through `useAnalyzeViewActions` in `model/analyze-actions.ts`. The view can supply its own action, with Review for export and the run picker provided by the Analyze frame.
+- Use the same metric values for a chart and its rows. Announce the series and value for each chart control, and keep unavailable values distinct from zero.
+- Use the range colour for Natural, Planned and Final. Distinguish them with a faded fill, a dashed mark and a solid fill respectively.
 
 ### Slice 16: Analyze › Parameter sweep
 

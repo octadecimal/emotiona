@@ -1055,6 +1055,7 @@ function ExactPayoutsTable({
       <section
         className="ui-panel result-card result-distribution"
         aria-labelledby="analysis-exact-payouts"
+        data-tour="analyze-distribution-chart"
       >
         <div className="result-card-header">
           <h2 id="analysis-exact-payouts">Exact payouts</h2>
@@ -1750,6 +1751,13 @@ export function AnalysisReport({
                 Provisional pool. Final chances and RTP show assigned mass.
                 Full-pool moments and percentiles are unavailable.
               </p>
+            )}
+            {analysis.wagerMode && (
+              <div>
+                <span className="ui-chip">
+                  {formatWagerModeBadge(analysis.wagerMode)}
+                </span>
+              </div>
             )}
             {!shellSections && (
               <details className="ui-panel analysis-math">
