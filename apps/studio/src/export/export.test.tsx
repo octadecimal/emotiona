@@ -458,7 +458,9 @@ describe("Export single right-rail, Readiness split, Package cards, and SVG Roun
     ).not.toBeChecked();
 
     // Clicking Inspect package -> opens Package contents with clickable { } file cards and preserves version 8.
-    await user.click(screen.getByRole("button", { name: "Inspect package →" }));
+    await user.click(
+      screen.getByRole("button", { name: /^Inspect package$/u }),
+    );
     expect(
       screen.getByRole("heading", { name: "Package contents" }),
     ).toBeVisible();

@@ -462,7 +462,7 @@ function ReelSymbolSummary({
         {hasSymbolOnBank && (
           <button
             type="button"
-            className="studio-preview-soft studio-preview-full"
+            className="button button-secondary"
             disabled={pending}
             onClick={() => {
               if (draft.pending.get()) return;

@@ -480,7 +480,7 @@ export function LiveJob({
               </p>
               <button
                 type="button"
-                className="studio-preview-soft studio-preview-full"
+                className="button button-secondary"
                 onClick={() => onSelectRailMode("run")}
               >
                 Open Run console

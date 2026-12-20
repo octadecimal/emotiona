@@ -1,4 +1,4 @@
-import { useLayoutEffect } from "react";
+import { createElement, useLayoutEffect } from "react";
 import type {
   EditorProps,
   StageAction,
@@ -6,6 +6,7 @@ import type {
 } from "../../model/registry";
 import type { LinesDraft } from "../../model/lines-draft";
 import { optimizeActionState } from "../../fit/optimize-action-state";
+import { RepeatIcon } from "../../stage-kit/icons";
 import type { FitSession } from "./policy";
 
 export function useOptimizeActions({
@@ -47,6 +48,7 @@ export function useOptimizeActions({
   const generate = available.includes("generate");
   useLayoutEffect(() => {
     const state = optimizeActionState(draft);
+    const canSkipCandidate = Boolean(candidate && generate && !applied);
     const run: StageAction = {
       label:
         candidate || applied
@@ -54,7 +56,11 @@ export function useOptimizeActions({
           : isLattice
             ? "Run comparison"
             : "Run evolution",
-      quiet: Boolean(candidate && generate),
+      quiet: canSkipCandidate,
+      ...(canSkipCandidate && {
+        iconPosition: "start",
+        icon: createElement(RepeatIcon),
+      }),
       onClick: startRun,
       disabled: !canStart,
       tourId: "optimize-run",

@@ -27,7 +27,6 @@ import {
   formatParDecimal,
   formatParOneIn,
   formatParPercent,
-  formatParScopeLabel,
   formatParShareDecimal,
   formatParShareMultiple,
   formatParWagerMultiple,
@@ -187,15 +186,38 @@ function primaryDistribution(
   );
 }
 
-function scopeBadgeTone(sheet: ParSheet): "draft" | "verified" | "warn" {
-  if (sheet.scope === "draft-spec") return "draft";
-  if (
-    sheet.scope === "verified-run" &&
-    sheet.verification?.eligibility === "verified"
-  ) {
-    return "verified";
+function ParEvidenceChip({
+  sheet,
+  isDraft = false,
+}: {
+  sheet: ParSheet | null;
+  isDraft?: boolean;
+}) {
+  if (sheet?.scope === "draft-spec" || (!sheet && isDraft)) {
+    return <span className="ui-chip">Draft Math Spec — unverified</span>;
   }
-  return "warn";
+  if (!sheet) return <span className="ui-chip">Run PAR sheet</span>;
+
+  const eligibility = sheet.verification?.eligibility;
+  if (sheet.scope === "verified-run" && eligibility === "verified") {
+    return (
+      <span className="ui-chip ui-chip-good">
+        <StrokeIcon size={15}>
+          <path d="m5 12 5 5 10-10" />
+        </StrokeIcon>
+        Verified Run
+      </span>
+    );
+  }
+
+  const development =
+    eligibility === "development" ||
+    (sheet.scope === "development-run" && eligibility !== "blocked");
+  return (
+    <span className="ui-chip ui-chip-attention">
+      {development ? "Development Run" : "Run PAR sheet · unverified"}
+    </span>
+  );
 }
 
 function paytableCounts(mode: ParSheetModeSpec): readonly number[] {
@@ -532,9 +554,7 @@ function ParSheetViewBody({
         <section className="ui-panel studio-par-card">
           <div className="studio-par-header">
             <div className="studio-par-title-block">
-              <span className="studio-par-badge draft">
-                Draft Math Spec — unverified
-              </span>
+              <ParEvidenceChip sheet={null} isDraft />
               <h2>PAR sheet unavailable for current draft</h2>
             </div>
             {!chromeDraft && (
@@ -557,11 +577,7 @@ function ParSheetViewBody({
         <section className="ui-panel studio-par-card">
           <div className="studio-par-header">
             <div className="studio-par-title-block">
-              {isDraft && (
-                <span className="studio-par-badge draft">
-                  Draft Math Spec — unverified
-                </span>
-              )}
+              {isDraft && <ParEvidenceChip sheet={null} isDraft />}
               <h2>PAR sheet</h2>
             </div>
             {isDraft && !chromeDraft && (
@@ -590,11 +606,7 @@ function ParSheetViewBody({
         <section className="ui-panel studio-par-card">
           <div className="studio-par-header">
             <div className="studio-par-title-block">
-              {isDraft && (
-                <span className="studio-par-badge draft">
-                  Draft Math Spec — unverified
-                </span>
-              )}
+              {isDraft && <ParEvidenceChip sheet={null} isDraft />}
               <h2>PAR sheet</h2>
             </div>
             <div className="studio-par-header-actions">
@@ -626,11 +638,7 @@ function ParSheetViewBody({
             <div className="studio-par-title-block">
               <div className="studio-par-title-row">
                 <h2>{loadState.sheet.metadata.title}</h2>
-                <span
-                  className={`studio-par-badge ${scopeBadgeTone(loadState.sheet)}`}
-                >
-                  {formatParScopeLabel(loadState.sheet.scope)}
-                </span>
+                <ParEvidenceChip sheet={loadState.sheet} />
                 {loadState.sheet.metadata.wagerMode && (
                   <span className="studio-par-badge draft">
                     {formatWagerModeBadge(loadState.sheet.metadata.wagerMode)}
@@ -1662,17 +1670,11 @@ function ParSheetInspector({
 }) {
   const busy = activeAction !== null;
   const actionsDisabled = disabled || busy || !sheet;
-  const scopeLabel = sheet
-    ? formatParScopeLabel(sheet.scope)
-    : isDraft
-      ? "Draft Math Spec — unverified"
-      : "Run PAR sheet";
-  const tone = sheet ? scopeBadgeTone(sheet) : isDraft ? "draft" : "warn";
 
   return (
     <div className="studio-par-inspector">
-      <div className={`studio-export-note${tone === "warn" ? " warn" : ""}`}>
-        <strong>{scopeLabel}</strong>
+      <div>
+        <ParEvidenceChip sheet={sheet} isDraft={isDraft} />
         {sheet?.verification &&
           sheet.verification.blockingReasons.length > 0 && (
             <p className="studio-par-inspector-detail">

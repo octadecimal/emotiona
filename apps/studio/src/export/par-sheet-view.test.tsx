@@ -19,6 +19,7 @@ import { ParSheetWorkspace, type ParSheetSource } from "./par-sheet-view";
 
 const clientMocks = vi.hoisted(() => ({
   fetchParSheet: vi.fn(),
+  serializeDraftError: null as string | null,
   downloadParSheetFile: vi.fn(),
   copyParSheetMarkdown: vi.fn(),
   printParSheetPdf: vi.fn(),
@@ -31,6 +32,12 @@ vi.mock("./par-sheet-client", async (importOriginal) => {
   clientMocks.realPrintParSheetPdf = actual.printParSheetPdf;
   return {
     ...actual,
+    serializeDraftForParSheet: (
+      ...args: Parameters<typeof actual.serializeDraftForParSheet>
+    ) =>
+      clientMocks.serializeDraftError
+        ? { ok: false as const, message: clientMocks.serializeDraftError }
+        : actual.serializeDraftForParSheet(...args),
     fetchParSheet: (...args: unknown[]) =>
       clientMocks.fetchParSheet(...args) as Promise<{
         sheet: ParSheet;
@@ -407,10 +414,67 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  clientMocks.serializeDraftError = null;
   vi.clearAllMocks();
 });
 
 describe("ParSheetWorkspace sections, mode pills, absent Option rendering, and export inspector", () => {
+  it.each([
+    ["verified-run", "verified", "Verified Run", "ui-chip-good"],
+    ["verified-run", "development", "Development Run", "ui-chip-attention"],
+    ["development-run", "development", "Development Run", "ui-chip-attention"],
+    [
+      "verified-run",
+      "blocked",
+      "Run PAR sheet · unverified",
+      "ui-chip-attention",
+    ],
+    [
+      "development-run",
+      "blocked",
+      "Run PAR sheet · unverified",
+      "ui-chip-attention",
+    ],
+    [
+      "verified-run",
+      undefined,
+      "Run PAR sheet · unverified",
+      "ui-chip-attention",
+    ],
+    ["draft-spec", "verified", "Draft Math Spec — unverified", "ui-chip"],
+  ] as const)(
+    "labels %s with %s eligibility",
+    async (scope, eligibility, label, tone) => {
+      const { verification, ...sheet } = makeMultiModeSheet();
+      clientMocks.fetchParSheet.mockResolvedValueOnce({
+        sheet: {
+          ...sheet,
+          scope,
+          ...(eligibility &&
+            verification && {
+              verification: { ...verification, eligibility },
+            }),
+        },
+        etag: "a".repeat(64),
+      });
+      renderWithShell({
+        kind: "run",
+        run: sampleRun,
+        owner: "test",
+        gameTitle: "Orchard Composed",
+      });
+
+      const chips = await screen.findAllByText(label, { exact: true });
+      expect(chips).toHaveLength(2);
+      for (const chip of chips) {
+        expect(chip).toHaveClass(tone);
+        expect(chip.classList.contains("ui-chip-good")).toBe(
+          tone === "ui-chip-good",
+        );
+      }
+    },
+  );
+
   it("renders Summary & Math with em-dash for absent Option metrics, navigates sections and mode pills", async () => {
     const user = userEvent.setup();
     renderWithShell({
@@ -852,6 +916,50 @@ describe("ParSheetWorkspace sections, mode pills, absent Option rendering, and e
     ).toBeEnabled();
     expect(within(inspector).queryByText(/stale-par-sheet\.md/u)).toBeNull();
   });
+
+  it.each(["loading", "error", "serialization error"] as const)(
+    "uses the neutral draft evidence chip during %s",
+    async (state) => {
+      if (state === "serialization error") {
+        clientMocks.serializeDraftError = "Cannot serialize this draft";
+      } else if (state === "error") {
+        clientMocks.fetchParSheet.mockRejectedValueOnce(
+          new ParSheetRequestError(503, "Service busy", "service_busy"),
+        );
+      } else {
+        clientMocks.fetchParSheet.mockImplementationOnce(
+          () => new Promise(() => undefined),
+        );
+      }
+
+      renderWithShell({
+        kind: "draft",
+        draft: createStudioDraft(
+          decodeLinesDraft(orchardLines),
+          decodeLinesDraft,
+          "base",
+        ),
+      });
+      const workspace = screen.getByTestId("par-sheet-workspace");
+      if (state === "loading") {
+        expect(within(workspace).getByRole("status")).toHaveTextContent(
+          "Generating deterministic PAR sheet",
+        );
+      } else {
+        expect(await within(workspace).findByRole("alert")).toHaveTextContent(
+          state === "error" ? "Service busy" : "Cannot serialize this draft",
+        );
+      }
+      for (const region of [
+        workspace,
+        screen.getByRole("complementary", { name: "PAR sheet export" }),
+      ]) {
+        expect(
+          within(region).getByText("Draft Math Spec — unverified"),
+        ).toHaveClass("ui-chip", { exact: true });
+      }
+    },
+  );
 
   it("does not show the draft-only disclaimer on a retained Run PAR sheet while loading or errored", async () => {
     // 1. Loading state (fetchParSheet never resolves)

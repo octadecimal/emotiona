@@ -178,7 +178,7 @@ export function CompareRunsInspector({
         </p>
         <button
           type="button"
-          className="studio-preview-soft studio-preview-full"
+          className="button button-secondary"
           onClick={onOpenSweep}
         >
           Open Parameter sweep

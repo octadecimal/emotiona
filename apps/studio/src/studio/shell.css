@@ -1572,6 +1572,7 @@
 }
 .studio-shell-actions .studio-action-quiet:hover {
   background: var(--color-raised);
+  color: var(--color-foreground);
 }
 .studio-shell-actions,
 .studio-shell-dock {

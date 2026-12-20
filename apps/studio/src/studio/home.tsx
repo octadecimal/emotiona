@@ -46,7 +46,7 @@ export function HomeTourCard({
         {quickStart && (
           <button
             type="button"
-            className="button"
+            className="button button-secondary"
             onClick={() => onStart(quickStart)}
           >
             {quickStart.label}

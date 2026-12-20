@@ -2508,14 +2508,3 @@ export function formatParRatio(share: ParSheetShare | undefined): string {
   if (!share) return PAR_SHEET_ABSENT;
   return `${share.numerator}/${share.denominator}`;
 }
-
-export function formatParScopeLabel(scope: ParSheetScope): string {
-  switch (scope) {
-    case "draft-spec":
-      return "Draft Math Spec — unverified";
-    case "verified-run":
-      return "Verified Run";
-    case "development-run":
-      return "Development Run";
-  }
-}

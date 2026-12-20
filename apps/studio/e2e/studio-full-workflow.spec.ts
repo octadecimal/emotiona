@@ -233,6 +233,12 @@ test("fits, forks, resumes, sweeps and exports the original feature run", async 
   expect(new URL(page.url()).searchParams.get("studio-draft")).toBe(
     originalGame,
   );
+  if (!isPhoneViewport(page)) {
+    const budget = page
+      .locator(".studio-shell-actions")
+      .getByRole("button", { name: "Budget", exact: true });
+    await expect(budget).toHaveCSS("border-top-color", "rgb(54, 69, 87)");
+  }
   const generateHelp = await openHelpTourPopover(page);
   await expect(
     generateHelp.getByRole("button", { name: /Generate\s+Current/u }),

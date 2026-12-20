@@ -77,20 +77,16 @@ Jump to a journey or surface.
 
 ### Slice 1: Recognizable actions and honest status
 
-- **Status:** in progress
+- **Status:** merged in #549
 - **Merge:** on green
 
-Mockup: [Actions and status · Draft 1](mockups/studio-desktop-ux/1.html)
+Gave standalone Studio actions a border, added the repeat icon beside Skip to Generate, and made the Generate hit and target figures neutral. The PAR sheet and its Inspector distinguish verified, draft, development and ineligible evidence.
 
-**Outcome** X1 and X3. Distinguish actions from captions and reserve mint for progress, position, positive chips and the single forward action.
+Rules:
 
-**Changes for members** Give Next Cherry, Budget, Open Run console, Open Parameter sweep, Inspect package, New seed and Quick start the bordered secondary treatment. Add a repeat icon to Run again beside Skip to Generate (desktop Decision 1). Keep existing shell slots and limits. Running actions stay unfilled, the tour owns Next and only Spin is filled in Playtest.
-
-Use the positive Verified Run chip only for an eligible verified run. Distinguish draft, development and ineligible evidence. Keep BEST HIT and MAX TARGET neutral absent an alert.
-
-Preserve #545’s advisory Planned payouts at risk dialog in Optimize and Match game to targets. Cancel leaves the draft unchanged and Apply anyway confirms the change. Keep Generate’s coverage counts, failure context and recovery order. Exercise both warning paths and retain the `targets-volatility-synthesis` checks.
-
-**Verify** Check default, hover, focused, disabled, pending and running states against [11-reels](evidence/studio-desktop-ux/shots/11-reels.png), [33-optimize-done](evidence/studio-desktop-ux/shots/33-optimize-done.png), [40-generate](evidence/studio-desktop-ux/shots/40-generate.png), [44-generate-insp-weights](evidence/studio-desktop-ux/shots/44-generate-insp-weights.png), [51-an-compare-runs](evidence/studio-desktop-ux/shots/51-an-compare-runs.png), [60-export](evidence/studio-desktop-ux/shots/60-export.png), [70-playtest-spun](evidence/studio-desktop-ux/shots/70-playtest-spun.png), [01-home-full](evidence/studio-desktop-ux/shots/01-home-full.png), [62-ex-par-sheet](evidence/studio-desktop-ux/shots/62-ex-par-sheet.png) and [43-generate-done-scrolled](evidence/studio-desktop-ux/shots/43-generate-done-scrolled.png). Exercise `shell` and `full-workflow`, including a coverage warning. Check the Apply advisories in `optimize-preview` and `targets-volatility-synthesis`.
+- Use the shared bordered secondary treatment for standalone actions. Keep icon-led toolbar controls, Run again beside Skip to Generate, running Stop and End tour quiet. Keep the existing shell action slots. Tour Next and Playtest Spin own mint fill on their respective surfaces.
+- Require both verified scope and verified eligibility before showing the positive Verified Run chip. Use neutral styling for ordinary hit and target figures.
+- Keep the Planned payouts at risk advisory in Optimize and Match game to targets. Cancel leaves the draft unchanged and Apply anyway confirms. Keep the Generate coverage counts, failure context and recovery order.
 
 ### Slice 2: One treatment for single choices
 

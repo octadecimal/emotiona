@@ -1404,7 +1404,7 @@ export function PlaytestView({
   const newSeed = (
     <button
       type="button"
-      className="button"
+      className="button button-secondary"
       title="Generate a fresh deterministic session seed"
       onClick={() => resetSession({ freshSeed: true })}
     >

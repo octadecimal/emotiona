@@ -148,8 +148,9 @@ function Secondary({ action, phone }: { action: StageAction; phone: boolean }) {
       data-tour={action.tourId}
       onClick={action.onClick}
     >
+      {action.iconPosition === "start" && action.icon}
       {action.label}
-      {action.icon}
+      {action.iconPosition !== "start" && action.icon}
     </button>
   );
   return phone ? <Popover.Close asChild>{button}</Popover.Close> : button;
