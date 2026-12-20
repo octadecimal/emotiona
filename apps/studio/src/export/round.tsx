@@ -193,12 +193,16 @@ const fallbackGlyphs: Record<
   string,
   { icon: string; name: string; color: string }
 > = {
-  cherry: { icon: "🍒", name: "Cherry", color: "#ef5372" },
-  lemon: { icon: "🍋", name: "Lemon", color: "#ffdb63" },
-  bell: { icon: "🔔", name: "Bell", color: "#ffcb62" },
-  star: { icon: "⭐", name: "Star", color: "#b19af3" },
-  diamond: { icon: "💎", name: "Diamond", color: "#55c5eb" },
-  seven: { icon: "7️⃣", name: "Seven", color: "#ff7986" },
+  cherry: { icon: "🍒", name: "Cherry", color: "var(--color-symbol-cherry)" },
+  lemon: { icon: "🍋", name: "Lemon", color: "var(--color-symbol-lemon)" },
+  bell: { icon: "🔔", name: "Bell", color: "var(--color-symbol-bell)" },
+  star: { icon: "⭐", name: "Star", color: "var(--color-symbol-star)" },
+  diamond: {
+    icon: "💎",
+    name: "Diamond",
+    color: "var(--color-symbol-diamond)",
+  },
+  seven: { icon: "7️⃣", name: "Seven", color: "var(--color-symbol-seven)" },
 };
 
 const syntheticSetting = {
@@ -219,7 +223,7 @@ function resolveSymbol(
     id: symbolId,
     name: fallback?.name ?? symbolId,
     icon: fallback?.icon ?? symbolId,
-    color: fallback?.color ?? "#68e5ca",
+    color: fallback?.color ?? "var(--color-muted)",
     tier: "Low",
     groups: [],
     enabled: true,

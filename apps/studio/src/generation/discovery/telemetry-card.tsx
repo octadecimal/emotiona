@@ -357,7 +357,7 @@ export function TelemetryBentoCard({
             </defs>
             <path
               d="M4 8H356M4 44H356M4 80H356"
-              stroke="#2c3a4d"
+              stroke="var(--color-line-strong)"
               strokeDasharray="3 5"
               fill="none"
             />
@@ -379,7 +379,7 @@ export function TelemetryBentoCard({
               cx={lastSvg.x.toFixed(1)}
               cy={lastSvg.y.toFixed(1)}
               r="3.6"
-              fill="#e5fff9"
+              fill="var(--color-foreground)"
               stroke={stroke}
               strokeWidth="1.5"
             />

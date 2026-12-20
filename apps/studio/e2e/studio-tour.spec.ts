@@ -1315,6 +1315,8 @@ test("walks the 21-step (~2m) Live Tour from the Playtest cold open through a 10
 
   // Step 1 opens on the Final Pool of the cold-open run, paused under reduced motion.
   await expectLiveTourStep(page, 1);
+  if (isMobile) await expect(card).toHaveCSS("border-top-left-radius", "20px");
+  await expect(card).toHaveCSS("box-shadow", /rgba\(4, 8, 14, 0\.6\)/u);
   await expect(cabinet).toBeVisible();
   await expect(cabinet).toContainText("Final Pool");
   await assertNoHorizontalOverflow(page, width);

@@ -1,9 +1,9 @@
 .round-player {
-  --round-surface: #111c28;
-  --round-border: #41576b;
-  --round-text: #edf5ff;
-  --round-muted: #b4c6d8;
-  --round-accent: #82edd4;
+  --round-surface: var(--color-card);
+  --round-border: var(--color-line-strong);
+  --round-text: var(--color-foreground);
+  --round-muted: var(--color-secondary);
+  --round-accent: var(--color-action);
   display: grid;
   gap: 0.85rem;
   min-width: 0;
@@ -52,7 +52,7 @@
   min-width: 0;
   padding: 0.75rem;
   border: 1px solid var(--round-border);
-  border-radius: 0.6rem;
+  border-radius: var(--radius-overlay);
   background: var(--round-surface);
   overflow-wrap: anywhere;
 }
@@ -68,10 +68,10 @@
 .round-player-forced {
   justify-self: start;
   padding: 0.2rem 0.5rem;
-  border: 1px solid #b48e56;
-  border-radius: 0.35rem;
-  background: #342b24;
-  color: #ffd49e;
+  border: 1px solid var(--color-warning);
+  border-radius: var(--radius-menu-item);
+  background: var(--color-raised);
+  color: var(--color-warning);
 }
 
 .round-player-grid-wrap {
@@ -94,17 +94,17 @@
 .round-player-grid td {
   padding: 0.55rem 0.15rem;
   border: 1px solid var(--round-border);
-  border-radius: 0.35rem;
-  background: #1a2d3d;
+  border-radius: var(--radius-menu-item);
+  background: var(--color-raised-hover);
   color: var(--round-text);
-  font-size: 0.8125rem;
+  font-size: var(--text-body);
   text-align: center;
   overflow-wrap: anywhere;
 }
 
 .round-player-grid[data-dense="true"] td {
   padding: 0.3rem 0.12rem;
-  font-size: 0.72rem;
+  font-size: var(--text-label);
   min-width: 2.3rem;
 }
 
@@ -116,28 +116,28 @@
 
   .round-player-grid[data-dense="true"] td {
     padding: 0.25rem 0.1rem;
-    font-size: 0.68rem;
+    font-size: var(--text-label);
     min-width: 2.15rem;
   }
 }
 
 .round-player-grid td[data-empty="true"] {
-  background: #14212e;
+  background: var(--color-raised);
   color: var(--round-muted);
 }
 
 .round-player-grid td[data-inactive="true"] {
   border-style: dashed;
-  border-color: #253446;
-  background: #0c141e;
+  border-color: var(--color-line);
+  background: var(--color-chrome);
   color: transparent;
   opacity: 0.45;
 }
 
 .round-player-grid td[data-accepted="true"] {
   border-color: var(--round-accent);
-  background: #1c473f;
-  font-weight: 700;
+  background: var(--color-action-soft);
+  font-weight: var(--font-weight-bold);
 }
 
 .round-player-stats {
@@ -154,7 +154,7 @@
 .round-player-stats dd {
   text-align: end;
   font-variant-numeric: tabular-nums;
-  font-weight: 650;
+  font-weight: var(--font-weight-bold);
 }
 
 .round-player-variables {
@@ -190,7 +190,7 @@
   min-height: 2.5rem;
   padding: 0.35rem 0.55rem;
   border: 1px solid var(--round-border);
-  border-radius: 0.4rem;
+  border-radius: var(--radius-control);
   background: var(--round-surface);
   color: inherit;
   font: inherit;
@@ -206,8 +206,8 @@
 }
 
 .round-player button.round-player-play {
-  background: #214a45;
-  border-color: #569c90;
+  background: var(--color-action-soft);
+  border-color: var(--color-action);
 }
 
 .round-player button:disabled {
@@ -243,15 +243,15 @@
 }
 
 .round-player-grid td[data-locked-value] {
-  border-color: #f2be6b;
-  background: #332613;
+  border-color: var(--color-warning);
+  background: var(--color-row-hover);
 }
 
 .round-player-coin {
   display: block;
   margin-top: 0.15rem;
-  font-size: 0.72rem;
-  font-weight: 700;
-  color: #ffd58c;
+  font-size: var(--text-label);
+  font-weight: var(--font-weight-bold);
+  color: var(--color-warning);
   font-variant-numeric: tabular-nums;
 }

@@ -100,7 +100,7 @@
   margin-left: auto;
 }
 .pt-cabinet-hud code {
-  font-size: 12px;
+  font-size: var(--text-label);
   color: var(--color-muted);
 }
 .pt-cabinet-hud .pt-beat-pill {
@@ -225,9 +225,9 @@
   padding: 0 3px;
   max-width: 100%;
   overflow: hidden;
-  font-size: 12px;
-  font-weight: 700;
-  border-radius: 4px;
+  font-size: var(--text-label);
+  font-weight: var(--font-weight-bold);
+  border-radius: var(--radius-chip);
   background: var(--color-warning);
   color: var(--color-canvas);
   z-index: 1;
@@ -268,8 +268,8 @@
   stroke-width: 1.8;
 }
 .studio-playtest .pt-inspect-link {
-  font-size: 13px;
-  font-weight: 400;
+  font-size: var(--text-body);
+  font-weight: var(--font-weight-normal);
 }
 .studio-playtest .pt-result {
   line-height: 19px;
@@ -286,7 +286,7 @@
   line-height: 16px;
 }
 .studio-playtest code {
-  font-size: 12px;
+  font-size: var(--text-label);
 }
 .pt-rail .pt-chart-title {
   line-height: 16px;
@@ -306,11 +306,11 @@
   flex: none;
 }
 .pt-outcome-sub {
-  font-weight: 550;
+  font-weight: var(--font-weight-medium);
 }
 .pt-outcome-chips,
 .pt-hud-text {
-  font-size: 12px;
+  font-size: var(--text-label);
   color: var(--color-muted);
   line-height: 18px;
 }
@@ -338,11 +338,11 @@
   height: 48px;
   flex: 1;
   min-width: 170px;
-  font-size: 15px;
+  font-size: var(--text-heading);
 }
 .pt-spin-primary .pt-kbd {
-  background: rgb(9 38 34 / 14%);
-  border-color: rgb(9 38 34 / 25%);
+  background: color-mix(in srgb, var(--color-action-ink) 14%, transparent);
+  border-color: color-mix(in srgb, var(--color-action-ink) 25%, transparent);
   color: inherit;
 }
 .pt-stop-rules {
@@ -363,7 +363,7 @@
   appearance: none;
   width: 29px;
   height: 16px;
-  border-radius: 10px;
+  border-radius: var(--radius-overlay);
   background: var(--color-line-strong);
   padding: 2px;
   margin: 0;
@@ -374,7 +374,7 @@
   display: block;
   width: 12px;
   height: 12px;
-  border-radius: 50%;
+  border-radius: var(--radius-circle);
   background: var(--color-muted);
 }
 .pt-stop-rules input:checked {
@@ -429,8 +429,8 @@
   color: var(--color-muted);
 }
 .pt-bk-stat strong {
-  font-size: 15px;
-  font-weight: 700;
+  font-size: var(--text-heading);
+  font-weight: var(--font-weight-bold);
 }
 .pt-chart-title {
   justify-content: space-between;
@@ -439,7 +439,7 @@
   gap: 4px;
 }
 .pt-chart-title b {
-  font-weight: 700;
+  font-weight: var(--font-weight-bold);
   font-size: var(--text-eyebrow);
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -464,7 +464,7 @@
   border-top: 1px solid var(--color-line);
 }
 .pt-kpi strong {
-  font-weight: 550;
+  font-weight: var(--font-weight-medium);
   font-size: var(--text-body);
   color: var(--color-foreground);
   text-align: right;
@@ -508,7 +508,7 @@
   outline: 1px solid var(--color-foreground);
 }
 .pt-ribbon-empty {
-  font-size: 12px;
+  font-size: var(--text-label);
   color: var(--color-muted);
 }
 .pt-session-summary {
@@ -520,7 +520,7 @@
   min-height: 56px;
   text-align: left;
   color: var(--color-muted);
-  font-size: 12px;
+  font-size: var(--text-label);
 }
 .pt-session-summary > button span {
   flex: 1;
@@ -529,9 +529,9 @@
 }
 .pt-session-summary strong {
   display: block;
-  font-size: 16px;
+  font-size: var(--text-heading);
   color: var(--color-foreground);
-  font-weight: 700;
+  font-weight: var(--font-weight-bold);
 }
 .pt-session-summary .pt-chart-title {
   display: none;
@@ -565,11 +565,10 @@
     gap: 12px;
   }
   .pt-cabinet-hud {
-    height: 20px;
     margin: 0;
   }
   .pt-cabinet-hud h2 {
-    font-size: 14px;
+    font-size: var(--text-body);
   }
   .pt-hud-skip {
     position: relative;
@@ -600,7 +599,7 @@
   }
   .pt-controls-bar.studio-shell-dock .pt-spin-primary {
     height: 52px;
-    font-size: 16px;
+    font-size: var(--text-heading);
     min-width: 0;
   }
   .pt-auto-group {
@@ -623,7 +622,7 @@
     padding-inline: 6px;
   }
   .pt-chart-title b {
-    font-size: 12px;
+    font-size: var(--text-label);
   }
 }
 /*
@@ -665,14 +664,18 @@
 
 .studio-playtest[data-symbol-frame] .pt-cabinet.mode-feature .pt-cabinet-hud {
   border-color: color-mix(in srgb, var(--tk-feature-accent), transparent 55%);
-  background: color-mix(in srgb, var(--tk-feature-accent) 14%, #0b1018);
+  background: color-mix(
+    in srgb,
+    var(--tk-feature-accent) 14%,
+    var(--color-canvas)
+  );
 }
 
 .studio-playtest[data-symbol-frame]
   .pt-cabinet:is(.mode-cascade, .mode-hold-spin)
   .pt-cabinet-hud {
   border-color: color-mix(in srgb, var(--tk-win-glow), transparent 55%);
-  background: color-mix(in srgb, var(--tk-win-glow) 14%, #0b1018);
+  background: color-mix(in srgb, var(--tk-win-glow) 14%, var(--color-canvas));
 }
 
 .studio-playtest[data-symbol-frame] .pt-reel-stage {
@@ -685,7 +688,7 @@
 }
 
 .studio-playtest[data-symbol-frame] .pt-reel-track {
-  border-radius: min(var(--pt-radius), 8px);
+  border-radius: min(var(--pt-radius), var(--radius-control));
 }
 
 .studio-playtest[data-symbol-frame] .pt-reel-col.is-near-miss::after {
@@ -727,7 +730,7 @@
 
 /* A locked coin keeps its gold in every theme. */
 .studio-playtest[data-symbol-frame] .pt-cell.is-locked-coin:not(.is-win) {
-  --pt-state: #ffcb82;
+  --pt-state: var(--color-warning);
 }
 
 .studio-playtest[data-symbol-frame]
@@ -748,7 +751,7 @@
 .studio-playtest[data-symbol-frame] .pt-cell.is-win.is-locked-coin {
   box-shadow:
     0 0 14px color-mix(in srgb, var(--pt-state), transparent 66%),
-    inset 0 0 0 1.5px #ffcb82;
+    inset 0 0 0 1.5px var(--color-warning);
 }
 
 .studio-playtest[data-symbol-frame] .pt-cell.is-win.is-feature-held {
@@ -773,7 +776,7 @@
 }
 
 .studio-playtest[data-symbol-frame] .pt-cell-tag.locked-coin {
-  background: #ffcb82;
+  background: var(--color-warning);
 }
 
 .studio-playtest[data-symbol-frame] .pt-payline-path {
@@ -881,7 +884,7 @@
 
 .pt-conv-box {
   padding: 8px;
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   background: var(--color-input);
   border: 1px solid var(--color-line);
 }
@@ -898,7 +901,7 @@
   display: inline-block;
   width: 7px;
   height: 7px;
-  border-radius: 2px;
+  border-radius: var(--radius-hairline);
   margin-right: 3px;
   vertical-align: -1px;
 }
@@ -924,7 +927,7 @@
 .pt-conv-track {
   width: 100%;
   height: 44px;
-  border-radius: 4px;
+  border-radius: var(--radius-chip);
   background: var(--color-raised);
   border: 1px solid var(--color-raised);
   position: relative;
@@ -936,7 +939,7 @@
   left: 2px;
   right: 2px;
   bottom: 0;
-  border-radius: 2px 2px 0 0;
+  border-radius: var(--radius-hairline) var(--radius-hairline) 0 0;
   background: var(--color-bucket-1);
   transition: height 200ms ease;
 }
@@ -959,7 +962,7 @@
 .pt-conv-col b {
   font-size: var(--text-label);
   color: var(--color-secondary);
-  font-weight: 550;
+  font-weight: var(--font-weight-medium);
   overflow-wrap: anywhere;
 }
 
@@ -983,7 +986,7 @@
   flex-direction: column;
   gap: 2px;
   padding: 5px 7px;
-  border-radius: 6px;
+  border-radius: var(--radius-menu-item);
   background: var(--color-input);
   border: 1px solid var(--color-line-strong);
   font-size: var(--text-label);
@@ -1017,7 +1020,7 @@
   width: 100%;
   min-height: var(--control-height);
   padding: 5px 7px;
-  border-radius: 6px;
+  border-radius: var(--radius-menu-item);
   background: var(--color-input);
   border: 1px solid var(--color-line);
   font: inherit;
@@ -1055,7 +1058,7 @@
 }
 
 .pt-event-delta {
-  font-weight: 700;
+  font-weight: var(--font-weight-bold);
   color: var(--color-foreground);
   overflow-wrap: anywhere;
 }
@@ -1065,7 +1068,7 @@
   flex-direction: column;
   gap: 5px;
   padding: 6px 8px;
-  border-radius: 7px;
+  border-radius: var(--radius-control);
   background: var(--color-input);
   border: 1px solid var(--color-line);
   font-size: var(--text-label);
@@ -1116,7 +1119,7 @@
 
 .pt-inspector-scope-label {
   font-size: var(--text-label);
-  font-weight: 700;
+  font-weight: var(--font-weight-bold);
   letter-spacing: 0.3px;
   text-transform: uppercase;
   color: var(--color-secondary);
@@ -1130,7 +1133,7 @@
 
 .pt-inspector-var-chip {
   padding: 1px 6px;
-  border-radius: 4px;
+  border-radius: var(--radius-chip);
   background: var(--color-raised);
   border: 1px solid var(--color-line-strong);
   font-size: var(--text-label);

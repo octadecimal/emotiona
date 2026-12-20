@@ -7,10 +7,10 @@
   height: 32px;
   padding: 0 8px 0 10px;
   border: 1px solid var(--color-line);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   background: var(--color-input);
   color: var(--color-muted);
-  font-size: 12px;
+  font-size: var(--text-label);
   white-space: nowrap;
   cursor: pointer;
 }
@@ -75,7 +75,7 @@
   margin: 0 auto;
   overflow: hidden;
   border: 1px solid var(--color-line-strong);
-  border-radius: 10px;
+  border-radius: var(--radius-overlay);
   background: var(--color-card);
   box-shadow: 0 16px 40px var(--color-shadow);
   color: var(--color-foreground);
@@ -104,7 +104,7 @@
   background: transparent;
   box-shadow: none;
   color: var(--color-foreground);
-  font-size: 14px;
+  font-size: var(--text-body);
   font-weight: var(--font-weight-normal);
 }
 
@@ -116,7 +116,7 @@
   flex: none;
   min-width: var(--control-height);
   min-height: var(--control-height);
-  border-radius: 6px;
+  border-radius: var(--radius-menu-item);
   cursor: pointer;
 }
 
@@ -144,7 +144,7 @@
   gap: 10px;
   min-height: var(--control-height);
   padding: 4px 10px;
-  border-radius: 6px;
+  border-radius: var(--radius-menu-item);
   color: var(--color-secondary);
   cursor: pointer;
 }
@@ -224,7 +224,7 @@
 
   .studio-jump-dialog .ui-key,
   .studio-jump-dialog .ui-eyebrow {
-    font-size: 12px;
+    font-size: var(--text-label);
   }
 
   .studio-jump-option {

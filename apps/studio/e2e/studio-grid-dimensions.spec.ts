@@ -76,6 +76,84 @@ async function openGameTab(
 const staggered5x5Heights = [3, 4, 5, 4, 3] as const;
 const staggered5x5Inactive = [2, 4] as const;
 
+test("fits authored text glyphs inside dense Overview and Features Test tiles", async ({
+  page,
+}, testInfo) => {
+  await page.setViewportSize(
+    isPhoneViewport(page)
+      ? { width: 390, height: 844 }
+      : { width: 1280, height: 800 },
+  );
+  await signIn(page, ownerFor(testInfo.project.name));
+  await page.getByRole("button", { name: "Start Orchard Free Spins" }).click();
+  await openGameTab(page, "Win Rules");
+  await page.getByRole("button", { name: "7×7", exact: true }).click();
+  await openGameTab(page, "Symbols");
+  await page
+    .getByRole("group", { name: "Symbol library" })
+    .getByRole("button", { name: "Star", exact: true })
+    .click();
+  const inspector = await openUtilityPanel(page, "Inspector");
+  await inspector.getByText("Symbol settings", { exact: true }).click();
+  await inspector.getByLabel("Icon or text").fill("WILD");
+  await inspector.getByRole("button", { name: "Apply changes" }).click();
+
+  for (const [view, gridSelector] of [
+    ["Overview", ".studio-overview-grid"],
+    ["Features", ".studio-feature-grid"],
+  ] as const) {
+    await openGameTab(page, view);
+    if (view === "Features") {
+      const retrigger = page.locator(
+        ".studio-feature-flow .studio-feature-token.is-repeat",
+      );
+      await expect(retrigger).toHaveCSS("color", "rgb(202, 180, 255)");
+      if (!isPhoneViewport(page)) {
+        await retrigger.hover();
+        await expect(retrigger).toHaveCSS("color", "rgb(202, 180, 255)");
+      }
+      await page.getByRole("button", { name: "Test", exact: true }).click();
+      await page
+        .getByRole("button", { name: "Force final-spin retrigger" })
+        .click();
+    }
+    const grid = page.locator(gridSelector);
+    await expect(grid).toHaveAttribute("data-dense", "true");
+    const glyphs = grid
+      .locator(".studio-symbol-glyph")
+      .filter({ hasText: /^WILD$/u });
+    await expect(glyphs.first()).toBeVisible();
+    await page.evaluate(() => document.fonts.ready.then(() => undefined));
+    const dimensions = await glyphs.evaluateAll((elements) =>
+      elements.map((glyph) => {
+        const tile = glyph.parentElement!.getBoundingClientRect();
+        const text = document.createRange();
+        text.selectNodeContents(glyph);
+        const bounds = text.getBoundingClientRect();
+        return {
+          font: Number.parseFloat(getComputedStyle(glyph).fontSize),
+          contentHeight: glyph.scrollHeight,
+          glyphHeight: glyph.clientHeight,
+          fitsTile:
+            bounds.left >= tile.left - 1 &&
+            bounds.right <= tile.right + 1 &&
+            bounds.top >= tile.top - 1 &&
+            bounds.bottom <= tile.bottom + 1,
+        };
+      }),
+    );
+    await testInfo.attach(view, {
+      body: JSON.stringify(dimensions),
+      contentType: "application/json",
+    });
+    for (const glyph of dimensions) {
+      expect.soft(glyph.font).toBeLessThanOrEqual(14);
+      expect.soft(glyph.contentHeight).toBeLessThanOrEqual(glyph.glyphHeight);
+      expect.soft(glyph.fitsTile).toBe(true);
+    }
+  }
+});
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }

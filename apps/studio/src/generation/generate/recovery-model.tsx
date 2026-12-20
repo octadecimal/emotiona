@@ -269,7 +269,12 @@ export function RunShortfallBreakdown({
                 </b>
               </div>
               <div className="generation-mini" aria-hidden="true">
-                <i style={{ width: `${pct}%`, background: "#ff869f" }} />
+                <i
+                  style={{
+                    width: `${pct}%`,
+                    background: "var(--color-danger)",
+                  }}
+                />
               </div>
             </div>
           );

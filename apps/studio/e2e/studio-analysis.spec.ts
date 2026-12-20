@@ -67,7 +67,13 @@ async function expectSampleSetupFits(page: Page, setup: Locator) {
   }
 }
 
-async function createRun(page: Page, owner: string, cap: string) {
+async function createRun(
+  page: Page,
+  owner: string,
+  cap: string,
+  strip = ["A", "B", "B", "B"],
+  exacts = [{ payout: cap, probability: { numerator: "1", denominator: "1" } }],
+) {
   const id = randomBytes(16).toString("hex");
   const url = `/api/generation/jobs/${id}`;
   const created = await page.request.post("/api/generation/jobs", {
@@ -87,7 +93,7 @@ async function createRun(page: Page, owner: string, cap: string) {
           {
             id: "base",
             symbols: ["A", "B"],
-            strips: [["A", "B", "B", "B"], ["A"], ["A"], ["A"], ["A"]],
+            strips: [strip, ["A"], ["A"], ["A"], ["A"]],
             lines: [{ id: "middle", rows: [1, 1, 1, 1, 1] }],
             awards: [
               { symbolId: "A", count: 5, amount: ["6"], quantize: "exact" },
@@ -97,16 +103,14 @@ async function createRun(page: Page, owner: string, cap: string) {
       },
       plan: {
         cap,
-        exacts: [
-          { payout: cap, probability: { numerator: "1", denominator: "1" } },
-        ],
+        exacts,
         ranges: [],
       },
       settings: {
         seedPrefix: Array<number>(24).fill(0),
         seedBudget: 64,
         evidenceSeeds: 0,
-        enumerationLimit: 4,
+        enumerationLimit: strip.length,
         maxRetained: 64,
       },
     },
@@ -130,6 +134,96 @@ async function createRun(page: Page, owner: string, cap: string) {
   ]);
   return { id, inputDigest, resultDigest };
 }
+
+test("keeps ordinary Natural and Final percentages on one line", async ({
+  page,
+}, testInfo) => {
+  const owner =
+    testInfo.project.name === "desktop" ? "analysis-desktop" : "analysis-phone";
+  await page.goto("/");
+  await page.getByLabel("Username").fill(owner);
+  await page.getByLabel("Password").fill("test");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByRole("heading", { name: "Your games" })).toBeVisible();
+  const run = await createRun(
+    page,
+    owner,
+    "4000000",
+    ["A", "A", "B", "B", "B", "B", "B"],
+    [
+      {
+        payout: "0",
+        probability: { numerator: "349383", denominator: "500000" },
+      },
+      {
+        payout: "4000000",
+        probability: { numerator: "150617", denominator: "500000" },
+      },
+    ],
+  );
+  await page.evaluate(
+    ({ owner, run }) => {
+      localStorage.setItem(
+        `emotiona:generation-results:${owner}`,
+        JSON.stringify({ runs: [run], selected: null }),
+      );
+    },
+    { owner, run },
+  );
+  await page.reload();
+  await page.getByRole("button", { name: "Quick start", exact: true }).click();
+  await openStage(page, "Generate");
+  const saved = page.getByRole("region", { name: "Saved results" });
+  if (!(await saved.isVisible())) {
+    await page
+      .getByRole("region", { name: "Live search" })
+      .getByRole("button", { name: "Budget", exact: true })
+      .click();
+  }
+  const result = saved.getByRole("button", {
+    name: `Result ${run.id.slice(0, 8)}`,
+  });
+  await result.click();
+  await expect(result).toHaveAttribute("aria-pressed", "true");
+  await closePhonePanelSheet(page);
+  await openStage(page, "Analyze");
+  await page
+    .getByRole("navigation", { name: "Analysis views" })
+    .getByRole("button", { name: "Overview" })
+    .click();
+  const summary = page.getByRole("region", { name: "Natural to final" });
+  await expect(summary).toBeVisible();
+  const widths = isPhoneViewport(page) ? [320, 390] : [1280];
+  for (const width of widths) {
+    await page.setViewportSize({ width, height: width === 1280 ? 800 : 844 });
+    await page.evaluate(() => document.fonts.ready.then(() => undefined));
+    for (const [label, [natural, final]] of [
+      ["RTP", ["114.2857%", "120.4936%"]],
+      ["Hit rate", ["28.5714%", "30.1234%"]],
+      ["Profit (over 1×)", ["28.5714%", "30.1234%"]],
+    ] as const) {
+      const row = summary.getByRole("row").filter({
+        has: page.getByRole("rowheader", { name: label, exact: true }),
+      });
+      for (const [series, text] of [
+        ["Natural", natural],
+        ["Final", final],
+      ] as const) {
+        const value = row
+          .locator(`td[data-series="${series}"]`)
+          .getByText(text, { exact: true });
+        await expect(value).toBeVisible();
+        const lines = await value.evaluate((value) => {
+          const range = document.createRange();
+          range.selectNodeContents(value);
+          return new Set(Array.from(range.getClientRects(), (rect) => rect.top))
+            .size;
+        });
+        expect.soft(lines, `${text} in ${label} at ${width}px`).toBe(1);
+      }
+    }
+  }
+});
 
 test("analyzes a real targeted run and preserves its inspector across widths", async ({
   page,
@@ -693,6 +787,16 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
   await expect(
     convergence.locator("svg.analysis-plot-deep circle.analysis-plot-dot"),
   ).toHaveCount(4);
+  await page.evaluate(() => document.fonts.ready);
+  const plot = convergence.locator("svg.analysis-plot-deep");
+  expect(
+    await plot.evaluate((svg: SVGSVGElement) =>
+      [...svg.querySelectorAll("text")].every((label) => {
+        const { x, width } = label.getBBox();
+        return x >= 0 && x + width <= svg.viewBox.baseVal.width;
+      }),
+    ),
+  ).toBe(true);
   await expect(convergence.getByRole("slider")).toHaveCount(0);
   const checkpoint = convergence.getByRole("button", { name: /^100 rounds/u });
   await checkpoint.click();

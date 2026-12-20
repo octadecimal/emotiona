@@ -25,9 +25,6 @@
 .opt-gold {
   color: var(--color-warning);
 }
-.opt-rose {
-  color: var(--color-danger);
-}
 .opt-status,
 .opt-vcr,
 .opt-notice,
@@ -48,7 +45,7 @@
 .opt-notice,
 .opt-apply-note {
   background: var(--color-input);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   padding: 10px 12px;
   color: var(--color-secondary);
 }
@@ -94,19 +91,19 @@
   align-items: center;
   gap: 10px;
   font-size: var(--text-heading);
-  font-weight: 700;
+  font-weight: var(--font-weight-bold);
   letter-spacing: -0.1px;
 }
 .opt-panel-head small {
-  font-size: 12px;
+  font-size: var(--text-label);
   color: var(--color-muted);
-  font-weight: 550;
+  font-weight: var(--font-weight-medium);
   letter-spacing: 0;
 }
 .opt-metric-tabs {
   display: flex;
   gap: 2px;
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   background: var(--color-input);
   border: 1px solid var(--color-line);
   padding: 2px;
@@ -116,10 +113,10 @@
   min-height: calc(var(--control-height) - 6px);
   background: transparent;
   color: var(--color-muted);
-  font-size: 12px;
-  border-radius: 6px;
+  font-size: var(--text-label);
+  border-radius: var(--radius-menu-item);
   border: 0;
-  font-weight: 550;
+  font-weight: var(--font-weight-medium);
 }
 .studio-preview .opt-metric-tabs button:is(:hover, .on) {
   background: var(--color-raised);
@@ -134,7 +131,7 @@
   margin: 0 6px 28px 40px;
   color: var(--color-foreground);
   font-size: var(--text-eyebrow);
-  font-weight: 550;
+  font-weight: var(--font-weight-medium);
   line-height: 16px;
 }
 .opt-chart svg,
@@ -154,7 +151,7 @@
   width: 7px;
   height: 7px;
   transform: translate(-50%, -50%);
-  border-radius: 50%;
+  border-radius: var(--radius-circle);
   background: currentColor;
 }
 .opt-chart .opt-last {
@@ -207,7 +204,7 @@
   position: relative;
   overflow: hidden;
   background: var(--color-input);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
 }
 .opt-swarm-wrap > .ui-label {
   position: absolute;
@@ -229,7 +226,7 @@
   padding: 6px;
   pointer-events: none;
   background: var(--color-raised);
-  font-size: 12px;
+  font-size: var(--text-label);
 }
 .opt-swarm-tip b {
   margin-inline: 4px;
@@ -270,8 +267,8 @@
   min-height: 32px;
   border: 0;
   color: var(--color-muted);
-  font-size: 12px;
-  font-weight: 550;
+  font-size: var(--text-label);
+  font-weight: var(--font-weight-medium);
 }
 .opt-champ-row > :is(:first-child, :nth-child(2)) {
   text-align: left;
@@ -288,7 +285,7 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  font-weight: 550;
+  font-weight: var(--font-weight-medium);
 }
 .opt-rank-id .ui-chip,
 .opt-edit-title .ui-chip {
@@ -303,11 +300,11 @@
   color: var(--color-canvas);
 }
 .opt-champ-row b {
-  font-weight: 550;
+  font-weight: var(--font-weight-medium);
 }
 .opt-loss-bar {
   height: 4px;
-  border-radius: 2px;
+  border-radius: var(--radius-hairline);
   background: var(--color-line);
 }
 .opt-loss-bar i {
@@ -335,7 +332,7 @@
 }
 .opt-extra .opt-panel-card {
   background: var(--color-card);
-  border-radius: 12px;
+  border-radius: var(--radius-panel);
   border: 1px solid var(--color-line);
 }
 .opt-genome-grid {
@@ -351,7 +348,7 @@
   flex-direction: column;
   justify-content: space-between;
   padding: 5px 6px;
-  border-radius: 7px;
+  border-radius: var(--radius-control);
   background: var(--color-input);
   border: 1px solid var(--color-line-strong);
   min-width: 0;
@@ -389,11 +386,11 @@
 
 .opt-gene-kind {
   font-size: var(--text-label);
-  font-weight: 750;
+  font-weight: var(--font-weight-bold);
   letter-spacing: 0.45px;
   text-transform: uppercase;
   padding: 1px 4px;
-  border-radius: 3px;
+  border-radius: var(--radius-swatch);
   white-space: nowrap;
 }
 
@@ -414,14 +411,14 @@
 
 .opt-gene-pip {
   font-size: var(--text-label);
-  font-weight: 750;
+  font-weight: var(--font-weight-bold);
   line-height: 1;
 }
 
 .opt-gene-name {
   margin-top: 3px;
   font-size: var(--text-label);
-  font-weight: 550;
+  font-weight: var(--font-weight-medium);
   color: var(--color-secondary);
   white-space: nowrap;
   overflow: hidden;
@@ -431,7 +428,7 @@
 .opt-gene-val {
   margin-top: 2px;
   font-size: var(--text-label);
-  font-weight: 750;
+  font-weight: var(--font-weight-bold);
   color: var(--color-foreground);
   display: flex;
   align-items: baseline;
@@ -442,13 +439,13 @@
 
 .opt-gene-val .opt-delta {
   font-size: var(--text-label);
-  font-weight: 700;
+  font-weight: var(--font-weight-bold);
 }
 
 .opt-gene-bar {
   height: 3px;
   margin-top: 4px;
-  border-radius: 99px;
+  border-radius: var(--radius-pill);
   background: var(--color-raised);
   overflow: hidden;
 }
@@ -456,7 +453,7 @@
 .opt-gene-bar i {
   display: block;
   height: 100%;
-  border-radius: 99px;
+  border-radius: var(--radius-pill);
   background: var(--color-bucket-5);
   transition: width 180ms ease;
 }
@@ -484,17 +481,14 @@
   color: var(--color-secondary);
   background: var(--color-input);
   padding: 1px 5px;
-  border-radius: 4px;
+  border-radius: var(--radius-chip);
   border: 1px solid var(--color-line-strong);
   white-space: nowrap;
 }
 
 .opt-rail {
   position: relative;
-  display: grid;
-  gap: 7px;
   align-content: start;
-  min-width: 0;
   font-variant-numeric: tabular-nums;
 }
 
@@ -503,7 +497,7 @@
   grid-template-columns: 1fr 1fr;
   gap: 3px;
   padding: 3px;
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   background: var(--color-input);
   border: 1px solid var(--color-line-strong);
 }
@@ -512,21 +506,18 @@
   padding: 4px 8px;
   min-height: var(--control-height);
   font-size: var(--text-label);
-  border-radius: 6px;
+  border-radius: var(--radius-menu-item);
   color: var(--color-muted);
 }
 
 .studio-preview .opt-rail-seg button.on {
   background: var(--color-action-soft);
   color: var(--color-foreground);
-  font-weight: 550;
+  font-weight: var(--font-weight-medium);
 }
 
 .opt-rail-body {
-  display: grid;
-  gap: 7px;
   align-content: start;
-  min-width: 0;
 }
 
 .opt-rail-sec {
@@ -537,7 +528,7 @@
 
 .opt-rail-sec h3 {
   font-size: var(--text-label);
-  font-weight: 700;
+  font-weight: var(--font-weight-bold);
   letter-spacing: 0.55px;
   text-transform: uppercase;
   color: var(--color-muted);
@@ -555,7 +546,7 @@
 .studio-preview .opt-strat-btn {
   padding: 5px 8px;
   min-height: var(--control-height);
-  border-radius: 7px;
+  border-radius: var(--radius-control);
   border: 1px solid var(--color-line-strong);
   background: var(--color-input);
   font-size: var(--text-label);
@@ -567,7 +558,7 @@
   border-color: var(--color-foreground);
   background: var(--color-raised);
   color: var(--color-foreground);
-  font-weight: 550;
+  font-weight: var(--font-weight-medium);
 }
 
 .opt-check-list {
@@ -581,7 +572,7 @@
   justify-content: space-between;
   gap: 6px;
   padding: 4px 7px;
-  border-radius: 7px;
+  border-radius: var(--radius-control);
   background: var(--color-input);
   border: 1px solid var(--color-line-strong);
   cursor: pointer;
@@ -613,12 +604,12 @@
 .studio-preview .opt-clear-filter {
   min-height: var(--control-height);
   padding: 1px 5px;
-  border-radius: 4px;
+  border-radius: var(--radius-chip);
   border: 1px solid var(--color-line-strong);
   background: var(--color-raised);
   color: var(--color-muted);
   font-size: var(--text-label);
-  font-weight: 550;
+  font-weight: var(--font-weight-medium);
   line-height: 1.2;
 }
 
@@ -654,7 +645,7 @@
 .opt-mini-field select {
   width: 100%;
   padding: 4px 6px;
-  border-radius: 6px;
+  border-radius: var(--radius-menu-item);
   background: var(--color-input);
   border: 1px solid var(--color-line-strong);
   font-size: var(--text-label);
@@ -671,7 +662,7 @@
   display: grid;
   gap: 4px;
   padding: 6px 8px;
-  border-radius: 7px;
+  border-radius: var(--radius-control);
   border: 1px solid var(--color-line-strong);
   background: var(--color-input);
 }
@@ -688,7 +679,7 @@
   align-items: center;
   gap: 5px;
   font-size: var(--text-label);
-  font-weight: 550;
+  font-weight: var(--font-weight-medium);
   color: var(--color-muted);
   cursor: pointer;
 }
@@ -704,7 +695,7 @@
   width: 100%;
   height: 24px;
   padding: 2px 6px;
-  border-radius: 5px;
+  border-radius: var(--radius-chip);
   border: 1px solid var(--color-line-strong);
   background: var(--color-input);
   color: var(--color-foreground);
@@ -727,28 +718,10 @@
   color: var(--color-warning);
 }
 
-.opt-deep-pill {
-  display: inline-flex;
-  align-items: center;
-  padding: 1px 4px;
-  border-radius: 4px;
-  border: 1px solid var(--color-line-strong);
-  background: var(--color-raised);
-  color: var(--color-foreground);
-  font-size: var(--text-label);
-  font-weight: 550;
-  margin-left: 4px;
-}
-
-.opt-stop-verify-btn {
-  border-color: var(--color-muted) !important;
-  color: var(--color-muted) !important;
-}
-
 .studio-preview .opt-preset-card {
   padding: 5px;
   min-height: 38px;
-  border-radius: 7px;
+  border-radius: var(--radius-control);
   border: 1px solid var(--color-line-strong);
   background: var(--color-input);
   text-align: left;
@@ -776,7 +749,7 @@
 }
 
 .opt-knobs-details {
-  border-radius: 7px;
+  border-radius: var(--radius-control);
   border: 1px solid var(--color-line-strong);
   background: var(--color-input);
   padding: 5px 8px;
@@ -786,7 +759,7 @@
   font-size: var(--text-label);
   color: var(--color-secondary);
   cursor: pointer;
-  font-weight: 550;
+  font-weight: var(--font-weight-medium);
 }
 
 .opt-knobs-grid {
@@ -809,7 +782,7 @@
 .opt-knob input[type="number"] {
   width: 100%;
   padding: 3px 6px;
-  border-radius: 5px;
+  border-radius: var(--radius-chip);
   background: var(--color-input);
   border: 1px solid var(--color-line-strong);
   font-size: var(--text-label);
@@ -831,7 +804,7 @@
 .studio-preview .opt-prio-pills button {
   padding: 4px 6px;
   min-height: var(--control-height);
-  border-radius: 6px;
+  border-radius: var(--radius-menu-item);
   border: 1px solid var(--color-line-strong);
   background: var(--color-input);
   font-size: var(--text-label);
@@ -875,7 +848,7 @@
 /* Candidate Inspector */
 .opt-cand-hero {
   padding: 8px 9px;
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   background: linear-gradient(180deg, var(--color-raised), var(--color-input));
   border: 1px solid var(--color-line-strong);
   display: grid;
@@ -900,7 +873,7 @@
   background: var(--color-input);
   border: 1px solid var(--color-line-strong);
   padding: 2px 6px;
-  border-radius: 99px;
+  border-radius: var(--radius-pill);
   white-space: nowrap;
 }
 
@@ -913,12 +886,12 @@
 
 .opt-policy-pill {
   font-size: var(--text-label);
-  font-weight: 550;
+  font-weight: var(--font-weight-medium);
   color: var(--color-secondary);
   background: var(--color-input);
   border: 1px solid var(--color-line-strong);
   padding: 1px 6px;
-  border-radius: 5px;
+  border-radius: var(--radius-chip);
   white-space: nowrap;
 }
 
@@ -950,7 +923,7 @@
 .opt-cand-stat {
   background: var(--color-input);
   border: 1px solid var(--color-raised);
-  border-radius: 6px;
+  border-radius: var(--radius-menu-item);
   padding: 4px 6px;
 }
 
@@ -990,7 +963,7 @@
 
 .opt-lbar-track {
   height: 4px;
-  border-radius: 99px;
+  border-radius: var(--radius-pill);
   background: var(--color-raised);
   overflow: hidden;
 }
@@ -998,12 +971,12 @@
 .opt-lbar-track i {
   display: block;
   height: 100%;
-  border-radius: 99px;
+  border-radius: var(--radius-pill);
 }
 
 .opt-disclosure-note {
   padding: 6px 8px;
-  border-radius: 7px;
+  border-radius: var(--radius-control);
   background: var(--color-line-strong);
   border: 1px solid var(--color-muted);
   color: var(--color-warning);
@@ -1036,7 +1009,7 @@
   justify-content: space-between;
   gap: 6px;
   font-size: var(--text-label);
-  font-weight: 700;
+  font-weight: var(--font-weight-bold);
   letter-spacing: 0.45px;
   text-transform: uppercase;
   color: var(--color-muted);
@@ -1044,7 +1017,7 @@
 
 .opt-mode-gene-head small {
   font-size: var(--text-label);
-  font-weight: 550;
+  font-weight: var(--font-weight-medium);
   text-transform: lowercase;
   letter-spacing: 0;
   color: var(--color-muted);
@@ -1068,14 +1041,14 @@
 .opt-edit-title .ui-chip {
   width: 28px;
   height: 28px;
-  font-size: 13px;
+  font-size: var(--text-body);
 }
 .opt-rail .opt-diff-list h3 {
   margin-bottom: 2px;
   font-size: var(--text-eyebrow);
   line-height: 16px;
   letter-spacing: 0.07em;
-  font-weight: 550;
+  font-weight: var(--font-weight-medium);
 }
 .opt-diff-row {
   display: flex;
@@ -1091,7 +1064,7 @@
   color: var(--color-muted);
 }
 .opt-dr b {
-  font-weight: 550;
+  font-weight: var(--font-weight-medium);
   color: var(--color-warning);
 }
 .opt-symbol,
@@ -1150,8 +1123,8 @@
     padding: 8px 14px;
   }
   .studio-preview .opt-champ-row b {
-    font-size: 16px;
-    font-weight: 700;
+    font-size: var(--text-heading);
+    font-weight: var(--font-weight-bold);
   }
   .studio-preview .opt-champ-hdr,
   .opt-champ-row
@@ -1182,7 +1155,7 @@
     padding: 10px 12px;
   }
   .opt-figures .ui-figure {
-    font-size: 20px;
+    font-size: var(--text-title);
   }
   .opt-target,
   .opt-panel-head small {
@@ -1197,14 +1170,14 @@
   }
   .opt-chart {
     height: 110px;
-    font-size: 12px;
+    font-size: var(--text-label);
   }
   .studio-preview .opt-metric-tabs button,
   .studio-preview .opt-rail button,
   .opt-threshold-toggle,
   .opt-check-item label {
     min-height: 44px;
-    font-size: 13px;
+    font-size: var(--text-body);
   }
   .studio-preview .opt-metric-tabs button {
     padding: 0 12px;
@@ -1216,7 +1189,7 @@
     min-height: 40px;
   }
   .opt-rail .opt-diff-list h3 {
-    font-size: 12px;
+    font-size: var(--text-label);
   }
   .opt-rail input,
   .opt-rail select {
@@ -1242,7 +1215,7 @@
   transform: translate(-50%, -50%);
   width: 12px;
   height: 12px;
-  border-radius: 50%;
+  border-radius: var(--radius-circle);
   background: var(--color-foreground);
   box-shadow: 0 0 0 4px
     color-mix(in srgb, var(--color-foreground) 14%, transparent);
@@ -1251,7 +1224,7 @@
   position: absolute;
   transform: translate(10px, -50%);
   pointer-events: none;
-  font-weight: 550;
+  font-weight: var(--font-weight-medium);
 }
 .studio-preview .studio-fit button.opt-champ-row[aria-pressed="true"] {
   color: var(--color-foreground);

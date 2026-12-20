@@ -6,16 +6,16 @@
   min-height: 36px;
   padding: 6px 10px;
   margin-bottom: 10px;
-  border: 1px solid #2b3a4a;
-  border-radius: 8px;
-  background: #121c29;
-  font-size: 12px;
+  border: 1px solid var(--color-line-strong);
+  border-radius: var(--radius-control);
+  background: var(--color-row-hover);
+  font-size: var(--text-label);
   line-height: 1.3;
 }
 
 .studio-mode-bar.is-overridden {
-  border-color: rgb(51 192 163 / 42%);
-  background: rgb(51 192 163 / 9%);
+  border-color: color-mix(in srgb, var(--color-action) 42%, transparent);
+  background: color-mix(in srgb, var(--color-action) 9%, transparent);
 }
 
 .studio-mode-bar-status {
@@ -24,19 +24,19 @@
   gap: 7px;
   min-width: 0;
   color: var(--color-muted);
-  font-weight: 550;
+  font-weight: var(--font-weight-medium);
 }
 
 .studio-mode-bar.is-overridden .studio-mode-bar-status {
-  color: #dff8f1;
+  color: var(--color-foreground);
 }
 
 .studio-mode-bar-dot {
   flex: 0 0 auto;
   width: 7px;
   height: 7px;
-  border-radius: 999px;
-  background: #6f869c;
+  border-radius: var(--radius-pill);
+  background: var(--color-locked);
 }
 
 .studio-mode-bar.is-overridden .studio-mode-bar-dot {
@@ -53,7 +53,7 @@
 .studio-mode-bar-actions button {
   min-height: 28px;
   padding: 4px 10px;
-  font-size: 12px;
+  font-size: var(--text-label);
   white-space: nowrap;
 }
 
@@ -71,6 +71,6 @@
   .studio-mode-bar-actions button {
     min-height: 44px;
     padding: 8px 14px;
-    font-size: 13px;
+    font-size: var(--text-body);
   }
 }

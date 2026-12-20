@@ -103,14 +103,14 @@ export function SampleGlyph({ kind }: { readonly kind: "bell" | "star" }) {
   if (kind === "bell") {
     return (
       <svg width="20" height="20" viewBox="0 0 48 48" aria-hidden="true">
-        <circle fill="#ffb751" cx="24" cy="39" r="6" />
+        <circle fill="var(--color-symbol-bell-base)" cx="24" cy="39" r="6" />
         <path
-          fill="#ffcb62"
+          fill="var(--color-symbol-bell)"
           d="M6 36Q12 30 12 18Q12 9 21 8V4H27V8Q36 9 36 18Q36 30 42 36Z"
         />
         <path
           d="M17 24Q17 13 22 13"
-          stroke="#fff3ad"
+          stroke="var(--color-symbol-bell-glint)"
           strokeWidth="4"
           fill="none"
         />
@@ -120,10 +120,10 @@ export function SampleGlyph({ kind }: { readonly kind: "bell" | "star" }) {
   return (
     <svg width="20" height="20" viewBox="0 0 48 48" aria-hidden="true">
       <path
-        fill="#b19af3"
+        fill="var(--color-symbol-star)"
         d="M24 2L31 16L47 19L35 30L38 46L24 38L10 46L13 30L1 19L17 16Z"
       />
-      <path fill="#e1d5ff" d="M24 2V25L1 19L17 16Z" />
+      <path fill="var(--color-symbol-star-glint)" d="M24 2V25L1 19L17 16Z" />
     </svg>
   );
 }

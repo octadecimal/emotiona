@@ -38,7 +38,7 @@
 .sweep-settings label,
 .sweep-advanced > label {
   color: var(--color-muted);
-  font-size: 12px;
+  font-size: var(--text-label);
 }
 
 .sweep-settings select {
@@ -116,7 +116,7 @@
 
 .sweep-preview,
 .sweep-explanation {
-  font-size: 13px;
+  font-size: var(--text-body);
   color: var(--color-secondary);
 }
 
@@ -190,7 +190,7 @@
   right: calc(100% + 5px);
   top: -8px;
   color: var(--color-muted);
-  font-size: 12px;
+  font-size: var(--text-label);
 }
 
 .sweep-chart-target > b {
@@ -199,8 +199,8 @@
   padding-right: 4px;
   background: var(--color-card);
   color: var(--color-muted);
-  font-size: 12px;
-  font-weight: 400;
+  font-size: var(--text-label);
+  font-weight: var(--font-weight-normal);
 }
 
 .sweep-chart-selection {
@@ -208,7 +208,7 @@
   top: -4px;
   bottom: -26px;
   transform: translateX(-50%);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   background: color-mix(in srgb, var(--color-raised) 75%, transparent);
   box-shadow: inset 0 0 0 1px var(--color-line-strong);
   z-index: -1;
@@ -234,7 +234,7 @@
   content: "";
   width: 10px;
   height: 10px;
-  border-radius: 50%;
+  border-radius: var(--radius-circle);
   background: var(--color-foreground);
   box-shadow: 0 0 0 2px var(--color-foreground);
 }
@@ -248,8 +248,8 @@
   top: calc(100% + 8px);
   transform: translateX(-50%);
   text-align: center;
-  font-size: 12px;
-  font-weight: 550;
+  font-size: var(--text-label);
+  font-weight: var(--font-weight-medium);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -257,7 +257,7 @@
 
 .sweep-chart-value span {
   color: var(--color-muted);
-  font-weight: 400;
+  font-weight: var(--font-weight-normal);
 }
 
 .sweep-point-rows {
@@ -278,8 +278,8 @@
 
 .sweep-point-rows thead th {
   color: var(--color-muted);
-  font-size: 12px;
-  font-weight: 550;
+  font-size: var(--text-label);
+  font-weight: var(--font-weight-medium);
 }
 
 .sweep-point-rows tbody tr {
@@ -310,7 +310,7 @@
   padding: 0;
   background: transparent;
   color: inherit;
-  font-weight: 550;
+  font-weight: var(--font-weight-medium);
   text-align: left;
 }
 
@@ -369,7 +369,7 @@
   display: grid;
   gap: 4px;
   color: var(--color-muted);
-  font-size: 12px;
+  font-size: var(--text-label);
 }
 
 .sweep-sr-only {
@@ -402,7 +402,7 @@
 
 .sweep-row-issue {
   margin-block: 0 8px;
-  font-weight: 400;
+  font-weight: var(--font-weight-normal);
   overflow-wrap: anywhere;
 }
 
@@ -421,7 +421,7 @@
 
 .sweep-inspector-note {
   padding: 10px 12px;
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   background: var(--color-input);
   color: var(--color-secondary);
 }
@@ -485,8 +485,8 @@
   }
 
   .sweep-point-rows td:nth-child(2) {
-    font-size: 16px;
-    font-weight: 700;
+    font-size: var(--text-heading);
+    font-weight: var(--font-weight-bold);
     white-space: nowrap;
   }
 

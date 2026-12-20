@@ -580,19 +580,22 @@ describe("FitView (Slice 3 Evolution Cockpit + Lattice coexistence)", () => {
 
     // Advanced priority sliders preserve per-objective accent colors
     await user.click(within(rail).getByText(/Advanced weights/u));
-    // jsdom has no Tailwind build. Resolve the data token on this rail.
-    const indigo = readFileSync("src/styles.css", "utf8").match(
-      /--color-bucket-5:\s*(#[a-f0-9]{6});/u,
-    )?.[1];
-    expect(indigo).toBe("#6789fd");
-    rail.style.setProperty("--color-bucket-5", indigo ?? "");
+    // jsdom has no Tailwind build. Resolve the data tokens on this rail.
+    const styles = readFileSync("src/styles.css", "utf8");
     const expectedColors = [
-      ["RTP accuracy", "rgb(103, 137, 253)"],
-      ["Hit rate accuracy", "rgb(119, 197, 250)"],
-      ["Fewer edits", "rgb(193, 163, 255)"],
-      ["Outcome diversity", "rgb(255, 193, 123)"],
+      ["RTP accuracy", "--color-bucket-5", "#6789fd", "rgb(103, 137, 253)"],
+      ["Hit rate accuracy", "--color-bucket-1", "#5ebef2", "rgb(94, 190, 242)"],
+      ["Fewer edits", "--color-bucket-2", "#a18aff", "rgb(161, 138, 255)"],
+      [
+        "Outcome diversity",
+        "--color-bucket-4",
+        "#ffbd7d",
+        "rgb(255, 189, 125)",
+      ],
     ] as const;
-    for (const [label, color] of expectedColors) {
+    for (const [label, token, hex, color] of expectedColors) {
+      expect(styles).toContain(`${token}: ${hex};`);
+      rail.style.setProperty(token, hex);
       const slider = within(rail).getByLabelText(label);
       expect(slider).toHaveStyle({ accentColor: color });
     }

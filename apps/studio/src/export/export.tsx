@@ -258,7 +258,7 @@ function DraftExport({
         </div>
       )}
       {!shellSections && (
-        <nav aria-label="Export views" className="studio-export-tabs">
+        <nav aria-label="Export views">
           {views.map((name) => {
             const runOnly = name === "Package" || name === "Round replay";
             return (
@@ -722,7 +722,7 @@ function RunEvidence({
         </div>
       )}
       {!shellSections && (
-        <nav aria-label="Export views" className="studio-export-tabs">
+        <nav aria-label="Export views">
           {views.map((name) => (
             <button
               key={name}

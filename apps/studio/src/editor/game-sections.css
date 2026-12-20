@@ -26,7 +26,7 @@
 
 .studio-game-panel-heading small {
   color: var(--color-secondary);
-  font-size: 12px;
+  font-size: var(--text-label);
 }
 
 .studio-game-panel-body {
@@ -64,7 +64,7 @@ button.studio-game-detail-row[aria-pressed="true"] {
 
 .studio-game-detail-row b {
   color: var(--color-foreground);
-  font-weight: 550;
+  font-weight: var(--font-weight-medium);
 }
 
 .studio-game-detail-row > :last-child:not(:first-child) {
@@ -108,7 +108,7 @@ button.studio-game-phone {
   gap: 6px;
   padding: 8px;
   background: var(--tk-reel-bg, var(--color-input));
-  border-radius: 8px;
+  border-radius: var(--radius-control);
 }
 
 .studio-preview .studio-overview-card .studio-overview-grid > * {
@@ -116,7 +116,7 @@ button.studio-game-phone {
   min-height: 0;
   max-height: none;
   aspect-ratio: auto;
-  border-radius: var(--tk-symbol-frame, 6px);
+  border-radius: var(--tk-symbol-frame, var(--radius-menu-item));
 }
 
 .studio-preview
@@ -167,7 +167,7 @@ button.studio-game-phone {
   padding: 8px;
   gap: 6px;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   background: var(--color-input);
 }
 
@@ -177,7 +177,7 @@ button.studio-game-phone {
   > :is(button, .studio-inactive-cell) {
   min-height: 0;
   height: var(--game-cell-height);
-  border-radius: 6px;
+  border-radius: var(--radius-menu-item);
 }
 
 .studio-preview
@@ -269,7 +269,7 @@ button.studio-game-phone {
 
 .studio-paylines .studio-payline-list-header {
   min-height: 32px;
-  font-size: 12px;
+  font-size: var(--text-label);
 }
 
 .studio-preview .studio-paylines .studio-path-list button[aria-pressed="true"] {
@@ -303,7 +303,7 @@ button.studio-game-phone {
   width: 48px;
   height: 48px;
   border: 1px solid var(--color-line);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   background: var(--color-input);
 }
 
@@ -326,7 +326,7 @@ button.studio-game-phone {
   width: 34px;
   height: 20px;
   padding: 2px;
-  border-radius: 12px;
+  border-radius: var(--radius-panel);
   border: 1px solid var(--color-line-strong);
   background: var(--color-input);
   cursor: pointer;
@@ -336,7 +336,7 @@ button.studio-game-phone {
   content: "";
   width: 12px;
   height: 12px;
-  border-radius: 50%;
+  border-radius: var(--radius-circle);
   background: var(--color-secondary);
 }
 
@@ -362,10 +362,10 @@ button.studio-game-phone {
   display: grid;
   justify-items: center;
   padding: 6px 0;
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   background: var(--color-input);
   color: var(--color-secondary);
-  font-size: 12px;
+  font-size: var(--text-label);
 }
 
 .studio-payline-positions b {
@@ -406,7 +406,7 @@ button.studio-game-phone {
 }
 
 .studio-win-rules .studio-path-big-win {
-  font-size: 20px;
+  font-size: var(--text-title);
   color: var(--color-foreground);
 }
 
@@ -447,7 +447,7 @@ button.studio-game-phone {
 }
 
 .studio-win-rules .studio-path-rule-amt {
-  font-size: 15px;
+  font-size: var(--text-heading);
 }
 
 .studio-win-rules .studio-path-paint-row {
@@ -481,7 +481,7 @@ button.studio-game-phone {
   justify-content: space-between;
   gap: 10px;
   color: var(--color-secondary);
-  font-size: 12px;
+  font-size: var(--text-label);
 }
 
 .studio-win-settings > p {
@@ -499,7 +499,7 @@ button.studio-game-phone {
   height: 48px;
   padding: 9px;
   border: 1px solid var(--color-line);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   background: var(--color-input);
 }
 
@@ -539,7 +539,7 @@ button.studio-game-phone {
   display: grid;
   grid-template-columns: 1fr auto;
   padding: 10px 12px;
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   background: var(--color-input);
 }
 
@@ -562,7 +562,7 @@ button.studio-game-phone {
 .studio-theme-panel .studio-theme-reels {
   width: min(100%, calc(var(--grid-reels) * 65px + 9px));
   padding: 7px;
-  border-radius: 8px;
+  border-radius: var(--radius-control);
 }
 
 .studio-theme-panel .studio-theme-cell {
@@ -584,7 +584,7 @@ button.studio-game-phone {
 .studio-theme-panel .studio-theme-settings {
   background: var(--color-card);
   border: 1px solid var(--color-line);
-  border-radius: 12px;
+  border-radius: var(--radius-panel);
   overflow: hidden;
 }
 
@@ -600,7 +600,7 @@ button.studio-game-phone {
   padding: 6px 10px 7px;
   white-space: normal;
   overflow-wrap: anywhere;
-  font-size: 12px;
+  font-size: var(--text-label);
 }
 
 .studio-theme-panel .studio-theme-swatches {
@@ -649,7 +649,7 @@ button.studio-game-phone {
 .studio-theme-inspector .studio-theme-inspector-heading .studio-theme-swatch {
   width: 48px;
   height: 48px;
-  border-radius: 8px;
+  border-radius: var(--radius-control);
 }
 
 .studio-theme-inspector .studio-theme-color,
@@ -668,7 +668,7 @@ button.studio-game-phone {
   display: grid;
   place-items: center;
   padding: 14px;
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   background: var(--tk-cabinet-bg);
 }
 
@@ -828,7 +828,7 @@ button.studio-game-phone {
   .studio-theme-panel .studio-theme-settings > section {
     background: var(--color-card);
     border: 1px solid var(--color-line);
-    border-radius: 12px;
+    border-radius: var(--radius-panel);
   }
 
   .studio-theme-palette-panel h2 {

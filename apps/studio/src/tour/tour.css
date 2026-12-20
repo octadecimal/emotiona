@@ -27,10 +27,10 @@
   gap: 12px;
   padding: 14px 16px 16px;
   border: 1px solid var(--color-line-strong);
-  border-radius: 14px;
+  border-radius: var(--radius-panel);
   background: var(--color-card);
   color: var(--color-foreground);
-  box-shadow: 0 20px 50px rgba(4, 8, 14, 0.7);
+  box-shadow: 0 20px 50px var(--color-shadow);
   text-align: left;
   color-scheme: dark;
 }
@@ -49,7 +49,7 @@
   display: grid;
   place-items: center;
   padding: 16px;
-  background: rgba(5, 8, 13, 0.6);
+  background: var(--color-tour-scrim);
 }
 .tour-v1-floating-shell {
   position: fixed;
@@ -91,7 +91,7 @@
 .tour-v1-progress {
   height: 3px;
   background: var(--color-input);
-  border-radius: 3px;
+  border-radius: var(--radius-swatch);
   overflow: hidden;
 }
 .tour-v1-progress > div {
@@ -164,7 +164,7 @@ body:has(.tour-v1-card .button-primary)
   z-index: 100;
   outline: 2px solid var(--color-foreground);
   outline-offset: 3px;
-  box-shadow: 0 0 0 9999px rgba(5, 8, 13, 0.6);
+  box-shadow: 0 0 0 9999px var(--color-tour-scrim);
 }
 @media (max-width: 640px) {
   /* The shell owns the normal dock offset. Reserve the measured card only
@@ -194,7 +194,7 @@ body:has(.tour-v1-card .button-primary)
   .tour-v1-card:not(.tour-v1-card-docked, .tour-v1-status-card) {
     width: 100%;
     max-height: calc(100dvh - 64px - env(safe-area-inset-bottom, 0px) - 120px);
-    border-radius: 20px 20px 0 0;
+    border-radius: var(--radius-sheet) var(--radius-sheet) 0 0;
     border-width: 1px 0 0;
   }
   .tour-v1-card .tour-v1-breadcrumb {
@@ -231,7 +231,9 @@ body:has(.tour-v1-card .button-primary)
   left: 0;
   margin-top: -3px;
   margin-left: -5.5px;
-  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.6));
+  filter: drop-shadow(
+    0 2px 4px color-mix(in srgb, var(--color-black) 60%, transparent)
+  );
   will-change: transform;
 }
 
@@ -250,9 +252,9 @@ body:has(.tour-v1-card .button-primary)
   width: 34px;
   height: 34px;
   border: 2px solid var(--color-action);
-  border-radius: 999px;
-  background: rgba(104, 229, 202, 0.22);
-  box-shadow: 0 0 14px rgba(104, 229, 202, 0.48);
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--color-action) 22%, transparent);
+  box-shadow: 0 0 14px color-mix(in srgb, var(--color-action) 48%, transparent);
   transform: translate(-50%, -50%) scale(0.35);
   animation: tour-v1-ripple-expand 520ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
@@ -280,7 +282,7 @@ body:has(.tour-v1-card .button-primary)
   position: fixed;
   top: 44%;
   left: 50%;
-  border-radius: 2px;
+  border-radius: var(--radius-hairline);
   opacity: 0;
   will-change: transform, opacity;
   animation-name: tour-v1-confetti-burst;

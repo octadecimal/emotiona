@@ -887,7 +887,7 @@ describe("analysis evidence", () => {
     );
     const polygon = container.querySelector("polygon.analysis-plot-band");
     expect(polygon).not.toBeNull();
-    expect(polygon?.getAttribute("fill")).toBe("#ab97f82c");
+    expect(polygon?.getAttribute("fill")).toBe("var(--color-foreground)");
     expect(container.querySelector("path.analysis-plot-target")).not.toBeNull();
     expect(container.querySelectorAll("circle.analysis-plot-dot")).toHaveLength(
       3,
@@ -896,7 +896,7 @@ describe("analysis evidence", () => {
       "circle.analysis-plot-dot-active",
     );
     expect(activeDot?.getAttribute("r")).toBe("6");
-    expect(activeDot?.getAttribute("fill")).toBe("#ffca81");
+    expect(activeDot?.getAttribute("fill")).toBe("var(--color-foreground)");
   });
 
   it("renders Hold & Spin attribution (counter resets distinct from retriggers, deferred locked coins, and full-grid bonus) in Analyze Features view", async () => {

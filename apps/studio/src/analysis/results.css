@@ -185,7 +185,7 @@
 
 .result-chart-bars i {
   width: min(34%, 34px);
-  border-radius: 3px 3px 0 0;
+  border-radius: var(--radius-swatch) var(--radius-swatch) 0 0;
   background: var(--result-shade);
 }
 
@@ -244,7 +244,7 @@
   flex: none;
   width: 10px;
   height: 10px;
-  border-radius: 3px;
+  border-radius: var(--radius-swatch);
   background: var(--color-secondary);
 }
 
@@ -281,6 +281,10 @@
 
 .result-table tbody th {
   font-weight: var(--font-weight-medium);
+}
+
+.result-n2f td {
+  overflow-wrap: anywhere;
 }
 
 .result-table tbody [data-series="Natural"],
@@ -549,9 +553,24 @@
     color: var(--color-muted);
   }
 
+  /* Reserve room for ordinary percentages and let longer values wrap. */
+  .result-n2f-value {
+    display: inline-block;
+    min-width: 9.5ch;
+    max-width: 100%;
+  }
+
+  .result-n2f td[data-series="Final"] .result-n2f-value {
+    min-width: 11ch;
+  }
+
   .result-table :is(th, td) {
     height: 48px;
     padding-inline: 8px;
+  }
+
+  .result-n2f :is(th, td) {
+    padding-inline: 6px;
   }
 
   .studio-preview .result-row-button {

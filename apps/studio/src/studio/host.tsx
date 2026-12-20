@@ -1069,7 +1069,12 @@ export function StudioHost<Draft>({
                     viewBox="0 0 512 512"
                     aria-hidden="true"
                   >
-                    <rect width="512" height="512" rx="112" fill="#16233B" />
+                    <rect
+                      width="512"
+                      height="512"
+                      rx="112"
+                      fill="var(--color-install-background)"
+                    />
                     <rect
                       x="6"
                       y="6"
@@ -1077,19 +1082,29 @@ export function StudioHost<Draft>({
                       height="500"
                       rx="106"
                       fill="none"
-                      stroke="#34476C"
+                      stroke="var(--color-install-frame)"
                       strokeWidth="14"
                     />
                     <path
                       d="M168 214V298a88 88 0 0 0 176 0V172"
                       fill="none"
-                      stroke="#F4F1EA"
+                      stroke="var(--color-install-mark)"
                       strokeWidth="40"
                       strokeLinecap="round"
                       strokeLinejoin="round"
                     />
-                    <circle cx="344" cy="158" r="56" fill="#16233B" />
-                    <circle cx="344" cy="158" r="42" fill="#F6A623" />
+                    <circle
+                      cx="344"
+                      cy="158"
+                      r="56"
+                      fill="var(--color-install-background)"
+                    />
+                    <circle
+                      cx="344"
+                      cy="158"
+                      r="42"
+                      fill="var(--color-install-sun)"
+                    />
                   </svg>
                   <span className="studio-upshot-badge-stack">
                     <span className="studio-upshot-badge-eyebrow">

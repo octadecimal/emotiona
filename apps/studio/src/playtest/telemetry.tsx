@@ -139,7 +139,7 @@ const CumulativeNetChart = memo(function CumulativeNetChart({
           <text
             x="160"
             y="50"
-            fontSize="14"
+            fontSize="var(--text-body)"
             fill="var(--color-muted)"
             textAnchor="middle"
           >
