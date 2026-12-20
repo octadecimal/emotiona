@@ -341,7 +341,14 @@ export function VolatilityProfileBar({
         className="ui-panel studio-payout-shape studio-mix-vol-card"
         aria-label="Volatility & Target RTP"
       >
-        <Dialog.Root open={editing} onOpenChange={setEditing}>
+        <Dialog.Root
+          open={editing}
+          onOpenChange={(open) => {
+            setEditing(open);
+            setVisibleError(null);
+            setCustomRtpText(null);
+          }}
+        >
           {phone ? (
             <>
               <div className="studio-payout-shape-summary">
@@ -378,6 +385,7 @@ export function VolatilityProfileBar({
               </div>
             </>
           )}
+          {!phone && !editing && error}
           <Dialog.Portal>
             <Dialog.Overlay
               className="ui-scrim ui-confirm-scrim"

@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import {
   closePhonePanelSheet,
   isPhoneViewport,
@@ -53,6 +53,68 @@ async function auditPhoneTouchTargetsAndOverflow(
   expect(result.under44).toEqual([]);
 }
 
+async function expectPhoneShapeSelection(shape: Locator) {
+  for (const name of ["Volatility profiles", "Target RTP presets"]) {
+    const options = shape.getByRole("group", { name });
+    const selected = options.getByRole("button", { pressed: true });
+    await expect(selected).toHaveCount(1);
+    await expect(selected).toHaveCSS("background-color", "rgb(26, 34, 48)");
+    await expect(selected).toHaveCSS("color", "rgb(241, 245, 252)");
+    await expect(selected).toHaveCSS("box-shadow", /inset/u);
+    const inactive = options.getByRole("button", { pressed: false }).first();
+    await expect(inactive).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    await expect(inactive).toHaveCSS("box-shadow", "none");
+  }
+}
+
+async function auditPhoneRangeInspector(inspector: Locator) {
+  const result = await inspector
+    .locator(".studio-payout-inspector")
+    .evaluate((panel) => {
+      const controls = [...panel.querySelectorAll("button, input, summary")]
+        .filter((element) => element.checkVisibility())
+        .map((element) => ({
+          label: element.getAttribute("aria-label") ?? element.textContent,
+          box: element.getBoundingClientRect(),
+        }))
+        .filter(({ box }) => box.width > 0 && box.height > 0);
+      const labels = [
+        ...panel.querySelectorAll(
+          ".studio-mix-mode button, .studio-mix-expl, .studio-mix-delta small, .studio-mix-changes dt, .studio-mix-changes dd",
+        ),
+      ];
+      return {
+        width: panel.clientWidth,
+        scrollWidth: panel.scrollWidth,
+        under44: controls
+          .filter(({ box }) => box.height < 44)
+          .map(({ label, box }) => [label, box.height]),
+        under12: labels
+          .filter(
+            (element) =>
+              Number.parseFloat(getComputedStyle(element).fontSize) < 12,
+          )
+          .map((element) => element.textContent),
+        overlaps: controls.flatMap(({ label, box }, index) =>
+          controls
+            .slice(index + 1)
+            .filter(
+              ({ box: other }) =>
+                box.left < other.right &&
+                box.right > other.left &&
+                box.top < other.bottom &&
+                box.bottom > other.top,
+            )
+            .map(({ label: other }) => [label, other]),
+        ),
+      };
+    });
+  expect(result.under44).toEqual([]);
+  expect(result.under12).toEqual([]);
+  expect(result.overlaps).toEqual([]);
+  expect(result.scrollWidth).toBeLessThanOrEqual(result.width);
+}
+
 test("applies Volatility Profiles and custom Target RTP with dynamic inspector bounds, stale-selection fallback, Undo/Redo, footer updates, and phone ergonomics", async ({
   page,
 }) => {
@@ -82,6 +144,12 @@ test("applies Volatility Profiles and custom Target RTP with dynamic inspector b
     }
   };
   await expectTargetsSummary("96%", "35%");
+  if (phone) {
+    await expectPhoneShapeSelection(volCard);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expectPhoneShapeSelection(volCard);
+    await page.setViewportSize({ width: 320, height: 640 });
+  }
   await closePhonePanelSheet(page);
 
   // Select 0.2× exact payout (exists in Medium, absent in Low) to test stale-selection fallback
@@ -117,12 +185,24 @@ test("applies Volatility Profiles and custom Target RTP with dynamic inspector b
   await expect(
     inspector.getByText(/Auto-balance keeps 96% RTP and 44% hits\./u),
   ).toBeVisible();
+  if (phone) {
+    await auditPhoneRangeInspector(inspector);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await auditPhoneRangeInspector(inspector);
+  }
 
   const chanceInput = inspector.getByRole("textbox", {
     name: "Chance (% of paid rounds)",
   });
   await chanceInput.fill("24");
   await chanceInput.press("Enter");
+  if (phone) {
+    const delta = inspector.locator('dl[aria-label="Changes to mix"]');
+    await expect(delta).toBeVisible();
+    await auditPhoneRangeInspector(inspector);
+    await page.setViewportSize({ width: 320, height: 640 });
+    await auditPhoneRangeInspector(inspector);
+  }
   await closePhonePanelSheet(page);
   await expect(
     page.getByTitle("Balanced · 96% RTP and 44% hits"),

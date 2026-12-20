@@ -253,9 +253,10 @@
   gap: 2px;
 }
 
-.studio-preview
-  .studio-payout-mix
-  .studio-payout-shape
+:is(
+    .studio-preview .studio-payout-mix .studio-payout-shape,
+    .studio-preview.studio-payout-shape-dialog
+  )
   :is(.studio-mix-vol-profile, .studio-mix-vol-rtp-btn, .studio-payout-custom) {
   display: inline-flex;
   align-items: center;
@@ -272,21 +273,28 @@
   white-space: nowrap;
 }
 
-.studio-preview
-  .studio-payout-shape
+:is(
+    .studio-preview .studio-payout-shape,
+    .studio-preview.studio-payout-shape-dialog
+  )
   .studio-mix-vol-profile
   :is(strong, small) {
   font-size: inherit;
   font-weight: inherit;
 }
 
-.studio-preview
-  .studio-payout-mix
-  .studio-payout-shape
-  button[aria-pressed="true"] {
+:is(
+    .studio-preview .studio-payout-mix .studio-payout-shape,
+    .studio-preview.studio-payout-shape-dialog
+  )
+  :is(.studio-mix-vol-profile, .studio-mix-vol-rtp-btn)[aria-pressed="true"] {
   background: var(--color-raised);
   color: var(--color-foreground);
   box-shadow: inset 0 -2px var(--color-action);
+}
+
+.studio-payout-shape > [role="alert"] {
+  flex-basis: 100%;
 }
 
 .studio-payout-shape-summary {
@@ -443,6 +451,34 @@
   .studio-preview.studio-payout-shape-dialog
     :is(.studio-mix-vol-profile, .studio-mix-vol-rtp-btn) {
     min-height: var(--control-height-phone);
+  }
+
+  .studio-preview
+    .studio-payout-inspector
+    :is(
+      .studio-mix-mode button,
+      .studio-payout-allocation-edit input[type="range"],
+      .studio-mix-add-disclosure summary
+    ) {
+    min-height: var(--control-height-phone);
+    font-size: 12px;
+  }
+
+  .studio-payout-inspector .studio-mix-add-disclosure summary {
+    align-content: center;
+  }
+
+  .studio-preview
+    .studio-payout-inspector
+    :is(
+      .studio-mix-expl,
+      .studio-mix-delta small,
+      .studio-mix-feedback,
+      .studio-mix-changes,
+      .studio-mix-changes dt,
+      .ui-eyebrow
+    ) {
+    font-size: 12px;
   }
 
   .studio-payout-inspector .studio-payout-allocation-edit input[type="range"] {
