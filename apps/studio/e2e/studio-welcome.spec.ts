@@ -225,7 +225,9 @@ test("keeps Welcome usable with populated Saved Games on desktop and phones", as
   await page.goto("/");
   const savedSection = page.locator("section.studio-welcome-saved");
   await expect(savedSection.getByText("Solar Prototype")).toBeVisible();
-  await expect(savedSection.getByText("Vault Draft")).toBeVisible();
+  await expect(savedSection.getByText("Vault Draft")).toBeInViewport({
+    ratio: 1,
+  });
   const solar = savedSection
     .getByRole("row")
     .filter({ hasText: "Solar Prototype" });
