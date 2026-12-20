@@ -34,7 +34,7 @@ it("commits a slider drag as a single undoable step and toggles lock pills", asy
   );
 
   expect(diamond).toHaveAttribute("aria-pressed", "true");
-  expect(inspector.getByText("Premium · Enabled")).toBeVisible();
+  expect(inspector.getByText("Premium · symbol 5 of 6")).toBeVisible();
   expect(inspector.getByText("8.0% target share")).toBeVisible();
   expect(inspector.getByText("25×")).toBeVisible();
 
@@ -87,7 +87,7 @@ it("navigates to Reels and Paytable from the Symbol inspector actions", async ()
   const user = userEvent.setup();
   const { inspector } = await openSymbolsInspector(user, "symbols-nav");
 
-  await user.click(inspector.getByRole("button", { name: "Find on reels →" }));
+  await user.click(inspector.getByRole("button", { name: "Open in Reels →" }));
   expect(
     screen.getByRole("button", {
       name: "Reel 1, stop 3, Diamond, visible middle",
@@ -95,7 +95,7 @@ it("navigates to Reels and Paytable from the Symbol inspector actions", async ()
   ).toHaveAttribute("aria-pressed", "true");
 
   await user.click(screen.getByRole("button", { name: "Symbols" }));
-  await user.click(screen.getByRole("button", { name: "Edit awards" }));
+  await user.click(screen.getByRole("button", { name: "Open in Paytable →" }));
   expect(
     screen.getByRole("button", { name: "Diamond, 5 matches, 25×, Auto" }),
   ).toHaveAttribute("aria-pressed", "true");
@@ -146,7 +146,7 @@ it("renders dynamic grid badges, staggered inactive overview tiles, quick link t
   expect(quickLink).toHaveTextContent("6×5 (23 cells)");
 
   await user.click(screen.getByRole("button", { name: "Symbols" }));
-  expect(screen.getByText("6 hits")).toBeVisible();
+  expect(screen.getByText("6 of a kind")).toBeVisible();
   await user.click(
     within(screen.getByRole("group", { name: "Symbol library" })).getByRole(
       "button",
@@ -156,7 +156,11 @@ it("renders dynamic grid badges, staggered inactive overview tiles, quick link t
   const inspector = within(
     screen.getByRole("complementary", { name: "Inspector" }),
   );
-  expect(inspector.getByText("6 matches")).toBeVisible();
+  expect(inspector.getByText("5 matches")).toBeVisible();
+  expect(inspector.queryByText("6 matches")).not.toBeInTheDocument();
+  expect(inspector.getByLabelText("Diamond stops per reel")).toHaveTextContent(
+    "R6",
+  );
 
   await user.click(screen.getByRole("button", { name: "Overview" }));
   await user.click(

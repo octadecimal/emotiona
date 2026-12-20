@@ -47,10 +47,10 @@ test("opens Symbols, follows Diamond's references and undoes inspector changes",
   await expect(
     inspector.getByRole("heading", { name: "Diamond", exact: true }),
   ).toBeVisible();
-  await expect(inspector.getByText("Premium · Enabled")).toBeVisible();
+  await expect(inspector.getByText("Premium · symbol 5 of 6")).toBeVisible();
   await expect(inspector.getByText("8.0% target share")).toBeVisible();
   await expect(inspector.getByText("25×")).toBeVisible();
-  await inspector.getByRole("button", { name: "Find on reels →" }).click();
+  await inspector.getByRole("button", { name: "Open in Reels →" }).click();
   await expect(
     page.getByRole("button", {
       name: "Reel 1, stop 3, Diamond, visible middle",
@@ -65,7 +65,7 @@ test("opens Symbols, follows Diamond's references and undoes inspector changes",
   await expect(diamond).toHaveAttribute("aria-pressed", "true");
   await expect(library.getByRole("textbox")).toHaveCount(0);
   if (phone) await openUtilityPanel(page, "Inspector");
-  await inspector.getByRole("button", { name: "Edit awards" }).click();
+  await inspector.getByRole("button", { name: "Open in Paytable →" }).click();
   await expect(
     page.getByRole("button", { name: "Diamond, 5 matches, 25×, Auto" }),
   ).toHaveAttribute("aria-pressed", "true");
@@ -122,7 +122,9 @@ test("opens Symbols, follows Diamond's references and undoes inspector changes",
     inspector.getByRole("heading", { name: "Sapphire", exact: true }),
   ).toBeVisible();
   await closePhonePanelSheet(page);
-  await expect(library.getByText("25×", { exact: true })).toBeVisible();
+  await expect(
+    library.getByRole("button", { name: "Sapphire" }),
+  ).toHaveAccessibleDescription(/25×/u);
   await undoDraft(page);
   if (phone) await openUtilityPanel(page, "Inspector");
   await expect(inspector.getByLabel("Groups", { exact: true })).toHaveValue(
@@ -165,7 +167,7 @@ test("returns focus after a removed opener and preserves an unapplied name when 
   await closePhonePanelSheet(page);
   await expect(diamond).toBeFocused();
   await openDiamond();
-  await page.getByRole("button", { name: "Find on reels →" }).click();
+  await page.getByRole("button", { name: "Open in Reels →" }).click();
   await expect(
     page.getByRole("button", { name: "More", exact: true }),
   ).toBeFocused();

@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
-import type { FormEvent } from "react";
+import type { CSSProperties, FormEvent } from "react";
 import { useStudioValue } from "../model/draft";
 import {
   changeSymbolParticipation,
@@ -17,6 +17,7 @@ import type {
   SymbolSetting,
 } from "../model/lines-draft";
 import { gameView } from "../model/lines-game-view";
+import { effectiveModeId, resolveModeDraft } from "../model/mode-overrides";
 import { payKey } from "../model/paytable-model";
 import { findOnReel, reelViewing } from "../model/reel-viewing";
 import type { EditorProps } from "../model/registry";
@@ -439,6 +440,7 @@ function SymbolSlider({
   draft: Draft;
 }) {
   const sliderId = useId();
+  const [typedValue, setTypedValue] = useState<string | null>(null);
   const editRef = useRef<ReturnType<Draft["beginEdit"]> | null>(null);
   const slideRef = useRef<{ pointerId: number } | null>(null);
 
@@ -512,43 +514,93 @@ function SymbolSlider({
 
   return (
     <div className="studio-symbol-slider">
-      <div className="studio-symbol-slider-head">
-        <label htmlFor={sliderId}>{label}</label>
+      <div className="studio-symbol-control-row">
+        <label className="ui-label" htmlFor={sliderId}>
+          {label}
+        </label>
         <span className="studio-symbol-readout">
-          {setting.value}
-          {unit}
+          <input
+            type="number"
+            aria-label={`${label} value`}
+            {...range}
+            step={1}
+            value={typedValue ?? setting.value}
+            disabled={pending}
+            onChange={(event) => setTypedValue(event.currentTarget.value)}
+            onBlur={(event) => {
+              const input = event.currentTarget;
+              if (
+                typedValue !== null &&
+                input.validity.valid &&
+                input.value !== "" &&
+                input.valueAsNumber !== setting.value
+              ) {
+                updateValue(input.valueAsNumber);
+                finish();
+              }
+              setTypedValue(null);
+            }}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") {
+                event.preventDefault();
+                event.currentTarget.blur();
+              } else if (event.key === "Escape" && typedValue !== null) {
+                event.stopPropagation();
+                setTypedValue(null);
+              }
+            }}
+          />
+          {unit && (
+            <span
+              aria-hidden="true"
+              style={
+                {
+                  "--symbol-number-length": String(typedValue ?? setting.value)
+                    .length,
+                } as CSSProperties
+              }
+            >
+              {unit}
+            </span>
+          )}
         </span>
+        <input
+          id={sliderId}
+          type="range"
+          data-tour={
+            field === "weight"
+              ? "symbol-weight-slider"
+              : "symbol-clustering-slider"
+          }
+          min={range.min}
+          max={range.max}
+          step={1}
+          value={setting.value}
+          aria-valuetext={`${setting.value}${unit}`}
+          style={
+            {
+              "--symbol-slider-fill": `${(100 * (setting.value - range.min)) / (range.max - range.min)}%`,
+            } as CSSProperties
+          }
+          disabled={pending}
+          onPointerDown={(event) => {
+            if (event.button !== 0 || slideRef.current || pending) return;
+            finish();
+            slideRef.current = { pointerId: event.pointerId };
+            event.currentTarget.setPointerCapture?.(event.pointerId);
+          }}
+          onPointerUp={(event) => completeSlide(event.pointerId, false)}
+          onPointerCancel={(event) => completeSlide(event.pointerId, true)}
+          onLostPointerCapture={(event) => completeSlide(event.pointerId, true)}
+          onBlur={() => {
+            if (!slideRef.current) finish();
+          }}
+          onChange={(event) => {
+            updateValue(Number(event.currentTarget.value));
+            if (!slideRef.current) finish();
+          }}
+        />
       </div>
-      <input
-        id={sliderId}
-        type="range"
-        data-tour={
-          field === "weight"
-            ? "symbol-weight-slider"
-            : "symbol-clustering-slider"
-        }
-        min={range.min}
-        max={range.max}
-        step={1}
-        value={setting.value}
-        disabled={pending}
-        onPointerDown={(event) => {
-          if (event.button !== 0 || slideRef.current || pending) return;
-          finish();
-          slideRef.current = { pointerId: event.pointerId };
-          event.currentTarget.setPointerCapture?.(event.pointerId);
-        }}
-        onPointerUp={(event) => completeSlide(event.pointerId, false)}
-        onPointerCancel={(event) => completeSlide(event.pointerId, true)}
-        onLostPointerCapture={(event) => completeSlide(event.pointerId, true)}
-        onBlur={() => {
-          if (!slideRef.current) finish();
-        }}
-        onChange={(event) => {
-          updateValue(Number(event.currentTarget.value));
-          if (!slideRef.current) finish();
-        }}
-      />
       <div className="studio-symbol-slider-meta">
         <small>{meta}</small>
         <button
@@ -698,6 +750,7 @@ function SymbolDetailsBody({
   openStage: EditorProps<LinesDraft>["openStage"];
 }) {
   const pending = useStudioValue(draft.pending);
+  const storedMode = useStudioValue(draft.mode);
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   const totalEnabledWeight = value.symbols
@@ -707,11 +760,19 @@ function SymbolDetailsBody({
     totalEnabledWeight > 0
       ? ((100 * symbol.weight.value) / totalEnabledWeight).toFixed(1)
       : "0.0";
-  const dimensions = draftDimensions(value);
-  const maxMatches = dimensions.reels;
-  const topMatch = value.awards.find(
-    ({ symbolId, count }) => symbolId === symbol.id && count === maxMatches,
+  const { draft: active } = resolveModeDraft(
+    value,
+    effectiveModeId(value, storedMode),
   );
+  const dimensions = draftDimensions(active);
+  const maxMatches = dimensions.reels;
+  const symbolAwards = active.awards.filter(
+    ({ symbolId }) => symbolId === symbol.id,
+  );
+  const stops = active.strips.map(
+    (strip) => strip.filter((id) => id === symbol.id).length,
+  );
+  const symbolIndex = value.symbols.findIndex(({ id }) => id === symbol.id);
 
   function findOnReels() {
     if (draft.pending.get()) return;
@@ -725,9 +786,6 @@ function SymbolDetailsBody({
 
   function editAwards() {
     if (draft.pending.get()) return;
-    const symbolAwards = value.awards.filter(
-      ({ symbolId }) => symbolId === symbol.id,
-    );
     const targetAward =
       symbolAwards.find(({ count }) => count === maxMatches) ??
       symbolAwards.reduce<(typeof symbolAwards)[number] | undefined>(
@@ -750,15 +808,21 @@ function SymbolDetailsBody({
   return (
     <div className="studio-symbol-inspector">
       <div className="studio-symbol-key">
-        <SymbolGlyph symbol={symbol} />
+        <span className="studio-symbol-key-tile">
+          <SymbolGlyph symbol={symbol} />
+        </span>
         <div>
           <h3>{symbol.name}</h3>
           <small>
-            {symbol.tier} · {symbol.enabled ? "Enabled" : "Disabled"}
+            {symbol.tier} · symbol {symbolIndex + 1} of {value.symbols.length}
+            {!symbol.enabled && " · Disabled"}
           </small>
         </div>
       </div>
-      <div data-tour="symbol-inspector-sliders">
+      <div
+        className="studio-symbol-controls"
+        data-tour="symbol-inspector-sliders"
+      >
         <SymbolSlider
           label="Weight"
           field="weight"
@@ -785,32 +849,92 @@ function SymbolDetailsBody({
           pending={pending}
           draft={draft}
         />
+        <label className="studio-symbol-control-row ui-label">
+          Tier
+          <select
+            aria-label="Symbol tier"
+            value={symbol.tier}
+            disabled={pending}
+            onChange={(event) => {
+              const tier = tiers.find(
+                (option) => option === event.currentTarget.value,
+              );
+              if (!tier || tier === symbol.tier || draft.pending.get()) return;
+              draft.edit(`Change ${symbol.name} tier`, (current) => ({
+                ...current,
+                symbols: current.symbols.map((item) =>
+                  item.id === symbol.id ? { ...item, tier } : item,
+                ),
+              }));
+            }}
+          >
+            {tiers.map((tier) => (
+              <option key={tier}>{tier}</option>
+            ))}
+          </select>
+        </label>
       </div>
-      <div className="studio-preview-line studio-symbol-actions">
-        <div className="studio-symbol-award-row">
-          <span>{maxMatches === 1 ? "1 match" : `${maxMatches} matches`}</span>
-          <strong>{topMatch ? `${topMatch.multiplier}×` : "—"}</strong>
-        </div>
-        <button
-          type="button"
-          className="studio-preview-primary studio-preview-full"
-          disabled={pending}
-          onClick={findOnReels}
-        >
-          Find on reels →
-        </button>
-        <button
-          type="button"
-          className="studio-preview-outline studio-preview-full"
-          disabled={pending}
-          onClick={editAwards}
-        >
-          Edit awards
-        </button>
+      <div className="studio-symbol-usage">
+        <section className="studio-symbol-reference">
+          <div className="studio-symbol-reference-head">
+            <h4 className="ui-eyebrow">Pays</h4>
+            <button
+              type="button"
+              className="button"
+              disabled={pending}
+              onClick={editAwards}
+            >
+              Open in Paytable →
+            </button>
+          </div>
+          {symbolAwards.length > 0 ? (
+            <dl className="studio-symbol-awards">
+              {[...symbolAwards]
+                .sort((a, b) => a.count - b.count)
+                .map(({ count, multiplier }) => (
+                  <div key={count}>
+                    <dt className="ui-label">
+                      {count} {count === 1 ? "match" : "matches"}
+                    </dt>
+                    <dd>{multiplier}×</dd>
+                  </div>
+                ))}
+            </dl>
+          ) : (
+            <p className="ui-label">No pays</p>
+          )}
+        </section>
+        <section className="studio-symbol-reference">
+          <div className="studio-symbol-reference-head">
+            <h4 className="ui-eyebrow">
+              {active.source === "independent"
+                ? "Cell weights"
+                : "Stops per reel"}
+            </h4>
+            <button
+              type="button"
+              className="button"
+              disabled={pending}
+              onClick={findOnReels}
+            >
+              Open in Reels →
+            </button>
+          </div>
+          {active.source === "cyclic" && (
+            <dl
+              className="studio-symbol-stops"
+              aria-label={`${symbol.name} stops per reel`}
+            >
+              {stops.map((count, index) => (
+                <div key={index} data-empty={count === 0 || undefined}>
+                  <dt className="ui-label">R{index + 1}</dt>
+                  <dd>{count}</dd>
+                </div>
+              ))}
+            </dl>
+          )}
+        </section>
       </div>
-      <p className="studio-symbol-note">
-        Adjusting a slider locks that setting for future fits.
-      </p>
       <SymbolArtworkCard
         draft={draft}
         symbol={symbol}
