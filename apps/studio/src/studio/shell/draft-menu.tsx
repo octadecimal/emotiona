@@ -30,6 +30,9 @@ interface DraftMenuBridgeValue {
   readonly headerSaveSlot: HTMLDivElement | null;
   readonly historyNode: ReactNode;
   readonly shortcutSave: RefObject<(() => void) | null>;
+  readonly draftSaveRequest?: RefObject<
+    ((onReview: () => void) => void) | null
+  >;
   readonly registerHistorySlot: (mounted: boolean) => void;
   readonly registerHistoryControl: (controlled: boolean) => void;
   readonly reportConflict: (conflict: boolean, message: string) => void;
@@ -55,6 +58,7 @@ export function useDraftMenuLayout() {
     phone: bridge?.phone ?? false,
     headerSaveSlot: bridge?.headerSaveSlot ?? null,
     shortcutSave: bridge?.shortcutSave,
+    draftSaveRequest: bridge?.draftSaveRequest,
   };
 }
 
@@ -138,6 +142,7 @@ function DraftHistoryList<Draft>({
 }
 
 export function DraftMenu<Draft>({
+  draftSaveRequest,
   open,
   phone,
   sandbox,
@@ -170,6 +175,7 @@ export function DraftMenu<Draft>({
   reportConflict,
   onClose,
 }: {
+  draftSaveRequest: RefObject<((onReview: () => void) => void) | null>;
   open: boolean;
   phone: boolean;
   sandbox: boolean;
@@ -300,6 +306,7 @@ export function DraftMenu<Draft>({
       headerSaveSlot,
       historyNode,
       shortcutSave,
+      draftSaveRequest,
       registerHistorySlot,
       registerHistoryControl,
       reportConflict,
@@ -310,6 +317,7 @@ export function DraftMenu<Draft>({
       headerSaveSlot,
       historyNode,
       shortcutSave,
+      draftSaveRequest,
       registerHistorySlot,
       registerHistoryControl,
       reportConflict,

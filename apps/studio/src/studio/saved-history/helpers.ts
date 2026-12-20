@@ -10,14 +10,19 @@ const savedDates = new Intl.DateTimeFormat(undefined, {
   timeStyle: "short",
 });
 
-export function formatTimestamp(seconds: number | null) {
+const shortSavedDates = new Intl.DateTimeFormat(undefined, {
+  month: "short",
+  day: "numeric",
+});
+
+export function formatTimestamp(seconds: number | null, compact = false) {
   if (seconds === null || !Number.isFinite(seconds) || seconds <= 0)
     return null;
   const date = new Date(seconds * 1000);
   if (Number.isNaN(date.getTime())) return null;
   return {
     iso: date.toISOString(),
-    label: savedDates.format(date),
+    label: compact ? shortSavedDates.format(date) : savedDates.format(date),
   };
 }
 

@@ -26,7 +26,7 @@ const FORBIDDEN_KEYS = new Set([
 ]);
 
 const welcome = (page: Page) =>
-  page.getByRole("heading", { name: "Emotiona Studio", exact: true });
+  page.getByRole("heading", { name: "Your games", exact: true });
 
 function projectTag(testInfo: TestInfo): string {
   return testInfo.project.name === "desktop" ? "d" : "p";

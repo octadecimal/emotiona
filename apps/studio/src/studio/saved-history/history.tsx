@@ -57,7 +57,8 @@ export function SavedHistory({
   const [forkTitle, setForkTitle] = useState("");
   const [choices, setChoices] = useState<Group[]>([]);
   const [show, setShow] = useState(false);
-  const { phone, headerSaveSlot, shortcutSave } = useDraftMenuLayout();
+  const { phone, headerSaveSlot, shortcutSave, draftSaveRequest } =
+    useDraftMenuLayout();
   const dirty = useStudioValue(draft.dirty);
   const pending = useStudioValue(draft.pending);
   const history = useStudioValue(draft.history);
@@ -164,6 +165,27 @@ export function SavedHistory({
     };
   });
 
+  useLayoutEffect(() => {
+    if (!draftSaveRequest) return;
+    draftSaveRequest.current = (onReview) => {
+      if (busy || draft.pending.get()) return;
+      if (saveDisabled) {
+        onReview();
+        return;
+      }
+      void doWork(async () => {
+        try {
+          await save();
+        } catch (error) {
+          onReview();
+          throw error;
+        }
+      });
+    };
+    return () => {
+      draftSaveRequest.current = null;
+    };
+  }, [busy, doWork, draft, draftSaveRequest, save, saveDisabled]);
   const savedStatusText = saved
     ? recoveryMode === "archived"
       ? "Archived elsewhere"

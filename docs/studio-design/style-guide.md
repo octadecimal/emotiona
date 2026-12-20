@@ -248,6 +248,8 @@ Panel fill, one `--color-line` border, radius 12. A panel header is at least 48p
 
 Long Operations lists initially show five rows. Put Show all beside the list so it can expand in place and preserve the section order.
 
+Home is an exception to inspector selection. The game row opens an editable save directly, and an adjacent Actions button holds management controls. On phones the two-line row keeps the name, progress, edit date and status. The Actions popover also shows the game kind and target RTP. Names, edit dates and actions are available as soon as the saved-games list opens. Kind, target RTP, progress and generation status fill in from a separate read for each page of Studio drafts. Pending or unavailable details use neutral placeholders.
+
 ### Menus
 
 Panel fill, strong outline, radius 10, 4px padding, shadow. Items are `--control-height` with radius 6 and secondary text. The hovered item is raised. A key cap sits at the right, and a hairline separates groups.

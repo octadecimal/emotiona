@@ -63,6 +63,11 @@ export interface EditorProps<Draft> {
   readonly openStage: (stage: Stage) => void;
   readonly openPlaytest?: (options?: PlaytestLaunchOptions) => void;
   readonly gameTitle?: string;
+  readonly draftSave?: {
+    readonly reason: string;
+    readonly disabled: boolean;
+    readonly save: () => void;
+  };
   /** True when the shell renders this stage's section navigation in the rail/strip. */
   readonly shellSections?: boolean;
 }
