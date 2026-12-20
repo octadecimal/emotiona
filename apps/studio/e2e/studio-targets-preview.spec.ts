@@ -29,6 +29,22 @@ test("quick start rebalances live, groups a drag, and preserves the valid mix af
   page,
 }) => {
   await choosePreview(page, "Quick start");
+  const ranges = page.getByRole("list", { name: "Round probability" });
+  await expect(ranges.getByRole("listitem")).toHaveCount(6);
+  expect(
+    await ranges
+      .getByRole("listitem")
+      .evaluateAll((items) =>
+        items.map((item) => getComputedStyle(item).backgroundColor),
+      ),
+  ).toEqual([
+    "rgb(100, 116, 138)",
+    "rgb(94, 190, 242)",
+    "rgb(161, 138, 255)",
+    "rgb(237, 145, 206)",
+    "rgb(255, 189, 125)",
+    "rgb(103, 137, 253)",
+  ]);
   const phone = isPhoneViewport(page);
   await expect(page).toHaveURL(/studio-preview=targets$/u);
   await expect(

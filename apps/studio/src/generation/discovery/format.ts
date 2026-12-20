@@ -5,14 +5,7 @@ import { payoutRange } from "../../runs/report";
 import type { GenerationReport } from "../../runs/report";
 
 export const pageSize = 12;
-export const vesselShades = [
-  "#84aedb",
-  "#60d3ee",
-  "#68e5ca",
-  "#b79cf9",
-  "#ffbd75",
-  "#ff869f",
-] as const;
+export { bucketColor as vesselShade } from "../../model/bucket-color";
 export const percent = new Intl.NumberFormat(undefined, {
   maximumFractionDigits: 4,
 });
@@ -24,10 +17,6 @@ export const formatTime = (ms: number) => {
 export function formatRate(rate: number): string {
   if (rate >= 1000) return `${(rate / 1000).toFixed(1)}k/s`;
   return `${Math.round(rate).toLocaleString()}/s`;
-}
-
-export function vesselShade(index: number): string {
-  return vesselShades[index % vesselShades.length] ?? "#68e5ca";
 }
 
 function fractionPercent(numerator: bigint, denominator: bigint): number {

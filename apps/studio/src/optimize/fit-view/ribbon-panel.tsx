@@ -273,8 +273,16 @@ export function RibbonPanel({
         >
           <defs>
             <linearGradient id={fillId} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#68e5ca" stopOpacity="0.24" />
-              <stop offset="100%" stopColor="#68e5ca" stopOpacity="0" />
+              <stop
+                offset="0%"
+                stopColor="var(--color-bucket-5)"
+                stopOpacity="0.24"
+              />
+              <stop
+                offset="100%"
+                stopColor="var(--color-bucket-5)"
+                stopOpacity="0"
+              />
             </linearGradient>
           </defs>
 
@@ -421,7 +429,7 @@ export function RibbonPanel({
                       )
                       .join(" ")}
                     fill="none"
-                    stroke="#68e5ca"
+                    stroke="var(--color-bucket-5)"
                     strokeWidth={2.1}
                     strokeLinejoin="round"
                   />
@@ -451,7 +459,7 @@ export function RibbonPanel({
                     y1={padT}
                     x2={xAt(activeFrame.generation)}
                     y2={H - padB}
-                    stroke="#68e5ca"
+                    stroke="var(--color-bucket-5)"
                     strokeOpacity={0.45}
                     strokeWidth={1}
                   />
@@ -459,7 +467,7 @@ export function RibbonPanel({
                     cx={xAt(activeFrame.generation)}
                     cy={yAt(frameVal(activeFrame, "best"))}
                     r={3.6}
-                    fill="#68e5ca"
+                    fill="var(--color-bucket-5)"
                     stroke="#ffffff"
                     strokeWidth={1.3}
                   />

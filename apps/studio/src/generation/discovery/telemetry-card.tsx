@@ -201,7 +201,10 @@ export function TelemetryBentoCard({
           )
           .join(" ");
   const areaPath = `${linePath} L${lastSvg.x.toFixed(1)} 82 L4 82 Z`;
-  const stroke = metric === "missingKeys" ? "#ffbd75" : "#68e5ca";
+  const stroke =
+    metric === "missingKeys"
+      ? "var(--color-bucket-4)"
+      : "var(--color-bucket-1)";
 
   const visibleHairlines = useMemo(() => {
     if (isIdle || currentDraw <= 0) return [];

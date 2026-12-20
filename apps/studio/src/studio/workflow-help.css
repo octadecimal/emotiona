@@ -6,10 +6,10 @@
   max-height: min(70vh, 460px);
   overflow-y: auto;
   padding: 10px;
-  border: 1px solid var(--preview-border, #2a3545);
+  border: 1px solid var(--color-line);
   border-radius: 12px;
-  background: var(--preview-surface, #131923);
-  color: var(--preview-text, #f1f5fc);
+  background: var(--color-card);
+  color: var(--color-foreground);
   font-family: var(--font-sans, system-ui, sans-serif);
   color-scheme: dark;
   box-shadow:
@@ -23,13 +23,13 @@
   justify-content: space-between;
   gap: 8px;
   padding: 2px 4px 8px;
-  border-bottom: 1px solid var(--preview-border);
+  border-bottom: 1px solid var(--color-line);
   margin-bottom: 8px;
 }
 
 .studio-help-popover-title {
   margin: 0;
-  color: var(--preview-secondary);
+  color: var(--color-secondary);
   font-size: 11px;
   font-weight: 650;
   letter-spacing: 0.08em;
@@ -43,7 +43,7 @@
   padding: 2px 7px;
   border-radius: 999px;
   background: #17363e;
-  color: var(--preview-accent);
+  color: var(--color-action);
   font-size: 11px;
   font-weight: 600;
 }
@@ -84,7 +84,7 @@
 
 .studio-help-subnote {
   margin: 2px 4px 0;
-  color: var(--preview-muted);
+  color: var(--color-muted);
   font-size: 11.5px;
   line-height: 1.4;
 }
@@ -120,7 +120,7 @@
 .studio-help-chevron-btn:focus-visible,
 .studio-help-leaf-btn:focus-visible,
 .studio-help-end-btn:focus-visible {
-  outline: 2px solid var(--preview-accent);
+  outline: 2px solid var(--color-action);
   outline-offset: 1px;
 }
 
@@ -157,7 +157,7 @@
   border: 0;
   border-radius: 7px;
   background: transparent;
-  color: var(--preview-text);
+  color: var(--color-foreground);
   font: inherit;
   font-size: 13px;
   font-weight: 550;
@@ -168,7 +168,7 @@
 .studio-help-stage-btn:hover:not(:disabled),
 .studio-help-leaf-btn:hover:not(:disabled),
 .studio-help-chevron-btn:hover {
-  background: var(--preview-raised);
+  background: var(--color-raised);
 }
 
 .studio-help-current-badge {
@@ -176,14 +176,14 @@
   padding: 1px 6px;
   border-radius: 999px;
   background: #17363e;
-  color: var(--preview-accent);
+  color: var(--color-action);
   font-size: 10.5px;
   font-weight: 600;
 }
 
 .studio-help-soon-badge {
   flex: none;
-  color: var(--preview-muted);
+  color: var(--color-muted);
   font-size: 10.5px;
   font-weight: 500;
 }
@@ -199,7 +199,7 @@
   border: 0;
   border-radius: 6px;
   background: transparent;
-  color: var(--preview-secondary);
+  color: var(--color-secondary);
   cursor: pointer;
 }
 
@@ -215,7 +215,7 @@
   list-style: none;
   margin: 2px 0 4px 12px;
   padding: 0 0 0 8px;
-  border-left: 1px solid var(--preview-border);
+  border-left: 1px solid var(--color-line);
   display: grid;
   gap: 2px;
 }
@@ -231,7 +231,7 @@
   border: 0;
   border-radius: 6px;
   background: transparent;
-  color: var(--preview-secondary);
+  color: var(--color-secondary);
   font: inherit;
   font-size: 12.5px;
   text-align: left;
@@ -239,13 +239,13 @@
 }
 
 .studio-help-leaf-btn:not(:disabled) {
-  color: var(--preview-text);
+  color: var(--color-foreground);
 }
 
 .studio-help-popover-footer {
   margin-top: 8px;
   padding-top: 8px;
-  border-top: 1px solid var(--preview-border);
+  border-top: 1px solid var(--color-line);
   display: grid;
   gap: 6px;
 }
@@ -254,10 +254,10 @@
   width: 100%;
   min-height: 34px;
   padding: 6px 10px;
-  border: 1px solid var(--preview-border);
+  border: 1px solid var(--color-line);
   border-radius: 8px;
-  background: var(--preview-raised);
-  color: var(--preview-text);
+  background: var(--color-raised);
+  color: var(--color-foreground);
   font: inherit;
   font-size: 12.5px;
   font-weight: 550;
@@ -265,7 +265,7 @@
 }
 
 .studio-help-end-btn:hover {
-  border-color: var(--preview-accent);
+  border-color: var(--color-action);
 }
 
 .studio-help-notice {

@@ -10,7 +10,7 @@ import {
   requireGenerationOwner,
   saveGenerationDiversity,
 } from "../runs/client";
-import { vesselShade } from "./discovery";
+import { bucketColor } from "../model/bucket-color";
 import { DiversityPanel } from "./diversity-panel";
 import { readDiversityFits, verifyFittedMix } from "../runs/diversity";
 import type { FitPreferences } from "../runs/diversity";
@@ -29,22 +29,10 @@ import {
 import type { Pins } from "../runs/weights";
 
 const pageSize = 12;
-const patternSwatches = [
-  "#68e5ca",
-  "#a99aff",
-  "#ffbe7b",
-  "#60d3ee",
-  "#ff869f",
-  "#84aedb",
-] as const;
 
 const shareFormat = new Intl.NumberFormat(undefined, {
   maximumFractionDigits: 4,
 });
-
-function patternSwatch(index: number): string {
-  return patternSwatches[index % patternSwatches.length] ?? "#68e5ca";
-}
 
 export interface WeightInspectorSnapshot {
   readonly view: "list" | "detail";
@@ -438,7 +426,7 @@ export function WeightInspector({
   if (loaded?.id !== run.id) return <p role="status">Loading exact payouts…</p>;
   if ("error" in loaded) return <p role="alert">{loaded.error}</p>;
   if (!group) return <p>No positive payouts were allocated.</p>;
-  const groupShade = vesselShade(groupIndex);
+  const groupShade = bucketColor(groupIndex);
 
   return (
     <section
@@ -847,7 +835,7 @@ function PayoutWeights({
                 key={pattern.id}
                 style={{
                   width: `${Math.max(0, Math.min(100, points / 100))}%`,
-                  background: patternSwatch(index),
+                  background: bucketColor(index),
                 }}
               />
             ))}
@@ -859,7 +847,7 @@ function PayoutWeights({
               .map(({ pattern, pinned, points }, index) => {
                 const globalIndex = page * pageSize + index;
                 const label = `Pattern ${globalIndex + 1}`;
-                const swatch = patternSwatch(globalIndex);
+                const swatch = bucketColor(globalIndex);
                 const otherPinned = pinnedTotal - (pinned ?? 0);
                 const hasOtherUnpinned = bucket.patterns.some(
                   (item) =>

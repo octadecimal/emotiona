@@ -4,7 +4,7 @@ import { payoutRange } from "../../runs/report";
 import type { GenerationReport } from "../../runs/report";
 import { recentSeedActivity } from "../discovery-timeline";
 import type { SeedActivityEntry, SeedTimeline } from "../discovery-timeline";
-import { pageSize, vesselShade, vesselShades } from "./format";
+import { pageSize, vesselShade } from "./format";
 import { Pages } from "./pool";
 
 export function Shortfalls({
@@ -56,11 +56,11 @@ function payoutGroupColor(
   payout: bigint | null,
   groups: GenerationReport["groups"],
 ): string {
-  if (payout === null) return vesselShades[0];
+  if (payout === null) return vesselShade(0);
   const groupIndex = groups.findIndex((group) =>
     group.buckets.some((bucket) => bucket.payout === payout),
   );
-  return groupIndex >= 0 ? vesselShade(groupIndex) : vesselShades[0];
+  return groupIndex >= 0 ? vesselShade(groupIndex) : vesselShade(0);
 }
 
 export function SeedDecisionMatrix({
@@ -115,9 +115,6 @@ export function SeedDecisionMatrix({
         ? hoveredIndex
         : 0;
   const shownEntry = activeEntries ? entries[shownIndex] : undefined;
-  const shownColor = shownEntry
-    ? payoutGroupColor(shownEntry.payout, groups)
-    : vesselShades[0];
 
   const searched = !isIdle && displayReport ? displayReport.searched : 0;
   const keptPct =
@@ -265,7 +262,7 @@ export function SeedDecisionMatrix({
                 </>
               )}
               {" · "}
-              <b style={{ color: shownColor }}>{shownEntry.payoutLabel}</b>
+              <b>{shownEntry.payoutLabel}</b>
             </span>
             <span
               className={`generation-s-badge ${shownEntry.kept ? "is-kept" : "is-disc"}`}
@@ -276,7 +273,7 @@ export function SeedDecisionMatrix({
         ) : (
           <>
             <span className="generation-s-meta">
-              Ready to stream live seed evaluations: <b>Mint = Kept</b>,{" "}
+              Ready to stream live seed evaluations: <b>Blue = Kept</b>,{" "}
               <b>Amber = Discarded</b>
             </span>
             <span className="generation-s-badge is-kept">Standby</span>
@@ -292,13 +289,13 @@ export function SeedDecisionMatrix({
           <i
             style={{
               flex: searched > 0 ? Math.max(0, keptPct) : 1,
-              background: "#68e5ca",
+              background: "var(--color-bucket-1)",
             }}
           />
           <i
             style={{
               flex: searched > 0 ? Math.max(0, satPct) : 1,
-              background: "#ffbd75",
+              background: "var(--color-bucket-4)",
             }}
           />
           <i

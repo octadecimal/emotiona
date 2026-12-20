@@ -490,7 +490,7 @@ for (const viewport of [
     expect(condensed.height).toBeLessThanOrEqual(48);
     expect(new Set(condensed.stageTops).size).toBe(1);
     expect(condensed.heroOffset).toBe(rest.heroOffset);
-    expect(condensed.background).toMatch(/^rgb\(/u);
+    expect(condensed.background).toBe("rgb(14, 19, 27)");
     expect(condensed.minButton).toBeGreaterThanOrEqual(phone ? 44 : 30);
     expect(condensed.fits).toBe(true);
     expect(condensed.currentVisible).toBe(true);
@@ -577,7 +577,7 @@ test("animates the mobile inspector sheet in over 0.5s and dims the workspace", 
   await expect(sheet).toHaveCSS("animation-duration", "0.5s");
   await expect(scrim).toHaveCSS("animation-name", "studio-sheet-scrim-in");
   await expect(scrim).toHaveCSS("animation-duration", "0.5s");
-  await expect(scrim).toHaveCSS("background-color", "rgba(4, 7, 12, 0.72)");
+  await expect(scrim).toHaveCSS("background-color", "rgba(5, 8, 13, 0.62)");
   await expect(scrim).toHaveCSS("backdrop-filter", "blur(2px)");
   const workspace = page.locator('main.studio-preview[data-stage="game"]');
   await expect(workspace).toHaveAttribute("inert", "");
@@ -594,7 +594,7 @@ test("animates the mobile inspector sheet in over 0.5s and dims the workspace", 
   await expect(sheet).toBeVisible();
   await expect(sheet).toHaveCSS("animation-name", "none");
   await expect(scrim).toHaveCSS("animation-name", "none");
-  await expect(scrim).toHaveCSS("background-color", "rgba(4, 7, 12, 0.72)");
+  await expect(scrim).toHaveCSS("background-color", "rgba(5, 8, 13, 0.62)");
 });
 
 test("toggles full-width and centered desktop layouts and persists the choice", async ({

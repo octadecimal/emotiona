@@ -1,3 +1,4 @@
+import { bucketColor } from "./bucket-color";
 import { formatFractionPercent, formatPayout } from "../preferences/format";
 import type { DisplayPreferences } from "../preferences/types";
 import type { MaximumReturnPolicy } from "../round-contract/maximum-return";
@@ -38,14 +39,6 @@ export function targetView(draft: StudioDraft<TargetDraft>) {
   return view;
 }
 
-const colors = [
-  "#718baa",
-  "#6fbfee",
-  "#65e0c8",
-  "#ad96ef",
-  "#f5b867",
-  "#fb849c",
-];
 const decimalPlaces = 6;
 
 export function decimalInput(text: string) {
@@ -131,7 +124,7 @@ export function displayRangeLabel(
 }
 
 export function rangeColor(range: number) {
-  return colors[(range + 1) % colors.length] ?? colors[0];
+  return bucketColor(range + 1);
 }
 
 export function targetSelection({
