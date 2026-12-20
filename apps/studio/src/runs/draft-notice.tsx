@@ -27,6 +27,7 @@ function comparison(
         changed +
         ".",
       changed: true,
+      matches: false,
     };
   }
   return {
@@ -34,16 +35,14 @@ function comparison(
       ? "This run matches the current game and payout plan."
       : "Studio could not confirm whether this run matches the current draft.",
     changed: false,
+    matches: comparable,
   };
 }
 
-export function DraftNotice({
-  draft,
-  frozen,
-}: {
-  draft: EditorProps<LinesDraft>["draft"];
-  frozen: RunDraftIdentity | null;
-}) {
+export function useRunDraftStatus(
+  draft: EditorProps<LinesDraft>["draft"],
+  frozen: RunDraftIdentity | null,
+) {
   const { value } = useStudioValue(draft.revision);
   const [checked, setChecked] = useState<{
     value: LinesDraft;
@@ -59,13 +58,23 @@ export function DraftNotice({
       active = false;
     };
   }, [value]);
-  const result =
-    checked?.value === value
-      ? comparison(checked.identity, frozen)
-      : {
-          message: "Checking this run against the current draft…",
-          changed: false,
-        };
+  return checked?.value === value
+    ? comparison(checked.identity, frozen)
+    : {
+        message: "Checking this run against the current draft…",
+        changed: false,
+        matches: false,
+      };
+}
+
+export function DraftNotice({
+  draft,
+  frozen,
+}: {
+  draft: EditorProps<LinesDraft>["draft"];
+  frozen: RunDraftIdentity | null;
+}) {
+  const result = useRunDraftStatus(draft, frozen);
   return (
     <p className="studio-preview-card" role="status">
       {result.message}

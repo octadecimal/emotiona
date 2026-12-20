@@ -57,7 +57,8 @@ export function SavedHistory({
   const [forkTitle, setForkTitle] = useState("");
   const [choices, setChoices] = useState<Group[]>([]);
   const [show, setShow] = useState(false);
-  const { phone, headerSaveSlot, draftSaveRequest } = useDraftMenuLayout();
+  const { phone, headerSaveSlot, shortcutSave, draftSaveRequest } =
+    useDraftMenuLayout();
   const dirty = useStudioValue(draft.dirty);
   const pending = useStudioValue(draft.pending);
   const history = useStudioValue(draft.history);
@@ -150,6 +151,20 @@ export function SavedHistory({
     recoveryMode !== null ||
     (!saved && !title.trim());
   const saveLabel = saveRetry.current ? "Retry save" : "Save draft";
+  function requestSave() {
+    if (saveDisabled || draft.pending.get()) return;
+    draft.finishEdit();
+    void doWork(save);
+  }
+
+  useLayoutEffect(() => {
+    if (!shortcutSave) return;
+    shortcutSave.current = requestSave;
+    return () => {
+      shortcutSave.current = null;
+    };
+  });
+
   useLayoutEffect(() => {
     if (!draftSaveRequest) return;
     draftSaveRequest.current = (onReview) => {
@@ -255,11 +270,7 @@ export function SavedHistory({
               className="button button-primary studio-shell-more-save-btn"
               aria-label={saveLabel}
               disabled={saveDisabled}
-              onClick={() => {
-                if (draft.pending.get()) return;
-                draft.finishEdit();
-                void doWork(save);
-              }}
+              onClick={requestSave}
             >
               {saveRetry.current ? "Retry" : "Save"}
             </button>,

@@ -75,6 +75,7 @@ export interface CompiledStep {
   readonly stepIndexInLeaf: number;
   readonly leafStepCount: number;
   readonly breadcrumb: string;
+  readonly remainingSeconds?: number;
   readonly isBridge: boolean;
   readonly isLeafEnd: boolean;
   readonly isFinalLeaf: boolean;
@@ -430,7 +431,8 @@ export function compileTour(
         leafLabel: item.stageLabel,
         stepIndexInLeaf: stepNumber,
         leafStepCount: total,
-        breadcrumb: `Quick tour · Step ${stepNumber} of ${total} · ~${item.remainingSeconds}s left`,
+        breadcrumb: `${idx === 0 ? "Playtest" : (catalog[stageIdx]?.label ?? item.stageLabel)} · Step ${stepNumber} of ${total}`,
+        remainingSeconds: item.remainingSeconds,
         isBridge: false,
         isLeafEnd: isLast,
         isFinalLeaf: isLast,

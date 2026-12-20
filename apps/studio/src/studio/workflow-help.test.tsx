@@ -97,11 +97,12 @@ describe("WorkflowHelp tour popover", () => {
         name: /^Start live tour\s+Hands-free · ~2m$/u,
       }),
     );
-    expect(startTour).toHaveBeenCalledWith("quick");
+    const launcher = screen.getByRole("button", { name: "Help" });
+    expect(startTour).toHaveBeenCalledWith("quick", launcher);
 
     await user.click(screen.getByRole("button", { name: "Help" }));
     await user.click(screen.getByRole("button", { name: "Overview" }));
-    expect(startTour).toHaveBeenCalledWith("game:overview");
+    expect(startTour).toHaveBeenCalledWith("game:overview", launcher);
 
     rerender(
       <TourHostContext.Provider value={host}>
@@ -171,6 +172,9 @@ describe("WorkflowHelp tour popover", () => {
     });
     expect(restartBtn).toBeVisible();
     await user.click(restartBtn);
-    expect(startTour).toHaveBeenCalledWith("quick");
+    expect(startTour).toHaveBeenCalledWith(
+      "quick",
+      screen.getByRole("button", { name: "Help" }),
+    );
   });
 });

@@ -158,7 +158,12 @@ test("edits, saves, reconnects and verifies a real Lines package", async ({
   await openUtilityPanel(page, "Inspector");
   await expect(chance).toHaveValue("10");
   await closePhonePanelSheet(page);
-  await expect(page.getByText("100% allocated")).toBeVisible();
+  await expect(
+    page
+      .locator(".studio-payout-bar")
+      .filter({ hasText: "Share of rounds" })
+      .getByText("100%", { exact: true }),
+  ).toBeVisible();
   await expectSaved(page);
   await page.reload();
   await expect(page).toHaveURL(/studio-preview=targets/u);
@@ -259,16 +264,21 @@ test("edits, saves, reconnects and verifies a real Lines package", async ({
   await expect(totals.getByText("Final RTP", { exact: true })).toBeVisible();
   await expect(totals.getByText("96%", { exact: true })).toBeVisible();
   await expect(totals.getByText("35%", { exact: true })).toBeVisible();
-  await analyze.getByRole("button", { name: "Run details" }).click();
+  await openUtilityPanel(page, "Inspector");
+  const rangeInspector = utilityPanel(page, "Range inspector");
+  await rangeInspector.getByRole("button", { name: "Run details" }).click();
   await expect(
-    analyze.getByText(/Exact enumeration of 1,024 possibilities/u),
+    rangeInspector.getByText(/Exact enumeration of 1,024 possibilities/u),
   ).toBeVisible();
   await expect(
-    analyze
+    rangeInspector
       .locator("code:visible")
       .filter({ hasText: new RegExp("^" + run.id + "$", "u") }),
   ).toBeVisible();
-  await analyze.getByRole("button", { name: "Run details" }).click();
+  await rangeInspector
+    .getByRole("button", { name: "Range", exact: true })
+    .click();
+  await closePhonePanelSheet(page);
   await analyze
     .locator("summary")
     .filter({ hasText: "Round statistics and limits" })
@@ -519,6 +529,21 @@ test("reopens an Orchard draft and keeps another member's old game link unavaila
   await button(page, "Start 5×3 Lines").click();
   await button(page, "Symbols").click();
   await button(page, "Diamond").click();
+  const phone = isPhoneViewport(page);
+  const weight = inspector(page).getByRole("spinbutton", {
+    name: "Weight value",
+  });
+  await weight.fill("11");
+  await weight.press("Enter");
+  await expect(weight).toHaveValue("11");
+  await closePhonePanelSheet(page);
+  await undoDraft(page);
+  if (phone) await openUtilityPanel(page, "Inspector");
+  await expect(weight).toHaveValue("8");
+  await closePhonePanelSheet(page);
+  await redoDraft(page);
+  if (phone) await openUtilityPanel(page, "Inspector");
+  await expect(weight).toHaveValue("11");
   await inspector(page).getByText("Symbol settings").click();
   await inspector(page)
     .getByRole("textbox", { name: "Name", exact: true })
@@ -528,7 +553,9 @@ test("reopens an Orchard draft and keeps another member's old game link unavaila
   await saveDraft(page, "Orchard preview " + info.project.name);
   await page.reload();
   await button(page, "Symbols").click();
-  await expect(button(page, "Sapphire")).toBeVisible();
+  await expect(button(page, "Sapphire")).toHaveAccessibleDescription(
+    /weight 11,/u,
+  );
   // An old link to a game with a Studio draft opens that draft.
   const draftId = new URL(page.url()).searchParams.get("studio-draft");
   await page.goto(`/games/${draftId}`);

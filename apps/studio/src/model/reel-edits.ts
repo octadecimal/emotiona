@@ -1,7 +1,63 @@
 import type { LinesDraft, ReelStop } from "./lines-draft";
-import { assertReelConstraints } from "./reel-constraints";
+import { assertReelConstraints, maxReelLength } from "./reel-constraints";
 
 export type StopEdit = "swap" | "move" | "copy";
+
+type StopChange =
+  | { kind: "replace"; symbolId: string }
+  | { kind: "insert"; side: "above" | "below" }
+  | { kind: "remove" };
+
+export function changeStop(
+  value: LinesDraft,
+  position: ReelStop,
+  change: StopChange,
+): LinesDraft {
+  const { reel, stop } = position;
+  const strip = value.strips[reel];
+  const symbol = strip?.[stop];
+  if (!strip || symbol === undefined)
+    throw new Error("Choose a stop on an existing reel.");
+  if (change.kind !== "insert" && isLocked(value, position))
+    throw new Error("Unlock the stop before changing it.");
+
+  const next = [...strip];
+  let lockedStops = value.lockedStops;
+  if (change.kind === "replace") {
+    if (symbol === change.symbolId) return value;
+    if (
+      !value.symbols.some(
+        ({ id, enabled }) => enabled && id === change.symbolId,
+      )
+    )
+      throw new Error("Choose an enabled symbol.");
+    next[stop] = change.symbolId;
+  } else {
+    const inserting = change.kind === "insert";
+    const index = inserting && change.side === "below" ? stop + 1 : stop;
+    if (inserting) {
+      if (strip.length >= maxReelLength)
+        throw new Error(`A reel can hold at most ${maxReelLength} stops.`);
+      next.splice(index, 0, symbol);
+    } else {
+      if (strip.length === 1)
+        throw new Error("A reel needs at least one stop.");
+      next.splice(index, 1);
+    }
+    lockedStops = lockedStops?.map((lock) =>
+      lock.reel === reel && lock.stop >= index
+        ? { reel, stop: lock.stop + (inserting ? 1 : -1) }
+        : lock,
+    );
+  }
+  const result = {
+    ...value,
+    strips: value.strips.map((item, index) => (index === reel ? next : item)),
+    ...(lockedStops !== undefined && { lockedStops }),
+  };
+  assertReelConstraints(result);
+  return result;
+}
 
 export function stopId({ reel, stop }: ReelStop) {
   return `${reel}:${stop}`;

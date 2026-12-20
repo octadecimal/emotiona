@@ -8,6 +8,7 @@ import {
   playtestTrigger,
   redoDraft,
   undoDraft,
+  utilityPanel,
 } from "./studio-panels";
 
 const button = (page: Page, name: string) =>
@@ -65,7 +66,7 @@ async function expectTargetRtp96(page: Page) {
     totals.locator("div", { hasText: "Planned RTP" }).locator("dd"),
   ).toHaveText("96%");
   await expect(
-    totals.locator("div", { hasText: "Hit share" }).locator("dd"),
+    totals.locator("div", { hasText: "Hit rate" }).locator("dd"),
   ).toHaveText("35%");
   await expect(
     totals.locator("div", { hasText: "Minimum seeds" }).locator("dd"),
@@ -412,7 +413,7 @@ test("Solar 243 Ways: Game modes, undo/redo, Targets 96%, Optimize genes, 512-se
     exact: true,
   });
   await expect(
-    analyzeRegion.getByRole("heading", { name: "Overview", exact: true }),
+    analyzeRegion.getByRole("heading", { name: "Payout ranges", exact: true }),
   ).toBeVisible({ timeout: 15_000 });
   const analysisNav = page.getByRole("navigation", { name: "Analysis views" });
   await analysisNav
@@ -509,7 +510,7 @@ test("Cascade Temple: Base cascades, FS overrides & multiplier, live Quick GA, 5
     exact: true,
   });
   await expect(
-    analyzeRegion.getByRole("heading", { name: "Overview", exact: true }),
+    analyzeRegion.getByRole("heading", { name: "Payout ranges", exact: true }),
   ).toBeVisible({ timeout: 15_000 });
   const analysisNav = page.getByRole("navigation", { name: "Analysis views" });
   await analysisNav
@@ -613,10 +614,13 @@ test("Prism Clusters: Cluster Pays & Mystery/Collect/Refill/Cascade effects, Tar
     exact: true,
   });
   await expect(
-    analyzeRegion.getByRole("heading", { name: "Overview", exact: true }),
+    analyzeRegion.getByRole("heading", { name: "Payout ranges", exact: true }),
   ).toBeVisible({ timeout: 15_000 });
-  await analyzeRegion.getByRole("button", { name: "Run details" }).click();
-  await expect(analyzeRegion.getByRole("code")).toContainText([run.id]);
+  await openUtilityPanel(page, "Inspector");
+  const rangeInspector = utilityPanel(page, "Range inspector");
+  await rangeInspector.getByRole("button", { name: "Run details" }).click();
+  await expect(rangeInspector.getByRole("code")).toContainText([run.id]);
+  await closePhonePanelSheet(page);
 
   await verifyExportReadiness(page, run.id);
   expect(pageErrors).toEqual([]);
@@ -699,7 +703,7 @@ test("Vault Hold & Spin: Mode overrides, independent reels & empty paytable, Loc
     exact: true,
   });
   await expect(
-    analyzeRegion.getByRole("heading", { name: "Overview", exact: true }),
+    analyzeRegion.getByRole("heading", { name: "Payout ranges", exact: true }),
   ).toBeVisible({ timeout: 15_000 });
   const analysisNav = page.getByRole("navigation", { name: "Analysis views" });
   await analysisNav

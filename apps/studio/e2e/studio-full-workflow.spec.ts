@@ -184,7 +184,10 @@ test("fits, forks, resumes, sweeps and exports the original feature run", async 
   const originalGame = new URL(page.url()).searchParams.get("studio-draft");
   expect(validGameId(originalGame)).toBe(true);
 
-  await button(page, "Open Optimize").click();
+  await page
+    .getByRole("navigation", { name: "Studio stages" })
+    .getByRole("button", { name: "Optimize", exact: true })
+    .click();
   if (isPhoneViewport(page)) {
     await page.locator('[data-tour="optimize-priorities-trigger"]').click();
   }
@@ -326,7 +329,7 @@ test("fits, forks, resumes, sweeps and exports the original feature run", async 
   await expect(page.getByText("Saved", { exact: true }).first()).toBeVisible();
   await fitsViewport(page);
 
-  await button(page, "Review selected run for export").click();
+  await button(page, "Review for export").click();
   await page.reload();
   await expect(page.getByLabel("Generation run")).toHaveValue(id);
   await expect(page.getByText("Mandatory checks passed.")).toBeVisible();

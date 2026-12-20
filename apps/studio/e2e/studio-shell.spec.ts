@@ -557,40 +557,49 @@ test("keeps header controls, connection retry and scrolled targets clear of the 
       await expect(page.getByRole("tab", { name: "Inspector" })).toBeFocused();
     }
     await expect(panel).toBeVisible();
+    await expect
+      .poll(() => page.evaluate(() => document.documentElement.scrollWidth))
+      .toBeLessThanOrEqual(width);
     await next.click({ trial: true });
     await mode.click({ trial: true });
     await page.evaluate(() => window.dispatchEvent(new Event("offline")));
     await expect(retry).toBeVisible();
     const target = page.getByRole("heading", { name: "Game overview" });
     await expect
-      .poll(async () => {
-        const box = await heading.boundingBox();
-        const padding = await page.evaluate(() =>
-          parseFloat(
+      .poll(() =>
+        heading.evaluate((element) => {
+          const padding = parseFloat(
             getComputedStyle(document.documentElement).scrollPaddingTop,
-          ),
-        );
-        return Math.round(padding - box!.y - box!.height);
-      })
+          );
+          return Math.round(padding - element.getBoundingClientRect().bottom);
+        }),
+      )
       .toBe(8);
     await target.evaluate((el) => el.scrollIntoView({ block: "start" }));
     await expect
-      .poll(async () => {
-        const box = await heading.boundingBox();
-        return (await target.boundingBox())!.y >= box!.y + box!.height;
-      })
-      .toBe(true);
-    await expect
-      .poll(async () => {
-        const bottom = await page
-          .locator(".ui-connection-strip")
-          .evaluate((el) => el.getBoundingClientRect().bottom);
-        return (
-          (await panel.boundingBox())!.y >= bottom &&
-          (await heading.boundingBox())!.y >= bottom
-        );
-      })
-      .toBe(true);
+      .poll(() =>
+        target.evaluate((element) => {
+          // Read every rect in the same frame and CSS-pixel coordinate space.
+          const strip = document.querySelector(".ui-connection-strip");
+          const header = document.querySelector(".studio-shell-shead");
+          const inspector = document.querySelector(".studio-preview-panel");
+          if (!strip || !header || !inspector || !scrollY) return null;
+          const stripRect = strip.getBoundingClientRect();
+          const headerRect = header.getBoundingClientRect();
+          return {
+            headerOverlap: Math.max(0, stripRect.bottom - headerRect.top),
+            panelOverlap: Math.max(
+              0,
+              stripRect.bottom - inspector.getBoundingClientRect().top,
+            ),
+            targetOverlap: Math.max(
+              0,
+              headerRect.bottom - element.getBoundingClientRect().top,
+            ),
+          };
+        }),
+      )
+      .toEqual({ headerOverlap: 0, panelOverlap: 0, targetOverlap: 0 });
     await next.click({ trial: true });
     await mode.click({ trial: true });
     await retry.click();

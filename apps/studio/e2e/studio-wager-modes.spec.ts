@@ -15,6 +15,7 @@ import {
   saveDraft,
   undoDraft,
 } from "./studio-panels";
+import { openTargetShape } from "./targets-controls";
 
 test.use({
   storageState: { cookies: [], origins: [] },
@@ -525,7 +526,7 @@ test("scales Targets to each wager cost and applies a discovered Buy Free Spins 
     .locator(".studio-mix-feedback")
     .filter({ hasText: /targets for this wager mode/u });
   const totals = page.locator('dl[aria-label="Planned totals"]');
-  const mix = page.locator(".studio-mix-table").first();
+  const mix = page.locator('[data-tour="targets-table"]');
 
   await expect(feedback).toHaveCount(0);
   await expect(mix).toContainText("Below 1×");
@@ -556,10 +557,9 @@ test("scales Targets to each wager cost and applies a discovered Buy Free Spins 
   expect(new Set(hashes.map(({ math }) => math)).size).toBe(3);
 
   // An edit on Buy Free Spins becomes its own targets and leaves Base alone.
-  await page
-    .getByRole("region", { name: "Volatility & Target RTP" })
-    .getByRole("button", { name: /^High/u })
-    .click();
+  const shape = await openTargetShape(page);
+  await shape.getByRole("button", { name: /^High/u }).click();
+  await closePhonePanelSheet(page);
   await expect(feedback).toContainText("Editing dedicated targets");
   const buyTotals = await totals.innerText();
   await selectWagerMode(page, "Base · 1×");
@@ -680,17 +680,18 @@ test("carries Buy Free Spins from Preview Generate through Analyze, Export, and 
   await openStage(page, "Analyze");
   const analyze = page.getByRole("region", { name: "Analyze", exact: true });
   await expect(
-    analyze.getByText(
-      new RegExp(`^100× Buy Free Spins · .*Run ${id.slice(0, 8)}$`, "u"),
-    ),
+    analyze.getByText("100× Buy Free Spins", { exact: true }),
   ).toBeVisible();
+  await expect(
+    page.getByRole("combobox", { name: "Run", exact: true }),
+  ).toHaveValue(id);
   for (const range of ["<1× cost", "1–5× cost", "100×+ cost"]) {
     await expect(
       analyze.getByRole("button", { name: `Payout range ${range}` }),
     ).toBeVisible();
   }
   await expect(
-    analyze.getByText("Profit requires more than 100×."),
+    analyze.getByRole("rowheader", { name: "Profit (over 100×)", exact: true }),
   ).toBeVisible();
   await assertNoHorizontalOverflow(page);
 

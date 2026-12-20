@@ -220,6 +220,7 @@ function playtestStage(themeKit: VisualThemeKit | undefined) {
 }
 
 export function PlaytestView({
+  shortcutsSuspended = false,
   draft,
   returnStage,
   launchOptions,
@@ -1173,6 +1174,7 @@ export function PlaytestView({
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
       if (
+        shortcutsSuspended ||
         event.code !== "Space" ||
         event.ctrlKey ||
         event.altKey ||
@@ -1196,7 +1198,7 @@ export function PlaytestView({
     }
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, []);
+  }, [shortcutsSuspended]);
 
   const handleSelectSource = useCallback(
     (next: PlaytestSource) => {

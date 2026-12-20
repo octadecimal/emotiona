@@ -345,7 +345,7 @@ export const quickTourEntries: readonly QuickTourStepEntry[] = [
       kind: "explain",
       target: '[data-tour="targets-mix"]',
       title: "Balance exact payout targets",
-      body: "Watch the RTP contribution and Round probability bars sweep and auto-balance live at exact 96% RTP.",
+      body: "Watch the Share of RTP and Share of rounds bars update as the mix rebalances at 96% RTP.",
       allowTargetInteraction: true,
       autoPlayMs: 7800,
       entry: { stage: "targets" },
@@ -818,7 +818,7 @@ export const quickTourEntries: readonly QuickTourStepEntry[] = [
     step: {
       id: "quick-analyze-distribution",
       kind: "explain",
-      target: ".analysis-explorer",
+      target: '[data-tour="analyze-distribution-chart"]',
       placement: "bottom",
       title: "Compare Chance, RTP & Variance",
       body: "Switch between hit Chance, RTP share, and Variance to inspect how each payout band shapes volatility.",
@@ -831,7 +831,11 @@ export const quickTourEntries: readonly QuickTourStepEntry[] = [
       },
       before: async (ctx, signal) => {
         await ctx.closeSheet?.(signal);
-        await waitForSelector(ctx, ".analysis-explorer", signal);
+        await waitForSelector(
+          ctx,
+          '[data-tour="analyze-distribution-chart"]',
+          signal,
+        );
         await waitForSelector(
           ctx,
           '[data-tour="analyze-metric-switch"]',
@@ -949,15 +953,13 @@ export const quickTourEntries: readonly QuickTourStepEntry[] = [
         { type: "wait", ms: 700 },
         {
           type: "click",
-          selector:
-            ".analysis-bars-chart button.analysis-bar-col:nth-of-type(3)",
+          selector: '[data-tour="analyze-range-2"]',
           moveMs: 460,
           afterMs: 950,
         },
         {
           type: "click",
-          selector:
-            ".analysis-bars-chart button.analysis-bar-col:nth-of-type(4)",
+          selector: '[data-tour="analyze-range-3"]',
           moveMs: 420,
           afterMs: 950,
         },
@@ -1135,7 +1137,7 @@ export const quickTourEntries: readonly QuickTourStepEntry[] = [
       kind: "explain",
       target: '[data-tour="reels-workspace"]',
       title: "Cyclic reel strips",
-      body: "Each column loops at its amber stop-1 seam. Scrub stops freely without altering your draft.",
+      body: "The outline marks the visible window. Each strip loops from its last numbered stop back to stop 1. Scrub stops freely without altering your draft.",
       allowTargetInteraction: true,
       autoPlayMs: 4400,
       entry: { stage: "game", gameView: "Reels" },

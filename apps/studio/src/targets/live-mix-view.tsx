@@ -12,6 +12,7 @@ import {
 } from "../model/active-targets";
 import {
   sum,
+  quotient,
   type AllocationFraction,
 } from "../round-contract/allocation-fraction";
 import { LinesFeasibility } from "./feasibility-check";
@@ -24,6 +25,14 @@ import { MaximumReturnControl } from "./maximum-return-control";
 import { RoundPartitionView } from "./round-partition-view";
 import type { TargetRequest } from "../model/round-target-intent";
 import { VolatilityProfileBar } from "./volatility-profile-bar";
+import {
+  detectVolatilityProfile,
+  getVolatilityProfile,
+  mixVolatilitySigma,
+} from "../model/volatility-profiles";
+import { StrokeIcon } from "../stage-kit/icons";
+import { usePhoneLayout } from "../stage-kit/sticky-chrome";
+import { TargetTools } from "./tools";
 import { one, zero } from "../model/live-mix-starter";
 import {
   decimalText,
@@ -36,6 +45,7 @@ import {
   targetView,
 } from "../model/live-mix-display";
 import "./live-mix.css";
+import "./payout-mix.css";
 
 type Bucket = LinesAllocationLedger["zero"];
 
@@ -77,6 +87,12 @@ function fractionRatioPercent(
   return Math.max(0, Math.min(100, Number(scaled) / 100));
 }
 
+function averagePay({ contribution, probability }: Prior) {
+  return probability.numerator && contribution?.numerator
+    ? `${decimalText(quotient(contribution, probability), 1n, 2)}×`
+    : "—";
+}
+
 function describe(
   percent: (value: AllocationFraction | null) => string,
   bucket: Prior & { minima: Bucket["minima"] },
@@ -87,6 +103,7 @@ function describe(
   return [
     percent(bucket.probability) + " chance",
     decimalText(bucket.contribution, 100n) + " RTP points",
+    "Average pay " + averagePay(bucket),
     seeds === undefined ? "" : seeds.toLocaleString() + " minimum seeds",
     locked ? "Locked" : "",
     moved ? "Changed in this edit" : "",
@@ -99,39 +116,41 @@ function MixBar({
   label,
   ledger,
   quantity,
+  total,
 }: {
   label: string;
   ledger: LinesAllocationLedger;
   quantity: "probability" | "contribution";
+  total: AllocationFraction | null;
 }) {
   const { percent, multiplier } = useMixDisplay();
-  const total = quantity === "probability" ? one : ledger.contribution;
   return (
-    <div className="studio-mix-bar">
-      <div>
-        <span>{label}</span>
-        <strong>{percent(total)}</strong>
-      </div>
-      <ul aria-label={label}>
+    <div className="studio-payout-bar">
+      <span className="ui-label">{label}</span>
+      <ul
+        aria-label={
+          quantity === "probability" ? "Round probability" : "RTP contribution"
+        }
+      >
         {[ledger.zero, ...ledger.ranges].map((bucket, index) => {
           const value = bucket[quantity];
           if (!value?.numerator) return null;
           const name = displayRangeLabel(ledger, index - 1, multiplier);
           const description = name + " · " + percent(value);
-          const millionths = (value.numerator * 1_000_000n) / value.denominator;
           return (
             <li
               key={name}
               title={description}
               aria-label={description}
               style={{
-                flexGrow: Number(millionths) / 1_000_000,
+                flexGrow: fractionRatioPercent(value, total),
                 backgroundColor: rangeColor(index - 1),
               }}
             />
           );
         })}
       </ul>
+      <strong>{percent(total)}</strong>
     </div>
   );
 }
@@ -142,22 +161,62 @@ function MetricValues({
   seeds,
   chanceMoved,
   seedsChanged,
+  range,
+  peak,
+  locked,
 }: {
   probability: AllocationFraction;
   contribution: AllocationFraction | null;
   seeds: number | undefined;
   chanceMoved: boolean;
   seedsChanged?: boolean;
+  range: number;
+  peak?: AllocationFraction;
+  locked: boolean;
 }) {
   const { percent } = useMixDisplay();
+  const average = averagePay({ probability, contribution });
   return (
     <>
-      <span className={chanceMoved ? "studio-mix-moved" : undefined}>
+      <span
+        className={`studio-payout-chance${chanceMoved ? " studio-mix-moved" : ""}`}
+      >
         {percent(probability)}
       </span>
-      <span>{decimalText(contribution, 100n)}</span>
-      <span className={seedsChanged ? "studio-mix-moved" : undefined}>
+      <span className="studio-payout-mini" aria-hidden="true">
+        {peak && (
+          <span
+            style={{
+              width: `${fractionRatioPercent(probability, peak)}%`,
+              backgroundColor: rangeColor(range),
+            }}
+          />
+        )}
+      </span>
+      <span className="studio-payout-points">
+        {decimalText(contribution, 100n)}
+      </span>
+      <span
+        className="studio-payout-average"
+        aria-label={`Average pay ${average}`}
+      >
+        {average}
+      </span>
+      <span
+        className={`studio-payout-seeds${seedsChanged ? " studio-mix-moved" : ""}`}
+      >
         {seeds?.toLocaleString() ?? "—"}
+      </span>
+      <span className="studio-payout-row-icon">
+        {locked && (
+          <StrokeIcon size={14} className="studio-payout-lock">
+            <rect x="5" y="11" width="14" height="9" rx="2" />
+            <path d="M8 11V8a4 4 0 0 1 8 0v3" />
+          </StrokeIcon>
+        )}
+        <StrokeIcon size={14} className="studio-payout-chevron">
+          <path d="M9 6l6 6-6 6" />
+        </StrokeIcon>
       </span>
     </>
   );
@@ -177,6 +236,7 @@ export function LiveMix({
   const pending = useStudioValue(draft.pending);
   const viewSignal = targetView(draft);
   const view = useStudioValue(viewSignal);
+  const phone = usePhoneLayout();
   const { openInspector } = useStageInspector();
   const selection = selectedTarget(useStudioValue(draft.selection));
   const activeTarget = useMemo(
@@ -208,6 +268,18 @@ export function LiveMix({
   );
   const probability = [ledger.zero, ...ledger.ranges].reduce(
     (total, bucket) => sum(total, bucket.probability),
+    zero,
+  );
+  const hitRate = mixHitRate(ledger);
+  const profile = detectVolatilityProfile(activeTarget.mix, activeTarget.wager);
+  const profileLabel = profile ? getVolatilityProfile(profile).label : "Custom";
+  const sigma = mixVolatilitySigma(ledger, activeTarget.wager);
+  const peak = [ledger.zero, ...ledger.ranges].reduce(
+    (largest, bucket) =>
+      bucket.probability.numerator * largest.denominator >
+      largest.numerator * bucket.probability.denominator
+        ? bucket.probability
+        : largest,
     zero,
   );
   const canUndo = history.position > 0;
@@ -390,69 +462,111 @@ export function LiveMix({
           </section>
         </>
       ) : (
-        <>
-          <dl className="studio-mix-kpis" aria-label="Planned totals">
+        <div className="studio-payout-mix">
+          {shellSections && !available.includes("generate") && (
+            <TargetTools
+              {...{ draft, inspect, available, openStage, phone }}
+              stage="targets"
+              {...(openPlaytest && { openPlaytest })}
+              disabled={pending}
+            />
+          )}
+          <dl
+            className="ui-panel studio-payout-vitals"
+            aria-label="Planned totals"
+          >
             <div>
-              <dt>Planned RTP</dt>
-              <dd>{percent(ledger.contribution)}</dd>
+              <dt className="ui-label">Planned RTP</dt>
+              <dd className="ui-figure">{percent(ledger.contribution)}</dd>
+              {ledger.contribution && (
+                <span className="ui-label">
+                  target {percent(ledger.contribution)}
+                </span>
+              )}
             </div>
             <div>
-              <dt>Hit share</dt>
-              <dd>{percent(mixHitRate(ledger))}</dd>
+              <dt className="ui-label">Hit rate</dt>
+              <dd className="ui-figure">{percent(hitRate)}</dd>
+              {hitRate.numerator > 0n && (
+                <span className="ui-label">
+                  1 in {decimalText(quotient(one, hitRate), 1n, 2)} rounds
+                </span>
+              )}
             </div>
             <div>
-              <dt>Minimum seeds</dt>
-              <dd>{seedTotal.toLocaleString()}</dd>
+              <dt className="ui-label">Volatility σ</dt>
+              <dd className="ui-figure">
+                {sigma === null ? "—" : `${sigma.toFixed(2)}×`}
+              </dd>
+              <span className="ui-label">{profileLabel} shape</span>
+            </div>
+            <div>
+              <dt className="ui-label">Minimum seeds</dt>
+              <dd className="ui-figure">{seedTotal.toLocaleString()}</dd>
+              <span className="ui-label">
+                across {ledger.ranges.length + 1} buckets
+              </span>
             </div>
           </dl>
           <VolatilityProfileBar
             draft={draft}
             ledger={ledger}
             pending={pending}
+            activeProfile={profile}
+            condensed={Boolean(shellSections)}
           />
           <section
-            className="studio-preview-card studio-mix-card"
+            className="ui-panel studio-payout-panel"
             data-tour="targets-mix"
             aria-labelledby={title}
           >
-            <div className="studio-mix-card-head">
-              <h2 id={title}>Planned payout mix</h2>
-              <div className="studio-mix-card-tools">
-                <small>Whole round</small>
-                {canUndo && (
-                  <button
-                    type="button"
-                    className="studio-preview-outline"
-                    aria-label="Undo target edit"
-                    disabled={pending}
-                    onClick={draft.undo}
-                  >
-                    <span aria-hidden="true">↶ </span>Undo
-                  </button>
-                )}
-              </div>
+            <div className="studio-payout-panel-head">
+              <h2 id={title} className="ui-heading">
+                Planned payout mix
+              </h2>
+              {balanced && (
+                <span
+                  className="ui-chip studio-payout-status"
+                  title={`Balanced · ${percent(ledger.contribution)} RTP and ${percent(hitRate)} hits`}
+                >
+                  <StrokeIcon size={14}>
+                    <path d="M5 12.5l4.5 4.5L19 7.5" />
+                  </StrokeIcon>
+                  Balanced
+                  <span className="studio-payout-allocation">
+                    {" "}
+                    · {percent(probability)} allocated
+                  </span>
+                </span>
+              )}
+              <span className="ui-label studio-payout-whole">Whole round</span>
             </div>
-            <div className="studio-mix-bars">
+            <div className="studio-payout-bars">
               <MixBar
-                label="Round probability"
+                label="Share of rounds"
                 ledger={ledger}
                 quantity="probability"
+                total={probability}
               />
               <MixBar
-                label="RTP contribution"
+                label="Share of RTP"
                 ledger={ledger}
                 quantity="contribution"
+                total={ledger.contribution}
               />
             </div>
-            <div className="studio-mix-table" data-tour="targets-table">
+            <div className="studio-payout-table" data-tour="targets-table">
               <div
-                className="studio-mix-row studio-mix-labels"
+                className="studio-payout-row studio-payout-labels ui-label"
                 aria-hidden="true"
               >
                 <span>Total payout</span>
                 <span>Chance</span>
+                <span />
                 <span>RTP</span>
+                <span>Avg pay</span>
                 <span>Seeds</span>
+                <span />
               </div>
               {[ledger.zero, ...ledger.ranges].map((bucket, position) => {
                 const range = position - 1;
@@ -474,7 +588,7 @@ export function LiveMix({
                   <div className="studio-mix-group" key={label}>
                     <button
                       type="button"
-                      className="studio-mix-row"
+                      className="studio-payout-row"
                       data-tour={`targets-row-${range}`}
                       aria-label={label}
                       aria-description={describe(
@@ -483,7 +597,7 @@ export function LiveMix({
                         locked,
                         moved || seedsChanged,
                       )}
-                      aria-expanded={range < 0 ? undefined : expanded}
+                      aria-expanded={children.length ? expanded : undefined}
                       aria-current={
                         activeRange === range && selection?.payout === undefined
                           ? "true"
@@ -501,19 +615,26 @@ export function LiveMix({
                         inspect(targetSelection({ range }));
                       }}
                     >
-                      <span>
+                      <span className="studio-payout-range">
                         <i style={{ backgroundColor: rangeColor(range) }} />
-                        {range >= 0 && (
-                          <b aria-hidden="true">{expanded ? "−" : "+"}</b>
-                        )}
-                        {label}
-                        {locked && <small title="Chance locked">◆</small>}
+                        <span>
+                          <b>{label}</b>
+                          <span className="ui-label studio-payout-row-details">
+                            {decimalText(bucket.contribution, 100n)} RTP ·{" "}
+                            {bucket.minima.distinctSeeds?.toLocaleString() ??
+                              "—"}{" "}
+                            seeds{locked ? " · locked" : ""}
+                          </span>
+                        </span>
                       </span>
                       <MetricValues
                         {...bucket}
                         seeds={bucket.minima.distinctSeeds}
                         chanceMoved={chanceMoved}
                         seedsChanged={seedsChanged}
+                        range={range}
+                        peak={peak}
+                        locked={locked}
                       />
                     </button>
                     {expanded &&
@@ -531,7 +652,7 @@ export function LiveMix({
                         return (
                           <button
                             type="button"
-                            className="studio-mix-row studio-mix-exact"
+                            className="studio-payout-row studio-payout-exact"
                             key={String(leaf.payout)}
                             aria-label={childLabel + " payout"}
                             aria-description={describe(
@@ -552,19 +673,21 @@ export function LiveMix({
                               )
                             }
                           >
-                            <span>
-                              <b aria-hidden="true">↳</b>
-                              {childLabel}
-                              {locked && (
-                                <small title="Conditional chance locked">
-                                  ◆
-                                </small>
-                              )}
+                            <span className="studio-payout-range">
+                              <span>
+                                exactly {childLabel}
+                                <span className="ui-label studio-payout-row-details">
+                                  {decimalText(leaf.contribution, 100n)} RTP
+                                  {locked ? " · locked" : ""}
+                                </span>
+                              </span>
                             </span>
                             <MetricValues
                               {...leaf}
                               seeds={leaf.minima.distinctSeeds}
                               chanceMoved={leafChanceMoved}
+                              range={range}
+                              locked={locked}
                             />
                           </button>
                         );
@@ -572,28 +695,29 @@ export function LiveMix({
                   </div>
                 );
               })}
-              <div className="studio-mix-totals">
-                <span>◆ Locked · Rounded display</span>
-                <strong>{percent(probability)} allocated</strong>
-              </div>
             </div>
-            <div className={`studio-mix-feedback${balanced ? "" : " bad"}`}>
-              {pendingTargets
-                ? "Showing the last valid mix. Check the inspector."
-                : balanced
-                  ? `Balanced · ${percent(ledger.contribution)} RTP and ${percent(mixHitRate(ledger))} hits`
+            {!balanced && (
+              <div className="studio-mix-feedback bad">
+                {pendingTargets
+                  ? "Showing the last valid mix. Check the inspector."
                   : "Mix needs balancing. Check the inspector."}
-            </div>
+              </div>
+            )}
           </section>
-          <GameSynthesisPanel
-            draft={draft}
-            pending={pending}
-            available={available}
-            openStage={openStage}
-            openPlaytest={openPlaytest}
-          />
-          <MaximumReturnControl draft={draft} />
+          {!shellSections && (
+            <>
+              <GameSynthesisPanel
+                draft={draft}
+                pending={pending}
+                available={available}
+                openStage={openStage}
+                openPlaytest={openPlaytest}
+              />
+              <MaximumReturnControl draft={draft} disabled={pending} />
+            </>
+          )}
           <LinesFeasibility
+            draft={draft}
             authoring={authoring}
             independent={revision.value.source === "independent"}
             ledger={ledger}
@@ -608,26 +732,27 @@ export function LiveMix({
             }}
             revisionKey={authoring + JSON.stringify(feasibilityPlan(ledger))}
           />
-        </>
-      )}
-      {(available.includes("optimize") || available.includes("generate")) && (
-        <div className="studio-preview-actions studio-preview-next">
-          {available.includes("optimize") && (
-            <button type="button" onClick={() => openStage("optimize")}>
-              Open Optimize
-            </button>
-          )}
-          {available.includes("generate") && (
-            <button
-              type="button"
-              className="studio-preview-primary"
-              onClick={() => openStage("generate")}
-            >
-              Continue to Generate
-            </button>
-          )}
         </div>
       )}
+      {(!shellSections || view === "features") &&
+        (available.includes("optimize") || available.includes("generate")) && (
+          <div className="studio-preview-actions studio-preview-next">
+            {available.includes("optimize") && (
+              <button type="button" onClick={() => openStage("optimize")}>
+                Open Optimize
+              </button>
+            )}
+            {available.includes("generate") && (
+              <button
+                type="button"
+                className="studio-preview-primary"
+                onClick={() => openStage("generate")}
+              >
+                Continue to Generate
+              </button>
+            )}
+          </div>
+        )}
     </div>
   );
 }

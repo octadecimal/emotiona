@@ -1,4 +1,6 @@
+import { createElement } from "react";
 import { resolveActiveTargets } from "../model/active-targets";
+import { analyzeActions, analyzeActionState } from "../model/analyze-actions";
 import { analyzeView } from "../model/analyze-view";
 import type { AnalyzeView } from "../model/analyze-view";
 import { exportReadinessChrome, exportView } from "../model/export-view";
@@ -14,12 +16,20 @@ import {
   optimizeActionState,
 } from "../fit/optimize-action-state";
 import { LiveMix } from "../targets/live-mix-view";
+import { TargetTools } from "../targets/tools";
+import { targetFeasibilityAction } from "../targets/tools-state";
 import { decodeLinesDraft, draftDimensions } from "../model/lines-draft";
 import type { LinesDraft } from "../model/lines-draft";
 import { LinesInspector } from "./lines-inspector";
 import { onDemand } from "./on-demand";
+import { ReelScrollMode } from "../editor/reel-scroll-mode";
+import { ShellArrowIcon } from "./shell/icons";
 import { orchardLines, orchardQuick } from "../model/lines-starter";
-import { enabledModes } from "../model/mode-overrides";
+import {
+  effectiveModeId,
+  enabledModes,
+  resolveModeDraft,
+} from "../model/mode-overrides";
 import { orchardFreeSpins } from "../model/orchard-free-spins";
 import { pocketFreeSpins, pocketLines } from "../model/pocket-lines";
 import type { StudioEditor, StudioRegistry } from "../model/registry";
@@ -29,16 +39,38 @@ import {
   solarWays,
   vaultHoldSpin,
 } from "../model/showcase-starters";
-import { SymbolThemeScope } from "../stage-kit/symbol-glyph";
+import { SymbolGlyph, SymbolThemeScope } from "../stage-kit/symbol-glyph";
 import {
   LinesPreview,
   selectGameView,
   SymbolsLibrary,
+  symbolsSubtitle,
 } from "../editor/symbols-library";
 
 const symbolsEditor = {
   requires: ["lines-symbols"],
   View: SymbolsLibrary,
+  actions: ({ draft, available, openStage }) => {
+    if (!available.includes("targets")) return;
+    return {
+      primary: {
+        label: "Continue to Targets",
+        icon: createElement(ShellArrowIcon),
+        onClick: () => openStage("targets"),
+      },
+      accessory: ({ phone, disabled }) => {
+        if (phone || gameView(draft).get() !== "Reels") return null;
+        const { value } = draft.revision.get();
+        const { draft: active } = resolveModeDraft(
+          value,
+          effectiveModeId(value, draft.mode.get()),
+        );
+        return active.source === "independent"
+          ? null
+          : createElement(ReelScrollMode, { draft, disabled });
+      },
+    };
+  },
   sections: {
     navLabel: "Game views",
     navRole: "group",
@@ -60,6 +92,24 @@ const symbolsEditor = {
 const targetsEditor = {
   requires: ["lines-targets"],
   View: LiveMix,
+  actionState: targetFeasibilityAction,
+  actions: (props) => {
+    const { draft, available, openStage } = props;
+    if (targetView(draft).get() !== "mix" || !available.includes("generate")) {
+      return undefined;
+    }
+    const feasibility = targetFeasibilityAction(draft).get();
+    return {
+      primary: {
+        label: "Continue to Generate",
+        icon: createElement(ShellArrowIcon),
+        onClick: () => openStage("generate"),
+      },
+      accessory: ({ phone, disabled }) =>
+        createElement(TargetTools, { ...props, phone, disabled }),
+      ...(feasibility ? { palette: [feasibility] } : {}),
+    };
+  },
   sections: {
     navLabel: "Target views",
     navRole: "group",
@@ -90,6 +140,8 @@ const generateEditor = {
 } satisfies StudioEditor<LinesDraft>;
 
 const analyzeEditor = {
+  actionState: analyzeActionState,
+  actions: analyzeActions,
   requires: ["lines-analysis"],
   View: onDemand(async () => (await import("../analysis/analyze")).Analyze),
   sections: {
@@ -338,6 +390,17 @@ export const studioRegistry: StudioRegistry<LinesDraft> = {
     async () => (await import("../playtest/playtest-view")).PlaytestView,
   ),
   DraftScope: SymbolThemeScope,
+  jumpSymbols(draft) {
+    const { value } = draft.revision.get();
+    return resolveModeDraft(
+      value,
+      effectiveModeId(value, draft.mode.get()),
+    ).draft.symbols.map((symbol) => ({
+      id: symbol.id,
+      name: symbol.name,
+      icon: createElement(SymbolGlyph, { symbol }),
+    }));
+  },
   footerSummary(draft) {
     const active = resolveActiveTargets(draft.revision.get().value);
     const ledger = buildAllocationLedger(active.mix, active.wager);
@@ -347,12 +410,35 @@ export const studioRegistry: StudioRegistry<LinesDraft> = {
     };
   },
   stageSubtitle(draft, source, stage) {
+    if (stage === "analyze") {
+      const view = analyzeView(draft).get();
+      if (view === "Overview")
+        return "The retained pool against natural play and your plan.";
+      if (view === "Distribution")
+        return "Every exact payout in the retained pool, grouped by range.";
+    }
     if (stage === "export") {
       const readiness = exportReadinessChrome(draft).get();
       if (readiness) return readiness.subtitle;
     }
     if (stage === "optimize") return optimizeActionState(draft).get()?.subtitle;
     const value = draft.revision.get().value;
+    if (stage === "game" && gameView(draft).get() === "Reels") {
+      const { draft: active } = resolveModeDraft(
+        value,
+        effectiveModeId(value, draft.mode.get()),
+      );
+      if (active.source !== "independent") {
+        const first = active.strips[0]?.length;
+        const lengths = active.strips.every((strip) => strip.length === first)
+          ? `${first} stops each`
+          : "mixed lengths";
+        return `${active.strips.length} reels · ${lengths} · cyclic`;
+      }
+    }
+    if (stage === "game" && gameView(draft).get() === "Symbols") {
+      return symbolsSubtitle(draft);
+    }
     const dims = draftDimensions(value);
     const featureParts: string[] = [];
     if (value.freeSpins) {

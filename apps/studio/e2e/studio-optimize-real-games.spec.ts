@@ -6,6 +6,7 @@ import {
   openStage,
   openUtilityPanel,
 } from "./studio-panels";
+import { setMaximumReturnPolicy } from "./targets-controls";
 
 async function openOptimizeTuning(page: Page) {
   const genetic = page.getByRole("button", {
@@ -42,9 +43,7 @@ test("optimizes Free Spins under Pool exclusion via inspector shortcut, verifies
   await page.getByRole("button", { name: "Features", exact: true }).click();
   await page.getByRole("button", { name: "Enable Free Spins" }).click();
   await openStage(page, "Targets");
-  await page
-    .getByLabel("Maximum return policy", { exact: true })
-    .selectOption("pool-exclusion");
+  await setMaximumReturnPolicy(page, "pool-exclusion");
 
   // Contextual Paytable inspector Fit button is unblocked on Free Spins + Pool exclusion.
   await openStage(page, "Game");
