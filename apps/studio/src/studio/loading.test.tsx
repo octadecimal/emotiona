@@ -245,18 +245,17 @@ describe("stages that load on demand", () => {
     await openTest();
     expect(unloadIsStopped()).toBe(false);
     await user.click(screen.getByRole("button", { name: "Edit draft" }));
-    await user.click(
-      within(screen.getByRole("banner")).getByRole("button", {
-        name: "Playtest",
-      }),
-    );
+    const playtest = within(screen.getByRole("banner")).getByRole("button", {
+      name: "Playtest",
+    });
+    await user.click(playtest);
     expect(await screen.findByText(new RegExp(failure, "u"))).toBeVisible();
     expect(unloadIsStopped()).toBe(true);
 
-    const back = screen.getByRole("button", { name: "Game" });
     await user.click(screen.getByRole("button", { name: "Try again" }));
-    expect(back).toHaveFocus();
-    await user.click(back);
+    expect(playtest).toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect(screen.getByRole("button", { name: "Edit draft" })).toBeVisible();
     expect(screen.getByRole("button", { name: "Undo" })).toBeEnabled();
   });
 });
