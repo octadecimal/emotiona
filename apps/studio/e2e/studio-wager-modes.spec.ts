@@ -681,7 +681,7 @@ test("carries Buy Free Spins from Preview Generate through Analyze, Export, and 
     ).toBeVisible();
   }
   await expect(
-    analyze.getByText("Profit requires more than 100×."),
+    analyze.getByRole("rowheader", { name: "Profit (over 100×)", exact: true }),
   ).toBeVisible();
   await assertNoHorizontalOverflow(page);
 
