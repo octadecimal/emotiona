@@ -553,6 +553,7 @@ Rules:
 
 - Readiness and Package share the same options and download gates. Saving the active draft does not change the selected run’s frozen evidence or provenance.
 - Package integrity remains not run until the download verifies and reopens the serialized archive.
+- Maximum return uses the frozen run’s return policy. A natural-limit threshold can be exceeded. Leaving Export or opening Playtest cancels in-progress verification, and returning allows a fresh attempt.
 - Package options are Math report, Replay evidence and Visual kit. The contents preview lists the files selected for the archive.
 
 ### Slice 20: Export › Package, PAR sheet and Round replay

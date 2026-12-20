@@ -512,7 +512,17 @@ function RunEvidence({
   const [status, setStatus] = useState<{ message: string; failed: boolean }>();
   const [pending, setPending] = useState(false);
   const request = useRef<AbortController | null>(null);
-  useLayoutEffect(() => () => request.current?.abort(), []);
+  useLayoutEffect(
+    () => () => {
+      const cancelled = request.current;
+      if (!cancelled) return;
+      // Activity hides this view and preserves its state during Playtest.
+      request.current = null;
+      cancelled.abort();
+      setPending(false);
+    },
+    [],
+  );
 
   const selectedRound = review.rounds.find(
     (item) => item.ordinal === selectedOrdinal,
@@ -553,8 +563,10 @@ function RunEvidence({
         else setStatus({ message, failed: true });
       }
     } finally {
-      request.current = null;
-      if (!controller.signal.aborted) setPending(false);
+      if (request.current === controller) {
+        request.current = null;
+        setPending(false);
+      }
     }
   }, [
     draft.pending,

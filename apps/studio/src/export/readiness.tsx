@@ -130,9 +130,9 @@ export function ReadinessChecks({
   const matchingOdds =
     exactShare(review.assignedRtp, review.plannedRtp) &&
     exactShare(review.assignedHitRate, review.plannedHitRate);
-  const cap = multiplier(BigInt(review.cap));
-  const maximum =
-    review.maximum === null ? null : multiplier(BigInt(review.maximum));
+  const cap = BigInt(review.cap);
+  const maximum = review.maximum === null ? null : BigInt(review.maximum);
+  const naturalLimit = review.maximumReturnPolicy?.kind === "natural-limit";
   const capLabel = review.maximumReturnPolicy
     ? maximumReturnLabels[review.maximumReturnPolicy.kind]
     : "Configured cap";
@@ -245,16 +245,18 @@ export function ReadinessChecks({
       result:
         maximum === null
           ? "No retained rounds"
-          : `${maximum} retained · ${cap} cap`,
+          : `${multiplier(maximum)} retained · ${multiplier(cap)} ${naturalLimit ? "threshold" : "cap"}`,
       status:
         maximum === null
           ? "skipped"
-          : BigInt(review.maximum ?? "0") <= BigInt(review.cap)
+          : naturalLimit || maximum <= cap
             ? "passed"
             : "failed",
       children: (
         <p>
-          {capLabel} · {cap}.
+          {capLabel} · {multiplier(cap)}.
+          {naturalLimit &&
+            " Awards follow the natural rules and may exceed this threshold."}
         </p>
       ),
     },

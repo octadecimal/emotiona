@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SavedGenerationRun } from "../runs/selection";
@@ -6,7 +6,7 @@ import { createStudioDraft } from "../model/draft";
 import { decodeLinesDraft } from "../model/lines-draft";
 import type { LinesDraft } from "../model/lines-draft";
 import { orchardLines } from "../model/lines-starter";
-import type { StudioRegistry, StudioSource } from "../model/registry";
+import type { Stage, StudioRegistry, StudioSource } from "../model/registry";
 import { StudioShell } from "../studio/shell";
 import { phoneMediaQuery } from "../stage-kit/sticky-chrome";
 import { themePresets, withThemeKit } from "../model/theme-kit";
@@ -337,15 +337,16 @@ function renderExportShell(
       inspector: () => <p>Fallback inspector</p>,
       preview: () => <p>Preview body</p>,
     },
+    playtest: () => <p>Playtest workspace</p>,
   };
-  const renderElement = () => (
+  const renderElement = (stage: Stage = "export") => (
     <StudioShell
       available={["generate", "export"]}
       draft={draft}
       registry={registry}
       source={source}
       modes={[]}
-      stage="export"
+      stage={stage}
       visible
       onStage={onStage}
       exitButton={null}
@@ -367,7 +368,7 @@ beforeEach(() => {
   mocks.readGenerationInput.mockRejectedValue(new Error("unavailable"));
   mocks.reviewRun.mockResolvedValue(makeReadiness());
   mocks.readReplay.mockResolvedValue(makeReplay());
-  mocks.downloadPackage.mockResolvedValue(undefined);
+  mocks.downloadPackage.mockReset().mockResolvedValue(undefined);
   mocks.fetchParSheet.mockImplementation((target: { kind: string }) =>
     Promise.resolve({
       sheet: makeSampleSheet(
@@ -511,6 +512,121 @@ describe("Export single right-rail, Readiness split, Package cards, and SVG Roun
     expect(downloadBtn).toBeDisabled();
     expect(downloadBtn).toBeVisible();
   });
+
+  it("passes the natural-limit check when the retained maximum exceeds the threshold", async () => {
+    mocks.reviewRun.mockResolvedValueOnce(
+      makeReadiness({
+        maximumReturnPolicy: { version: 1, kind: "natural-limit" },
+        maximum: "5500000000",
+      }),
+    );
+    const user = userEvent.setup();
+    renderExportShell();
+
+    const label = await screen.findByText("Maximum return");
+    const row = label.closest("summary")!;
+    expect(within(row).getByRole("img", { name: "Passed" })).toBeVisible();
+    expect(row).toHaveTextContent(/threshold/u);
+    await user.click(label);
+    expect(screen.getByText(/awards .+ exceed .+ threshold/iu)).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "Verify and download" }),
+    ).toBeEnabled();
+  });
+
+  it.each([
+    { maximum: "5500000000", status: "Failed" },
+    { maximum: null, status: "Not run" },
+  ])(
+    "reports $status for the hard-stop maximum $maximum",
+    async ({ maximum, status }) => {
+      mocks.reviewRun.mockResolvedValueOnce(
+        makeReadiness({
+          maximum,
+          ...(maximum === null ? { rounds: [] } : {}),
+          blocked: {
+            verified: "Run did not pass validation.",
+            development: "Run did not pass validation.",
+          },
+        }),
+      );
+      renderExportShell();
+
+      const label = await screen.findByText("Maximum return");
+      const row = label.closest("summary")!;
+      expect(within(row).getByRole("img", { name: status })).toBeVisible();
+      expect(row).toHaveTextContent(
+        maximum === null ? "No retained rounds" : /cap/u,
+      );
+      expect(
+        screen.getByRole("button", { name: "Verify and download" }),
+      ).toBeDisabled();
+    },
+  );
+
+  it.each(["Playtest", "Generate"] as const)(
+    "cancels verification on %s and isolates a late failure from the retry",
+    async (destination) => {
+      let rejectFirst!: (error: Error) => void;
+      mocks.downloadPackage
+        .mockReturnValueOnce(
+          new Promise<void>((_, reject) => {
+            rejectFirst = reject;
+          }),
+        )
+        .mockReturnValueOnce(new Promise<void>(() => {}));
+      const user = userEvent.setup();
+      const { rerender, renderElement } = renderExportShell();
+      const download = () =>
+        screen.findByRole("button", { name: "Verify and download" });
+      await user.click(await download());
+      expect(
+        screen.getByRole("button", { name: "Verifying package…" }),
+      ).toBeDisabled();
+      const firstSignal = mocks.downloadPackage.mock
+        .calls[0]?.[4] as AbortSignal;
+      expect(firstSignal.aborted).toBe(false);
+
+      async function leaveAndReturn(signal: AbortSignal) {
+        if (destination === "Playtest") {
+          await user.click(
+            screen.getByRole("button", { name: "Playtest run" }),
+          );
+          expect(screen.getByText("Playtest workspace")).toBeVisible();
+          expect(signal.aborted).toBe(true);
+          await user.click(
+            screen.getByRole("button", { name: /Back to Export/u }),
+          );
+        } else {
+          rerender(renderElement("generate"));
+          expect(signal.aborted).toBe(true);
+          rerender(renderElement());
+        }
+      }
+
+      await leaveAndReturn(firstSignal);
+      expect(await download()).toBeEnabled();
+      await user.click(await download());
+      const retrySignal = mocks.downloadPackage.mock
+        .calls[1]?.[4] as AbortSignal;
+      expect(retrySignal.aborted).toBe(false);
+      await act(async () => {
+        rejectFirst(new Error("Late verification failure"));
+        await Promise.resolve();
+      });
+      expect(
+        screen.queryByText("Late verification failure"),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: "Verifying package…" }),
+      ).toBeDisabled();
+      await leaveAndReturn(retrySignal);
+      await user.click(await download());
+      expect(mocks.downloadPackage).toHaveBeenCalledTimes(3);
+      expect(screen.getByText("Archive reopened")).toBeVisible();
+      expect(await download()).toBeEnabled();
+    },
+  );
 
   it("renders SVG Round Replay grid, numbered events, and steps smoothly on phones without modal lockup", async () => {
     setPhoneViewport(true);
