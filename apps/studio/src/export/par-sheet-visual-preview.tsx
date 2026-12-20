@@ -9,7 +9,7 @@ import {
   themeKitStage,
   themePresetLabels,
 } from "../model/theme-kit";
-import { paletteLabels } from "../editor/theme-kit-panel";
+import { paletteLabels } from "../model/theme-kit";
 import { parSheetAssetUri } from "./par-sheet-visuals";
 import type {
   ParSheetSymbolVisual,

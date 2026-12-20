@@ -634,26 +634,17 @@ The slice covers:
 
 ### Slice 22: Sign-in and the carousel
 
-- **Status:** in progress
+- **Status:** merged in #513
 - **Merge:** on green
 - **Depends on:** Slice 2
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/474 (100feeaccb53beabe04d49b4f7a9c78ca47b82f1) on Dec 19, 2026.
+Sign-in now pairs the redesigned form (44px labelled fields, one filled mint submit button, quiet offline verifier link, and shared-token notices and errors) with `SignInCarousel` in `showcase/sign-in-carousel.tsx`, showing five CSS-animated scenes (Reels, Targets, Genetic, Generate, Export) over the landscape on desktop and below the form on phones. Sign-in no longer writes a showcase handoff, while `FeatureShowcaseHero` remains untouched for Welcome until Slice 23.
 
-Mockup: [Sign-in and the carousel](mockups/studio-redesign/22.html)
+Rules:
 
-**Outcome** Sign-in has one filled button and the product's one performance beside it.
-
-**Changes for members** The form is on the left with 44px labelled fields. The carousel is on the right, over the landscape. Its five slides are animated scenes with today's titles and descriptions. It advances every 5.2 seconds and has tabs and a pause button. On the phone the form comes first and fits above the fold. "Verify an archive offline" is a quiet action under the form.
-
-The slice covers:
-
-- The carousel in `showcase/` with five CSS-animated scenes that restart when their slide becomes active (Decision 3, Rule 2a). Its only mint is the progress line. The scenes are drawn in `showcase/` itself, because that folder may not import Studio code.
-- Tab roles, the pause control, and a finished resting state for every scene under reduced motion, including the Studio motion preference.
-- The form in `auth/sign-in.tsx`. Sign-in behaviour, the expired-session notice and error handling are unchanged.
-- A new carousel component for sign-in. Today's `FeatureShowcaseHero` stays untouched for Welcome until Slice 23. Sign-in no longer writes a handoff, so this slice removes the two handoff tests in `auth.spec.ts` and the handoff assertions in `studio-welcome.spec.ts`. Welcome's showcase then starts on its first slide.
-
-**Verify** Standard checks, with `auth.spec.ts`, `landscape.spec.ts` and `studio-welcome.spec.ts`. The release-server test still finds no private Studio code in the sign-in files. The carousel advances, a tab jumps to its slide, and pause stops it. Under reduced motion it rests on slide 1 and each scene, when selected, shows its finished state with nothing moving. The study captured this but did not check it with the system setting. Tabs and pause work from the keyboard and are announced.
+- Keep `SignInCarousel` and its scenes inside `showcase/` with zero imports from private Studio modules, using the shared tokens and classes in `styles.css` so `sign-in.html` never bundles private Studio code.
+- Base styles for every carousel scene must render its finished resting state so pausing or reduced motion (both `prefers-reduced-motion: reduce` and the Studio motion preference) leaves no half-finished scene or stray timer.
+- Keep automatic carousel advances silent (`aria-live="off"`) and announce only manual tab selections (`aria-live="polite"`).
 
 ### Slice 23: Home
 

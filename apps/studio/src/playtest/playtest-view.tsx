@@ -7,7 +7,7 @@ import {
   type CSSProperties,
   type ReactNode,
 } from "react";
-import { readNaturalEvidence } from "../analysis/read-run";
+import { readNaturalEvidence } from "../runs/natural-evidence";
 import { readGenerationInput } from "../runs/client";
 import type { GenerationReport } from "../runs/report";
 import {

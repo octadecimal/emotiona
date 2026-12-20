@@ -10,6 +10,7 @@
 
 ## Implementation
 
+- Follow the one-way [Studio module layers](apps/studio/module-layers.mjs) when adding folders or cross-folder imports.
 - Use Nx and pnpm through Corepack for the workspace. Use Cargo for Rust. Prefer React 19 with Tailwind CSS, shadcn/ui, Radix, Hookstate, TanStack Router, and React Joyride.
 - Write frontend code and tests in TypeScript with `strict`, `noUncheckedIndexedAccess`, and `exactOptionalPropertyTypes`. Use type-aware linting and validate external inputs at trust boundaries before using them as application types.
 - Design and compose React components to minimize unnecessary re-renders. Keep state close to where it is used and scope subscriptions so updates only re-render the components that depend on them. Use memoization when profiling shows that it helps.

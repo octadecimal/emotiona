@@ -27,6 +27,7 @@ import type {
   LinesSymbol,
 } from "../model/lines-draft";
 import { resolveModeDraft } from "../model/mode-overrides";
+import { pluralizeSymbol } from "../model/symbol-label";
 import { emitTourEvent } from "../stage-kit/signals";
 import { SymbolGlyph } from "../stage-kit/symbol-glyph";
 
@@ -49,14 +50,6 @@ export interface SampleFeatureFrame {
   readonly retriggers: number;
   readonly breakdown: readonly SampleRuleBreakdown[];
   readonly summary: string;
-}
-
-export function pluralizeSymbol(name: string, count: number): string {
-  if (count === 1) return name;
-  if (/(?:s|x|z|ch|sh)$/iu.test(name)) return `${name}es`;
-  if (/[bcdfghjklmnpqrstvwxyz]y$/iu.test(name))
-    return `${name.slice(0, -1)}ies`;
-  return `${name}s`;
 }
 
 export function formatSampleMultiplier(amount: number): string {

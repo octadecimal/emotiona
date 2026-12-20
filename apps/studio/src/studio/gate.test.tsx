@@ -120,10 +120,16 @@ describe("AuthGate", () => {
   it("shows a connection error when the check cannot reach the service", async () => {
     const { replace } = stubLocation("/");
     vi.stubGlobal("fetch", () => Promise.reject(new TypeError("offline")));
-    render(<AuthGate />);
-    expect(await screen.findByRole("alert")).toHaveTextContent(
+    const { container } = render(<AuthGate />);
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(
       "Emotiona could not be reached. Check the connection and reload.",
     );
+    expect(
+      container.querySelector(
+        '.sign-in-page .sign-in .ui-panel.sign-in-panel .ui-status[data-status="failed"]',
+      ),
+    ).not.toBeNull();
     expect(replace).not.toHaveBeenCalled();
   });
 
