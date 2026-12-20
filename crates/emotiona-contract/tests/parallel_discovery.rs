@@ -267,7 +267,7 @@ fn verify(
     let mut latest = BTreeMap::<Amount, Vec<u32>>::new();
     // Replay recomputes every fingerprint from a fresh full ledger.
     for outcome in single.outcomes() {
-        let round = run.replay(outcome).unwrap();
+        run.replay(outcome).unwrap();
         let split = expected.splits[&outcome.ordinal];
         assert_eq!(split.base.0 + split.feature.0, outcome.payout.0, "{label}");
         assert_eq!(single.split(outcome.ordinal), Some(split), "{label}");
