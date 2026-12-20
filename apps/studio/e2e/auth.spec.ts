@@ -8,7 +8,7 @@ test.use({ storageState: { cookies: [], origins: [] } });
 
 const SESSION_COOKIE = "__Host-emotiona_session";
 const welcome = (page: Page) =>
-  page.getByRole("heading", { name: "Emotiona Studio", exact: true });
+  page.getByRole("heading", { name: "Your games", exact: true });
 
 async function signIn(page: Page, username: string, password: string) {
   await page.getByLabel("Username").fill(username);
@@ -406,9 +406,9 @@ test.describe("release server", () => {
       expect(key).not.toMatch(signInPrivateSourcePattern);
     }
 
-    // Private text from Welcome, the editors, the tour and the service clients.
+    // Private text from Home, the editors, the tour and the service clients.
     const forbiddenMarkers = [
-      "Design a reel game, balance its payouts",
+      "Opens a new draft. Save it to keep your changes.",
       "Paytable and win rules",
       "Paytable progression issues",
       "Welcome to the Studio guided tour",

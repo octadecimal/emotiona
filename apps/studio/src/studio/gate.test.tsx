@@ -76,7 +76,7 @@ describe("AuthGate", () => {
       ),
     );
     expect(screen.queryByRole("banner")).toBeNull();
-    expect(screen.queryByRole("heading", { name: /Welcome to/ })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Your games" })).toBeNull();
   });
 
   it("omits next for the root path", async () => {
@@ -92,7 +92,7 @@ describe("AuthGate", () => {
     render(<AuthGate />);
     expect(
       await screen.findByRole("heading", {
-        name: /^Emotiona Studio$/u,
+        name: /^Your games$/u,
       }),
     ).toBeVisible();
     expect(replace).not.toHaveBeenCalled();
@@ -104,7 +104,7 @@ describe("AuthGate", () => {
     stubApi(emptyWorkspace);
     const gate = render(<AuthGate />);
     try {
-      await screen.findByRole("heading", { name: /^Emotiona Studio$/u });
+      await screen.findByRole("heading", { name: /^Your games$/u });
       expect(
         screen.getByRole("navigation", { name: "Account" }),
       ).toHaveTextContent("Development");
@@ -141,7 +141,7 @@ describe("AuthGate", () => {
     const { replace } = stubLocation("/workspace");
     stubApi(() => Response.json(me));
     render(<AuthGate />);
-    await screen.findByRole("heading", { name: /^Emotiona Studio$/u });
+    await screen.findByRole("heading", { name: /^Your games$/u });
     act(() => reportUnauthenticated());
     expect(replace).toHaveBeenCalledWith(
       "/sign-in?expired=1&next=%2Fworkspace",
@@ -153,7 +153,7 @@ describe("AuthGate", () => {
     stubApi(emptyWorkspace);
     render(<AuthGate />);
     await screen.findByRole("heading", {
-      name: /^Emotiona Studio$/u,
+      name: /^Your games$/u,
     });
     act(() => reportUnauthenticated());
     expect(replace).toHaveBeenCalledWith("/sign-in?expired=1");
@@ -185,7 +185,7 @@ describe("AuthGate", () => {
     ).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Back to Studio" }));
     expect(
-      await screen.findByRole("heading", { name: /^Emotiona Studio$/u }),
+      await screen.findByRole("heading", { name: /^Your games$/u }),
     ).toBeVisible();
     expect(screen.queryByRole("heading", { name: "Accounts" })).toBeNull();
   });
@@ -286,7 +286,7 @@ describe("AuthGate", () => {
     const gate = render(<AuthGate />);
     try {
       expect(
-        await screen.findByRole("heading", { name: /^Emotiona Studio$/u }),
+        await screen.findByRole("heading", { name: /^Your games$/u }),
       ).toBeVisible();
       expect(window.location.pathname + window.location.search).toBe(to);
     } finally {

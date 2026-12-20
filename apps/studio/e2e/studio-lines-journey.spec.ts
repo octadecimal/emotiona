@@ -20,7 +20,7 @@ import {
 
 const jobs = "/api/generation/jobs";
 const welcome = (page: Page) =>
-  page.getByRole("heading", { name: "Emotiona Studio", exact: true });
+  page.getByRole("heading", { name: "Your games", exact: true });
 const button = (page: Page, name: string) =>
   page.getByRole("button", { name, exact: true });
 const inspector = (page: Page) => utilityPanel(page, "Inspector");
