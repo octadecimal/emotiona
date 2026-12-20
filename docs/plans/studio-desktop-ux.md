@@ -90,16 +90,18 @@ Rules:
 
 ### Slice 2: One treatment for single choices
 
-- **Status:** in progress
+- **Status:** merged in #551
 - **Merge:** on green
 
-Mockup: [Single choices · Draft 1](mockups/studio-desktop-ux/2.html)
+Preferences, linked reel movement, Paylines views, Features presets and timing,
+Theme frame, badge and fit, and the Targets quantity picker share the raised
+selection treatment. Features Flow, Rules and Test use linked panel tabs.
 
-**Outcome** X2. A selected choice is obvious even without reading its neighbours.
+Rules:
 
-**Changes for members** Match Preferences and linked reel movement with one segmented control (desktop Decision 2). Adopt it for Paylines views, Features minimum Stars, timing and Flow/Rules/Test, Theme frame, badge and fit, and Targets Chance/RTP share. Connect panel tabs to their panels. Arrow keys wrap and skip unavailable options in both controls. Only draft edits enter undo history. The multiline example specifies the selection cue alone. Slices 6 and 10 own budget and tuning content. Update the style guide to specify radio `aria-checked` for values and reserve segmented panel tabs for controls such as Flow, Rules and Test.
-
-**Verify** Compare [73-preferences](evidence/studio-desktop-ux/shots/73-preferences.png), [11-reels](evidence/studio-desktop-ux/shots/11-reels.png), [11-paylines](evidence/studio-desktop-ux/shots/11-paylines.png), [11-features](evidence/studio-desktop-ux/shots/11-features.png), [11-theme](evidence/studio-desktop-ux/shots/11-theme.png) and [21-targets-row](evidence/studio-desktop-ux/shots/21-targets-row.png). Assert the announced and raised choice agree after keyboard selection, undo and rerender. Check disabled options, long labels and `preferences`.
+- Use radios with `aria-checked` for a single value and tabs with `aria-selected` and linked panels for panel switches. Arrows wrap and skip disabled choices.
+- Give the selected segment a raised surface and a 2px mint bottom edge, including multiline choices.
+- Keep view and preference changes outside draft undo history. Draft choices keep their existing edit, undo, redo and persistence behavior.
 
 ### Slice 3: Inspector tabs that follow the task
 
