@@ -53,6 +53,7 @@ function RoundChoices({
           <span className="ui-label">Payout</span>
           <select
             className="ui-field"
+            aria-label="Payout"
             value={payout}
             onChange={(event) => {
               setPayout(event.currentTarget.value);
