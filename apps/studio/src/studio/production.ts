@@ -15,7 +15,11 @@ import type { LinesDraft } from "../model/lines-draft";
 import { LinesInspector } from "./lines-inspector";
 import { onDemand } from "./on-demand";
 import { orchardLines, orchardQuick } from "../model/lines-starter";
-import { enabledModes } from "../model/mode-overrides";
+import {
+  effectiveModeId,
+  enabledModes,
+  resolveModeDraft,
+} from "../model/mode-overrides";
 import { orchardFreeSpins } from "../model/orchard-free-spins";
 import { pocketFreeSpins, pocketLines } from "../model/pocket-lines";
 import type { StudioEditor, StudioRegistry } from "../model/registry";
@@ -339,8 +343,21 @@ export const studioRegistry: StudioRegistry<LinesDraft> = {
       hitRate: percent(mixHitRate(ledger)),
     };
   },
-  stageSubtitle(draft, source) {
+  stageSubtitle(draft, source, stage) {
     const value = draft.revision.get().value;
+    if (stage === "game" && gameView(draft).get() === "Reels") {
+      const { draft: active } = resolveModeDraft(
+        value,
+        effectiveModeId(value, draft.mode.get()),
+      );
+      if (active.source !== "independent") {
+        const first = active.strips[0]?.length;
+        const lengths = active.strips.every((strip) => strip.length === first)
+          ? `${first} stops each`
+          : "mixed lengths";
+        return `${active.strips.length} reels · ${lengths} · cyclic`;
+      }
+    }
     const dims = draftDimensions(value);
     const featureParts: string[] = [];
     if (value.freeSpins) {

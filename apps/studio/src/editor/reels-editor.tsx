@@ -342,13 +342,6 @@ export function ReelsEditor(props: EditorProps<LinesDraft>) {
           <>
             <div className="studio-reels-header">
               <h2 className="ui-heading">Reel strips</h2>
-              <p className="studio-reel-bank-summary">
-                {dimensions.reels} reels ·{" "}
-                {lengths.every((item) => item === lengths[0])
-                  ? `${lengths[0]} stops each`
-                  : "mixed lengths"}{" "}
-                · cyclic
-              </p>
               <div
                 className="studio-reels-mode"
                 role="group"

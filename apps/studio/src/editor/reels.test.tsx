@@ -73,6 +73,7 @@ it("resizes a mixed bank atomically and shows a two-stop strip in all three rows
     draft.revision.get().value.strips.map((strip) => strip.length),
   ).toEqual(lengths);
   expect(draft.history.get().position).toBe(1);
+  expect(screen.getByText("5 reels · mixed lengths · cyclic")).toBeVisible();
   expect(draft.revision.get().value.strips[0]).toEqual(
     initial.strips[0]?.slice(0, 6),
   );

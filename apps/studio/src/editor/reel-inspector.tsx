@@ -206,6 +206,7 @@ function StopControls({
         <span className="studio-reel-symbol-field">
           <SymbolGlyph symbol={symbol} />
           <select
+            aria-label="Symbol"
             value={symbol.id}
             disabled={disabled || locked}
             onChange={(event) => {

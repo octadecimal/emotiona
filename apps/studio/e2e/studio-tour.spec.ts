@@ -601,16 +601,24 @@ async function walkThroughReelScrubber(page: Page, width: number) {
         scrubber.locator("button, input").evaluateAll((controls) =>
           controls.map((control) => {
             const rect = control.getBoundingClientRect();
-            return control.contains(
-              document.elementFromPoint(
-                rect.left + rect.width / 2,
-                rect.top + rect.height / 2,
+            return {
+              reachable: control.contains(
+                document.elementFromPoint(
+                  rect.left + rect.width / 2,
+                  rect.top + rect.height / 2,
+                ),
               ),
-            );
+              tallEnough: rect.height >= 44,
+            };
           }),
         ),
       )
-      .toEqual([true, true, true]);
+      .toEqual(
+        Array.from({ length: 4 }, () => ({
+          reachable: true,
+          tallEnough: true,
+        })),
+      );
   }
   // Check before Playwright can scroll one button into view and again
   // after the completion message changes the card height.

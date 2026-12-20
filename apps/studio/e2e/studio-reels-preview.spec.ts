@@ -29,12 +29,19 @@ test("edits a stop in the inspector and keeps it after reopening the saved game"
     await expect(bank.locator(".studio-reel-window")).toHaveCount(1);
   }
   const original = await stop.getAttribute("aria-label");
-  await stop.click();
+  if (phone) await stop.tap();
+  else await stop.click();
   const inspector = utilityPanel(page, "Inspector");
   await expect(
     inspector.getByRole("heading", { name: "Reel 1 · stop 2" }),
   ).toBeVisible();
-  await inspector.getByLabel("Symbol", { exact: true }).selectOption("seven");
+  const symbol = inspector.getByRole("combobox", {
+    name: "Symbol",
+    exact: true,
+  });
+  await expect(symbol).toBeEnabled();
+  await expect(symbol).toHaveValue("bell");
+  await symbol.selectOption("seven");
   await closePhonePanelSheet(page);
   await expect(stop).toHaveAccessibleName(/Seven/u);
   await undoDraft(page);
@@ -166,6 +173,18 @@ test("redraws the cyclic window during a drag, swaps once and undoes", async ({
         ).toBeDisabled();
       }
     },
+  );
+  await expectUndoDisabled(page);
+
+  await page.getByRole("button", { name: "Next center stop" }).click();
+  await expect(center).toHaveValue("1");
+  await checkWhileDragging(
+    page,
+    bank.getByRole("button", {
+      name: "Reel 1, stop 1, Cherry, visible middle, wrap",
+    }),
+    hasTouch,
+    async () => await expect(center).toHaveValue("10"),
   );
   await expectUndoDisabled(page);
 

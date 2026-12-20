@@ -15,19 +15,13 @@
 .studio-reels-header {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   flex-wrap: wrap;
   gap: 8px;
 }
 
-.studio-reels-header > h2,
-.studio-shell.is-phone .studio-reel-bank-summary {
+.studio-reels-header > h2 {
   display: none;
-}
-
-.studio-reel-bank-summary {
-  color: var(--color-muted);
-  font-size: var(--text-label);
 }
 
 .studio-reels-mode {
@@ -688,6 +682,7 @@
 
 .studio-shell.is-phone .studio-reels-header > h2 {
   display: block;
+  margin-inline-end: auto;
 }
 
 .studio-shell.is-phone .studio-reel-strip-panel {
