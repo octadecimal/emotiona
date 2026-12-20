@@ -629,25 +629,16 @@ Rules:
 
 ### Slice 26: Live tour
 
-- **Status:** in progress
+- **Status:** merged in #533
 - **Merge:** on green
 - **Depends on:** Slice 4
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/474 (100feeaccb53beabe04d49b4f7a9c78ca47b82f1) on Dec 19, 2026.
+The live tour now shows a white spotlight, a panel with step progress and time left, and one filled Next button. On phones the panel replaces the dock and moves into an open inspector sheet. Ending the tour restores focus to the launcher and the previous scroll position.
 
-Mockup: [Live tour](mockups/studio-redesign/26.html)
+Rules:
 
-**Outcome** A tour step has one target, one card and one filled button.
-
-**Changes for members** The step's target gets a white outline and everything else dims. The card is a product panel with End tour, Pause and time left, and a thin mint progress line. Next is the only filled button while a tour runs. The top bar says "Tour sandbox" where the save state is. On the phone, the card takes the dock's place and the page scrolls the target into view above it.
-
-The slice covers:
-
-- The card, spotlight, dim layer and virtual cursor in `tour/` (Decision 14).
-- The stage's own action under the dim layer while a step shows.
-- Step order, wording, timing and anchors are unchanged.
-
-**Verify** Standard checks, with `studio-tour.spec.ts`, including its colour assertions for the card and the action ring. Play the live tour end to end at both widths, pause and resume it, and end it early. Focus and scroll return to where it started. With reduced motion, steps change without the cursor animation.
+- Keep tour targets, step copy and timing in the catalog. Reduced motion starts paused and hides the virtual cursor.
+- Reserve the measured card height above the phone stage bar. Keep controls in an open inspector reachable inside its focus trap.
 
 ### Slice 27: Accounts and Operations
 
