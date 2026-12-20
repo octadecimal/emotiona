@@ -372,12 +372,12 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
   await expect(page.locator("aside:visible")).toHaveCount(
     isPhoneViewport(page) ? 0 : 1,
   );
-  await expect(symbols.locator(".analysis-stack")).toBeVisible();
+  await expect(symbols.locator(".breakdown-stack")).toBeVisible();
   await expect(
     symbols.getByText("Total credited RTP", { exact: true }),
   ).toBeVisible();
   await expect(
-    symbols.getByText("400 pp", { exact: true }).first(),
+    symbols.getByText("400.00", { exact: true }).first(),
   ).toBeVisible();
   await symbols
     .getByRole("group", { name: "Attribution dimension" })
@@ -389,42 +389,127 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
     .getByRole("button", { name: "Symbols" })
     .click();
   await symbols.getByLabel("Breakdown payout").selectOption("4000000");
-  await symbols
+  const symbolsInspector = utilityPanel(page, "Symbols & Lines");
+  const selectSymbol = async () => {
+    await symbols.getByRole("button", { name: /^A\b/u }).first().click();
+    await expect(
+      symbolsInspector.getByRole("heading", { name: "A", exact: true }),
+    ).toBeVisible();
+  };
+  await selectSymbol();
+  await symbolsInspector
     .getByRole("button", { name: /Inspect award event/u })
     .first()
     .click();
-  const symbolsInspector = utilityPanel(page, "Symbols & Lines");
-  await expect(symbolsInspector).toContainText("Requested 6×");
-  await expect(symbolsInspector).toContainText("Credited 4×");
+  await expect(
+    symbolsInspector.getByRole("heading", { name: "Award applied" }),
+  ).toBeVisible();
+  await expect(
+    symbolsInspector.getByText("Requested").locator(".."),
+  ).toContainText("6×");
+  await expect(
+    symbolsInspector.getByText("Credited").locator(".."),
+  ).toContainText("4×");
+  await expect(
+    symbolsInspector.getByRole("table", { name: "Recorded grid" }),
+  ).toBeVisible();
+  await symbolsInspector
+    .getByRole("button", { name: "Previous event" })
+    .click();
+  await expect(
+    symbolsInspector.getByRole("heading", { name: "Award applied" }),
+  ).toHaveCount(0);
+  await symbolsInspector.getByRole("button", { name: "Next event" }).click();
+  await expect(
+    symbolsInspector.getByRole("heading", { name: "Award applied" }),
+  ).toBeVisible();
+  await symbolsInspector
+    .getByRole("button", {
+      name: isPhoneViewport(page) ? "Back to symbol" : "Symbol",
+      exact: !isPhoneViewport(page),
+    })
+    .click();
+  await expect(
+    symbolsInspector.getByRole("heading", { name: "A", exact: true }),
+  ).toBeVisible();
   await closePhonePanelSheet(page);
+  await symbols.getByRole("button", { name: "Awards", exact: true }).click();
+  await expect(
+    symbols.getByRole("heading", { name: "Every award" }),
+  ).toBeVisible();
+  await expect(
+    symbols.getByRole("heading", { name: "RTP by symbol" }),
+  ).toHaveCount(0);
   await navigation.getByRole("button", { name: "Pool diversity" }).click();
   const diversity = analyze.getByRole("region", { name: "Pool Diversity" });
   await expect(diversity.getByLabel("Breakdown payout")).toHaveValue("4000000");
-  await expect(diversity.locator(".analysis-formula")).toBeVisible();
+  await expect(
+    diversity.getByRole("heading", { name: "Variety within payouts" }),
+  ).toBeVisible();
   await expect(
     diversity.getByText("Distinct experiences", { exact: true }),
   ).toBeVisible();
   await diversity
-    .getByRole("button", { name: /Inspect experience event/u })
+    .getByRole("button", { name: "Experiences", exact: true })
+    .click();
+  await expect(
+    diversity.getByRole("heading", { name: "Variety within payouts" }),
+  ).toHaveCount(0);
+  await diversity
+    .locator(".breakdown-experience-rows")
+    .getByRole("button")
     .first()
     .click();
   const diversityInspector = utilityPanel(page, "Pool Diversity");
+  await expect(diversityInspector.getByText(/\d+\.\d{4}%/u)).toBeVisible();
+  const exactChance = diversityInspector.getByRole("button", {
+    name: /\d+\.\d{4}%.*exact fraction/u,
+  });
+  if (isPhoneViewport(page)) {
+    await exactChance.tap();
+  } else {
+    await exactChance.focus();
+    await exactChance.press("Enter");
+  }
+  await expect(exactChance).toHaveAttribute("aria-expanded", "true");
+  await diversityInspector
+    .getByRole("button", { name: /Inspect experience event/u })
+    .first()
+    .click();
   await expect(diversityInspector).toContainText("Grid revealed");
   await closePhonePanelSheet(page);
+  const comparisons: string[] = [];
+  page.on("request", (request) => {
+    if (
+      request.method() === "POST" &&
+      new URL(request.url()).pathname.endsWith("/diversity")
+    ) {
+      comparisons.push(request.url());
+    }
+  });
+  await diversity.getByRole("button", { name: "Natural play" }).click();
   await diversity
-    .getByRole("button", { name: "Compare independent natural draws" })
+    .getByRole("button", { name: "Compare natural draws" })
     .click();
   await expect(
-    diversity.getByText(/matches from 1,024 independent natural draws/u),
+    diversity.getByText("Natural matches", { exact: true }),
   ).toBeVisible();
   await expect(
     diversity.getByText("Final weighted pool", { exact: true }),
   ).toBeVisible();
+  const requestsAfterComparison = comparisons.length;
+  expect(requestsAfterComparison).toBeGreaterThan(0);
+  await diversity.getByRole("button", { name: "Ranges", exact: true }).click();
+  await diversity.getByRole("button", { name: "Natural play" }).click();
+  await expect(
+    diversity.getByRole("button", { name: "Compare natural draws" }),
+  ).toBeVisible();
+  expect(comparisons).toHaveLength(requestsAfterComparison);
   await navigation
     .getByRole("button", { name: "Features", exact: true })
     .click();
   await expect(
-    analyze.getByText("No feature entries in this selection."),
+    analyze.getByText("No feature entries at 4×", { exact: true }),
   ).toBeVisible();
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth),
@@ -620,13 +705,15 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
 
   await navigation.getByRole("button", { name: "Symbols & lines" }).click();
   await expect(symbols.getByLabel("Breakdown payout")).toHaveValue("4000000");
-  await symbols
+  await symbols.getByRole("button", { name: "Symbols", exact: true }).click();
+  await selectSymbol();
+  await symbolsInspector
     .getByRole("button", { name: /Inspect award event/u })
     .first()
     .click();
-  await expect(utilityPanel(page, "Symbols & Lines")).toContainText(
-    "Credited 4×",
-  );
+  await expect(
+    symbolsInspector.getByText("Credited").locator(".."),
+  ).toContainText("4×");
   await closePhonePanelSheet(page);
   await openStage(page, "Generate");
   if (!(await savedRegion.isVisible().catch(() => false))) {
@@ -646,8 +733,23 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
   await closePhonePanelSheet(page);
   await openStage(page, "Analyze");
   const runPicker = page.getByLabel("Run", { exact: true });
+  const sweepTab = navigation.getByRole("button", {
+    name: "Parameter sweep",
+    exact: true,
+  });
+  const overviewTab = navigation.getByRole("button", {
+    name: "Overview",
+    exact: true,
+  });
+  await expect(runPicker).toHaveCount(1);
+  await expect(runPicker).toHaveValue(run.id);
+  await sweepTab.click();
   await expect(runPicker).toHaveCount(1);
   await runPicker.selectOption(secondRun.id);
+  await expect(runPicker).toHaveValue(secondRun.id);
+  await overviewTab.click();
+  await expect(runPicker).toHaveCount(1);
+  await expect(runPicker).toHaveValue(secondRun.id);
   await expect(
     analyze.locator(".analysis-kpis").getByText("200%", { exact: true }),
   ).toBeVisible();
@@ -661,14 +763,10 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
     "0× per paid round",
   );
   await closePhonePanelSheet(page);
-  await navigation
-    .getByRole("button", { name: "Parameter sweep", exact: true })
-    .click();
+  await sweepTab.click();
   await expect(runPicker).toHaveCount(1);
   await expect(runPicker).toHaveValue(secondRun.id);
-  await navigation
-    .getByRole("button", { name: "Overview", exact: true })
-    .click();
+  await overviewTab.click();
   await expect(runPicker).toHaveCount(1);
   await expect(runPicker).toHaveValue(secondRun.id);
   await navigation.getByRole("button", { name: "Sessions" }).click();
@@ -677,16 +775,17 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
   await navigation.getByRole("button", { name: "Symbols & lines" }).click();
   await expect(symbols.getByLabel("Breakdown payout")).toHaveValue("");
   await expect(
-    symbols.getByText("200 pp", { exact: true }).first(),
+    symbols.getByText("200.00", { exact: true }).first(),
   ).toBeVisible();
   if (isPhoneViewport(page)) {
     await openUtilityPanel(page, "Inspector");
   }
-  await expect(utilityPanel(page, "Symbols & Lines")).toContainText(
-    "Choose a recorded event to inspect its round.",
-  );
+  await symbolsInspector
+    .getByRole("button", { name: "Event", exact: true })
+    .click();
+  await expect(symbolsInspector.getByText("No event selected")).toBeVisible();
   await expect(
-    utilityPanel(page, "Symbols & Lines").getByText(/Credited 4×/u),
+    symbolsInspector.getByText("Credited", { exact: true }),
   ).toHaveCount(0);
   await closePhonePanelSheet(page);
 });

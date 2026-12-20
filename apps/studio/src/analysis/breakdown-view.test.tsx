@@ -1,4 +1,13 @@
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as resolutionModule from "../round-contract/resolution";
 import { resolveLines } from "../round-contract/resolution";
@@ -157,6 +166,91 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+it("keeps feature selection by path and shows the exact fraction for a rounded rate", async () => {
+  const report = makeBreakdown("middle");
+  const rate = { numerator: 1n, denominator: 250n };
+  const feature = {
+    path: ["base", "free-spins"],
+    entryProbability: rate,
+    visitsPerRound: rate,
+    retriggersPerRound: rate,
+    resetsPerRound: { numerator: 0n, denominator: 1n },
+    rtp: report.creditedRtp,
+    entries: [],
+    retriggers: [],
+    resets: [],
+  };
+  const hold = { ...feature, path: ["base", "hold-spin"] };
+  vi.spyOn(breakdownModule, "loadBreakdown").mockImplementation(
+    (_selection, _analysis, payout) =>
+      Promise.resolve({
+        ...report,
+        features: payout ? [hold] : [feature, hold],
+      }),
+  );
+  function Harness() {
+    const [payout, setPayout] = useState("");
+    const [inspector, setInspector] = useState<BreakdownInspectorState | null>(
+      null,
+    );
+    const [selected, setSelected] = useState<BreakdownSelectionState>({
+      dimension: "symbols",
+      selectedSymbol: null,
+      selectedLine: null,
+      selectedFeature: null,
+      selectedPoolRange: 0,
+      reference: undefined,
+    });
+    return (
+      <InspectorScope>
+        <BreakdownView
+          view="Features"
+          analysis={analysis}
+          selection={selection}
+          draft={undefined}
+          payout={payout}
+          selectPayout={setPayout}
+          breakdownSelection={selected}
+          onBreakdownSelectionChange={setSelected}
+          onInspectorStateChange={setInspector}
+        />
+        <BreakdownInspector
+          state={inspector}
+          analysis={analysis}
+          selection={selection}
+          draft={undefined}
+          onDimensionChange={noop}
+          onClearEvent={noop}
+          onOpenCompare={noop}
+          onInspectPayouts={noop}
+        />
+      </InspectorScope>
+    );
+  }
+  render(<Harness />);
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: /^Free Spins/u }));
+  expect(
+    await screen.findByRole("heading", { name: "Free Spins" }),
+  ).toBeVisible();
+  const exact = within(
+    screen.getByText("Retriggers per round").parentElement!,
+  ).getByLabelText("0.00, rounded from a nonzero value, exact fraction");
+  exact.focus();
+  await user.keyboard("{Enter}");
+  expect(within(exact.parentElement!).getByText("1/250")).toBeVisible();
+  fireEvent.change(screen.getByLabelText("Breakdown payout"), {
+    target: { value: cap },
+  });
+  expect(
+    await screen.findByRole("heading", { name: "Base game" }),
+  ).toBeVisible();
+  expect(screen.getByRole("button", { name: /^Hold & Spin/u })).toHaveAttribute(
+    "aria-pressed",
+    "false",
+  );
+});
+
 describe("BreakdownView variable-dimension heatmap and EventInspector recorded grid", () => {
   it("renders a 6×4 PaylineHeatmap with 6-reel payline matching, dynamic viewBox, and dense attribute", async () => {
     const draft6x4 = resizeDraftDimensions(decodeLinesDraft(orchardLines), {
@@ -171,7 +265,7 @@ describe("BreakdownView variable-dimension heatmap and EventInspector recorded g
       dimension: "paylines",
       selectedSymbol: null,
       selectedLine: firstLine.id,
-      selectedFeature: 0,
+      selectedFeature: null,
       selectedPoolRange: 0,
       reference: undefined,
     };
@@ -192,6 +286,10 @@ describe("BreakdownView variable-dimension heatmap and EventInspector recorded g
       </InspectorScope>,
     );
 
+    expect(
+      await screen.findByRole("button", { name: /^Awards$/u }),
+    ).toBeInTheDocument();
+
     const heatmap = await screen.findByRole("img", {
       name: "6 by 4 payline contribution heatmap",
     });
@@ -204,9 +302,7 @@ describe("BreakdownView variable-dimension heatmap and EventInspector recorded g
     const svg = heatmap.querySelector("svg.analysis-linegrid-svg");
     expect(svg).toHaveAttribute("viewBox", "0 0 600 400");
     expect(
-      screen.getByText(
-        "6×4 grid shading shows accumulated RTP points through each reel position.",
-      ),
+      screen.getByText("Each position adds up the lines that cross it."),
     ).toBeInTheDocument();
 
     const inspectorState: BreakdownInspectorState = {
@@ -227,7 +323,7 @@ describe("BreakdownView variable-dimension heatmap and EventInspector recorded g
         onInspectPayouts={() => undefined}
       />,
     );
-    expect(screen.getByText("Rows from reel 1 to 6")).toBeInTheDocument();
+    expect(screen.getByText("Rows, reel 1 to 6")).toBeInTheDocument();
   });
 
   it("renders inactive staggered layout cells in both PaylineHeatmap and EventInspector recorded grid", async () => {
@@ -279,7 +375,7 @@ describe("BreakdownView variable-dimension heatmap and EventInspector recorded g
       dimension: "paylines",
       selectedSymbol: null,
       selectedLine: firstLine.id,
-      selectedFeature: 0,
+      selectedFeature: null,
       selectedPoolRange: 0,
       reference: { ordinal: 2, sequence: 2 },
     };
@@ -413,7 +509,7 @@ describe("BreakdownView variable-dimension heatmap and EventInspector recorded g
       dimension: "paylines",
       selectedSymbol: null,
       selectedLine: firstLine.id,
-      selectedFeature: 0,
+      selectedFeature: null,
       selectedPoolRange: 0,
       reference: { ordinal: 2, sequence: 2 },
     };
@@ -448,13 +544,17 @@ describe("BreakdownView variable-dimension heatmap and EventInspector recorded g
     expect(eventTable.querySelectorAll('[data-inactive="true"]')).toHaveLength(
       0,
     );
-    expect(within(eventTable).getByText("— (5×)")).toBeInTheDocument();
-    expect(within(eventTable).getByText("coin (2×)")).toBeInTheDocument();
+    expect(
+      within(eventTable).getByRole("cell", { name: "Coin 5×" }),
+    ).toBeInTheDocument();
+    expect(
+      within(eventTable).getByRole("cell", { name: "Coin 2×" }),
+    ).toBeInTheDocument();
     // Active empty cell [2, 0] and locked-only null cell [0, 4] both stay unmasked.
     expect(eventTable.querySelectorAll('[data-empty="true"]')).toHaveLength(2);
     // Recorded non-null symbol at [0, 3] (inactive in live staggered draft) is preserved.
     const row3Cells = within(eventTable).getAllByRole("row")[3]!.children;
-    expect(row3Cells[0]).toHaveTextContent("diamond");
+    expect(row3Cells[0]).toHaveAccessibleName("Diamond");
   });
 
   it("never masks recorded non-null symbols or locked values at inactive coordinates in EventInspector", async () => {
@@ -519,7 +619,7 @@ describe("BreakdownView variable-dimension heatmap and EventInspector recorded g
       dimension: "paylines",
       selectedSymbol: null,
       selectedLine: firstLine.id,
-      selectedFeature: 0,
+      selectedFeature: null,
       selectedPoolRange: 0,
       reference: { ordinal: 2, sequence: 2 },
     };
@@ -552,9 +652,9 @@ describe("BreakdownView variable-dimension heatmap and EventInspector recorded g
       ).toHaveLength(5);
     });
     const rows = within(eventTable).getAllByRole("row");
-    expect(rows[3]!.children[0]).toHaveTextContent("diamond");
+    expect(rows[3]!.children[0]).toHaveAccessibleName("Diamond");
     expect(rows[3]!.children[0]).not.toHaveAttribute("data-inactive");
-    expect(rows[4]!.children[0]).toHaveTextContent("— (5×)");
+    expect(rows[4]!.children[0]).toHaveAccessibleName("Coin 5×");
     expect(rows[4]!.children[0]).not.toHaveAttribute("data-inactive");
   });
 
@@ -608,7 +708,7 @@ describe("BreakdownView variable-dimension heatmap and EventInspector recorded g
       dimension: "paylines",
       selectedSymbol: null,
       selectedLine: firstLine.id,
-      selectedFeature: 0,
+      selectedFeature: null,
       selectedPoolRange: 0,
       reference: { ordinal: 2, sequence: 2 },
     };
@@ -695,7 +795,7 @@ describe("BreakdownView variable-dimension heatmap and EventInspector recorded g
       dimension: "paylines",
       selectedSymbol: null,
       selectedLine: firstLine.id,
-      selectedFeature: 0,
+      selectedFeature: null,
       selectedPoolRange: 0,
       reference: { ordinal: 2, sequence: 2 },
     };

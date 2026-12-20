@@ -489,6 +489,11 @@ export const studioRegistry: StudioRegistry<LinesDraft> = {
         return "The retained pool against natural play and your plan.";
       if (view === "Distribution")
         return "Every exact payout in the retained pool, grouped by range.";
+      if (view === "Symbols & Lines")
+        return "Which symbol and line each credit went to.";
+      if (view === "Features") return "How much of the return each mode pays.";
+      if (view === "Pool Diversity")
+        return "How varied the retained rounds are.";
       if (view === "Parameter Sweep")
         return "One parameter varies; the plan and seed stream stay fixed.";
     }

@@ -270,14 +270,18 @@ test("fits, forks, resumes, sweeps and exports the original feature run", async 
   await closePhonePanelSheet(page);
   const analysis = page.getByRole("navigation", { name: "Analysis views" });
   await analysis.getByRole("button", { name: "Features", exact: true }).click();
-  await expect(
-    page.getByRole("heading", { name: "base / free-spins" }),
-  ).toBeVisible();
   await page
+    .getByRole("region", { name: "Features", exact: true })
+    .getByRole("button", { name: /^Free Spins/u })
+    .click();
+  const recorded = utilityPanel(page, "Features");
+  await expect(
+    recorded.getByRole("heading", { name: "Free Spins", exact: true }),
+  ).toBeVisible();
+  await recorded
     .getByRole("button", { name: /^Inspect feature entry event/u })
     .first()
     .click();
-  const recorded = utilityPanel(page, "Features");
   await expect(
     recorded.getByRole("heading", { name: "Feature entered" }),
   ).toBeVisible();

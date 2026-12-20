@@ -1010,6 +1010,26 @@ test("runs standalone Analyze › Breakdowns and Export › Round replay with ca
   expect(submittedJobIds).toHaveLength(1);
   const firstRunId = submittedJobIds[0]!;
 
+  const spotlight = sandbox.locator('[data-tour="analyze-breakdown-symbols"]');
+  await expect(
+    spotlight.getByLabel("Breakdown payout", { exact: true }),
+  ).toBeVisible();
+  await spotlight
+    .getByRole("button", { name: "Paylines", exact: true })
+    .click();
+  await expect(
+    spotlight.getByRole("img", { name: /payline contribution heatmap/u }),
+  ).toBeVisible();
+  await spotlight.getByRole("button", { name: "Symbols", exact: true }).click();
+  const payout = spotlight.getByLabel("Breakdown payout", { exact: true });
+  const exactPayout = await payout
+    .locator("option")
+    .nth(1)
+    .getAttribute("value");
+  expect(exactPayout).toBeTruthy();
+  await payout.selectOption(exactPayout);
+  await expect(payout).toHaveValue(exactPayout!);
+  await payout.selectOption("");
   await card.getByRole("button", { name: "Next" }).click();
   await expect(card).toContainText("Open Features breakdown");
 

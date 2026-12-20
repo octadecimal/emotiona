@@ -7,8 +7,9 @@ import type { GridDimensions } from "../../round-contract/composed";
 import { isActive } from "../../round-contract/topology";
 import type { Layout } from "../../round-contract/topology";
 import { draftDimensions } from "../../model/grid-dimensions";
-import { approximate, ranges } from "../report";
+import { approximate, rangesForWager } from "../report";
 import type { Analysis } from "../evidence";
+import { modeLabel } from "../../model/mode-overrides";
 
 export const breakdownViews = [
   "Symbols & Lines",
@@ -18,33 +19,17 @@ export const breakdownViews = [
 export type BreakdownName = (typeof breakdownViews)[number];
 export type Inspect = (event: RecordedEvent) => void;
 
-export const number = new Intl.NumberFormat(undefined, {
-  maximumFractionDigits: 4,
-});
 export const compact = new Intl.NumberFormat(undefined, {
+  minimumFractionDigits: 2,
   maximumFractionDigits: 2,
+});
+export const precise = new Intl.NumberFormat(undefined, {
+  minimumFractionDigits: 4,
+  maximumFractionDigits: 4,
 });
 export type Result<T> = { data: T } | { error: string };
 
-const paletteFallback = [
-  "#68e5ca",
-  "#b29bf8",
-  "#f8bf75",
-  "#77c5fa",
-  "#f87894",
-  "#f4dc74",
-] as const;
-
-const modeColors = ["#68e5ca", "#b29bf8", "#f8bf75", "#77c5fa"] as const;
-
-export const rangeTitles = [
-  "No win",
-  "Partial return",
-  "1× to <5×",
-  "5× to <20×",
-  "20× to <100×",
-  "100× and up",
-] as const;
+export const neutral = "var(--color-bucket-0)";
 
 const defaultLineRows: Readonly<Record<string, readonly number[]>> = {
   middle: [1, 1, 1, 1, 1],
@@ -59,12 +44,40 @@ export const zeroFraction: AllocationFraction = {
   denominator: 1n,
 };
 
-export function colorAt(index: number): string {
-  return paletteFallback[index % paletteFallback.length] ?? "#68e5ca";
+export function featureKey(feature: Breakdown["features"][number]): string {
+  return JSON.stringify(feature.path);
 }
 
 export function modeColorAt(index: number): string {
-  return modeColors[index % modeColors.length] ?? "#68e5ca";
+  return index === 0 ? "var(--color-muted)" : "var(--color-bucket-5)";
+}
+
+export function displayId(id: string): string {
+  return id
+    .replace(/[-_]+/gu, " ")
+    .replace(/^./u, (initial) => initial.toUpperCase());
+}
+
+export function modePathLabel(
+  path: readonly string[],
+  draft?: LinesDraft,
+): string {
+  const featurePath =
+    path.length > 1 && (path[0] === "base" || path[0] === "lines")
+      ? path.slice(1)
+      : path;
+  return (
+    featurePath
+      .map((id) => {
+        if (id === "base" || id === "lines") return "Base game";
+        const label = draft ? modeLabel(draft, id) : id;
+        if (label !== id) return label;
+        if (id === "free-spins") return "Free Spins";
+        if (id === "hold-spin") return "Hold & Spin";
+        return displayId(id);
+      })
+      .join(" › ") || "Base game"
+  );
 }
 
 export function subtractFraction(
@@ -160,7 +173,43 @@ export function formatRuleLabel(rule: string | null): string | null {
   if (rule === null) return null;
   if (rule === "full-grid-bonus") return "Full-grid bonus";
   if (rule === "carry-lock") return "Carried locked coins";
-  return rule;
+  return displayId(rule);
+}
+
+export type Award = Breakdown["awards"][number];
+
+export function awardKey(award: Award): string {
+  return JSON.stringify([award.mode, award.rule, award.line, award.symbol]);
+}
+
+export function awardLabels(award: Award, draft?: LinesDraft) {
+  const symbol = award.symbol ? matchSymbol(award.symbol, draft) : undefined;
+  const line = award.line ? displayId(award.line) : null;
+  const rule = formatRuleLabel(award.rule) ?? (line ? "Line wins" : "Award");
+  const symbolName = symbol?.name ?? award.symbol;
+  return {
+    symbol,
+    symbolName,
+    line,
+    rule,
+    mode: modePathLabel(award.mode, draft),
+    name: [symbolName, line].filter(Boolean).join(" · ") || rule,
+  };
+}
+
+export function rankAwards(awards: readonly Award[]): Award[] {
+  return awards
+    .map((award) => ({ award, rtp: approximate(award.rtp) }))
+    .sort((a, b) => b.rtp - a.rtp)
+    .map(({ award }) => award);
+}
+
+export function featureRtp(report: Breakdown) {
+  const features = report.features.reduce(
+    (total, item) => sum(total, item.rtp),
+    zeroFraction,
+  );
+  return { features, base: subtractFraction(report.creditedRtp, features) };
 }
 
 export function isHoldSpinFeature(
@@ -238,13 +287,13 @@ export function groupSymbols(
     }
   }
   return [...map.entries()]
-    .map(([key, { rtp, awards }], index) => {
+    .map(([key, { rtp, awards }]) => {
       const symbol = matchSymbol(key, draft);
       return {
         key,
         label: symbol?.name ?? key,
         symbol,
-        color: symbol?.color ?? colorAt(index),
+        color: symbol?.color ?? neutral,
         rtp,
         approxRtp: approximate(rtp) * 100,
         awards,
@@ -277,7 +326,7 @@ export function groupLines(
   return [...map.entries()]
     .map(([id, { rtp, awards }]) => ({
       id,
-      label: id,
+      label: displayId(id),
       rows: matchLineRows(id, draft, dims),
       rtp,
       approxRtp: approximate(rtp) * 100,
@@ -286,30 +335,39 @@ export function groupLines(
     .sort((a, b) => b.approxRtp - a.approxRtp);
 }
 
-function rangeIndexFor(payout: bigint): number {
-  let index = 0;
-  for (let i = 0; i < ranges.length; i += 1) {
-    const range = ranges[i];
-    if (range && payout >= range.lower) index = i;
-  }
-  return index;
+export function rangeIndexFor(payout: bigint, wager: bigint): number {
+  return payoutRangeIndex(payout, rangesForWager(wager));
+}
+
+function payoutRangeIndex(
+  payout: bigint,
+  ranges: ReturnType<typeof rangesForWager>,
+): number {
+  const next = ranges.findIndex(({ lower }) => payout < lower);
+  return next === -1 ? ranges.length - 1 : Math.max(0, next - 1);
 }
 
 export function rangeSeedCounts(analysis: Analysis): number[] {
+  const ranges = rangesForWager(analysis.wager);
   const counts = ranges.map(() => 0);
   for (const outcome of analysis.outcomesByOrdinal.values()) {
-    const index = rangeIndexFor(outcome.payout);
+    const index = payoutRangeIndex(outcome.payout, ranges);
     counts[index] = (counts[index] ?? 0) + 1;
   }
   return counts;
 }
 
 export type BreakdownSelectionState = {
-  readonly dimension: "symbols" | "paylines";
+  readonly dimension: "symbols" | "paylines" | "awards";
+  readonly poolView?: "ranges" | "experiences" | "natural";
   readonly selectedSymbol: string | null;
   readonly selectedLine: string | null;
-  readonly selectedFeature: number;
+  readonly selectedFeature: string | null;
   readonly selectedPoolRange: number;
+  readonly selectedAward?: string;
+  readonly selectedExperience?: string;
+  readonly inspectorTab?: "details" | "event" | "run";
+  readonly inspectorView?: BreakdownName;
   readonly reference: RecordedEvent | undefined;
 };
 

@@ -1,5 +1,6 @@
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
 import {
@@ -10,7 +11,12 @@ import {
 } from "../stage-kit/inspector-slot";
 import { resetPreferences, updatePreferences } from "../preferences/store";
 import { readBreakdown } from "./breakdown";
-import { BreakdownView } from "./breakdown-view";
+import {
+  BreakdownInspector,
+  BreakdownView,
+  type BreakdownInspectorState,
+  type BreakdownSelectionState,
+} from "./breakdown-view";
 import { decodeAnalysis } from "./evidence";
 import { CheckpointLinePlot } from "./sampling-view";
 import { AnalysisReport } from "./view";
@@ -990,6 +996,16 @@ describe("analysis evidence", () => {
       const openInspector = vi.fn();
       function Host() {
         const { store } = useStageInspectorHost(openInspector);
+        const [inspector, setInspector] =
+          useState<BreakdownInspectorState | null>(null);
+        const [selected, setSelected] = useState<BreakdownSelectionState>({
+          dimension: "symbols",
+          selectedSymbol: null,
+          selectedLine: null,
+          selectedFeature: null,
+          selectedPoolRange: 0,
+          reference: undefined,
+        });
         return (
           <StageInspectorHostProvider store={store}>
             <StageInspectorScopeProvider
@@ -1004,16 +1020,19 @@ describe("analysis evidence", () => {
                 draft={undefined}
                 payout=""
                 selectPayout={vi.fn()}
-                breakdownSelection={{
-                  dimension: "symbols",
-                  selectedSymbol: null,
-                  selectedLine: null,
-                  selectedFeature: 1,
-                  selectedPoolRange: 0,
-                  reference: undefined,
-                }}
-                onBreakdownSelectionChange={vi.fn()}
-                onInspectorStateChange={vi.fn()}
+                breakdownSelection={selected}
+                onBreakdownSelectionChange={setSelected}
+                onInspectorStateChange={setInspector}
+              />
+              <BreakdownInspector
+                state={inspector}
+                analysis={hsAnalysis}
+                selection={hsSelection}
+                draft={undefined}
+                onDimensionChange={vi.fn()}
+                onClearEvent={vi.fn()}
+                onOpenCompare={vi.fn()}
+                onInspectPayouts={vi.fn()}
               />
             </StageInspectorScopeProvider>
           </StageInspectorHostProvider>
@@ -1021,16 +1040,24 @@ describe("analysis evidence", () => {
       }
 
       render(<Host />);
+      await userEvent.click(
+        await screen.findByRole("button", { name: /^Hold & Spin/u }),
+      );
+      expect(openInspector).toHaveBeenCalledOnce();
       expect(
-        await screen.findByText("Counter resets per paid round"),
-      ).toBeInTheDocument();
-      expect(screen.getByText("Deferred locked coins RTP")).toBeInTheDocument();
-      expect(screen.getByText("Full-grid bonus RTP")).toBeInTheDocument();
+        (await screen.findByText("Counter resets per round")).parentElement,
+      ).toHaveTextContent("2.00");
+      expect(
+        screen.getByText("Deferred locked coins").parentElement,
+      ).toHaveTextContent("200.00");
+      expect(
+        screen.getByText("Full-grid bonus").parentElement,
+      ).toHaveTextContent("200.00");
       expect(
         screen.getByRole("button", { name: /Inspect respin reset event/i }),
       ).toBeInTheDocument();
       expect(
-        screen.queryByText("Retriggers per paid round"),
+        screen.queryByText("Retriggers per round"),
       ).not.toBeInTheDocument();
     } finally {
       fetchSpy.mockRestore();

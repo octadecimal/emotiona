@@ -418,7 +418,7 @@ test("Solar 243 Ways: Game modes, undo/redo, Targets 96%, Optimize genes, 512-se
     .click();
   await expect(
     page.locator('[data-tour="analyze-breakdown-features"]'),
-  ).toContainText("base / free-spins", { timeout: 15_000 });
+  ).toContainText("Free Spins", { timeout: 15_000 });
 
   await verifyExportReadiness(page, run.id);
   expect(pageErrors).toEqual([]);
@@ -515,7 +515,7 @@ test("Cascade Temple: Base cascades, FS overrides & multiplier, live Quick GA, 5
     .click();
   await expect(
     page.locator('[data-tour="analyze-breakdown-features"]'),
-  ).toContainText("base / free-spins", { timeout: 15_000 });
+  ).toContainText("Free Spins", { timeout: 15_000 });
 
   await verifyExportReadiness(page, run.id, {
     downloadAndVerify: { info, archiveName: "cascade-temple.tar" },
@@ -698,11 +698,16 @@ test("Vault Hold & Spin: Mode overrides, independent reels & empty paytable, Loc
     '[data-tour="analyze-breakdown-features"]',
   );
   await expect(featuresBreakdown).toBeVisible({ timeout: 15_000 });
-  await expect(featuresBreakdown).toContainText("base / hold-spin");
-  await expect(featuresBreakdown).toContainText(
-    "Counter resets per paid round",
-  );
-  await expect(featuresBreakdown).toContainText("Deferred locked coins RTP");
+  await featuresBreakdown
+    .getByRole("button", { name: /^Hold & Spin/u })
+    .click();
+  const featureInspector = utilityPanel(page, "Features");
+  await expect(
+    featureInspector.getByRole("heading", { name: "Hold & Spin", exact: true }),
+  ).toBeVisible();
+  await expect(featureInspector).toContainText("Counter resets per round");
+  await expect(featureInspector).toContainText("Deferred locked coins");
+  await closePhonePanelSheet(page);
 
   await verifyExportReadiness(page, run.id, {
     downloadAndVerify: { info, archiveName: "vault-hold-spin.tar" },

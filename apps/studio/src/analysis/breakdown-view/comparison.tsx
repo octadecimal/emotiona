@@ -1,202 +1,282 @@
+import { Skeleton } from "../../stage-kit/skeleton";
+import { useEffect, useMemo, useState } from "react";
+import type { LinesDraft } from "../../model/lines-draft";
+import { bucketColor } from "../../model/bucket-color";
+import { multiplier } from "../../model/live-mix-display";
+import { families } from "../../runs/diversity";
 import type { SampleSelection } from "../sampling";
 import { loadComparison } from "../breakdown";
 import type { Breakdown } from "../breakdown";
-import { useState, useEffect } from "react";
-import { number, rangeSeedCounts, compact, modeColorAt } from "./grouping";
-import type { Result, Inspect } from "./grouping";
 import { generationMessage } from "../../runs/client";
-import { multiplier } from "../../model/live-mix-display";
-import { families } from "../../runs/diversity";
-import { approximate, ranges } from "../report";
-import { Exact, EventButtons } from "./parts";
+import { approximate, rangesForWager } from "../report";
+import {
+  compact,
+  displayId,
+  matchSymbol,
+  modePathLabel,
+  neutral,
+  rangeIndexFor,
+  rangeSeedCounts,
+} from "./grouping";
+import type { BreakdownSelectionState, Result } from "./grouping";
+import {
+  BreakdownError,
+  BreakdownNotice,
+  Bar,
+  DataRow,
+  EmptyBreakdown,
+  Exact,
+  Facts,
+  PanelHeading,
+  RowHead,
+  RowName,
+  Stack,
+  Swatch,
+} from "./parts";
 import type { Analysis } from "../evidence";
+
+type Comparison = Awaited<ReturnType<typeof loadComparison>>;
 
 function NaturalComparison({
   selection: { owner, run },
   payout,
+  seeds,
+  color,
+  draft,
 }: {
   selection: SampleSelection;
   payout: string;
+  seeds: number;
+  color: string;
+  draft: LinesDraft | undefined;
 }) {
-  type Comparison = Awaited<ReturnType<typeof loadComparison>>;
-  const [state, setState] = useState<Result<Comparison>>();
+  const [attempt, setAttempt] = useState(0);
+  const [response, setResponse] = useState<{
+    attempt: number;
+    result: Result<Comparison>;
+  }>();
+  const state = response?.attempt === attempt ? response.result : undefined;
+  const exactPayout = multiplier(BigInt(payout));
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
     void loadComparison({ owner, run }, payout, signal).then(
       (data) => {
-        if (!signal.aborted) setState({ data });
+        if (!signal.aborted) setResponse({ attempt, result: { data } });
       },
       (error: unknown) => {
-        if (!signal.aborted) setState({ error: generationMessage(error) });
+        if (!signal.aborted)
+          setResponse({ attempt, result: { error: generationMessage(error) } });
       },
     );
     return () => controller.abort();
-  }, [owner, run, payout]);
-  if (!state) return <p role="status">Drawing independent natural rounds…</p>;
-  if ("error" in state) return <p role="alert">{state.error}</p>;
+  }, [owner, run, payout, attempt]);
+
+  if (!state)
+    return (
+      <section className="breakdown-panel" role="status">
+        <PanelHeading title="Drawing independent natural rounds…" />
+        <Skeleton key={attempt} className="breakdown-skeleton" rows={3} />
+      </section>
+    );
+  if ("error" in state)
+    return (
+      <BreakdownError
+        title="Could not compare natural rounds"
+        description="Your run and draft are unchanged."
+        error={state.error}
+        retry={() => setAttempt((n) => n + 1)}
+      />
+    );
   const comparison = state.data;
-  const pct = (ppm: number) => `${number.format(ppm / 10_000)}%`;
-  const { repeat, matching, completed, attempted } = comparison;
+  const pct = (ppm: number) => compact.format(ppm / 10_000) + "%";
+  const { repeat, matching, attempted } = comparison;
+  const omitted =
+    comparison.evaluatorUnclassified +
+    comparison.ledgerTruncated +
+    comparison.unallocatable;
   return (
     <>
-      <p>
-        Estimated natural composition within {multiplier(BigInt(payout))}.{" "}
-        {matching.toLocaleString()} matches from {attempted.toLocaleString()}{" "}
-        independent natural draws.
-      </p>
-      {completed < attempted && (
-        <p>
-          {comparison.evaluatorUnclassified} exceeded evaluator limits and{" "}
-          {comparison.ledgerTruncated} exceeded replay limits. Frequencies
-          describe completed matches.
-        </p>
-      )}
-      {comparison.unallocatable > 0 && (
-        <p>
-          {comparison.unallocatable} natural rounds were outside the allocation
-          domain.
-        </p>
+      <Facts
+        figures
+        items={[
+          {
+            label: "Natural estimate",
+            value:
+              repeat.observed === null ? "Unavailable" : pct(repeat.observed),
+            detail: "two draws alike",
+          },
+          {
+            label: "Final weighted pool",
+            value: pct(repeat.current),
+            detail: "two draws alike",
+          },
+          {
+            label: "Natural matches",
+            value: matching.toLocaleString(),
+            detail: "of " + attempted.toLocaleString() + " draws",
+          },
+          {
+            label: "Retained seeds",
+            value: seeds.toLocaleString(),
+            detail: "pay exactly " + exactPayout,
+          },
+        ]}
+      />
+      {omitted > 0 && (
+        <BreakdownNotice status="skipped">
+          {omitted} draws are not counted: {comparison.evaluatorUnclassified}{" "}
+          passed evaluator limits, {comparison.ledgerTruncated} passed replay
+          limits and {comparison.unallocatable} are outside the plan.
+        </BreakdownNotice>
       )}
       {comparison.retainedTruncated > 0 && (
-        <p>
+        <BreakdownNotice status="skipped">
           {comparison.retainedTruncated} retained ledgers exceeded the
           comparison limit. Experience fingerprints are available.
-        </p>
+        </BreakdownNotice>
       )}
       {matching > 0 && matching < comparison.minimumMatches && (
-        <p>
-          Few natural matches. Estimated frequencies can vary substantially.
-        </p>
+        <BreakdownNotice>
+          Only {matching} natural matches. Estimated frequencies can vary a lot
+          with so few.
+        </BreakdownNotice>
       )}
-      <p>Chance that two draws show the same experience within this payout</p>
-      <dl className="analysis-kpis analysis-kpis-2">
-        <div>
-          <dt>Natural estimate</dt>
-          <dd>
-            {repeat.observed === null ? "Unavailable" : pct(repeat.observed)}
-          </dd>
-        </div>
-        <div>
-          <dt>Final weighted pool</dt>
-          <dd>{pct(repeat.current)}</dd>
-        </div>
-      </dl>
       {matching > 0 && (
-        <details>
-          <summary>Overlapping composition frequencies</summary>
-          <div className="analysis-breakdown-list">
+        <section className="breakdown-panel">
+          <PanelHeading title={"What " + exactPayout + " rounds contain"}>
+            <span className="breakdown-legend">
+              <span>
+                <Swatch color={color} /> Natural
+              </span>
+              <span>
+                <Swatch color={color} /> Final
+              </span>
+            </span>
+          </PanelHeading>
+          <div className="breakdown-rows breakdown-natural-rows">
+            <RowHead
+              labels={["Characteristic", "Share of rounds", "Natural", "Final"]}
+            />
             {comparison.rows.map(({ family, label, observed, current }) => {
-              const natPct = (observed / matching) * 100;
-              const finPct = current / 10_000;
+              const natural = (observed / matching) * 100;
               return (
-                <div
-                  className="analysis-barline"
-                  key={JSON.stringify([family, label])}
-                >
-                  <div className="analysis-breakdown-heading">
-                    <span>
-                      {families[family]} · {label}
-                    </span>
-                    <span>
-                      Natural {pct((observed / matching) * 1_000_000)} · Final{" "}
-                      {pct(current)}
-                    </span>
-                  </div>
-                  <div className="analysis-mini" aria-hidden="true">
-                    <i
-                      style={{
-                        width: `${Math.min(100, natPct)}%`,
-                        background: "#ab97f8",
-                      }}
-                    />
-                  </div>
-                  <div className="analysis-mini" aria-hidden="true">
-                    <i
-                      style={{
-                        width: `${Math.min(100, finPct)}%`,
-                        background: "#68e5ca",
-                      }}
-                    />
-                  </div>
+                <div className="breakdown-row" key={family + "/" + label}>
+                  <span title={label}>
+                    <strong>{comparisonLabel(family, label, draft)}</strong>
+                    <small>{families[family]}</small>
+                  </span>
+                  <span className="breakdown-pair">
+                    <Bar width={natural} color={color} />
+                    <Bar width={current / 10_000} color={color} />
+                  </span>
+                  <span>{pct(natural * 10_000)}</span>
+                  <strong>
+                    {pct(current)}
+                    <small>natural {pct(natural * 10_000)}</small>
+                  </strong>
                 </div>
               );
             })}
           </div>
-        </details>
+        </section>
       )}
+      <p className="breakdown-footnote">
+        The first two figures are the chance that two draws show the same
+        experience within this payout. The characteristics overlap, so they do
+        not add up. Natural figures are estimates.
+      </p>
     </>
   );
 }
 
-function ExperienceRow({
-  experience,
-  maxChance,
-  color,
-  inspect,
+function comparisonLabel(
+  family: keyof typeof families,
+  label: string,
+  draft?: LinesDraft,
+): string {
+  if (
+    (family === "patterns" ||
+      family === "experiences" ||
+      family === "losing-grids") &&
+    /^[a-f0-9]{64}$/u.test(label)
+  ) {
+    return label.slice(0, 10);
+  }
+  if (family === "multiline") return "Several credited lines on one grid";
+  if (family === "features") return modePathLabel(label.split(" / "), draft);
+  const reel = /^(reel \d+)\s*[:·]\s*(.+)$/iu.exec(label);
+  if (reel?.[1] && reel[2])
+    return (
+      displayId(reel[1]) +
+      " · " +
+      (matchSymbol(reel[2], draft)?.name ?? reel[2])
+    );
+  return label;
+}
+
+function NaturalView({
+  report,
+  analysis,
+  selection,
+  payout,
+  draft,
 }: {
-  experience: Breakdown["experiences"][number];
-  maxChance: number;
-  color: string;
-  inspect: Inspect;
+  report: Breakdown;
+  analysis: Analysis;
+  selection: SampleSelection;
+  payout: string;
+  draft: LinesDraft | undefined;
 }) {
-  const [selected, select] = useState(0);
-  const event = experience.events[selected];
-  if (!event) return null;
-  const widthPct =
-    maxChance > 0
-      ? Math.max(
-          0,
-          Math.min(100, (approximate(experience.chance) / maxChance) * 100),
-        )
-      : 0;
+  const [compare, setCompare] = useState(false);
+  if (!payout || !report.seeds) {
+    return (
+      <section className="breakdown-panel">
+        <EmptyBreakdown
+          title={
+            payout
+              ? "No retained seeds at this payout"
+              : "Choose an exact payout"
+          }
+        >
+          Natural and retained rounds are compared within one payout at a time.
+        </EmptyBreakdown>
+      </section>
+    );
+  }
+  const label = multiplier(BigInt(payout));
+  const index = rangeIndexFor(BigInt(payout), analysis.wager);
+  if (compare) {
+    return (
+      <NaturalComparison
+        selection={selection}
+        payout={payout}
+        seeds={report.seeds}
+        color={bucketColor(index)}
+        draft={draft}
+      />
+    );
+  }
   return (
-    <div className="analysis-barline">
-      <div className="analysis-breakdown-heading">
-        <b>
-          <code title={experience.fingerprint}>
-            {experience.fingerprint.slice(0, 10)}
-          </code>{" "}
-          · {experience.events.length}{" "}
-          {experience.events.length === 1 ? "seed" : "seeds"}
-        </b>
-        <strong>
-          <Exact value={experience.chance} />
-        </strong>
-      </div>
-      <div className="analysis-mini" aria-hidden="true">
-        <i style={{ width: `${widthPct}%`, background: color }} />
-      </div>
-      <div className="analysis-breakdown-meta">
-        {experience.events.length > 1 && (
-          <label className="analysis-inline-select">
-            Recorded seed
-            <select
-              value={selected}
-              onChange={(change) => select(Number(change.currentTarget.value))}
-            >
-              {experience.events.map(({ ordinal }, i) => (
-                <option key={ordinal} value={i}>
-                  Seed {ordinal}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
-        {event.sequence === null ? (
-          <p className="analysis-hint">
-            Recorded event unavailable for this seed within the inspection
-            budget.
-          </p>
-        ) : (
-          <EventButtons
-            events={[{ ordinal: event.ordinal, sequence: event.sequence }]}
-            name="experience"
-            inspect={inspect}
-          />
-        )}
-      </div>
-    </div>
+    <section className="breakdown-panel">
+      <EmptyBreakdown
+        showIcon
+        title={"Compare " + label + " with natural play"}
+        action={
+          <button
+            type="button"
+            className="button button-secondary"
+            onClick={() => setCompare(true)}
+          >
+            Compare natural draws
+          </button>
+        }
+      >
+        Studio draws 1,024 independent natural rounds, keeps the ones that pay{" "}
+        {label}, and compares them with the {report.seeds.toLocaleString()}{" "}
+        {report.seeds === 1 ? "retained seed" : "retained seeds"}.
+      </EmptyBreakdown>
+    </section>
   );
 }
 
@@ -205,150 +285,238 @@ export function Diversity({
   analysis,
   selection,
   payout,
-  selectedRange,
+  selected,
   onSelectRange,
-  inspect,
+  onSelectExperience,
+  draft,
 }: {
   report: Breakdown;
   analysis: Analysis;
   selection: SampleSelection;
   payout: string;
-  selectedRange: number;
+  selected: BreakdownSelectionState;
   onSelectRange: (index: number) => void;
-  inspect: Inspect;
+  onSelectExperience: (fingerprint: string) => void;
+  draft: LinesDraft | undefined;
 }) {
-  const [limit, setLimit] = useState(8);
-  const [compare, setCompare] = useState(false);
-  const counts = rangeSeedCounts(analysis);
-  const distinctGridPct =
-    report.seeds > 0 ? (100 * report.grids) / report.seeds : 0;
-  const maxExpChance = Math.max(
-    0,
-    ...report.experiences.map((exp) => approximate(exp.chance)),
-  );
-
+  const poolView = selected.poolView ?? "ranges";
+  if (poolView === "natural") {
+    return (
+      <NaturalView
+        report={report}
+        analysis={analysis}
+        selection={selection}
+        payout={payout}
+        draft={draft}
+      />
+    );
+  }
+  const pct = (count: number) =>
+    report.seeds > 0
+      ? compact.format((100 * count) / report.seeds) + "% of seeds"
+      : undefined;
   return (
     <>
-      <dl className="analysis-kpis analysis-kpis-4">
-        <div>
-          <dt>Distinct seeds</dt>
-          <dd>{report.seeds.toLocaleString()}</dd>
-        </div>
-        <div>
-          <dt>Distinct grids</dt>
-          <dd>{report.grids.toLocaleString()}</dd>
-        </div>
-        <div>
-          <dt>Distinct patterns</dt>
-          <dd>{report.patterns.toLocaleString()}</dd>
-        </div>
-        <div>
-          <dt>Distinct experiences</dt>
-          <dd>{report.experiences.length.toLocaleString()}</dd>
-        </div>
-      </dl>
-
-      <section className="studio-preview-card">
-        <h3>Variety within payouts</h3>
-        <p>
-          Choose a range to inspect how retained seeds and weight are shared.
-        </p>
-        <div className="analysis-formula">
-          Distinct grids / seeds = {report.grids.toLocaleString()} ÷{" "}
-          {report.seeds.toLocaleString()} ={" "}
-          {report.seeds > 0 ? `${compact.format(distinctGridPct)}%` : "—"}
-        </div>
-        <div className="analysis-table-block">
-          <div className="analysis-arow analysis-arow-labels">
-            <span>Range</span>
-            <span>Seeds</span>
-            <span>Payouts</span>
-            <span>Chance</span>
-          </div>
-          {ranges.map(({ label }, index) => {
-            const range = analysis.final.ranges[index];
-            const seedCount = counts[index] ?? 0;
-            const payoutCount = range?.returns.length ?? 0;
-            const chosen = index === selectedRange;
-            return (
-              <button
-                key={label}
-                type="button"
-                className={`analysis-arow${chosen ? " chosen" : ""}`}
-                aria-pressed={chosen}
-                onClick={() => onSelectRange(index)}
-              >
-                <span>{label}</span>
-                <span>{seedCount.toLocaleString()}</span>
-                <span>{payoutCount || "—"}</span>
-                <span>{range ? <Exact value={range.probability} /> : "—"}</span>
-              </button>
-            );
-          })}
-        </div>
-        <p className="analysis-hint">
-          Different seeds can reveal the same grids. Patterns track winning
-          paths and positions. Experiences include recorded grids, awards, and
-          round progression.
-        </p>
-      </section>
-
-      {report.experiences.length > 0 && (
-        <section className="studio-preview-card">
-          <h3>Experience concentration</h3>
-          <p>Relative assigned probability across retained experiences.</p>
-          <div
-            className="analysis-breakdown-list"
-            aria-label="Experiences by retained seed count"
-          >
-            {report.experiences.slice(0, limit).map((experience, index) => (
-              <ExperienceRow
-                key={experience.fingerprint}
-                experience={experience}
-                maxChance={maxExpChance}
-                color={modeColorAt(index)}
-                inspect={inspect}
-              />
-            ))}
-            {report.experiences.length > limit && (
-              <button
-                type="button"
-                className="studio-preview-outline analysis-small-btn"
-                onClick={() => setLimit((n) => n + 8)}
-              >
-                Show more experiences
-              </button>
-            )}
-          </div>
-        </section>
+      <Facts
+        figures
+        items={[
+          {
+            label: "Distinct seeds",
+            value: report.seeds.toLocaleString(),
+            detail: payout ? "at this payout" : "retained in this pool",
+          },
+          {
+            label: "Distinct grids",
+            value: report.grids.toLocaleString(),
+            detail: pct(report.grids),
+          },
+          {
+            label: "Distinct patterns",
+            value: report.patterns.toLocaleString(),
+            detail: "of wins and positions",
+          },
+          {
+            label: "Distinct experiences",
+            value: report.experiences.length.toLocaleString(),
+            detail: pct(report.experiences.length),
+          },
+        ]}
+      />
+      {poolView === "experiences" ? (
+        <Experiences
+          report={report}
+          selected={selected.selectedExperience}
+          select={onSelectExperience}
+        />
+      ) : (
+        <Ranges
+          analysis={analysis}
+          selected={selected.selectedPoolRange}
+          select={onSelectRange}
+        />
       )}
-
-      <section className="studio-preview-card">
-        <h3>Natural composition</h3>
-        {payout && report.seeds > 0 ? (
-          <>
-            <button
-              type="button"
-              className={
-                compare ? "studio-preview-outline" : "studio-preview-soft"
-              }
-              onClick={() => setCompare((shown) => !shown)}
-            >
-              {compare
-                ? "Close natural comparison"
-                : "Compare independent natural draws"}
-            </button>
-            {compare && (
-              <NaturalComparison selection={selection} payout={payout} />
-            )}
-          </>
-        ) : (
-          <p>
-            Choose an exact payout with retained seeds to compare its
-            composition.
-          </p>
-        )}
-      </section>
+      <p className="breakdown-footnote">
+        Different seeds can reveal the same grids. Patterns track winning paths
+        and positions. Experiences include grids, awards and round progression.
+      </p>
     </>
+  );
+}
+
+function Ranges({
+  analysis,
+  selected,
+  select,
+}: {
+  analysis: Analysis;
+  selected: number;
+  select: (index: number) => void;
+}) {
+  const counts = rangeSeedCounts(analysis);
+  const ranges = rangesForWager(analysis.wager);
+  const items = ranges.map(({ label }, index) => {
+    const range = analysis.final.ranges[index];
+    const seeds = counts[index] ?? 0;
+    return {
+      label,
+      seeds,
+      color: bucketColor(index),
+      payouts: range?.returns.length ?? 0,
+      chance: range?.probability,
+    };
+  });
+  return (
+    <section className="breakdown-panel">
+      <PanelHeading
+        title="Variety within payouts"
+        detail="Where the seeds are, and where the chance is"
+      />
+      <div className="breakdown-chart breakdown-twin">
+        <small>Seeds</small>
+        <Stack
+          segments={items.map((item) => ({ ...item, weight: item.seeds }))}
+        />
+        <small>Chance</small>
+        <Stack
+          segments={items.map((item) => ({
+            ...item,
+            weight: item.chance ? approximate(item.chance) : 0,
+          }))}
+        />
+      </div>
+      <div className="breakdown-rows breakdown-range-rows">
+        <RowHead labels={["Range", "Seeds", "Exact payouts", "Chance"]} />
+        {items.map(({ label, seeds, color, chance, payouts }, index) => {
+          const probability = chance ? <Exact value={chance} /> : "—";
+          return (
+            <DataRow
+              key={label}
+              selected={index === selected}
+              onSelect={() => select(index)}
+            >
+              <RowName
+                title={label}
+                icon={<Swatch color={color} />}
+                detail={
+                  <>
+                    {probability} chance · {payouts}{" "}
+                    {payouts === 1 ? "payout" : "payouts"}
+                  </>
+                }
+              />
+              <strong>{seeds.toLocaleString()}</strong>
+              <span>{payouts}</span>
+              <span>{probability}</span>
+            </DataRow>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
+export function rankExperiences(experiences: Breakdown["experiences"]) {
+  return [...experiences].sort(
+    (a, b) =>
+      b.events.length - a.events.length ||
+      approximate(b.chance) - approximate(a.chance) ||
+      a.fingerprint.localeCompare(b.fingerprint),
+  );
+}
+
+function Experiences({
+  report,
+  selected,
+  select,
+}: {
+  report: Breakdown;
+  selected: string | undefined;
+  select: (fingerprint: string) => void;
+}) {
+  const [limit, setLimit] = useState(8);
+  const experiences = useMemo(
+    () => rankExperiences(report.experiences),
+    [report.experiences],
+  );
+  const active =
+    experiences.find(({ fingerprint }) => fingerprint === selected) ??
+    experiences[0];
+  const max = experiences.reduce(
+    (largest, item) => Math.max(largest, approximate(item.chance)),
+    0,
+  );
+  return (
+    <section className="breakdown-panel">
+      <PanelHeading
+        title="Experience concentration"
+        detail="Most retained seeds first"
+      />
+      {experiences.length === 0 ? (
+        <EmptyBreakdown title="No retained experiences">
+          Choose a payout with retained seeds.
+        </EmptyBreakdown>
+      ) : (
+        <div className="breakdown-rows breakdown-experience-rows">
+          <RowHead
+            labels={["Experience", "Seeds", "Assigned probability", "Chance"]}
+          />
+          {experiences.slice(0, limit).map((item) => (
+            <DataRow
+              key={item.fingerprint}
+              selected={item === active}
+              onSelect={() => select(item.fingerprint)}
+            >
+              <RowName
+                title={<code>{item.fingerprint.slice(0, 10)}</code>}
+                id={item.fingerprint}
+                detail={
+                  item.events.length +
+                  (item.events.length === 1 ? " seed" : " seeds")
+                }
+              />
+              <span>{item.events.length.toLocaleString()}</span>
+              <Bar
+                width={max > 0 ? (100 * approximate(item.chance)) / max : 0}
+                color={item === active ? "var(--color-foreground)" : neutral}
+              />
+              <strong>
+                <Exact value={item.chance} digits={4} />
+              </strong>
+            </DataRow>
+          ))}
+        </div>
+      )}
+      {experiences.length > limit && (
+        <div className="breakdown-more">
+          <button
+            type="button"
+            className="button"
+            onClick={() => setLimit((n) => n + 8)}
+          >
+            Show more experiences
+          </button>
+        </div>
+      )}
+    </section>
   );
 }

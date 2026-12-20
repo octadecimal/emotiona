@@ -986,10 +986,15 @@ test("renders dynamic PaylineHeatmap and EventInspector in Analyze and reports e
   await assertNoHorizontalOverflow(page);
 
   await page
-    .getByRole("button", { name: /^Inspect award event/u })
+    .getByRole("region", { name: "Paylines", exact: true })
+    .getByRole("button")
     .first()
     .click();
   const eventInspector = utilityPanel(page, "Symbols & Lines");
+  await eventInspector
+    .getByRole("button", { name: /^Inspect award event/u })
+    .first()
+    .click();
   const eventGrid = eventInspector.locator("table.analysis-event-grid");
   await expect(eventGrid).toBeVisible({ timeout: 15_000 });
   await expect(eventGrid).toHaveAttribute("data-dense", "true");

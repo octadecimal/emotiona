@@ -861,7 +861,7 @@ export const quickTourEntries: readonly QuickTourStepEntry[] = [
           signal,
         );
         const symbolsToggle = ctx.resolveTarget(
-          '[data-tour="analyze-breakdown-symbols"] button',
+          '[data-tour="analyze-breakdown-symbols-tab"]',
         );
         if (
           symbolsToggle &&
@@ -876,9 +876,15 @@ export const quickTourEntries: readonly QuickTourStepEntry[] = [
         {
           type: "click",
           selector:
-            '[data-tour="analyze-breakdown-symbols"] button.analysis-arow',
+            '[data-tour="analyze-breakdown-symbols"] button.breakdown-row',
           moveMs: 460,
           afterMs: 950,
+        },
+        {
+          type: "custom",
+          run: async (ctx, signal) => {
+            await ctx.closeSheet?.(signal);
+          },
         },
         {
           type: "click",

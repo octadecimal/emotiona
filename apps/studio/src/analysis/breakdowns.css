@@ -1,0 +1,840 @@
+/* Analyze breakdowns and their stage inspector */
+.analysis-breakdown,
+.breakdown-inspector {
+  font-size: var(--text-body);
+  line-height: 20px;
+  font-variant-numeric: tabular-nums;
+}
+.analysis-breakdown {
+  gap: 16px;
+}
+
+.analysis-breakdown small,
+.breakdown-inspector small,
+.breakdown-footnote {
+  color: var(--color-muted);
+  font-size: var(--text-label);
+  line-height: 16px;
+}
+
+.breakdown-setup {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 10px 16px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-panel);
+  background: var(--color-card);
+}
+.breakdown-payout {
+  display: flex;
+  align-items: center;
+  height: var(--control-height);
+  padding-left: 10px;
+  border: 1px solid var(--color-line-strong);
+  border-radius: var(--radius-control);
+  background: var(--color-input);
+}
+.studio-preview .breakdown-payout > select {
+  width: auto;
+  min-height: 0;
+  height: 100%;
+  border: 0;
+  padding: 0 8px;
+  background: transparent;
+  font-weight: var(--font-weight-medium);
+}
+.breakdown-seed-count {
+  flex: 1;
+}
+.breakdown-tabs {
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-control);
+  background: var(--color-input);
+}
+.studio-preview .breakdown-tabs button {
+  min-height: calc(var(--control-height) - 6px);
+  padding: 0 10px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--color-muted);
+  font-size: var(--text-label);
+  font-weight: var(--font-weight-medium);
+  white-space: nowrap;
+}
+.studio-preview .breakdown-tabs button:hover {
+  background: var(--color-row-hover);
+}
+.studio-preview .breakdown-tabs button[aria-pressed="true"] {
+  background: var(--color-raised);
+  color: var(--color-foreground);
+  box-shadow: inset 0 -2px var(--color-action);
+}
+
+.breakdown-panel,
+.breakdown-figures {
+  min-width: 0;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-panel);
+  background: var(--color-card);
+}
+.breakdown-panel-heading {
+  min-height: 48px;
+  padding: 0 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.breakdown-panel-heading h2,
+.breakdown-inspector h2,
+.breakdown-inspector h3 {
+  margin: 0;
+  font-size: var(--text-heading);
+  font-weight: var(--font-weight-bold);
+  line-height: 20px;
+  letter-spacing: -0.1px;
+}
+.breakdown-chart {
+  padding: 0 16px 12px;
+}
+.breakdown-stack {
+  display: flex;
+  gap: 2px;
+  height: 14px;
+  align-items: stretch;
+  border-radius: var(--radius-chip);
+  background: var(--color-input);
+}
+.breakdown-stack > i {
+  position: relative;
+  min-width: 0;
+}
+.breakdown-stack > i:first-child {
+  border-radius: 4px 0 0 4px;
+}
+.breakdown-stack > i:last-child {
+  border-radius: 0 4px 4px 0;
+}
+.breakdown-stack:has([data-selected]) {
+  margin-bottom: 8px;
+}
+.breakdown-stack > i[data-selected]::after {
+  position: absolute;
+  right: 0;
+  bottom: -6px;
+  left: 0;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--color-foreground);
+  content: "";
+}
+.breakdown-bar {
+  display: flex;
+  width: 100%;
+  height: 6px;
+  border-radius: 3px;
+  overflow: hidden;
+  background: var(--color-input);
+}
+.breakdown-bar i {
+  height: 100%;
+}
+.breakdown-swatch {
+  display: inline-block;
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+}
+.breakdown-twin {
+  display: grid;
+  grid-template-columns: 46px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px 10px;
+}
+.breakdown-row {
+  display: grid;
+  grid-template-columns: var(--breakdown-columns);
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: var(--row-height);
+  padding: 0 16px;
+  border-top: 1px solid var(--color-line);
+  color: var(--color-secondary);
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+.breakdown-symbol-rows {
+  --breakdown-columns: minmax(0, 1fr) 36% 16% 18%;
+}
+.breakdown-award-rows {
+  --breakdown-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 0.85fr) 20%
+    minmax(50px, auto) minmax(72px, auto);
+}
+.breakdown-mode-rows {
+  --breakdown-columns: minmax(0, 1fr) 28% 16% 17% 15%;
+}
+.breakdown-range-rows {
+  --breakdown-columns: minmax(0, 1fr) minmax(48px, auto) minmax(84px, auto)
+    minmax(60px, auto);
+}
+.breakdown-experience-rows {
+  --breakdown-columns: minmax(0, 1fr) minmax(50px, auto) 42% minmax(60px, auto);
+}
+.breakdown-natural-rows {
+  --breakdown-columns: minmax(0, 1fr) 26% 16% 16%;
+}
+.breakdown-award-rows,
+.breakdown-experience-rows {
+  --row-height: 36px;
+}
+.breakdown-natural-rows {
+  --row-height: 44px;
+}
+.breakdown-row > :first-child,
+.breakdown-award-rows .breakdown-row > :nth-child(2),
+.breakdown-award-rows .breakdown-row > :nth-child(3) {
+  text-align: left;
+}
+.breakdown-row strong {
+  color: var(--color-foreground);
+  font-weight: var(--font-weight-medium);
+}
+.breakdown-row-head {
+  min-height: 34px;
+  color: var(--color-muted);
+  font-size: var(--text-label);
+  font-weight: var(--font-weight-medium);
+}
+.breakdown-row-head
+  > :nth-child(2):where(
+    .breakdown-symbol-rows *,
+    .breakdown-mode-rows *,
+    .breakdown-natural-rows *
+  ),
+.breakdown-row-head > :nth-child(3):where(.breakdown-experience-rows *),
+.breakdown-row-head > :nth-child(4):where(.breakdown-award-rows *) {
+  text-align: left;
+}
+.studio-preview .analysis-breakdown button.breakdown-row {
+  border-radius: 0;
+  background: transparent;
+}
+.studio-preview .analysis-breakdown button.breakdown-row:hover {
+  background: var(--color-row-hover);
+}
+.studio-preview .analysis-breakdown button.breakdown-row[aria-pressed="true"] {
+  background: var(--color-raised);
+  color: var(--color-secondary);
+  box-shadow: inset 2px 0 var(--color-action);
+}
+.studio-preview .analysis-breakdown button.breakdown-row:focus-visible {
+  outline-offset: -3px;
+}
+.studio-preview
+  .analysis-breakdown
+  .breakdown-rows:not(:has(+ .breakdown-more))
+  > button.breakdown-row:last-child,
+.breakdown-row:last-child {
+  border-radius: 0 0 var(--radius-panel) var(--radius-panel);
+}
+.breakdown-row-name {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  min-width: 0;
+}
+.breakdown-row-name > span {
+  min-width: 0;
+}
+.breakdown-row .breakdown-phone-detail {
+  display: none;
+}
+.breakdown-total strong {
+  font-weight: var(--font-weight-bold);
+}
+.breakdown-more {
+  display: grid;
+  justify-items: center;
+  padding: 4px 16px;
+  border-top: 1px solid var(--color-line);
+}
+.breakdown-line-mark {
+  flex: none;
+  width: 40px;
+  height: 24px;
+}
+
+.analysis-breakdown .analysis-linegrid {
+  gap: 4px;
+  min-height: 0;
+  padding: 6px;
+  margin: 0;
+  background: var(--color-input);
+}
+.analysis-breakdown .analysis-linegrid-cell {
+  position: relative;
+  min-height: 44px;
+  border: 0;
+  border-radius: var(--radius-chip);
+  background: var(--color-input);
+}
+.analysis-breakdown .analysis-linegrid-cell.on {
+  box-shadow: none;
+}
+.analysis-breakdown .analysis-linegrid-cell.is-inactive {
+  border: 1px dashed var(--color-line-strong);
+  background: transparent;
+  opacity: 1;
+}
+.analysis-breakdown
+  .analysis-linegrid[data-dense="true"]
+  .analysis-linegrid-cell {
+  min-height: 32px;
+}
+.analysis-breakdown .analysis-heat-val {
+  position: absolute;
+  top: 4px;
+  left: 8px;
+  padding: 0 3px;
+  font: inherit;
+  line-height: 16px;
+  background: var(--color-input);
+}
+.analysis-breakdown .analysis-linegrid-svg {
+  inset: 6px;
+  width: calc(100% - 12px);
+  height: calc(100% - 12px);
+}
+
+.breakdown-figures {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  margin: 0;
+}
+.breakdown-figures > div {
+  padding: 10px 16px;
+  min-width: 0;
+}
+.breakdown-figures > div + div {
+  border-left: 1px solid var(--color-line);
+}
+.breakdown-figures dt,
+.breakdown-facts dt {
+  color: var(--color-muted);
+  font-size: var(--text-label);
+}
+.breakdown-figures dd {
+  margin: 0;
+  color: var(--color-foreground);
+  font-size: var(--text-figure);
+  font-weight: var(--font-weight-bold);
+  line-height: 26px;
+  letter-spacing: -0.3px;
+  overflow-wrap: anywhere;
+}
+.breakdown-figures small {
+  display: block;
+  font-weight: var(--font-weight-normal);
+  letter-spacing: 0;
+}
+.breakdown-facts {
+  display: grid;
+  margin: 0;
+}
+.breakdown-facts > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  padding: 5px 0;
+  border-bottom: 1px solid var(--color-line);
+}
+.breakdown-facts dd {
+  margin: 0;
+  text-align: right;
+  font-weight: var(--font-weight-medium);
+}
+
+.breakdown-empty {
+  justify-content: center;
+  gap: 8px;
+  max-width: 420px;
+  min-height: 148px;
+  padding: 20px 16px;
+}
+.breakdown-notice {
+  padding: 12px 16px;
+}
+.breakdown-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  background: var(--color-card);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-control);
+  color: var(--color-secondary);
+}
+.breakdown-notice strong {
+  color: var(--color-foreground);
+}
+.breakdown-skeleton {
+  display: grid;
+  gap: 12px;
+  padding: 12px 16px 16px;
+}
+.breakdown-legend,
+.breakdown-legend > span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.breakdown-legend {
+  color: var(--color-muted);
+  font-size: var(--text-label);
+  gap: 14px;
+}
+.breakdown-legend > :first-child i,
+.breakdown-pair > :first-child {
+  opacity: 0.38;
+}
+.breakdown-pair {
+  display: grid;
+  gap: 3px;
+}
+.breakdown-natural-rows small {
+  display: block;
+}
+.breakdown-natural-rows strong > small {
+  display: none;
+}
+
+.breakdown-inspector {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+.breakdown-inspector-tabs {
+  margin-bottom: 2px;
+}
+.breakdown-inspector-tabs .breakdown-tabs {
+  border: 0;
+  border-bottom: 1px solid var(--color-line);
+  border-radius: 0;
+  padding: 0;
+  background: none;
+}
+.studio-preview .breakdown-inspector-tabs .breakdown-tabs button {
+  min-height: 36px;
+  border-radius: 0;
+}
+.studio-preview
+  .breakdown-inspector-tabs
+  .breakdown-tabs
+  button[aria-pressed="true"] {
+  background: none;
+}
+.breakdown-inspector-heading {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.breakdown-inspector-heading .breakdown-swatch {
+  width: 14px;
+  height: 14px;
+}
+.breakdown-inspector-heading
+  :is(.analysis-symbol-icon-lg, .analysis-symbol-fallback-lg) {
+  width: 48px;
+  height: 48px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-control);
+  background: linear-gradient(var(--color-tile-top), var(--color-tile-bottom));
+}
+.breakdown-inspector .breakdown-figures {
+  gap: 8px;
+  background: none;
+  border: 0;
+}
+.breakdown-inspector .breakdown-figures > div {
+  padding: 8px 10px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: var(--color-input);
+}
+.breakdown-inspector .breakdown-figures dd {
+  font-size: var(--text-heading);
+  line-height: 20px;
+}
+.breakdown-detail-list {
+  display: grid;
+  min-width: 0;
+  gap: 6px;
+}
+.breakdown-detail-list > header {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+}
+.breakdown-detail-list h3.ui-eyebrow {
+  font-size: var(--text-eyebrow);
+  color: var(--color-muted);
+}
+.studio-preview .breakdown-detail-list details > summary {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr) auto;
+  width: 100%;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--control-height);
+  cursor: pointer;
+  color: var(--color-foreground);
+}
+.breakdown-detail-list summary::before {
+  content: "›";
+  color: var(--color-muted);
+}
+.breakdown-detail-list details[open] summary::before {
+  transform: rotate(90deg);
+}
+.breakdown-detail-list .breakdown-award-caption {
+  grid-column: 3;
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0 6px;
+}
+.breakdown-detail-list summary > .breakdown-bar {
+  grid-column: 2 / -1;
+}
+.breakdown-detail-list
+  summary
+  :is(
+    .analysis-symbol-icon,
+    .analysis-symbol-icon .studio-symbol-glyph,
+    .analysis-symbol-icon svg
+  ) {
+  width: 16px;
+  height: 16px;
+}
+.breakdown-detail-list details {
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--color-line);
+}
+.breakdown-detail-list code {
+  color: var(--color-secondary);
+  overflow-wrap: anywhere;
+}
+.breakdown-inspector .analysis-event-actions {
+  display: grid;
+  gap: 0;
+}
+.breakdown-event-row {
+  display: flex;
+  width: 100%;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--control-height);
+  padding: 0 6px;
+  border-bottom: 1px solid var(--color-line);
+  text-align: left;
+}
+.breakdown-event-row:hover {
+  background: var(--color-row-hover);
+}
+.breakdown-event-row strong {
+  margin-inline-end: auto;
+}
+.breakdown-event-row::after {
+  content: "›" / "";
+  color: var(--color-muted);
+}
+.studio-preview .breakdown-exact-toggle {
+  display: inline-block;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline dotted var(--color-muted);
+  text-underline-offset: 3px;
+}
+.breakdown-exact > small {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.breakdown-event-unavailable {
+  display: grid;
+  gap: 2px;
+  padding: 5px 6px;
+}
+.breakdown-inspector-action {
+  justify-self: start;
+}
+.breakdown-event-back.button {
+  display: none;
+  justify-self: start;
+  padding-left: 0;
+}
+.breakdown-inspector .analysis-event-inspector {
+  gap: 12px;
+}
+.breakdown-inspector .analysis-event-inspector > .analysis-kv-row {
+  margin-bottom: -12px;
+}
+.breakdown-inspector .analysis-event-inspector > .analysis-event-actions {
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 8px;
+}
+.breakdown-inspector
+  .analysis-event-inspector
+  > .analysis-event-actions
+  button {
+  min-width: 0;
+}
+.breakdown-event-no-grid {
+  padding: 12px;
+  border-radius: var(--radius-control);
+  background: var(--color-input);
+  color: var(--color-secondary);
+}
+.breakdown-inspector .analysis-event-grid {
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 3px;
+  margin: -3px;
+  width: calc(100% + 6px);
+}
+.breakdown-inspector .analysis-event-grid caption {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.breakdown-inspector .analysis-event-grid td {
+  height: 44px;
+  min-width: 0;
+  padding: 0;
+  border-radius: var(--radius-control);
+  background: var(--color-input);
+}
+.breakdown-inspector .analysis-event-grid[data-dense="true"] td {
+  height: 32px;
+}
+.breakdown-inspector .analysis-event-grid td.is-inactive {
+  background: transparent;
+  border-color: var(--color-line-strong);
+  opacity: 1;
+}
+.breakdown-coin {
+  display: grid;
+  align-content: center;
+  line-height: 15px;
+}
+.breakdown-inspector .analysis-event-grid .analysis-symbol-icon {
+  margin: auto;
+}
+.breakdown-inspector {
+  --breakdown-event-art: 24px;
+}
+.breakdown-inspector .analysis-event-grid[data-dense="true"] {
+  --breakdown-event-art: 18px;
+}
+.breakdown-inspector
+  .analysis-event-grid
+  :is(
+    .analysis-symbol-icon,
+    .analysis-symbol-icon .studio-symbol-glyph,
+    .analysis-symbol-icon svg
+  ) {
+  width: var(--breakdown-event-art);
+  height: var(--breakdown-event-art);
+}
+.breakdown-inspector
+  .breakdown-inspector-heading
+  .analysis-symbol-icon-lg
+  :is(.studio-symbol-glyph, svg) {
+  width: 30px;
+  height: 30px;
+}
+.breakdown-inspector
+  .analysis-event-grid[data-dense="true"]
+  .analysis-symbol-icon {
+  width: 18px;
+  height: 18px;
+}
+
+@media (max-width: 899px) {
+  .breakdown-inspector[data-event] .breakdown-inspector-tabs {
+    display: none;
+  }
+  .breakdown-inspector[data-event] .breakdown-event-back {
+    display: inline-flex;
+  }
+}
+
+@media (max-width: 640px) {
+  .breakdown-inspector {
+    --breakdown-event-art: 28px;
+  }
+  .studio-preview
+    .analysis-breakdown
+    button.breakdown-row[aria-pressed="true"] {
+    box-shadow: inset 3px 0 var(--color-action);
+  }
+  .analysis-breakdown {
+    gap: 12px;
+  }
+  .breakdown-seed-count {
+    display: none;
+  }
+  .breakdown-setup {
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 0;
+    border: 0;
+    background: none;
+  }
+  .breakdown-setup .breakdown-tabs {
+    flex-basis: 100%;
+  }
+  .breakdown-setup .breakdown-tabs button {
+    flex: 1;
+    font-size: 13px;
+  }
+  .studio-preview .breakdown-tabs button {
+    min-height: var(--control-height);
+  }
+  .breakdown-panel-heading {
+    min-height: 44px;
+    padding: 0 14px;
+    flex-wrap: wrap;
+  }
+  .breakdown-panel-heading small {
+    text-align: right;
+  }
+  .breakdown-chart {
+    padding: 2px 14px 14px;
+  }
+  .breakdown-rows .breakdown-row-head {
+    display: none;
+  }
+  .breakdown-rows .breakdown-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    min-height: var(--row-height-phone);
+    padding: 6px 14px;
+  }
+  .breakdown-rows button.breakdown-row {
+    grid-template-columns: minmax(0, 1fr) auto 8px;
+  }
+  .breakdown-rows button.breakdown-row::after {
+    color: var(--color-muted);
+    content: "›" / "";
+  }
+  .breakdown-rows .breakdown-row > :not(:first-child, :last-child) {
+    display: none;
+  }
+  .breakdown-range-rows .breakdown-row > :nth-child(2) {
+    display: block;
+  }
+  .breakdown-range-rows .breakdown-row > :last-child {
+    display: none;
+  }
+  .breakdown-row .breakdown-phone-detail {
+    display: block;
+  }
+  .breakdown-row strong {
+    font-size: var(--text-body);
+  }
+  .breakdown-rows button.breakdown-row > strong {
+    font-size: 16px;
+    font-weight: var(--font-weight-bold);
+  }
+  .breakdown-total {
+    font-size: var(--text-label);
+  }
+  .breakdown-row .breakdown-swatch {
+    width: 12px;
+    height: 12px;
+  }
+  .breakdown-row .analysis-symbol-icon,
+  .breakdown-row .analysis-symbol-icon .studio-symbol-glyph,
+  .breakdown-row .analysis-symbol-icon .studio-symbol-glyph svg {
+    width: 26px;
+    height: 26px;
+  }
+  .breakdown-line-mark {
+    width: 36px;
+    height: 22px;
+  }
+  .analysis-breakdown .analysis-linegrid-cell {
+    min-height: 48px;
+  }
+  .analysis-breakdown .breakdown-figures[data-count="4"] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-auto-flow: row;
+  }
+  .analysis-breakdown .breakdown-figures[data-count="4"] > :nth-child(3) {
+    border-left: 0;
+  }
+  .analysis-breakdown .breakdown-figures[data-count="4"] > :nth-child(n + 3) {
+    border-top: 1px solid var(--color-line);
+  }
+  .breakdown-figures > div {
+    padding: 10px 14px;
+  }
+  .analysis-breakdown .breakdown-figures dd {
+    font-size: 20px;
+  }
+  .analysis-breakdown .breakdown-figures small {
+    display: none;
+  }
+  .breakdown-natural-rows .breakdown-row > .breakdown-pair {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+  .breakdown-natural-rows strong > small {
+    display: block;
+  }
+  .breakdown-natural-rows .breakdown-row {
+    padding-block: 10px 12px;
+    gap: 8px;
+  }
+  .breakdown-natural-rows .breakdown-row > :last-child {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .studio-preview .breakdown-inspector-tabs .breakdown-tabs button {
+    min-height: var(--control-height);
+  }
+  .breakdown-inspector-action {
+    justify-self: stretch;
+  }
+  .breakdown-inspector .analysis-event-grid td {
+    height: 52px;
+  }
+}
+
+@media (max-width: 385px) {
+  .breakdown-setup .breakdown-tabs button {
+    padding-inline: 7px;
+  }
+}
