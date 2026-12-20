@@ -423,7 +423,7 @@ async fn heavy_workloads_share_the_pool_while_http_and_sqlite_stay_responsive() 
     let service = Service::start(&site, &pool).await;
     let client = &service.client;
     let run = Finished::run(client, generation(1, 24)).await;
-    // A second process has no warm checkpoints, so its trace restores one.
+    // A second process has no warm checkpoints, so its progress restores one.
     let cold = Service::start(&site, &pool).await;
 
     let saturated = Saturated::new(&pool);
@@ -447,7 +447,7 @@ async fn heavy_workloads_share_the_pool_while_http_and_sqlite_stay_responsive() 
         (
             "cold restore",
             cold.client
-                .spawn("GET", format!("{}/trace/0", run.path), Value::Null),
+                .spawn("GET", format!("{}/progress", run.path), Value::Null),
         ),
     ];
     client

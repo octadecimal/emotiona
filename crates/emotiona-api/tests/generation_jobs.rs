@@ -768,6 +768,7 @@ async fn exhausted_run_extends_once_and_reclassifies_with_private_replay() {
         "/result",
         "/progress",
         "/trace/0",
+        "/kept-seeds",
         "/compatible",
     ] {
         assert_eq!(
@@ -1287,6 +1288,28 @@ async fn per_bucket_lifecycle_pause_resume_extend_reclassify_and_slim_progress()
     .await;
     assert_eq!(fit_prog_status, 200);
     assert_no_forbidden_keys(&fitted_progress, FORBIDDEN_PROGRESS_KEYS);
+
+    // Refined weights keep the same evidence, so they list the same seeds.
+    let (kept_status, kept) = network(
+        address,
+        "GET",
+        &format!("{path}/kept-seeds"),
+        &owner,
+        Value::Null,
+    )
+    .await;
+    let (refined_status, refined) = network(
+        address,
+        "GET",
+        &format!("{fitted_path}/kept-seeds"),
+        &owner,
+        Value::Null,
+    )
+    .await;
+    assert_eq!((kept_status, refined_status), (200, 200));
+    assert!(!kept["buckets"].as_array().unwrap().is_empty());
+    assert_eq!(refined["buckets"], kept["buckets"]);
+    assert_ne!(refined["resultDigest"], kept["resultDigest"]);
 
     // Trace replay works for a retained ordinal.
     let first_ordinal = result_buckets[0]["outcomes"][0]["ordinal"]

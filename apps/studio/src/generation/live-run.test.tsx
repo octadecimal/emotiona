@@ -11,6 +11,7 @@ const clientMocks = vi.hoisted(() => ({
   readGenerationInput: vi.fn(),
   readGenerationProgress: vi.fn(),
   readGenerationResult: vi.fn(),
+  readGenerationKeptSeeds: vi.fn(),
   changeGenerationJob: vi.fn(),
 }));
 
@@ -23,6 +24,7 @@ vi.mock("../runs/client", async (importOriginal) => {
     readGenerationInput: clientMocks.readGenerationInput,
     readGenerationProgress: clientMocks.readGenerationProgress,
     readGenerationResult: clientMocks.readGenerationResult,
+    readGenerationKeptSeeds: clientMocks.readGenerationKeptSeeds,
     changeGenerationJob: clientMocks.changeGenerationJob,
   };
 });
@@ -124,6 +126,9 @@ describe("useLiveGeneration terminal result frame delivery", () => {
     vi.clearAllMocks();
     clientMocks.requireGenerationOwner.mockResolvedValue(undefined);
     clientMocks.readGenerationInput.mockResolvedValue(inputArtifact);
+    clientMocks.readGenerationKeptSeeds.mockRejectedValue(
+      new Error("unavailable"),
+    );
   });
 
   afterEach(() => {
@@ -177,6 +182,78 @@ describe("useLiveGeneration terminal result frame delivery", () => {
     });
     unmount();
   });
+
+  it.each(["available", "unavailable"])(
+    "delivers the result at once while its award splits are %s",
+    async (splits) => {
+      const seed = (ordinal: number, seedTag: string) => ({
+        ordinal,
+        seedTag,
+        payout: "0",
+        split: { base: "0", feature: "0" },
+      });
+      let resolveKept!: (value: { digest: string; data: unknown }) => void;
+      let rejectKept!: (error: Error) => void;
+      clientMocks.readGenerationKeptSeeds.mockReturnValueOnce(
+        new Promise((resolve, reject) => {
+          resolveKept = resolve;
+          rejectKept = reject;
+        }),
+      );
+      clientMocks.readGenerationJob.mockResolvedValueOnce(
+        makeJob({ state: "succeeded", expiresAt: 1_900_000_000 }),
+      );
+      clientMocks.readGenerationResult.mockResolvedValueOnce({
+        digest: resultDigest,
+        data: terminalResultPayload,
+      });
+      const { result, unmount } = renderHook(() =>
+        useLiveGeneration(live, "generation-kept-splits", vi.fn()),
+      );
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      const latest = () =>
+        result.current.frames.at(-1)?.report.groups[0]?.buckets[0]?.latestKept;
+      const listed = [
+        { ordinal: 4, seedTag: "00000005", payout: 0n },
+        { ordinal: 0, seedTag: "00000001", payout: 0n },
+      ];
+      expect(result.current.settled).toBe(true);
+      expect(latest()).toEqual(listed);
+
+      await act(async () => {
+        if (splits === "available")
+          resolveKept({
+            digest: "4".repeat(64),
+            data: {
+              version: 1,
+              resultDigest,
+              buckets: [
+                {
+                  payout: "0",
+                  latestKept: [seed(4, "00000005"), seed(0, "00000001")],
+                },
+              ],
+            },
+          });
+        else rejectKept(new Error("unavailable"));
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(latest()).toEqual(
+        splits === "available"
+          ? listed.map((item) => ({
+              ...item,
+              split: { base: 0n, feature: 0n },
+            }))
+          : listed,
+      );
+      expect(result.current.frames).toHaveLength(1);
+      expect(result.current.issue).toBe("");
+      expect(clientMocks.readGenerationKeptSeeds).toHaveBeenCalledTimes(1);
+      unmount();
+    },
+  );
 
   it("delivers the queued pendingTerminal /result frame when slim /progress finishes after the job completes", async () => {
     let resolveProgress!: (value: { digest: string; data: unknown }) => void;

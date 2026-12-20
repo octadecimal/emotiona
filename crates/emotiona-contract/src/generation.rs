@@ -5,15 +5,17 @@ mod fit;
 mod pool;
 mod retention;
 mod sampling;
+mod split;
 
 pub use breakdown::Breakdown;
-pub use discovery::{Discovery, Outcome, SeedDecision, SeedDecisionReason};
+pub use discovery::{Discovery, Outcome, SeedDecision, SeedDecisionReason, checkpoint_lists};
 pub use fit::{
     Comparison, DiversityFit, DiversityFits, FIT_UNITS, Family, FitBlock, FitDiagnostics,
     FitPreferences, FitStop,
 };
 pub use pool::{Bucket, DiversityShortfall, PatternPins, Pool};
 pub use retention::RetentionPolicy;
+pub use split::{AwardSplit, KeptSeed, MAX_LATEST_KEPT};
 
 use crate::{
     Amount,

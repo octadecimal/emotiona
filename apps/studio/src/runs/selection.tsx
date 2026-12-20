@@ -8,7 +8,12 @@ import {
   readGenerationResult,
   requireGenerationOwner,
 } from "./client";
-import { generationRunHash, jobReport } from "./report";
+import {
+  generationRunHash,
+  jobReport,
+  lacksKeptSplits,
+  readKeptSplits,
+} from "./report";
 import type { GenerationReport } from "./report";
 import type { GenerationStorageMode } from "./live-state";
 
@@ -154,6 +159,24 @@ export function GenerationSelectionProvider({
       });
     return () => request.abort();
   }, [owner, restore, selection]);
+
+  useEffect(() => {
+    if (!selection?.run || !selection.report) return;
+    const { run, report } = selection;
+    if (!lacksKeptSplits(report)) return;
+    const request = new AbortController();
+    void readKeptSplits(report, run, request.signal)
+      .then((report) => {
+        if (!request.signal.aborted)
+          setSelection((previous) =>
+            previous === selection ? { run, report } : previous,
+          );
+      })
+      .catch(() => {
+        // The result stands without its splits.
+      });
+    return () => request.abort();
+  }, [selection]);
 
   useEffect(() => {
     if (storage === "memory") return;

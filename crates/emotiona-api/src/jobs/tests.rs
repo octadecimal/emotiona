@@ -17,6 +17,8 @@ use tokio::sync::{Semaphore, oneshot};
 
 use crate::{Auth, Clock};
 
+mod kept_seeds;
+
 use super::{
     Error, Result, generation,
     input::Submission,
@@ -1025,11 +1027,11 @@ fn wide_generation_recovery_timing() {
     let restored =
         generation::VerifiedProgress::restore_with_pool(bytes, hash, 4032, &checkpoint, &pool)
             .unwrap();
-    let progress = restored.evidence(None).unwrap();
+    let progress = restored.progress().unwrap();
     let cold_progress = started.elapsed();
     let warm = warm.unwrap();
     let started = Instant::now();
-    let warm_progress = warm.evidence(None).unwrap();
+    let warm_progress = warm.progress().unwrap();
     let warm_progress_time = started.elapsed();
     assert_eq!(progress, warm_progress);
     let progress: Value = serde_json::from_slice(&progress).unwrap();
@@ -1041,11 +1043,11 @@ fn wide_generation_recovery_timing() {
     let cold_trace =
         generation::VerifiedProgress::restore_with_pool(bytes, hash, 4032, &checkpoint, &pool)
             .unwrap()
-            .evidence(Some(ordinal))
+            .trace(ordinal)
             .unwrap();
     let cold_trace_time = started.elapsed();
     let started = Instant::now();
-    let warm_trace = warm.evidence(Some(ordinal)).unwrap();
+    let warm_trace = warm.trace(ordinal).unwrap();
     let warm_trace_time = started.elapsed();
     assert_eq!(cold_trace, warm_trace);
     eprintln!(

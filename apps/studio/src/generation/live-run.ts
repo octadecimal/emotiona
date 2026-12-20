@@ -25,6 +25,8 @@ import {
   generationRunHash,
   jobProgressReport,
   jobReport,
+  lacksKeptSplits,
+  readKeptSplits,
 } from "../runs/report";
 import type { GenerationReport } from "../runs/report";
 import { useGenerationSelection } from "../runs/selection";
@@ -409,6 +411,25 @@ export function useLiveGeneration(
       clock.current = observeDiscovery(clock.current, false, performance.now());
     };
   }, [attempt, busy, live, owner, storage]);
+
+  const last = frames.at(-1);
+  useEffect(() => {
+    if (!saved || !last || !lacksKeptSplits(last.report)) return;
+    const request = new AbortController();
+    void readKeptSplits(last.report, saved, request.signal)
+      .then((report) => {
+        if (!request.signal.aborted)
+          setFrames((frames) =>
+            frames.map((frame) =>
+              frame === last ? { ...frame, report } : frame,
+            ),
+          );
+      })
+      .catch(() => {
+        // The result stands without its splits.
+      });
+    return () => request.abort();
+  }, [last, saved]);
 
   async function control(action: "pause" | "resume" | "cancel") {
     if (mutation.current) return;

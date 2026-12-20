@@ -1,4 +1,8 @@
-use super::{Error, Generation, digest_hex, is_zero, retention::RetentionTracker};
+use super::{
+    Error, Generation, digest_hex, is_zero,
+    retention::RetentionTracker,
+    split::{AwardSplit, KeptSeed, MAX_LATEST_KEPT},
+};
 use crate::{
     Amount,
     compute::ComputePool,
@@ -59,7 +63,7 @@ pub struct SeedDecision {
 pub struct Discovery {
     run_hash: String,
     ranges: Vec<Range<u32>>,
-    outcomes: BTreeMap<u32, Outcome>,
+    outcomes: BTreeMap<u32, Kept>,
     unclassified_attempts: u32,
     maximum_return: Option<MaximumReturnStats>,
     tracker: Option<RetentionTracker>,
@@ -78,6 +82,14 @@ struct Checkpoint {
     maximum_return: Option<MaximumReturnStats>,
 }
 
+/// A retained outcome and its award split. The split stays out of `Outcome`,
+/// whose encoding is part of every result digest an archive records.
+#[derive(Clone, Debug)]
+struct Kept {
+    outcome: Outcome,
+    split: AwardSplit,
+}
+
 impl Discovery {
     pub fn scanned_ranges(&self) -> &[Range<u32>] {
         &self.ranges
@@ -91,11 +103,28 @@ impl Discovery {
     }
 
     pub fn outcomes(&self) -> impl ExactSizeIterator<Item = &Outcome> {
-        self.outcomes.values()
+        self.outcomes.values().map(|kept| &kept.outcome)
     }
 
     pub fn outcome_by_ordinal(&self, ordinal: u32) -> Option<&Outcome> {
-        self.outcomes.get(&ordinal)
+        self.outcomes.get(&ordinal).map(|kept| &kept.outcome)
+    }
+
+    /// Where a retained seed's payout was credited.
+    pub fn split(&self, ordinal: u32) -> Option<AwardSplit> {
+        self.outcomes.get(&ordinal).map(|kept| kept.split)
+    }
+
+    /// Up to [`MAX_LATEST_KEPT`] seeds for each payout, newest first.
+    pub fn latest_kept(&self) -> BTreeMap<Amount, Vec<KeptSeed>> {
+        let mut latest = BTreeMap::<Amount, Vec<KeptSeed>>::new();
+        for kept in self.outcomes.values().rev() {
+            let seeds = latest.entry(kept.outcome.payout).or_default();
+            if seeds.len() < MAX_LATEST_KEPT {
+                seeds.push(KeptSeed::new(&kept.outcome, kept.split));
+            }
+        }
+        latest
     }
 
     pub fn unclassified_attempts(&self) -> u32 {
@@ -288,9 +317,9 @@ impl Generation<'_> {
             }
             // Describing comes before a later seed's failure, so the first
             // error in ordinal order is the one reported.
-            for outcome in pool.par_map_ordered(&selected, |seed| self.materialize(seed)) {
-                let outcome = outcome?;
-                retained.insert(outcome.ordinal, outcome);
+            for kept in pool.par_map_ordered(&selected, |seed| self.materialize(seed)) {
+                let kept = kept?;
+                retained.insert(kept.outcome.ordinal, kept);
             }
             if let Some(error) = failure {
                 return Err(error);
@@ -349,21 +378,28 @@ impl Generation<'_> {
         })
     }
 
-    fn materialize(&self, selected: &Selected) -> Result<Outcome, Error> {
+    fn materialize(&self, selected: &Selected) -> Result<Kept, Error> {
         let &Selected {
             ordinal,
             payout,
             ref screened,
         } = selected;
         if let Some(round) = &screened.round {
-            return self.describe(ordinal, round, payout);
+            return self.keep(ordinal, round, payout);
         }
         let round = self.play(ordinal, None)?;
         // The complete ledger is authoritative: refuse a screen it contradicts.
         if settlement(&round) != screened.settlement {
             return Err(Error::InvalidTrace);
         }
-        self.describe(ordinal, &round, payout)
+        self.keep(ordinal, &round, payout)
+    }
+
+    fn keep(&self, ordinal: u32, round: &GeneratedRound, payout: Amount) -> Result<Kept, Error> {
+        Ok(Kept {
+            outcome: self.describe(ordinal, round, payout)?,
+            split: AwardSplit::of(round, payout)?,
+        })
     }
 
     pub fn merge(&self, discovery: &mut Discovery, shard: Discovery) -> Result<(), Error> {
@@ -398,10 +434,7 @@ impl Generation<'_> {
     /// Restore only from canonical ranges and the same frozen run. Replaying
     /// the bounded scanned positions checks both retained IDs and omissions.
     pub fn restore_with_pool(&self, bytes: &[u8], pool: &ComputePool) -> Result<Discovery, Error> {
-        if bytes.len() > MAX_CHECKPOINT_BYTES {
-            return Err(Error::InvalidCheckpoint);
-        }
-        let checkpoint: Checkpoint = serde_json::from_slice(bytes).map_err(Error::Encoding)?;
+        let checkpoint = read_checkpoint(bytes)?;
         self.check_run(&checkpoint.run_hash)?;
         if checkpoint.ranges.len() > self.settings.seed_budget as usize
             || !checkpoint
@@ -486,6 +519,41 @@ impl Generation<'_> {
         event_bytes: usize,
     ) -> Result<GeneratedRound, Error> {
         self.replay_with_event_budget(outcome, Some(event_bytes))
+    }
+
+    /// Replay a retained outcome and report it as a listed seed.
+    pub fn kept_seed(&self, outcome: &Outcome) -> Result<KeptSeed, Error> {
+        let split = AwardSplit::of(&self.replay(outcome)?, outcome.payout)?;
+        Ok(KeptSeed::new(outcome, split))
+    }
+
+    /// Play one seed a checkpoint lists, without scanning the seeds around it.
+    /// `None` means the checkpoint does not list the seed.
+    ///
+    /// A checkpoint holds no fingerprints, so this trusts its list: verify the
+    /// bytes against a saved digest first. Restoring is what proves the list.
+    pub fn replay_checkpointed(
+        &self,
+        bytes: &[u8],
+        ordinal: u32,
+        event_bytes: usize,
+    ) -> Result<Option<GeneratedRound>, Error> {
+        let checkpoint = read_checkpoint(bytes)?;
+        self.check_run(&checkpoint.run_hash)?;
+        if !checkpoint.retained_ordinals.contains(&ordinal) {
+            return Ok(None);
+        }
+        if ordinal >= self.settings.seed_budget {
+            return Err(Error::InvalidCheckpoint);
+        }
+        let round = self.play(ordinal, Some(event_bytes))?;
+        if !round
+            .allocation_payout()
+            .is_some_and(|payout| self.weights.contains(payout))
+        {
+            return Err(Error::InvalidTrace);
+        }
+        Ok(Some(round))
     }
 
     fn replay_with_event_budget(
@@ -994,6 +1062,18 @@ pub(super) fn revealed_grid(round: &GeneratedRound) -> Option<[[String; 3]; 5]> 
             }
             _ => None,
         })
+}
+
+fn read_checkpoint(bytes: &[u8]) -> Result<Checkpoint, Error> {
+    if bytes.len() > MAX_CHECKPOINT_BYTES {
+        return Err(Error::InvalidCheckpoint);
+    }
+    serde_json::from_slice(bytes).map_err(Error::Encoding)
+}
+
+/// Whether a checkpoint lists a seed as kept, without preparing its run.
+pub fn checkpoint_lists(bytes: &[u8], ordinal: u32) -> Result<bool, Error> {
+    Ok(read_checkpoint(bytes)?.retained_ordinals.contains(&ordinal))
 }
 
 fn joined_ranges(left: &[Range<u32>], right: &[Range<u32>]) -> Result<Vec<Range<u32>>, Error> {
