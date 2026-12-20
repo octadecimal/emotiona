@@ -289,12 +289,6 @@ export function VerifierApp() {
     }
   }
 
-  function handleOpenPhoneScope(trigger: HTMLButtonElement): void {
-    sheetTriggerRef.current = trigger;
-    setInspectorTab("scope");
-    setPhoneSheetOpen(true);
-  }
-
   const handleClosePhoneSheet = useCallback((): void => {
     setPhoneSheetOpen(false);
     const trigger = sheetTriggerRef.current;
@@ -589,7 +583,6 @@ export function VerifierApp() {
                         selectedStage={selectedStage}
                         onSelectStage={handleSelectStage}
                         isPhone={isPhone}
-                        onOpenScope={handleOpenPhoneScope}
                       />
                     </div>
                   )}
@@ -666,7 +659,6 @@ export function VerifierApp() {
                     selectedStage={selectedStage}
                     onSelectStage={handleSelectStage}
                     isPhone={isPhone}
-                    onOpenScope={handleOpenPhoneScope}
                   />
                 </div>
               )}

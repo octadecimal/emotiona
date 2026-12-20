@@ -122,21 +122,20 @@
   left: 0;
   right: 0;
   bottom: 0;
-  height: 170px;
-  opacity: 0.7;
+  height: 200px;
   z-index: 0;
   pointer-events: none;
   overflow: hidden;
   mask-image: linear-gradient(
     to bottom,
     transparent 0%,
-    rgba(0, 0, 0, 0.9) 38%,
+    rgba(0, 0, 0, 0.9) 42%,
     black 100%
   );
   -webkit-mask-image: linear-gradient(
     to bottom,
     transparent 0%,
-    rgba(0, 0, 0, 0.9) 38%,
+    rgba(0, 0, 0, 0.9) 42%,
     black 100%
   );
 }
@@ -601,18 +600,6 @@
 
 .verifier-hash-copy {
   flex: none;
-}
-
-.verifier-phone-scope-row {
-  display: flex;
-}
-
-.verifier-phone-scope-btn {
-  width: 100%;
-  justify-content: space-between;
-  border: 1px solid var(--color-line);
-  background: var(--color-card);
-  color: var(--color-foreground);
 }
 
 /* ---- Inspector Column (Desktop) & Bottom Sheet (Phone) ---- */

@@ -287,7 +287,9 @@ test("runs offline verification, Playtest, Round Replay, and Archive Files with 
   // Load bundled Composed Features (v8) sample inline with zero network requests.
   await page.getByRole("button", { name: /Composed Features/i }).click();
 
-  await expect(page.getByText("Every offline check passed")).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Every offline check passed" }),
+  ).toBeVisible();
 
   const expectedStages = [
     "container",
@@ -411,7 +413,9 @@ test("verifies uploaded valid v8 .tar and rejects tampered .tar with structured 
 
   // 1. Upload real Rust-generated v8 golden archive.
   await fileInput.setInputFiles(V8_FIXTURE_PATH);
-  await expect(page.getByText("Every offline check passed")).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Every offline check passed" }),
+  ).toBeVisible();
   await expect(page.getByRole("tab", { name: "Playtest" })).toBeEnabled();
   await expect(page.getByRole("tab", { name: "Round replay" })).toBeEnabled();
 
@@ -426,7 +430,9 @@ test("verifies uploaded valid v8 .tar and rejects tampered .tar with structured 
     buffer: tamperedBytes,
   });
 
-  await expect(page.getByText("Verification failed")).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Verification failed" }),
+  ).toBeVisible();
   await expect(
     page.locator('[data-stage][data-status="fail"]').first(),
   ).toBeVisible();
@@ -474,7 +480,9 @@ test("keeps the verifier within the viewport with 32px desktop controls and at l
   }
 
   await page.getByRole("button", { name: /Composed Features/i }).click();
-  await expect(page.getByText("Every offline check passed")).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Every offline check passed" }),
+  ).toBeVisible();
   await expectNoHorizontalOverflow(page);
 
   await expectControlHeight(

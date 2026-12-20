@@ -23,7 +23,6 @@ export interface ScorecardProps {
     trigger: HTMLButtonElement,
   ) => void;
   readonly isPhone?: boolean;
-  readonly onOpenScope?: (trigger: HTMLButtonElement) => void;
 }
 
 export function Scorecard({
@@ -34,7 +33,6 @@ export function Scorecard({
   selectedStage,
   onSelectStage,
   isPhone = false,
-  onOpenScope,
 }: ScorecardProps) {
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const copyTimerRef = useRef<number | null>(null);
@@ -248,19 +246,6 @@ export function Scorecard({
               );
             })}
           </div>
-        </div>
-      )}
-
-      {isPhone && onOpenScope !== undefined && (
-        <div className="verifier-phone-scope-row">
-          <button
-            type="button"
-            className="button verifier-phone-scope-btn"
-            onClick={(event) => onOpenScope(event.currentTarget)}
-          >
-            <span>Offline verification scope</span>
-            <ChevronRightIcon size={14} className="verifier-row-chevron" />
-          </button>
         </div>
       )}
     </section>
