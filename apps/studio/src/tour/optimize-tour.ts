@@ -124,7 +124,7 @@ export async function waitForGeneticReport(
   });
 }
 
-export async function waitForGeneticCandidatePreview(
+async function waitForGeneticCandidatePreview(
   draft: StudioDraft<LinesDraft>,
   signal: AbortSignal,
 ): Promise<void> {
@@ -171,6 +171,31 @@ export async function waitForGeneticCandidatePreview(
     signal.addEventListener("abort", onAbort, { once: true });
     check();
   });
+}
+
+export async function prepareChampionApply(
+  ctx: TourStepContext,
+  signal: AbortSignal,
+): Promise<void> {
+  await waitForGeneticCandidatePreview(asLinesDraft(ctx), signal);
+  if (signal.aborted) return;
+  const apply = ctx.resolveTarget('[data-tour="optimize-apply"]');
+  if (apply && !apply.closest(".studio-shell-dock")) return;
+
+  // The phone dock sits behind the tour card. Open the selected champion
+  // so the sheet owns both the Apply button and the tour's spotlight.
+  ctx
+    .resolveTarget(
+      '[data-tour="optimize-candidates"] button[aria-pressed="true"]',
+    )
+    ?.click();
+  await waitForSelector(
+    ctx,
+    apply
+      ? '.studio-inspector-sheet [data-tour="optimize-apply"]'
+      : '[data-tour="optimize-apply"]',
+    signal,
+  );
 }
 
 interface PriorityBaseline {
@@ -411,15 +436,8 @@ export const optimizeSteps: readonly TourStepDef[] = [
       const linesDraft = asLinesDraft(ctx);
       await waitForGeneticReport(linesDraft, signal);
       if (signal.aborted) return;
-      await waitForGeneticCandidatePreview(linesDraft, signal);
+      await prepareChampionApply(ctx, signal);
       if (signal.aborted) return;
-      if (!ctx.resolveTarget('[data-tour="optimize-apply"]')) {
-        const firstRow = ctx
-          .resolveTarget('[data-tour="optimize-candidates"]')
-          ?.querySelector<HTMLButtonElement>("button.studio-fit-row-trigger");
-        firstRow?.click();
-      }
-      await waitForSelector(ctx, '[data-tour="optimize-apply"]', signal);
       ctx
         .resolveTarget('[data-tour="optimize-apply"]')
         ?.scrollIntoView({ block: "nearest", inline: "nearest" });

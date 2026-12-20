@@ -472,7 +472,32 @@ test("runs Targets, Optimize, and Generate tours against the live API without le
   await expect(card).toContainText("Run an ephemeral evolution");
   const runButton = sandbox.locator('[data-tour="optimize-run"]');
   await expect(runButton).toBeVisible();
-  await runButton.click();
+  if (isMobile) {
+    await expect(runButton).toBeInViewport({ ratio: 1 });
+    await expect
+      .poll(() =>
+        runButton.evaluate((run) => {
+          const button = run.getBoundingClientRect();
+          const ring = document
+            .querySelector(".tour-v1-spotlight-ring")
+            ?.getBoundingClientRect();
+          const card = document
+            .querySelector('[data-tour-card="active"]')
+            ?.getBoundingClientRect();
+          return (
+            ring !== undefined &&
+            card !== undefined &&
+            card.bottom <= ring.top &&
+            ring.top <= button.top &&
+            ring.bottom >= button.bottom
+          );
+        }),
+      )
+      .toBe(true);
+    await runButton.tap();
+  } else {
+    await runButton.click();
+  }
 
   await expect(card).toContainText("Watch and scrub the evolution playback", {
     timeout: 60_000,

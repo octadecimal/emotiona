@@ -6,7 +6,7 @@ import type { Stage } from "../model/registry";
 import { targetView } from "../model/live-mix-display";
 import {
   ensureGeneticTourConfig,
-  waitForGeneticCandidatePreview,
+  prepareChampionApply,
   waitForGeneticReport,
 } from "./optimize-tour";
 import { isTourBootstrapRun } from "./sandbox-run";
@@ -588,22 +588,7 @@ export const quickTourEntries: readonly QuickTourStepEntry[] = [
         }
         await waitForGeneticReport(linesDraft, signal);
         if (signal.aborted) return;
-        await waitForGeneticCandidatePreview(linesDraft, signal);
-        if (signal.aborted) return;
-        if (!ctx.resolveTarget('[data-tour="optimize-apply"]')) {
-          ctx
-            .resolveTarget(
-              '[data-tour="optimize-candidates"] button[data-rank="1"]',
-            )
-            ?.click();
-        }
-        // On phones the open candidate sheet hides the genome behind it.
-        await waitForSelector(
-          ctx,
-          '[data-tour="optimize-genome"], [data-tour="optimize-apply"]',
-          signal,
-          5_000,
-        );
+        await prepareChampionApply(ctx, signal);
       },
       demoActions: [
         { type: "wait", ms: 900 },
