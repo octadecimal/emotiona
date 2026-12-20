@@ -418,25 +418,16 @@ Rules:
 
 ### Slice 16: Analyze › Parameter sweep
 
-- **Status:** in progress
+- **Status:** merged in #540
 - **Merge:** on green
 - **Depends on:** Slice 15
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/474 (100feeaccb53beabe04d49b4f7a9c78ca47b82f1) on Dec 19, 2026.
+Redesigned Parameter sweep with inline settings, a chart against the plan target, selectable result rows and a point inspector. The desktop header and phone dock carry the sweep action.
 
-Mockup: [Analyze › Parameter sweep](mockups/studio-redesign/16.html)
+Rules:
 
-**Outcome** A finished sweep shows its setup, its result and one action of its own.
-
-**Changes for members** The setup is one row above the result. The result is a line of natural RTP against the dashed target, then the same points as rows. The header action is "Adopt 1.25×", named for the selected point. An "Exploration only" chip replaces the paragraph.
-
-The slice covers:
-
-- The setup row, chart, point rows and point inspector in `analysis/parameter-sweep.tsx`.
-- "Adopt" calls `adoptSweepPoint` unchanged (Decision 12). It still refuses a stale revision and the centre point, and says why.
-- Before a sweep runs, the setup row and a filled "Run sweep" sit above today's explanatory content. The drawn empty state is Slice 17's.
-
-**Verify** Standard checks, with `studio-sweep.spec.ts` and `studio-tour.spec.ts`. Adopt a point, undo once to restore the draft, and redo. Adopting after the draft changed is refused.
+- Adopt through `adoptSweepPoint` in one undoable draft edit. The center and stale points remain ineligible for adoption.
+- Keep final RTP, volatility, feature entry, coverage and current-value reproduction available until Slice 17 moves their controls.
 
 ### Slice 17: Analyze › Sessions, Convergence and Compare runs
 
