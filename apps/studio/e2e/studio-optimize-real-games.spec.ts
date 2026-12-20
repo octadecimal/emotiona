@@ -111,7 +111,7 @@ test("co-evolves Ways Win Rules and Grid Effects refill + Collect coin weights c
   await page.getByRole("button", { name: "Start 5×3 Lines" }).click();
 
   // Configure Ways win rule.
-  await page.getByRole("button", { name: "Win Rules", exact: true }).click();
+  await page.getByRole("button", { name: "Win rules", exact: true }).click();
   await page.getByText("Configure win rules", { exact: true }).click();
   await page.getByRole("button", { name: "Enable custom layout" }).click();
   await page.getByText("rule-1 · Line", { exact: true }).click();

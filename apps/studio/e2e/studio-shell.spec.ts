@@ -5,9 +5,12 @@ import {
   clickStudioHome,
   closeDraftMenu,
   closePhonePanelSheet,
+  expectStageLoaded,
   expectUndoDisabled,
   isPhoneViewport,
+  openAccountMenu,
   openDraftMenu,
+  openStage,
   openUtilityPanel,
   redoDraft,
   undoDraft,
@@ -558,11 +561,9 @@ test("toggles full-width and centered desktop layouts from Game menu and persist
   await expect(toggle).toBeVisible();
   await expect(toggle).toHaveAttribute("aria-pressed", "true");
 
-  const widePadding = await content.evaluate((el) =>
-    parseFloat(getComputedStyle(el).paddingLeft),
-  );
-  expect(widePadding).toBeGreaterThanOrEqual(20);
-  expect(widePadding).toBeLessThanOrEqual(40);
+  const wideBox = await content.boundingBox();
+  expect(wideBox).not.toBeNull();
+  const wideWidth = wideBox!.width;
 
   await toggle.click();
   await expect(
@@ -571,11 +572,12 @@ test("toggles full-width and centered desktop layouts from Game menu and persist
   await expect(main).not.toHaveAttribute("data-wide");
   await closeDraftMenu(page);
 
-  const centeredPadding = await content.evaluate((el) =>
-    parseFloat(getComputedStyle(el).paddingLeft),
-  );
-  // At 1600px, centered 1160px leaves >100px padding per side inside the main column.
-  expect(centeredPadding).toBeGreaterThan(80);
+  const centeredBox = await content.boundingBox();
+  expect(centeredBox).not.toBeNull();
+  // At 1600px, centered max-width 1160px narrows the work column and shifts it inward.
+  expect(centeredBox!.width).toBeLessThanOrEqual(1162);
+  expect(centeredBox!.width).toBeLessThan(wideWidth - 100);
+  expect(centeredBox!.x).toBeGreaterThan(wideBox!.x + 60);
 
   await page.reload();
   await expect(main).not.toHaveAttribute("data-wide");
@@ -588,4 +590,141 @@ test("toggles full-width and centered desktop layouts from Game menu and persist
   await page.setViewportSize({ width: 1100, height: 720 });
   menu = await openDraftMenu(page);
   await expect(menu.getByRole("button", { name: /^Layout:/u })).toHaveCount(0);
+});
+
+test("locks Analyze and Export result-only sections without a result, keeps Parameter sweep and draft PAR sheet open, and supports keyboard navigation", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Start 5×3 Lines" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Overview", level: 1 }),
+  ).toBeVisible();
+
+  const phone = isPhoneViewport(page);
+
+  // Keyboard reachability across rail / stage bar items and menus.
+  const stagesNav = page.getByRole("navigation", { name: "Studio stages" });
+  const gameBtn = stagesNav.getByRole("button", { name: "Game", exact: true });
+  await gameBtn.focus();
+  await expect(gameBtn).toBeFocused();
+  if (!phone) {
+    // Tabbing through expanded Game sections reaches Targets and rail controls.
+    const targetsBtn = stagesNav.getByRole("button", {
+      name: "Targets",
+      exact: true,
+    });
+    await targetsBtn.focus();
+    await expect(targetsBtn).toBeFocused();
+    const menu = await openDraftMenu(page);
+    await expect(
+      menu.getByRole("button", { name: "Preferences", exact: true }),
+    ).toBeVisible();
+    await closeDraftMenu(page);
+    const accountMenu = await openAccountMenu(page);
+    await expect(
+      accountMenu.getByRole("button", { name: "Sign out", exact: true }),
+    ).toBeVisible();
+    await page.keyboard.press("Escape");
+  } else {
+    const more = await openDraftMenu(page);
+    await expect(
+      more.getByRole("button", { name: "Your account", exact: true }),
+    ).toBeVisible();
+    await expect(
+      more.getByRole("button", { name: "Sign out", exact: true }),
+    ).toBeVisible();
+    await closeDraftMenu(page);
+  }
+
+  // Without a result, Analyze opens on Parameter sweep and locked sections announce their reason.
+  await openStage(page, "Analyze");
+  await expect(
+    page.getByRole("heading", { name: "Parameter sweep", level: 1 }),
+  ).toBeVisible();
+  const analyzeNav = page.getByRole("navigation", { name: "Analysis views" });
+  const lockedOverview = analyzeNav.getByRole("button", {
+    name: "Overview",
+    exact: true,
+  });
+  await expect(lockedOverview).toHaveAttribute("aria-disabled", "true");
+  await expect(lockedOverview).toHaveAccessibleDescription(
+    /Generate or select a result first/u,
+  );
+  await expect(
+    analyzeNav.getByRole("button", { name: "Parameter sweep", exact: true }),
+  ).toBeEnabled();
+
+  // Without a result, Export opens on Readiness and draft PAR sheet opens normally; Package & Round replay are locked.
+  await openStage(page, "Export");
+  await expect(
+    page.getByRole("heading", { name: "Readiness", level: 1 }),
+  ).toBeVisible();
+  const exportNav = page.getByRole("navigation", { name: "Export views" });
+  const lockedPackage = exportNav.getByRole("button", {
+    name: "Package",
+    exact: true,
+  });
+  await expect(lockedPackage).toHaveAttribute("aria-disabled", "true");
+  await expect(lockedPackage).toHaveAccessibleDescription(
+    /Generate or select a result first/u,
+  );
+  await exportNav
+    .getByRole("button", { name: "PAR sheet", exact: true })
+    .click();
+  await expect(
+    page.getByRole("heading", { name: "PAR sheet", level: 1 }),
+  ).toBeVisible();
+});
+
+test("waits for a stored generation run to settle on a slow connection before locking Analyze or Export", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Start 5×3 Lines" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Overview", level: 1 }),
+  ).toBeVisible();
+
+  // Seed a stored run selection for the signed-in owner and delay /api/generation/jobs/* verification.
+  const owner = await page.evaluate(async () => {
+    const response = await fetch("/api/auth/me");
+    const body = (await response.json()) as { username: string };
+    return body.username;
+  });
+  const fakeRun = {
+    id: "a".repeat(32),
+    inputDigest: "b".repeat(64),
+    resultDigest: "c".repeat(64),
+  };
+  await page.evaluate(({ key, value }) => localStorage.setItem(key, value), {
+    key: `emotiona:generation-results:${owner}`,
+    value: JSON.stringify({ runs: [fakeRun], selected: fakeRun.id }),
+  });
+
+  let releaseVerify!: () => void;
+  const verifyGate = new Promise<void>((resolve) => {
+    releaseVerify = resolve;
+  });
+  await page.route(`**/api/generation/jobs/${fakeRun.id}**`, async (route) => {
+    await verifyGate;
+    await route.fulfill({ status: 404 });
+  });
+
+  // Direct link to Analyze on a slow connection does NOT show locked state while run selection is settling.
+  await page.goto("/?studio-preview=analyze");
+  await expectStageLoaded(page);
+  const analyzeNav = page.getByRole("navigation", { name: "Analysis views" });
+  const overviewBtn = analyzeNav.getByRole("button", {
+    name: "Overview",
+    exact: true,
+  });
+  await expect(overviewBtn).not.toHaveAttribute("aria-disabled", "true");
+
+  // Once verification finishes (404), it settles to locked and redirects cleanly to Parameter sweep.
+  releaseVerify();
+  await expect(
+    page.getByRole("heading", { name: "Parameter sweep", level: 1 }),
+  ).toBeVisible({ timeout: 15_000 });
+  await expect(overviewBtn).toHaveAttribute("aria-disabled", "true");
 });

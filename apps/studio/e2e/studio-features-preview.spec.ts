@@ -453,7 +453,7 @@ test("switches game modes with reactive ModeSelector, overrides per-mode section
   if (isPhoneViewport(page)) {
     const heights = await page.evaluate(() => {
       const modeEl = document.querySelector<HTMLElement>(
-        ".studio-preview-mode select",
+        ".studio-shell-mode select",
       );
       const buttons = Array.from(
         document.querySelectorAll<HTMLElement>(".studio-mode-bar button"),
@@ -753,11 +753,12 @@ test("composes Free Spins + Cascades + overridden Free Spins strips/paytable acr
     exact: true,
   });
   await expect(exportRegion).toBeVisible({ timeout: 15_000 });
+  const exportNav = page.getByRole("navigation", { name: "Export views" });
   await expect(
-    exportRegion.getByRole("button", { name: "Round replay", exact: true }),
+    exportNav.getByRole("button", { name: "Round replay", exact: true }),
   ).toBeVisible();
   await expect(
-    exportRegion.getByRole("button", { name: "Package", exact: true }),
+    exportNav.getByRole("button", { name: "Package", exact: true }),
   ).toBeVisible();
 });
 
@@ -1035,10 +1036,11 @@ test("authors Hold & Spin alongside Free Spins with priority ordering, forced/se
     exact: true,
   });
   await expect(exportRegion).toBeVisible({ timeout: 15_000 });
+  const exportNav = page.getByRole("navigation", { name: "Export views" });
   await expect(
-    exportRegion.getByRole("button", { name: "Round replay", exact: true }),
+    exportNav.getByRole("button", { name: "Round replay", exact: true }),
   ).toBeVisible();
   await expect(
-    exportRegion.getByRole("button", { name: "Package", exact: true }),
+    exportNav.getByRole("button", { name: "Package", exact: true }),
   ).toBeVisible();
 });

@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import {
+  clickStudioHome,
   closePhonePanelSheet,
   isPhoneViewport,
   openUtilityPanel,
@@ -418,7 +419,7 @@ test("requires explicit remapping and keeps edits out of the legacy workspace", 
     "Unapplied name",
   );
   await closePhonePanelSheet(page);
-  await page.getByRole("button", { name: "Studio home" }).click();
+  await clickStudioHome(page);
   const discard = page.getByRole("alertdialog");
   await discard.getByRole("button", { name: "Cancel" }).click();
   if (phone) await openUtilityPanel(page, "Inspector");
@@ -426,7 +427,7 @@ test("requires explicit remapping and keeps edits out of the legacy workspace", 
     "Unapplied name",
   );
   await closePhonePanelSheet(page);
-  await page.getByRole("button", { name: "Studio home" }).click();
+  await clickStudioHome(page);
   await discard.getByRole("button", { name: "Discard and return" }).click();
   await expect(
     page.getByRole("heading", { name: "Emotiona Studio", exact: true }),
@@ -451,7 +452,9 @@ test("falls back from an invalid route and opens Export directly in an opted-in 
   await expect(
     page.getByRole("button", { name: "Export", exact: true }),
   ).toHaveAttribute("aria-current", "page");
-  await expect(page.getByRole("heading", { name: "Readiness" })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Readiness", level: 1 }),
+  ).toBeVisible();
   await expect(
     page.getByRole("combobox", { name: "Generation run" }),
   ).toHaveValue("");

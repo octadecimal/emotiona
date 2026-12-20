@@ -965,9 +965,7 @@ export function StudioShell<Draft>({
         <ConfirmDialog
           open={confirmSignOut}
           title={
-            saved
-              ? "Discard unsaved changes?"
-              : "Discard session-only changes?"
+            saved ? "Discard unsaved changes?" : "Discard session-only changes?"
           }
           description="Signing out clears unsaved changes in this tab."
           confirmLabel="Discard and sign out"

@@ -563,7 +563,7 @@ test("discards an active search when win rules are applied and restores fitting 
     await submitted;
 
     await openStage(page, "Game");
-    await button("Win Rules").click();
+    await button("Win rules").click();
     await page.getByText("Configure win rules", { exact: true }).click();
     await button("Apply win rules").click();
     await expect(button("Restore classic line wins")).toBeVisible();
@@ -637,7 +637,7 @@ test("discards an active search when win rules are applied and restores fitting 
     ).toBe(true);
 
     await openStage(page, "Game");
-    await button("Win Rules").click();
+    await button("Win rules").click();
     const restore = button("Restore classic line wins");
     if (!(await restore.isVisible()))
       await page.getByText("Configure win rules", { exact: true }).click();

@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
 import {
+  clickStudioHome,
   closePhonePanelSheet,
   expectUndoDisabled,
   isPhoneViewport,
@@ -213,9 +214,9 @@ test("game-first and Targets share a session-only draft without writing a save",
   );
   await closePhonePanelSheet(page);
   await expect(
-    page.getByText("Session-only draft", { exact: true }),
+    page.getByText("Draft · not saved", { exact: true }).first(),
   ).toBeVisible();
-  await page.getByRole("button", { name: "Studio home" }).click();
+  await clickStudioHome(page);
   await page
     .getByRole("alertdialog")
     .getByRole("button", { name: "Discard and return" })

@@ -2,11 +2,12 @@ import { expect, test, type Page, type TestInfo } from "@playwright/test";
 import { spawnSync } from "node:child_process";
 import { decodeGenerationReport } from "../src/runs/report";
 import {
-  closeDraftMenu,
   closePhonePanelSheet,
   isPhoneViewport,
+  openDraftMenu,
   openStage,
   openUtilityPanel,
+  playtestTrigger,
   redoDraft,
   undoDraft,
 } from "./studio-panels";
@@ -63,8 +64,8 @@ async function openExportSettings(page: Page) {
     const dialog = page.getByRole("dialog", { name: "Export settings" });
     if (await dialog.isVisible().catch(() => false)) return dialog;
     await closePhonePanelSheet(page);
-    await closeDraftMenu(page);
-    await page.getByRole("button", { name: /^Panels(?:,|$)/u }).click();
+    const more = await openDraftMenu(page);
+    await more.getByRole("button", { name: /^Panels(?:,|$)/u }).click();
     await page
       .getByRole("dialog", { name: "Panels" })
       .getByRole("button", { name: /^Inspector(?:\s|$)/u })
@@ -179,7 +180,7 @@ async function runPreviewGeneration(
 }
 
 async function runPlaytestSmoke(page: Page) {
-  await button(page, "Playtest").click();
+  await playtestTrigger(page).click();
   const playtest = page.getByRole("region", {
     name: "Emotiona Studio Interactive Playtest",
   });
@@ -233,7 +234,8 @@ async function verifyExportReadiness(
   await expect(page.getByLabel("Generation run")).toHaveValue(jobId);
   await expect(page.getByText("Mandatory checks passed.")).toBeVisible();
 
-  await exportRegion
+  await page
+    .getByRole("navigation", { name: "Export views" })
     .getByRole("button", { name: "Round replay", exact: true })
     .click();
   const stream = page.getByRole("group", { name: "Event stream" });
@@ -339,7 +341,7 @@ test("Solar 243 Ways: Game modes, undo/redo, Targets 96%, Optimize genes, 512-se
   ).toBeVisible();
 
   // Win Rules: Ways rules + Wild substitution + 2x substitution multiplier
-  await button(page, "Win Rules").click();
+  await button(page, "Win rules").click();
   await page.getByText("Configure win rules", { exact: true }).click();
   await expect(
     page.getByText("ways-high · Consecutive reel ways", { exact: true }),
@@ -565,7 +567,7 @@ test("Prism Clusters: Cluster Pays & Mystery/Collect/Refill/Cascade effects, Tar
   await expect(modeSelect).toBeDisabled();
 
   // Win Rules: orthogonal Cluster Pays rules
-  await button(page, "Win Rules").click();
+  await button(page, "Win rules").click();
   await page.getByText("Configure win rules", { exact: true }).click();
   await expect(
     page.getByText("cluster-prism · Connected clusters", { exact: true }),
@@ -809,7 +811,7 @@ test("keeps multi-mode Showcase Starters responsive at 390×844 phone width with
   await expectFits390();
 
   // Open Interactive Playtest at 390x844 and check Spin button & horizontal fit
-  await button(page, "Playtest").click();
+  await playtestTrigger(page).click();
   const playtest = page.getByRole("region", {
     name: "Emotiona Studio Interactive Playtest",
   });

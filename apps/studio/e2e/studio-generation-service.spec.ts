@@ -5,10 +5,10 @@ import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import {
-  closeDraftMenu,
   closePhonePanelSheet,
   expectStageLoaded,
   isPhoneViewport,
+  openDraftMenu,
   openStage,
   utilityPanel,
 } from "./studio-panels";
@@ -476,8 +476,8 @@ async function openExportSettings(page: Page) {
     const dialog = page.getByRole("dialog", { name: "Export settings" });
     if (await dialog.isVisible()) return dialog;
     await closePhonePanelSheet(page);
-    await closeDraftMenu(page);
-    await page.getByRole("button", { name: /^Panels(?:,|$)/u }).click();
+    const more = await openDraftMenu(page);
+    await more.getByRole("button", { name: /^Panels(?:,|$)/u }).click();
     await page
       .getByRole("dialog", { name: "Panels" })
       .getByRole("button", { name: /^Inspector(?:\s|$)/u })
@@ -698,7 +698,10 @@ test("keeps excluded natural observations out of generation and package weights"
   await expect(
     analyze.getByText("Excluded search rounds", { exact: true }),
   ).toBeVisible();
-  await analyze.getByRole("button", { name: "Sessions", exact: true }).click();
+  await page
+    .getByRole("navigation", { name: "Analysis views" })
+    .getByRole("button", { name: "Sessions", exact: true })
+    .click();
   const sessions = analyze.getByRole("region", { name: "Sessions" });
   await sessions.getByLabel("Sample seed").fill("1".repeat(64));
   await sessions.getByLabel("Rounds per session").selectOption("10");

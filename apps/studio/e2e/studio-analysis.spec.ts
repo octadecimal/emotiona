@@ -227,30 +227,16 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
     }
     const navBox = await navigation.boundingBox();
     expect(navBox).not.toBeNull();
-    if (width >= 1040) {
-      expect(Math.round(navBox!.width)).toBe(180);
+    if (width > 640) {
+      expect(navBox!.width).toBeGreaterThanOrEqual(170);
+      expect(navBox!.width).toBeLessThanOrEqual(216);
       const asideBox = await page.locator("aside:visible").boundingBox();
       expect(asideBox).not.toBeNull();
-      expect(Math.round(asideBox!.width)).toBe(235);
-    } else if (width === 1030) {
-      const cols = await navigation.evaluate(
-        (el) => getComputedStyle(el).gridTemplateColumns.split(" ").length,
-      );
-      expect(cols).toBe(3);
-      expect(navBox!.width).toBeGreaterThan(400);
-      const asideBox = await page.locator("aside:visible").boundingBox();
-      expect(asideBox).not.toBeNull();
-      expect(Math.round(asideBox!.width)).toBe(300);
-    } else if (width <= 600) {
-      const cols = await navigation.evaluate(
-        (el) => getComputedStyle(el).gridTemplateColumns.split(" ").length,
-      );
-      expect(cols).toBe(3);
-      const iconDisplay = await navigation
-        .locator("button svg")
-        .first()
-        .evaluate((el) => getComputedStyle(el).display);
-      expect(iconDisplay).toBe("none");
+      expect(Math.round(asideBox!.width)).toBe(width >= 1040 ? 235 : 300);
+    } else {
+      // Phone renders sections as the horizontal scrolling pill strip.
+      expect(Math.round(navBox!.height)).toBeGreaterThanOrEqual(48);
+      expect(Math.round(navBox!.height)).toBeLessThanOrEqual(64);
     }
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth),
@@ -458,7 +444,8 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
       const panelBox = await comparison.boundingBox();
       expect(navBox).not.toBeNull();
       expect(panelBox).not.toBeNull();
-      expect(Math.round(navBox!.width)).toBe(180);
+      expect(navBox!.width).toBeGreaterThanOrEqual(170);
+      expect(navBox!.width).toBeLessThanOrEqual(216);
       expect(panelBox!.x).toBeGreaterThanOrEqual(navBox!.x + navBox!.width);
       expect(panelBox!.width).toBeGreaterThan(450);
     }

@@ -25,7 +25,7 @@ export async function openUtilityPanel(
       if (await back.isVisible()) await back.click();
     } else {
       const more = await openDraftMenu(page);
-      await more.getByRole("button", { name: /^Panels(?:\s|$)/u }).click();
+      await more.getByRole("button", { name: /^Panels(?:,|\s|$)/u }).click();
     }
     await page
       .getByRole("dialog", { name: "Panels" })
@@ -127,7 +127,7 @@ export async function openAccountMenu(page: Page): Promise<Locator> {
 export function playtestTrigger(page: Page): Locator {
   return isPhoneViewport(page)
     ? page.getByRole("button", { name: "Playtest", exact: true })
-    : page.getByRole("banner").getByRole("button", {
+    : page.locator(".studio-shell-top").getByRole("button", {
         name: "Playtest",
         exact: true,
       });

@@ -609,16 +609,9 @@ test("isolates Live Tour preference changes from localStorage and restores persi
   const pause = card.getByRole("button", { name: "Pause tour autoplay" });
   if (await pause.isVisible().catch(() => false)) await pause.click();
 
-  const trigger = gameMenuTrigger(page);
+  const trigger = playtestPreferencesTrigger(page);
   await expect(trigger).toBeVisible();
   await trigger.dispatchEvent("click");
-  const tourMenu = page.locator(
-    isMobile ? "#studio-more-sheet" : "#studio-game-menu",
-  );
-  await expect(tourMenu).toBeVisible();
-  await tourMenu
-    .getByRole("button", { name: "Preferences", exact: true })
-    .dispatchEvent("click");
   dialog = preferencesDialog(page);
   await expect(dialog).toBeVisible();
   await expect(dialog.getByText("Tour sandbox · session only")).toBeVisible();
@@ -644,7 +637,7 @@ test("isolates Live Tour preference changes from localStorage and restores persi
       .getByRole("button", { name: "Close preferences" })
       .dispatchEvent("click");
   } else {
-    await page.keyboard.press("Escape");
+    await trigger.dispatchEvent("click");
   }
   await expect(dialog).toBeHidden();
   expect(await readStoredPreferences(page)).toBe(persisted);

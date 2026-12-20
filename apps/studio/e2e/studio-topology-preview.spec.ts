@@ -7,7 +7,7 @@ test("a member authors bounded ways, overlapping patterns and diagonal clusters"
 }) => {
   await page.goto("/?studio-preview=game");
   await page.getByRole("button", { name: "Start 5×3 Lines" }).click();
-  await page.getByRole("button", { name: "Win Rules", exact: true }).click();
+  await page.getByRole("button", { name: "Win rules", exact: true }).click();
 
   const award = page.getByLabel("Scenario award");
   await expect(award).toHaveText("26×");

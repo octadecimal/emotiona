@@ -229,6 +229,7 @@ test("opens the running build's compact changelog from both signed-in views", as
     name: "Preview v0.18.1 changelog",
     exact: true,
   });
+  await workspaceTrigger.scrollIntoViewIfNeeded();
   await expect(workspaceTrigger).toBeInViewport({ ratio: 1 });
   expect(
     await page.evaluate(

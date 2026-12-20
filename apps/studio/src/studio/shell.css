@@ -325,7 +325,6 @@
 
 .studio-preview-header,
 .studio-preview-actions,
-.studio-preview-hero,
 .studio-preview-panel-header,
 .studio-preview-status {
   display: flex;
@@ -339,8 +338,7 @@
 }
 
 /*
- * Sticky chrome. The slot keeps the expanded height so shrinking the chrome
- * never moves the page. Keep transform, filter and will-change off both.
+ * Sticky chrome for the temporary PlaytestHeader (until Slice 21).
  */
 .studio-preview-chrome-slot {
   position: sticky;
@@ -349,22 +347,10 @@
   pointer-events: none;
 }
 
-/* Clip only sideways: rows that stop wrapping mid-transition never widen the page. */
 .studio-preview-chrome {
   overflow-x: clip;
   background: var(--color-chrome);
   pointer-events: auto;
-}
-
-.studio-preview-chrome[data-measuring="true"],
-.studio-preview-chrome[data-measuring="true"] * {
-  transition: none !important;
-}
-
-.studio-preview-chrome[data-condensed="true"] {
-  box-shadow:
-    0 1px 0 var(--color-line),
-    0 6px 16px rgb(0 0 0 / 30%);
 }
 
 .studio-preview-header {
@@ -393,182 +379,6 @@
   display: inline-block;
   max-width: 8rem;
   overflow: hidden;
-}
-
-.studio-preview-game {
-  flex: 0 1 auto;
-  min-width: 0;
-  max-width: 18rem;
-  overflow: hidden;
-  margin-inline-start: 4px;
-  padding-inline-start: 12px;
-  border-inline-start: 1px solid var(--color-line);
-  font-size: 13px;
-  font-weight: 700;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.studio-preview-game::after {
-  content: attr(data-game-name);
-}
-
-.studio-preview-spacer {
-  flex: 1 1 0;
-  min-width: 0;
-}
-
-.studio-preview-draft-group {
-  flex: none;
-  flex-wrap: nowrap;
-  gap: 3px;
-}
-
-.studio-preview .studio-preview-draft-group .studio-preview-icon-button svg {
-  width: 17px;
-  height: 17px;
-}
-
-.studio-preview .studio-preview-draft-trigger {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 32px;
-  min-height: 32px;
-  padding: 0 9px;
-  border-radius: var(--radius-control);
-  color: var(--color-foreground);
-  font-size: 12px;
-  font-weight: 550;
-}
-
-.studio-preview .studio-preview-draft-trigger[aria-expanded="true"] {
-  background: var(--color-action-soft);
-  color: var(--color-action);
-}
-
-.studio-preview-draft-dot {
-  flex: none;
-  width: 7px;
-  height: 7px;
-  border-radius: 99px;
-  background: var(--color-warning);
-}
-
-.studio-preview-draft-dot.saved {
-  background: var(--color-action);
-}
-
-.studio-preview-draft-chevron {
-  flex: none;
-  width: 13px;
-  height: 13px;
-}
-
-.studio-preview-draft-icon {
-  display: none;
-  flex: none;
-  width: 17px;
-  height: 17px;
-}
-
-.studio-preview-icon-dot {
-  position: absolute;
-  top: 6px;
-  right: 6px;
-  display: none;
-  width: 7px;
-  height: 7px;
-  border-radius: 99px;
-  background: var(--color-warning);
-  box-shadow: 0 0 0 2px var(--color-chrome);
-}
-
-button:hover > .studio-preview-icon-dot {
-  box-shadow: 0 0 0 2px var(--color-raised);
-}
-
-.studio-preview-draft-trigger[aria-expanded="true"] > .studio-preview-icon-dot {
-  box-shadow: 0 0 0 2px var(--color-action-soft);
-}
-
-.studio-preview-panels-group {
-  flex: none;
-  flex-wrap: nowrap;
-  gap: 3px;
-  padding-inline-start: 8px;
-  border-inline-start: 1px solid var(--color-line);
-}
-
-.studio-preview-panels-group button,
-.studio-preview-tools button:where(:not(.studio-preview-icon-button)) {
-  min-height: 30px;
-  padding: 6px 8px;
-  font-size: 12px;
-}
-
-.studio-preview .studio-preview-panels-group .studio-preview-width-toggle {
-  width: 32px;
-  height: 32px;
-  min-height: 32px;
-  padding: 0;
-  border-radius: var(--radius-control);
-  color: var(--color-muted);
-}
-
-.studio-preview
-  .studio-preview-panels-group
-  .studio-preview-width-toggle[aria-pressed="true"] {
-  color: var(--color-action);
-}
-
-.studio-preview .studio-preview-panels-group .studio-preview-width-toggle svg {
-  width: 17px;
-  height: 17px;
-}
-
-.studio-preview-playtest-group {
-  flex: none;
-  flex-wrap: nowrap;
-  padding-inline-start: 8px;
-  border-inline-start: 1px solid var(--color-line);
-}
-
-.studio-preview .studio-preview-playtest-trigger {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  min-height: 30px;
-  padding: 5px 10px;
-  border: 1px solid rgba(104, 229, 202, 0.4);
-  border-radius: var(--radius-control);
-  background: var(--color-action-soft);
-  color: var(--color-action);
-  font-size: 12px;
-  font-weight: 650;
-  white-space: nowrap;
-}
-
-.studio-preview .studio-preview-playtest-trigger:hover:not(:disabled) {
-  border-color: var(--color-action);
-  background: #254a4d;
-  color: #9cf5e1;
-}
-
-.studio-preview-tools {
-  flex: none;
-  flex-wrap: nowrap;
-  gap: 3px;
-  padding-inline-start: 8px;
-  border-inline-start: 1px solid var(--color-line);
-}
-
-.studio-preview-tools .release-version {
-  padding-inline: 6px;
-  color: var(--color-muted);
-  font-size: 12px;
-  font-weight: 570;
 }
 
 .studio-preview-tool-icon {
@@ -623,377 +433,13 @@ button:hover > .studio-preview-icon-dot {
   text-align: center;
 }
 
-/* Stages: left-aligned row below the header at rest; inline at >=1100px condensed. */
-.studio-preview-stages {
-  order: 10;
-  display: flex;
-  flex: 1 0 100%;
-  gap: 2px;
-  overflow-x: auto;
-  margin: 10px calc(-1 * var(--studio-gutter)) 0;
-  padding: 0 var(--studio-gutter);
-  border-top: 1px solid var(--color-line);
-  border-bottom: 1px solid var(--color-line);
-  background: var(--color-chrome);
-  scrollbar-width: thin;
-}
-
-.studio-preview .studio-preview-stages button {
-  position: relative;
-  flex: 0 0 auto;
-  min-height: 40px;
-  padding: 8px 14px;
-  border: 0;
-  border-bottom: 2px solid transparent;
-  border-radius: 0;
-  background: transparent;
-  color: var(--color-muted);
-  font-size: 13px;
-  font-weight: 550;
-  line-height: 1.15;
-}
-
-.studio-preview .studio-preview-stages button:hover:not(:disabled) {
-  background: var(--color-raised);
-  color: #fff;
-}
-
-.studio-preview .studio-preview-stages button[aria-current],
-.studio-preview .studio-preview-stages button[aria-current]:hover {
-  border-bottom-color: var(--color-action);
-  background: transparent;
-  color: var(--color-action);
-}
-
-.studio-preview .studio-preview-stages button:disabled {
-  color: var(--color-locked);
-  opacity: 1;
-}
-
-.studio-preview-stages small {
-  display: block;
-  color: inherit;
-  font-size: 10px;
-  font-weight: 500;
-}
-
-/* Condensed chrome shared rules */
-
-.studio-preview-chrome[data-condensed="true"] .brand {
-  gap: 0;
-}
-
-.studio-preview-chrome[data-condensed="true"] .brand img {
-  width: 22px;
-  height: 22px;
-}
-
-.studio-preview-chrome[data-condensed="true"] .brand > span {
-  max-width: 0;
-  opacity: 0;
-}
-
-/*
- * Hidden visually only: "Unavailable" stays in the stage's accessible name.
- * The button anchors it inside the scrolling row, not the sticky slot.
- */
-.studio-preview-chrome[data-condensed="true"] .studio-preview-stages small {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-
-/*
- * Desktop (>= 900px): keep inline padding off the header itself so 100% in
- * --studio-gutter resolves against the full chrome width for both row edges
- * and the full-bleed stages bar.
- */
 @media (min-width: 900px) {
   .studio-preview[data-wide="true"] {
     --studio-gutter: clamp(22px, 2vw, 32px);
   }
-
-  .studio-preview-header {
-    padding-inline: 0;
-  }
-
-  .studio-preview-header > .brand {
-    margin-inline-start: var(--studio-gutter);
-  }
-
-  .studio-preview-header > .studio-preview-tools {
-    margin-inline-end: var(--studio-gutter);
-  }
-
-  .studio-preview-stages {
-    margin-inline: 0;
-    padding-inline: var(--studio-gutter);
-  }
 }
 
-/* Wide desktop (>= 1100px): single ~44px condensed row with inline stages and icon tools */
-@media (min-width: 1100px) {
-  .studio-preview-chrome[data-condensed="true"] .studio-preview-header {
-    flex-wrap: nowrap;
-    column-gap: 6px;
-    padding-block: 4px;
-  }
-
-  .studio-preview-chrome[data-condensed="true"] .studio-preview-game {
-    flex: 0 1 auto;
-    min-width: 0;
-    max-width: 11rem;
-    margin-inline-start: 2px;
-    padding-inline-start: 10px;
-  }
-
-  .studio-preview-chrome[data-condensed="true"] .studio-preview-stages {
-    order: 0;
-    flex: 0 0 auto;
-    align-self: stretch;
-    overflow-x: visible;
-    margin: 0 0 0 4px;
-    padding: 0;
-    border: 0;
-    background: transparent;
-  }
-
-  .studio-preview
-    .studio-preview-chrome[data-condensed="true"]
-    .studio-preview-stages
-    button {
-    min-height: 36px;
-    padding: 0 7px;
-    font-size: 12px;
-    font-weight: 600;
-  }
-
-  .studio-preview-chrome[data-condensed="true"] .studio-preview-panels-group {
-    padding-inline-start: 6px;
-  }
-
-  .studio-preview
-    .studio-preview-chrome[data-condensed="true"]
-    .studio-preview-panels-group
-    button:not(.studio-preview-icon-button) {
-    padding: 5px 7px;
-    font-size: 12px;
-  }
-
-  .studio-preview-chrome[data-condensed="true"] .studio-preview-tools {
-    padding-inline-start: 6px;
-  }
-
-  .studio-preview-chrome[data-condensed="true"] .studio-preview-playtest-group {
-    padding-inline-start: 6px;
-  }
-
-  .studio-preview
-    .studio-preview-chrome[data-condensed="true"]
-    .studio-preview-playtest-trigger {
-    min-height: 30px;
-    padding: 4px 8px;
-    font-size: 11.5px;
-  }
-
-  .studio-preview
-    .studio-preview-chrome[data-condensed="true"]
-    .studio-preview-draft-trigger {
-    display: inline-grid;
-    place-items: center;
-    width: 32px;
-    height: 32px;
-    min-height: 32px;
-    padding: 0;
-    color: var(--color-muted);
-  }
-
-  .studio-preview
-    .studio-preview-chrome[data-condensed="true"]
-    .studio-preview-draft-trigger[aria-expanded="true"] {
-    color: var(--color-action);
-  }
-
-  .studio-preview-chrome[data-condensed="true"] .studio-preview-draft-dot,
-  .studio-preview-chrome[data-condensed="true"] .studio-preview-draft-label,
-  .studio-preview-chrome[data-condensed="true"] .studio-preview-draft-chevron {
-    display: none;
-  }
-
-  .studio-preview-chrome[data-condensed="true"] .studio-preview-draft-icon,
-  .studio-preview-chrome[data-condensed="true"] .studio-preview-icon-dot {
-    display: block;
-  }
-
-  .studio-preview-chrome[data-condensed="true"]
-    .studio-preview-draft-trigger[data-tooltip]:is(
-      :hover,
-      :focus-visible
-    )::after {
-    position: absolute;
-    top: calc(100% + 4px);
-    right: 0;
-    z-index: 30;
-    padding: 4px 8px;
-    border-radius: 6px;
-    background: #e8edf5;
-    color: var(--color-canvas);
-    font-size: 11px;
-    font-weight: 600;
-    white-space: nowrap;
-    pointer-events: none;
-    content: attr(data-tooltip);
-  }
-
-  .studio-preview
-    .studio-preview-chrome[data-condensed="true"]
-    .studio-preview-tool-button {
-    position: relative;
-    display: inline-grid;
-    place-items: center;
-    width: 32px;
-    height: 32px;
-    min-height: 32px;
-    padding: 0;
-    border: 0;
-    border-radius: var(--radius-control);
-    color: var(--color-muted);
-  }
-
-  .studio-preview
-    .studio-preview-chrome[data-condensed="true"]
-    .studio-preview-tool-button:hover:not(:disabled) {
-    background: var(--color-raised);
-    color: var(--color-foreground);
-  }
-
-  .studio-preview-chrome[data-condensed="true"] .studio-preview-tool-icon {
-    display: block;
-  }
-
-  .studio-preview-chrome[data-condensed="true"] .studio-preview-tool-label {
-    display: none;
-  }
-
-  .studio-preview-chrome[data-condensed="true"]
-    .studio-preview-tool-button[data-tooltip]:is(
-      :hover,
-      :focus-visible
-    )::after {
-    position: absolute;
-    top: calc(100% + 4px);
-    right: 0;
-    z-index: 30;
-    padding: 4px 8px;
-    border-radius: 6px;
-    background: #e8edf5;
-    color: var(--color-canvas);
-    font-size: 11px;
-    font-weight: 600;
-    white-space: nowrap;
-    pointer-events: none;
-    content: attr(data-tooltip);
-  }
-}
-
-/* Tablet / medium desktop (641px–1099px): keep two compact rows with text Help & Return */
-@media (min-width: 641px) and (max-width: 1099px) {
-  .studio-preview-chrome[data-condensed="true"] .studio-preview-header {
-    padding-block: 5px 0;
-  }
-
-  .studio-preview-chrome[data-condensed="true"] .studio-preview-stages {
-    margin-top: 5px;
-  }
-
-  .studio-preview
-    .studio-preview-chrome[data-condensed="true"]
-    .studio-preview-stages
-    button {
-    min-height: 32px;
-    padding: 6px 10px;
-    font-size: 12px;
-  }
-}
-
-/* Phone bottom toolbar & modal Panels sheet */
-
-.studio-preview-bottom-toolbar {
-  position: fixed;
-  inset: auto 0 0;
-  z-index: 8;
-  display: flex;
-  padding: 0 4px env(safe-area-inset-bottom, 0px);
-  border-top: 1px solid var(--color-line);
-  background: var(--color-chrome);
-  box-shadow: 0 -6px 18px rgb(0 0 0 / 35%);
-}
-
-.studio-preview-bottom-toolbar[data-hidden="true"] {
-  transform: translateY(100%);
-}
-
-.studio-preview .studio-preview-bottom-toolbar button {
-  display: flex;
-  flex: 1 1 0;
-  min-width: 0;
-  height: 52px;
-  min-height: 52px;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 2px;
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  color: var(--color-muted);
-  font-size: 10px;
-  font-weight: 600;
-  line-height: 1.1;
-}
-
-.studio-preview .studio-preview-bottom-toolbar button:hover:not(:disabled) {
-  background: transparent;
-  color: var(--color-foreground);
-}
-
-.studio-preview
-  .studio-preview-bottom-toolbar
-  button
-  span:not(.studio-preview-sr-only) {
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.studio-preview .studio-preview-bottom-toolbar button svg {
-  box-sizing: content-box;
-  width: 21px;
-  height: 21px;
-  padding: 3px 14px;
-  border-radius: 99px;
-}
-
-.studio-preview .studio-preview-bottom-toolbar button[aria-current],
-.studio-preview .studio-preview-bottom-toolbar button[aria-current]:hover {
-  border-color: transparent;
-  background: transparent;
-  color: var(--color-action);
-}
-
-.studio-preview .studio-preview-bottom-toolbar button[aria-current] svg {
-  background: var(--color-action-soft);
-}
-
-.studio-preview .studio-preview-bottom-toolbar button:disabled {
-  color: var(--color-locked);
-  opacity: 1;
-}
+/* Modal Panels / Help / Preferences sheet */
 
 .studio-preview-sheet-scrim {
   position: fixed;
@@ -1125,45 +571,6 @@ button:hover > .studio-preview-icon-dot {
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .studio-preview-header,
-  .studio-preview-header .brand,
-  .studio-preview-header .brand img,
-  .studio-preview-game {
-    transition:
-      padding 160ms ease,
-      gap 160ms ease,
-      width 160ms ease,
-      height 160ms ease,
-      font-size 160ms ease;
-  }
-
-  .studio-preview-header .brand > span {
-    transition:
-      max-width 160ms ease,
-      opacity 120ms ease;
-  }
-
-  .studio-preview .studio-preview-stages button {
-    transition:
-      min-height 160ms ease,
-      padding 160ms ease,
-      font-size 160ms ease,
-      background-color 160ms ease,
-      color 160ms ease;
-  }
-
-  .studio-preview-chrome {
-    transition: box-shadow 160ms ease;
-  }
-
-  .studio-preview-bottom-toolbar {
-    transition: transform 200ms ease;
-  }
-
-  .studio-preview .studio-preview-bottom-toolbar button svg {
-    transition: background-color 160ms ease;
-  }
-
   .studio-preview-sheet-scrim[data-state="open"] {
     animation: studio-sheet-scrim-in 500ms cubic-bezier(0.22, 1, 0.36, 1)
       backwards;
@@ -1739,6 +1146,13 @@ button:hover > .studio-preview-icon-dot {
 }
 
 /* Desktop Game menu & Account menu */
+.studio-preview.ui-menu,
+.studio-preview.ui-sheet,
+.studio-preview.ui-dialog {
+  background: var(--color-card);
+  min-height: 0;
+}
+
 .studio-preview.studio-shell-game-menu {
   position: fixed;
   z-index: 35;
@@ -3346,61 +2760,6 @@ button:hover > .studio-preview-icon-dot {
   .studio-preview-work[data-panel-open="true"] {
     grid-template-columns: minmax(0, 1fr) 218px;
   }
-
-  .studio-preview-hero {
-    padding: 15px var(--studio-gutter);
-  }
-}
-
-@media (min-width: 641px) and (max-width: 820px) {
-  .studio-preview-header {
-    row-gap: 6px;
-  }
-
-  .studio-preview-spacer {
-    display: none;
-  }
-
-  .studio-preview-draft-group {
-    order: 1;
-  }
-
-  .studio-preview-panels-group {
-    order: 2;
-    width: auto;
-  }
-
-  .studio-preview-playtest-group {
-    order: 2;
-  }
-
-  .studio-preview-tools {
-    order: 3;
-    margin-inline-start: auto;
-    padding-inline-start: 0;
-    border: 0;
-  }
-
-  .studio-preview-chrome[data-condensed="true"] .studio-preview-header {
-    row-gap: 0;
-  }
-
-  .studio-preview-chrome[data-condensed="true"] .studio-preview-game {
-    max-width: 7rem;
-  }
-
-  .studio-preview-chrome[data-condensed="true"] .studio-preview-panels-group {
-    flex: 1 1 auto;
-    min-width: 0;
-    overflow-x: auto;
-    scrollbar-width: none;
-  }
-
-  .studio-preview-chrome[data-condensed="true"]
-    .studio-preview-panels-group
-    button {
-    flex: none;
-  }
 }
 
 @media (max-width: 640px) {
@@ -3420,11 +2779,6 @@ button:hover > .studio-preview-icon-dot {
     border-bottom: 1px solid var(--color-line);
   }
 
-  .studio-preview-chrome[data-condensed="true"] .studio-preview-header {
-    padding-block: 0;
-    border-bottom-color: transparent;
-  }
-
   .studio-preview-header .brand {
     gap: 0;
   }
@@ -3434,55 +2788,9 @@ button:hover > .studio-preview-icon-dot {
     height: 26px;
   }
 
-  .studio-preview-chrome[data-condensed="true"] .brand img {
-    width: 22px;
-    height: 22px;
-  }
-
   .studio-preview-header .brand > span {
     max-width: 0;
     opacity: 0;
-  }
-
-  .studio-preview-game {
-    flex: 1 1 auto;
-    min-width: 0;
-    max-width: none;
-    margin-inline-start: 10px;
-    padding-inline-start: 10px;
-    font-size: 15px;
-  }
-
-  .studio-preview-chrome[data-condensed="true"] .studio-preview-game {
-    font-size: 13px;
-  }
-
-  .studio-preview-spacer {
-    display: none;
-  }
-
-  .studio-preview-tools {
-    gap: 0;
-    padding: 0;
-    border: 0;
-  }
-
-  .studio-preview .studio-preview-tools .release-version {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-width: 44px;
-    max-width: 76px;
-    min-height: 44px;
-    height: 44px;
-    padding: 0 6px;
-    border: 0;
-    border-radius: 8px;
-    font-size: 11px;
-    line-height: 1.15;
-    text-align: center;
-    white-space: normal;
-    overflow-wrap: anywhere;
   }
 
   .studio-preview .studio-preview-tool-button {
@@ -3512,28 +2820,6 @@ button:hover > .studio-preview-icon-dot {
     display: none;
   }
 
-  .studio-preview-tool-button[data-tooltip]:is(:hover, :focus-visible)::after {
-    position: absolute;
-    top: calc(100% + 4px);
-    right: 0;
-    z-index: 30;
-    padding: 4px 8px;
-    border-radius: 6px;
-    background: #e8edf5;
-    color: var(--color-canvas);
-    font-size: 11px;
-    font-weight: 600;
-    white-space: nowrap;
-    pointer-events: none;
-    content: attr(data-tooltip);
-  }
-
-  .studio-preview-draft-phone-trigger .studio-preview-icon-dot {
-    top: 9px;
-    right: 8px;
-    display: block;
-  }
-
   .studio-preview .studio-preview-tabs {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -3554,12 +2840,6 @@ button:hover > .studio-preview-icon-dot {
     color: var(--color-action);
   }
 
-  .studio-preview-hero {
-    flex-wrap: wrap;
-    min-height: 64px;
-    padding: 12px var(--studio-gutter);
-  }
-
   .studio-preview-work {
     display: flex;
     flex-direction: column;
@@ -3573,53 +2853,17 @@ button:hover > .studio-preview-icon-dot {
 
   .studio-preview-status {
     gap: 8px;
-    padding-bottom: calc(52px + env(safe-area-inset-bottom, 0px) + 12px);
-  }
-}
-
-@media (max-width: 420px) {
-  .studio-preview-game {
-    display: none;
-  }
-
-  .studio-preview-tools {
-    margin-inline-start: auto;
-  }
-
-  .studio-preview .studio-preview-tools .release-version {
-    max-width: 72px;
-    padding: 0 4px;
+    padding-bottom: calc(64px + env(safe-area-inset-bottom, 0px) + 12px);
   }
 }
 
 @media (max-width: 380px) {
-  .studio-preview-header:not(.studio-playtest-shell-header) {
-    padding-inline: 8px 4px;
-  }
-
-  .studio-preview-header:not(.studio-playtest-shell-header) .brand img {
-    width: 24px;
-    height: 24px;
-  }
-
   .studio-preview
     .studio-preview-tool-button:not(.studio-playtest-prefs-trigger),
   .studio-preview .studio-preview-icon-button {
     width: 38px;
     height: 44px;
     min-height: 44px;
-  }
-
-  .studio-preview .studio-preview-tools .release-version {
-    min-width: 40px;
-    max-width: 54px;
-    height: 44px;
-    padding: 0 3px;
-    font-size: 10px;
-  }
-
-  .studio-preview .studio-preview-bottom-toolbar button svg {
-    padding: 3px 10px;
   }
 }
 

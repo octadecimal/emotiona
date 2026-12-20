@@ -18,11 +18,12 @@ import {
   type VerifiedRunArchive,
 } from "../../../packages/emotiona-consumer/src/index";
 import {
-  closeDraftMenu,
   closePhonePanelSheet,
   isPhoneViewport,
+  openDraftMenu,
   openSavedHistory,
   openStage,
+  playtestTrigger,
   redoDraft,
   saveDraft,
   undoDraft,
@@ -222,8 +223,8 @@ async function openInspector(page: Page, title: string) {
   const sheet = page.getByRole("dialog", { name: title });
   if (await sheet.isVisible()) return sheet;
   await closePhonePanelSheet(page);
-  await closeDraftMenu(page);
-  await page.getByRole("button", { name: /^Panels(?:,|$)/u }).click();
+  const more = await openDraftMenu(page);
+  await more.getByRole("button", { name: /^Panels(?:,|$)/u }).click();
   await page
     .getByRole("dialog", { name: "Panels" })
     .getByRole("button", { name: /^Inspector(?:\s|$)/u })
@@ -576,7 +577,7 @@ test("carries uploaded artwork and a custom theme from Studio to a signed-out /v
       name: "Emotiona Studio Interactive Playtest",
     });
     await withFixedRandom(page, { length: 16, byte: 1 }, async () => {
-      await button(page, "Playtest").click();
+      await playtestTrigger(page).click();
       await expect(playtest).toBeVisible();
     });
     await expect(playtest).toHaveAttribute("data-symbol-frame", "pill");

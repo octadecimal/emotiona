@@ -8,7 +8,7 @@
   z-index: 165;
   width: min(312px, calc(100vw - 24px));
   min-height: 0;
-  max-height: min(74vh, 500px);
+  max-height: min(74vh, 460px);
   overflow-y: auto;
   padding: var(--space-12);
   border: 1px solid var(--color-line-strong);
@@ -23,7 +23,7 @@
 
 .studio-preview.studio-help-sheet {
   z-index: 165;
-  max-height: 85dvh;
+  max-height: min(85dvh, 460px);
   overflow-y: auto;
   padding: var(--space-8) var(--space-16)
     calc(var(--space-24) + env(safe-area-inset-bottom, 0px));

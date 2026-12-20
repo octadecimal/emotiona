@@ -70,9 +70,19 @@ test("applies Volatility Profiles and custom Target RTP with dynamic inspector b
     profilesGroup.getByRole("button", { name: /^Medium/u }),
   ).toHaveAttribute("aria-pressed", "true");
 
-  const footer = page.locator("footer.studio-preview-status");
-  await expect(footer).toContainText("Target RTP 96%");
-  await expect(footer).toContainText("Hit rate 35%");
+  const railFoot = page.locator(".studio-shell-rail-foot");
+  const expectTargetsSummary = async (rtp: string, hits: string) => {
+    await expect(
+      page.getByText(`Balanced · ${rtp} RTP and ${hits} hits`),
+    ).toBeVisible();
+    if (!phone) {
+      await expect(railFoot).toContainText("Target RTP");
+      await expect(railFoot).toContainText(rtp);
+      await expect(railFoot).toContainText("Hit rate");
+      await expect(railFoot).toContainText(hits);
+    }
+  };
+  await expectTargetsSummary("96%", "35%");
 
   // Select 0.2× exact payout (exists in Medium, absent in Low) to test stale-selection fallback
   await page.getByRole("button", { name: "Below 1×", exact: true }).click();
@@ -92,9 +102,7 @@ test("applies Volatility Profiles and custom Target RTP with dynamic inspector b
   await expect(
     profilesGroup.getByRole("button", { name: /^Low/u }),
   ).toHaveAttribute("aria-pressed", "true");
-  await expect(footer).toContainText("Target RTP 96%");
-  await expect(footer).toContainText("Hit rate 44%");
-  await expect(page.getByText("Balanced · 96% RTP and 44% hits")).toBeVisible();
+  await expectTargetsSummary("96%", "44%");
 
   // Confirm stale 0.2× selection fell back cleanly to 1× to <5× with dynamic max=44 and live rebalancing
   if (phone) await openUtilityPanel(page, "Inspector");
@@ -121,13 +129,12 @@ test("applies Volatility Profiles and custom Target RTP with dynamic inspector b
   const customRtp = volCard.getByRole("textbox", { name: /Custom RTP/u });
   await customRtp.fill("94.5");
   await volCard.getByRole("button", { name: "Apply RTP", exact: true }).click();
-  await expect(footer).toContainText("Target RTP 94.5%");
-  await expect(footer).toContainText("Hit rate 44%");
+  await expectTargetsSummary("94.5%", "44%");
 
   await customRtp.fill("99.5");
   await customRtp.press("Enter");
   await expect(volCard.getByRole("alert")).toContainText(/92%.*98%/u);
-  await expect(footer).toContainText("Target RTP 94.5%");
+  await expectTargetsSummary("94.5%", "44%");
 
   // Switch to High volatility (25% hits) -> preserves 94.5% RTP and clears stale alert
   await profilesGroup.getByRole("button", { name: /^High/u }).click();
@@ -135,21 +142,20 @@ test("applies Volatility Profiles and custom Target RTP with dynamic inspector b
   await expect(
     profilesGroup.getByRole("button", { name: /^High/u }),
   ).toHaveAttribute("aria-pressed", "true");
-  await expect(footer).toContainText("Target RTP 94.5%");
-  await expect(footer).toContainText("Hit rate 25%");
+  await expectTargetsSummary("94.5%", "25%");
 
   // Single-gesture Undo restores Low (44% hits), Redo restores High (25% hits)
   await undoDraft(page);
   await expect(
     profilesGroup.getByRole("button", { name: /^Low/u }),
   ).toHaveAttribute("aria-pressed", "true");
-  await expect(footer).toContainText("Hit rate 44%");
+  await expectTargetsSummary("94.5%", "44%");
 
   await redoDraft(page);
   await expect(
     profilesGroup.getByRole("button", { name: /^High/u }),
   ).toHaveAttribute("aria-pressed", "true");
-  await expect(footer).toContainText("Hit rate 25%");
+  await expectTargetsSummary("94.5%", "25%");
 
   // Viewport overflow and phone touch-target audit (320×640 and 390×844 on phone, 1280 desktop)
   if (phone) {

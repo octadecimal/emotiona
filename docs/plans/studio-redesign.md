@@ -217,32 +217,18 @@ Rules:
 
 ### Slice 3: Navigation shell
 
-- **Status:** in progress
+- **Status:** merged in #520
 - **Merge:** on green
 - **Depends on:** Slice 2, retire-studio-0x/4, retire-studio-0x/11, retire-studio-0x/12 and saved-game-lifecycle/4
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/474 (100feeaccb53beabe04d49b4f7a9c78ca47b82f1) on Dec 19, 2026.
+Replaced the old sticky Studio header, stage tabs, landscape band, in-page section tab rows and bottom status bar with the 48px desktop top bar, collapsible 216px/56px left workflow rail (with nested stage sections, Playtest rail tool, and Target RTP / Hit rate footer), stage header, Game menu, Account menu, and phone top bar, scrolling section strip, 64px fixed stage bar and More sheet (including Decision 37 account rows). Added stage state derivation, result-only section locking with `"Generate or select a result first"` notices and redirects (Parameter sweep for Analyze, Readiness/PAR sheet for Export), wait-while-settling for restored generation runs, tour-sandbox exemption, and menu/sheet restyling for Preferences and Help, integrated with Slice 5's `ConnectionStrip`, `ToastHost`, and `ConfirmDialog`.
 
-Mockup: [Navigation shell](mockups/studio-redesign/3.html)
+Rules:
 
-**Outcome** The workflow is the navigation at both widths, and content starts 48px from the top on desktop.
-
-**Changes for members** The top stage tabs, the landscape band, the section tab rows and the bottom status bar are gone. Desktop has a left rail with numbered stages, the current stage's sections and target RTP and hit rate at its foot. The phone has a top bar with two icons, one scrolling section strip, and the stage bar. Save, history, layout width, preferences and Studio home are in the game menu. The version button, Accounts and sign out are in the account menu. Until a result exists, Analyze and Export carry a lock mark and open only on the sections that work without one: Parameter sweep, and Readiness with the draft PAR sheet.
-
-The slice covers:
-
-- The rail, its collapsed 56px form with tooltips, and a remembered preference (Decision 1, Rule 7). Game's eight sections, Targets' two and Analyze's grouped list render from the stage registry.
-- The top bar, game switcher, save-state chip, game menu and account menu. Save, history, rename and duplicate are rendered by `studio/saved-history/`, which is why this slice waits for its split. It also waits for `saved-game-lifecycle/4`, which adds the visibility line to `history.tsx`, and keeps that line and its wording.
-- Preferences and Help on the menu and sheet patterns, with unchanged content and before-and-after captures of both in the pull request (Decision 22).
-- The version button in the account menu and the phone's More sheet. It stays the `ReleaseVersion` control: a changelog button in release and preview builds, with its open state still reported to the gate so required-update prompts wait as today.
-- The phone top bar, section strip, stage bar and More sheet (Decision 5).
-- The stage header with title, one-line context and mode select. Its action slot is Slice 4's.
-- Stage state as proposed above: the lock mark, locked sections with their tooltip, redirects for locked sections, the wait while the run selection settles, and the tour-sandbox exemption (Decisions 6 and 24).
-- Playtest as a rail tool and a top-bar button that open today's Playtest (Decision 7). Slice 21 moves Playtest itself into the shell.
-- Removing the landscape band from the stages (Decision 2).
-- Every `data-tour` name on the elements this slice replaces.
-
-**Verify** Standard checks, with `studio-shell.spec.ts`, `studio-welcome.spec.ts`, `studio-preferences.spec.ts`, `studio-tour.spec.ts`, `studio-playtest.spec.ts`, `studio-full-workflow.spec.ts`, `release-history.spec.ts`, `studio-saved-history.spec.ts`, `studio-sweep.spec.ts`, `studio-analysis.spec.ts` and `studio-par-sheet.spec.ts`. A link and a restored position to Analyze and to Export open correctly for a game with a saved run, on a slow connection too. The live tour's cold open reaches Export. Keyboard: every rail item, menu and sheet is reachable and shows focus. Without a result, Parameter sweep and the draft PAR sheet open as today, and each locked section is announced as unavailable with its reason. Check the preview in Firefox and on a physical phone, and with a screen reader on the rail and the stage bar. Record what was not checked. The study did not check Safari, Firefox, screen readers or a physical phone.
+- Declare per-stage navigation sections (`sections`) and stage subtitles (`stageSubtitle`) on `StudioEditor` / `StudioRegistry` so the desktop rail and phone section strip render them from one source while passing `shellSections` to hide duplicate in-page tab rows.
+- Wait until `GenerationSelection.settled` is true before locking or redirecting Analyze/Export sections so links and restored positions on slow connections do not lock prematurely, and keep locked sections open when `sandbox` is active for guided tours.
+- Persist desktop rail collapse in `localStorage` (`emotiona:studio-rail-collapsed`), force the rail expanded during tour sandboxes, compose `preloadOnIntent` with hover/focus tooltip handlers, and keep `<main>` with `--studio-preview-sticky-height` and phone `--studio-dock-offset` (`calc(64px + env(safe-area-inset-bottom, 0px))`) so `ConnectionStrip` and `ToastHost` align cleanly.
+- Ignore outside interactions inside `[data-studio-dialog], [data-sharing-dialog]` on both the Game menu and Account menu, and keep `.studio-preview.ui-menu` / `.ui-sheet` / `.ui-dialog` on `--color-card` with `min-height: 0`.
 
 ### Slice 4: Action slot, dock and inspector host
 
