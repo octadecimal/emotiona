@@ -1,45 +1,3 @@
-/* Feature-scoped styles for the root Accounts / Operations tabs and dashboard. */
-
-.account-page.account-page-ops {
-  max-width: 72rem;
-}
-
-.admin-tabs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 18px;
-  border-bottom: 1px solid var(--color-line);
-  padding-bottom: 12px;
-}
-
-.admin-tab {
-  min-height: 40px;
-  border: 1px solid var(--color-line);
-  border-radius: 10px;
-  background: var(--color-card);
-  padding: 8px 16px;
-  color: var(--color-secondary);
-  font-size: 14px;
-  font-weight: 560;
-  transition:
-    background-color 140ms ease,
-    border-color 140ms ease,
-    color 140ms ease;
-}
-
-.admin-tab:hover {
-  background: var(--color-raised);
-  color: var(--color-foreground);
-}
-
-.admin-tab[aria-selected="true"] {
-  border-color: var(--color-action);
-  background: var(--color-action);
-  color: var(--color-action-ink);
-  font-weight: 640;
-}
-
 .ops-dashboard {
   display: grid;
   min-width: 0;
@@ -89,37 +47,8 @@
 .ops-toggle input[type="checkbox"] {
   width: 16px;
   height: 16px;
-  accent-color: var(--color-action);
+  accent-color: var(--color-secondary);
   cursor: pointer;
-}
-
-.ops-status-strip {
-  display: flex;
-  min-width: 0;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.ops-status-chip {
-  display: inline-flex;
-  min-width: 0;
-  max-width: 100%;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 6px;
-  border: 1px solid var(--color-line);
-  border-radius: 9px;
-  background: var(--color-input);
-  padding: 5px 10px;
-  font-size: 13px;
-  color: var(--color-foreground);
-  overflow-wrap: anywhere;
-}
-
-.ops-status-label {
-  color: var(--color-muted);
-  font-size: 12px;
-  font-weight: 560;
 }
 
 .ops-alert-bar {
@@ -260,7 +189,7 @@
 .ops-bar-fill {
   height: 100%;
   border-radius: 999px;
-  background: var(--color-action);
+  background: var(--color-muted);
   transition: width 160ms ease;
 }
 
@@ -375,40 +304,6 @@
   gap: 6px;
 }
 
-.ops-pill {
-  display: inline-flex;
-  align-items: center;
-  border: 1px solid var(--color-line);
-  border-radius: 999px;
-  padding: 1px 8px;
-  font-size: 12px;
-  color: var(--color-secondary);
-  white-space: nowrap;
-}
-
-.ops-pill-accent,
-.ops-state-running {
-  border-color: var(--color-action);
-  color: var(--color-action);
-}
-
-.ops-pill-warn,
-.ops-state-failed,
-.ops-state-paused {
-  border-color: var(--color-warning);
-  color: var(--color-warning);
-}
-
-.ops-state-queued {
-  border-color: var(--color-secondary);
-  color: var(--color-foreground);
-}
-
-.ops-state-succeeded,
-.ops-state-cancelled {
-  color: var(--color-muted);
-}
-
 .ops-job-progress {
   display: grid;
   min-width: 0;
@@ -437,7 +332,7 @@
 .ops-job-failure {
   margin: 0;
   font-size: 12px;
-  color: var(--color-warning);
+  color: var(--color-secondary);
   overflow-wrap: anywhere;
 }
 
@@ -457,10 +352,6 @@
 .ops-muted-meta {
   font-size: 12px;
   color: var(--color-muted);
-}
-
-.ops-accent-text {
-  color: var(--color-action);
 }
 
 .ops-warn-text {
@@ -608,4 +499,222 @@
   .ops-ledger-table td.ops-ledger-account::before {
     display: none;
   }
+}
+
+.ops-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 24px;
+  align-items: start;
+}
+
+.ops-layout:has(> .account-inspector) {
+  grid-template-columns: minmax(0, 1fr) 320px;
+  margin-right: -24px;
+}
+
+.ops-dashboard {
+  margin: 0;
+  gap: 16px;
+}
+
+.ops-header {
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.ops-header-top {
+  justify-content: flex-end;
+}
+
+.ops-verdict,
+.ops-subsection.ui-panel {
+  padding: 12px 16px;
+  overflow-wrap: anywhere;
+}
+
+.ops-verdict h2,
+.ops-job-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ops-verdict p {
+  margin-top: 4px;
+}
+
+.ops-issue button {
+  margin-left: auto;
+}
+
+.ops-list-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding-top: 4px;
+  border-top: 1px solid var(--color-line);
+}
+
+.ops-row-trigger {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  width: 100%;
+  min-height: var(--control-height);
+  text-align: left;
+}
+
+.ops-row-trigger svg {
+  margin-left: auto;
+}
+
+.ops-row-trigger:hover {
+  color: var(--color-foreground);
+  background: var(--color-row-hover);
+}
+
+.ops-job-details {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.ops-bar-fill-live {
+  background: var(--color-action);
+}
+
+.ops-card,
+.ops-ledger-table,
+.ops-alert-bar {
+  border-radius: var(--radius-panel);
+}
+
+@media (max-width: 640px) {
+  .ops-header {
+    padding: 0;
+  }
+
+  .ops-header-top {
+    justify-content: flex-start;
+  }
+
+  .ops-gauge-grid,
+  .ops-quota-grid,
+  .ops-metric-grid,
+  .ops-kind-grid,
+  .ops-two-col {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.ops-gauge-grid,
+.ops-quota-grid {
+  display: block;
+}
+
+.ops-gauge-card {
+  display: grid;
+  grid-template-columns:
+    minmax(110px, auto) minmax(0, 1fr) minmax(120px, 200px)
+    minmax(95px, auto);
+  grid-template-areas: "name detail bar value";
+  gap: 12px;
+  align-items: center;
+  min-height: var(--row-height);
+  padding-inline: 16px;
+  border-top: 1px solid var(--color-line);
+}
+
+.ops-gauge-label {
+  grid-area: name;
+  font-weight: var(--font-weight-medium);
+}
+
+.ops-gauge-card .ops-card-detail {
+  grid-area: detail;
+}
+
+.ops-gauge-card .ops-bar {
+  grid-area: bar;
+  height: 6px;
+}
+
+.ops-gauge-value {
+  grid-area: value;
+  text-align: right;
+  font: inherit;
+  font-weight: var(--font-weight-medium);
+}
+
+.ops-gauge-value[data-full="true"] {
+  color: var(--color-warning);
+}
+
+.ops-subsection.ui-panel {
+  display: grid;
+  gap: 0;
+}
+
+.ops-subsection.ui-panel > h4 {
+  padding-bottom: 8px;
+}
+
+.ops-card-list {
+  gap: 0;
+}
+
+.ops-card-list > .ops-card {
+  background: transparent;
+  border-radius: 0;
+  border: 0;
+  border-top: 1px solid var(--color-line);
+  padding-inline: 0;
+}
+
+.ops-board .ops-card {
+  border-radius: var(--radius-panel);
+}
+
+@media (max-width: 800px) {
+  .ops-gauge-card {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "name value" "bar bar" "detail detail";
+    gap: 6px 8px;
+    padding-block: 8px;
+  }
+
+  .ops-gauge-card .ops-card-detail:empty {
+    display: none;
+  }
+}
+
+.ops-live {
+  background: var(--color-action-soft);
+  color: var(--color-action);
+}
+
+.ops-live::before {
+  display: none;
+}
+
+.ops-job-row[data-selected="true"],
+.ops-ledger-table tr[data-selected="true"] {
+  background: var(--color-raised);
+  box-shadow: inset 2px 0 var(--color-action);
+}
+
+.ops-card-detail[data-full="true"],
+.ops-ledger-stack [data-full="true"],
+.ops-quota-full {
+  color: var(--color-warning);
+}
+
+.ops-dashboard .ops-row-trigger[aria-expanded="true"],
+.ops-dashboard .ops-ledger-account button[aria-expanded="true"] {
+  background: transparent;
+  color: var(--color-foreground);
 }

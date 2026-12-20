@@ -1,4 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { usePhoneLayout } from "../stage-kit/sticky-chrome";
+import { AccountTopBar } from "./account-top-bar";
+import type { AccountGameContext } from "./account-top-bar";
+import type { ShellAccountActions } from "./shell";
 import { Brand } from "../brand";
 import { fetchAccount, onUnauthenticated, signOut } from "../auth/client";
 import type { Account } from "../auth/client";
@@ -25,6 +30,18 @@ import {
   AccountsButton,
   SignOutButton,
 } from "../accounts/views";
+
+type AccountRoute = "account" | "accounts" | "operations";
+
+function readAccountRoute(): AccountRoute | null {
+  const { pathname, search } = window.location;
+  const page =
+    new URLSearchParams(search).get("account-page") ??
+    pathname.replace(/^\/|\/$/gu, "");
+  return page === "account" || page === "accounts" || page === "operations"
+    ? page
+    : null;
+}
 
 const accountPages = {
   account: {
@@ -86,12 +103,18 @@ function AccountView({
   page,
   account,
   onBack,
+  phone,
+  onAdminTabChange,
 }: {
-  page: keyof typeof accountPages;
+  page: AccountRoute;
   account: Account;
   onBack: () => void;
+  phone: boolean;
+  onAdminTabChange: (tab: "accounts" | "operations") => void;
 }) {
-  const { title, view } = accountPages[page];
+  const { title: pageTitle, view } =
+    accountPages[page === "account" ? page : "accounts"];
+  const title = page === "operations" ? "Operations" : pageTitle;
   return (
     <LazyBoundary
       view={view}
@@ -106,7 +129,15 @@ function AccountView({
         </AccountPageFrame>
       )}
     >
-      {(Page) => <Page account={account} onBack={onBack} />}
+      {(Page) => (
+        <Page
+          account={account}
+          onBack={onBack}
+          phone={phone}
+          initialTab={page === "operations" ? "operations" : "accounts"}
+          onTabChange={onAdminTabChange}
+        />
+      )}
     </LazyBoundary>
   );
 }
@@ -117,9 +148,29 @@ export function AuthGate() {
   useConnectionObserver(state.kind === "signed-in");
   const [signOutFailed, setSignOutFailed] = useState(false);
   const signOutPending = useRef(false);
-  const [accountView, setAccountView] = useState<
-    keyof typeof accountPages | null
-  >(null);
+  const [accountView, setAccountView] = useState(readAccountRoute);
+  const [accountSurface, setAccountSurface] = useState<HTMLDivElement | null>(
+    null,
+  );
+  const phone = usePhoneLayout();
+
+  function openAccountPage(page: AccountRoute | null) {
+    const url = new URL(window.location.href);
+    if (/^\/(account|accounts|operations)\/?$/u.test(url.pathname))
+      url.pathname = "/";
+    if (page) url.searchParams.set("account-page", page);
+    else url.searchParams.delete("account-page");
+    window.history.replaceState(window.history.state, "", url);
+    setAccountView(page);
+    if (page === null)
+      requestAnimationFrame(() => {
+        if (document.activeElement !== document.body) return;
+        const target = document.querySelector<HTMLElement>(
+          ".studio-shell:not([hidden]) .studio-shell-avatar, .studio-shell-ptop button[aria-label=More], .studio-welcome-header .account-nav-button",
+        );
+        if (target && !target.closest("[hidden]")) target.focus();
+      });
+  }
   const [changelogOpen, setChangelogOpen] = useState(false);
   const viewer = state.kind === "signed-in" ? state.account.username : null;
   const persistence = useMemo(
@@ -197,6 +248,46 @@ export function AuthGate() {
   if (state.kind === "checking") {
     return <main aria-busy="true" aria-label="Checking your session" />;
   }
+  const shellAccount: ShellAccountActions = {
+    username: state.account.username,
+    role: state.account.role === "root" ? "root" : "member",
+    onOpenAccount: () => openAccountPage("account"),
+    ...(state.account.role === "root"
+      ? { onOpenAccounts: () => openAccountPage("accounts") }
+      : {}),
+    onSignOut: handleSignOut,
+  };
+  const releaseVersion = <ReleaseVersion onOpenChange={setChangelogOpen} />;
+
+  function renderAccountSurface(game?: AccountGameContext) {
+    if (!accountView || !accountSurface || state.kind !== "signed-in")
+      return null;
+    const onBack = () => openAccountPage(null);
+    return createPortal(
+      <div
+        className={`studio-preview studio-account-shell${phone ? " is-phone" : " is-desktop"}`}
+      >
+        <AccountTopBar
+          game={game}
+          account={shellAccount}
+          phone={phone}
+          releaseVersion={releaseVersion}
+          onBack={onBack}
+        />
+        <ConnectionStrip hostClassName="studio-container" />
+        <AccountView
+          key={accountView === "account" ? "account" : "admin"}
+          page={accountView}
+          onAdminTabChange={openAccountPage}
+          account={state.account}
+          phone={phone}
+          onBack={onBack}
+        />
+      </div>,
+      accountSurface,
+    );
+  }
+
   return (
     <>
       {signOutFailed && (
@@ -214,29 +305,22 @@ export function AuthGate() {
           covered={accountView !== null}
           entryPath={window.location.pathname}
           directPath={linesStudioPath}
-          releaseVersion={<ReleaseVersion onOpenChange={setChangelogOpen} />}
+          releaseVersion={releaseVersion}
+          {...(accountView !== null && { renderCovered: renderAccountSurface })}
           renderReleaseUpdate={(safe) => (
             <ReleaseUpdate
               safe={safe && accountView === null && !changelogOpen}
             />
           )}
-          shellAccount={{
-            username: state.account.username,
-            role: state.account.role === "root" ? "root" : "member",
-            onOpenAccount: () => setAccountView("account"),
-            ...(state.account.role === "root"
-              ? { onOpenAccounts: () => setAccountView("accounts") }
-              : {}),
-            onSignOut: handleSignOut,
-          }}
+          shellAccount={shellAccount}
           chooserAccount={
             <>
               {state.account.role === "root" && (
-                <AccountsButton onClick={() => setAccountView("accounts")} />
+                <AccountsButton onClick={() => openAccountPage("accounts")} />
               )}
               <AccountButton
                 username={state.account.username}
-                onClick={() => setAccountView("account")}
+                onClick={() => openAccountPage("account")}
               />
               <SignOutButton
                 username={state.account.username}
@@ -247,17 +331,7 @@ export function AuthGate() {
           {...(persistence && { persistence })}
         />
       </div>
-      {accountView !== null && (
-        <div className="studio-account-shell">
-          <ConnectionStrip hostClassName="studio-container" />
-          <AccountView
-            key={accountView}
-            page={accountView}
-            account={state.account}
-            onBack={() => setAccountView(null)}
-          />
-        </div>
-      )}
+      <div ref={setAccountSurface} />
     </>
   );
 }

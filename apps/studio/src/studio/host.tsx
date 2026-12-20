@@ -39,6 +39,7 @@ import { StudioSavedGameIdProvider } from "../stage-kit/saved-game-id";
 import type { SavedDraft } from "../games/revision-client";
 import { PreviewViewer } from "../stage-kit/viewer";
 import { onDemand, preloadWhenIdle } from "./on-demand";
+import type { AccountGameContext } from "./account-top-bar";
 import { HomeTourCard, HomeTemplates } from "./home";
 import { StudioShell } from "./shell";
 import type { ShellAccountActions, StudioShellHandle } from "./shell";
@@ -205,6 +206,7 @@ export function StudioHost<Draft>({
   renderReleaseUpdate,
   persistence,
   covered = false,
+  renderCovered,
 }: {
   registry: StudioRegistry<Draft>;
   viewer: string;
@@ -217,6 +219,7 @@ export function StudioHost<Draft>({
   persistence?: PreviewPersistence<Draft>;
   /** Another page hides this one. */
   covered?: boolean;
+  renderCovered?: (game?: AccountGameContext) => ReactNode;
 }) {
   useSyncMotionAttribute();
   const key = `emotiona:studio-preview:${viewer}`;
@@ -737,6 +740,7 @@ export function StudioHost<Draft>({
   return (
     <TourHostContext.Provider value={tourHostValue}>
       {renderReleaseUpdate?.(previewRefreshSafe)}
+      {covered && !opened && !showTour && renderCovered?.()}
       {tourRequest && (
         <p className="studio-preview-sr-only" role="status">
           Loading the tour…
@@ -754,7 +758,8 @@ export function StudioHost<Draft>({
                   registry={registry}
                   source={opened.source}
                   stage={stage}
-                  visible={showDraft}
+                  visible={showDraft && !covered}
+                  {...(renderCovered && { renderCovered })}
                   onOpenPlaytest={cancelTourRequest}
                   onStage={(requested) => {
                     if (requested === stage) return;
@@ -859,7 +864,8 @@ export function StudioHost<Draft>({
                 registry={registry}
                 source={activeTour.opened.source}
                 stage={tourStage}
-                visible
+                visible={!covered}
+                {...(!opened && renderCovered && { renderCovered })}
                 onStage={(requested) => {
                   setActiveTour((current) =>
                     current
@@ -880,6 +886,7 @@ export function StudioHost<Draft>({
               {activeTour.launchId !== null && (
                 <activeTour.Controller
                   launchId={activeTour.launchId}
+                  covered={covered}
                   draft={activeTour.opened.draft}
                   canonicalDraft={() =>
                     registry.decode(activeTour.opened.source.input())

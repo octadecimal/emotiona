@@ -33,7 +33,7 @@ export function PageHeading({ children }: { children: ReactNode }) {
     heading.current?.focus();
   }, []);
   return (
-    <h1 ref={heading} tabIndex={-1}>
+    <h1 ref={heading} tabIndex={-1} className="ui-title">
       {children}
     </h1>
   );
@@ -43,24 +43,50 @@ export function AccountPageFrame({
   title,
   onBack,
   className,
+  before,
+  subtitle,
+  afterTitle,
+  action,
+  inspector,
   children,
 }: {
   title: string;
   onBack: () => void;
   className?: string;
+  before?: ReactNode;
+  subtitle?: ReactNode;
+  afterTitle?: ReactNode;
+  action?: ReactNode;
+  inspector?: ReactNode;
   children: ReactNode;
 }) {
   return (
-    <main
-      className={`studio-container account-page${className ? ` ${className}` : ""}`}
-    >
-      <div className="account-page-top">
-        <button className="button button-quiet" type="button" onClick={onBack}>
-          Back to Studio
-        </button>
+    <main className={`account-page${className ? ` ${className}` : ""}`}>
+      <div className="account-page-main">
+        <div className="account-page-top">
+          <button
+            className="button button-quiet"
+            type="button"
+            onClick={onBack}
+          >
+            <Icon size={14}>
+              <path d="M19 12H5m7-7-7 7 7 7" />
+            </Icon>
+            Back to Studio
+          </button>
+        </div>
+        {before}
+        <div className="account-page-heading">
+          <div>
+            <PageHeading>{title}</PageHeading>
+            {subtitle}
+          </div>
+          {action}
+        </div>
+        {afterTitle}
+        {children}
       </div>
-      <PageHeading>{title}</PageHeading>
-      {children}
+      {inspector}
     </main>
   );
 }
