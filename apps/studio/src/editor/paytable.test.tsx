@@ -173,12 +173,12 @@ it("discloses ties and restores focus when applying or canceling a progression o
   await user.click(screen.getByRole("button", { name: "Paytable" }));
   const lemon = screen.getByRole("button", { name: /^Lemon, 4 matches/ });
   await user.click(lemon);
-  const steep = screen.getByRole("button", { name: "Steep" });
-  await user.click(steep);
+  const steep = () => screen.getByRole("button", { name: "Steep" });
+  await user.click(steep());
   expect(screen.getByText(/equal awards are kept tied/i)).toBeVisible();
   expect(lemon).toHaveTextContent("0.5×");
   await user.click(screen.getByRole("button", { name: "Cancel preview" }));
-  expect(steep).toHaveFocus();
+  expect(steep()).toHaveFocus();
   const policy = () => screen.getByLabelText("Optimizer control");
   const tie = () =>
     screen.getByRole("checkbox", { name: "Keep equal awards tied" });
@@ -190,10 +190,10 @@ it("discloses ties and restores focus when applying or canceling a progression o
   await user.click(screen.getByRole("button", { name: "Set automatic" }));
   expect(policy()).toHaveFocus();
   expect(tie()).not.toBeChecked();
-  await user.click(steep);
+  await user.click(steep());
   expect(lemon).toHaveAccessibleName(/proposed 1×/);
-  await user.click(screen.getByRole("button", { name: "Apply row" }));
-  expect(steep).toHaveFocus();
+  await user.click(screen.getByRole("button", { name: "Apply to row" }));
+  expect(steep()).toHaveFocus();
   expect(lemon).toHaveTextContent("1×");
 });
 
@@ -246,6 +246,16 @@ it("previews an exact moved bound, rejects tier conflicts and identifies an unse
   await user.click(inspector.getByRole("button", { name: "Apply & lock" }));
   await user.click(screen.getByRole("button", { name: /^Cherry, 4 matches/ }));
   expect(screen.getByText(/Diamond has no feasible progression/)).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Show Diamond" }));
+  expect(diamond(4)).toHaveAttribute("aria-pressed", "true");
+  expect(
+    inspector.getByRole("heading", { name: "Diamond · 4 matches" }),
+  ).toBeVisible();
+  diamond(4).focus();
+  await user.keyboard("{ArrowRight}");
+  expect(diamond(5)).toHaveFocus();
+  await user.keyboard("{Enter}");
+  expect(diamond(5)).toHaveAttribute("aria-pressed", "true");
 });
 
 it("portals the paytable inspector without duplicating labels and supports unlock, reel navigation, and row fit", async () => {
@@ -267,7 +277,9 @@ it("portals the paytable inspector without duplicating labels and supports unloc
   );
   // Active cell defaults to Cherry · 5 matches without duplicating LinesInspector labels.
   expect(screen.getAllByLabelText("Optimizer control")).toHaveLength(1);
-  expect(inspector.getByRole("heading", { name: "Cherry" })).toBeVisible();
+  expect(
+    inspector.getByRole("heading", { name: "Cherry · 5 matches" }),
+  ).toBeVisible();
 
   await user.click(screen.getByRole("button", { name: /^Diamond, 5 matches/ }));
   expect(screen.getAllByLabelText("Optimizer control")).toHaveLength(1);
@@ -374,7 +386,7 @@ it("renders dynamic 1..reels paytable columns, supports counts 6..8 in paySelect
   expect(
     within(table)
       .getAllByRole("columnheader")
-      .map((header) => header.textContent),
+      .map((header) => header.textContent?.replace(" · matches", "")),
   ).toEqual([
     "Symbol",
     "3 matches",
@@ -382,6 +394,8 @@ it("renders dynamic 1..reels paytable columns, supports counts 6..8 in paySelect
     "5 matches",
     "6 matches",
     "7 matches",
+    "Shape",
+    "Status",
   ]);
 
   const diamond7 = within(table).getByRole("button", {

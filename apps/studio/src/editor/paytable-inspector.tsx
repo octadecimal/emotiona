@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import type { FormEvent, RefObject } from "react";
+import type { FormEvent, ReactNode, RefObject } from "react";
 import { useStudioSelector, useStudioValue } from "../model/draft";
 import { fitSession } from "../fit/fit-session";
 import { geneticGeneSupport } from "../fit/fit-settings";
@@ -151,6 +151,7 @@ function PayFields({
   count,
   restoreFocus,
   showFooter,
+  children,
 }: {
   draft: EditorProps<LinesDraft>["draft"];
   openStage?: EditorProps<LinesDraft>["openStage"];
@@ -161,6 +162,7 @@ function PayFields({
   count: number;
   restoreFocus: RefObject<boolean>;
   showFooter: boolean;
+  children?: ReactNode;
 }) {
   const value = resolved.draft;
   const readOnly = resolved.isChild && resolved.inherited.paytable;
@@ -192,6 +194,14 @@ function PayFields({
   const [increment, setIncrement] = useState(initialOverride);
   const [min, setMin] = useState(initialMin);
   const [max, setMax] = useState(initialMax);
+  const [selectedAward, setSelectedAward] = useState(basis);
+  const stepSize = Number(increment || current.increment);
+  const numericBasis = Number(basis);
+  const sliderSteps = Math.ceil((numericBasis * 2) / stepSize);
+  const hasSlider =
+    (policy === "Auto" || policy === "Locked") &&
+    Number.isSafeInteger(sliderSteps) &&
+    sliderSteps > 1;
   const [independent, setIndependent] = useState(
     current.rule?.independent === true,
   );
@@ -222,6 +232,7 @@ function PayFields({
     setIncrement(initialOverride);
     setMin(initialMin);
     setMax(initialMax);
+    setSelectedAward(basis);
     setIndependent(current.rule?.independent === true);
     setPreference(current.rule?.ratio ? "ratio" : "amount");
     setEditing(false);
@@ -300,23 +311,41 @@ function PayFields({
     }
   }
 
+  function lock() {
+    focusAmountOnMount.current = true;
+    setPolicy("Locked");
+    touch();
+  }
+
   return (
-    <div className="studio-pay-inspector">
+    <div
+      className={
+        showFooter
+          ? "studio-pay-inspector studio-pay-stage-fields"
+          : "studio-pay-inspector"
+      }
+    >
       <div className="studio-pay-key">
         <SymbolGlyph symbol={symbol} />
         <div>
-          <h3>{symbol.name}</h3>
+          <h3>
+            {showFooter ? `${symbol.name} · ${count} matches` : symbol.name}
+          </h3>
           <small>
-            {symbol.tier} · {symbol.enabled ? "Enabled" : "Disabled"}
+            {showFooter
+              ? "Pays per line, × base wager"
+              : `${symbol.tier} · ${symbol.enabled ? "Enabled" : "Disabled"}`}
           </small>
         </div>
       </div>
-      <div className="studio-preview-line">
-        <div className="studio-pay-summary">
-          <span>{count} matches</span>
-          <b>{current.amount === undefined ? "—" : `${current.amount}×`}</b>
+      {!showFooter && (
+        <div className="studio-preview-line">
+          <div className="studio-pay-summary">
+            <span>{count} matches</span>
+            <b>{current.amount === undefined ? "—" : `${current.amount}×`}</b>
+          </div>
         </div>
-      </div>
+      )}
       <form
         className="studio-symbol-form studio-pay-form"
         key={resetKey}
@@ -324,6 +353,156 @@ function PayFields({
         onSubmit={apply}
       >
         <fieldset disabled={!editable}>
+          {showFooter && (
+            <>
+              <div className="studio-pay-quick-row">
+                {policy === "Locked" ? (
+                  <label>
+                    Award ×
+                    <input
+                      ref={(element) => {
+                        amountInput.current = element;
+                        if (element && focusAmountOnMount.current) {
+                          focusAmountOnMount.current = false;
+                          element.focus();
+                        }
+                      }}
+                      className="studio-pay-multiplier"
+                      data-tour="paytable-amount-input"
+                      name="amount"
+                      inputMode="decimal"
+                      value={selectedAward}
+                      onChange={(event) =>
+                        setSelectedAward(event.currentTarget.value)
+                      }
+                    />
+                  </label>
+                ) : (
+                  <div className="studio-pay-award-display">
+                    <span>Award</span>
+                    <output>
+                      {current.amount ? `${current.amount}×` : "—"}
+                    </output>
+                  </div>
+                )}
+                {hasSlider && (
+                  <input
+                    className="studio-pay-award-slider"
+                    type="range"
+                    aria-label="Exact award slider"
+                    min={1}
+                    max={sliderSteps}
+                    value={
+                      Math.round(Number(selectedAward || basis) / stepSize) || 1
+                    }
+                    onChange={(event) => {
+                      setSelectedAward(
+                        String(
+                          Number(
+                            (
+                              event.currentTarget.valueAsNumber * stepSize
+                            ).toFixed(6),
+                          ),
+                        ),
+                      );
+                      setPolicy("Locked");
+                    }}
+                  />
+                )}
+              </div>
+              <div className="studio-pay-quick-row">
+                <span>Lock</span>
+                <button
+                  type="button"
+                  data-tour={
+                    policy !== "Locked" && !editing
+                      ? "paytable-enter-exact"
+                      : undefined
+                  }
+                  className="button studio-pay-lock-toggle"
+                  aria-label={
+                    policy === "Locked" ? "Unlock award" : "Enter exact award"
+                  }
+                  aria-pressed={policy === "Locked"}
+                  disabled={editing}
+                  onClick={policy === "Locked" ? unlock : lock}
+                >
+                  <span />
+                </button>
+              </div>
+              {policy !== "Bounded" && (
+                <div className="studio-pay-quick-row">
+                  <span>Bounds</span>
+                  <button
+                    type="button"
+                    className="button button-secondary"
+                    onClick={() => {
+                      setPolicy("Bounded");
+                      touch();
+                    }}
+                  >
+                    Set bounds
+                  </button>
+                </div>
+              )}
+            </>
+          )}
+          {policy === "Bounded" && (
+            <div className="studio-pay-bound">
+              {showFooter && <span aria-hidden="true">Bounds</span>}
+              <label>
+                <span className={showFooter ? "sr-only" : undefined}>
+                  Minimum ×
+                </span>
+                <input
+                  className="studio-pay-multiplier"
+                  name="min"
+                  inputMode="decimal"
+                  value={min}
+                  onChange={(event) => setMin(event.currentTarget.value)}
+                />
+              </label>
+              {showFooter && <span aria-hidden="true">to</span>}
+              <label>
+                <span className={showFooter ? "sr-only" : undefined}>
+                  Maximum ×
+                </span>
+                <input
+                  className="studio-pay-multiplier"
+                  name="max"
+                  inputMode="decimal"
+                  value={max}
+                  onChange={(event) => setMax(event.currentTarget.value)}
+                />
+              </label>
+            </div>
+          )}
+          {showFooter && (
+            <div className="studio-pay-quick-row">
+              <span>Step</span>
+              <div
+                className="studio-pay-steps"
+                role="group"
+                aria-label="Cell step"
+              >
+                {["0.1", "0.5", "1"].map((step) => (
+                  <button
+                    key={step}
+                    type="button"
+                    className="button"
+                    aria-pressed={(increment || current.increment) === step}
+                    onClick={() => {
+                      setIncrement(step);
+                      touch();
+                    }}
+                  >
+                    {step}×
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+          {children}
           <label>
             Optimizer control
             <select
@@ -347,30 +526,8 @@ function PayFields({
               ))}
             </select>
           </label>
-          <p className="studio-pay-help">{policyHelp[policy]}</p>
-          {policy === "Bounded" && (
-            <div className="studio-pay-bound">
-              <label>
-                Minimum ×
-                <input
-                  className="studio-pay-multiplier"
-                  name="min"
-                  inputMode="decimal"
-                  value={min}
-                  onChange={(event) => setMin(event.currentTarget.value)}
-                />
-              </label>
-              <label>
-                Maximum ×
-                <input
-                  className="studio-pay-multiplier"
-                  name="max"
-                  inputMode="decimal"
-                  value={max}
-                  onChange={(event) => setMax(event.currentTarget.value)}
-                />
-              </label>
-            </div>
+          {(!showFooter || editing) && (
+            <p className="studio-pay-help">{policyHelp[policy]}</p>
           )}
           {policy === "Preferred" && (
             <label>
@@ -388,7 +545,7 @@ function PayFields({
               </select>
             </label>
           )}
-          {(policy === "Locked" || policy === "Preferred") && (
+          {((policy === "Locked" && !showFooter) || policy === "Preferred") && (
             <label>
               {policy === "Locked"
                 ? "Award ×"
@@ -418,27 +575,31 @@ function PayFields({
               />
             </label>
           )}
-          {(policy === "Locked" ||
-            (policy === "Preferred" && preference === "amount")) && (
-            <div
-              className="studio-preview-actions studio-pay-presets"
-              role="group"
-              aria-label="Common awards"
-            >
-              {presets.map((amount) => (
-                <button
-                  key={amount}
-                  type="button"
-                  onClick={() => {
-                    if (amountInput.current) amountInput.current.value = amount;
-                    touch();
-                  }}
-                >
-                  {amount}×
-                </button>
-              ))}
-            </div>
-          )}
+          {(!showFooter || editing) &&
+            (policy === "Locked" ||
+              (policy === "Preferred" && preference === "amount")) && (
+              <div
+                className="studio-preview-actions studio-pay-presets"
+                role="group"
+                aria-label="Common awards"
+              >
+                {presets.map((amount) => (
+                  <button
+                    key={amount}
+                    type="button"
+                    onClick={() => {
+                      if (showFooter && policy === "Locked")
+                        setSelectedAward(amount);
+                      else if (amountInput.current)
+                        amountInput.current.value = amount;
+                      touch();
+                    }}
+                  >
+                    {amount}×
+                  </button>
+                ))}
+              </div>
+            )}
           {movedAward && (
             <p role="status">
               Award changes from{" "}
@@ -451,18 +612,14 @@ function PayFields({
               {boundsError || error}
             </p>
           )}
-          {!editing && (
+          {!showFooter && !editing && (
             <div className="studio-pay-actions">
               {policy !== "Locked" ? (
                 <button
                   type="button"
                   data-tour="paytable-enter-exact"
                   className={`${policy === "Auto" ? "studio-preview-primary" : "studio-preview-outline"} studio-preview-full`}
-                  onClick={() => {
-                    focusAmountOnMount.current = true;
-                    setPolicy("Locked");
-                    touch();
-                  }}
+                  onClick={lock}
                 >
                   Enter exact award
                 </button>
@@ -601,10 +758,12 @@ export function PaytableStageInspector({
   resolved,
   symbol,
   count,
+  children,
 }: Pick<EditorProps<LinesDraft>, "draft" | "openStage" | "available"> & {
   resolved: ResolvedModeDraft;
   symbol: LinesSymbol | undefined;
   count: number;
+  children: ReactNode;
 }) {
   const { id } = useStudioValue(draft.revision);
   const restoreFocus = useRef(false);
@@ -621,7 +780,9 @@ export function PaytableStageInspector({
         count={count}
         restoreFocus={restoreFocus}
         showFooter
-      />
+      >
+        {children}
+      </PayFields>
     </div>
   ) : (
     <p>Select an enabled symbol’s award to inspect it.</p>

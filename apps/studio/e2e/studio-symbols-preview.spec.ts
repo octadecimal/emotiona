@@ -226,20 +226,24 @@ test("previews constrained pay rows and applies or undoes one revision", async (
   await inspector.getByLabel("Minimum ×").fill("4");
   await inspector.getByLabel("Maximum ×").fill("8");
   await inspector.getByRole("button", { name: "Apply bounds" }).click();
-  await closePhonePanelSheet(page);
   await page.getByRole("button", { name: "Gentle" }).click();
+  await closePhonePanelSheet(page);
   await expect(diamond4).toHaveAccessibleName(
     "Diamond, 4 matches, 5×, Bounded, proposed 8×",
   );
   await expect(diamond5).toHaveAccessibleName(
     "Diamond, 5 matches, 25.05×, Locked",
   );
+  if (phone) await openUtilityPanel(page, "Inspector");
   await page.getByRole("button", { name: "Cancel preview" }).click();
+  await closePhonePanelSheet(page);
   await expect(diamond4).toHaveAccessibleName(
     "Diamond, 4 matches, 5×, Bounded",
   );
+  if (phone) await openUtilityPanel(page, "Inspector");
   await page.getByRole("button", { name: "Gentle" }).click();
-  await page.getByRole("button", { name: "Apply row" }).click();
+  await page.getByRole("button", { name: "Apply to row" }).click();
+  await closePhonePanelSheet(page);
   await expect(diamond4).toHaveAccessibleName(
     "Diamond, 4 matches, 8×, Bounded",
   );
@@ -251,13 +255,15 @@ test("previews constrained pay rows and applies or undoes one revision", async (
   const cherry4 = table.getByRole("button", { name: /^Cherry, 4 matches/ });
   const cherry5 = table.getByRole("button", { name: /^Cherry, 5 matches/ });
   await cherry5.click();
-  await closePhonePanelSheet(page);
   await page.getByRole("button", { name: "Steep" }).click();
+  await closePhonePanelSheet(page);
   await expect(cherry4).toHaveAccessibleName("Cherry, 4 matches, 0.5×, Auto");
   await expect(cherry5).toHaveAccessibleName(
     "Cherry, 5 matches, 1×, Auto, proposed 2.5×",
   );
-  await page.getByRole("button", { name: "Apply row" }).click();
+  if (phone) await openUtilityPanel(page, "Inspector");
+  await page.getByRole("button", { name: "Apply to row" }).click();
+  await closePhonePanelSheet(page);
   await expect(cherry5).toHaveAccessibleName("Cherry, 5 matches, 2.5×, Auto");
   await undoDraft(page);
   await expect(cherry5).toHaveAccessibleName("Cherry, 5 matches, 1×, Auto");
@@ -527,13 +533,10 @@ test("reviews exact bounds and can undo opting out of an existing award tie", as
   const steep = page.getByRole("button", { name: "Steep" });
 
   await lemon.click();
-  await closePhonePanelSheet(page);
   await steep.press("Enter");
   await expect(page.getByText(/equal awards are kept tied/i)).toBeVisible();
-  await expect(lemon).toHaveText("0.5×");
   await page.getByRole("button", { name: "Cancel preview" }).press("Enter");
   await expect(steep).toBeFocused();
-  if (phone) await openUtilityPanel(page, "Inspector");
   const ties = inspector.getByRole("checkbox", {
     name: "Keep equal awards tied",
   });
@@ -541,11 +544,13 @@ test("reviews exact bounds and can undo opting out of an existing award tie", as
   await ties.uncheck();
   await inspector.getByRole("button", { name: "Set automatic" }).press("Enter");
   await expect(policy).toBeFocused();
-  await closePhonePanelSheet(page);
   await steep.press("Enter");
+  await closePhonePanelSheet(page);
   await expect(lemon).toHaveAccessibleName(/proposed 1×/u);
-  await page.getByRole("button", { name: "Apply row" }).press("Enter");
+  if (phone) await openUtilityPanel(page, "Inspector");
+  await page.getByRole("button", { name: "Apply to row" }).press("Enter");
   await expect(steep).toBeFocused();
+  await closePhonePanelSheet(page);
   await expect(lemon).toHaveText("1×");
   await undoDraft(page);
   if (phone) await openUtilityPanel(page, "Inspector");
@@ -616,7 +621,9 @@ test("portals paytable settings, unlock toggle, and reel navigation while keepin
   const phone = isPhoneViewport(page);
   await page.getByRole("button", { name: "Paytable", exact: true }).click();
   const game = page.getByRole("region", { name: "Game" });
-  await expect(game.getByText("× base wager")).toBeVisible();
+  await expect(
+    page.getByText("Pays per line as a multiple of the base wager."),
+  ).toBeVisible();
   await expect(
     game.getByRole("button", { name: "Fit this paytable row" }),
   ).toHaveCount(0);
@@ -643,11 +650,11 @@ test("portals paytable settings, unlock toggle, and reel navigation while keepin
     page.getByRole("button", { name: "Diamond, 5 matches, 25×, Auto" }),
   ).toBeVisible();
 
+  if (phone) await openUtilityPanel(page, "Inspector");
   await page.getByRole("button", { name: "Gentle" }).click();
   await expect(page.getByText(/would change/i)).toBeVisible();
   await page.getByRole("button", { name: "Cancel preview" }).click();
 
-  if (phone) await openUtilityPanel(page, "Inspector");
   await inspector.getByRole("button", { name: "Find on reels →" }).click();
   await closePhonePanelSheet(page);
   await expect(page.getByRole("group", { name: "Reel bank" })).toBeVisible();

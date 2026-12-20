@@ -15,7 +15,12 @@ import type { LinesDraft } from "../model/lines-draft";
 import { LinesInspector } from "./lines-inspector";
 import { onDemand } from "./on-demand";
 import { orchardLines, orchardQuick } from "../model/lines-starter";
-import { enabledModes } from "../model/mode-overrides";
+import {
+  effectiveModeId,
+  enabledModes,
+  resolveModeDraft,
+} from "../model/mode-overrides";
+import { payRowIssues, paytableAttentionLabel } from "../model/paytable-model";
 import { orchardFreeSpins } from "../model/orchard-free-spins";
 import { pocketFreeSpins, pocketLines } from "../model/pocket-lines";
 import type { StudioEditor, StudioRegistry } from "../model/registry";
@@ -339,7 +344,24 @@ export const studioRegistry: StudioRegistry<LinesDraft> = {
       hitRate: percent(mixHitRate(ledger)),
     };
   },
-  stageSubtitle(draft, source) {
+  stageAttention(draft, stage) {
+    if (stage !== "game" || gameView(draft).get() !== "Paytable") return;
+    const value = draft.revision.get().value;
+    const { draft: effective } = resolveModeDraft(
+      value,
+      effectiveModeId(value, draft.mode.get()),
+    );
+    const count = payRowIssues(effective).size;
+    if (count) return paytableAttentionLabel(count);
+  },
+  stageSubtitle(draft, source, stage) {
+    if (stage === "game" && gameView(draft).get() === "Paytable") {
+      const value = draft.revision.get().value;
+      return !value.winRules ||
+        value.winRules.rules.every(({ kind }) => kind === "line")
+        ? "Pays per line as a multiple of the base wager."
+        : "Pays as a multiple of the base wager.";
+    }
     const value = draft.revision.get().value;
     const dims = draftDimensions(value);
     const featureParts: string[] = [];

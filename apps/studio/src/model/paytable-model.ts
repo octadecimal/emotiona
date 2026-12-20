@@ -572,6 +572,10 @@ export function payRowIssues(draft: LinesDraft) {
   return issues;
 }
 
+export function paytableAttentionLabel(count: number) {
+  return `${count} ${count === 1 ? "row needs" : "rows need"} attention`;
+}
+
 function suggestedAmount(
   cell: FitCell,
   cells: readonly FitCell[],
