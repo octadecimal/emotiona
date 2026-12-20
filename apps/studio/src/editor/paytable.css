@@ -29,7 +29,7 @@
 .studio-pay-progression-header small,
 .studio-pay-pending-row small,
 .studio-pay-footnote small {
-  color: var(--preview-muted);
+  color: var(--color-muted);
   font-size: 11px;
 }
 
@@ -52,7 +52,7 @@
 
 .studio-pay-matrix th {
   padding: 9px 3px;
-  border-bottom: 1px solid var(--preview-border);
+  border-bottom: 1px solid var(--color-line);
   text-align: start;
 }
 
@@ -65,7 +65,7 @@
 }
 
 .studio-pay-matrix thead {
-  color: var(--preview-muted);
+  color: var(--color-muted);
   font-size: 11px;
 }
 
@@ -75,11 +75,11 @@
 }
 
 .studio-pay-matrix tbody tr {
-  border-top: 1px solid var(--preview-border);
+  border-top: 1px solid var(--color-line);
 }
 
 .studio-pay-matrix tbody tr:last-child {
-  border-bottom: 1px solid var(--preview-border);
+  border-bottom: 1px solid var(--color-line);
 }
 
 .studio-pay-matrix tbody tr[data-selected="true"] {
@@ -94,7 +94,7 @@
 .studio-pay-matrix td,
 .studio-pay-matrix tbody th {
   padding: 3px 0;
-  border-bottom: 1px solid var(--preview-border);
+  border-bottom: 1px solid var(--color-line);
 }
 
 .studio-preview .studio-pay-matrix button {
@@ -111,12 +111,12 @@
 }
 
 .studio-preview .studio-pay-matrix button:hover:not(:disabled) {
-  background: var(--preview-hover);
+  background: var(--color-raised);
   color: #fff;
 }
 
 .studio-preview .studio-pay-matrix button:focus-visible {
-  outline: 2px solid var(--preview-accent);
+  outline: 2px solid var(--color-action);
   outline-offset: -1px;
 }
 
@@ -130,7 +130,7 @@
 }
 
 .studio-preview .studio-pay-matrix tr[data-selected="true"] th button {
-  color: var(--preview-accent);
+  color: var(--color-action);
 }
 
 .studio-pay-matrix .studio-symbol-glyph {
@@ -142,9 +142,9 @@
 
 .studio-preview .studio-pay-matrix button[aria-pressed="true"] {
   background: #20434a;
-  color: var(--preview-accent);
+  color: var(--color-action);
   box-shadow:
-    inset 0 0 0 1px var(--preview-accent),
+    inset 0 0 0 1px var(--color-action),
     inset 0 0 18px #68e5ca10;
 }
 
@@ -152,11 +152,11 @@
   .studio-pay-matrix
   button[aria-pressed="true"]:hover:not(:disabled) {
   background: #20434a;
-  color: var(--preview-accent);
+  color: var(--color-action);
 }
 
 .studio-pay-matrix button[data-proposed="true"] {
-  color: var(--preview-accent);
+  color: var(--color-action);
 }
 
 .studio-pay-matrix [data-policy] {
@@ -185,7 +185,7 @@
   flex-wrap: wrap;
   gap: 11px;
   margin: 13px 0;
-  color: var(--preview-muted);
+  color: var(--color-muted);
   font-size: 11px;
 }
 
@@ -194,7 +194,7 @@
   gap: 0;
   margin-top: 13px;
   padding-top: 10px;
-  border-top: 1px solid var(--preview-border);
+  border-top: 1px solid var(--color-line);
 }
 
 .studio-pay-progression-tabs {
@@ -219,7 +219,7 @@
   .studio-pay-progression-tabs
   button:is(:hover:not(:disabled), [aria-pressed="true"]) {
   background: #20383e;
-  color: var(--preview-accent);
+  color: var(--color-action);
 }
 
 .studio-pay-curve {
@@ -259,7 +259,7 @@
 .studio-pay-note {
   display: block;
   margin-top: 4px;
-  color: var(--preview-muted);
+  color: var(--color-muted);
   font-size: 11px;
 }
 
@@ -297,7 +297,7 @@
 
 .studio-pay-key small {
   display: block;
-  color: var(--preview-muted);
+  color: var(--color-muted);
   font-size: 12px;
 }
 
@@ -323,7 +323,7 @@
 
 .studio-pay-help {
   margin: 6px 0 0;
-  color: var(--preview-muted);
+  color: var(--color-muted);
   font-size: 11px;
 }
 
@@ -378,7 +378,7 @@
   gap: 6px;
   margin-top: 8px;
   padding-top: 10px;
-  border-top: 1px solid var(--preview-border);
+  border-top: 1px solid var(--color-line);
 }
 
 .studio-pay-disclosure {
@@ -386,11 +386,11 @@
   gap: 8px;
   margin-top: 12px;
   padding-top: 10px;
-  border-top: 1px solid var(--preview-border);
+  border-top: 1px solid var(--color-line);
 }
 
 .studio-pay-disclosure summary {
-  color: var(--preview-secondary);
+  color: var(--color-secondary);
   font-size: 12px;
 }
 

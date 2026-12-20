@@ -26,9 +26,9 @@
   width: min(372px, calc(100vw - 24px));
   padding: 18px 20px;
   border: 1px solid rgba(104, 229, 202, 0.36);
-  border-radius: var(--preview-radius, 10px);
-  background: var(--preview-surface, #131923);
-  color: var(--preview-text, #f1f5fc);
+  border-radius: var(--radius-panel);
+  background: var(--color-card);
+  color: var(--color-foreground);
   font-family: var(
     --font-sans,
     system-ui,
@@ -60,8 +60,8 @@
   width: 100%;
   padding: 12px 14px;
   margin-bottom: 12px;
-  border-color: var(--preview-control, #364557);
-  background: var(--preview-raised, #111620);
+  border-color: var(--color-line-strong);
+  background: var(--color-raised);
   box-shadow: 0 4px 16px rgba(4, 8, 15, 0.35);
 }
 
@@ -93,7 +93,7 @@
 }
 
 .tour-v1-breadcrumb {
-  color: var(--preview-muted, #a5b6cc);
+  color: var(--color-muted);
   font-size: 12px;
   font-weight: 600;
   letter-spacing: 0.01em;
@@ -115,7 +115,7 @@
   background: linear-gradient(
     90deg,
     rgba(104, 229, 202, 0.72),
-    var(--preview-accent, #68e5ca)
+    var(--color-action)
   );
   transform-origin: left center;
   will-change: transform;
@@ -146,7 +146,7 @@
   border: 1px solid rgba(104, 229, 202, 0.34);
   border-radius: 999px;
   background: rgba(104, 229, 202, 0.1);
-  color: var(--preview-accent, #68e5ca);
+  color: var(--color-action);
   font-family: inherit;
   font-size: 11.5px;
   font-weight: 650;
@@ -164,18 +164,18 @@
 }
 
 .tour-v1-playback-btn[aria-pressed="false"] {
-  border-color: var(--preview-control, #364557);
-  background: var(--preview-raised, #111620);
-  color: var(--preview-muted, #a5b6cc);
+  border-color: var(--color-line-strong);
+  background: var(--color-raised);
+  color: var(--color-muted);
 }
 
 .tour-v1-playback-btn[aria-pressed="false"]:hover {
-  background: var(--preview-hover, #283747);
-  color: var(--preview-text, #f1f5fc);
+  background: var(--color-raised-hover);
+  color: var(--color-foreground);
 }
 
 .tour-v1-playback-btn:focus-visible {
-  outline: 2px solid var(--preview-accent, #68e5ca);
+  outline: 2px solid var(--color-action);
   outline-offset: 2px;
 }
 
@@ -186,8 +186,8 @@
   padding: 2px 8px;
   border: 1px solid rgba(104, 229, 202, 0.38);
   border-radius: 999px;
-  background: var(--preview-accent-soft, #203b3d);
-  color: var(--preview-accent, #68e5ca);
+  background: var(--color-action-soft);
+  color: var(--color-action);
   font-size: 11px;
   font-weight: 650;
   line-height: 1.4;
@@ -196,7 +196,7 @@
 .tour-v1-badge-action {
   border-color: rgba(255, 195, 132, 0.45);
   background: rgba(255, 195, 132, 0.12);
-  color: var(--preview-warning, #ffc384);
+  color: var(--color-warning);
 }
 
 .tour-v1-badge-dot {
@@ -225,7 +225,7 @@
 }
 
 .tour-v1-spotlight-action {
-  stroke: var(--preview-warning, #ffc384);
+  stroke: var(--color-warning);
   stroke-width: 2.5;
   filter: drop-shadow(0 0 6px rgba(255, 195, 132, 0.68))
     drop-shadow(0 0 16px rgba(255, 195, 132, 0.38));
@@ -250,7 +250,7 @@
 @keyframes tour-v1-spotlight-beacon {
   0%,
   100% {
-    stroke: #ffc384;
+    stroke: var(--color-warning);
     stroke-width: 2.25;
     filter: drop-shadow(0 0 5px rgba(255, 195, 132, 0.52))
       drop-shadow(0 0 12px rgba(255, 195, 132, 0.28));
@@ -264,7 +264,7 @@
 }
 
 [data-tour-target-active="action"] {
-  outline: 2px solid var(--preview-warning, #ffc384);
+  outline: 2px solid var(--color-warning);
   outline-offset: 3px;
   box-shadow:
     0 0 0 3px rgba(255, 195, 132, 0.22),
@@ -280,7 +280,7 @@ body :where([data-tour-target-active="action"]) {
 @keyframes tour-v1-docked-beacon {
   0%,
   100% {
-    outline-color: #ffc384;
+    outline-color: var(--color-warning);
     box-shadow:
       0 0 0 3px rgba(255, 195, 132, 0.2),
       0 0 14px rgba(255, 195, 132, 0.34);
@@ -295,7 +295,7 @@ body :where([data-tour-target-active="action"]) {
 
 .tour-v1-title {
   margin: 0 0 8px;
-  color: var(--preview-text, #f1f5fc);
+  color: var(--color-foreground);
   font-size: 17.5px;
   font-weight: 700;
   letter-spacing: -0.25px;
@@ -307,14 +307,14 @@ body :where([data-tour-target-active="action"]) {
 }
 
 .tour-v1-title:focus-visible {
-  outline: 2px solid var(--preview-accent, #68e5ca);
+  outline: 2px solid var(--color-action);
   outline-offset: 2px;
   border-radius: 4px;
 }
 
 .tour-v1-body {
   margin: 0;
-  color: var(--preview-secondary, #cbd6e6);
+  color: var(--color-secondary);
   font-size: 15px;
   line-height: 1.54;
 }
@@ -325,7 +325,7 @@ body :where([data-tour-target-active="action"]) {
   border: 1px solid rgba(104, 229, 202, 0.28);
   border-radius: 7px;
   background: rgba(104, 229, 202, 0.08);
-  color: var(--preview-accent, #68e5ca);
+  color: var(--color-action);
   font-size: 12px;
   line-height: 1.4;
 }
@@ -353,7 +353,7 @@ body :where([data-tour-target-active="action"]) {
   border: 1px solid rgba(255, 195, 132, 0.36);
   border-radius: 8px;
   background: rgba(255, 195, 132, 0.09);
-  color: var(--preview-warning, #ffc384);
+  color: var(--color-warning);
   font-size: 12.5px;
   font-weight: 500;
 }
@@ -366,7 +366,7 @@ body :where([data-tour-target-active="action"]) {
   gap: 8px;
   margin-top: 14px;
   padding-top: 12px;
-  border-top: 1px solid var(--preview-border, #2a3545);
+  border-top: 1px solid var(--color-line);
 }
 
 .tour-v1-actions-end {
@@ -399,13 +399,13 @@ body :where([data-tour-target-active="action"]) {
 }
 
 .tour-v1-btn:focus-visible {
-  outline: 2px solid var(--preview-accent, #68e5ca);
+  outline: 2px solid var(--color-action);
   outline-offset: 2px;
 }
 
 .tour-v1-btn-primary {
-  background: var(--preview-accent, #68e5ca);
-  color: var(--preview-ink, #092622);
+  background: var(--color-action);
+  color: var(--color-action-ink);
 }
 
 .tour-v1-btn-primary:hover {
@@ -413,23 +413,23 @@ body :where([data-tour-target-active="action"]) {
 }
 
 .tour-v1-btn-secondary {
-  border-color: var(--preview-control, #364557);
-  background: var(--preview-raised, #111620);
-  color: var(--preview-text, #f1f5fc);
+  border-color: var(--color-line-strong);
+  background: var(--color-raised);
+  color: var(--color-foreground);
 }
 
 .tour-v1-btn-secondary:hover {
-  background: var(--preview-hover, #283747);
+  background: var(--color-raised-hover);
 }
 
 .tour-v1-btn-quiet {
   background: transparent;
-  color: var(--preview-muted, #a5b6cc);
+  color: var(--color-muted);
 }
 
 .tour-v1-btn-quiet:hover {
-  background: var(--preview-hover, #283747);
-  color: var(--preview-text, #f1f5fc);
+  background: var(--color-raised);
+  color: var(--color-foreground);
 }
 
 .tour-v1-virtual-cursor-layer {
@@ -464,7 +464,7 @@ body :where([data-tour-target-active="action"]) {
   position: fixed;
   width: 34px;
   height: 34px;
-  border: 2px solid var(--preview-accent, #68e5ca);
+  border: 2px solid var(--color-action);
   border-radius: 999px;
   background: rgba(104, 229, 202, 0.22);
   box-shadow: 0 0 14px rgba(104, 229, 202, 0.48);

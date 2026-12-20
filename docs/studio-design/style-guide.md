@@ -4,7 +4,7 @@ The design language for Studio, sign-in and the verifier. Build screens from it,
 
 [Rules](#rules) · [Colour](#colour-roles) · [Type](#type-roles) · [Size and space](#size-and-space) · [Components](#components) · [Status](#status-values) · [States](#shared-states) · [Contrast](#contrast)
 
-**Token values live in [`styles.css`](../../apps/studio/src/styles.css), which is the single source.** The values quoted here show what each role is meant to be. If they differ from `styles.css`, `styles.css` wins. The redesign's token names and values are not in CSS yet: [Slice 2](../plans/studio-redesign.md#slice-2-one-token-set-and-shared-components) defines them and removes the `--preview-*` set.
+**Token values live in [`styles.css`](../../apps/studio/src/styles.css), which is the single source.** The values quoted here show what each role is meant to be. If they differ from `styles.css`, `styles.css` wins. Use its shared classes on all three entry points.
 
 "Desktop" is the 1280px form and "phone" is the 390px form. Studio is dark only, set in Inter, with tabular numerals.
 
@@ -96,7 +96,7 @@ Six stages with state (done, current, optional, locked) are the only primary nav
 
 ## Colour roles
 
-All tokens are in the `--color-*` family. "Kept" names exist in `styles.css` today. The others arrive with Slice 2, and the values below are the ones it sets.
+All colour tokens are in the `--color-*` family. The last column records the migration in [Slice 2](../plans/studio-redesign.md#slice-2-one-token-set-and-shared-components).
 
 | Token | Role | Value | Name |
 | --- | --- | --- | --- |
@@ -144,7 +144,7 @@ Later ranges cycle from the second colour: the seventh range takes `--color-buck
 
 ## Type roles
 
-Type, radius and size tokens have their own prefixes, so that Tailwind does not read them as colours. Slice 2 defines them in `styles.css`, which is the source for these values too.
+Type, radius and size tokens have their own prefixes, so that Tailwind does not read them as colours. Use the corresponding `.ui-display`, `.ui-title`, `.ui-heading`, `.ui-body`, `.ui-label`, `.ui-eyebrow` and `.ui-figure` classes.
 
 | Token | Role | Size / line | Weight | Also |
 | --- | --- | --- | --- | --- |
@@ -182,7 +182,19 @@ Shell sizes: top bar 48px (phone 52px), rail 216px or 56px, inspector 320px, doc
 
 ## Components
 
-Slice 2 builds these as shared classes in `styles.css`, so that sign-in and the verifier can use them without importing Studio components. Every focused control shows a 2px `--color-action` outline at 2px offset.
+These classes live in `styles.css` so sign-in and the verifier can use them without importing Studio components. Every focused control shows a 2px `--color-action` outline at 2px offset.
+
+| Part | Classes and state |
+| --- | --- |
+| Button | `.button` is quiet. Add `.button-primary`, `.button-secondary` or `.button-danger` and optionally `.button-icon`. |
+| Field | `.ui-field` with `aria-invalid="true"` for an error. For custom sliders, use `.ui-slider` with `.ui-slider-fill` and `.ui-slider-thumb`. A switch uses `.ui-toggle` with `aria-checked`. |
+| Selection | `.ui-segments` or `.ui-strip` with `aria-selected`, `aria-pressed` or `aria-current="page"` on the chosen child. |
+| Chip | `.ui-chip` with optional `.ui-chip-good`, `.ui-chip-attention` or `.ui-chip-win`. Add `.ui-dot` and, for live progress, `.ui-dot-live`. |
+| Panel | `.ui-panel` with `.ui-panel-header`, `.ui-panel-body` and `.ui-well`. |
+| Rows | `.ui-table` with `.ui-number` on numeric cells, or `.ui-row` for a list. Use `aria-selected="true"` for selection. |
+| Overlays | `.ui-menu` with `.ui-menu-item`, `.ui-key` and `.ui-menu-divider`. Pair `.ui-dialog` or `.ui-sheet` with `.ui-scrim`. |
+| Data | `.ui-swatch`, `.ui-stack`, `.ui-progress` and `.ui-tile` with `.ui-tile-win` or `.ui-tile-dim`. Get the CSS colour from `bucketColor(index)` in `model/bucket-color.ts`, with zero for no win. |
+| Status | `.ui-status` with `data-status` set to `passed`, `attention`, `failed` or `skipped`. Give the icon an accessible name or hide it from assistive technology when adjacent text already announces the state. |
 
 ### Buttons
 

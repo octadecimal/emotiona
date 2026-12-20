@@ -33,7 +33,7 @@
   align-content: start;
   gap: 8px;
   padding-bottom: 12px;
-  border-bottom: 1px solid var(--preview-border);
+  border-bottom: 1px solid var(--color-line);
 }
 
 .analysis-nav-group {
@@ -41,7 +41,7 @@
 }
 
 .analysis-nav-group + .analysis-nav-group {
-  border-left: 1px solid var(--preview-border);
+  border-left: 1px solid var(--color-line);
   padding-left: 8px;
 }
 
@@ -129,7 +129,7 @@
 
 .analysis-layout p,
 .analysis-inspector-body p {
-  color: var(--preview-muted);
+  color: var(--color-muted);
   font-size: 12px;
 }
 
@@ -174,14 +174,14 @@
   border: 0;
   border-radius: 6px;
   background: transparent;
-  color: var(--preview-muted);
+  color: var(--color-muted);
   font-size: 11px;
   font-weight: 550;
 }
 
 .studio-preview .analysis-details-toggle[aria-expanded="true"] {
-  background: var(--preview-accent-soft);
-  color: var(--preview-accent);
+  background: var(--color-action-soft);
+  color: var(--color-action);
 }
 
 .analysis-provisional-status {
@@ -218,14 +218,14 @@
 .analysis-kpis > div {
   min-width: 0;
   padding: 10px;
-  border: 1px solid var(--preview-border);
+  border: 1px solid var(--color-line);
   border-radius: 8px;
-  background: var(--preview-surface);
+  background: var(--color-card);
 }
 
 .analysis-layout dt,
 .analysis-inspector-body dt {
-  color: var(--preview-muted);
+  color: var(--color-muted);
   font-size: 11px;
 }
 
@@ -237,7 +237,7 @@
 
 .analysis-kpis dd {
   margin-top: 2px;
-  color: var(--preview-text);
+  color: var(--color-foreground);
   font-size: 18px;
   font-weight: 700;
   letter-spacing: -0.4px;
@@ -271,8 +271,8 @@
 }
 
 .studio-preview .analysis-metric-switch button[aria-pressed="true"] {
-  background: var(--preview-accent-soft);
-  color: var(--preview-accent);
+  background: var(--color-action-soft);
+  color: var(--color-action);
 }
 
 .analysis-legend {
@@ -282,7 +282,7 @@
   flex-wrap: wrap;
   margin-top: 2px;
   font-size: 11px;
-  color: var(--preview-muted);
+  color: var(--color-muted);
 }
 
 .analysis-legend span {
@@ -327,14 +327,14 @@
   border: 0;
   border-radius: 7px;
   background: transparent;
-  color: var(--preview-muted);
+  color: var(--color-muted);
   font-size: 10px;
   font-weight: 550;
 }
 
 .studio-preview .analysis-bar-col:hover:not(:disabled) {
   background: #ffffff0c;
-  color: var(--preview-text);
+  color: var(--color-foreground);
 }
 
 .studio-preview .analysis-bar-col[aria-pressed="true"],
@@ -400,7 +400,7 @@
 .analysis-layout .analysis-hint,
 .analysis-inspector-body .analysis-hint {
   margin: 4px 0 0;
-  color: var(--preview-muted);
+  color: var(--color-muted);
   font-size: 11px;
 }
 
@@ -422,7 +422,7 @@
   align-items: center;
   gap: 3px;
   padding: 9px 4px;
-  border-top: 1px solid var(--preview-border);
+  border-top: 1px solid var(--color-line);
   border-radius: 0;
   font-size: 12px;
   text-align: right;
@@ -437,7 +437,7 @@
   padding: 6px 4px;
   border-top: 0;
   font-size: 11px;
-  color: var(--preview-muted);
+  color: var(--color-muted);
 }
 
 .studio-preview .analysis-layout .analysis-range,
@@ -446,7 +446,7 @@
   min-height: 34px;
   padding: 9px 4px;
   border: 0;
-  border-top: 1px solid var(--preview-border);
+  border-top: 1px solid var(--color-line);
   border-radius: 0;
   background: transparent;
   font-size: 12px;
@@ -456,19 +456,19 @@
 .studio-preview .analysis-layout .analysis-range:hover:not(:disabled),
 .studio-preview .analysis-layout .analysis-exact-row:hover:not(:disabled) {
   background: #1a2636;
-  border-color: var(--preview-border);
+  border-color: var(--color-line);
 }
 
 .studio-preview .analysis-layout .analysis-range[aria-pressed="true"] {
   background: #193438;
   color: #81ecd3;
-  box-shadow: inset 2px 0 var(--preview-accent);
-  border-color: var(--preview-border);
+  box-shadow: inset 2px 0 var(--color-action);
+  border-color: var(--color-line);
 }
 
 .studio-preview .analysis-layout .analysis-exact-row[aria-pressed="true"] {
   background: transparent;
-  color: var(--preview-accent);
+  color: var(--color-action);
 }
 
 .analysis-comparison [data-source="Natural"] {
@@ -492,7 +492,7 @@
 
 .analysis-empty-range {
   padding: 8px 4px;
-  border-top: 1px solid var(--preview-border);
+  border-top: 1px solid var(--color-line);
 }
 
 .analysis-visually-hidden {
@@ -546,7 +546,7 @@
 .analysis-kv-list .analysis-kv-row + .analysis-kv-row {
   margin-top: 8px;
   padding-top: 8px;
-  border-top: 1px solid var(--preview-border);
+  border-top: 1px solid var(--color-line);
 }
 
 .analysis-kv-row strong {
@@ -569,19 +569,19 @@
   border: 1px solid transparent;
   border-radius: 7px;
   background: transparent;
-  color: var(--preview-text);
+  color: var(--color-foreground);
   text-align: left;
 }
 
 .studio-preview .analysis-exact-card:hover:not(:disabled) {
-  background: var(--preview-hover);
+  background: var(--color-raised);
   color: #fff;
 }
 
 .studio-preview .analysis-exact-card[aria-pressed="true"] {
   background: #1b343c;
   border-color: #416d73;
-  color: var(--preview-text);
+  color: var(--color-foreground);
 }
 
 .analysis-mini {
@@ -596,7 +596,7 @@
   display: block;
   height: 100%;
   border-radius: 5px;
-  background: var(--preview-accent);
+  background: var(--color-action);
 }
 
 .analysis-inspector-matrix {
@@ -614,7 +614,7 @@
 /* Breakdown & math details (preserved for Slice 12) */
 
 .analysis-inspector section + section {
-  border-top: 1px solid var(--preview-border);
+  border-top: 1px solid var(--color-line);
 }
 
 .analysis-inspector section {
@@ -694,7 +694,7 @@
   flex-wrap: wrap;
   font-size: 11px;
   margin-top: 2px;
-  color: var(--preview-muted);
+  color: var(--color-muted);
 }
 
 .analysis-deep-keys span {
@@ -720,7 +720,7 @@
   width: 100%;
   padding: 11px 5px;
   border: 0;
-  border-top: 1px solid var(--preview-border);
+  border-top: 1px solid var(--color-line);
   border-radius: 0;
   background: transparent;
   text-align: right;
@@ -735,13 +735,13 @@
 
 .analysis-arow-labels {
   font-size: 10px;
-  color: var(--preview-muted);
+  color: var(--color-muted);
   padding: 7px 5px;
   border-top: 0;
 }
 
 .analysis-arow-summary {
-  color: var(--preview-text);
+  color: var(--color-foreground);
   font-weight: 600;
 }
 
@@ -749,10 +749,10 @@
   min-height: 36px;
   padding: 11px 5px;
   border: 0;
-  border-top: 1px solid var(--preview-border);
+  border-top: 1px solid var(--color-line);
   border-radius: 0;
   background: transparent;
-  color: var(--preview-text);
+  color: var(--color-foreground);
   font-size: 12px;
   font-weight: 500;
 }
@@ -849,7 +849,7 @@
   padding: 9px 2px;
   border: 1px solid transparent;
   border-radius: 7px;
-  color: var(--preview-text);
+  color: var(--color-foreground);
   font-size: 13px;
   font-weight: 600;
   text-align: center;
@@ -867,7 +867,7 @@
 .studio-preview .analysis-score button.chosen,
 .studio-preview .analysis-score button[aria-pressed="true"] {
   border: 1px solid #68e5ca;
-  color: #f1f5fc;
+  color: var(--color-foreground);
 }
 
 .analysis-linegrid {
@@ -956,7 +956,7 @@
 
 .analysis-heat-zero {
   background: transparent;
-  color: var(--preview-dim);
+  color: var(--color-muted);
 }
 
 .analysis-linegrid-svg {
@@ -982,7 +982,7 @@
 
 .analysis-out {
   margin: 2px 0 6px;
-  color: var(--preview-text);
+  color: var(--color-foreground);
   font-size: 22px;
   font-weight: 650;
   letter-spacing: -0.4px;
@@ -1025,7 +1025,7 @@
   display: grid;
   gap: 4px;
   padding-top: 8px;
-  border-top: 1px solid var(--preview-border);
+  border-top: 1px solid var(--color-line);
   min-width: 0;
 }
 
@@ -1053,7 +1053,7 @@
   align-items: center;
   gap: 6px;
   font-size: 11px;
-  color: var(--preview-muted);
+  color: var(--color-muted);
 }
 
 .analysis-feature-details {
@@ -1066,7 +1066,7 @@
   display: grid;
   gap: 8px;
   padding-top: 10px;
-  border-top: 1px solid var(--preview-border);
+  border-top: 1px solid var(--color-line);
 }
 
 .analysis-feature-block h4 {
@@ -1081,7 +1081,7 @@
 .analysis-event-name {
   font-size: 13px;
   font-weight: 700;
-  color: var(--preview-text);
+  color: var(--color-foreground);
 }
 
 .analysis-event-grid-wrap {
@@ -1105,14 +1105,14 @@
 
 .analysis-event-grid caption {
   margin-bottom: 4px;
-  color: var(--preview-muted);
+  color: var(--color-muted);
   font-size: 11px;
   text-align: left;
 }
 
 .analysis-event-grid td {
   padding: 4px 2px;
-  border: 1px solid var(--preview-border);
+  border: 1px solid var(--color-line);
   text-align: center;
   overflow-wrap: anywhere;
 }
@@ -1130,7 +1130,7 @@
 }
 
 .analysis-event-grid td[data-empty="true"] {
-  color: var(--preview-muted);
+  color: var(--color-muted);
 }
 
 /* Sessions & Convergence */
@@ -1181,7 +1181,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  color: var(--preview-muted);
+  color: var(--color-muted);
   font-size: 11px;
 }
 
@@ -1255,7 +1255,7 @@
   display: flex;
   justify-content: space-between;
   font-size: 10px;
-  color: var(--preview-muted);
+  color: var(--color-muted);
 }
 
 .analysis-plot {
@@ -1263,7 +1263,7 @@
   width: 100%;
   height: 165px;
   margin: 8px 0;
-  border: 1px solid var(--preview-border);
+  border: 1px solid var(--color-line);
   border-radius: 8px;
   background: #0d131d;
 }
@@ -1296,7 +1296,7 @@
 }
 
 .analysis-plot-estimate {
-  stroke: var(--preview-accent);
+  stroke: var(--color-action);
   stroke-width: 2;
 }
 
@@ -1310,7 +1310,7 @@
 }
 
 .analysis-plot-cursor {
-  fill: var(--preview-accent);
+  fill: var(--color-action);
 }
 
 .analysis-plot-cursor-session {
@@ -1356,7 +1356,7 @@
     padding-left: 0;
     margin-top: 15px;
     padding-top: 15px;
-    border-top: 1px solid var(--preview-border);
+    border-top: 1px solid var(--color-line);
   }
 
   .analysis-main,

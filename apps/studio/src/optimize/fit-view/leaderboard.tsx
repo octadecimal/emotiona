@@ -148,7 +148,8 @@ export function Leaderboard({
           ? activeReport?.ranking.map((row, idx) => {
               const code = rankCode(idx);
               const color =
-                rankBadgeColors[idx % rankBadgeColors.length] ?? "#68e5ca";
+                rankBadgeColors[idx % rankBadgeColors.length] ??
+                "var(--color-bucket-5)";
               const selected = activeReport.selected === row.candidate;
               const rowLoss = fractionNumber(row.loss);
               const bar = priorityLossBar(
@@ -213,7 +214,8 @@ export function Leaderboard({
           : activeGeneticReport?.ranking.map((row, idx) => {
               const code = rankCode(idx);
               const color =
-                rankBadgeColors[idx % rankBadgeColors.length] ?? "#68e5ca";
+                rankBadgeColors[idx % rankBadgeColors.length] ??
+                "var(--color-bucket-5)";
               const selected = activeGeneticReport.selected === row.candidate;
               const metrics = geneticCandidateMetrics(row.candidate);
               const rowLoss = fractionNumber(row.loss);
@@ -296,7 +298,7 @@ export function Leaderboard({
               <span className="opt-rank-id">
                 <span
                   className="opt-rank-badge"
-                  style={{ "--rc": "#68e5ca" } as CSSProperties}
+                  style={{ "--rc": "var(--color-bucket-5)" } as CSSProperties}
                 >
                   A
                 </span>

@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { webcrypto } from "node:crypto";
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -578,8 +579,14 @@ describe("FitView (Slice 3 Evolution Cockpit + Lattice coexistence)", () => {
 
     // Advanced priority sliders preserve per-objective accent colors
     await user.click(within(rail).getByText(/Advanced weights/u));
+    // jsdom has no Tailwind build. Resolve the data token on this rail.
+    const indigo = readFileSync("src/styles.css", "utf8").match(
+      /--color-bucket-5:\s*(#[a-f0-9]{6});/u,
+    )?.[1];
+    expect(indigo).toBe("#6789fd");
+    rail.style.setProperty("--color-bucket-5", indigo ?? "");
     const expectedColors = [
-      ["RTP accuracy", "rgb(104, 229, 202)"],
+      ["RTP accuracy", "rgb(103, 137, 253)"],
       ["Hit rate accuracy", "rgb(119, 197, 250)"],
       ["Fewer edits", "rgb(193, 163, 255)"],
       ["Outcome diversity", "rgb(255, 193, 123)"],

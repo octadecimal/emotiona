@@ -5,10 +5,13 @@ use emotiona_contract::{
     Amount,
     compute::ComputePool,
     feasibility::{DiversityMinima, ExactTarget, PlanInput, Share},
-    generation::{Discovery, Error, Generation, RetentionPolicy, Settings},
+    generation::{
+        AwardSplit, Discovery, Error, Generation, MAX_LATEST_KEPT, RetentionPolicy, Settings,
+        checkpoint_lists,
+    },
     maximum_return::{MaximumReturnStats, PolicyKind, RoundAward},
     resolution::{ResolvedSnapshot, resolve_lines},
-    round::{GeneratedRound, RoundError, play_resolved_round},
+    round::{GeneratedRound, Payload, RoundError, play_resolved_round},
     stream::Seed,
 };
 use serde_json::{Value, json};
@@ -93,10 +96,30 @@ fn plan(snapshot: &ResolvedSnapshot, cap: Amount, keys: usize) -> PlanInput {
     }
 }
 
+/// The split read from feature entries and exits, not from mode paths.
+fn split(round: &GeneratedRound) -> AwardSplit {
+    let mut open_features = 0;
+    let (mut base, mut feature) = (0, 0);
+    for event in round.events() {
+        match event.payload {
+            Payload::FeatureEntered => open_features += 1,
+            Payload::FeatureExited => open_features -= 1,
+            Payload::AwardApplied { .. } if open_features > 0 => feature += event.delta.0,
+            Payload::AwardApplied { .. } => base += event.delta.0,
+            _ => {}
+        }
+    }
+    AwardSplit {
+        base: Amount(base),
+        feature: Amount(feature),
+    }
+}
+
 /// Sequential discovery written against public round playback only.
 struct Reference {
     end: u32,
     retained: BTreeMap<u32, (Amount, Option<RoundAward>, String)>,
+    splits: BTreeMap<u32, AwardSplit>,
     unclassified: u32,
     maximum_return: Option<MaximumReturnStats>,
     saturated: bool,
@@ -109,6 +132,7 @@ fn reference(run: &Generation<'_>, snapshot: &ResolvedSnapshot, budget: u32) -> 
     let mut found = Reference {
         end: 0,
         retained: BTreeMap::new(),
+        splits: BTreeMap::new(),
         unclassified: 0,
         maximum_return: snapshot
             .maximum_return_policy()
@@ -151,6 +175,7 @@ fn reference(run: &Generation<'_>, snapshot: &ResolvedSnapshot, budget: u32) -> 
             continue;
         }
         *count += 1;
+        found.splits.insert(ordinal, split(&round));
         let mut digest = Sha256::new().chain_update(b"emotiona-lines-trace-v1\0");
         serde_json::to_writer(&mut digest, &round).unwrap();
         found.retained.insert(
@@ -182,6 +207,15 @@ fn assert_same(label: &str, actual: &Discovery, expected: &Discovery) {
         actual.outcomes().eq(expected.outcomes()),
         "{label}: outcomes"
     );
+    for outcome in expected.outcomes() {
+        assert_eq!(
+            actual.split(outcome.ordinal),
+            expected.split(outcome.ordinal),
+            "{label}: split at {}",
+            outcome.ordinal
+        );
+    }
+    assert_eq!(actual.latest_kept(), expected.latest_kept(), "{label}");
     assert_eq!(actual.scanned_ranges(), expected.scanned_ranges());
     assert_eq!(
         actual.unclassified_attempts(),
@@ -229,12 +263,54 @@ fn verify(
     assert_eq!(single.unclassified_attempts(), expected.unclassified);
     assert_eq!(single.maximum_return(), expected.maximum_return, "{label}");
     assert_eq!(single.is_saturated(), expected.saturated, "{label}");
+    let checkpoint = single.checkpoint().unwrap();
+    let mut latest = BTreeMap::<Amount, Vec<u32>>::new();
     // Replay recomputes every fingerprint from a fresh full ledger.
     for outcome in single.outcomes() {
         run.replay(outcome).unwrap();
+        let split = expected.splits[&outcome.ordinal];
+        assert_eq!(split.base.0 + split.feature.0, outcome.payout.0, "{label}");
+        assert_eq!(single.split(outcome.ordinal), Some(split), "{label}");
+        latest
+            .entry(outcome.payout)
+            .or_default()
+            .insert(0, outcome.ordinal);
     }
-
-    let checkpoint = single.checkpoint().unwrap();
+    let listed: BTreeMap<_, Vec<_>> = single
+        .latest_kept()
+        .into_iter()
+        .map(|(payout, seeds)| (payout, seeds.iter().map(|seed| seed.ordinal).collect()))
+        .collect();
+    for ordinals in latest.values_mut() {
+        ordinals.truncate(MAX_LATEST_KEPT);
+    }
+    assert_eq!(listed, latest, "{label}: latest kept");
+    // A listed seed replays alone from its outcome or from the checkpoint.
+    for kept in single.latest_kept().into_values().flatten() {
+        let outcome = single.outcome_by_ordinal(kept.ordinal).unwrap();
+        assert_eq!(kept.payout, outcome.payout, "{label}");
+        assert_eq!(kept.seed_tag, "2d2d2d2d", "{label}");
+        assert_eq!(run.kept_seed(outcome).unwrap(), kept, "{label}");
+        let checkpointed = run
+            .replay_checkpointed(&checkpoint, kept.ordinal, usize::MAX)
+            .unwrap()
+            .expect("a listed seed");
+        assert_eq!(
+            serde_json::to_vec(&checkpointed).unwrap(),
+            serde_json::to_vec(&run.replay(outcome).unwrap()).unwrap(),
+            "{label}"
+        );
+    }
+    let unlisted = (0..=budget)
+        .find(|&ordinal| single.outcome_by_ordinal(ordinal).is_none())
+        .unwrap();
+    assert!(!checkpoint_lists(&checkpoint, unlisted).unwrap());
+    assert!(
+        run.replay_checkpointed(&checkpoint, unlisted, usize::MAX)
+            .unwrap()
+            .is_none(),
+        "{label}: {unlisted} is not a kept seed"
+    );
     for pool in pools() {
         let label = format!("{label} on {} threads", pool.threads());
         let mut whole = run.start();

@@ -2,8 +2,8 @@
 
 .verifier-shell {
   min-height: 100dvh;
-  background: var(--color-canvas, #0b0f16);
-  color: var(--color-foreground, #f1f5fc);
+  background: var(--color-canvas);
+  color: var(--color-foreground);
   overflow-x: clip;
 }
 
@@ -23,17 +23,6 @@
   align-items: center;
   gap: 12px;
   min-width: 0;
-}
-
-.verifier-header-badge {
-  border: 1px solid #356659;
-  border-radius: 999px;
-  background: #142a2e;
-  padding: 4px 11px;
-  color: #a8f2e2;
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0.01em;
 }
 
 .verifier-header-nav {
@@ -57,9 +46,6 @@
 .verifier-drop-panel {
   display: grid;
   gap: 16px;
-  border: 1px solid var(--color-line, #252d39);
-  border-radius: 15px;
-  background: linear-gradient(155deg, #162230, #111824 65%);
   padding: 22px;
   min-width: 0;
 }
@@ -87,7 +73,7 @@
 .verifier-subtitle {
   margin-top: 8px;
   max-width: 66ch;
-  color: var(--color-secondary, #bcc7d8);
+  color: var(--color-secondary);
   font-size: 14px;
   line-height: 1.5;
 }
@@ -111,8 +97,8 @@
   height: 8px;
   flex: none;
   border-radius: 50%;
-  background: var(--color-action, #68e5ca);
-  box-shadow: 0 0 10px var(--color-action, #68e5ca);
+  background: var(--color-action);
+  box-shadow: 0 0 10px var(--color-action);
 }
 
 .verifier-dropzone {
@@ -131,7 +117,7 @@
 }
 
 .verifier-dropzone.is-dragging {
-  border-color: var(--color-action, #68e5ca);
+  border-color: var(--color-action);
   background: #12282db8;
 }
 
@@ -160,13 +146,13 @@
 .verifier-dropzone-title {
   font-size: 15px;
   font-weight: 640;
-  color: var(--color-foreground, #f1f5fc);
+  color: var(--color-foreground);
   overflow-wrap: anywhere;
 }
 
 .verifier-dropzone-hint {
   margin-top: 4px;
-  color: var(--color-muted, #98a6bc);
+  color: var(--color-muted);
   font-size: 13px;
 }
 
@@ -190,7 +176,7 @@
 }
 
 .verifier-sample-label {
-  color: var(--color-secondary, #bcc7d8);
+  color: var(--color-secondary);
   font-size: 13px;
   font-weight: 560;
 }
@@ -204,7 +190,7 @@
 .verifier-sample-button {
   border-color: #354759;
   background: #152130;
-  color: var(--color-foreground, #f1f5fc);
+  color: var(--color-foreground);
   font-size: 13px;
 }
 
@@ -213,7 +199,7 @@
 }
 
 .verifier-sample-button.is-active {
-  border-color: var(--color-action, #68e5ca);
+  border-color: var(--color-action);
   background: #163338;
 }
 
@@ -221,7 +207,7 @@
   border-radius: 6px;
   background: #213747;
   padding: 2px 7px;
-  color: var(--color-action, #68e5ca);
+  color: var(--color-action);
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.02em;
@@ -232,9 +218,9 @@
 .verifier-scorecard {
   display: grid;
   gap: 16px;
-  border: 1px solid var(--color-line, #252d39);
+  border: 1px solid var(--color-line);
   border-radius: 15px;
-  background: var(--color-card, #131923);
+  background: var(--color-card);
   padding: 20px;
   min-width: 0;
 }
@@ -291,7 +277,7 @@
 
 .verifier-verdict-verified .verifier-verdict-icon {
   background: #68e5ca;
-  color: #092622;
+  color: var(--color-action-ink);
 }
 
 .verifier-verdict-illustrative .verifier-verdict-icon {
@@ -300,7 +286,7 @@
 }
 
 .verifier-verdict-development .verifier-verdict-icon {
-  background: #ffbc78;
+  background: var(--color-warning);
   color: #2c1a0a;
 }
 
@@ -321,7 +307,7 @@
 
 .verifier-verdict-text p {
   margin-top: 3px;
-  color: var(--color-secondary, #bcc7d8);
+  color: var(--color-secondary);
   font-size: 13.5px;
   overflow-wrap: anywhere;
 }
@@ -337,7 +323,7 @@
   border-radius: 999px;
   background: #0d141f;
   padding: 4px 10px;
-  color: var(--color-secondary, #bcc7d8);
+  color: var(--color-secondary);
   font-size: 12px;
   font-weight: 600;
   max-width: 100%;
@@ -351,9 +337,9 @@
 }
 
 .verifier-check-badge {
-  border: 1px solid var(--color-line, #252d39);
+  border: 1px solid var(--color-line);
   border-radius: 10px;
-  background: var(--color-input, #0c111a);
+  background: var(--color-input);
   padding: 11px 12px;
   min-width: 0;
 }
@@ -381,7 +367,7 @@
 }
 
 .verifier-check-pass .verifier-check-icon {
-  color: var(--color-action, #68e5ca);
+  color: var(--color-action);
 }
 
 .verifier-check-fail .verifier-check-icon {
@@ -389,7 +375,7 @@
 }
 
 .verifier-check-skipped .verifier-check-icon {
-  color: var(--color-muted, #98a6bc);
+  color: var(--color-muted);
 }
 
 .verifier-check-name {
@@ -401,7 +387,7 @@
   text-transform: uppercase;
   font-size: 10.5px;
   letter-spacing: 0.06em;
-  color: var(--color-muted, #98a6bc);
+  color: var(--color-muted);
 }
 
 .verifier-check-pass .verifier-check-status {
@@ -414,7 +400,7 @@
 
 .verifier-check-message {
   margin-top: 5px;
-  color: var(--color-muted, #98a6bc);
+  color: var(--color-muted);
   font-size: 12px;
   line-height: 1.4;
   overflow-wrap: anywhere;
@@ -427,7 +413,7 @@
 .verifier-identities h3 {
   font-size: 14px;
   font-weight: 650;
-  color: var(--color-secondary, #bcc7d8);
+  color: var(--color-secondary);
   margin-bottom: 8px;
 }
 
@@ -441,14 +427,14 @@
   grid-template-columns: minmax(128px, 150px) minmax(0, 1fr) auto;
   align-items: center;
   gap: 10px;
-  border: 1px solid var(--color-line, #252d39);
+  border: 1px solid var(--color-line);
   border-radius: 9px;
-  background: var(--color-input, #0c111a);
+  background: var(--color-input);
   padding: 6px 10px;
 }
 
 .verifier-hash-label {
-  color: var(--color-muted, #98a6bc);
+  color: var(--color-muted);
   font-size: 12.5px;
   font-weight: 600;
 }
@@ -456,7 +442,7 @@
 .verifier-hash-value {
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   font-size: 12px;
-  color: var(--color-foreground, #f1f5fc);
+  color: var(--color-foreground);
   overflow-wrap: anywhere;
 }
 
@@ -483,11 +469,11 @@
   cursor: pointer;
   font-weight: 640;
   font-size: 13.5px;
-  min-height: 44px;
+  min-height: var(--control-height);
 }
 
 .verifier-boundary-note {
-  color: var(--color-muted, #98a6bc);
+  color: var(--color-muted);
   font-size: 12.5px;
   font-weight: 450;
 }
@@ -498,7 +484,7 @@
   gap: 16px;
   margin-top: 12px;
   padding-top: 12px;
-  border-top: 1px solid var(--color-line, #252d39);
+  border-top: 1px solid var(--color-line);
 }
 
 .verifier-boundary-col h4,
@@ -507,12 +493,12 @@
   font-weight: 680;
   text-transform: uppercase;
   letter-spacing: 0.04em;
-  color: var(--color-action, #68e5ca);
+  color: var(--color-action);
   margin-bottom: 6px;
 }
 
 .verifier-boundary-gate h4 {
-  color: var(--color-warning, #ffbc78);
+  color: var(--color-warning);
 }
 
 .verifier-boundary-col ul {
@@ -520,12 +506,12 @@
   gap: 5px;
   padding-left: 18px;
   list-style: disc;
-  color: var(--color-secondary, #bcc7d8);
+  color: var(--color-secondary);
   font-size: 12.5px;
 }
 
 .verifier-boundary-gate p {
-  color: var(--color-secondary, #bcc7d8);
+  color: var(--color-secondary);
   font-size: 13px;
   line-height: 1.5;
 }
@@ -542,30 +528,30 @@
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  border-bottom: 1px solid var(--color-line, #252d39);
+  border-bottom: 1px solid var(--color-line);
   padding-bottom: 12px;
 }
 
 .verifier-tab {
-  min-height: 44px;
+  min-height: var(--control-height);
   border: 1px solid #303e4f;
   border-radius: 9px;
-  background: var(--color-card, #131923);
-  padding: 9px 16px;
-  color: var(--color-secondary, #bcc7d8);
+  background: var(--color-card);
+  padding-inline: 16px;
+  color: var(--color-secondary);
   font-size: 14px;
   font-weight: 620;
 }
 
 .verifier-tab:hover:not(:disabled) {
-  background: var(--color-hover, #1e2735);
-  color: var(--color-foreground, #f1f5fc);
+  background: var(--color-raised);
+  color: var(--color-foreground);
 }
 
 .verifier-tab.is-selected {
-  border-color: var(--color-action, #68e5ca);
+  border-color: var(--color-action);
   background: #143237;
-  color: var(--color-action, #68e5ca);
+  color: var(--color-action);
 }
 
 .verifier-tab:disabled {
@@ -574,11 +560,11 @@
 }
 
 .verifier-tab-disabled-note {
-  border: 1px solid var(--color-line, #252d39);
+  border: 1px solid var(--color-line);
   border-radius: 12px;
-  background: var(--color-card, #131923);
+  background: var(--color-card);
   padding: 18px;
-  color: var(--color-secondary, #bcc7d8);
+  color: var(--color-secondary);
 }
 
 .verifier-tabpanel {
@@ -601,16 +587,16 @@
 }
 
 .verifier-inline-alert strong {
-  color: var(--color-foreground, #f1f5fc);
+  color: var(--color-foreground);
   font-weight: 660;
 }
 
 /* ---- Shared Cards, Metrics & Tables ---- */
 
 .verifier-section-card {
-  border: 1px solid var(--color-line, #252d39);
+  border: 1px solid var(--color-line);
   border-radius: 13px;
-  background: var(--color-card, #131923);
+  background: var(--color-card);
   padding: 18px;
   min-width: 0;
 }
@@ -633,14 +619,14 @@
 }
 
 .verifier-meta-grid dt {
-  color: var(--color-muted, #98a6bc);
+  color: var(--color-muted);
   font-size: 12px;
   font-weight: 600;
 }
 
 .verifier-meta-grid dd {
   margin-top: 3px;
-  color: var(--color-foreground, #f1f5fc);
+  color: var(--color-foreground);
   font-size: 14px;
   font-weight: 560;
 }
@@ -658,11 +644,11 @@
   gap: 8px 10px;
   margin-top: 14px;
   padding-top: 12px;
-  border-top: 1px solid var(--color-line, #252d39);
+  border-top: 1px solid var(--color-line);
 }
 
 .verifier-capabilities-label {
-  color: var(--color-muted, #98a6bc);
+  color: var(--color-muted);
   font-size: 12.5px;
   font-weight: 600;
 }
@@ -680,7 +666,7 @@
   border-radius: 999px;
   background: #111b27;
   padding: 3px 10px;
-  color: var(--color-secondary, #bcc7d8);
+  color: var(--color-secondary);
   font-size: 12px;
   font-weight: 600;
 }
@@ -695,16 +681,16 @@
 .verifier-pill.is-warning {
   border-color: #82623c;
   background: #2b2012;
-  color: var(--color-warning, #ffbc78);
+  color: var(--color-warning);
 }
 
 .verifier-muted-inline {
-  color: var(--color-muted, #98a6bc);
+  color: var(--color-muted);
   font-size: 13px;
 }
 
 .verifier-muted-block {
-  color: var(--color-secondary, #bcc7d8);
+  color: var(--color-secondary);
   font-size: 13.5px;
 }
 
@@ -717,15 +703,15 @@
 .verifier-metric-card {
   display: grid;
   gap: 4px;
-  border: 1px solid var(--color-line, #252d39);
+  border: 1px solid var(--color-line);
   border-radius: 12px;
-  background: var(--color-card, #131923);
+  background: var(--color-card);
   padding: 14px 16px;
   min-width: 0;
 }
 
 .verifier-metric-label {
-  color: var(--color-muted, #98a6bc);
+  color: var(--color-muted);
   font-size: 12px;
   font-weight: 600;
 }
@@ -734,20 +720,20 @@
   font-size: 22px;
   font-weight: 700;
   letter-spacing: -0.03em;
-  color: var(--color-foreground, #f1f5fc);
+  color: var(--color-foreground);
 }
 
 .verifier-metric-sub {
-  color: var(--color-secondary, #bcc7d8);
+  color: var(--color-secondary);
   font-size: 12.5px;
 }
 
 .verifier-metric-sub.is-positive {
-  color: var(--color-action, #68e5ca);
+  color: var(--color-action);
 }
 
 .verifier-metric-sub.is-negative {
-  color: var(--color-warning, #ffbc78);
+  color: var(--color-warning);
 }
 
 .verifier-two-col {
@@ -770,14 +756,14 @@
 }
 
 .verifier-band-label {
-  color: var(--color-secondary, #bcc7d8);
+  color: var(--color-secondary);
   font-weight: 600;
 }
 
 .verifier-band-track {
   height: 10px;
   border-radius: 999px;
-  background: var(--color-input, #0c111a);
+  background: var(--color-input);
   border: 1px solid #263445;
   overflow: hidden;
 }
@@ -785,25 +771,25 @@
 .verifier-band-fill {
   height: 100%;
   border-radius: 999px;
-  background: linear-gradient(90deg, #2b7b7c, var(--color-action, #68e5ca));
+  background: linear-gradient(90deg, #2b7b7c, var(--color-action));
 }
 
 .verifier-band-pct,
 .verifier-band-count {
   text-align: right;
-  color: var(--color-foreground, #f1f5fc);
+  color: var(--color-foreground);
   font-weight: 600;
 }
 
 .verifier-band-count {
-  color: var(--color-muted, #98a6bc);
+  color: var(--color-muted);
   font-size: 12px;
 }
 
 .verifier-shortfalls-box {
   margin-top: 14px;
   padding-top: 12px;
-  border-top: 1px solid var(--color-line, #252d39);
+  border-top: 1px solid var(--color-line);
 }
 
 .verifier-shortfalls-box h4 {
@@ -830,13 +816,13 @@
 
 .verifier-table th,
 .verifier-table td {
-  border-bottom: 1px solid var(--color-line, #252d39);
+  border-bottom: 1px solid var(--color-line);
   padding: 9px 10px;
   text-align: left;
 }
 
 .verifier-table th {
-  color: var(--color-muted, #98a6bc);
+  color: var(--color-muted);
   font-size: 12px;
   font-weight: 650;
 }
@@ -895,9 +881,9 @@
 
 .verifier-playtest-speed button {
   min-width: 44px;
-  min-height: 44px;
+  min-height: var(--control-height);
   padding-inline: 8px;
-  color: #bcc7d8;
+  color: var(--color-secondary);
   border-radius: 6px;
 }
 
@@ -916,7 +902,7 @@
   background: #0b111b;
   border: 1px solid #253449;
   font-size: 11px;
-  color: #bcc7d8;
+  color: var(--color-secondary);
 }
 
 .verifier-beat::before {
@@ -969,7 +955,7 @@
 }
 
 .verifier-grid-cell.is-win {
-  border-color: var(--color-action, #68e5ca);
+  border-color: var(--color-action);
   background: #14363c;
   box-shadow: 0 0 14px #68e5ca36;
 }
@@ -989,7 +975,7 @@
 }
 
 .verifier-grid-cell.is-feature-held {
-  border-color: var(--color-warning, #ffbc78);
+  border-color: var(--color-warning);
 }
 
 .verifier-grid-cell.is-spin-held {
@@ -1000,7 +986,7 @@
   --cell-accent: #68e5ca;
 }
 .verifier-sym-1 {
-  --cell-accent: #ffbc78;
+  --cell-accent: var(--color-warning);
 }
 .verifier-sym-2 {
   --cell-accent: #7cc4fa;
@@ -1022,7 +1008,7 @@
 }
 
 .verifier-cell-symbol {
-  color: var(--cell-accent, var(--color-foreground, #f1f5fc));
+  color: var(--cell-accent, var(--color-foreground));
   font-size: 13px;
   font-weight: 750;
   letter-spacing: 0.02em;
@@ -1034,7 +1020,7 @@
 
 .verifier-cell-id {
   margin-top: 2px;
-  color: var(--color-muted, #98a6bc);
+  color: var(--color-muted);
   font-size: 10px;
   max-width: 100%;
   overflow: hidden;
@@ -1046,7 +1032,7 @@
   margin-top: 3px;
   border-radius: 999px;
   background: #3a2a12;
-  border: 1px solid #ffbc7888;
+  border: 1px solid color-mix(in srgb, var(--color-warning) 53%, transparent);
   padding: 1px 6px;
   color: #ffd59e;
   font-size: 10.5px;
@@ -1055,7 +1041,7 @@
 
 .verifier-cell-hold {
   margin-top: 2px;
-  color: var(--color-warning, #ffbc78);
+  color: var(--color-warning);
   font-size: 9.5px;
   font-weight: 700;
   letter-spacing: 0.06em;
@@ -1143,7 +1129,7 @@
   grid-template-columns: 16px minmax(0, 1fr) auto;
   align-items: center;
   gap: 8px;
-  color: var(--color-secondary, #bcc7d8);
+  color: var(--color-secondary);
 }
 
 .verifier-kit-palette i {
@@ -1161,7 +1147,7 @@
   max-width: 100%;
   max-height: 320px;
   margin-top: 14px;
-  border: 1px solid var(--color-line, #252d39);
+  border: 1px solid var(--color-line);
   border-radius: 9px;
   background: #0b111b;
   padding: 12px;
@@ -1259,9 +1245,9 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px 18px;
-  border: 1px solid var(--color-line, #252d39);
+  border: 1px solid var(--color-line);
   border-radius: 13px;
-  background: var(--color-card, #131923);
+  background: var(--color-card);
   padding: 14px 16px;
 }
 
@@ -1283,7 +1269,7 @@
   min-height: 44px;
   align-items: center;
   gap: 8px;
-  color: var(--color-secondary, #bcc7d8);
+  color: var(--color-secondary);
   font-size: 13.5px;
   font-weight: 560;
   cursor: pointer;
@@ -1292,7 +1278,7 @@
 .verifier-checkbox-label input {
   width: 18px;
   height: 18px;
-  accent-color: var(--color-action, #68e5ca);
+  accent-color: var(--color-action);
 }
 
 .verifier-seed-input-wrap {
@@ -1300,21 +1286,13 @@
   align-items: center;
   gap: 8px;
 }
-
 .verifier-text-input,
 .verifier-select {
-  min-height: 44px;
-  border: 1px solid #3c4f61;
-  border-radius: 9px;
-  background: var(--color-input, #0c111a);
-  padding: 8px 11px;
-  color: var(--color-foreground, #f1f5fc);
-  font-size: 14px;
   max-width: 100%;
 }
 
 .verifier-seed-counter {
-  color: var(--color-muted, #98a6bc);
+  color: var(--color-muted);
   font-size: 12.5px;
   white-space: nowrap;
 }
@@ -1322,9 +1300,9 @@
 .verifier-playtest-stage {
   display: grid;
   gap: 14px;
-  border: 1px solid var(--color-line, #252d39);
+  border: 1px solid var(--color-line);
   border-radius: 13px;
-  background: var(--color-card, #131923);
+  background: var(--color-card);
   padding: 18px;
 }
 
@@ -1354,7 +1332,7 @@
 }
 
 .verifier-stage-empty-note {
-  color: var(--color-secondary, #bcc7d8);
+  color: var(--color-secondary);
   font-size: 13.5px;
   text-align: center;
 }
@@ -1362,16 +1340,16 @@
 .verifier-spin-history {
   display: grid;
   gap: 8px;
-  border: 1px solid var(--color-line, #252d39);
+  border: 1px solid var(--color-line);
   border-radius: 13px;
-  background: var(--color-card, #131923);
+  background: var(--color-card);
   padding: 14px 16px;
 }
 
 .verifier-spin-history h4 {
   font-size: 13px;
   font-weight: 640;
-  color: var(--color-muted, #98a6bc);
+  color: var(--color-muted);
 }
 
 .verifier-spin-chips {
@@ -1387,9 +1365,9 @@
   gap: 6px;
   border: 1px solid #303f51;
   border-radius: 9px;
-  background: var(--color-input, #0c111a);
+  background: var(--color-input);
   padding: 6px 11px;
-  color: var(--color-secondary, #bcc7d8);
+  color: var(--color-secondary);
   font-size: 13px;
 }
 
@@ -1400,7 +1378,7 @@
 }
 
 .verifier-spin-chip-num {
-  color: var(--color-muted, #98a6bc);
+  color: var(--color-muted);
   font-size: 11.5px;
 }
 
@@ -1416,9 +1394,9 @@
   flex-wrap: wrap;
   align-items: flex-end;
   gap: 12px;
-  border: 1px solid var(--color-line, #252d39);
+  border: 1px solid var(--color-line);
   border-radius: 13px;
-  background: var(--color-card, #131923);
+  background: var(--color-card);
   padding: 14px 16px;
 }
 
@@ -1433,7 +1411,7 @@
 }
 
 .verifier-field label {
-  color: var(--color-muted, #98a6bc);
+  color: var(--color-muted);
   font-size: 12px;
   font-weight: 600;
 }
@@ -1450,9 +1428,9 @@
   align-items: center;
   justify-content: space-between;
   gap: 10px 14px;
-  border: 1px solid var(--color-line, #252d39);
+  border: 1px solid var(--color-line);
   border-radius: 13px;
-  background: var(--color-card, #131923);
+  background: var(--color-card);
   padding: 12px 16px;
 }
 
@@ -1466,14 +1444,14 @@
 .verifier-speed-button {
   min-width: 52px;
   border-color: #344455;
-  background: var(--color-input, #0c111a);
-  color: var(--color-secondary, #bcc7d8);
+  background: var(--color-input);
+  color: var(--color-secondary);
 }
 
 .verifier-speed-button.is-active {
-  border-color: var(--color-action, #68e5ca);
+  border-color: var(--color-action);
   background: #143237;
-  color: var(--color-action, #68e5ca);
+  color: var(--color-action);
 }
 
 .verifier-scrubber-row {
@@ -1481,15 +1459,15 @@
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
   gap: 12px;
-  border: 1px solid var(--color-line, #252d39);
+  border: 1px solid var(--color-line);
   border-radius: 12px;
-  background: var(--color-card, #131923);
+  background: var(--color-card);
   padding: 10px 16px;
 }
 
 .verifier-scrubber-label,
 .verifier-scrubber-seq {
-  color: var(--color-secondary, #bcc7d8);
+  color: var(--color-secondary);
   font-size: 13px;
   font-weight: 600;
   white-space: nowrap;
@@ -1498,15 +1476,15 @@
 .verifier-scrubber {
   width: 100%;
   min-height: 44px;
-  accent-color: var(--color-action, #68e5ca);
+  accent-color: var(--color-action);
 }
 
 .verifier-replay-stage {
   display: grid;
   gap: 14px;
-  border: 1px solid var(--color-line, #252d39);
+  border: 1px solid var(--color-line);
   border-radius: 13px;
-  background: var(--color-card, #131923);
+  background: var(--color-card);
   padding: 18px;
   min-width: 0;
 }
@@ -1543,7 +1521,7 @@
 .verifier-transform-pane h4 {
   font-size: 13px;
   font-weight: 620;
-  color: var(--color-secondary, #bcc7d8);
+  color: var(--color-secondary);
   margin-bottom: 8px;
 }
 
@@ -1565,7 +1543,7 @@
   display: grid;
   gap: 4px;
   font-size: 13px;
-  color: var(--color-secondary, #bcc7d8);
+  color: var(--color-secondary);
 }
 
 .verifier-variables-panel {
@@ -1575,9 +1553,9 @@
 }
 
 .verifier-var-group {
-  border: 1px solid var(--color-line, #252d39);
+  border: 1px solid var(--color-line);
   border-radius: 10px;
-  background: var(--color-input, #0c111a);
+  background: var(--color-input);
   padding: 10px 12px;
 }
 
@@ -1586,7 +1564,7 @@
   font-weight: 680;
   text-transform: uppercase;
   letter-spacing: 0.04em;
-  color: var(--color-muted, #98a6bc);
+  color: var(--color-muted);
   margin-bottom: 6px;
 }
 
@@ -1603,29 +1581,29 @@
 }
 
 .verifier-var-row dt {
-  color: var(--color-secondary, #bcc7d8);
+  color: var(--color-secondary);
   overflow-wrap: anywhere;
 }
 
 .verifier-var-row dd {
-  color: var(--color-foreground, #f1f5fc);
+  color: var(--color-foreground);
   font-weight: 620;
   text-align: right;
 }
 
 .verifier-raw-event summary {
   cursor: pointer;
-  color: var(--color-secondary, #bcc7d8);
+  color: var(--color-secondary);
   font-size: 13px;
   font-weight: 620;
-  min-height: 44px;
+  min-height: var(--control-height);
   display: flex;
   align-items: center;
 }
 
 .verifier-code-block {
   margin-top: 8px;
-  border: 1px solid var(--color-line, #252d39);
+  border: 1px solid var(--color-line);
   border-radius: 10px;
   background: #080c12;
   padding: 12px 14px;
@@ -1657,21 +1635,21 @@
   grid-template-columns: minmax(0, 1fr);
   gap: 5px;
   min-height: 54px;
-  border: 1px solid var(--color-line, #252d39);
+  border: 1px solid var(--color-line);
   border-radius: 10px;
-  background: var(--color-card, #131923);
+  background: var(--color-card);
   padding: 10px 12px;
   text-align: left;
-  color: var(--color-foreground, #f1f5fc);
+  color: var(--color-foreground);
   min-width: 0;
 }
 
 .verifier-file-item:hover {
-  background: var(--color-hover, #1e2735);
+  background: var(--color-raised);
 }
 
 .verifier-file-item.is-active {
-  border-color: var(--color-action, #68e5ca);
+  border-color: var(--color-action);
   background: #142d32;
 }
 
@@ -1689,7 +1667,7 @@
 }
 
 .verifier-file-item-top span {
-  color: var(--color-muted, #98a6bc);
+  color: var(--color-muted);
   font-size: 12px;
   flex: none;
 }
@@ -1697,16 +1675,16 @@
 .verifier-file-sha {
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   font-size: 11px;
-  color: var(--color-muted, #98a6bc);
+  color: var(--color-muted);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .verifier-file-viewer {
-  border: 1px solid var(--color-line, #252d39);
+  border: 1px solid var(--color-line);
   border-radius: 13px;
-  background: var(--color-card, #131923);
+  background: var(--color-card);
   padding: 16px;
   min-width: 0;
 }
@@ -1727,7 +1705,7 @@
 
 .verifier-file-viewer-meta {
   margin-top: 4px;
-  color: var(--color-muted, #98a6bc);
+  color: var(--color-muted);
   font-size: 12px;
   overflow-wrap: anywhere;
 }
@@ -1740,7 +1718,7 @@
 }
 
 .verifier-file-page-info {
-  color: var(--color-secondary, #bcc7d8);
+  color: var(--color-secondary);
   font-size: 12.5px;
 }
 

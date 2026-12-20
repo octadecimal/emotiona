@@ -1,0 +1,797 @@
+{
+  "keptSeeds": {
+    "buckets": [
+      {
+        "latestKept": [
+          {
+            "ordinal": 18,
+            "payout": "1000000",
+            "seedTag": "2d2d2d2d",
+            "split": {
+              "base": "1000000",
+              "feature": "0"
+            }
+          },
+          {
+            "ordinal": 16,
+            "payout": "1000000",
+            "seedTag": "2d2d2d2d",
+            "split": {
+              "base": "1000000",
+              "feature": "0"
+            }
+          },
+          {
+            "ordinal": 15,
+            "payout": "1000000",
+            "seedTag": "2d2d2d2d",
+            "split": {
+              "base": "1000000",
+              "feature": "0"
+            }
+          },
+          {
+            "ordinal": 13,
+            "payout": "1000000",
+            "seedTag": "2d2d2d2d",
+            "split": {
+              "base": "1000000",
+              "feature": "0"
+            }
+          },
+          {
+            "ordinal": 10,
+            "payout": "1000000",
+            "seedTag": "2d2d2d2d",
+            "split": {
+              "base": "1000000",
+              "feature": "0"
+            }
+          },
+          {
+            "ordinal": 9,
+            "payout": "1000000",
+            "seedTag": "2d2d2d2d",
+            "split": {
+              "base": "1000000",
+              "feature": "0"
+            }
+          },
+          {
+            "ordinal": 7,
+            "payout": "1000000",
+            "seedTag": "2d2d2d2d",
+            "split": {
+              "base": "1000000",
+              "feature": "0"
+            }
+          },
+          {
+            "ordinal": 6,
+            "payout": "1000000",
+            "seedTag": "2d2d2d2d",
+            "split": {
+              "base": "1000000",
+              "feature": "0"
+            }
+          }
+        ],
+        "payout": "1000000"
+      },
+      {
+        "latestKept": [
+          {
+            "ordinal": 5322,
+            "payout": "3000000",
+            "seedTag": "2d2d2d2d",
+            "split": {
+              "base": "0",
+              "feature": "3000000"
+            }
+          },
+          {
+            "ordinal": 4915,
+            "payout": "3000000",
+            "seedTag": "2d2d2d2d",
+            "split": {
+              "base": "0",
+              "feature": "3000000"
+            }
+          },
+          {
+            "ordinal": 1039,
+            "payout": "3000000",
+            "seedTag": "2d2d2d2d",
+            "split": {
+              "base": "0",
+              "feature": "3000000"
+            }
+          }
+        ],
+        "payout": "3000000"
+      },
+      {
+        "latestKept": [
+          {
+            "ordinal": 130,
+            "payout": "4000000",
+            "seedTag": "2d2d2d2d",
+            "split": {
+              "base": "1000000",
+              "feature": "3000000"
+            }
+          },
+          {
+            "ordinal": 129,
+            "payout": "4000000",
+            "seedTag": "2d2d2d2d",
+            "split": {
+              "base": "1000000",
+              "feature": "3000000"
+            }
+          },
+          {
+            "ordinal": 125,
+            "payout": "4000000",
+            "seedTag": "2d2d2d2d",
+            "split": {
+              "base": "1000000",
+              "feature": "3000000"
+            }
+          },
+          {
+            "ordinal": 120,
+            "payout": "4000000",
+            "seedTag": "2d2d2d2d",
+            "split": {
+              "base": "1000000",
+              "feature": "3000000"
+            }
+          },
+          {
+            "ordinal": 102,
+            "payout": "4000000",
+            "seedTag": "2d2d2d2d",
+            "split": {
+              "base": "1000000",
+              "feature": "3000000"
+            }
+          },
+          {
+            "ordinal": 90,
+            "payout": "4000000",
+            "seedTag": "2d2d2d2d",
+            "split": {
+              "base": "1000000",
+              "feature": "3000000"
+            }
+          },
+          {
+            "ordinal": 83,
+            "payout": "4000000",
+            "seedTag": "2d2d2d2d",
+            "split": {
+              "base": "1000000",
+              "feature": "3000000"
+            }
+          },
+          {
+            "ordinal": 58,
+            "payout": "4000000",
+            "seedTag": "2d2d2d2d",
+            "split": {
+              "base": "1000000",
+              "feature": "3000000"
+            }
+          }
+        ],
+        "payout": "4000000"
+      },
+      {
+        "latestKept": [
+          {
+            "ordinal": 274,
+            "payout": "16000000",
+            "seedTag": "2d2d2d2d",
+            "split": {
+              "base": "1000000",
+              "feature": "15000000"
+            }
+          },
+          {
+            "ordinal": 271,
+            "payout": "16000000",
+            "seedTag": "2d2d2d2d",
+            "split": {
+              "base": "1000000",
+              "feature": "15000000"
+            }
+          },
+          {
+            "ordinal": 201,
+            "payout": "16000000",
+            "seedTag": "2d2d2d2d",
+            "split": {
+              "base": "1000000",
+              "feature": "15000000"
+            }
+          },
+          {
+            "ordinal": 190,
+            "payout": "16000000",
+            "seedTag": "2d2d2d2d",
+            "split": {
+              "base": "1000000",
+              "feature": "15000000"
+            }
+          },
+          {
+            "ordinal": 179,
+            "payout": "16000000",
+            "seedTag": "2d2d2d2d",
+            "split": {
+              "base": "1000000",
+              "feature": "15000000"
+            }
+          },
+          {
+            "ordinal": 152,
+            "payout": "16000000",
+            "seedTag": "2d2d2d2d",
+            "split": {
+              "base": "1000000",
+              "feature": "15000000"
+            }
+          },
+          {
+            "ordinal": 70,
+            "payout": "16000000",
+            "seedTag": "2d2d2d2d",
+            "split": {
+              "base": "1000000",
+              "feature": "15000000"
+            }
+          },
+          {
+            "ordinal": 61,
+            "payout": "16000000",
+            "seedTag": "2d2d2d2d",
+            "split": {
+              "base": "1000000",
+              "feature": "15000000"
+            }
+          }
+        ],
+        "payout": "16000000"
+      },
+      {
+        "latestKept": [
+          {
+            "ordinal": 661,
+            "payout": "37000000",
+            "seedTag": "2d2d2d2d",
+            "split": {
+              "base": "1000000",
+              "feature": "36000000"
+            }
+          },
+          {
+            "ordinal": 432,
+            "payout": "37000000",
+            "seedTag": "2d2d2d2d",
+            "split": {
+              "base": "1000000",
+              "feature": "36000000"
+            }
+          },
+          {
+            "ordinal": 410,
+            "payout": "37000000",
+            "seedTag": "2d2d2d2d",
+            "split": {
+              "base": "1000000",
+              "feature": "36000000"
+            }
+          },
+          {
+            "ordinal": 324,
+            "payout": "37000000",
+            "seedTag": "2d2d2d2d",
+            "split": {
+              "base": "1000000",
+              "feature": "36000000"
+            }
+          },
+          {
+            "ordinal": 278,
+            "payout": "37000000",
+            "seedTag": "2d2d2d2d",
+            "split": {
+              "base": "1000000",
+              "feature": "36000000"
+            }
+          },
+          {
+            "ordinal": 209,
+            "payout": "37000000",
+            "seedTag": "2d2d2d2d",
+            "split": {
+              "base": "1000000",
+              "feature": "36000000"
+            }
+          },
+          {
+            "ordinal": 122,
+            "payout": "37000000",
+            "seedTag": "2d2d2d2d",
+            "split": {
+              "base": "1000000",
+              "feature": "36000000"
+            }
+          },
+          {
+            "ordinal": 115,
+            "payout": "37000000",
+            "seedTag": "2d2d2d2d",
+            "split": {
+              "base": "1000000",
+              "feature": "36000000"
+            }
+          }
+        ],
+        "payout": "37000000"
+      },
+      {
+        "latestKept": [
+          {
+            "ordinal": 5802,
+            "payout": "862000000",
+            "seedTag": "2d2d2d2d",
+            "split": {
+              "base": "1000000",
+              "feature": "861000000"
+            }
+          },
+          {
+            "ordinal": 5517,
+            "payout": "862000000",
+            "seedTag": "2d2d2d2d",
+            "split": {
+              "base": "1000000",
+              "feature": "861000000"
+            }
+          },
+          {
+            "ordinal": 4676,
+            "payout": "862000000",
+            "seedTag": "2d2d2d2d",
+            "split": {
+              "base": "1000000",
+              "feature": "861000000"
+            }
+          },
+          {
+            "ordinal": 4282,
+            "payout": "862000000",
+            "seedTag": "2d2d2d2d",
+            "split": {
+              "base": "1000000",
+              "feature": "861000000"
+            }
+          },
+          {
+            "ordinal": 4174,
+            "payout": "862000000",
+            "seedTag": "2d2d2d2d",
+            "split": {
+              "base": "1000000",
+              "feature": "861000000"
+            }
+          },
+          {
+            "ordinal": 590,
+            "payout": "862000000",
+            "seedTag": "2d2d2d2d",
+            "split": {
+              "base": "1000000",
+              "feature": "861000000"
+            }
+          },
+          {
+            "ordinal": 276,
+            "payout": "862000000",
+            "seedTag": "2d2d2d2d",
+            "split": {
+              "base": "1000000",
+              "feature": "861000000"
+            }
+          }
+        ],
+        "payout": "862000000"
+      },
+      {
+        "latestKept": [
+          {
+            "ordinal": 4293,
+            "payout": "5000000000",
+            "seedTag": "2d2d2d2d",
+            "split": {
+              "base": "1000000",
+              "feature": "4999000000"
+            }
+          },
+          {
+            "ordinal": 3915,
+            "payout": "5000000000",
+            "seedTag": "2d2d2d2d",
+            "split": {
+              "base": "1000000",
+              "feature": "4999000000"
+            }
+          },
+          {
+            "ordinal": 2717,
+            "payout": "5000000000",
+            "seedTag": "2d2d2d2d",
+            "split": {
+              "base": "1000000",
+              "feature": "4999000000"
+            }
+          }
+        ],
+        "payout": "5000000000"
+      }
+    ],
+    "resultDigest": "ac5089744d69ebbc5dc1e6a02ad4e950e54e446f4062bbd4131da4a4388d04b0",
+    "version": 1
+  },
+  "progress": [
+    [
+      {
+        "ordinal": 18,
+        "payout": "1000000",
+        "seedTag": "2d2d2d2d",
+        "split": {
+          "base": "1000000",
+          "feature": "0"
+        }
+      },
+      {
+        "ordinal": 16,
+        "payout": "1000000",
+        "seedTag": "2d2d2d2d",
+        "split": {
+          "base": "1000000",
+          "feature": "0"
+        }
+      },
+      {
+        "ordinal": 15,
+        "payout": "1000000",
+        "seedTag": "2d2d2d2d",
+        "split": {
+          "base": "1000000",
+          "feature": "0"
+        }
+      },
+      {
+        "ordinal": 13,
+        "payout": "1000000",
+        "seedTag": "2d2d2d2d",
+        "split": {
+          "base": "1000000",
+          "feature": "0"
+        }
+      },
+      {
+        "ordinal": 10,
+        "payout": "1000000",
+        "seedTag": "2d2d2d2d",
+        "split": {
+          "base": "1000000",
+          "feature": "0"
+        }
+      },
+      {
+        "ordinal": 9,
+        "payout": "1000000",
+        "seedTag": "2d2d2d2d",
+        "split": {
+          "base": "1000000",
+          "feature": "0"
+        }
+      },
+      {
+        "ordinal": 7,
+        "payout": "1000000",
+        "seedTag": "2d2d2d2d",
+        "split": {
+          "base": "1000000",
+          "feature": "0"
+        }
+      },
+      {
+        "ordinal": 6,
+        "payout": "1000000",
+        "seedTag": "2d2d2d2d",
+        "split": {
+          "base": "1000000",
+          "feature": "0"
+        }
+      }
+    ],
+    [
+      {
+        "ordinal": 1039,
+        "payout": "3000000",
+        "seedTag": "2d2d2d2d",
+        "split": {
+          "base": "0",
+          "feature": "3000000"
+        }
+      }
+    ],
+    [
+      {
+        "ordinal": 130,
+        "payout": "4000000",
+        "seedTag": "2d2d2d2d",
+        "split": {
+          "base": "1000000",
+          "feature": "3000000"
+        }
+      },
+      {
+        "ordinal": 129,
+        "payout": "4000000",
+        "seedTag": "2d2d2d2d",
+        "split": {
+          "base": "1000000",
+          "feature": "3000000"
+        }
+      },
+      {
+        "ordinal": 125,
+        "payout": "4000000",
+        "seedTag": "2d2d2d2d",
+        "split": {
+          "base": "1000000",
+          "feature": "3000000"
+        }
+      },
+      {
+        "ordinal": 120,
+        "payout": "4000000",
+        "seedTag": "2d2d2d2d",
+        "split": {
+          "base": "1000000",
+          "feature": "3000000"
+        }
+      },
+      {
+        "ordinal": 102,
+        "payout": "4000000",
+        "seedTag": "2d2d2d2d",
+        "split": {
+          "base": "1000000",
+          "feature": "3000000"
+        }
+      },
+      {
+        "ordinal": 90,
+        "payout": "4000000",
+        "seedTag": "2d2d2d2d",
+        "split": {
+          "base": "1000000",
+          "feature": "3000000"
+        }
+      },
+      {
+        "ordinal": 83,
+        "payout": "4000000",
+        "seedTag": "2d2d2d2d",
+        "split": {
+          "base": "1000000",
+          "feature": "3000000"
+        }
+      },
+      {
+        "ordinal": 58,
+        "payout": "4000000",
+        "seedTag": "2d2d2d2d",
+        "split": {
+          "base": "1000000",
+          "feature": "3000000"
+        }
+      }
+    ],
+    [
+      {
+        "ordinal": 274,
+        "payout": "16000000",
+        "seedTag": "2d2d2d2d",
+        "split": {
+          "base": "1000000",
+          "feature": "15000000"
+        }
+      },
+      {
+        "ordinal": 271,
+        "payout": "16000000",
+        "seedTag": "2d2d2d2d",
+        "split": {
+          "base": "1000000",
+          "feature": "15000000"
+        }
+      },
+      {
+        "ordinal": 201,
+        "payout": "16000000",
+        "seedTag": "2d2d2d2d",
+        "split": {
+          "base": "1000000",
+          "feature": "15000000"
+        }
+      },
+      {
+        "ordinal": 190,
+        "payout": "16000000",
+        "seedTag": "2d2d2d2d",
+        "split": {
+          "base": "1000000",
+          "feature": "15000000"
+        }
+      },
+      {
+        "ordinal": 179,
+        "payout": "16000000",
+        "seedTag": "2d2d2d2d",
+        "split": {
+          "base": "1000000",
+          "feature": "15000000"
+        }
+      },
+      {
+        "ordinal": 152,
+        "payout": "16000000",
+        "seedTag": "2d2d2d2d",
+        "split": {
+          "base": "1000000",
+          "feature": "15000000"
+        }
+      },
+      {
+        "ordinal": 70,
+        "payout": "16000000",
+        "seedTag": "2d2d2d2d",
+        "split": {
+          "base": "1000000",
+          "feature": "15000000"
+        }
+      },
+      {
+        "ordinal": 61,
+        "payout": "16000000",
+        "seedTag": "2d2d2d2d",
+        "split": {
+          "base": "1000000",
+          "feature": "15000000"
+        }
+      }
+    ],
+    [
+      {
+        "ordinal": 661,
+        "payout": "37000000",
+        "seedTag": "2d2d2d2d",
+        "split": {
+          "base": "1000000",
+          "feature": "36000000"
+        }
+      },
+      {
+        "ordinal": 432,
+        "payout": "37000000",
+        "seedTag": "2d2d2d2d",
+        "split": {
+          "base": "1000000",
+          "feature": "36000000"
+        }
+      },
+      {
+        "ordinal": 410,
+        "payout": "37000000",
+        "seedTag": "2d2d2d2d",
+        "split": {
+          "base": "1000000",
+          "feature": "36000000"
+        }
+      },
+      {
+        "ordinal": 324,
+        "payout": "37000000",
+        "seedTag": "2d2d2d2d",
+        "split": {
+          "base": "1000000",
+          "feature": "36000000"
+        }
+      },
+      {
+        "ordinal": 278,
+        "payout": "37000000",
+        "seedTag": "2d2d2d2d",
+        "split": {
+          "base": "1000000",
+          "feature": "36000000"
+        }
+      },
+      {
+        "ordinal": 209,
+        "payout": "37000000",
+        "seedTag": "2d2d2d2d",
+        "split": {
+          "base": "1000000",
+          "feature": "36000000"
+        }
+      },
+      {
+        "ordinal": 122,
+        "payout": "37000000",
+        "seedTag": "2d2d2d2d",
+        "split": {
+          "base": "1000000",
+          "feature": "36000000"
+        }
+      },
+      {
+        "ordinal": 115,
+        "payout": "37000000",
+        "seedTag": "2d2d2d2d",
+        "split": {
+          "base": "1000000",
+          "feature": "36000000"
+        }
+      }
+    ],
+    [
+      {
+        "ordinal": 590,
+        "payout": "862000000",
+        "seedTag": "2d2d2d2d",
+        "split": {
+          "base": "1000000",
+          "feature": "861000000"
+        }
+      },
+      {
+        "ordinal": 276,
+        "payout": "862000000",
+        "seedTag": "2d2d2d2d",
+        "split": {
+          "base": "1000000",
+          "feature": "861000000"
+        }
+      }
+    ],
+    [
+      {
+        "ordinal": 3915,
+        "payout": "5000000000",
+        "seedTag": "2d2d2d2d",
+        "split": {
+          "base": "1000000",
+          "feature": "4999000000"
+        }
+      },
+      {
+        "ordinal": 2717,
+        "payout": "5000000000",
+        "seedTag": "2d2d2d2d",
+        "split": {
+          "base": "1000000",
+          "feature": "4999000000"
+        }
+      }
+    ]
+  ]
+}

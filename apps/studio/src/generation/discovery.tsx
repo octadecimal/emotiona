@@ -116,13 +116,9 @@ export const Discovery = memo(function Discovery({
 
   const groups = displayReport?.groups ?? placeholderGroups ?? [];
   const visibleGroups = groups.slice(page * pageSize, (page + 1) * pageSize);
-  const selectedIndex = visibleGroups.findIndex(({ id }) => id === selection);
   const group =
-    (selectedIndex >= 0 ? visibleGroups[selectedIndex] : undefined) ??
-    visibleGroups[0];
-  const groupShade = vesselShade(
-    page * pageSize + (selectedIndex >= 0 ? selectedIndex : 0),
-  );
+    visibleGroups.find(({ id }) => id === selection) ?? visibleGroups[0];
+  const groupShade = vesselShade(group);
 
   const quotasMetCount = displayReport
     ? displayReport.groups.filter((item) => {
@@ -191,14 +187,15 @@ export const Discovery = memo(function Discovery({
         0,
         timeline.groups.findIndex((g) => g.id === firstId),
       );
-      const groupName = latest?.report.groups[idx]?.name ?? `Bucket ${idx + 1}`;
+      const milestoneGroup = latest?.report.groups[idx];
+      const groupName = milestoneGroup?.name ?? `Bucket ${idx + 1}`;
       return {
         draw: milestone.draw,
         pct: Math.max(
           0,
           Math.min(100, (milestone.draw / timeline.searched) * 100),
         ),
-        color: vesselShade(idx),
+        color: vesselShade(milestoneGroup),
         title: `${groupName} reached milestone at draw ${milestone.draw.toLocaleString()}`,
       };
     });
@@ -352,7 +349,7 @@ export const Discovery = memo(function Discovery({
                       ),
                     )
                   : null;
-              const color = vesselShade(globalIndex);
+              const color = vesselShade(item);
               const label = shortVesselLabel(
                 item.name,
                 globalIndex === groups.length - 1,

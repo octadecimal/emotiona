@@ -31,6 +31,7 @@ function makeReport(
     groups: [
       {
         id: "0",
+        rangeSlot: 0,
         name: "No win",
         minimum: 1,
         retained: 2,
@@ -64,6 +65,7 @@ function makeReport(
       },
       {
         id: "1000000",
+        rangeSlot: 1,
         name: "1× to <5×",
         minimum: 2,
         retained: 2,
