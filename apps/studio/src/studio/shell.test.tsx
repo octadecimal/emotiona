@@ -2077,10 +2077,11 @@ describe("StageInspector portal contract, and inspector isolation", () => {
     const media = createMediaController(false);
     const user = userEvent.setup();
     const stop = vi.fn();
+    const draft = createStudioDraft(1, Number, "base");
     const renderStage = (running: boolean) => (
       <StudioShell
         available={["game"]}
-        draft={createStudioDraft(1, Number, "base")}
+        draft={draft}
         registry={{
           ...registry,
           editors: {
@@ -2089,6 +2090,11 @@ describe("StageInspector portal contract, and inspector isolation", () => {
               View: () => null,
               actions: () => ({
                 primary: { label: "Run", onClick: vi.fn() },
+                accessory: ({ phone, disabled }) => (
+                  <button type="button" disabled={disabled}>
+                    {phone ? "Phone settings" : "Desktop settings"}
+                  </button>
+                ),
                 running,
                 secondary: [
                   { label: "Stop", onClick: stop },
@@ -2109,12 +2115,23 @@ describe("StageInspector portal contract, and inspector isolation", () => {
       "button-primary",
     );
     expect(screen.getByRole("button", { name: "Reset" })).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "Desktop settings" }),
+    ).toBeEnabled();
     media.setPhone(true);
     rerender(renderStage(true));
     expect(container.querySelector(".button-primary")).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Phone settings" }),
+    ).toBeEnabled();
     await user.click(screen.getByRole("button", { name: "Stage actions" }));
     await user.click(screen.getByRole("button", { name: "Stop" }));
     expect(stop).toHaveBeenCalledOnce();
+    act(() => draft.setPending(true, "game"));
+    expect(
+      screen.getByRole("button", { name: "Phone settings" }),
+    ).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Run" })).toBeDisabled();
   });
 
   it("portals StageInspector into InspectorSheet via openInspector and locks dismissal while pending", async () => {

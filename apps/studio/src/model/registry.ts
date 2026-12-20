@@ -120,6 +120,11 @@ export interface StageAction {
 export interface StageActions {
   readonly primary: StageAction;
   readonly secondary?: readonly [StageAction, StageAction?];
+  readonly palette?: readonly StageAction[];
+  readonly accessory?: (props: {
+    readonly phone: boolean;
+    readonly disabled: boolean;
+  }) => ReactNode;
   readonly running?: boolean;
 }
 

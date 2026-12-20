@@ -8,9 +8,11 @@ import {
 import { isActive } from "../round-contract/topology";
 import { useStudioValue } from "../model/draft";
 import { StageInspector } from "../stage-kit/inspector-slot";
+import { usePhoneLayout } from "../stage-kit/sticky-chrome";
 import { editStops, stopId } from "../model/reel-edits";
 import { ReelFrequencyControls } from "./reel-frequency-controls";
 import { ReelsStageInspector } from "./reel-inspector";
+import { ReelScrollMode } from "./reel-scroll-mode";
 import { cellWeightRows, decodeReelSource } from "../model/reel-source";
 import type { ReelSource } from "../model/reel-source";
 import {
@@ -35,6 +37,7 @@ import "./reels.css";
 
 const windowRows = ["top", "middle", "bottom"];
 const dragStep = 24;
+const tapSlop = 8;
 
 function ReelComposition({
   strips,
@@ -103,6 +106,7 @@ function visibleRowLabel(visibleIndex: number, visibleRows: number): string {
 
 export function ReelsEditor(props: EditorProps<LinesDraft>) {
   const { draft, inspect } = props;
+  const phone = usePhoneLayout();
   const { value, id } = useStudioValue(draft.revision);
   const storedMode = useStudioValue(draft.mode);
   const resolved = resolveModeDraft(value, effectiveModeId(value, storedMode));
@@ -112,7 +116,6 @@ export function ReelsEditor(props: EditorProps<LinesDraft>) {
   const pending = useStudioValue(draft.pending);
   const view = reelViewing(draft);
   const reel = useStudioValue(view.activeReel);
-  const linked = useStudioValue(view.linked);
   const centers = useStudioValue(view.centers);
   const armedTool = useStudioValue(view.tool);
   const tool = !readOnly && armedTool?.revision === id ? armedTool : null;
@@ -127,6 +130,8 @@ export function ReelsEditor(props: EditorProps<LinesDraft>) {
     y: number;
     steps: number;
     moved: boolean;
+    enabled: boolean;
+    tap: boolean;
   } | null>(null);
   const suppressClick = useRef(false);
   const dimensions = draftDimensions(active);
@@ -164,9 +169,14 @@ export function ReelsEditor(props: EditorProps<LinesDraft>) {
   const settingUpIndependent =
     !readOnly && sourceSetupRevision === sourceSetupKey;
 
-  function beginDrag(event: PointerEvent<HTMLElement>, column: number) {
+  function beginDrag(
+    event: PointerEvent<HTMLElement>,
+    column: number,
+    enabled = true,
+  ) {
     if (event.button !== 0 || !event.isPrimary) return;
     suppressClick.current = false;
+    event.currentTarget.setPointerCapture(event.pointerId);
     drag.current = {
       pointer: event.pointerId,
       reel: column,
@@ -174,6 +184,8 @@ export function ReelsEditor(props: EditorProps<LinesDraft>) {
       y: event.clientY,
       steps: 0,
       moved: false,
+      enabled,
+      tap: true,
     };
   }
 
@@ -182,13 +194,11 @@ export function ReelsEditor(props: EditorProps<LinesDraft>) {
     if (current?.pointer !== event.pointerId || (event.buttons & 1) === 0)
       return;
     const dy = current.y - event.clientY;
+    const dx = current.x - event.clientX;
+    if (Math.abs(dx) > tapSlop || Math.abs(dy) > tapSlop) current.tap = false;
+    if (!current.enabled) return;
     if (!current.moved) {
-      if (
-        Math.abs(dy) < dragStep ||
-        Math.abs(dy) < Math.abs(current.x - event.clientX)
-      )
-        return;
-      event.currentTarget.setPointerCapture(event.pointerId);
+      if (Math.abs(dy) < dragStep || Math.abs(dy) < Math.abs(dx)) return;
       current.moved = true;
       suppressClick.current = true;
       view.activeReel.set(current.reel);
@@ -200,8 +210,30 @@ export function ReelsEditor(props: EditorProps<LinesDraft>) {
     current.steps = steps;
   }
 
-  function endDrag() {
-    drag.current = null;
+  function endDrag(event: PointerEvent<HTMLElement>) {
+    if (drag.current?.pointer === event.pointerId) drag.current = null;
+  }
+
+  function finishStopPointer(
+    event: PointerEvent<HTMLButtonElement>,
+    position: ReelStop,
+    row: number,
+  ) {
+    const current = drag.current;
+    endDrag(event);
+    if (current?.pointer !== event.pointerId) return;
+    const { clientX: x, clientY: y } = event;
+    const { left, right, top, bottom } =
+      event.currentTarget.getBoundingClientRect();
+    if (!current.tap || x < left || x > right || y < top || y > bottom) {
+      suppressClick.current = true;
+      return;
+    }
+    if (event.pointerType !== "touch") return;
+
+    // Touch can release over a stop without a synthesized click after the sheet scrolls.
+    suppressClick.current = true;
+    choose(position, row);
   }
 
   function changeSource(rawSource: string) {
@@ -340,29 +372,12 @@ export function ReelsEditor(props: EditorProps<LinesDraft>) {
           </div>
         ) : (
           <>
-            <div className="studio-reels-header">
-              <h2 className="ui-heading">Reel strips</h2>
-              <div
-                className="studio-reels-mode"
-                role="group"
-                aria-label="Scroll mode"
-              >
-                <button
-                  type="button"
-                  aria-pressed={!linked}
-                  onClick={() => view.linked.set(false)}
-                >
-                  One reel
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={linked}
-                  onClick={() => view.linked.set(true)}
-                >
-                  Move together
-                </button>
+            {(phone || !props.available.includes("targets")) && (
+              <div className="studio-reels-header">
+                <h2 className="ui-heading">Reel strips</h2>
+                <ReelScrollMode draft={draft} disabled={pending} />
               </div>
-            </div>
+            )}
 
             <div className="ui-panel studio-reel-strip-panel">
               <div className="studio-reel-bank-scroll">
@@ -438,16 +453,24 @@ export function ReelsEditor(props: EditorProps<LinesDraft>) {
                                 matchingSymbol === symbol.id
                               }
                               disabled={pending}
-                              onPointerDown={(event) => {
-                                if (!tool) beginDrag(event, column);
-                              }}
+                              onPointerDown={(event) =>
+                                beginDrag(event, column, !tool)
+                              }
                               onPointerMove={moveDrag}
-                              onPointerUp={endDrag}
+                              onPointerUp={(event) =>
+                                finishStopPointer(
+                                  event,
+                                  { reel: column, stop },
+                                  row,
+                                )
+                              }
                               onPointerCancel={endDrag}
                               onLostPointerCapture={endDrag}
                               onClick={(event) => {
-                                if (event.detail > 0 && suppressClick.current)
+                                if (event.detail > 0 && suppressClick.current) {
+                                  suppressClick.current = false;
                                   return;
+                                }
                                 choose({ reel: column, stop }, row);
                               }}
                             >
@@ -512,43 +535,34 @@ export function ReelsEditor(props: EditorProps<LinesDraft>) {
                   ↑
                 </button>
                 <div className="studio-reel-scrubber-center">
-                  <div className="studio-reel-scrubber-label">
-                    <span>
-                      Reel {reel + 1} · stop {center + 1} of {length} at centre
-                    </span>
-                    {!tool && (
-                      <button
-                        type="button"
-                        className="studio-reel-drag"
-                        aria-label="Drag to scroll"
-                        onKeyDown={(event) => {
-                          if (
-                            event.key !== "ArrowUp" &&
-                            event.key !== "ArrowDown"
-                          )
-                            return;
-                          event.preventDefault();
-                          view.shift(reel, event.key === "ArrowUp" ? -1 : 1);
-                          emitTourEvent({ type: "reels:scrub" });
-                        }}
-                        onPointerDown={(event) => {
-                          if (event.button === 0 && event.isPrimary) {
-                            beginDrag(event, reel);
-                            event.currentTarget.setPointerCapture(
-                              event.pointerId,
-                            );
-                          }
-                        }}
-                        onPointerMove={moveDrag}
-                        onPointerUp={endDrag}
-                        onPointerCancel={endDrag}
-                        onLostPointerCapture={endDrag}
-                      >
-                        <span>Drag a strip or use ↑ ↓</span>
-                        <span>Drag</span>
-                      </button>
-                    )}
-                  </div>
+                  <span className="studio-reel-scrubber-label">
+                    Reel {reel + 1} · stop {center + 1} of {length} at centre
+                  </span>
+                  {!tool && (
+                    <button
+                      type="button"
+                      className="studio-reel-drag"
+                      aria-label="Drag to scroll"
+                      onKeyDown={(event) => {
+                        if (
+                          event.key !== "ArrowUp" &&
+                          event.key !== "ArrowDown"
+                        )
+                          return;
+                        event.preventDefault();
+                        view.shift(reel, event.key === "ArrowUp" ? -1 : 1);
+                        emitTourEvent({ type: "reels:scrub" });
+                      }}
+                      onPointerDown={(event) => beginDrag(event, reel)}
+                      onPointerMove={moveDrag}
+                      onPointerUp={endDrag}
+                      onPointerCancel={endDrag}
+                      onLostPointerCapture={endDrag}
+                    >
+                      <span>Drag a strip or use ↑ ↓</span>
+                      <span>Drag</span>
+                    </button>
+                  )}
                   <input
                     className="studio-reel-slider"
                     aria-label="Center stop"

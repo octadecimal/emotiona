@@ -163,7 +163,7 @@ export const gameReelsSteps: readonly TourStepDef[] = [
     kind: "explain",
     target: '[data-tour="reels-bank"]',
     title: "Read cyclic reel strips and seams",
-    body: "Each column shows a cyclic strip centered on the visible 3-row window. The amber bar marks stop 1, the wrap seam where the strip loops.",
+    body: "The outline marks the visible window across the reels. Each strip loops from its last numbered stop back to stop 1.",
     entry: { stage: "game", gameView: "Reels" },
   },
   {

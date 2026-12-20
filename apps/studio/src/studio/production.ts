@@ -1,3 +1,4 @@
+import { createElement } from "react";
 import { resolveActiveTargets } from "../model/active-targets";
 import { analyzeView } from "../model/analyze-view";
 import type { AnalyzeView } from "../model/analyze-view";
@@ -14,6 +15,8 @@ import { decodeLinesDraft, draftDimensions } from "../model/lines-draft";
 import type { LinesDraft } from "../model/lines-draft";
 import { LinesInspector } from "./lines-inspector";
 import { onDemand } from "./on-demand";
+import { ReelScrollMode } from "../editor/reel-scroll-mode";
+import { ShellArrowIcon } from "./shell/icons";
 import { orchardLines, orchardQuick } from "../model/lines-starter";
 import {
   effectiveModeId,
@@ -39,6 +42,27 @@ import {
 const symbolsEditor = {
   requires: ["lines-symbols"],
   View: SymbolsLibrary,
+  actions: ({ draft, available, openStage }) => {
+    if (!available.includes("targets")) return;
+    return {
+      primary: {
+        label: "Continue to Targets",
+        icon: createElement(ShellArrowIcon),
+        onClick: () => openStage("targets"),
+      },
+      accessory: ({ phone, disabled }) => {
+        if (phone || gameView(draft).get() !== "Reels") return null;
+        const { value } = draft.revision.get();
+        const { draft: active } = resolveModeDraft(
+          value,
+          effectiveModeId(value, draft.mode.get()),
+        );
+        return active.source === "independent"
+          ? null
+          : createElement(ReelScrollMode, { draft, disabled });
+      },
+    };
+  },
   sections: {
     navLabel: "Game views",
     navRole: "group",

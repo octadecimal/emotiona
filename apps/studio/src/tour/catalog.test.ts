@@ -828,6 +828,9 @@ describe("TourController interactive flows", () => {
 
     const steps = compiled.slice(0, 21);
     expect(
+      steps.find(({ step }) => step.id === "quick-game-reels")?.step.body,
+    ).toContain("The outline marks the visible window");
+    expect(
       steps.map((item) => [
         item.step.id,
         item.stageLabel,

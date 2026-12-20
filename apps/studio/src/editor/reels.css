@@ -211,20 +211,19 @@
 .studio-reel-scrubber-center {
   display: grid;
   min-width: 0;
-  gap: 2px;
+  grid-template: "label drag" auto "slider slider" auto / minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 2px 6px;
 }
 
 .studio-reel-scrubber-label {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0 8px;
+  grid-area: label;
   font-size: var(--text-label);
   font-weight: 550;
 }
 
 .studio-preview .studio-reel-drag {
+  grid-area: drag;
   min-height: 18px;
   padding: 0 4px;
   border: 0;
@@ -241,6 +240,7 @@
 }
 
 .studio-reel-slider {
+  grid-area: slider;
   --reel-thumb: 14px;
   width: 100%;
   min-width: 0;
@@ -418,43 +418,8 @@
   min-height: 18px;
 }
 
-.studio-preview .studio-reel-stop-field > .studio-reel-toggle {
-  display: grid;
+.studio-reel-stop-field > .ui-toggle {
   justify-self: end;
-  place-items: center;
-  width: max(44px, var(--control-height));
-  min-height: var(--control-height);
-  padding: 0;
-  border: 0;
-  background: transparent;
-}
-
-.studio-reel-toggle > span {
-  display: flex;
-  align-items: center;
-  width: 36px;
-  height: 20px;
-  padding: 2px;
-  border: 1px solid var(--color-line-strong);
-  border-radius: 10px;
-  background: var(--color-line-strong);
-}
-
-.studio-reel-toggle > span::after {
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  background: var(--color-muted);
-  content: "";
-}
-
-.studio-reel-toggle[aria-pressed="true"] > span {
-  justify-content: end;
-  background: var(--color-raised);
-}
-
-.studio-reel-toggle[aria-pressed="true"] > span::after {
-  background: var(--color-foreground);
 }
 
 .studio-reel-stop-actions {
@@ -717,7 +682,14 @@
 .studio-shell.is-phone .studio-reel-slider {
   --reel-thumb: 22px;
   height: 44px;
-  margin-block: -11px;
+}
+
+.studio-shell.is-phone .studio-reel-scrubber-center {
+  grid-template-areas: "label label" "slider drag";
+}
+
+.studio-shell.is-phone .studio-reel-drag {
+  min-width: 44px;
 }
 
 .studio-shell.is-phone .studio-reel-drag > :first-child,
@@ -733,7 +705,6 @@
   .studio-preview .studio-reels-mode button,
   .studio-preview .studio-reel-scrubber > button,
   .studio-preview .studio-reel-drag,
-  .studio-preview .studio-reel-stop-field > .studio-reel-toggle,
   .studio-preview .studio-reel-secondary-actions button,
   .studio-reel-inspector .studio-reel-lengths summary {
     min-height: 44px;
@@ -747,14 +718,9 @@
     font-size: 12px;
   }
 
-  .studio-reel-toggle > span {
-    width: 44px;
-    height: 26px;
-    border-radius: 13px;
-  }
-
-  .studio-reel-toggle > span::after {
-    width: 20px;
-    height: 20px;
+  .studio-reel-stop-field > .ui-toggle::after {
+    position: absolute;
+    inset: -9px 0;
+    content: "";
   }
 }

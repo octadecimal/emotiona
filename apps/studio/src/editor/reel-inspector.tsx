@@ -226,23 +226,22 @@ function StopControls({
           </select>
         </span>
       </label>
-      <div className="studio-reel-stop-field">
+      <label className="studio-reel-stop-field">
         <span>Lock stop</span>
         <button
           type="button"
-          className="studio-reel-toggle"
-          aria-label={locked ? "Unlock stop" : "Lock stop"}
-          aria-pressed={locked}
+          className="ui-toggle"
+          role="switch"
+          aria-label="Lock stop"
+          aria-checked={locked}
           disabled={disabled}
           onClick={() =>
             edit(locked ? "Unlock reel stop" : "Lock reel stop", (current) =>
               toggleStopLock(current, position),
             )
           }
-        >
-          <span />
-        </button>
-      </div>
+        />
+      </label>
       <div className="studio-reel-stop-field">
         <span>Neighbours</span>
         <div className="studio-reel-neighbours">
@@ -323,17 +322,14 @@ function StopControls({
             </span>
           </span>
         </div>
-        <div className="studio-reel-stop-field">
+        <label className="studio-reel-stop-field">
           <span>Lock reel</span>
           <button
             type="button"
-            className="studio-reel-toggle"
-            aria-label={
-              rules.fixed === undefined
-                ? "Lock reel length"
-                : "Unlock reel length"
-            }
-            aria-pressed={rules.fixed !== undefined}
+            className="ui-toggle"
+            role="switch"
+            aria-label="Lock reel"
+            aria-checked={rules.fixed !== undefined}
             disabled={disabled}
             onClick={() =>
               edit(
@@ -351,10 +347,8 @@ function StopControls({
                 },
               )
             }
-          >
-            <span />
-          </button>
-        </div>
+          />
+        </label>
       </div>
     </div>
   );

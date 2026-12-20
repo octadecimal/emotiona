@@ -4,7 +4,7 @@ Future design accompanying [Studio Shell Slice 5](../plans/studio-shell.md#slice
 
 Offer an optional, restartable practice tour using an isolated synthetic Pocket Free Spins draft and its own runs and revisions. Start each practice session from the same example. Keep member saves and live run selection outside the practice session, including when the learner restarts or exits. The Studio 0.x tour remains available through its existing entry points.
 
-1. **Game** · Inspect the Free Spins trigger, play a practice round and undo a draft edit.
+1. **Game** · Inspect the Free Spins trigger, play a practice round and undo a draft edit. In Reels, the outline marks the visible window. Each strip loops from its last numbered stop back to stop 1.
 2. **Targets** · Review exact payout allocations and a complete-round target. Ask for explicit consent before starting a payout-only search or sweep.
 3. **Optimize** · Optionally compare a fitted candidate, apply it and undo it. Offer a direct path to Generate.
 4. **Generate** · Freeze the practice game and payout plan, then pause and resume the same search.

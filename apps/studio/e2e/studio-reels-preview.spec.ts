@@ -68,6 +68,43 @@ test("keeps the last of eight reels reachable without scrolling the page sideway
   for (let index = 0; index < 3; index += 1) await increase.click();
   await page.getByRole("button", { name: "Reels", exact: true }).click();
   const last = bank.getByRole("button", { name: /^Reel 8, stop 2,/u });
+  if (hasTouch) {
+    const scroller = page.locator(".studio-reel-bank-scroll");
+    await scroller.scrollIntoViewIfNeeded();
+    const stop = bank.getByRole("button", { name: /^Reel 4, stop 2,/u });
+    const box = await stop.boundingBox();
+    if (!box) throw new Error("Reel 4 is hidden.");
+    const x = box.x + box.width / 2;
+    const y = box.y + box.height / 2;
+    const cdp = await page.context().newCDPSession(page);
+    try {
+      await cdp.send("Input.dispatchTouchEvent", {
+        type: "touchStart",
+        touchPoints: [{ x, y }],
+      });
+      for (const distance of [20, 50, 90, 130]) {
+        await cdp.send("Input.dispatchTouchEvent", {
+          type: "touchMove",
+          touchPoints: [{ x: x - distance, y }],
+        });
+      }
+      await cdp.send("Input.dispatchTouchEvent", {
+        type: "touchEnd",
+        touchPoints: [],
+      });
+      await expect
+        .poll(() => scroller.evaluate((element) => element.scrollLeft))
+        .toBeGreaterThan(0);
+      await expect(
+        page.getByRole("slider", { name: "Center stop" }),
+      ).toHaveValue("2");
+      await expect(
+        bank.locator('[data-tour="reels-stop"][aria-pressed="true"]'),
+      ).toHaveCount(0);
+    } finally {
+      await cdp.detach();
+    }
+  }
   for (const width of hasTouch ? [320, 390] : [1280]) {
     await page.setViewportSize({ width, height: hasTouch ? 844 : 800 });
     await last.scrollIntoViewIfNeeded();
@@ -104,6 +141,7 @@ async function checkWhileDragging(
   handle: Locator,
   touch: boolean,
   check: () => Promise<void>,
+  distance = 30,
 ) {
   await handle.scrollIntoViewIfNeeded();
   const box = await handle.boundingBox();
@@ -120,7 +158,7 @@ async function checkWhileDragging(
     try {
       await cdp.send("Input.dispatchTouchEvent", {
         type: "touchMove",
-        touchPoints: [{ x, y: y + 30 }],
+        touchPoints: [{ x, y: y + distance }],
       });
       await check();
     } finally {
@@ -134,13 +172,64 @@ async function checkWhileDragging(
     await page.mouse.move(x, y);
     await page.mouse.down();
     try {
-      await page.mouse.move(x, y + 30, { steps: 4 });
+      await page.mouse.move(x, y + distance, { steps: 8 });
       await check();
     } finally {
       await page.mouse.up();
     }
   }
 }
+
+test("drags across the outer stop edge and accepts a later swap destination", async ({
+  page,
+  hasTouch,
+}) => {
+  const bank = await openReels(page);
+  const scrollMode = page.getByRole("group", { name: "Scroll mode" });
+  const location = isPhoneViewport(page)
+    ? ".studio-reels-header"
+    : ".studio-shell-actions";
+  await expect(
+    page.locator(location).getByRole("group", { name: "Scroll mode" }),
+  ).toBeVisible();
+  await expect(
+    scrollMode.getByRole("button", { name: "Move together" }),
+  ).toHaveAttribute("aria-pressed", "true");
+  const center = page.getByRole("slider", { name: "Center stop" });
+  await checkWhileDragging(
+    page,
+    bank.locator('[data-tour="reels-stop"]').first(),
+    hasTouch,
+    async () => await expect(center).toHaveValue("3"),
+    -40,
+  );
+  await expect(
+    bank.locator('[data-tour="reels-stop"][aria-pressed="true"]'),
+  ).toHaveCount(0);
+  const source = bank.getByRole("button", { name: /^Reel 1, stop 2, Bell/u });
+  if (hasTouch) await source.tap();
+  else await source.click();
+  await closePhonePanelSheet(page);
+  await checkWhileDragging(
+    page,
+    page.getByRole("button", { name: "Drag to scroll" }),
+    hasTouch,
+    async () => await expect(center).toHaveValue("1"),
+  );
+  await expectUndoDisabled(page);
+  const inspector = await openUtilityPanel(page, "Inspector");
+  await inspector.getByRole("button", { name: "Swap this stop" }).click();
+  await closePhonePanelSheet(page);
+  const destination = bank.getByRole("button", {
+    name: /^Reel 1, stop 3, Diamond/u,
+  });
+  if (hasTouch) await destination.tap();
+  else await destination.click();
+  await closePhonePanelSheet(page);
+  await expect(
+    bank.getByRole("button", { name: /^Reel 1, stop 3, Bell/u }),
+  ).toBeVisible();
+});
 
 test("redraws the cyclic window during a drag, swaps once and undoes", async ({
   page,
@@ -233,7 +322,25 @@ test("protects locked stops and keeps copy and lock changes out of existing Stud
   const bank = await openReels(page);
 
   await bank.getByRole("button", { name: /^Reel 1, stop 3, Diamond/u }).click();
-  await page.getByRole("button", { name: "Lock stop", exact: true }).click();
+  const reelLength = page.getByRole("switch", {
+    name: "Lock reel",
+    exact: true,
+  });
+  await expect(reelLength).not.toBeChecked();
+  await reelLength.click();
+  await expect(reelLength).toBeChecked();
+  await expect(
+    page.getByRole("button", { name: "Insert above" }),
+  ).toBeDisabled();
+  await reelLength.click();
+  await expect(reelLength).not.toBeChecked();
+  await expect(
+    page.getByRole("button", { name: "Insert above" }),
+  ).toBeEnabled();
+  const stopLock = page.getByRole("switch", { name: "Lock stop", exact: true });
+  await expect(stopLock).not.toBeChecked();
+  await stopLock.click();
+  await expect(stopLock).toBeChecked();
   await expect(
     page.getByRole("button", { name: "Swap this stop" }),
   ).toBeDisabled();
@@ -336,7 +443,7 @@ test("resizes mixed reels, wraps them by the same delta and protects each reel's
     .getByRole("button", { name: "Reel 1, stop 6, Star, visible middle" })
     .click();
   await inspector
-    .getByRole("button", { name: "Lock stop", exact: true })
+    .getByRole("switch", { name: "Lock stop", exact: true })
     .click();
   if (
     !(await inspector.getByLabel("Reel 1 length", { exact: true }).isVisible())
@@ -356,7 +463,7 @@ test("resizes mixed reels, wraps them by the same delta and protects each reel's
   ).toBeVisible();
   if (phone) await openUtilityPanel(page, "Inspector");
   await inspector
-    .getByRole("button", { name: "Unlock stop", exact: true })
+    .getByRole("switch", { name: "Lock stop", exact: true })
     .click();
   await closePhonePanelSheet(page);
 
@@ -478,7 +585,7 @@ test("regenerates a reel atomically and switches live feasibility to independent
   });
   await cherryStop.click();
   await inspector
-    .getByRole("button", { name: "Lock stop", exact: true })
+    .getByRole("switch", { name: "Lock stop", exact: true })
     .click();
   await inspector.getByText("Weights and arrangement", { exact: true }).click();
   const reel = inspector.getByRole("group", { name: "Reel 1 frequencies" });
