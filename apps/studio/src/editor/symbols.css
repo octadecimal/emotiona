@@ -131,6 +131,7 @@
 
 .studio-preview .studio-symbol-table .studio-symbol-pair {
   display: flex;
+  height: auto;
   min-height: 0;
   align-items: center;
   gap: 10px;
@@ -141,6 +142,7 @@
   font: inherit;
   font-weight: 550;
   text-align: left;
+  white-space: normal;
 }
 
 .studio-symbol-pair::after {

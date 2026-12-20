@@ -111,7 +111,7 @@ const SymbolRow = memo(function SymbolRow({
       <td className="studio-symbol-name">
         <button
           type="button"
-          className="studio-symbol-pair"
+          className="button studio-symbol-pair"
           data-tour={`symbol-row-${symbol.id}`}
           aria-pressed={selected}
           aria-label={symbol.name}
