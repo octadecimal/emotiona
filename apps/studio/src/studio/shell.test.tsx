@@ -2269,7 +2269,9 @@ describe("status footerSummary hook, Overview Shuffle grid, and header draft con
       />,
     );
 
-    const grid = screen.getByRole("group", { name: "Game overview grid" });
+    const grid = await screen.findByRole("group", {
+      name: "Game overview grid",
+    });
     const tilesBefore = within(grid)
       .getAllByRole("button")
       .map((button) => button.getAttribute("aria-label"));

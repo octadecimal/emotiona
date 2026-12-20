@@ -55,7 +55,7 @@ import {
   PhoneTopBar,
 } from "./shell/phone-bars";
 import { InspectorHost, InspectorSheet } from "./shell/inspector";
-import { StageActionSlot } from "./shell/actions";
+import { hasStagePendingRecovery, StageActionSlot } from "./shell/actions";
 import { CloseIcon } from "../stage-kit/icons";
 import { DesktopRail } from "./shell/rail";
 import { LOCKED_STAGE_REASON, useStageState } from "./shell/stage-state";
@@ -334,6 +334,10 @@ export function StudioShell<Draft>({
     [draft, phone],
   );
 
+  const canRecoverPending = useCallback(
+    () => hasStagePendingRecovery(registry, { draft, stage, available }),
+    [registry, draft, stage, available],
+  );
   const {
     openInspector,
     closeInspector,
@@ -343,6 +347,7 @@ export function StudioShell<Draft>({
     setStageHost,
   } = useInspectorPanels({
     draft,
+    canRecoverPending,
     phone,
     panel,
     setPanel,
@@ -1023,9 +1028,9 @@ export function StudioShell<Draft>({
           title={activePanelTitle}
           returnFocus={returnFocus}
           fallbackFocus={moreButtonRef}
-          pending={pending}
+          pending={pending && !canRecoverPending()}
           onClose={() => {
-            if (draft.pending.get()) return;
+            if (draft.pending.get() && !canRecoverPending()) return;
             draft.finishEdit();
             setPhoneSheetOpen(false);
             setPanel(null);

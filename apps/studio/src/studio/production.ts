@@ -14,11 +14,21 @@ import { decodeLinesDraft, draftDimensions } from "../model/lines-draft";
 import type { LinesDraft } from "../model/lines-draft";
 import { LinesInspector } from "./lines-inspector";
 import { onDemand } from "./on-demand";
+import { ShellArrowIcon } from "./shell/icons";
+import {
+  applyPendingWinRules,
+  ownsPendingWinRules,
+} from "../editor/win-rules-editor";
+import { canResetTheme, resetTheme } from "../editor/theme-kit-panel";
 import { orchardLines, orchardQuick } from "../model/lines-starter";
 import { enabledModes } from "../model/mode-overrides";
 import { orchardFreeSpins } from "../model/orchard-free-spins";
 import { pocketFreeSpins, pocketLines } from "../model/pocket-lines";
-import type { StudioEditor, StudioRegistry } from "../model/registry";
+import type {
+  StageAction,
+  StudioEditor,
+  StudioRegistry,
+} from "../model/registry";
 import {
   cascadeTemple,
   prismClusters,
@@ -34,7 +44,55 @@ import {
 
 const symbolsEditor = {
   requires: ["lines-symbols"],
-  View: SymbolsLibrary,
+  View: onDemand(async () => {
+    await import("../editor/game-sections.css");
+    return SymbolsLibrary;
+  }),
+  ownsPendingEdit: (draft) =>
+    gameView(draft).get() === "Win Rules" && ownsPendingWinRules(draft),
+  actions: ({ draft, available, openStage }) => {
+    const view = gameView(draft).get();
+    if (view === "Win Rules" && ownsPendingWinRules(draft)) {
+      return {
+        primary: {
+          label: "Apply win rules",
+          onClick: () => applyPendingWinRules(draft),
+        },
+        secondary: [
+          {
+            label: "Discard rule edits",
+            onClick: () => {
+              if (ownsPendingWinRules(draft)) draft.discardPending();
+            },
+          },
+        ],
+      };
+    }
+    if (!available.includes("targets")) return;
+    let secondary: StageAction | undefined;
+    if (view === "Paylines") {
+      secondary = {
+        label: "Test in Win rules",
+        desktopOnly: true,
+        onClick: () => selectGameView(draft, "Win Rules"),
+      };
+    } else if (view === "Theme") {
+      secondary = {
+        label: "Reset to Studio Slate",
+        desktopOnly: true,
+        disabled: !canResetTheme(draft.revision.get().value.themeKit),
+        onClick: () => resetTheme(draft),
+      };
+    }
+    return {
+      primary: {
+        label: "Continue to Targets",
+        icon: ShellArrowIcon(),
+        onClick: () => openStage("targets"),
+      },
+      ...(secondary && { secondary: [secondary] }),
+    };
+  },
   sections: {
     navLabel: "Game views",
     navRole: "group",

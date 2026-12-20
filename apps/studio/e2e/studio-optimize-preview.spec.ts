@@ -1,3 +1,4 @@
+import { applyWinRules, openRulesGrid } from "./studio-panels";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import {
@@ -564,8 +565,11 @@ test("discards an active search when win rules are applied and restores fitting 
 
     await openStage(page, "Game");
     await button("Win rules").click();
-    await page.getByText("Configure win rules", { exact: true }).click();
-    await button("Apply win rules").click();
+    await openRulesGrid(page);
+    await page
+      .getByRole("button", { name: "Enable custom layout", exact: true })
+      .click();
+    await applyWinRules(page);
     await expect(button("Restore classic line wins")).toBeVisible();
     const cancellation = page.waitForResponse((response) =>
       /\/api\/generation\/jobs\/[a-f0-9]+\/cancel$/u.test(response.url()),
@@ -639,8 +643,6 @@ test("discards an active search when win rules are applied and restores fitting 
     await openStage(page, "Game");
     await button("Win rules").click();
     const restore = button("Restore classic line wins");
-    if (!(await restore.isVisible()))
-      await page.getByText("Configure win rules", { exact: true }).click();
     await restore.click();
     await openStage(page, "Optimize");
     await expect(run).toBeDisabled();

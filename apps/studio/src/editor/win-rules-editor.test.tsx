@@ -38,6 +38,7 @@ async function renderWinRules(initial = decodeLinesDraft(orchardLines)) {
     />,
   );
   await user.click(screen.getByRole("button", { name: "Win rules" }));
+  await screen.findByRole("region", { name: "Painted scenario" });
   return { user, draft };
 }
 
@@ -48,6 +49,7 @@ afterEach(() => {
 describe("WinRulesEditor Grid Dimensions and buffer synchronization", () => {
   it("resizes via presets and steppers as single undoable edits and omits full layout", async () => {
     const { user, draft } = await renderWinRules();
+    await user.click(screen.getByRole("button", { name: /Grid and layout/u }));
     const panel = screen.getByRole("region", { name: "Grid dimensions" });
 
     expect(within(panel).getByText("15 / 64 cells")).toBeVisible();
@@ -102,6 +104,7 @@ describe("WinRulesEditor Grid Dimensions and buffer synchronization", () => {
 
   it("disables Grid Dimensions while winRulesBuffer has uncommitted edits and resets buffer on Undo/Redo", async () => {
     const { user, draft } = await renderWinRules();
+    await user.click(screen.getByRole("button", { name: /Grid and layout/u }));
     const panel = screen.getByRole("region", { name: "Grid dimensions" });
 
     // Commit a non-default resize first so Undo has a previous revision.
@@ -111,8 +114,10 @@ describe("WinRulesEditor Grid Dimensions and buffer synchronization", () => {
       rows: 4,
     });
 
-    await user.click(screen.getByText("Configure win rules"));
-    await user.selectOptions(screen.getByLabelText("Between rules"), "highest");
+    await user.selectOptions(
+      screen.getByLabelText("Award resolution"),
+      "highest",
+    );
 
     expect(
       within(panel).getByText(
@@ -151,7 +156,7 @@ describe("WinRulesEditor Grid Dimensions and buffer synchronization", () => {
       ],
     });
     const { user, draft } = await renderWinRules(initial);
-    await user.click(screen.getByText("Configure win rules"));
+    await user.click(screen.getByRole("button", { name: /Grid and layout/u }));
     await user.click(
       screen.getByRole("button", { name: "Enable custom layout" }),
     );
@@ -161,6 +166,7 @@ describe("WinRulesEditor Grid Dimensions and buffer synchronization", () => {
     expect(draft.revision.get().value.winRules?.layout).toBeUndefined();
 
     // Shrinking Reel 2 to 2 rows and masking [2, 2] atomically migrates paylines and maxVisible.
+    await user.click(screen.getByRole("button", { name: /Grid and layout/u }));
     await user.click(
       screen.getByRole("button", { name: "Enable custom layout" }),
     );
@@ -182,11 +188,16 @@ describe("WinRulesEditor Grid Dimensions and buffer synchronization", () => {
 
   it("allows ways/pattern/cluster without custom layout on non-5×3 and hides Restore classic line wins", async () => {
     const { user, draft } = await renderWinRules();
+    await user.click(screen.getByRole("button", { name: /Grid and layout/u }));
     const panel = screen.getByRole("region", { name: "Grid dimensions" });
 
     await user.click(within(panel).getByRole("button", { name: "6×4" }));
-    await user.click(screen.getByText("Configure win rules"));
-    await user.click(screen.getByText("rule-1 · Line"));
+    await user.click(
+      within(screen.getByRole("group", { name: "Win rules" })).getByRole(
+        "button",
+        { name: /Line wins/u },
+      ),
+    );
 
     const matchType = screen.getByLabelText("Match type");
     expect(
@@ -245,6 +256,7 @@ describe("WinRulesEditor Grid Dimensions and buffer synchronization", () => {
       },
     });
     const { user, draft } = await renderWinRules(initial);
+    await user.click(screen.getByRole("button", { name: /Grid and layout/u }));
     const panel = screen.getByRole("region", { name: "Grid dimensions" });
     const revBefore = draft.revision.get().id;
 
@@ -259,11 +271,12 @@ describe("WinRulesEditor Grid Dimensions and buffer synchronization", () => {
 
   it("shows a game-wide read-only notice for Grid Dimensions in child modes", async () => {
     const initial = decodeLinesDraft(orchardFreeSpins);
-    const { draft } = await renderWinRules(initial);
+    const { draft, user } = await renderWinRules(initial);
 
     act(() => {
       draft.setMode("free-spins");
     });
+    await user.click(screen.getByRole("button", { name: /Grid and layout/u }));
     const panel = screen.getByRole("region", { name: "Grid dimensions" });
     expect(
       within(panel).getByText(
@@ -283,13 +296,13 @@ describe("WinRulesEditor Grid Dimensions and buffer synchronization", () => {
       { heights: [3, 4, 5, 5, 4, 3], inactive: [[2, 2]] },
     );
     const { user } = await renderWinRules(staggered);
+    await user.click(screen.getByRole("button", { name: /Grid and layout/u }));
     const panel = screen.getByRole("region", { name: "Grid dimensions" });
 
     expect(
       within(panel).getByText("23 / 64 cells · custom layout"),
     ).toBeVisible();
 
-    await user.click(screen.getByText("Configure win rules"));
     await user.click(
       screen.getByRole("button", { name: "Use full 6×5 layout" }),
     );
@@ -309,6 +322,7 @@ describe("WinRulesEditor Grid Dimensions and buffer synchronization", () => {
 
   it("allows clearing the Reels input with Backspace and typing 6 without clamping 56 to 8", async () => {
     const { user, draft } = await renderWinRules();
+    await user.click(screen.getByRole("button", { name: /Grid and layout/u }));
     const panel = screen.getByRole("region", { name: "Grid dimensions" });
     const reelsInput = within(panel).getByLabelText("Reels");
 

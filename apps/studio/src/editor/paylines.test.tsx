@@ -50,7 +50,7 @@ describe("Paylines variable dimensions and staggered layouts", () => {
     await user.click(
       within(editor).getByRole("button", { name: "Line 2 enabled" }),
     );
-    await user.click(within(editor).getByRole("button", { name: "Mirror ↕" }));
+    await user.click(screen.getByRole("button", { name: /^Mirror$/u }));
     expect(draft.revision.get().value.lines[1]?.rows).toEqual([
       3, 3, 3, 3, 3, 3,
     ]);
@@ -96,7 +96,7 @@ describe("Paylines variable dimensions and staggered layouts", () => {
     await user.click(
       within(editor).getByRole("button", { name: "Line 2 enabled" }),
     );
-    await user.click(within(editor).getByRole("button", { name: "Mirror ↕" }));
+    await user.click(screen.getByRole("button", { name: /^Mirror$/u }));
     const mirrored = draft.revision.get().value.lines[1]?.rows;
     expect(mirrored).toEqual([2, 3, 4, 3, 2]);
   });

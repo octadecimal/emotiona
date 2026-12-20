@@ -125,6 +125,7 @@ export function usePanels<Draft>({
 
 export function useInspectorPanels<Draft>({
   draft,
+  canRecoverPending,
   phone,
   panel,
   setPanel,
@@ -135,6 +136,7 @@ export function useInspectorPanels<Draft>({
   setPreferencesOpen,
 }: {
   draft: StudioDraft<Draft>;
+  canRecoverPending: () => boolean;
   phone: boolean;
   panel: Panel | null;
   setPanel: Dispatch<SetStateAction<Panel | null>>;
@@ -145,7 +147,7 @@ export function useInspectorPanels<Draft>({
   setPreferencesOpen: Dispatch<SetStateAction<boolean>>;
 }) {
   const openInspector = useCallback(() => {
-    if (draft.pending.get()) return;
+    if (draft.pending.get() && !canRecoverPending()) return;
     setDraftMenuOpen(false);
     setPreferencesOpen(false);
     if (phone && !panel) {
@@ -159,16 +161,16 @@ export function useInspectorPanels<Draft>({
     }
     setPanel("inspector");
     if (phone) setPhoneSheetOpen(true);
-  }, [draft, phone, panel, clickTarget, returnFocus]);
+  }, [draft, canRecoverPending, phone, panel, clickTarget, returnFocus]);
   const closeInspector = useCallback(() => {
-    if (draft.pending.get()) return;
+    if (draft.pending.get() && !canRecoverPending()) return;
     if (phone) {
       setPhoneSheetOpen(false);
       setPanel(null);
     } else if (panel === "inspector") {
       setPanel(null);
     }
-  }, [draft, panel, phone]);
+  }, [draft, canRecoverPending, panel, phone]);
   const inspect = useCallback(
     (selected: StudioSelection) => {
       if (draft.pending.get()) return;

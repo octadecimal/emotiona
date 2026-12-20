@@ -111,6 +111,7 @@ export function isOnDemand<Props>(
 
 export interface StageAction {
   readonly label: string;
+  readonly desktopOnly?: boolean;
   readonly onClick: () => void;
   readonly disabled?: boolean;
   readonly icon?: ReactNode;
@@ -124,6 +125,8 @@ export interface StageActions {
 }
 
 export interface StudioEditor<Draft> {
+  /** Identifies the active section's own buffer, whose recovery actions need the shell. */
+  readonly ownsPendingEdit?: (draft: StudioDraft<Draft>) => boolean;
   readonly actions?: (props: EditorProps<Draft>) => StageActions | undefined;
   readonly requires: readonly string[];
   readonly View: StudioView<EditorProps<Draft>>;

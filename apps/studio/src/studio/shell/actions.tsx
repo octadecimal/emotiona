@@ -9,6 +9,23 @@ import type {
 } from "../../model/registry";
 import { ShellArrowIcon, ShellMoreIcon } from "./icons";
 
+export function hasStagePendingRecovery<Draft>(
+  registry: StudioRegistry<Draft>,
+  {
+    draft,
+    stage,
+    available,
+  }: Pick<EditorProps<Draft>, "draft" | "stage" | "available">,
+): boolean {
+  return (
+    draft.pending.get() &&
+    stage !== undefined &&
+    available.includes(stage) &&
+    draft.pendingEditor() === stage &&
+    registry.editors[stage]?.ownsPendingEdit?.(draft) === true
+  );
+}
+
 /** The slot and command palette share capability checks and shell navigation. */
 export function resolveStageActions<Draft>(
   registry: StudioRegistry<Draft>,
@@ -30,7 +47,12 @@ export function resolveStageActions<Draft>(
           },
         }
       : undefined;
-  if (!actions || !draft.pending.get()) return actions;
+  if (
+    !actions ||
+    !draft.pending.get() ||
+    hasStagePendingRecovery(registry, props)
+  )
+    return actions;
   const disabled = (action: StageAction) => ({ ...action, disabled: true });
   const result: StageActions = {
     ...actions,
@@ -77,7 +99,13 @@ export function StageActionSlot<Draft>({
       root.style.removeProperty("--studio-dock-offset");
     };
   }, [phone, visible, docked]);
-  return actions ? <ActionSlot actions={actions} phone={phone} /> : null;
+  return actions ? (
+    <ActionSlot
+      actions={actions}
+      phone={phone}
+      pendingRecovery={hasStagePendingRecovery(registry, editorProps)}
+    />
+  ) : null;
 }
 
 function Secondary({ action, phone }: { action: StageAction; phone: boolean }) {
@@ -99,18 +127,30 @@ function Secondary({ action, phone }: { action: StageAction; phone: boolean }) {
 function ActionSlot({
   actions,
   phone,
+  pendingRecovery,
 }: {
   actions: StageActions;
   phone: boolean;
+  pendingRecovery: boolean;
 }) {
-  const { primary, secondary, running } = actions;
+  const { primary, running } = actions;
+  const secondary = actions.secondary?.filter((action): action is StageAction =>
+    Boolean(action && (!phone || !action.desktopOnly)),
+  );
+  const inline = phone && pendingRecovery;
   const buttons = secondary?.map(
     (action) =>
-      action && <Secondary key={action.label} action={action} phone={phone} />,
+      action && (
+        <Secondary
+          key={action.label}
+          action={action}
+          phone={phone && !inline}
+        />
+      ),
   );
   return (
     <div className={phone ? "studio-shell-dock" : "studio-shell-actions"}>
-      {phone && secondary ? (
+      {phone && secondary?.length && !inline ? (
         <Popover.Root>
           <Popover.Trigger
             className="button button-secondary button-icon"

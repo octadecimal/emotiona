@@ -1,18 +1,11 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useState } from "react";
 import { deleteGameAsset, listGameAssets } from "../stage-kit/asset-client";
 import type { GameAssetList, StoredGameAsset } from "../stage-kit/asset-client";
 import { useStudioSelector, useStudioValue } from "../model/draft";
 import type { StudioDraft } from "../model/draft";
-import { useStudioSavedGameId } from "../stage-kit/saved-game-id";
+import { ConfirmDialog } from "../stage-kit/confirm-dialog";
 import type { LinesDraft } from "../model/lines-draft";
-import {
-  assetFormatLabels,
-  extractDraftAssetIds,
-  paletteKeys,
-  themePresetLabels,
-  themePresets,
-} from "../model/theme-kit";
-import { paletteLabels } from "../model/theme-kit";
+import { assetFormatLabels, extractDraftAssetIds } from "../model/theme-kit";
 import "../stage-kit/theme-kit.css";
 
 type Draft = StudioDraft<LinesDraft>;
@@ -32,13 +25,20 @@ function assetLabel({ mimeType, width, height, assetId }: StoredGameAsset) {
   return `${assetFormatLabels[mimeType]} ${width} × ${height}, ${assetId.slice(0, 8)}`;
 }
 
-function AssetStorage({ draft, gameId }: { draft: Draft; gameId: string }) {
+export function AssetStorage({
+  draft,
+  gameId,
+}: {
+  draft: Draft;
+  gameId: string;
+}) {
   const value = useStudioSelector(draft.revision, (revision) => revision.value);
   const dirty = useStudioValue(draft.dirty);
   const [stored, setStored] = useState<GameAssetList>();
   const [request, setRequest] = useState(0);
   const [deleting, setDeleting] = useState("");
   const [error, setError] = useState("");
+  const [confirm, setConfirm] = useState<StoredGameAsset>();
   const referenced = extractDraftAssetIds(value);
 
   // Use is judged against the saved draft, so reload once each save lands.
@@ -61,6 +61,7 @@ function AssetStorage({ draft, gameId }: { draft: Draft; gameId: string }) {
     setError("");
     try {
       await deleteGameAsset(gameId, asset.assetId);
+      setConfirm(undefined);
     } catch (cause) {
       setError(errorMessage(cause));
     } finally {
@@ -96,7 +97,7 @@ function AssetStorage({ draft, gameId }: { draft: Draft; gameId: string }) {
           Loading artwork storage…
         </p>
       )}
-      {error && (
+      {error && !confirm && (
         <>
           <p className="studio-asset-error" role="alert">
             {error}
@@ -131,7 +132,10 @@ function AssetStorage({ draft, gameId }: { draft: Draft; gameId: string }) {
                   className="studio-preview-outline"
                   aria-label={`Delete unused asset ${assetLabel(asset)}`}
                   disabled={deleting !== ""}
-                  onClick={() => void remove(asset)}
+                  onClick={() => {
+                    setError("");
+                    setConfirm(asset);
+                  }}
                 >
                   {deleting === asset.assetId
                     ? "Deleting…"
@@ -142,59 +146,26 @@ function AssetStorage({ draft, gameId }: { draft: Draft; gameId: string }) {
           </ul>
         </>
       )}
+      <ConfirmDialog
+        open={confirm !== undefined}
+        title="Delete unused artwork?"
+        description="Deleting artwork is permanent. Undo cannot bring the file back."
+        confirmLabel="Delete artwork"
+        pending={deleting !== ""}
+        error={error || undefined}
+        onConfirm={() => {
+          if (
+            confirm &&
+            !deleting &&
+            unused.some(({ assetId }) => assetId === confirm.assetId)
+          ) {
+            void remove(confirm);
+          } else {
+            setConfirm(undefined);
+          }
+        }}
+        onCancel={() => setConfirm(undefined)}
+      />
     </>
-  );
-}
-
-export function ThemeKitInspector({ draft }: { draft: Draft }) {
-  const themeKit = useStudioSelector(
-    draft.revision,
-    ({ value }) => value.themeKit,
-  );
-  const gameId = useStudioSavedGameId();
-  const storageId = useId();
-  const kit = themeKit ?? themePresets["studio-slate"];
-  return (
-    <div className="studio-theme-inspector">
-      <h3>{themePresetLabels[kit.presetId]}</h3>
-      <dl className="studio-theme-tokens">
-        {paletteKeys.map((key) => (
-          <div key={key}>
-            <dt>{paletteLabels[key]}</dt>
-            <dd>
-              <span
-                className="studio-theme-swatch"
-                style={{ background: kit.palette[key] }}
-                aria-hidden="true"
-              />
-              {kit.palette[key]}
-            </dd>
-          </div>
-        ))}
-        <div>
-          <dt>Symbol frame</dt>
-          <dd>{kit.symbolFrame}</dd>
-        </div>
-        <div>
-          <dt>Badge style</dt>
-          <dd>{kit.badgeStyle}</dd>
-        </div>
-        <div>
-          <dt>Default artwork fit</dt>
-          <dd>{kit.defaultArtworkFit}</dd>
-        </div>
-      </dl>
-      <p className="studio-theme-purity">
-        Math purity preserved — visual edits never change mathHash
-      </p>
-      <section className="studio-preview-line" aria-labelledby={storageId}>
-        <h4 id={storageId}>Artwork storage</h4>
-        {gameId === undefined ? (
-          <p className="studio-symbol-note">Save this game to store artwork.</p>
-        ) : (
-          <AssetStorage key={gameId} draft={draft} gameId={gameId} />
-        )}
-      </section>
-    </div>
   );
 }
