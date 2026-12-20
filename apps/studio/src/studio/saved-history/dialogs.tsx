@@ -288,7 +288,7 @@ export function SharingDialog({
             </AlertDialog.Cancel>
             <button
               type="button"
-              className="button studio-preview-primary"
+              className="button button-primary"
               disabled={pending}
               onClick={onConfirm}
             >

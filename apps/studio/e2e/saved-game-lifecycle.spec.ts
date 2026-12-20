@@ -72,21 +72,21 @@ async function assertNoHorizontalOverflow(page: Page) {
   expect(dims.scrollW).toBeLessThanOrEqual(dims.viewW);
 }
 
-async function assertPhoneTouchTargets(container: Locator) {
-  const heights = await container
-    .locator("button, input")
+async function assertDialogControls(dialog: Locator) {
+  const phone = isPhoneViewport(dialog.page());
+  const heights = await dialog
+    .locator(phone ? "button:visible, input:visible" : "button:visible")
     .evaluateAll((elements) =>
-      elements
-        .filter((el) => {
-          const rect = el.getBoundingClientRect();
-          return rect.width > 0 && rect.height > 0;
-        })
-        .map((el) => Math.round(el.getBoundingClientRect().height)),
+      elements.map((element) => element.getBoundingClientRect().height),
     );
   expect(heights.length).toBeGreaterThan(0);
   for (const height of heights) {
-    expect(height).toBeGreaterThanOrEqual(44);
+    if (phone) expect(height).toBeGreaterThanOrEqual(44);
+    else expect(height).toBe(32);
   }
+  expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
+    true,
+  );
 }
 
 async function openRunRail(page: Page) {
@@ -158,7 +158,7 @@ test("completes full Studio 1.x saved-game lifecycle with bookmark reclamation a
     async function publish(name: string) {
       await shareRevision.click();
       await expect(shareDialog).toHaveAccessibleName(`Share “${name}”?`);
-      await assertPhoneTouchTargets(shareDialog);
+      await assertDialogControls(shareDialog);
       await assertNoHorizontalOverflow(page);
       await shareDialog
         .getByRole("button", { name: "Make public and share" })
@@ -203,7 +203,7 @@ test("completes full Studio 1.x saved-game lifecycle with bookmark reclamation a
         await expect(shareDialog).toHaveAccessibleName(
           `Make “${initialName}” private?`,
         );
-        await assertPhoneTouchTargets(shareDialog);
+        await assertDialogControls(shareDialog);
         await assertNoHorizontalOverflow(page);
         await shareDialog.getByRole("button", { name: "Make private" }).click();
         await expect(
@@ -574,7 +574,7 @@ test("manages a game without a Studio draft from Welcome across desktop and phon
       .getByRole("button", { name: `Rename ${title}` })
       .click();
     const renameDialog = page.getByRole("dialog", { name: "Rename game" });
-    if (isPhoneViewport(page)) await assertPhoneTouchTargets(renameDialog);
+    if (isPhoneViewport(page)) await assertDialogControls(renameDialog);
     await renameDialog.getByLabel("Game name").fill(renamed);
     await renameDialog.getByRole("button", { name: "Save name" }).click();
     await expect(renameDialog).toBeHidden();

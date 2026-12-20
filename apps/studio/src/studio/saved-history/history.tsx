@@ -410,7 +410,7 @@ export function SavedHistory({
                   )}
                   <button
                     type="button"
-                    className="studio-preview-outline"
+                    className="button button-secondary"
                     ref={sharing.privateButton}
                     disabled={sharing.busy}
                     onClick={() => sharing.begin()}
@@ -429,7 +429,7 @@ export function SavedHistory({
             <button
               type="button"
               disabled={sharing.busy}
-              className="studio-preview-outline"
+              className="button button-secondary"
               ref={sharing.retryButton}
               onClick={sharing.tryAgain}
             >
@@ -579,7 +579,7 @@ export function SavedHistory({
               </button>
               <button
                 type="button"
-                className="studio-preview-outline"
+                className="button button-secondary"
                 ref={sharing.shareButton}
                 disabled={sharing.busy || !sharing.verified}
                 onClick={() => sharing.begin(active)}
