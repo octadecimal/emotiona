@@ -17,7 +17,7 @@
   container-type: inline-size;
 }
 
-.sign-in-carousel svg {
+:where(.sign-in-carousel) svg {
   flex: none;
   display: block;
 }

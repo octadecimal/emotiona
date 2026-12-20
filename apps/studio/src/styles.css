@@ -1097,20 +1097,20 @@ h2[tabindex="-1"]:focus {
   left: 0;
   right: 0;
   bottom: 0;
-  height: 200px;
+  height: 220px;
   z-index: 0;
   pointer-events: none;
   overflow: hidden;
   mask-image: linear-gradient(
     to bottom,
     transparent 0%,
-    rgba(0, 0, 0, 0.72) 55%,
+    rgba(0, 0, 0, 0.9) 42%,
     black 100%
   );
   -webkit-mask-image: linear-gradient(
     to bottom,
     transparent 0%,
-    rgba(0, 0, 0, 0.72) 55%,
+    rgba(0, 0, 0, 0.9) 42%,
     black 100%
   );
 }
