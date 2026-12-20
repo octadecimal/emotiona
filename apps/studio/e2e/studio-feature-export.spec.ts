@@ -213,7 +213,7 @@ test("replays Free Spins and a capped cascade from signed-in Studio downloads", 
   await page.getByLabel("Password").fill("test");
   await button(page, "Sign in").click();
   await expect(
-    page.getByRole("heading", { name: "Emotiona Studio", exact: true }),
+    page.getByRole("heading", { name: "Your games", exact: true }),
   ).toBeVisible();
   const free = await retain(page, owner, study, "5000000", "8000000");
   const cascade = await retain(page, owner, gridStudy, "1000000", "1000000");
@@ -472,7 +472,7 @@ test("exports and replays a verified v8 Hold & Spin archive with carry-lock, loc
   await page.getByLabel("Password").fill("test");
   await button(page, "Sign in").click();
   await expect(
-    page.getByRole("heading", { name: "Emotiona Studio", exact: true }),
+    page.getByRole("heading", { name: "Your games", exact: true }),
   ).toBeVisible();
 
   const holdSpinId = await retain(

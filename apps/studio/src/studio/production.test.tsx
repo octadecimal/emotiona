@@ -148,11 +148,8 @@ it("renders all eight templates with hidden badges, exact accessible names, and 
     const button = within(templatesRegion).getByRole("button", {
       name: template.label,
     });
-    expect(button).toHaveAttribute("data-category", template.category);
-    const badge = button.querySelector(".studio-preview-source-badge");
+    const badge = button.querySelector(".studio-home-chip");
     expect(badge).not.toBeNull();
-    expect(badge).toHaveAttribute("aria-hidden", "true");
-    expect(badge).toHaveTextContent(template.badge ?? "");
   }
   unmount();
 

@@ -14,7 +14,7 @@ import {
 async function openPreviewChooser(page: Page) {
   await page.goto("/?studio-preview=export");
   await expect(
-    page.getByRole("heading", { name: "Emotiona Studio", exact: true }),
+    page.getByRole("heading", { name: "Your games", exact: true }),
   ).toBeVisible();
   await expect(
     page.getByRole("navigation", { name: "Studio stages" }),
@@ -222,7 +222,7 @@ test("game-first and Targets share a session-only draft without writing a save",
     .getByRole("button", { name: "Discard and return" })
     .click();
   await expect(
-    page.getByRole("heading", { name: "Emotiona Studio", exact: true }),
+    page.getByRole("heading", { name: "Your games", exact: true }),
   ).toBeVisible();
   expect(gameRequests.length).toBeGreaterThanOrEqual(1);
   for (const request of gameRequests) {

@@ -30,7 +30,7 @@ async function signInUi(page: Page, username: string) {
   await page.getByLabel("Password").fill("test");
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(
-    page.getByRole("heading", { name: "Emotiona Studio", exact: true }),
+    page.getByRole("heading", { name: "Your games", exact: true }),
   ).toBeVisible();
 }
 
@@ -299,7 +299,7 @@ test("completes full Studio 1.x saved-game lifecycle with bookmark reclamation a
         .getByRole("button", { name: "Open another Lines draft" })
         .click();
       await expect(
-        page.getByRole("heading", { name: "Emotiona Studio", exact: true }),
+        page.getByRole("heading", { name: "Your games", exact: true }),
       ).toBeVisible();
 
       const browserSection = page.getByRole("region", {
@@ -314,9 +314,7 @@ test("completes full Studio 1.x saved-game lifecycle with bookmark reclamation a
       ).toBeVisible();
 
       // Rename from Welcome row
-      await browserSection
-        .getByRole("button", { name: `Rename ${initialName}`, exact: true })
-        .click();
+      await gameAction(page, initialName, `Rename ${initialName}`);
       const renameDialog = page.getByRole("dialog", { name: "Rename game" });
       const renameInput = renameDialog.getByLabel("Game name");
       await renameInput.fill(renamedName);
@@ -338,9 +336,7 @@ test("completes full Studio 1.x saved-game lifecycle with bookmark reclamation a
           res.request().method() === "POST" &&
           (res.request().postData() ?? "").includes('"duplicateGame"'),
       );
-      await browserSection
-        .getByRole("button", { name: `Duplicate ${renamedName}`, exact: true })
-        .click();
+      await gameAction(page, renamedName, `Duplicate ${renamedName}`);
       const dupPayload = (await (await duplicateResponse).json()) as {
         gameId: string;
         title: string;
@@ -356,9 +352,7 @@ test("completes full Studio 1.x saved-game lifecycle with bookmark reclamation a
       ).toBeVisible();
 
       // Archive the public game (requires confirmation AlertDialog)
-      await browserSection
-        .getByRole("button", { name: `Archive ${renamedName}`, exact: true })
-        .click();
+      await gameAction(page, renamedName, `Archive ${renamedName}`);
       const archiveDialog = page.getByRole("alertdialog", {
         name: new RegExp(`Archive “${renamedName}”\\?`, "u"),
       });
@@ -400,20 +394,12 @@ test("completes full Studio 1.x saved-game lifecycle with bookmark reclamation a
         name: "Saved game filter",
       });
       await scopes.getByRole("button", { name: /^Archived/u }).click();
+      await gameAction(page, renamedName, `Restore ${renamedName}`);
       await expect(
-        browserSection.getByRole("button", {
-          name: `Restore ${renamedName}`,
-          exact: true,
-        }),
-      ).toBeVisible();
-      await browserSection
-        .getByRole("button", { name: `Restore ${renamedName}`, exact: true })
-        .click();
-      await expect(
-        browserSection.getByRole("button", {
-          name: `Restore ${renamedName}`,
-          exact: true,
-        }),
+        browserSection
+          .getByRole("row")
+          .filter({ hasText: renamedName })
+          .filter({ hasNotText: copyTitle }),
       ).toHaveCount(0);
 
       // Post-restore privacy invariants: restored game stays private and shared links stay revoked
@@ -470,7 +456,7 @@ test("completes full Studio 1.x saved-game lifecycle with bookmark reclamation a
 
       // Verify clean return to Welcome, game removed, copy survives, quota reclaimed
       await expect(
-        page.getByRole("heading", { name: "Emotiona Studio", exact: true }),
+        page.getByRole("heading", { name: "Your games", exact: true }),
       ).toBeVisible();
       await expect(page).not.toHaveURL(/studio-draft=/u);
       originalId = null;
@@ -511,6 +497,13 @@ test("completes full Studio 1.x saved-game lifecycle with bookmark reclamation a
   }
 });
 
+async function gameAction(page: Page, game: string, action: string) {
+  await page
+    .getByRole("button", { name: `Actions for ${game}`, exact: true })
+    .click();
+  await page.getByRole("button", { name: action, exact: true }).click();
+}
+
 test("manages a game without a Studio draft from Welcome across desktop and phone", async ({
   page,
 }, testInfo) => {
@@ -527,7 +520,7 @@ test("manages a game without a Studio draft from Welcome across desktop and phon
 
   const saved = page.getByRole("region", { name: "Saved games", exact: true });
   const row = (name: string) =>
-    saved.getByRole("listitem").filter({ hasText: name });
+    saved.getByRole("row").filter({ hasText: name });
   const scope = (name: "Active" | "Archived") =>
     saved.getByRole("button", { name: new RegExp(`^${name}\\s*\\d+$`, "u") });
 
@@ -571,9 +564,7 @@ test("manages a game without a Studio draft from Welcome across desktop and phon
     await expect(
       row(title).getByRole("button", { name: `Open ${title}` }),
     ).toHaveCount(0);
-    await row(title)
-      .getByRole("button", { name: `Rename ${title}` })
-      .click();
+    await gameAction(page, title, `Rename ${title}`);
     const renameDialog = page.getByRole("dialog", { name: "Rename game" });
     if (isPhoneViewport(page)) await assertDialogControls(renameDialog);
     await renameDialog.getByLabel("Game name").fill(renamed);
@@ -581,15 +572,11 @@ test("manages a game without a Studio draft from Welcome across desktop and phon
     await expect(renameDialog).toBeHidden();
     await expect(row(renamed)).toContainText("No Studio draft");
 
-    await row(renamed)
-      .getByRole("button", { name: `Duplicate ${renamed}` })
-      .click();
+    await gameAction(page, renamed, `Duplicate ${renamed}`);
     await expect(saved.getByText(`Duplicated “${copyTitle}”.`)).toBeVisible();
     await expect(row(copyTitle)).toContainText("No Studio draft");
 
-    await saved
-      .getByRole("button", { name: `Archive ${renamed}`, exact: true })
-      .click();
+    await gameAction(page, renamed, `Archive ${renamed}`);
     await expect(saved.getByText(`Archived “${renamed}”.`)).toBeVisible();
     await scope("Archived").click();
     await expect(row(renamed)).toContainText("No Studio draft");
@@ -620,9 +607,7 @@ test("manages a game without a Studio draft from Welcome across desktop and phon
       (await gamesOp(page, { type: "detail", gameId })).data,
     ).toMatchObject({ archivedAt: null, hasStudioDraft: false });
 
-    await saved
-      .getByRole("button", { name: `Delete ${renamed}`, exact: true })
-      .click();
+    await gameAction(page, renamed, `Delete ${renamed}`);
     const deleteDialog = page.getByRole("alertdialog", {
       name: `Delete “${renamed}” permanently?`,
     });

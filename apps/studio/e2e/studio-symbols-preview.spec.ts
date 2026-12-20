@@ -12,7 +12,7 @@ import {
 async function openSymbols(page: Page) {
   await page.goto("/?studio-preview=paytable");
   await expect(
-    page.getByRole("heading", { name: "Emotiona Studio", exact: true }),
+    page.getByRole("heading", { name: "Your games", exact: true }),
   ).toBeVisible();
   await expect(
     page.getByRole("heading", { name: "Symbol library" }),
@@ -411,7 +411,7 @@ test("requires explicit remapping and keeps edits out of the legacy workspace", 
   }
   await page.goBack();
   await expect(
-    page.getByRole("heading", { name: "Emotiona Studio", exact: true }),
+    page.getByRole("heading", { name: "Your games", exact: true }),
   ).toBeVisible();
   await page.goForward();
   if (phone) await openUtilityPanel(page, "Inspector");
@@ -430,7 +430,7 @@ test("requires explicit remapping and keeps edits out of the legacy workspace", 
   await clickStudioHome(page);
   await discard.getByRole("button", { name: "Discard and return" }).click();
   await expect(
-    page.getByRole("heading", { name: "Emotiona Studio", exact: true }),
+    page.getByRole("heading", { name: "Your games", exact: true }),
   ).toBeVisible();
   expect(writes).toEqual([]);
 });

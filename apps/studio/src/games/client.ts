@@ -37,12 +37,37 @@ interface Identity {
   readonly owner: string;
   readonly title: string;
 }
+const studioWinModels = [
+  "lines",
+  "ways",
+  "clusters",
+  "patterns",
+  "counts",
+  "mixed",
+] as const;
+const studioFeatures = [
+  "free-spins",
+  "hold-spin",
+  "cascades",
+  "mixed",
+] as const;
+
+export interface StudioGameSummary {
+  readonly reels: number;
+  readonly rows: number;
+  readonly winModel: (typeof studioWinModels)[number];
+  readonly feature?: (typeof studioFeatures)[number];
+  readonly targetRtp: number | null;
+  readonly generated: boolean;
+}
+
 export interface OwnedEntry extends Identity, Receipt {
   readonly access: "owner";
   readonly createdAt: number;
   readonly savedAt: number;
   readonly archivedAt: number | null;
   readonly hasStudioDraft: boolean;
+  readonly studioSummary?: StudioGameSummary;
 }
 export interface PublicEntry extends Identity {
   readonly access: "public";
@@ -265,6 +290,43 @@ function decodeDeleteReceipt(
   };
 }
 
+function decodeStudioSummary(value: unknown): StudioGameSummary {
+  const raw = readRecord(value);
+  exactFields(raw, [
+    "reels",
+    "rows",
+    "winModel",
+    "targetRtp",
+    "generated",
+    ...(Object.hasOwn(raw, "feature") ? ["feature"] : []),
+  ]);
+  const reels = integer(raw.reels, 1);
+  const rows = integer(raw.rows, 1);
+  const winModel = studioWinModels.find((model) => model === raw.winModel);
+  const feature = studioFeatures.find((feature) => feature === raw.feature);
+  const { targetRtp } = raw;
+  if (
+    reels > 8 ||
+    rows > 8 ||
+    reels * rows > 64 ||
+    !winModel ||
+    (Object.hasOwn(raw, "feature") && !feature) ||
+    (targetRtp !== null &&
+      (typeof targetRtp !== "number" ||
+        !Number.isFinite(targetRtp) ||
+        targetRtp < 0))
+  )
+    return invalid();
+  return {
+    reels,
+    rows,
+    winModel,
+    targetRtp,
+    generated: boolean(raw.generated),
+    ...(feature && { feature }),
+  };
+}
+
 function entry(record: Record<string, unknown>): GameEntry {
   const identity = {
     gameId: id(record.gameId),
@@ -272,6 +334,9 @@ function entry(record: Record<string, unknown>): GameEntry {
     title: text(record.title, 512),
   };
   if (record.access === "owner") {
+    const hasStudioDraft = boolean(record.hasStudioDraft);
+    if (!hasStudioDraft && Object.hasOwn(record, "studioSummary"))
+      return invalid();
     return {
       ...identity,
       ...receipt(record),
@@ -279,10 +344,14 @@ function entry(record: Record<string, unknown>): GameEntry {
       createdAt: integer(record.createdAt),
       savedAt: integer(record.savedAt),
       archivedAt: optional(record.archivedAt, integer),
-      hasStudioDraft: boolean(record.hasStudioDraft),
+      hasStudioDraft,
+      ...(Object.hasOwn(record, "studioSummary") && {
+        studioSummary: decodeStudioSummary(record.studioSummary),
+      }),
     };
   }
   if (record.access === "public") {
+    if (Object.hasOwn(record, "studioSummary")) return invalid();
     return {
       ...identity,
       access: "public",

@@ -3800,3 +3800,97 @@ async fn delete_game_cascades_complex_fks_reclaims_jobs_and_exports_and_preserve
         .unwrap();
     assert_eq!(stored_ops, 256);
 }
+
+#[tokio::test]
+async fn owner_list_summarizes_studio_draft_and_only_live_game_results() {
+    let site = site().without_static();
+    site.auth.create_member(READER, PASSWORD).unwrap();
+    let router = site.router();
+    let owner = Client::new(&router, MEMBER).await;
+    let reader = Client::new(&router, READER).await;
+    let empty = owner
+        .create(&router, "summary-empty", "Empty", "private")
+        .await;
+    let game = owner
+        .create(&router, "summary-game", "Studio", "private")
+        .await;
+    let editor = json!({
+        "targets": {
+            "cap": {"integer":"2000000"},
+            "zero": {"share":{"kind":"locked","value":{"numerator":{"integer":"1"},"denominator":{"integer":"2"}}}},
+            "ranges":[{
+                "lower":{"integer":"1"}, "upper":{"integer":"2000000"},
+                "share":{"kind":"flexible","value":{"numerator":{"integer":"1"},"denominator":{"integer":"4"}}},
+                "exacts":[{"payout":{"integer":"2000000"},"share":{"kind":"locked","value":{"numerator":{"integer":"1"},"denominator":{"integer":"2"}}}}],
+                "remainder":{"share":{"kind":"flexible","value":{"numerator":{"integer":"1"},"denominator":{"integer":"2"}}},
+                    "mean":{"numerator":{"integer":"1"},"denominator":{"integer":"1"}}}
+            }]
+        }
+    }).to_string();
+    owner.ok(&router, json!({
+        "type":"saveVersionedDraft", "operationId":"summary-draft", "gameId":game,
+        "expectedDraftVersion":0, "definition":lines_definition("Studio", "1"), "editor":editor
+    })).await;
+
+    let request = json!({"type":"list","scope":"owned"});
+    let list = owner.ok(&router, request.clone()).await;
+    let summary = |page: Value, id: &str| {
+        page["games"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|entry| entry["gameId"] == id)
+            .unwrap()
+            .clone()
+    };
+    assert!(summary(list.clone(), &empty).get("studioSummary").is_none());
+    assert_eq!(
+        summary(list, &game)["studioSummary"],
+        json!({
+            "reels":5, "rows":3, "winModel":"lines", "targetRtp":0.75, "generated":false
+        })
+    );
+    assert_eq!(
+        reader.ok(&router, request.clone()).await["games"],
+        json!([])
+    );
+
+    // An eligible result has two retained artifacts and a direct owner/game link.
+    let db = raw(&site);
+    db.execute(
+        "INSERT INTO generation_jobs
+            (owner,id,state,input_digest,snapshot_hash,seed_count,cursor,retained,
+             checkpoint_digest,reserved_bytes,created_at,expires_at,driver,game_id)
+         SELECT id,?1,'succeeded','input','snapshot',1,1,X'00','checkpoint',1,?2,?2+60,
+             'lines-generation-v1',?3 FROM accounts WHERE username = ?4",
+        (RUN, START as i64, &game, MEMBER),
+    )
+    .unwrap();
+    db.execute(
+        "INSERT INTO generation_runs (owner,job_id,execution_key)
+         SELECT owner,id,'key' FROM generation_jobs WHERE id = ?1",
+        [RUN],
+    )
+    .unwrap();
+    for kind in ["input", "result"] {
+        db.execute(
+            "INSERT INTO generation_artifacts (owner,job_id,kind,digest,bytes,expires_at)
+             SELECT owner,id,?2,'digest',X'00',?3+60 FROM generation_jobs WHERE id = ?1",
+            (RUN, kind, START as i64),
+        )
+        .unwrap();
+    }
+    assert_eq!(
+        summary(owner.ok(&router, request.clone()).await, &game)["studioSummary"]["generated"],
+        true
+    );
+    db.execute(
+        "UPDATE generation_artifacts SET expires_at = ?1",
+        [START as i64],
+    )
+    .unwrap();
+    assert_eq!(
+        summary(owner.ok(&router, request).await, &game)["studioSummary"]["generated"],
+        false
+    );
+}

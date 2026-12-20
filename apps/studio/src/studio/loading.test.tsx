@@ -393,7 +393,7 @@ describe("a tour that loads on demand", () => {
     await startTourFromHelp();
     await leave();
     expect(
-      await screen.findByRole("heading", { name: "Emotiona Studio" }),
+      await screen.findByRole("heading", { name: "Your games" }),
     ).toBeVisible();
     await load.finish();
     expect(tourStarted()).toBe(false);
@@ -438,7 +438,7 @@ describe("a tour that loads on demand", () => {
     await user.click(screen.getByRole("button", { name: "Saved game" }));
     await user.click(screen.getByRole("button", { name: "Close saved game" }));
     expect(
-      await screen.findByRole("heading", { name: "Emotiona Studio" }),
+      await screen.findByRole("heading", { name: "Your games" }),
     ).toBeVisible();
     await load.finish();
     expect(tourStarted()).toBe(false);

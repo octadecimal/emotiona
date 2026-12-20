@@ -6,18 +6,21 @@ export function welcomeLiveTourButton(page: Page) {
   return page.locator('button[data-tour="welcome-live-tour"]');
 }
 
-export function welcomeStageTourButton(page: Page, stage?: string) {
-  return stage === undefined
-    ? page.locator("button[data-tour-stage]")
-    : page.locator(`button[data-tour-stage="${stage}"]`);
-}
-
 export async function launchWelcomeLiveTour(page: Page) {
   await welcomeLiveTourButton(page).click();
 }
 
-export async function launchWelcomeStageTour(page: Page, stage?: string) {
-  await welcomeStageTourButton(page, stage).click();
+export async function launchStageTourFromHome(page: Page, stage = /^Game$/u) {
+  await launchWelcomeLiveTour(page);
+  const card = page.locator('[data-tour-card="active"]');
+  await expect(card).toContainText("Spin a verified pool live");
+  await card.getByRole("button", { name: "Next", exact: true }).click();
+  await expect(card).toContainText("Balance exact payout targets");
+  const popover = await openHelpTourPopover(page);
+  await popover
+    .getByRole("list", { name: "Switch tour" })
+    .getByRole("button", { name: stage })
+    .click();
 }
 
 export async function openHelpTourPopover(page: Page) {

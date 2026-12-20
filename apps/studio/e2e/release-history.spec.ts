@@ -120,7 +120,7 @@ test("opens the running build's compact changelog from both signed-in views", as
     account.getByRole("button", { name: "Sign out", exact: true }),
   ).toBeInViewport();
   await expect(
-    page.getByRole("heading", { name: "Emotiona Studio", exact: true }),
+    page.getByRole("heading", { name: "Your games", exact: true }),
   ).toBeVisible();
   if (narrow) await expectCompactAccountRow(page);
 
@@ -253,7 +253,7 @@ test("opens the running build's compact changelog from both signed-in views", as
 
   await clickStudioHome(page);
   await expect(
-    page.getByRole("heading", { name: "Emotiona Studio", exact: true }),
+    page.getByRole("heading", { name: "Your games", exact: true }),
   ).toBeVisible();
   await page.reload();
   await expect(

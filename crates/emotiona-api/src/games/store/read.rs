@@ -1,4 +1,5 @@
 use super::super::protocol::{Audience, Cursor, MAX_RECENT, Scope, Visibility};
+use super::studio_summary::StudioSummary;
 use super::{Result, StoreError, StoredJson};
 use rusqlite::{OptionalExtension as _, Row, Transaction, params, types::Type};
 use serde::Serialize;
@@ -120,6 +121,8 @@ pub(in crate::games) struct OwnerGame {
     visibility_revision: i64,
     archived_at: Option<i64>,
     has_studio_draft: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    studio_summary: Option<StudioSummary>,
 }
 
 impl OwnerGame {
@@ -135,7 +138,16 @@ impl OwnerGame {
             visibility_revision: row.get(7)?,
             archived_at: row.get(8)?,
             has_studio_draft: row.get(9)?,
+            studio_summary: None,
         })
+    }
+    fn list_row(row: &Row<'_>) -> rusqlite::Result<Entry> {
+        let mut game = Self::row(row)?;
+        if let Some(definition) = row.get::<_, Option<String>>(10)? {
+            let editor: Option<String> = row.get(11)?;
+            game.studio_summary = StudioSummary::read(&definition, editor.as_deref(), row.get(12)?);
+        }
+        Ok(Entry::Owner(game))
     }
 }
 
@@ -213,6 +225,7 @@ pub(in crate::games) struct GameList {
 pub(super) fn list(
     tx: &Transaction<'_>,
     member: i64,
+    now: i64,
     scope: Scope,
     search: &str,
     limit: u8,
@@ -224,42 +237,71 @@ pub(super) fn list(
             OWNER_COLUMNS,
             "g.owner_id = ?1 AND g.archived_at IS NULL",
             "(?2 = '' OR instr(lower(g.title), lower(?2)) > 0)",
-            "g.saved_at",
-            |row| OwnerGame::row(row).map(Entry::Owner),
+            "saved_at",
+            OwnerGame::list_row,
         ),
         Scope::Archived => (
             OWNER_COLUMNS,
             "g.owner_id = ?1 AND g.archived_at IS NOT NULL",
             "(?2 = '' OR instr(lower(g.title), lower(?2)) > 0)",
-            "g.archived_at",
-            |row| OwnerGame::row(row).map(Entry::Owner),
+            "archived_at",
+            OwnerGame::list_row,
         ),
         Scope::Public => (
             PUBLIC_COLUMNS,
             PUBLIC_CATALOG,
             "(?2 = '' OR instr(lower(g.title), lower(?2)) > 0 OR instr(a.username, lower(?2)) > 0)",
-            "g.public_changed_at",
+            "public_changed_at",
             |row| PublicGame::row(row).map(Entry::Public),
         ),
     };
-    let mut query = tx.prepare(&format!(
+    let page = format!(
         "SELECT {columns} {FROM_GAMES}
          WHERE {filter}
            AND {search_filter}
-           AND (?3 IS NULL OR ({order}, g.id) < (?3, ?4))
-         ORDER BY {order} DESC, g.id DESC LIMIT ?5"
-    ))?;
+           AND (?3 IS NULL OR (g.{order}, g.id) < (?3, ?4))
+         ORDER BY g.{order} DESC, g.id DESC LIMIT ?5"
+    );
+    // Finish paging before fetching editor data or inspecting retained results.
+    // The public catalog never touches draft or generation data.
+    let owner_page = scope != Scope::Public;
+    let sql = if owner_page {
+        format!(
+            "WITH page AS MATERIALIZED ({page})
+             SELECT p.*, d.definition, e.source,
+                 CASE WHEN d.game_id IS NOT NULL THEN EXISTS (
+                     SELECT 1 FROM generation_jobs j
+                     JOIN generation_runs r ON r.owner = j.owner AND r.job_id = j.id
+                     JOIN generation_artifacts i ON i.owner = j.owner AND i.job_id = j.id AND i.kind = 'input'
+                     JOIN generation_artifacts o ON o.owner = j.owner AND o.job_id = j.id AND o.kind = 'result'
+                     LEFT JOIN generation_bookmarks b ON b.owner = j.owner AND b.job_id = j.id
+                     WHERE j.owner = ?1 AND j.game_id = p.id AND j.ephemeral = 0 AND j.purged = 0
+                       AND j.driver = 'lines-generation-v1'
+                       AND j.cursor > 0 AND j.cursor <= j.seed_count
+                       AND (j.state = 'succeeded'
+                            OR (j.state = 'failed' AND j.failure IN ('seed_budget', 'retained_outcomes')))
+                       AND ((j.expires_at > ?6 AND i.expires_at > ?6 AND o.expires_at > ?6)
+                            OR b.job_id IS NOT NULL)
+                 ) ELSE 0 END
+             FROM page p
+             LEFT JOIN workspace_versioned_drafts d ON d.game_id = p.id
+             LEFT JOIN workspace_draft_editor e ON e.game_id = d.game_id
+             ORDER BY p.{order} DESC, p.id DESC"
+        )
+    } else {
+        page
+    };
+    let bindings = params![
+        member,
+        search,
+        after.as_ref().map(|cursor| cursor.time),
+        after.as_ref().map(|cursor| &cursor.game_id),
+        i64::from(limit) + 1,
+        now
+    ];
+    let mut query = tx.prepare(&sql)?;
     let mut games = query
-        .query_map(
-            params![
-                member,
-                search,
-                after.as_ref().map(|cursor| cursor.time),
-                after.as_ref().map(|cursor| &cursor.game_id),
-                i64::from(limit) + 1
-            ],
-            decode,
-        )?
+        .query_map(if owner_page { bindings } else { &bindings[..5] }, decode)?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     let next = if games.len() > usize::from(limit) {
         games.pop();

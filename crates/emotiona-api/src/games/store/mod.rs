@@ -1,6 +1,7 @@
 pub(super) mod read;
 mod revisions;
 mod runs;
+mod studio_summary;
 pub(super) use revisions::execute as execute_revision;
 pub(super) use revisions::library;
 mod snapshots;
@@ -717,7 +718,7 @@ fn read_game(tx: &Transaction<'_>, member: i64, now: i64, operation: Operation) 
             search,
             limit,
             after,
-        } => read::list(tx, member, scope, &search, limit, after).map(Output::List),
+        } => read::list(tx, member, now, scope, &search, limit, after).map(Output::List),
         Operation::Detail { game_id } => read::detail(tx, member, &game_id).map(Output::Detail),
         Operation::Open { game_id } => {
             let game = read::accessible_game(tx, member, &game_id)?;

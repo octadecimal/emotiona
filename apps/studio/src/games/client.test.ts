@@ -116,6 +116,47 @@ describe("saved-game identity", () => {
 });
 
 describe("saved-game list decoding", () => {
+  it("validates the optional owner-only Studio summary", async () => {
+    const h = harness();
+    const studioSummary = {
+      reels: 5,
+      rows: 3,
+      winModel: "lines",
+      feature: "free-spins",
+      targetRtp: 0.96,
+      generated: false,
+    };
+    const row = { ...ownedRow, studioSummary };
+    h.reply({ games: [row], next: null, counts });
+    await expect(h.client.list(CONTEXT, "owned")).resolves.toMatchObject({
+      games: [row],
+    });
+
+    for (const invalid of [
+      { ...studioSummary, reels: 9 },
+      { ...studioSummary, targetRtp: "0.96" },
+      { ...studioSummary, generated: "false" },
+      { ...studioSummary, feature: "unknown" },
+    ]) {
+      h.reply({
+        games: [{ ...row, studioSummary: invalid }],
+        next: null,
+        counts,
+      });
+      await expect(h.client.list(CONTEXT, "owned")).rejects.toMatchObject(
+        invalidResponse,
+      );
+    }
+    h.reply({ games: [{ ...row, hasStudioDraft: false }], next: null, counts });
+    await expect(h.client.list(CONTEXT, "owned")).rejects.toMatchObject(
+      invalidResponse,
+    );
+    h.reply({ games: [{ ...publicRow, studioSummary }], next: null });
+    await expect(h.client.list(CONTEXT, "public")).rejects.toMatchObject(
+      invalidResponse,
+    );
+  });
+
   it("decodes the owned, archived and public scopes", async () => {
     const h = harness();
     h.reply({ games: [ownedRow], next: null, counts });

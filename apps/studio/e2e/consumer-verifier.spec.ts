@@ -39,7 +39,7 @@ async function exportPrismArchive(page: Page, owner: string): Promise<Buffer> {
   await page.getByLabel("Password").fill("test");
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(
-    page.getByRole("heading", { name: "Emotiona Studio", exact: true }),
+    page.getByRole("heading", { name: "Your games", exact: true }),
   ).toBeVisible();
   const origin = new URL(page.url()).origin;
   const jobs = "/api/generation/jobs";
@@ -712,7 +712,7 @@ test("navigates from signed-in Studio Export Open Offline Verifier handoff link 
   await page.getByLabel("Password").fill("test");
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(
-    page.getByRole("heading", { name: "Emotiona Studio", exact: true }),
+    page.getByRole("heading", { name: "Your games", exact: true }),
   ).toBeVisible();
 
   await page

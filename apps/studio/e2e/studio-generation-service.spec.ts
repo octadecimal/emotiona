@@ -55,7 +55,7 @@ test("reviews live runs, replays a round and downloads eligible packages", async
   await page.getByLabel("Password").fill("test");
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(
-    page.getByRole("heading", { name: "Emotiona Studio", exact: true }),
+    page.getByRole("heading", { name: "Your games", exact: true }),
   ).toBeVisible();
   const draft = {
     version: 1,
@@ -539,7 +539,7 @@ test("keeps excluded natural observations out of generation and package weights"
   await page.getByLabel("Password").fill("test");
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(
-    page.getByRole("heading", { name: "Emotiona Studio", exact: true }),
+    page.getByRole("heading", { name: "Your games", exact: true }),
   ).toBeVisible();
 
   const wide = (2n * ((1n << 64n) - 1n)).toString();
@@ -828,7 +828,7 @@ test("refines a real 197-of-200 payout without moving its exact mass", async ({
   await page.getByLabel("Password").fill("test");
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(
-    page.getByRole("heading", { name: "Emotiona Studio", exact: true }),
+    page.getByRole("heading", { name: "Your games", exact: true }),
   ).toBeVisible();
   // With this fixed prefix and three cyclic stops, 94 top-line and 103
   // middle-line wins each pay 900×. The other 103 seeds pay zero.
@@ -1007,7 +1007,7 @@ test("refines a real 197-of-200 payout without moving its exact mass", async ({
     await foreign.getByLabel("Password").fill("test");
     await foreign.getByRole("button", { name: "Sign in" }).click();
     await expect(
-      foreign.getByRole("heading", { name: "Emotiona Studio", exact: true }),
+      foreign.getByRole("heading", { name: "Your games", exact: true }),
     ).toBeVisible();
     expect(
       await request(foreign, refine, { ...binding, pins: { [first]: 6000 } }),

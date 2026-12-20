@@ -577,6 +577,9 @@ describe("SavedChooser lifecycle management", () => {
     expect(await screen.findByText("Beta Gems")).toBeVisible();
 
     // Rename via Radix Dialog
+    await user.click(
+      screen.getByRole("button", { name: "Actions for Beta Gems" }),
+    );
     await user.click(screen.getByRole("button", { name: "Rename Beta Gems" }));
     const renameDialog = await screen.findByRole("dialog", {
       name: "Rename game",
@@ -601,6 +604,9 @@ describe("SavedChooser lifecycle management", () => {
 
     // Public archive prompts confirmation noting visibility/share revocation
     await user.click(
+      screen.getByRole("button", { name: "Actions for Alpha Fruit" }),
+    );
+    await user.click(
       screen.getByRole("button", { name: "Archive Alpha Fruit" }),
     );
     const archiveDialog = await screen.findByRole("alertdialog");
@@ -621,11 +627,18 @@ describe("SavedChooser lifecycle management", () => {
     expect(
       screen.queryByRole("button", { name: "Open Old Archive" }),
     ).not.toBeInTheDocument();
+    await user.click(
+      screen.getByRole("button", { name: "Actions for Old Archive" }),
+    );
     expect(
       screen.getByRole("button", { name: "Restore and open Old Archive" }),
     ).toBeVisible();
+    await user.keyboard("{Escape}");
 
     // Restore Alpha Fruit
+    await user.click(
+      screen.getByRole("button", { name: "Actions for Alpha Fruit" }),
+    );
     await user.click(
       screen.getByRole("button", { name: "Restore Alpha Fruit" }),
     );
@@ -641,6 +654,9 @@ describe("SavedChooser lifecycle management", () => {
     localStorage.setItem(
       `emotiona:studio-preview:${OWNER}:stage:${GAME_3}`,
       "targets",
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Actions for Old Archive" }),
     );
     await user.click(
       screen.getByRole("button", { name: "Delete Old Archive" }),
@@ -660,6 +676,9 @@ describe("SavedChooser lifecycle management", () => {
     );
     expect(server.games.has(GAME_3)).toBe(true);
 
+    await user.click(
+      screen.getByRole("button", { name: "Actions for Old Archive" }),
+    );
     await user.click(
       screen.getByRole("button", { name: "Delete Old Archive" }),
     );
@@ -992,31 +1011,44 @@ describe("saved games without a Studio draft", () => {
     const persistence = createPreviewPersistence(OWNER, () => null);
     render(<persistence.Chooser onOpening={vi.fn()} open={vi.fn()} />);
 
-    const active = await screen.findByRole("list", {
+    const active = await screen.findByRole("table", {
       name: "Active saved games",
     });
     expect(within(active).getByText("No Studio draft")).toBeVisible();
     expect(
       within(active).queryByRole("button", { name: "Open Old Reels" }),
     ).toBeNull();
+    await user.click(
+      within(active).getByRole("button", { name: "Actions for Old Reels" }),
+    );
+    const actions = screen.getByRole("dialog", {
+      name: "Actions for Old Reels",
+    });
     for (const action of ["Rename", "Duplicate", "Archive", "Delete"])
       expect(
-        within(active).getByRole("button", { name: `${action} Old Reels` }),
+        within(actions).getByRole("button", { name: `${action} Old Reels` }),
       ).toBeEnabled();
 
+    await user.keyboard("{Escape}");
     await user.click(screen.getByRole("button", { name: /^Archived/u }));
-    const archived = await screen.findByRole("list", {
+    const archived = await screen.findByRole("table", {
       name: "Archived saved games",
     });
     expect(within(archived).getByText("No Studio draft")).toBeVisible();
+    await user.click(
+      within(archived).getByRole("button", { name: "Actions for Old Archive" }),
+    );
+    const archiveActions = screen.getByRole("dialog", {
+      name: "Actions for Old Archive",
+    });
     expect(
-      within(archived).queryByRole("button", {
+      within(archiveActions).queryByRole("button", {
         name: /(?:Restore|Duplicate) and open/u,
       }),
     ).toBeNull();
     for (const action of ["Restore", "Delete"])
       expect(
-        within(archived).getByRole("button", {
+        within(archiveActions).getByRole("button", {
           name: `${action} Old Archive`,
         }),
       ).toBeEnabled();
@@ -1034,9 +1066,7 @@ describe("saved games without a Studio draft", () => {
       "alert",
     );
     expect(draftParam()).toBeNull();
-    expect(
-      screen.getByRole("heading", { name: "Emotiona Studio" }),
-    ).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Your games" })).toBeVisible();
     // Only reads, and one load: the game is left as it was.
     expect(
       server.operations
@@ -1122,13 +1152,11 @@ describe("saved games without a Studio draft", () => {
     expect(
       await screen.findByText("Duplicated “Old Archive (Copy)”."),
     ).toBeVisible();
-    const active = await screen.findByRole("list", {
+    const active = await screen.findByRole("table", {
       name: "Active saved games",
     });
     expect(within(active).getByText("Old Archive (Copy)")).toBeVisible();
-    expect(
-      screen.getByRole("heading", { name: "Emotiona Studio" }),
-    ).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Your games" })).toBeVisible();
   });
 });
 
@@ -1140,6 +1168,11 @@ describe("a tour that is still loading when a saved game opens", () => {
     user.click(screen.getByRole("button", { name }));
   const rowAction = async (user: User, tab: RegExp, name: string) => {
     await user.click(await screen.findByRole("button", { name: tab }));
+    if (tab.source.startsWith("^Archived")) {
+      await user.click(
+        await screen.findByRole("button", { name: "Actions for Old" }),
+      );
+    }
     return screen.findByRole("button", { name });
   };
   const importDraft = async (user: User) => {
@@ -1295,8 +1328,8 @@ describe("a tour that is still loading when a saved game opens", () => {
     "is canceled as soon as the member selects %s",
     async (_name, url, find) => {
       const { user, loadTour, hold, held } = setup(url);
-      const control = await find(user);
       await click(user, "Start live tour");
+      const control = await find(user);
       expect(tourIsLoading()).toBe(true);
       hold();
       await user.click(control);
@@ -1351,8 +1384,8 @@ describe("a tour that is still loading when a saved game opens", () => {
 
   it("keeps loading when the member only restores a game", async () => {
     const { user } = setup("/");
-    const restore = await rowAction(user, /^Archived/u, "Restore Old");
     await click(user, "Start live tour");
+    const restore = await rowAction(user, /^Archived/u, "Restore Old");
     await user.click(restore);
     expect(await screen.findByText(/^Restored/u)).toBeVisible();
     expect(tourIsLoading()).toBe(true);

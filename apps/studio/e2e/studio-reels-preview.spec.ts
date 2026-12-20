@@ -15,7 +15,7 @@ import {
 async function openReels(page: Page) {
   await page.goto("/");
   await expect(
-    page.getByRole("heading", { name: "Emotiona Studio", exact: true }),
+    page.getByRole("heading", { name: "Your games", exact: true }),
   ).toBeVisible();
   await page.getByRole("button", { name: "Start 5×3 Lines" }).click();
   await page.getByRole("button", { name: "Reels", exact: true }).click();
@@ -187,7 +187,7 @@ test("protects locked stops and keeps copy and lock changes out of existing Stud
   await clickStudioHome(page);
   await discard.getByRole("button", { name: "Discard and return" }).click();
   await expect(
-    page.getByRole("heading", { name: "Emotiona Studio", exact: true }),
+    page.getByRole("heading", { name: "Your games", exact: true }),
   ).toBeVisible();
   expect(writes).toEqual([]);
 });
