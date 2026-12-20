@@ -2136,7 +2136,7 @@
 
 /* Starting point chooser / 1.x Welcome */
 
-.studio-welcome-shell {
+.studio-welcome-shell:not([hidden]) {
   display: flex;
   flex-direction: column;
   min-height: 100dvh;

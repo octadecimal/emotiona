@@ -405,18 +405,7 @@ export function StudioHost<Draft>({
     if (restore && surface !== "tour") {
       pendingRestoreRef.current = null;
       window.scrollTo(0, restore.scrollY);
-      // Home unmounts while the sandbox is open. Find the replacement
-      // launcher after returning, including the restored showcase slide.
-      const focus = restore.focus;
-      const launcher = focus?.hasAttribute("data-tour-stage")
-        ? "button[data-tour-stage]"
-        : 'button[data-tour="welcome-live-tour"]';
-      const target = focus?.isConnected
-        ? focus
-        : surface === "chooser"
-          ? document.querySelector<HTMLElement>(launcher)
-          : null;
-      target?.focus({ preventScroll: true });
+      restore.focus?.focus({ preventScroll: true });
       return;
     }
     if (surface === "draft" && window.scrollY > 0) window.scrollTo(0, 0);
@@ -536,7 +525,7 @@ export function StudioHost<Draft>({
   }
 
   const startTour = useCallback(
-    (launchId: TourLaunchId) => {
+    (launchId: TourLaunchId, launcher?: HTMLElement | null) => {
       const tourSource = registry.tourSource;
       if (!tourSource || available.length === 0 || tourBlocked()) return;
       const requested = tourLandingStage(tourSource, launchId);
@@ -562,7 +551,7 @@ export function StudioHost<Draft>({
       const request = {
         launchId,
         scrollY: window.scrollY,
-        focus: focusedElement(),
+        focus: launcher ?? focusedElement(),
       };
       setSourceError("");
       const Controller = tourController.loaded();
@@ -940,8 +929,14 @@ export function StudioHost<Draft>({
         </div>
       )}
 
-      {surface === "chooser" && (
-        <div className="studio-welcome-shell">
+      {/* Keep the loaded list and its height so returning never waits for a
+          second saved-games request or scrolls again after user input. */}
+      {(surface === "chooser" || activeTour?.priorSurface === "chooser") && (
+        <div
+          className="studio-welcome-shell"
+          hidden={showTour}
+          inert={showTour}
+        >
           <header className="studio-header studio-welcome-header">
             <div className="studio-container header-content">
               <Brand />
@@ -953,7 +948,9 @@ export function StudioHost<Draft>({
               )}
             </div>
           </header>
-          {!covered && <ConnectionStrip hostClassName="studio-container" />}
+          {!covered && !showTour && (
+            <ConnectionStrip hostClassName="studio-container" />
+          )}
           <main className="studio-preview studio-home">
             <div className="studio-home-heading">
               <div>
@@ -1010,7 +1007,7 @@ export function StudioHost<Draft>({
               {registry.tourSource && (
                 <HomeTourCard
                   busy={liveTourLoading}
-                  onTour={() => startTour("quick")}
+                  onTour={(launcher) => startTour("quick", launcher)}
                   quickStart={quickStart}
                   onStart={start}
                 />
@@ -1113,7 +1110,7 @@ export function StudioHost<Draft>({
               </a>
             </footer>
           </main>
-          <ToastHost />
+          {!showTour && <ToastHost />}
         </div>
       )}
     </TourHostContext.Provider>

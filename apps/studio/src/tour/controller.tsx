@@ -123,6 +123,20 @@ export function resolveTourTarget(
   return null;
 }
 
+function sheetSpotlightTarget(dialog: HTMLElement, step: CompiledStep["step"]) {
+  const target = resolveTourTarget(dialog, step.target);
+  if (target) return target === document.body ? null : target;
+
+  // A phone inspector can cover the catalog anchor. Spotlight only a
+  // single unambiguous demo click, without redirecting the demo itself.
+  const clicks = step.demoActions?.filter((action) => action.type === "click");
+  if (clicks?.length !== 1 || !clicks[0] || clicks[0].when) return null;
+  const matches = Array.from(
+    dialog.querySelectorAll<HTMLElement>(clicks[0].selector),
+  ).filter(isElementVisibleInTour);
+  return matches.length === 1 ? matches[0] : null;
+}
+
 function focusSpotlightTarget(
   root: HTMLElement | null,
   selector: string,
@@ -1328,14 +1342,8 @@ function TourSession<Draft>({
     if (!dockedTargetActive || !current || !sheetDock) return;
     const sheetDialog =
       sheetDock.closest<HTMLElement>('[role="dialog"]') ?? sheetDock;
-    const target = resolveTourTarget(
-      sandboxRootRef.current,
-      current.step.target,
-      sheetDock,
-    );
-    if (!target || target === document.body || !sheetDialog.contains(target)) {
-      return;
-    }
+    const target = sheetSpotlightTarget(sheetDialog, current.step);
+    if (!target) return;
     target.setAttribute("data-tour-target-active", current.step.kind);
     target.scrollIntoView?.({
       block: "center",
@@ -1345,7 +1353,7 @@ function TourSession<Draft>({
     return () => {
       target.removeAttribute("data-tour-target-active");
     };
-  }, [current, dockedTargetActive, sandboxRootRef, sheetDock]);
+  }, [current, dockedTargetActive, sheetDock]);
 
   const ring =
     current?.step.kind === "action"

@@ -138,8 +138,9 @@ body:has(.tour-v1-card .button-primary)
   :is(
     .studio-preview-primary,
     .button-primary,
+    .studio-symbol-primary,
     [data-tour="playtest-spin"]
-  ):not(.tour-v1-btn) {
+  ):not(.tour-v1-btn, :disabled, [aria-disabled="true"]) {
   border-color: var(--color-line-strong);
   background: var(--color-raised);
   color: var(--color-foreground);
@@ -151,12 +152,16 @@ body:has(.tour-v1-card .button-primary)
   max-height: calc(100dvh - 12px);
 }
 .studio-inspector-sheet:has(.tour-v1-card-docked) .studio-preview-sheet-body {
+  isolation: isolate;
   flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
   padding: 6px;
 }
 [data-tour-target-active] {
+  /* Paint the shadow above later siblings and sticky inspector controls. */
+  position: relative;
+  z-index: 100;
   outline: 2px solid var(--color-foreground);
   outline-offset: 3px;
   box-shadow: 0 0 0 9999px rgba(5, 8, 13, 0.6);
