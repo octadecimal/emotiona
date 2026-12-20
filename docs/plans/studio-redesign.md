@@ -470,19 +470,17 @@ The slice covers:
 
 ### Slice 18: Analyze › Symbols & lines, Features and Pool diversity
 
-- **Status:** in progress
+- **Status:** merged in #539
 - **Merge:** on green
 - **Depends on:** Slice 15 and retire-studio-0x/10
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/474 (100feeaccb53beabe04d49b4f7a9c78ca47b82f1) on Dec 19, 2026.
+Analyze now uses selectable rows for Symbols, Paylines, Awards, Features, Ranges and Experiences. Natural play has its own view, and the shared inspector steps through recorded events in its Event view on desktop and phone.
 
-Mockup: [Analyze › Symbols & lines, Features and Pool diversity](mockups/studio-redesign/18.html)
+Rules:
 
-**Outcome** The breakdown views follow the list-and-inspector pattern and Rule 4.
-
-**Changes for members** The three sections take rows, neutral numbers and the event inspector as a column or sheet. Symbols keep their art colours. Mode and feature series take the colours of Decision 51 instead of mint. The long lists get views of their own (Decision 56), a recorded event opens in its own inspector tab (Decision 57), repeated figures go (Decision 58), and names replace ids (Decision 59).
-
-**Verify** Standard checks, with `studio-analysis.spec.ts`, `studio-feature-export.spec.ts` and `studio-tour.spec.ts`. Select a symbol and step through its events.
+- Keep symbol art and its colours in attribution views. Use grey for the base game, indigo for features, and a single range hue for natural and final comparisons.
+- Use names in breakdowns and retain identifiers and exact fractions in tooltips. Use two decimal places for breakdown figures and four for experience chances.
+- Open event examples from the selected row's inspector and use the selected run's recorded ledger for replay.
 
 ### Slice 19: Export › Readiness
 
