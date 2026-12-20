@@ -46,6 +46,7 @@ export interface PlaytestLaunchOptions {
 }
 
 export interface PlaytestWorkspaceProps<Draft> {
+  readonly shortcutsSuspended?: boolean;
   readonly draft: StudioDraft<Draft>;
   readonly source: StudioSource;
   readonly returnStage: Stage | undefined;

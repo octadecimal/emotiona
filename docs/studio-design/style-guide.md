@@ -264,11 +264,14 @@ the shared keycaps. Keep focus in the search field while the arrow keys move
 the active result. Use the raised tone for that result. A locked destination
 stays searchable and carries the same reason shown in the stage navigation.
 Section and symbol results use the shell's navigation and inspector, and
-actions use the current stage's action registry.
+actions use the current stage's action registry. Dismissing the palette
+returns focus to its opener. Selecting a result lets the destination take
+focus.
 
 Studio shortcuts yield to text entry, input method composition, menus, sheets,
-and dialogs. Shortcut actions follow the same availability and pending-edit
-rules as the controls they invoke.
+dialogs, and active guided tours, including transitions between cards.
+Shortcut actions follow the same availability and pending-edit rules as the
+controls they invoke.
 
 ### Selection and position
 

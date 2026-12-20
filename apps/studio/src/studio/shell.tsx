@@ -173,6 +173,12 @@ export function StudioShell<Draft>({
   const [shortcutDialog, setShortcutDialog] = useState<"jump" | "help" | null>(
     null,
   );
+  const [jumpFocus, setJumpFocus] = useState<"heading" | "inspector" | null>(
+    null,
+  );
+  const tourBusy =
+    Boolean(tourHost?.loading) ||
+    Boolean(tourHost?.active && tourHost.launchId !== null);
   const shortcutFocus = useRef<HTMLElement | null>(null);
   const shortcutSave = useRef<(() => void) | null>(null);
   const returnFromAccount = useRef<(() => void) | null>(null);
@@ -267,6 +273,17 @@ export function StudioShell<Draft>({
   }, [panel, inspectorRoot]);
   const heading = useRef<HTMLHeadingElement>(null);
   const playtestBack = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    if (!jumpFocus) return;
+    const target =
+      jumpFocus === "heading"
+        ? heading.current
+        : inspectorRoot.querySelector<HTMLButtonElement>(
+            '[role="tab"][tabindex="0"]',
+          );
+    target?.focus({ preventScroll: true });
+    setJumpFocus(null);
+  }, [inspectorRoot, jumpFocus]);
   const reopenButton = useRef<HTMLButtonElement>(null);
   const [focusReopen, setFocusReopen] = useState(false);
   useLayoutEffect(() => {
@@ -410,8 +427,8 @@ export function StudioShell<Draft>({
   }, [draft, phone, visible]);
 
   useEffect(() => {
-    if (!visible && !renderCovered) setShortcutDialog(null);
-  }, [renderCovered, visible]);
+    if (tourBusy || (!visible && !renderCovered)) setShortcutDialog(null);
+  }, [renderCovered, tourBusy, visible]);
 
   useEffect(() => {
     if (!stage) return;
@@ -507,6 +524,7 @@ export function StudioShell<Draft>({
 
   const menuTriggerRef = phone ? moreButtonRef : gameButtonRef;
   const shortcutBlocked =
+    tourBusy ||
     draftMenuOpen ||
     accountMenuOpen ||
     preferencesOpen ||
@@ -525,23 +543,38 @@ export function StudioShell<Draft>({
     setShortcutDialog(dialog);
   }
 
-  function restoreShortcutFocus() {
-    const trigger = shortcutFocus.current;
-    shortcutFocus.current = null;
-    returnFromAccount.current = null;
+  function focusShortcutSource(trigger: HTMLElement | null) {
     if (trigger?.isConnected && !trigger.closest("[hidden], [inert]")) {
       trigger.focus({ preventScroll: true });
+      if (document.activeElement === trigger) return;
     }
+    (heading.current ?? playtestBack.current)?.focus({ preventScroll: true });
+  }
+
+  function finishShortcutDialog(run?: () => void) {
+    const trigger = shortcutFocus.current;
+    if (run) {
+      // Run after Radix has closed the palette so its focus trap cannot
+      // pull focus away from a destination or a newly opened dialog.
+      run();
+      window.requestAnimationFrame(() => {
+        if (document.activeElement === document.body && !hasShortcutOverlay()) {
+          focusShortcutSource(trigger);
+        }
+      });
+    } else {
+      focusShortcutSource(trigger);
+    }
+    shortcutFocus.current = null;
+    returnFromAccount.current = null;
   }
 
   function jumpToStage(next: Stage) {
     if (!available.includes(next)) return;
     const leaveAccount = returnFromAccount.current;
-    if (leaveAccount || next !== stage || playtestOpen) {
-      shortcutFocus.current = null;
-    }
     leaveAccount?.();
     openStage(next);
+    setJumpFocus("heading");
   }
 
   function jumpToSection(next: Stage, id: string) {
@@ -575,9 +608,9 @@ export function StudioShell<Draft>({
     }
     inspect({ kind: "symbol", id });
     if (phone) {
-      shortcutFocus.current = null;
       returnFocus.current = trigger;
     }
+    setJumpFocus(phone ? null : "inspector");
   }
 
   function toggleInspectorFromShortcut() {
@@ -609,6 +642,9 @@ export function StudioShell<Draft>({
     inspector: () => {
       if (!playtestOpen) toggleInspectorFromShortcut();
     },
+    ...(PlaytestView &&
+      !playtestOpen &&
+      !pending && { playtest: openPlaytest }),
     save: () => {
       if (!playtestOpen) shortcutSave.current?.();
     },
@@ -1034,6 +1070,7 @@ export function StudioShell<Draft>({
                         source,
                         returnStage: playtestReturnStage,
                         launchOptions: playtestState.launch,
+                        shortcutsSuspended: shortcutDialog !== null,
                         onClose: closePlaytest,
                         openStage,
                       }}
@@ -1198,7 +1235,8 @@ export function StudioShell<Draft>({
         />
       )}
       {visible && <ToastHost />}
-      {(visible || renderCovered) &&
+      {!tourBusy &&
+        (visible || renderCovered) &&
         (shortcutDialog === "jump" ? (
           <JumpPalette
             registry={registry}
@@ -1213,12 +1251,12 @@ export function StudioShell<Draft>({
             openSection={jumpToSection}
             openSymbol={jumpToSymbol}
             close={() => setShortcutDialog(null)}
-            restoreFocus={restoreShortcutFocus}
+            onDismiss={finishShortcutDialog}
           />
         ) : shortcutDialog === "help" ? (
           <ShortcutDialog
             close={() => setShortcutDialog(null)}
-            restoreFocus={restoreShortcutFocus}
+            restoreFocus={finishShortcutDialog}
           />
         ) : null)}
       {renderCovered?.({

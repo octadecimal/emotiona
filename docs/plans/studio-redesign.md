@@ -265,13 +265,13 @@ Rules:
 - **Merge:** on green
 - **Depends on:** Slice 4 and Slice 5
 
-Jump to searches stages, sections, draft symbols, and current stage actions. The shortcut set covers navigation, the rail and inspector, help, save, undo, and redo.
+Jump to searches stages, sections, draft symbols, and current stage actions. The shortcut set covers navigation, the rail and inspector, Playtest, help, save, undo, and redo.
 
 Rules:
 
 - Palette actions share the stage action resolver and its eligibility and pending-edit rules.
 - Search lists locked sections with the shell's lock reason. A symbol opens in the existing inspector.
-- Studio shortcuts yield to editable fields, input method composition, and visible menus, sheets, and dialogs.
+- Studio shortcuts yield to editable fields, input method composition, visible menus, sheets, and dialogs, and active guided tours.
 
 ### Slice 7: Game › Symbols
 

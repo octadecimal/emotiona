@@ -7,6 +7,7 @@ export const studioShortcuts = [
   ["Change stage", "G", "1–6"],
   ["Toggle the rail", "["],
   ["Toggle the inspector", "]"],
+  ["Open Playtest", "P"],
   ["Save draft", "Ctrl S"],
   ["Undo", "Ctrl Z"],
   ["Redo", "Ctrl Shift Z"],
@@ -33,6 +34,7 @@ interface ShortcutActions {
   stage: (stage: Stage) => void;
   rail: () => void;
   inspector: () => void;
+  playtest: () => void;
   save: () => void;
   undo: () => void;
   redo: () => void;
@@ -95,7 +97,9 @@ export function useStudioShortcuts(
             ? "rail"
             : key === "]"
               ? "inspector"
-              : undefined;
+              : !event.shiftKey && key === "p"
+                ? "playtest"
+                : undefined;
       if ((!go && !action && !nextStage) || hasShortcutOverlay()) return;
       if (!hasBinding(action ?? "stage")) return;
 

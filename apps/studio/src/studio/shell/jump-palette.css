@@ -31,6 +31,19 @@
   background: transparent;
 }
 
+@media (max-width: 720px) {
+  .studio-jump-trigger:not(.is-phone) {
+    justify-content: center;
+    width: 32px;
+    min-width: 32px;
+    padding: 0;
+  }
+
+  .studio-jump-trigger:not(.is-phone) > :is(span, kbd) {
+    display: none;
+  }
+}
+
 .studio-jump-trigger:hover,
 .studio-jump-close:hover {
   background: var(--color-raised);

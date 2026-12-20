@@ -6,6 +6,7 @@ import {
   isPhoneViewport,
   openAccountMenu,
   openDraftMenu,
+  playtestTrigger,
   utilityPanel,
 } from "./studio-panels";
 
@@ -27,6 +28,82 @@ async function choose(page: Page, query: string, option: RegExp) {
   if (isPhoneViewport(page)) await result.tap();
   else await result.click();
 }
+
+test("focuses same-stage destinations after the palette closes", async ({
+  page,
+}) => {
+  await openGame(page);
+  await choose(page, "game overview", /^Game › Overview$/u);
+  const shuffle = page.getByRole("button", { name: "Shuffle grid" });
+  const source = await shuffle.elementHandle();
+  await shuffle.focus();
+  await page.keyboard.press("Control+k");
+  await search(page).fill("game reels");
+  await search(page).press("Enter");
+  await expect(
+    page.locator(".studio-shell-shead").getByRole("heading", { name: "Reels" }),
+  ).toBeFocused();
+  expect(await source?.evaluate((element) => element.isConnected)).toBe(false);
+  await source?.dispose();
+
+  if (!isPhoneViewport(page)) {
+    await page.getByRole("tab", { name: "Preview" }).click();
+    await page.keyboard.press("Control+k");
+    await search(page).fill("diamond");
+    await search(page).press("Enter");
+  } else {
+    await choose(page, "diamond", /^Diamond$/u);
+  }
+  const inspector = utilityPanel(page, "Inspector");
+  await expect(
+    inspector.getByRole("heading", { name: "Diamond" }),
+  ).toBeVisible();
+  await expect(inspector.getByRole("tab", { name: "Inspector" })).toBeFocused();
+  if (isPhoneViewport(page)) {
+    await closePhonePanelSheet(page);
+    await expect(jump(page)).toBeFocused();
+  }
+});
+
+test("keeps Playtest Space inactive in both shortcut dialogs", async ({
+  page,
+}) => {
+  await openGame(page);
+  await expect(playtestTrigger(page)).toBeEnabled();
+  await page.keyboard.press("p");
+  const spin = page.getByRole("button", { name: /SPIN · 1×/u });
+  await expect(spin).toBeEnabled();
+  const requests: string[] = [];
+  page.on("request", (request) => {
+    const path = new URL(request.url()).pathname;
+    if (path === "/api/studio/playtest/natural") requests.push(path);
+  });
+
+  await page.keyboard.press("?");
+  const help = page.getByRole("dialog", { name: "Keyboard shortcuts" });
+  await help.getByText("Change stage", { exact: true }).click();
+  await expect(help).toBeFocused();
+  await page.keyboard.press("Space");
+  await page.keyboard.press("Escape");
+  await expect(help).toBeHidden();
+
+  await page.keyboard.press("Control+k");
+  await expect(search(page)).toBeFocused();
+  await palette(page).getByText("Go to", { exact: true }).click();
+  await expect(palette(page)).toBeFocused();
+  await page.keyboard.press("Space");
+  await page.keyboard.press("Escape");
+  await expect(palette(page)).toBeHidden();
+  expect(requests).toHaveLength(0);
+
+  await page.evaluate(() => {
+    if (document.activeElement instanceof HTMLElement)
+      document.activeElement.blur();
+  });
+  await page.keyboard.press("Space");
+  await expect(page.getByText(/Spin #1 settled/u)).toBeVisible();
+  expect(requests).toHaveLength(1);
+});
 
 test("finds sections, locked results, symbols, and current stage actions", async ({
   page,

@@ -1,6 +1,7 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { useEffect, useId, useRef, useState } from "react";
 import type { KeyboardEvent, MouseEvent, ReactNode } from "react";
+import { useStudioValue } from "../../model/draft";
 import { stageOrder, stages } from "../../model/registry";
 import type {
   EditorProps,
@@ -86,7 +87,7 @@ export function JumpPalette<Draft>({
   openSection,
   openSymbol,
   close,
-  restoreFocus,
+  onDismiss,
 }: {
   registry: StudioRegistry<Draft>;
   editorProps: EditorProps<Draft>;
@@ -96,14 +97,17 @@ export function JumpPalette<Draft>({
   openSection: (stage: Stage, sectionId: string) => void;
   openSymbol: (id: string) => void;
   close: () => void;
-  restoreFocus: () => void;
+  onDismiss: (run?: () => void) => void;
 }) {
   const { available, draft, stage, openStage } = editorProps;
+  useStudioValue(draft.mode);
+  useStudioValue(draft.selection);
+  useStudioValue(draft.revision);
+  const sectionUnavailable = useStudioValue(draft.pending);
   useStageActionState(registry, draft, showActions ? stage : undefined);
   const stageActions = showActions
     ? resolveStageActions(registry, editorProps)
     : undefined;
-  const sectionUnavailable = draft.pending.get();
   const actions: Entry[] =
     stage && stageActions
       ? [
@@ -171,7 +175,7 @@ export function JumpPalette<Draft>({
         { label: "Symbols", entries: symbols },
       ]}
       close={close}
-      restoreFocus={restoreFocus}
+      onDismiss={onDismiss}
     />
   );
 }
@@ -179,17 +183,18 @@ export function JumpPalette<Draft>({
 function PaletteDialog({
   groups,
   close,
-  restoreFocus,
+  onDismiss,
 }: {
   groups: readonly EntryGroup[];
   close: () => void;
-  restoreFocus: () => void;
+  onDismiss: (run?: () => void) => void;
 }) {
   const [query, setQuery] = useState("");
   const [pickedId, setPickedId] = useState<string>();
   const listId = useId();
   const dialog = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
+  const selection = useRef<(() => void) | undefined>(undefined);
   const terms = query.trim().toLowerCase().split(/\s+/u);
   const matches = groups
     .map(({ label, entries }) => ({
@@ -239,8 +244,8 @@ function PaletteDialog({
 
   function invoke(entry: Entry) {
     if (entry.disabled) return;
+    selection.current = entry.run;
     close();
-    entry.run();
   }
 
   function handleKey(event: KeyboardEvent<HTMLInputElement>) {
@@ -275,7 +280,7 @@ function PaletteDialog({
           }}
           onCloseAutoFocus={(event) => {
             event.preventDefault();
-            restoreFocus();
+            onDismiss(selection.current);
           }}
         >
           <Dialog.Title className="studio-preview-sr-only">
