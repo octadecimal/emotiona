@@ -25,8 +25,10 @@ import { ModeInheritanceBar } from "../stage-kit/mode-inheritance-bar";
 import { effectiveModeId, resolveModeDraft } from "../model/mode-overrides";
 import type { EditorProps } from "../model/registry";
 import { emitTourEvent } from "../stage-kit/signals";
+import { ChevronDownIcon } from "../stage-kit/icons";
 import { GameLogo, SymbolGlyph } from "../stage-kit/symbol-glyph";
-import { themeKitCssVars } from "../model/theme-kit";
+import { themePresetLabels, themeKitCssVars } from "../model/theme-kit";
+import { usePhoneLayout } from "../stage-kit/sticky-chrome";
 import { ThemeKitPanel } from "./theme-kit-panel";
 import { symbolPaySummary } from "./symbol-pays";
 import "./symbols.css";
@@ -261,12 +263,82 @@ function overviewGridSymbols(
   );
 }
 
+export function OverviewSummary({
+  draft,
+  phone = false,
+}: Pick<EditorProps<LinesDraft>, "draft"> & { phone?: boolean }) {
+  const { value } = useStudioValue(draft.revision);
+  const storedMode = useStudioValue(draft.mode);
+  const pending = useStudioValue(draft.pending);
+  const { draft: game } = resolveModeDraft(
+    value,
+    effectiveModeId(value, storedMode),
+  );
+  const stops = game.strips.map(({ length }) => length);
+  const features = [
+    value.freeSpins && "Free Spins",
+    value.holdSpin && "Hold & Spin",
+    value.gridEffects && "Grid effects",
+  ].filter(Boolean);
+  const rules = game.winRules?.rules.length ?? 1;
+  const rows = [
+    [
+      "Symbols",
+      `${game.symbols.length} · weight ${game.symbols.reduce((sum, symbol) => sum + (symbol.enabled ? symbol.weight.value : 0), 0)}`,
+    ],
+    [
+      "Reels",
+      game.source === "independent"
+        ? "Independent cells"
+        : new Set(stops).size === 1
+          ? `${stops.length} × ${stops[0]} stops, cyclic`
+          : `${stops.join(" · ")} stops, cyclic`,
+    ],
+    ["Paytable", `${game.awards.length} awards`],
+    [
+      "Paylines",
+      `${activeLines(game.lines).length} of ${game.lines.length} on`,
+    ],
+    [
+      "Win Rules",
+      `${rules} ${rules === 1 ? "rule" : "rules"} · ${game.winRules?.between === "highest" ? "highest award" : game.winRules?.between === "priority" ? "by priority" : "awards added"}`,
+    ],
+    ["Features", features.join(", ") || "None"],
+    ["Theme", themePresetLabels[value.themeKit?.presetId ?? "studio-slate"]],
+  ] as const;
+
+  return (
+    <section
+      className={
+        phone
+          ? "ui-panel studio-overview-summary studio-overview-summary-phone"
+          : "studio-overview-summary"
+      }
+    >
+      <h2 className="ui-heading">Game summary</h2>
+      {!phone && <p>Select a symbol in the grid to edit it.</p>}
+      {rows.map(([view, detail]) => (
+        <button
+          key={view}
+          type="button"
+          className="studio-game-detail-row"
+          disabled={pending}
+          onClick={() => selectGameView(draft, view)}
+        >
+          <span>{view === "Win Rules" ? "Win rules" : view}</span>
+          <b>{detail}</b>
+          <span aria-hidden="true">›</span>
+        </button>
+      ))}
+    </section>
+  );
+}
+
 function GameOverview({
   draft,
   inspect,
-  openPlaytest,
   openWinRules,
-}: Pick<EditorProps<LinesDraft>, "draft" | "inspect" | "openPlaytest"> & {
+}: Pick<EditorProps<LinesDraft>, "draft" | "inspect"> & {
   openWinRules: () => void;
 }) {
   const draftValue = useStudioSelector(draft.revision, ({ value }) => value);
@@ -278,6 +350,7 @@ function GameOverview({
   const centers = useStudioValue(reelViewing(draft).centers);
   const selection = useStudioValue(draft.selection);
   const pending = useStudioValue(draft.pending);
+  const phone = usePhoneLayout();
   const [shuffleSeed, setShuffleSeed] = useState(0);
   const selectedSymbolId =
     selection?.kind === "symbol" ? selection.id : undefined;
@@ -296,110 +369,116 @@ function GameOverview({
 
   const { themeKit } = draftValue;
 
+  const selectionCount = rows
+    .flat()
+    .filter(
+      (symbol) => symbol?.id === selectedSymbolId && symbol !== undefined,
+    ).length;
+  const selectedName = resolved.draft.symbols.find(
+    ({ id }) => id === selectedSymbolId,
+  )?.name;
+
   return (
-    <div
-      className="studio-preview-card studio-overview-card"
-      data-tour="overview-card"
-      data-theme-preset={themeKit?.presetId}
-      data-symbol-frame={themeKit?.symbolFrame}
-      style={themeKitCssVars(themeKit)}
-    >
-      {themeKit?.logoAssetId && (
-        <div className="studio-overview-masthead">
-          <GameLogo assetId={themeKit.logoAssetId} />
-        </div>
-      )}
+    <div className="studio-game-section">
       <ModeInheritanceBar
         draft={draft}
         resolved={resolved}
         section="overview"
       />
-      <div className="studio-symbol-section-title">
-        <h2>Game overview</h2>
-        <div className="studio-overview-meta">
+      <div
+        className="ui-panel studio-overview-card"
+        data-tour="overview-card"
+        data-theme-preset={themeKit?.presetId}
+        data-symbol-frame={themeKit?.symbolFrame}
+        data-has-logo={Boolean(themeKit?.logoAssetId)}
+        style={themeKitCssVars(themeKit)}
+      >
+        <div className="studio-game-panel-heading">
+          <h2 className="ui-heading" aria-label="Game overview">
+            Reels at rest
+          </h2>
+          <span className="studio-game-spacer" />
+          <small>
+            {lineCount} {lineCount === 1 ? "line" : "lines"}
+          </small>
           <button
             type="button"
-            className="studio-overview-dimensions-link"
+            className="button button-secondary studio-overview-grid-size"
             disabled={pending}
             aria-label={`Grid dimensions ${dimensions.reels}×${dimensions.rows}, open Win Rules`}
             onClick={openWinRules}
           >
             {dimensions.reels}×{dimensions.rows}
             {hasCustomLayout ? ` (${activeCount} cells)` : ""}
+            <ChevronDownIcon className="studio-overview-grid-chevron" />
           </button>
-          <small>
-            · {lineCount} {lineCount === 1 ? "line" : "lines"}
-          </small>
         </div>
-      </div>
-      <div
-        className="studio-overview-grid"
-        style={gridStyle}
-        data-dense={dense ? "true" : undefined}
-        role="group"
-        aria-label="Game overview grid"
-        data-tour="overview-grid"
-      >
-        {rows.flatMap((rowSymbols, row) =>
-          rowSymbols.map((symbol, col) => {
-            if (layout && !isActive(layout, [col, row])) {
-              return (
-                <span
-                  key={`${col}:${row}`}
-                  className="studio-overview-tile-inactive"
-                  role="img"
-                  aria-label={`Inactive reel ${col + 1}, row ${row + 1}`}
-                />
-              );
-            }
-            if (!symbol) return null;
-            const selected = selectedSymbolId === symbol.id;
-            return (
-              <button
-                key={`${col}:${row}`}
-                type="button"
-                className="studio-overview-tile"
-                aria-pressed={selected}
-                aria-label={`${symbol.name}, reel ${col + 1}, row ${row + 1}`}
-                disabled={pending}
-                onClick={() => inspect({ kind: "symbol", id: symbol.id })}
-              >
-                <SymbolGlyph symbol={symbol} />
-              </button>
-            );
-          }),
-        )}
-      </div>
-      <div className="studio-overview-footer">
-        <span className="studio-overview-hint">
-          Select a symbol to inspect it
-        </span>
-        <div className="studio-preview-actions">
-          {openPlaytest && (
+        <div className="studio-game-panel-body">
+          {themeKit?.logoAssetId && (
+            <div className="studio-overview-masthead">
+              <GameLogo assetId={themeKit.logoAssetId} />
+            </div>
+          )}
+          <div
+            className="studio-overview-grid"
+            style={gridStyle}
+            data-dense={dense ? "true" : undefined}
+            role="group"
+            aria-label="Game overview grid"
+            data-tour="overview-grid"
+          >
+            {rows.flatMap((rowSymbols, row) =>
+              rowSymbols.map((symbol, col) => {
+                if (layout && !isActive(layout, [col, row])) {
+                  return (
+                    <span
+                      key={`${col}:${row}`}
+                      className="studio-overview-tile-inactive"
+                      role="img"
+                      aria-label={`Inactive reel ${col + 1}, row ${row + 1}`}
+                    />
+                  );
+                }
+                if (!symbol) return null;
+                const selected = selectedSymbolId === symbol.id;
+                return (
+                  <button
+                    key={`${col}:${row}`}
+                    type="button"
+                    className="studio-overview-tile"
+                    aria-pressed={selected}
+                    aria-label={`${symbol.name}, reel ${col + 1}, row ${row + 1}`}
+                    disabled={pending}
+                    onClick={() => inspect({ kind: "symbol", id: symbol.id })}
+                  >
+                    <SymbolGlyph symbol={symbol} />
+                  </button>
+                );
+              }),
+            )}
+          </div>
+          <div className="studio-overview-footer">
+            <span className="studio-overview-hint">
+              {selectedName && selectionCount
+                ? `${selectedName} shows in ${selectionCount} ${selectionCount === 1 ? "place" : "places"}`
+                : "Select a symbol to inspect it"}
+            </span>
             <button
               type="button"
-              className="studio-preview-outline"
-              disabled={pending}
-              onClick={() =>
-                openPlaytest({ fromStage: "game", source: "natural-draft" })
-              }
+              className="button button-secondary"
+              data-tour="overview-shuffle"
+              onClick={() => {
+                setShuffleSeed((seed) => seed + 1);
+                emitTourEvent({ type: "overview:shuffle" });
+              }}
             >
-              ▶ Playtest
+              <span aria-hidden="true">↻</span>{" "}
+              {phone ? "Shuffle" : "Shuffle grid"}
             </button>
-          )}
-          <button
-            type="button"
-            className="studio-preview-soft"
-            data-tour="overview-shuffle"
-            onClick={() => {
-              setShuffleSeed((seed) => seed + 1);
-              emitTourEvent({ type: "overview:shuffle" });
-            }}
-          >
-            Shuffle grid
-          </button>
+          </div>
         </div>
       </div>
+      {phone && <OverviewSummary draft={draft} phone />}
     </div>
   );
 }
@@ -457,7 +536,6 @@ export function SymbolsLibrary(props: EditorProps<LinesDraft>) {
           draft={draft}
           inspect={inspect}
           openWinRules={() => open("Win Rules")}
-          {...(props.openPlaytest ? { openPlaytest: props.openPlaytest } : {})}
         />
       ) : view === "Reels" ? (
         <ReelsEditor {...props} />
@@ -550,7 +628,7 @@ export function SymbolsLibrary(props: EditorProps<LinesDraft>) {
           </p>
         </section>
       )}
-      {view !== "Symbols" && (
+      {(view === "Reels" || view === "Paytable" || view === "Features") && (
         <p className="studio-symbol-note">
           {dimensions.reels}×{dimensions.rows}{" "}
           {source === "independent" ? "independent" : "cyclic"} Lines ·{" "}

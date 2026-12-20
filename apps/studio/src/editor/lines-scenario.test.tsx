@@ -61,6 +61,7 @@ describe("LinesScenario variable dimensions and active-cell payloads", () => {
     expect(parsed.columns[2]?.[4]).not.toBeNull();
 
     // Resizing via preset to 6×4 updates grid, scenario payload, and minLineOptions (1..6).
+    await user.click(screen.getByRole("button", { name: /Grid and layout/u }));
     const panel = screen.getByRole("region", { name: "Grid dimensions" });
     await user.click(within(panel).getByRole("button", { name: "6×4" }));
 
@@ -77,6 +78,7 @@ describe("LinesScenario variable dimensions and active-cell payloads", () => {
     expect(resizedParsed.columns.every((col) => col.length === 4)).toBe(true);
 
     const inspector = screen.getByRole("complementary", { name: "Inspector" });
+    await user.click(screen.getByRole("button", { name: /Line wins/u }));
     const minMatches = within(inspector).getByLabelText("Minimum matches");
     expect(
       within(minMatches)

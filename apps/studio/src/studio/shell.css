@@ -452,6 +452,18 @@
   flex: none;
   gap: 14px;
 }
+.studio-inspector-sheet .studio-inspector-toast {
+  position: sticky;
+  bottom: calc(44px + 14px);
+  left: auto;
+  flex: none;
+  width: 100%;
+}
+
+.studio-inspector-sheet .studio-inspector-toast:empty {
+  display: none;
+}
+
 .studio-inspector-sheet > .button {
   flex: none;
   position: sticky;

@@ -9,10 +9,10 @@ import {
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createStudioDraft } from "../model/draft";
+import { resetToasts, ToastHost } from "../stage-kit/toast";
 import { StudioSavedGameIdProvider } from "../stage-kit/saved-game-id";
 import { decodeLinesDraft, linesAuthoringJson } from "../model/lines-draft";
 import { gameView } from "../model/lines-game-view";
-import { LinesInspector } from "../studio/lines-inspector";
 import { orchardLines } from "../model/lines-starter";
 import { payKey } from "../model/paytable-model";
 import { findOnReel } from "../model/reel-viewing";
@@ -28,6 +28,7 @@ const assetBytes = 131_072;
 const fetchMock = vi.fn<typeof fetch>();
 beforeEach(() => vi.stubGlobal("fetch", fetchMock));
 afterEach(() => {
+  resetToasts();
   fetchMock.mockReset();
   vi.unstubAllGlobals();
 });
@@ -83,9 +84,7 @@ function open({
   const view = render(
     <StudioSavedGameIdProvider gameId={gameId}>
       <SymbolsLibrary {...props} />
-      <aside aria-label="Inspector">
-        <LinesInspector {...props} />
-      </aside>
+      <ToastHost />
     </StudioSavedGameIdProvider>,
   );
   return {
@@ -165,8 +164,9 @@ describe("ThemeKitPanel", () => {
     expect(hex).toHaveValue("#ff00aa");
   });
 
-  it("records one color picker drag as one undo step", () => {
+  it("records one color picker drag as one undo step", async () => {
     const { draft, kit } = open();
+    await userEvent.click(button(/^Win (glow|Glow)/u));
     const picker = screen.getByLabelText("Win glow color");
     for (const value of ["#111111", "#222222", "#333333"])
       fireEvent.input(picker, { target: { value } });
@@ -182,6 +182,7 @@ describe("ThemeKitPanel", () => {
   it("keeps presets available but not logo uploads before the first save", async () => {
     const user = userEvent.setup();
     const { kit } = open();
+    await user.click(button(/^Game logo/u));
     expect(
       screen.getByText("Save this game to upload a game logo."),
     ).toBeVisible();
@@ -207,6 +208,7 @@ describe("ThemeKitPanel", () => {
       ),
     );
     const { draft, kit, container } = open({ gameId: GAME });
+    await user.click(button(/^Game logo/u));
     await user.upload(
       screen.getByLabelText("Upload logo file"),
       new File(["logo"], "logo.png", { type: "image/png" }),
@@ -251,9 +253,6 @@ describe("ThemeKitPanel", () => {
 describe("ThemeKitInspector", () => {
   it("stays on the Theme tab whatever is selected", () => {
     const { draft } = open();
-    const inspector = within(
-      screen.getByRole("complementary", { name: "Inspector" }),
-    );
     const award = orchardLines.awards[0]!;
     const stop = findOnReel(draft, award.symbolId);
     expect(stop).toBeTruthy();
@@ -263,18 +262,9 @@ describe("ThemeKitInspector", () => {
       stop!,
     ]) {
       act(() => draft.select(selection));
-      expect(
-        inspector.getByRole("heading", { name: "Studio Slate" }),
-      ).toBeVisible();
+      expect(screen.getByRole("heading", { name: "Accent" })).toBeVisible();
     }
-    expect(
-      inspector.getByText(
-        "Math purity preserved — visual edits never change mathHash",
-      ),
-    ).toBeVisible();
-    expect(
-      inspector.getByText("Save this game to store artwork."),
-    ).toBeVisible();
+    expect(screen.getByText("The theme never changes the math.")).toBeVisible();
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -309,6 +299,7 @@ describe("ThemeKitInspector", () => {
         themeKit: { ...themePresets["obsidian-gold"], logoAssetId: C },
       },
     });
+    await user.click(button(/^Game logo/u));
     expect(
       await screen.findByText("3 / 32 assets · 0.38 / 4 MiB"),
     ).toBeVisible();
@@ -316,6 +307,13 @@ describe("ThemeKitInspector", () => {
     expect(within(unused).getAllByRole("listitem")).toHaveLength(1);
 
     await user.click(button(/Delete unused asset PNG 32 × 32, aaaaaaaa/u));
+    expect(
+      fetchMock.mock.calls.some(([, init]) => init?.method === "DELETE"),
+    ).toBe(false);
+    await user.click(button("Cancel"));
+    expect(within(unused).getAllByRole("listitem")).toHaveLength(1);
+    await user.click(button(/Delete unused asset PNG 32 × 32, aaaaaaaa/u));
+    await user.click(button("Delete artwork"));
     expect(
       await screen.findByText("2 / 32 assets · 0.25 / 4 MiB"),
     ).toBeVisible();
@@ -341,11 +339,13 @@ describe("ThemeKitInspector", () => {
       return Promise.resolve(list(assets));
     });
     const { draft } = open({ gameId: GAME });
+    await user.click(button(/^Game logo/u));
     await screen.findByText("2 / 32 assets · 0.25 / 4 MiB");
     await user.click(button("Neon Arcade"));
     expect(draft.dirty.get()).toBe(true);
 
     await user.click(button(/^Delete unused asset/u));
+    await user.click(button("Delete artwork"));
     expect(
       await screen.findByText("1 / 32 assets · 0.13 / 4 MiB"),
     ).toBeVisible();
@@ -369,10 +369,13 @@ describe("ThemeKitInspector", () => {
       ),
     );
     const { draft } = open({ gameId: GAME });
+    await user.click(button(/^Game logo/u));
     await screen.findByText("1 / 32 assets · 0.13 / 4 MiB");
     await user.click(button("Neon Arcade"));
     await user.click(button(/^Delete unused asset/u));
+    await user.click(button("Delete artwork"));
     await screen.findByRole("alert");
+    await user.click(button("Cancel"));
 
     assets = [item(A, true), item(B, false), item(C, true)];
     await user.click(button("Refresh artwork storage"));
@@ -405,9 +408,11 @@ describe("ThemeKitInspector", () => {
       });
     });
     const { draft } = open({ gameId: GAME });
+    await user.click(button(/^Game logo/u));
     await user.click(
       await screen.findByRole("button", { name: /^Delete unused asset/u }),
     );
+    await user.click(button("Delete artwork"));
     await waitFor(() => expect(respond).toBeDefined());
     await user.click(button("Neon Arcade"));
     const beforeSave = lists().length;
@@ -438,7 +443,24 @@ describe("ThemeKitInspector", () => {
       ),
     );
     open({ gameId: GAME });
+    await user.click(button(/^Game logo/u));
     await user.click(await screen.findByRole("button", { name: /^Delete/u }));
+    await user.click(button("Delete artwork"));
     expect(await screen.findByRole("alert")).toHaveTextContent(message);
   });
+});
+
+it("offers Undo for theme reset and leaves later changes alone", async () => {
+  const user = userEvent.setup();
+  const { kit } = open();
+  await user.click(button("Obsidian Gold"));
+  await user.click(button("Reset to Studio Slate"));
+  expect(screen.getByText("Theme reset to Studio Slate")).toBeVisible();
+  await user.click(button("Undo"));
+  expect(kit()?.presetId).toBe("obsidian-gold");
+
+  await user.click(button("Reset to Studio Slate"));
+  await user.click(button("Neon Arcade"));
+  await user.click(button("Undo"));
+  expect(kit()?.presetId).toBe("neon-arcade");
 });

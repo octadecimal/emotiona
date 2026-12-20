@@ -7,14 +7,12 @@ import { TargetInspector } from "../targets/live-mix-inspector";
 import { useStudioValue } from "../model/draft";
 import { gameView } from "../model/lines-game-view";
 import type { LinesDraft } from "../model/lines-draft";
-import { ScenarioInspector } from "../editor/lines-scenario";
-import { PathInspector } from "../editor/paylines";
 import { paySelection } from "../editor/paytable";
 import { PaytableInspector } from "../editor/paytable-inspector";
 import { ReelInspector, useSelectedStop } from "../editor/reel-inspector";
 import type { EditorProps } from "../model/registry";
 import { SymbolDetails } from "../editor/symbol-inspector";
-import { ThemeKitInspector } from "../editor/theme-kit-inspector";
+import { OverviewSummary } from "../editor/symbols-library";
 
 export function LinesInspector(props: EditorProps<LinesDraft>) {
   const { draft, stage, available } = props;
@@ -48,12 +46,14 @@ export function LinesInspector(props: EditorProps<LinesDraft>) {
       )}
       {(gameAvailable || gamePending) && (isGame || gamePending) && (
         <div hidden={!gameAvailable || !isGame || targetPending}>
-          {view === "Theme" ? (
-            <ThemeKitInspector draft={draft} />
-          ) : view === "Paylines" ? (
-            <PathInspector draft={draft} />
-          ) : view === "Win Rules" ? (
-            <ScenarioInspector draft={draft} />
+          {view === "Theme" ||
+          view === "Paylines" ||
+          view === "Win Rules" ? null : view === "Overview" ? (
+            selection?.kind === "symbol" ? (
+              <SymbolDetails {...props} />
+            ) : (
+              <OverviewSummary draft={draft} />
+            )
           ) : award ? (
             <PaytableInspector draft={draft} {...award} />
           ) : position ? (

@@ -6,6 +6,7 @@ import {
   closePhonePanelSheet,
   expectUndoDisabled,
   isPhoneViewport,
+  openRulesGrid,
   openStage,
   openUtilityPanel,
   redoDraft,
@@ -64,8 +65,10 @@ test("keeps the last of eight reels reachable without scrolling the page sideway
 }) => {
   const bank = await openReels(page);
   await page.locator('[data-tour="game-tab-win-rules"]').click();
-  const increase = page.getByRole("button", { name: "Increase reels" });
+  const grid = await openRulesGrid(page);
+  const increase = grid.getByRole("button", { name: "Increase reels" });
   for (let index = 0; index < 3; index += 1) await increase.click();
+  await closePhonePanelSheet(page);
   await page.getByRole("button", { name: "Reels", exact: true }).click();
   const last = bank.getByRole("button", { name: /^Reel 8, stop 2,/u });
   if (hasTouch) {
@@ -696,7 +699,10 @@ test("recovers an all-zero dormant source after remapping its last weighted symb
     name: "Reel 1, row 1",
     exact: true,
   });
-  await expect(position).toHaveText("·");
+  await expect(position).toBeEmpty();
+  await expect(
+    page.getByText(/Each position draws an independent cell/u),
+  ).toBeVisible();
   await view("Symbols").click();
   await view("Cherry").click();
   await closePhonePanelSheet(page);

@@ -318,19 +318,17 @@ Rules:
 
 ### Slice 10: Game › Overview, Paylines, Win rules and Theme
 
-- **Status:** in progress
+- **Status:** merged in #530
 - **Merge:** on green
 - **Depends on:** Slice 4 and Slice 5
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/474 (100feeaccb53beabe04d49b4f7a9c78ca47b82f1) on Dec 19, 2026.
+Overview shows themed reels and a linked game summary. Paylines, Win rules and Theme use rows and the shared inspector, with a sheet for phone edits.
 
-Mockup: [Game › Overview, Paylines, Win rules and Theme](mockups/studio-redesign/10.html)
+Rules:
 
-**Outcome** The four remaining Game sections follow the list-and-inspector pattern. Features is unchanged (Decision 18).
-
-**Changes for members** Overview as a full page, the paylines board and editor, the win-rules grid and the theme-kit panel take the layout of Symbols, Reels and Paytable: one panel of content, with the selection in the inspector or a sheet. A win rule has one editor (Decision 42). Paylines says how the game pays when it has no lines (Decision 43). Four duplicate controls go (Decision 44), and deleting artwork asks first (Decision 45).
-
-**Verify** Standard checks, with `studio-paths-preview.spec.ts`, `studio-topology-preview.spec.ts`, `studio-visual-kit.spec.ts` and `studio-tour.spec.ts`. Disable a payline, change a win rule and a theme colour, then undo, redo, save and reopen.
+- Keep line-set actions with the list and edits to a selected line in the inspector. Games without paylines explain how their rules pay and keep Add line and Load preset.
+- Edit each win rule in one inspector. Valid direction, minimum-match and award edits apply immediately to committed rules. A buffered rule change owns Apply win rules and Discard until it is settled.
+- Edit each theme color or the game logo through its inspector. Confirm permanent deletion of unused artwork.
 
 ### Slice 11: Targets › Payout mix
 

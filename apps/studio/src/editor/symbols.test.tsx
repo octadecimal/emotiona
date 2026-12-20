@@ -311,7 +311,7 @@ it("renders dynamic grid badges, staggered inactive overview tiles, quick link t
     />,
   );
 
-  const grid = screen.getByRole("group", { name: "Game overview grid" });
+  const grid = await screen.findByRole("group", { name: "Game overview grid" });
   expect(grid.style.getPropertyValue("--grid-reels")).toBe("6");
   expect(grid).toHaveAttribute("data-dense", "true");
   const inactiveTile = within(grid).getByRole("img", {
@@ -320,7 +320,7 @@ it("renders dynamic grid badges, staggered inactive overview tiles, quick link t
   expect(inactiveTile).toBeVisible();
   expect(inactiveTile).toHaveClass("studio-overview-tile-inactive");
   expect(inactiveTile).not.toHaveClass("studio-overview-tile");
-  expect(screen.getByText(/6×5 cyclic Lines · 6 reels/)).toBeVisible();
+  expect(screen.getByRole("heading", { name: "Game overview" })).toBeVisible();
 
   const quickLink = screen.getByRole("button", {
     name: /Grid dimensions 6×5, open Win Rules/i,
@@ -350,6 +350,7 @@ it("renders dynamic grid badges, staggered inactive overview tiles, quick link t
       name: /Grid dimensions 6×5, open Win Rules/i,
     }),
   );
+  await user.click(screen.getByRole("button", { name: /Grid and layout/u }));
   expect(screen.getByRole("region", { name: "Grid dimensions" })).toBeVisible();
   vi.restoreAllMocks();
 });

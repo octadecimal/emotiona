@@ -1,11 +1,11 @@
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type { GridDimensions } from "../round-contract/composed";
-import { activeCells, isActive } from "../round-contract/topology";
+import { isActive } from "../round-contract/topology";
 import type { Layout } from "../round-contract/topology";
 import {
   betweenModes,
   choice,
-  directions,
+  stackingModes,
   dispositionLabel,
 } from "../round-contract/win-rules";
 import type { WinRules } from "../round-contract/win-rules";
@@ -15,15 +15,20 @@ import { StageInspector, useStageInspector } from "../stage-kit/inspector-slot";
 import {
   activeLines,
   draftDimensions,
+  draftActiveCellCount,
   isDefaultDimensions,
   linesAuthoringJson,
 } from "../model/lines-draft";
 import type { LinesDraft, LinesSymbol } from "../model/lines-draft";
-import { gameView } from "../model/lines-game-view";
+import { usePhoneLayout } from "../stage-kit/sticky-chrome";
 import { evaluateScenario } from "./lines-scenario-client";
 import type { ScenarioResult } from "./lines-scenario-client";
 import { ModeInheritanceBar } from "../stage-kit/mode-inheritance-bar";
-import { effectiveModeId, resolveModeDraft } from "../model/mode-overrides";
+import {
+  effectiveModeId,
+  linesMode,
+  resolveModeDraft,
+} from "../model/mode-overrides";
 import { PathBoard, PathOverlay } from "./path-board";
 import type { EditorProps } from "../model/registry";
 import { emitTourEvent } from "../stage-kit/signals";
@@ -33,7 +38,16 @@ import {
   editableWinRules,
   winRuleLabels,
   winRulesBuffer,
-  WinRulesEditor,
+  addWinRule,
+  firstRuleFieldIssue,
+  ownsPendingWinRules,
+  RulesCandidateBudget,
+  RulesGridSettings,
+  RuleFields,
+  stageWinRules,
+  SymbolEffects,
+  winRulesError,
+  winRulesKey,
 } from "./win-rules-editor";
 
 type Draft = EditorProps<LinesDraft>["draft"];
@@ -211,263 +225,6 @@ function ruleDescription(
   }
 }
 
-function QuickAwardField({
-  label,
-  value,
-  disabled = false,
-  onCommit,
-}: {
-  label: string;
-  value: string;
-  disabled?: boolean;
-  onCommit: (next: string) => void;
-}) {
-  const [text, setText] = useState(value);
-  return (
-    <label>
-      {label}
-      <input
-        type="number"
-        min="0.1"
-        step="0.1"
-        required
-        disabled={disabled}
-        value={text}
-        onChange={(event) => {
-          const next = event.currentTarget.value;
-          setText(next);
-        }}
-        onBlur={() => {
-          if (!disabled && text.trim() && text !== value) onCommit(text.trim());
-        }}
-        onKeyDown={(event) => {
-          if (
-            !disabled &&
-            event.key === "Enter" &&
-            text.trim() &&
-            text !== value
-          ) {
-            event.preventDefault();
-            onCommit(text.trim());
-          }
-        }}
-      />
-    </label>
-  );
-}
-
-function ScenarioStageInspector({
-  rule,
-  reels,
-  symbols,
-  activeLineCount,
-  resultSummary,
-  ruleAwardText,
-  error,
-  readOnly,
-  modeLabel,
-  onUpdateRule,
-  editLines,
-  openPaytable,
-}: {
-  rule: Rule;
-  reels: number;
-  symbols: ReadonlyMap<string, LinesSymbol>;
-  activeLineCount: number;
-  resultSummary: string;
-  ruleAwardText: string;
-  error: string;
-  readOnly: boolean;
-  modeLabel: string;
-  onUpdateRule: (label: string, patch: Partial<Rule>) => void;
-  editLines: () => void;
-  openPaytable: () => void;
-}) {
-  const title = ruleTitle(rule, symbols);
-  const minLineOptions = Array.from({ length: reels }, (_, index) => index + 1);
-  const lineMinValue = Math.max(1, Math.min(reels, rule.minimum));
-
-  return (
-    <div className="studio-path-inspector">
-      <h2>{title}</h2>
-      <div className="studio-path-rule-pill">● Enabled</div>
-      <div className="studio-preview-line">
-        {rule.kind === "line" ? (
-          <>
-            <h3>Base lines</h3>
-            <button
-              type="button"
-              className="studio-preview-outline studio-preview-full"
-              onClick={editLines}
-            >
-              Edit {activeLineCount} active lines →
-            </button>
-            <label>
-              Direction
-              <select
-                value={rule.direction}
-                disabled={readOnly}
-                onChange={(event) =>
-                  onUpdateRule("Change win rule direction", {
-                    direction: choice(event.currentTarget.value, directions),
-                  })
-                }
-              >
-                {directions.map((option) => (
-                  <option key={option} value={option}>
-                    {winRuleLabels[option]}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              Minimum matches
-              <select
-                value={String(lineMinValue)}
-                disabled={readOnly}
-                onChange={(event) => {
-                  const minimum = Number(event.currentTarget.value);
-                  if (
-                    Number.isInteger(minimum) &&
-                    minimum >= 1 &&
-                    minimum <= reels
-                  )
-                    onUpdateRule("Change minimum matches", { minimum });
-                }}
-              >
-                {minLineOptions.map((option) => (
-                  <option key={option} value={option}>
-                    {option}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <p>
-              {readOnly
-                ? `Inherited from Base game. Override ${modeLabel} win rules to edit.`
-                : "Each enabled line uses its longest match. A disabled award pays zero."}
-            </p>
-          </>
-        ) : rule.kind === "ways" ? (
-          <>
-            <h3>All ways</h3>
-            <p>{ruleDescription(rule, symbols)}</p>
-            <label>
-              Direction
-              <select
-                value={rule.direction}
-                disabled={readOnly}
-                onChange={(event) =>
-                  onUpdateRule("Change win rule direction", {
-                    direction: choice(event.currentTarget.value, directions),
-                  })
-                }
-              >
-                {directions.map((option) => (
-                  <option key={option} value={option}>
-                    {winRuleLabels[option]}
-                  </option>
-                ))}
-              </select>
-            </label>
-            {rule.awards.map((award, index) => (
-              <QuickAwardField
-                key={`${rule.id}:${award.count}:${award.amount}`}
-                label={
-                  rule.awards.length > 1
-                    ? `Award × (${award.count} hits)`
-                    : "Award ×"
-                }
-                value={award.amount}
-                disabled={readOnly}
-                onCommit={(amount) =>
-                  onUpdateRule("Update grid award", {
-                    awards: rule.awards.map((entry, offset) =>
-                      offset === index ? { ...entry, amount } : entry,
-                    ),
-                  })
-                }
-              />
-            ))}
-          </>
-        ) : (
-          <>
-            <p>{ruleDescription(rule, symbols)}</p>
-            {rule.awards.map((award, index) => (
-              <QuickAwardField
-                key={`${rule.id}:${award.count}:${award.amount}`}
-                label={
-                  rule.awards.length > 1
-                    ? `Award × (${award.count} hits)`
-                    : "Award ×"
-                }
-                value={award.amount}
-                disabled={readOnly}
-                onCommit={(amount) =>
-                  onUpdateRule("Update grid award", {
-                    awards: rule.awards.map((entry, offset) =>
-                      offset === index ? { ...entry, amount } : entry,
-                    ),
-                  })
-                }
-              />
-            ))}
-          </>
-        )}
-      </div>
-      {error && (
-        <p role="alert" className="studio-path-warning">
-          {error}
-        </p>
-      )}
-      <div className="studio-preview-line">
-        <h3>Test result</h3>
-        <p>{resultSummary}</p>
-        <div className="studio-path-row">
-          <span>Rule award</span>
-          <b>{ruleAwardText}</b>
-        </div>
-      </div>
-      {(rule.kind === "line" || rule.kind === "ways") && (
-        <button
-          type="button"
-          className="studio-preview-outline studio-preview-full"
-          onClick={openPaytable}
-        >
-          Open paytable →
-        </button>
-      )}
-      <p>Manual test only. This grid may not occur on the current strips.</p>
-    </div>
-  );
-}
-
-export function ScenarioInspector({ draft }: { draft: Draft }) {
-  const view = useStudioValue(gameView(draft));
-  const { value: rootValue } = useStudioValue(draft.revision);
-  const storedMode = useStudioValue(draft.mode);
-  const value = resolveModeDraft(
-    rootValue,
-    effectiveModeId(rootValue, storedMode),
-  ).draft;
-  if (view === "Win Rules") return null;
-  return (
-    <div className="studio-path-inspector">
-      <h3>Win Rules</h3>
-      {value.winRules ? (
-        <p>
-          {value.winRules.rules.length} rules ·{" "}
-          {value.winRules.layout
-            ? activeCells(value.winRules.layout).length + " active cells"
-            : activeLines(value.lines).length + " enabled paths"}
-        </p>
-      ) : (
-        <p>{activeLines(value.lines).length} enabled paths · Left to right</p>
-      )}
-    </div>
-  );
-}
-
 type Evaluation = { body: string } & (
   { result: ScenarioResult } | { error: string }
 );
@@ -489,10 +246,14 @@ export function LinesScenario({
   );
   const value = resolved.draft;
   const readOnly = resolved.isChild && resolved.inherited.winRules;
-  const { openInspector } = useStageInspector();
+  const { openInspector, closeInspector } = useStageInspector();
+  const phone = usePhoneLayout();
   const views = scenarioView(draft);
   const buffer = winRulesBuffer(draft);
-  const pendingRules = useStudioValue(buffer);
+  const bufferedRules = useStudioValue(buffer);
+  const draftPending = useStudioValue(draft.pending);
+  const ownsPending = ownsPendingWinRules(draft);
+  const pendingRules = ownsPending ? bufferedRules : undefined;
   const settings = editableWinRules(
     value.winRules,
     readOnly ? undefined : pendingRules,
@@ -504,6 +265,43 @@ export function LinesScenario({
   const [attempt, setAttempt] = useState(0);
   const [evaluation, setEvaluation] = useState<Evaluation>();
   const [ruleError, setRuleError] = useState("");
+  const [selectedSymbol, selectSymbol] = useState<string>();
+  const [pane, setPane] = useState<"rule" | "grid" | "symbols" | "matches">(
+    "rule",
+  );
+  const applyError = useStudioValue(winRulesError(draft));
+  const inspectorRef = useRef<HTMLDivElement>(null);
+
+  const revealApplyError = useEffectEvent(() => {
+    if (!applyError?.field) return;
+    if (applyError.ruleId) {
+      views.selectedRuleId.set(applyError.ruleId);
+      setPane("rule");
+    } else if (applyError.symbolId) {
+      selectSymbol(applyError.symbolId);
+      setPane("symbols");
+    }
+    openInspector();
+    let frame: number;
+    let attempts = 0;
+    function focusError() {
+      const input = inspectorRef.current?.querySelector<HTMLElement>(
+        `[data-win-field="${field}"]`,
+      );
+      if (input && input === document.activeElement) return;
+      if (input?.isConnected) {
+        const details = input.closest("details");
+        if (details) details.open = true;
+        input.focus();
+      }
+      // The shell moves the inspector into the phone dialog, whose tabs receive initial focus.
+      if (++attempts < 12) frame = requestAnimationFrame(focusError);
+    }
+    const field = applyError.field;
+    frame = requestAnimationFrame(focusError);
+    return () => cancelAnimationFrame(frame);
+  });
+  useEffect(() => revealApplyError(), [applyError]);
   const palette = value.symbols.filter(({ enabled }) => enabled);
   const fallback = palette[0]?.id ?? "";
   const symbols = new Map(palette.map((symbol) => [symbol.id, symbol]));
@@ -559,7 +357,9 @@ export function LinesScenario({
   const result = current && "result" in current ? current.result : undefined;
   const displayResult =
     result ??
-    (evaluation && "result" in evaluation ? evaluation.result : undefined);
+    (evaluating && evaluation && "result" in evaluation
+      ? evaluation.result
+      : undefined);
   const trace = displayResult?.trace ?? [];
   const candidates = displayResult?.candidates;
   const ruleWinners =
@@ -571,11 +371,22 @@ export function LinesScenario({
     );
     return match ? [{ lineId: line.lineId, match }] : [];
   });
-  const selectedLine = winners.find(({ lineId }) => lineId === selectedTrace);
+  const selectedLine = trace
+    .flatMap((line) =>
+      line.matches.map((match, index) => ({
+        ...match,
+        key: `line:${line.lineId}:${index}`,
+      })),
+    )
+    .find(({ key }) => key === selectedTrace);
 
   const activeRule =
     settings.rules.find((rule) => rule.id === selectedRuleId) ??
     settings.rules[0];
+  const committed = editableWinRules(value.winRules, undefined);
+  const committedRule = committed.rules.find(
+    ({ id, kind }) => id === activeRule?.id && kind === activeRule.kind,
+  );
   const committedRuleIds = new Set(
     value.winRules?.rules.map((rule) => rule.id) ?? [],
   );
@@ -590,8 +401,12 @@ export function LinesScenario({
   );
 
   function ruleAmount(rule: Rule): bigint | undefined {
-    if (!result) return undefined;
-    if (isClassic) return rule.kind === "line" ? result.total : undefined;
+    if (!displayResult) return undefined;
+    if (isClassic)
+      return rule.kind === "line" &&
+        rule.id === editableWinRules(undefined, undefined).rules[0]?.id
+        ? displayResult.total
+        : undefined;
     if (!committedRuleIds.has(rule.id)) return undefined;
     return ruleWinners
       .filter((candidate) => candidate.ruleId === rule.id)
@@ -599,7 +414,10 @@ export function LinesScenario({
   }
 
   function ruleSummary(rule: Rule): string {
-    if (!result) return "Evaluating grid…";
+    if (rule.kind !== "line" && isClassic)
+      return "Apply win rules to test this rule.";
+    if (!result)
+      return evaluating ? "Evaluating grid…" : "Could not evaluate this grid.";
     if (isClassic) {
       return (
         winners
@@ -631,57 +449,112 @@ export function LinesScenario({
       ? ruleWinners.filter((candidate) => candidate.ruleId === activeRule.id)
       : ruleWinners;
 
-  const overlay = selectedLine
-    ? [selectedLine.match.positions]
-    : winners.map(({ match }) => match.positions);
-  const highlighted = selectedCandidate
-    ? [selectedCandidate.positions]
-    : [...overlay, ...scopedRuleWinners.map(({ positions }) => positions)];
-  const paths = selectedCandidate
-    ? []
-    : [
-        ...(selectedLine ? [] : overlay),
-        ...scopedRuleWinners
-          .filter(({ lineId }) => lineId !== null)
-          .map(({ positions }) => positions),
-      ];
+  const overlays = [
+    ...winners.map(({ match }) => match.positions),
+    ...scopedRuleWinners
+      .filter(({ lineId }) => lineId !== null)
+      .map(({ positions }) => positions),
+  ];
+  const pickedPositions =
+    selectedCandidate?.positions ?? selectedLine?.positions;
+  const highlighted = pickedPositions
+    ? [pickedPositions]
+    : [...overlays, ...scopedRuleWinners.map(({ positions }) => positions)];
+  const overlayLines = pickedPositions ? [] : overlays.slice(0, -1);
+  const overlaySelected = pickedPositions ?? overlays.at(-1);
+  const modeLocked = readOnly || (draftPending && !ownsPending);
 
-  const overlayLines =
-    selectedCandidate || selectedLine ? [] : paths.slice(0, -1);
-  const overlaySelected = selectedCandidate
-    ? selectedCandidate.positions
-    : selectedLine
-      ? selectedLine.match.positions
-      : paths.at(-1);
+  function openPane(next: typeof pane) {
+    setPane(next);
+    openInspector();
+  }
 
-  function updateSettings(
-    label: string,
-    updater: (current: WinRules) => WinRules,
-  ) {
-    if (readOnly) return;
-    const next = updater(settings);
-    if (pendingRules) {
-      buffer.set(next);
-      draft.setPending(true, "game", () => buffer.set(undefined));
-      setRuleError("");
+  function changeSettings(next: WinRules) {
+    if (modeLocked) return;
+    stageWinRules(draft, next);
+    setRuleError("");
+  }
+
+  function nextRule(
+    current: WinRules,
+    patch: Partial<Rule> | ((rule: Rule) => Rule),
+  ): WinRules {
+    return {
+      ...current,
+      rules: current.rules.map((rule) =>
+        rule.id !== activeRule?.id
+          ? rule
+          : typeof patch === "function"
+            ? patch(rule)
+            : { ...rule, ...patch },
+      ),
+    };
+  }
+
+  function immediate(label: string, patch: Partial<Rule>) {
+    if (
+      modeLocked ||
+      !activeRule ||
+      (draft.pending.get() && !ownsPendingWinRules(draft))
+    )
+      return;
+    const next = nextRule(settings, patch);
+    const updated = nextRule(committed, patch);
+    const pendingRule = next.rules.find(({ id }) => id === activeRule.id);
+    const updatedRule = updated.rules.find(({ id }) => id === activeRule.id);
+    const pendingIssue =
+      pendingRule &&
+      firstRuleFieldIssue(
+        pendingRule,
+        dimensions,
+        next.layout,
+        committedRule?.minimum,
+      );
+    if (
+      !committedRule ||
+      !updatedRule ||
+      !pendingRule ||
+      firstRuleFieldIssue(
+        updatedRule,
+        dimensions,
+        committed.layout,
+        committedRule.minimum,
+      ) ||
+      ((patch.awards || patch.minimum !== undefined) &&
+        pendingIssue &&
+        pendingIssue.field !== "priority")
+    ) {
+      changeSettings(next);
       return;
     }
     try {
-      commitWinRules(draft, label, next, resolved.modeId);
+      const updatedKey = winRulesKey(updated);
+      if (updatedKey !== winRulesKey(committed))
+        commitWinRules(draft, label, updated, resolved.modeId);
+      if (pendingRules !== undefined) {
+        if (winRulesKey(next) !== updatedKey) stageWinRules(draft, next);
+        else if (ownsPendingWinRules(draft)) draft.discardPending();
+      }
       setRuleError("");
-    } catch (error) {
+    } catch (cause) {
       setRuleError(
-        error instanceof Error ? error.message : "Check the rule settings.",
+        cause instanceof Error ? cause.message : "Check the rule settings.",
       );
     }
   }
 
+  const ruleTitles = new Map(
+    editableWinRules(value.winRules, undefined).rules.map((rule) => [
+      rule.id,
+      ruleTitle(rule, symbols),
+    ]),
+  );
   const activeRuleAward = activeRule ? ruleAmount(activeRule) : undefined;
 
   return (
     <>
       <section
-        className="studio-preview-card studio-paths"
+        className="studio-game-section studio-paths studio-win-rules"
         data-tour="win-rules-workspace"
         aria-label="Painted scenario"
       >
@@ -694,364 +567,584 @@ export function LinesScenario({
             setRuleError("");
           }}
         />
-        <header className="studio-path-heading">
-          <div>
-            <div className="studio-path-eyebrow">Test grid</div>
-            <h2>{activeRule ? ruleTitle(activeRule, symbols) : "Line wins"}</h2>
+        {pendingRules && (
+          <div className="studio-win-not-applied">
+            <span className="ui-chip">Not applied</span> Apply or discard win
+            rules first.
           </div>
-          <div className="studio-path-award-summary">
-            <span
-              className={`studio-path-spinner${evaluating ? " is-active" : ""}`}
-              aria-hidden="true"
-            />
-            <small>Round award</small>
-            <output
-              className="studio-path-big-win"
-              aria-label="Scenario award"
-              aria-busy={evaluating || undefined}
-              data-evaluating={evaluating ? "true" : undefined}
-            >
-              {displayResult ? formatAmount(displayResult.total) : "—"}
-            </output>
-          </div>
-        </header>
-        <PathBoard
-          label="Scenario grid"
-          tourTarget="win-rules-grid"
-          dimensions={dimensions}
-          overlay={
-            <PathOverlay
+        )}
+        <section className="ui-panel">
+          <header className="studio-game-panel-heading">
+            <h2 className="ui-heading">Test grid</h2>
+            <span className="studio-game-spacer" />
+            <div className="studio-path-award-summary">
+              <span
+                className={`studio-path-spinner${evaluating ? " is-active" : ""}`}
+                aria-hidden="true"
+              />
+              <small>Round award</small>
+              <output
+                className="studio-path-big-win"
+                aria-label="Scenario award"
+                aria-busy={evaluating || undefined}
+                data-evaluating={evaluating ? "true" : undefined}
+              >
+                {displayResult ? formatAmount(displayResult.total) : "—"}
+              </output>
+            </div>
+          </header>
+          <div className="studio-game-panel-body">
+            <PathBoard
+              label="Scenario grid"
+              tourTarget="win-rules-grid"
               dimensions={dimensions}
-              lines={overlayLines}
-              {...(overlaySelected && {
-                selected: overlaySelected,
-                traceKey: overlaySelected
-                  .map(([reel, row]) => `${reel}${row}`)
-                  .join("-"),
-                connectSelected: selectedCandidate
-                  ? selectedCandidate.lineId !== null
-                  : true,
-              })}
-            />
-          }
-          cell={(reel, row, index) => {
-            if (layout && !isActive(layout, [reel, row]))
-              return (
-                <span
-                  key={index}
-                  className="studio-inactive-cell"
-                  role="img"
-                  aria-label={`Inactive reel ${reel + 1}, row ${row + 1}`}
+              overlay={
+                <PathOverlay
+                  dimensions={dimensions}
+                  lines={overlayLines}
+                  {...(overlaySelected && {
+                    selected: overlaySelected,
+                    traceKey: overlaySelected
+                      .map(([reel, row]) => `${reel}${row}`)
+                      .join("-"),
+                    connectSelected: selectedCandidate
+                      ? selectedCandidate.lineId !== null
+                      : true,
+                  })}
                 />
-              );
-            const currentId = activeColumns[reel]?.[row] ?? "";
-            const symbol = symbols.get(currentId);
-            const paying = (
-              selectedCandidate && selectedCandidate.disposition !== "accepted"
-                ? []
-                : highlighted
-            ).some((positions) =>
-              positions.some(
-                ([column, position]) => column === reel && position === row,
-              ),
-            );
-            return (
-              <button
-                key={index}
-                type="button"
-                aria-label={`Reel ${reel + 1}, row ${row + 1}, ${symbol?.name ?? "empty"}${paying ? ", paying" : ""}`}
-                data-paying={paying}
-                data-rejected={
-                  selectedCandidate?.disposition !== "accepted" &&
-                  selectedCandidate?.positions.some(
-                    ([column, position]) => column === reel && position === row,
-                  )
-                }
-                onClick={() => {
-                  emitTourEvent({ type: "win-rules:interact" });
-                  if (currentId === brush) return;
-                  views.columns.set(
-                    activeColumns.map((column, colIndex) =>
-                      colIndex === reel
-                        ? column.map((id, rowIndex) =>
-                            rowIndex === row ? brush : id,
-                          )
-                        : column,
-                    ),
+              }
+              cell={(reel, row, index) => {
+                if (layout && !isActive(layout, [reel, row]))
+                  return (
+                    <span
+                      key={index}
+                      className="studio-inactive-cell"
+                      role="img"
+                      aria-label={`Inactive reel ${reel + 1}, row ${row + 1}`}
+                    />
                   );
+                const currentId = activeColumns[reel]?.[row] ?? "";
+                const symbol = symbols.get(currentId);
+                const paying = highlighted.some((positions) =>
+                  positions.some(
+                    ([column, position]) => column === reel && position === row,
+                  ),
+                );
+                return (
+                  <button
+                    key={index}
+                    type="button"
+                    aria-label={`Reel ${reel + 1}, row ${row + 1}, ${symbol?.name ?? "empty"}${paying ? ", paying" : ""}`}
+                    data-paying={paying}
+                    data-rejected={
+                      paying &&
+                      (selectedCandidate?.disposition ??
+                        selectedLine?.disposition ??
+                        "accepted") !== "accepted"
+                    }
+                    onClick={() => {
+                      emitTourEvent({ type: "win-rules:interact" });
+                      if (currentId === brush) return;
+                      views.columns.set(
+                        activeColumns.map((column, colIndex) =>
+                          colIndex === reel
+                            ? column.map((id, rowIndex) =>
+                                rowIndex === row ? brush : id,
+                              )
+                            : column,
+                        ),
+                      );
+                    }}
+                  >
+                    {symbol && <SymbolGlyph symbol={symbol} />}
+                  </button>
+                );
+              }}
+            />
+            <div className="studio-path-heading studio-path-paint-row">
+              <div
+                className="studio-preview-actions studio-path-brush"
+                role="group"
+                aria-label="Paint symbol"
+              >
+                <small className="studio-game-desktop">Paint</small>
+                {palette.map((symbol) => (
+                  <button
+                    key={symbol.id}
+                    type="button"
+                    className={
+                      brush === symbol.id ? "studio-preview-soft" : undefined
+                    }
+                    aria-label={`Paint ${symbol.name}`}
+                    title={symbol.name}
+                    aria-pressed={brush === symbol.id}
+                    onClick={() => views.brush.set(symbol.id)}
+                  >
+                    <SymbolGlyph symbol={symbol} />
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                className="button button-secondary studio-win-reset-grid"
+                aria-label="Reset grid"
+                onClick={() => {
+                  views.columns.set(
+                    buildSampleColumns(dimensions, palette, layout),
+                  );
+                  views.trace.set(undefined);
                 }}
               >
-                {symbol && <SymbolGlyph symbol={symbol} />}
+                <span aria-hidden="true">↻</span>
+                <span className="studio-game-desktop">Reset grid</span>
               </button>
-            );
-          }}
-        />
-        <div className="studio-path-heading studio-path-paint-row">
+            </div>
+            <p className="studio-path-tip">
+              Choose a symbol, then select a position. This grid may never
+              occur, and doesn't count toward seed quotas.
+            </p>
+            {evaluating && (
+              <span className="studio-preview-sr-only" role="status">
+                Evaluating grid…
+              </span>
+            )}
+            {current && "error" in current && (
+              <div>
+                <p role="alert" className="studio-path-warning">
+                  Could not evaluate this grid. Your rules are unchanged.
+                </p>
+                <button
+                  type="button"
+                  className="studio-preview-outline"
+                  onClick={() => {
+                    setEvaluation(undefined);
+                    setAttempt((value) => value + 1);
+                  }}
+                >
+                  Try again
+                </button>
+              </div>
+            )}
+          </div>
+        </section>
+        {applyError && (
+          <p role="alert" className="studio-path-warning">
+            {applyError.field
+              ? "Check the highlighted fields before applying win rules."
+              : applyError.message}
+          </p>
+        )}
+        <section className="ui-panel">
+          <header className="studio-game-panel-heading">
+            <h2 className="ui-heading">Rules</h2>
+            <small>
+              {settings.rules.length}{" "}
+              {settings.rules.length === 1 ? "rule" : "rules"}
+            </small>
+            <span className="studio-game-spacer" />
+            {!resolved.isChild &&
+              isDefaultDimensions(dimensions) &&
+              value.winRules &&
+              !value.freeSpins &&
+              !value.holdSpin &&
+              !value.gridEffects && (
+                <button
+                  type="button"
+                  className="button button-secondary"
+                  disabled={draftPending}
+                  onClick={() => {
+                    if (
+                      draft.pending.get() ||
+                      draft.mode.get() !== linesMode.id
+                    )
+                      return;
+                    draft.edit("Restore classic line wins", (current) => ({
+                      ...current,
+                      winRules: undefined,
+                    }));
+                  }}
+                >
+                  Restore classic line wins
+                </button>
+              )}
+            <button
+              type="button"
+              className="button button-secondary"
+              disabled={modeLocked || settings.rules.length >= 8}
+              onClick={() => {
+                const rule = addWinRule(settings, value);
+                if (!rule) return;
+                changeSettings({
+                  ...settings,
+                  rules: [...settings.rules, rule],
+                });
+                views.selectedRuleId.set(rule.id);
+                views.trace.set(undefined);
+                openPane("rule");
+              }}
+            >
+              <span aria-hidden="true">+</span> Add rule
+            </button>
+          </header>
           <div
-            className="studio-preview-actions studio-path-brush"
+            className="studio-path-ruleset"
             role="group"
-            aria-label="Paint symbol"
+            aria-label="Win rules"
+            data-tour="win-rules-cards"
           >
-            <small>Paint</small>
-            {palette.map((symbol) => (
-              <button
-                key={symbol.id}
-                type="button"
-                className={
-                  brush === symbol.id ? "studio-preview-soft" : undefined
-                }
-                aria-label={`Paint ${symbol.name}`}
-                title={symbol.name}
-                aria-pressed={brush === symbol.id}
-                onClick={() => views.brush.set(symbol.id)}
+            {settings.rules.map((rule) => {
+              const glyph = ruleIconSymbol(rule, symbols, palette);
+              const amt = ruleAmount(rule);
+              const selected = activeRule?.id === rule.id;
+              return (
+                <button
+                  key={rule.id}
+                  type="button"
+                  className="studio-path-rule"
+                  aria-pressed={selected}
+                  onClick={() => {
+                    views.selectedRuleId.set(rule.id);
+                    views.trace.set(undefined);
+                    emitTourEvent({ type: "win-rules:interact" });
+                    openPane("rule");
+                  }}
+                >
+                  {glyph && <SymbolGlyph symbol={glyph} />}
+                  <span className="studio-path-rule-body">
+                    <b>{ruleTitle(rule, symbols)}</b>
+                    <small>{ruleSubtitle(rule, activeLineCount)}</small>
+                  </span>
+                  <span className="studio-path-rule-amt">
+                    {amt !== undefined ? formatAmount(amt) : "—"}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+        <section
+          className="ui-panel studio-win-settings"
+          aria-label="Settings across rules"
+        >
+          <div className="studio-win-resolution">
+            <label>
+              Across rules
+              <select
+                aria-label="Award resolution"
+                disabled={modeLocked}
+                value={settings.between}
+                onChange={(event) => {
+                  const between = choice(
+                    event.currentTarget.value,
+                    betweenModes,
+                  );
+                  if (between !== settings.between)
+                    changeSettings({ ...settings, between });
+                }}
               >
-                <SymbolGlyph symbol={symbol} />
-              </button>
-            ))}
+                <option value="sum">Add all awards</option>
+                <option value="highest">Highest only</option>
+                <option value="priority">First paying rule by priority</option>
+              </select>
+            </label>
+            <label>
+              Stack multipliers
+              <select
+                disabled={modeLocked}
+                value={settings.stack}
+                onChange={(event) => {
+                  const stack = choice(
+                    event.currentTarget.value,
+                    stackingModes,
+                  );
+                  if (stack !== settings.stack)
+                    changeSettings({ ...settings, stack });
+                }}
+              >
+                {stackingModes.map((stack) => (
+                  <option key={stack} value={stack}>
+                    {winRuleLabels[stack]}
+                  </option>
+                ))}
+              </select>
+            </label>
           </div>
           <button
             type="button"
-            className="studio-preview-outline"
-            onClick={() => {
-              views.columns.set(
-                buildSampleColumns(dimensions, palette, layout),
-              );
-              views.trace.set(undefined);
-            }}
+            className="studio-game-detail-row"
+            onClick={() => openPane("symbols")}
           >
-            Reset grid
+            <span>Symbol behavior</span>
+            <b>
+              {settings.wilds.length || settings.multipliers.length
+                ? `${settings.wilds.length} wild · ${settings.multipliers.length} multiplier`
+                : "No wilds or multipliers"}
+            </b>
+            <span aria-hidden="true">›</span>
           </button>
-        </div>
-        <p className="studio-path-tip">
-          Choose a symbol, then select a grid position. Manual scenarios can use
-          unreachable grids and do not count toward seed quotas.
-        </p>
-        {evaluating && (
-          <span className="studio-preview-sr-only" role="status">
-            Evaluating grid…
-          </span>
-        )}
-        {current && "error" in current && (
-          <div>
-            <p role="alert" className="studio-path-warning">
-              {current.error}
-            </p>
-            <button
-              type="button"
-              className="studio-preview-outline"
-              onClick={() => {
-                setEvaluation(undefined);
-                setAttempt((value) => value + 1);
-              }}
-            >
-              Retry evaluation
-            </button>
-          </div>
-        )}
-        <div
-          className="studio-path-ruleset"
-          role="group"
-          aria-label="Win rules"
-          data-tour="win-rules-cards"
-        >
-          {settings.rules.map((rule) => {
-            const glyph = ruleIconSymbol(rule, symbols, palette);
-            const amt = ruleAmount(rule);
-            const selected = activeRule?.id === rule.id;
-            return (
-              <button
-                key={rule.id}
-                type="button"
-                className="studio-path-rule"
-                aria-pressed={selected}
-                onClick={() => {
-                  views.selectedRuleId.set(rule.id);
-                  views.trace.set(undefined);
-                  emitTourEvent({ type: "win-rules:interact" });
-                  openInspector();
-                }}
-              >
-                {glyph && <SymbolGlyph symbol={glyph} />}
-                <span className="studio-path-rule-body">
-                  <b>{ruleTitle(rule, symbols)}</b>
-                  <small>{ruleSubtitle(rule, activeLineCount)}</small>
-                </span>
-                <span className="studio-path-rule-amt">
-                  {amt !== undefined ? formatAmount(amt) : "—"}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-        <div className="studio-preview-line studio-path-heading">
-          <b>Across rules</b>
-          <select
-            aria-label="Award resolution"
-            disabled={readOnly}
-            value={settings.between}
-            onChange={(event) => {
-              const between = choice(event.currentTarget.value, betweenModes);
-              if (between === settings.between) return;
-              updateSettings("Change award resolution", (current) => ({
-                ...current,
-                between,
-              }));
-            }}
+          <button
+            type="button"
+            className="studio-game-detail-row"
+            onClick={() => openPane("grid")}
           >
-            <option value="sum">Add all awards</option>
-            <option value="highest">Highest only</option>
-            <option value="priority">First paying rule by priority</option>
-          </select>
-        </div>
-        <div className="studio-preview-line studio-path-disclosures">
-          <WinRulesEditor draft={draft} value={value} resolved={resolved} />
-          {displayResult &&
-            (trace.length > 0 || (candidates && candidates.length > 0)) && (
-              <section
-                className="studio-scenario-trace"
-                aria-label="Evaluation trace"
-              >
-                {candidates && candidates.length > 0 && (
-                  <details>
-                    <summary>Rule match details</summary>
-                    <ul>
-                      {candidates.map((candidate) => (
-                        <li key={candidate.id}>
-                          <button
-                            type="button"
-                            aria-pressed={
-                              selectedCandidate?.id === candidate.id
-                            }
-                            onClick={() =>
-                              views.trace.set(
-                                selectedTrace === candidate.id
-                                  ? undefined
-                                  : candidate.id,
-                              )
-                            }
-                          >
-                            {candidate.ruleId} ·{" "}
-                            {symbols.get(candidate.symbolId)?.name ??
-                              candidate.symbolId}{" "}
-                            · {candidate.positions.length} positions ·{" "}
-                            {formatAmount(candidate.amount)} ·{" "}
-                            {dispositionLabel[candidate.disposition]}
-                          </button>
-                          {candidate.bonuses.length > 0 && (
-                            <small>
-                              {formatAmount(candidate.base)} at{" "}
-                              {candidate.multiplier.toString()}× · bonuses{" "}
-                              {candidate.bonuses
-                                .map(
-                                  ({ position: [reel, row], factor }) =>
-                                    factor +
-                                    "× at reel " +
-                                    (reel + 1) +
-                                    ", row " +
-                                    (row + 1),
-                                )
-                                .join("; ")}
-                            </small>
-                          )}
-                        </li>
-                      ))}
-                    </ul>
-                  </details>
-                )}
-                {trace.length > 0 && (
-                  <details>
-                    <summary>Line match details</summary>
-                    {winners.length > 0 && (
-                      <div className="studio-scenario-winners">
-                        {winners.map(({ lineId, match }) => (
-                          <button
-                            key={lineId}
-                            type="button"
-                            aria-pressed={selectedLine?.lineId === lineId}
-                            onClick={() =>
-                              views.trace.set(
-                                selectedTrace === lineId ? undefined : lineId,
-                              )
-                            }
-                          >
-                            <span>
-                              {lineNames.get(lineId)} ·{" "}
-                              {symbols.get(match.symbolId)?.name ??
-                                match.symbolId}{" "}
-                              × {match.count}
-                            </span>
-                            <strong>{formatAmount(match.amount)}</strong>
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                    <ul>
-                      {(selectedLine
-                        ? trace.filter(
-                            ({ lineId }) => lineId === selectedLine.lineId,
-                          )
-                        : trace
-                      ).map((line) => (
-                        <li key={line.lineId}>
-                          <strong>
-                            {lineNames.get(line.lineId)} · {line.matchedPrefix}{" "}
-                            matching
-                          </strong>
-                          {line.matches.length ? (
-                            <ul>
-                              {line.matches.map((match) => (
-                                <li key={match.count}>
-                                  {match.count} positions ·{" "}
-                                  {formatAmount(match.amount)} ·{" "}
-                                  {match.disposition === "accepted"
-                                    ? "Paid"
-                                    : match.disposition === "stable-tie"
-                                      ? "Shorter tied match"
-                                      : "Lower award"}
-                                </li>
-                              ))}
-                            </ul>
-                          ) : (
-                            " · No qualifying award"
-                          )}
-                        </li>
-                      ))}
-                    </ul>
-                  </details>
-                )}
-              </section>
-            )}
-        </div>
+            <span>Grid and layout</span>
+            <b>
+              {dimensions.reels}×{dimensions.rows} ·{" "}
+              {draftActiveCellCount(value)} cells
+            </b>
+            <span aria-hidden="true">›</span>
+          </button>
+          <RulesCandidateBudget value={value} settings={settings} />
+          <button
+            type="button"
+            className="studio-game-detail-row studio-game-phone"
+            onClick={() => openPane("matches")}
+          >
+            <span>Matches</span>
+            <b>{ruleWinners.length + winners.length} paid</b>
+            <span aria-hidden="true">›</span>
+          </button>
+        </section>
       </section>
-      {activeRule && (
-        <StageInspector title="Inspector">
-          <ScenarioStageInspector
-            rule={activeRule}
-            reels={dimensions.reels}
-            symbols={symbols}
-            activeLineCount={activeLineCount}
-            resultSummary={ruleSummary(activeRule)}
-            ruleAwardText={
-              activeRuleAward !== undefined
-                ? formatAmount(activeRuleAward)
-                : "—"
-            }
-            error={ruleError}
-            readOnly={readOnly}
-            modeLabel={resolved.modeLabel}
-            onUpdateRule={(label, patch) =>
-              updateSettings(label, (current) => ({
-                ...current,
-                rules: current.rules.map((entry) =>
-                  entry.id === activeRule.id ? { ...entry, ...patch } : entry,
-                ),
-              }))
-            }
-            editLines={editLines}
-            openPaytable={openPaytable}
-          />
-        </StageInspector>
-      )}
+      <StageInspector title="Inspector">
+        <div
+          ref={inspectorRef}
+          className="studio-path-inspector studio-win-inspector"
+        >
+          {!phone && (
+            <div
+              className="studio-preview-actions studio-win-inspector-tabs"
+              role="group"
+              aria-label="Win rules inspector views"
+            >
+              <button
+                type="button"
+                className="button button-secondary"
+                aria-pressed={pane !== "matches"}
+                onClick={() => setPane("rule")}
+              >
+                Rule settings
+              </button>
+              <button
+                type="button"
+                className="button button-secondary"
+                aria-pressed={pane === "matches"}
+                onClick={() => setPane("matches")}
+              >
+                Matches
+              </button>
+            </div>
+          )}
+          {pane === "grid" ? (
+            <>
+              <h2 className="ui-heading">Grid and layout</h2>
+              <RulesGridSettings
+                draft={draft}
+                value={value}
+                resolved={resolved}
+                settings={settings}
+              />
+            </>
+          ) : pane === "symbols" ? (
+            <fieldset disabled={modeLocked}>
+              <h2 className="ui-heading">Symbol behavior</h2>
+              <SymbolEffects
+                symbols={palette}
+                settings={settings}
+                change={changeSettings}
+                selected={selectedSymbol}
+                select={selectSymbol}
+              />
+            </fieldset>
+          ) : pane === "matches" ? (
+            <section
+              className="studio-scenario-trace"
+              aria-label="Evaluation trace"
+            >
+              <h2 className="ui-heading">Matches on the test grid</h2>
+              <p>Select one to show only its path.</p>
+              {trace.length === 0 && !candidates?.length && (
+                <p>No matches on this grid.</p>
+              )}
+              {candidates?.map((candidate) => (
+                <div key={candidate.id}>
+                  <button
+                    type="button"
+                    aria-pressed={selectedTrace === candidate.id}
+                    onClick={() => {
+                      views.trace.set(
+                        selectedTrace === candidate.id
+                          ? undefined
+                          : candidate.id,
+                      );
+                      if (phone) closeInspector();
+                    }}
+                  >
+                    {lineNames.get(candidate.lineId ?? "") ??
+                      ruleTitles.get(candidate.ruleId) ??
+                      "Rule"}{" "}
+                    ·{" "}
+                    {symbols.get(candidate.symbolId)?.name ??
+                      candidate.symbolId}{" "}
+                    · {candidate.positions.length} positions ·{" "}
+                    {formatAmount(candidate.amount)} ·{" "}
+                    {dispositionLabel[candidate.disposition]}
+                  </button>
+                  {candidate.bonuses.length > 0 && (
+                    <small>
+                      {formatAmount(candidate.base)} at{" "}
+                      {candidate.multiplier.toString()}× · bonuses{" "}
+                      {candidate.bonuses
+                        .map(
+                          ({ position: [reel, row], factor }) =>
+                            `${factor}× at reel ${reel + 1}, row ${row + 1}`,
+                        )
+                        .join(" · ")}
+                    </small>
+                  )}
+                </div>
+              ))}
+              {trace.map((line) => (
+                <div key={line.lineId}>
+                  {line.matches.length === 0 ? (
+                    <p>
+                      {lineNames.get(line.lineId)} · {line.matchedPrefix}{" "}
+                      matching · No qualifying award
+                    </p>
+                  ) : (
+                    line.matches.map((match, index) => {
+                      const key = `line:${line.lineId}:${index}`;
+                      return (
+                        <button
+                          key={key}
+                          type="button"
+                          aria-pressed={selectedTrace === key}
+                          onClick={() => {
+                            views.trace.set(
+                              selectedTrace === key ? undefined : key,
+                            );
+                            if (phone) closeInspector();
+                          }}
+                        >
+                          {lineNames.get(line.lineId)} ·{" "}
+                          {symbols.get(match.symbolId)?.name ?? match.symbolId}{" "}
+                          × {match.count} · {formatAmount(match.amount)} ·{" "}
+                          {match.disposition === "accepted"
+                            ? "Paid"
+                            : match.disposition === "stable-tie"
+                              ? "Shorter tied match"
+                              : "Lower award"}
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
+              ))}
+            </section>
+          ) : (
+            activeRule && (
+              <>
+                <div className="studio-win-inspector-heading">
+                  {(() => {
+                    const glyph = ruleIconSymbol(activeRule, symbols, palette);
+                    return glyph && <SymbolGlyph symbol={glyph} />;
+                  })()}
+                  <div>
+                    <h2 className="ui-heading">
+                      {ruleTitle(activeRule, symbols)}
+                    </h2>
+                    <small>
+                      {pendingRules &&
+                      !editableWinRules(value.winRules, undefined).rules.some(
+                        ({ id }) => id === activeRule.id,
+                      )
+                        ? "Not applied"
+                        : "Enabled"}{" "}
+                      · rule {settings.rules.indexOf(activeRule) + 1}
+                    </small>
+                  </div>
+                </div>
+                <p>{ruleDescription(activeRule, symbols)}</p>
+                <fieldset className="studio-win-editor" disabled={modeLocked}>
+                  <RuleFields
+                    key={activeRule.id}
+                    rule={activeRule}
+                    symbols={palette}
+                    dimensions={dimensions}
+                    layout={settings.layout}
+                    allowTopologyRules={
+                      !isDefaultDimensions(dimensions) ||
+                      Boolean(
+                        value.freeSpins || value.holdSpin || value.gridEffects,
+                      )
+                    }
+                    change={(patch) =>
+                      changeSettings(nextRule(settings, patch))
+                    }
+                    immediate={immediate}
+                    onRemove={() =>
+                      changeSettings({
+                        ...settings,
+                        rules: settings.rules.filter(
+                          ({ id }) => id !== activeRule.id,
+                        ),
+                      })
+                    }
+                    canRemove={settings.rules.length > 1}
+                    committedMinimum={committedRule?.minimum}
+                  >
+                    <div className="studio-win-result">
+                      <span>On the test grid</span>
+                      <b>
+                        {activeRuleAward !== undefined
+                          ? formatAmount(activeRuleAward)
+                          : "—"}
+                      </b>
+                      <p>{ruleSummary(activeRule)}</p>
+                    </div>
+                    {activeRule.kind === "line" && (
+                      <button
+                        type="button"
+                        className="studio-game-detail-row"
+                        disabled={pendingRules !== undefined}
+                        onClick={() => {
+                          closeInspector();
+                          editLines();
+                        }}
+                      >
+                        <span>Active lines</span>
+                        <b>{activeLineCount}</b>
+                        <span aria-hidden="true">›</span>
+                      </button>
+                    )}
+                    {(activeRule.kind === "line" ||
+                      activeRule.kind === "ways") && (
+                      <button
+                        type="button"
+                        className="studio-game-detail-row"
+                        disabled={pendingRules !== undefined}
+                        onClick={() => {
+                          closeInspector();
+                          openPaytable();
+                        }}
+                      >
+                        <span>Awards</span>
+                        <b>Paytable</b>
+                        <span aria-hidden="true">›</span>
+                      </button>
+                    )}
+                  </RuleFields>
+                </fieldset>
+                {ruleError && (
+                  <p role="alert" className="studio-path-warning">
+                    {ruleError}
+                  </p>
+                )}
+              </>
+            )
+          )}
+        </div>
+      </StageInspector>
     </>
   );
 }

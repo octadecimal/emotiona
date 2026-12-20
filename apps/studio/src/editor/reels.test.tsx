@@ -32,6 +32,7 @@ async function renderReelsInShell(initial = decodeLinesDraft(orchardLines)) {
     />,
   );
   await user.click(screen.getByRole("button", { name: "Reels" }));
+  await screen.findByRole("group", { name: "Reel bank" });
   return { user, draft, initial };
 }
 
@@ -52,7 +53,7 @@ it("counts the full strip in Composition and updates it after replacing a stop",
 it("resizes a mixed bank atomically and shows a two-stop strip in all three rows", async () => {
   const { user, draft, initial } = await renderReelsInShell();
   const inspector = screen.getByRole("complementary", { name: "Inspector" });
-  await user.click(within(inspector).getByText("Configure lengths"));
+  await user.click(await within(inspector).findByText("Configure lengths"));
   await user.selectOptions(
     within(inspector).getByLabelText("Resize scope"),
     "all",

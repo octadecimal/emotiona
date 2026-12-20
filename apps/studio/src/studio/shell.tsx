@@ -55,7 +55,7 @@ import {
   PhoneTopBar,
 } from "./shell/phone-bars";
 import { InspectorHost, InspectorSheet } from "./shell/inspector";
-import { StageActionSlot } from "./shell/actions";
+import { hasStagePendingRecovery, StageActionSlot } from "./shell/actions";
 import { CloseIcon } from "../stage-kit/icons";
 import { JumpButton, JumpPalette, ShortcutDialog } from "./shell/jump-palette";
 import { hasShortcutOverlay, useStudioShortcuts } from "./shell/use-shortcuts";
@@ -361,6 +361,10 @@ export function StudioShell<Draft>({
     [draft, phone],
   );
 
+  const canRecoverPending = useCallback(
+    () => hasStagePendingRecovery(registry, { draft, stage, available }),
+    [registry, draft, stage, available],
+  );
   const {
     openInspector,
     closeInspector,
@@ -370,6 +374,7 @@ export function StudioShell<Draft>({
     setStageHost,
   } = useInspectorPanels({
     draft,
+    canRecoverPending,
     phone,
     panel,
     setPanel,
@@ -1218,15 +1223,16 @@ export function StudioShell<Draft>({
           title={activePanelTitle}
           returnFocus={returnFocus}
           fallbackFocus={moreButtonRef}
-          pending={pending}
+          pending={pending && !canRecoverPending()}
           onClose={() => {
-            if (draft.pending.get()) return;
+            if (draft.pending.get() && !canRecoverPending()) return;
             draft.finishEdit();
             setPhoneSheetOpen(false);
             setPanel(null);
           }}
         >
           <div className="studio-preview-sheet-body" ref={mountInspector} />
+          {visible && <ToastHost className="studio-inspector-toast" />}
         </InspectorSheet>
       )}
       {account && (
@@ -1257,7 +1263,7 @@ export function StudioShell<Draft>({
           }}
         />
       )}
-      {visible && <ToastHost />}
+      {visible && !(phone && phoneSheetOpen && inspector) && <ToastHost />}
       {!tourBusy &&
         (visible || renderCovered) &&
         (shortcutDialog === "jump" ? (

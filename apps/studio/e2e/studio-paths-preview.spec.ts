@@ -1,7 +1,12 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import {
+  applyWinRules,
   closePhonePanelSheet,
+  openSavedHistory,
+  saveDraft,
+  openRuleMatches,
+  openWinRule,
   expectUndoDisabled,
   isPhoneViewport,
   openUtilityPanel,
@@ -25,59 +30,82 @@ test("edits geometry, rejects duplicates and generates all 243 paths in one revi
   const editor = await openPaths(page);
   const cells = editor.getByRole("group", { name: "Payline positions" });
   const lines = editor.getByRole("group", { name: "Base lines" });
-  await expect(editor.getByText("5 / 5 enabled · 243 possible")).toBeVisible();
-  await editor.getByRole("button", { name: "Mirror ↕" }).click();
-  await expect(editor.getByRole("alert")).toContainText(
+  await expect(editor.getByText("5 of 5 on · 243 possible")).toBeVisible();
+  const inspector = await openUtilityPanel(page, "Inspector");
+  await inspector.getByRole("button", { name: "Mirror", exact: true }).click();
+  const alerts = isPhoneViewport(page) ? inspector : editor;
+  await expect(alerts.getByRole("alert")).toContainText(
     "matches an enabled line",
   );
   await expectUndoDisabled(page);
-  await editor.getByRole("button", { name: "Duplicate", exact: true }).click();
+  await openUtilityPanel(page, "Inspector");
+  await inspector
+    .getByRole("button", { name: "Duplicate", exact: true })
+    .click();
+  await expect(inspector.getByRole("switch", { name: "On" })).toBeDisabled();
   await expect(
-    lines.getByRole("button", { name: "Line 6 disabled" }),
-  ).toHaveAttribute("aria-pressed", "true");
-  await editor.getByRole("button", { name: "Enable", exact: true }).click();
-  await expect(editor.getByRole("alert")).toContainText(
-    "matches an enabled line",
-  );
-  await editor.getByRole("button", { name: "Mirror ↕" }).click();
+    inspector.getByText(/Same path as enabled line 4/u),
+  ).toBeVisible();
+  await inspector.getByRole("button", { name: "Mirror", exact: true }).click();
+  const editCells = isPhoneViewport(page)
+    ? inspector.getByRole("group", { name: "Edit selected payline positions" })
+    : cells;
   await expect(
-    cells.getByRole("button", { name: "Reel 1, row 3" }),
+    editCells.getByRole("button", { name: "Reel 1, row 3" }),
   ).toHaveAttribute("aria-pressed", "true");
-  await cells.getByRole("button", { name: "Reel 1, row 2" }).click();
-  await editor.getByRole("button", { name: "Enable", exact: true }).click();
+  await editCells.getByRole("button", { name: "Reel 1, row 2" }).click();
+  await inspector.getByRole("switch", { name: "On" }).check();
+  await closePhonePanelSheet(page);
   await expect(
     lines.getByRole("button", { name: "Line 6 enabled" }),
-  ).toBeVisible();
+  ).toHaveAttribute("aria-pressed", "true");
   await editor.getByRole("button", { name: "All", exact: true }).click();
   await expect(cells.locator("polyline")).toHaveCount(6);
   await expect(cells.locator("polyline.studio-path-muted")).toHaveCount(5);
   await expect(cells.locator("polyline.studio-path-trace")).toHaveCount(1);
   const removeInspector = await openUtilityPanel(page, "Inspector");
   await removeInspector
-    .getByRole("button", { name: /^Remove line 6$/u })
+    .getByRole("button", { name: "Remove", exact: true })
     .click();
   await closePhonePanelSheet(page);
   await expect(lines.getByRole("button")).toHaveCount(5);
 
   for (const count of [10, 20, 5]) {
-    await editor
+    if (isPhoneViewport(page))
+      await editor.getByRole("button", { name: "Change set" }).click();
+    await page
       .getByRole("combobox", { name: "Load preset" })
       .selectOption(String(count));
+    await closePhonePanelSheet(page);
     await expect(lines.getByRole("button")).toHaveCount(count);
   }
   await editor.getByRole("button", { name: "Coverage", exact: true }).click();
   await expect(
     cells.getByRole("button", { name: "Reel 1, row 1, 2 enabled paths" }),
   ).toBeVisible();
-  const inspector = await openUtilityPanel(page, "Inspector");
+  if (isPhoneViewport(page))
+    await editor.getByRole("button", { name: "Change set" }).click();
+  await openUtilityPanel(page, "Inspector");
   const count = inspector.getByRole("spinbutton", { name: "Unique lines" });
   await count.fill("244");
-  await inspector.getByRole("button", { name: "Generate lines" }).click();
+  await expect(
+    inspector.getByText("Enter a whole number from 1 to 243."),
+  ).toBeVisible();
+  await expect(
+    inspector.getByRole("button", { name: "Generate lines" }),
+  ).toBeDisabled();
   await closePhonePanelSheet(page);
   await expect(lines.getByRole("button")).toHaveCount(5);
-  if (isPhoneViewport(page)) await openUtilityPanel(page, "Inspector");
+  if (isPhoneViewport(page))
+    await editor.getByRole("button", { name: "Change set" }).click();
   await count.fill("243");
   await inspector.getByRole("button", { name: "Generate lines" }).click();
+  const generated = (isPhoneViewport(page) ? inspector : page).locator(
+    "[data-toast]",
+  );
+  await expect(generated).toContainText("Generated 243 lines");
+  await expect(generated).toBeInViewport();
+  await expect(generated.getByRole("button", { name: "Undo" })).toBeEnabled();
   await expect(inspector.getByText("Min 81", { exact: true })).toBeVisible();
   await expect(inspector.getByText("Max 81", { exact: true })).toBeVisible();
   await closePhonePanelSheet(page);
@@ -98,6 +126,36 @@ test("edits geometry, rejects duplicates and generates all 243 paths in one revi
   ).toBe(true);
 });
 
+test("explains a no-payline game in the inspector and lets the member undo a preset", async ({
+  page,
+}) => {
+  await page.goto("/?studio-preview=paylines");
+  await page.getByRole("button", { name: "Start 243 Ways" }).click();
+  await page.getByRole("button", { name: "Paylines", exact: true }).click();
+  const inspector = await openUtilityPanel(page, "Inspector");
+  await expect(
+    inspector.getByRole("heading", { name: "How this game pays" }),
+  ).toBeVisible();
+  const editor = page.getByRole("region", { name: "Payline editor" });
+  const actions = isPhoneViewport(page) ? inspector : editor;
+  await expect(actions.getByRole("button", { name: "Add line" })).toBeEnabled();
+  await actions
+    .getByRole("combobox", { name: "Load preset" })
+    .selectOption("10");
+  const toast = (isPhoneViewport(page) ? inspector : page).locator(
+    "[data-toast]",
+  );
+  await expect(toast).toContainText("Loaded 10-line preset");
+  await toast.getByRole("button", { name: "Undo" }).click();
+  await expect(
+    inspector.getByRole("heading", { name: "How this game pays" }),
+  ).toBeVisible();
+  await closePhonePanelSheet(page);
+  await expect(
+    editor.getByRole("heading", { name: "This game has no paylines" }),
+  ).toBeVisible();
+});
+
 test("paints a scenario and compares the same grid before and after disabling a line", async ({
   page,
 }) => {
@@ -111,19 +169,21 @@ test("paints a scenario and compares the same grid before and after disabling a 
     )
       generationRequests.push(path);
   });
-  await editor.getByRole("button", { name: "Test in Win Rules →" }).click();
+  await page
+    .getByRole("button", { name: "Test in Win rules", exact: true })
+    .click();
   const grid = page.getByRole("group", { name: "Scenario grid" });
   const award = page.getByLabel("Scenario award");
-  const trace = page.getByRole("region", { name: "Evaluation trace" });
   await expect(award).toHaveText("26×");
   await expect(grid.getByRole("button", { name: /, paying$/u })).toHaveCount(7);
-  await trace.getByText("Line match details").click();
-  await trace.getByRole("button", { name: /Line 2 · Diamond × 3/u }).click();
+  const trace = await openRuleMatches(page);
+  const match = trace.getByRole("button", { name: /Line 2 · Diamond × 3/u });
+  await expect(match).toContainText("1× · Paid");
+  await match.click();
   await expect(grid.getByRole("button", { name: /, paying$/u })).toHaveCount(3);
   await expect(
     grid.getByRole("button", { name: "Reel 5, row 1, Diamond", exact: true }),
   ).toBeVisible();
-  await expect(trace.getByText("3 positions · 1× · Paid")).toBeVisible();
   await page.getByRole("button", { name: "Paint Cherry", exact: true }).click();
   await grid
     .getByRole("button", { name: "Reel 3, row 1, Diamond, paying" })
@@ -145,21 +205,25 @@ test("paints a scenario and compares the same grid before and after disabling a 
   await undoDraft(page);
   await expect(award).toHaveText("26×");
 
-  const navInspector = await openUtilityPanel(page, "Inspector");
-  await navInspector
-    .getByRole("button", { name: /Edit 5 active lines/u })
-    .click();
+  const navInspector = await openWinRule(page, /Line wins/u);
+  await navInspector.getByRole("button", { name: /Active lines 5/u }).click();
   await closePhonePanelSheet(page);
   await editor.getByRole("button", { name: "Line 4 enabled" }).click();
-  await editor.getByRole("button", { name: "Disable", exact: true }).click();
-  await editor.getByRole("button", { name: "Test in Win Rules →" }).click();
+  await (
+    await openUtilityPanel(page, "Inspector")
+  )
+    .getByRole("switch", { name: "On" })
+    .uncheck();
+  await closePhonePanelSheet(page);
+  await page
+    .getByRole("button", { name: "Test in Win rules", exact: true })
+    .click();
   await expect(award).toHaveText("1×");
   await expect(grid.getByRole("button", { name: /, paying$/u })).toHaveCount(3);
-  await trace.getByText("Line match details").click();
+  await openRuleMatches(page);
   await expect(trace.getByRole("button", { name: /Line 4/u })).toHaveCount(0);
-  await expect(
-    page.getByText(/do not count toward seed quotas/u),
-  ).toBeVisible();
+  await closePhonePanelSheet(page);
+  await expect(page.getByText(/count toward seed quotas/u)).toBeVisible();
   await undoDraft(page);
   await expect(award).toHaveText("26×");
   expect(generationRequests).toEqual([]);
@@ -168,17 +232,15 @@ test("paints a scenario and compares the same grid before and after disabling a 
 test("composes grid and line awards and explains rejected overlap", async ({
   page,
 }) => {
-  const editor = await openPaths(page);
-  await editor.getByRole("button", { name: "Test in Win Rules →" }).click();
+  await openPaths(page);
+  await page
+    .getByRole("button", { name: "Test in Win rules", exact: true })
+    .click();
   const scenario = page.getByRole("region", { name: "Painted scenario" });
   const award = scenario.getByLabel("Scenario award");
   await expect(award).toHaveText("26×");
-  await scenario.getByText("Configure win rules", { exact: true }).click();
   await scenario.getByRole("button", { name: "Add rule", exact: true }).click();
-  await scenario.getByText(/rule-2 · Scatter/u).click();
-  const scatter = scenario
-    .locator("details.studio-win-rule")
-    .filter({ hasText: "rule-2 · Scatter" });
+  const scatter = await openWinRule(page, /Cherry scatter/u);
   const qualifiers = scatter.getByRole("group", { name: "Qualifying symbols" });
   for (const checkbox of await qualifiers.getByRole("checkbox").all()) {
     if (await checkbox.isChecked()) await checkbox.uncheck();
@@ -186,24 +248,21 @@ test("composes grid and line awards and explains rejected overlap", async ({
   await qualifiers
     .getByRole("checkbox", { name: "Diamond", exact: true })
     .check();
-  await scenario
-    .getByRole("button", { name: "Apply win rules", exact: true })
-    .click();
+  await applyWinRules(page);
   await expect(award).toHaveText("31×");
 
+  await openWinRule(page, /Diamond scatter/u);
   await scatter
     .getByRole("checkbox", { name: "Allow shared positions" })
     .uncheck();
+  await closePhonePanelSheet(page);
   await expect(award).toHaveText("31×");
-  await scenario
-    .getByRole("button", { name: "Apply win rules", exact: true })
-    .click();
+  await applyWinRules(page);
   await expect(award).toHaveText("26×");
-  const trace = scenario.getByRole("region", { name: "Evaluation trace" });
-  await trace.getByText("Rule match details").click();
+  const trace = await openRuleMatches(page);
   await trace
     .getByRole("button", {
-      name: /rule-2 · Diamond · 3 positions · 5× · Shares positions/u,
+      name: /Diamond scatter · Diamond · 3 positions · 5× · Shares positions/u,
     })
     .click();
   await expect(scenario.locator('[data-rejected="true"]')).toHaveCount(3);
@@ -254,4 +313,73 @@ test("composes grid and line awards and explains rejected overlap", async ({
       page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
     )
     .toBe(true);
+});
+
+test("saves a disabled line, immediate rule direction and custom theme color together", async ({
+  page,
+}, testInfo) => {
+  const editor = await openPaths(page);
+  const line = editor.getByRole("button", { name: "Line 4 enabled" });
+  await line.click();
+  await (
+    await openUtilityPanel(page, "Inspector")
+  )
+    .getByRole("switch", { name: "On" })
+    .uncheck();
+  await closePhonePanelSheet(page);
+  const off = editor.getByRole("button", { name: "Line 4 disabled" });
+  await expect(off).toBeVisible();
+  await undoDraft(page);
+  await expect(line).toBeVisible();
+  await redoDraft(page);
+  await expect(off).toBeVisible();
+
+  await page
+    .getByRole("button", { name: "Test in Win rules", exact: true })
+    .click();
+  const rule = await openWinRule(page, /Line wins/u);
+  await rule.getByLabel("Direction").selectOption("right-to-left");
+  await closePhonePanelSheet(page);
+  await undoDraft(page);
+  await openWinRule(page, /Line wins/u);
+  await expect(rule.getByLabel("Direction")).toHaveValue("left-to-right");
+  await closePhonePanelSheet(page);
+  await redoDraft(page);
+
+  await page.locator('[data-tour="game-tab-theme"]').click();
+  await page.getByRole("button", { name: /^Accent #/u }).click();
+  await page.getByLabel("Accent hex").fill("#2255a2");
+  await closePhonePanelSheet(page);
+  await expect(
+    page.getByRole("img", { name: "Custom theme preview" }),
+  ).toBeVisible();
+  await undoDraft(page);
+  await expect(
+    page.getByRole("img", { name: "Studio Slate theme preview" }),
+  ).toBeVisible();
+  await redoDraft(page);
+
+  const title = `Game sections ${testInfo.project.name}`;
+  await saveDraft(page, title);
+  const menu = await openSavedHistory(page);
+  await menu
+    .getByRole("button", { name: "Open another Lines draft", exact: true })
+    .click();
+  const saved = page.getByRole("region", { name: "Saved Lines drafts" });
+  await saved.getByLabel("Search saved games").fill(title);
+  await saved
+    .getByRole("button", { name: `Open ${title}`, exact: true })
+    .click();
+
+  await page.locator('[data-tour="game-tab-paylines"]').click();
+  await expect(off).toBeVisible();
+  await page
+    .getByRole("button", { name: "Test in Win rules", exact: true })
+    .click();
+  await openWinRule(page, /Line wins/u);
+  await expect(rule.getByLabel("Direction")).toHaveValue("right-to-left");
+  await closePhonePanelSheet(page);
+  await page.locator('[data-tour="game-tab-theme"]').click();
+  await page.getByRole("button", { name: /^Accent #/u }).click();
+  await expect(page.getByLabel("Accent hex")).toHaveValue("#2255a2");
 });

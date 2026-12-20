@@ -125,6 +125,7 @@ export function isOnDemand<Props>(
 export interface StageAction {
   readonly quiet?: boolean;
   readonly label: string;
+  readonly desktopOnly?: boolean;
   readonly onClick: () => void;
   readonly disabled?: boolean;
   readonly icon?: ReactNode;
@@ -148,6 +149,8 @@ export interface StageHeading {
 }
 
 export interface StudioEditor<Draft> {
+  /** Identifies the active section's own buffer, whose recovery actions need the shell. */
+  readonly ownsPendingEdit?: (draft: StudioDraft<Draft>) => boolean;
   readonly heading?: (draft: StudioDraft<Draft>) => StageHeading | undefined;
   readonly scrollWorkspace?: boolean;
   /** Stable per-draft source for actions and subtitles that change between edits. */

@@ -30,6 +30,9 @@ async function renderGameInShell(
     />,
   );
   await user.click(screen.getByRole("button", { name: tab }));
+  await screen.findByRole("region", {
+    name: tab === "Paylines" ? "Payline editor" : "Painted scenario",
+  });
   return { user, draft };
 }
 
@@ -38,20 +41,21 @@ afterEach(() => {
 });
 
 describe("Paylines and Win Rules visual fidelity", () => {
-  it("renders Paylines inline status, muted All overlay, zero-padded thumbnails, amber duplicates, and portaled PathInspector", async () => {
+  it("renders Paylines line status, overlays, duplicate rows and inspector actions", async () => {
     const { user, draft } = await renderGameInShell("Paylines");
     const editor = screen.getByRole("region", { name: "Payline editor" });
+    const inspector = screen.getByRole("complementary", { name: "Inspector" });
     const heading = within(editor).getByRole("heading", { level: 2 });
     expect(heading).toHaveTextContent("Line 4");
-    expect(heading).toHaveTextContent("● Enabled");
+    expect(heading).toHaveTextContent("Line 4");
 
     const lines = within(editor).getByRole("group", { name: "Base lines" });
     expect(
       within(lines).getByRole("button", { name: "Line 1 enabled" }),
-    ).toHaveTextContent("01");
+    ).toHaveTextContent("Line 1");
     expect(
       within(lines).getByRole("button", { name: "Line 4 enabled" }),
-    ).toHaveTextContent("04");
+    ).toHaveTextContent("Line 4");
 
     await user.click(within(editor).getByRole("button", { name: "All" }));
     const board = within(editor).getByRole("group", {
@@ -64,37 +68,38 @@ describe("Paylines and Win Rules visual fidelity", () => {
     expect(trace).toHaveLength(1);
     expect(trace[0]?.getAttribute("pathLength")).toBe("1");
 
-    await user.click(within(editor).getByRole("button", { name: "Duplicate" }));
+    await user.click(
+      within(inspector).getByRole("button", { name: "Duplicate" }),
+    );
     expect(heading).toHaveTextContent("Line 6");
-    expect(heading).toHaveTextContent("Off");
+    expect(within(editor).getAllByText("Off", { exact: true })).toHaveLength(2);
     const duplicateThumb = within(lines).getByRole("button", {
       name: "Line 6 disabled",
     });
-    expect(duplicateThumb).toHaveTextContent("06");
+    expect(duplicateThumb).toHaveTextContent("Line 6");
     expect(duplicateThumb).toHaveAttribute("data-duplicate", "true");
 
     await user.click(within(editor).getByRole("button", { name: "Coverage" }));
     expect(board.querySelectorAll(".studio-path-heatval")).toHaveLength(15);
 
-    const inspector = screen.getByRole("complementary", { name: "Inspector" });
     expect(
       within(inspector).getByRole("heading", { name: "Line coverage" }),
     ).toBeVisible();
     expect(
-      within(inspector).getByRole("heading", { name: "Used by" }),
-    ).toBeVisible();
+      within(inspector).getByRole("switch", { name: "On" }),
+    ).toBeDisabled();
     expect(
-      within(inspector).getByRole("button", { name: "Line wins ↗" }),
-    ).toBeVisible();
+      within(inspector).queryByRole("button", { name: "Test in Win rules" }),
+    ).toBeNull();
     expect(screen.getAllByLabelText("Unique lines")).toHaveLength(1);
 
     await user.click(
-      within(inspector).getByRole("button", { name: "Remove line 6" }),
+      within(inspector).getByRole("button", { name: /^Remove$/u }),
     );
     expect(draft.revision.get().value.lines).toHaveLength(5);
 
     await user.click(
-      within(inspector).getByRole("button", { name: "Line wins ↗" }),
+      screen.getByRole("button", { name: /^Test in Win rules$/u }),
     );
     expect(
       screen.getByRole("region", { name: "Painted scenario" }),
@@ -155,7 +160,9 @@ describe("Paylines and Win Rules visual fidelity", () => {
 
     const grid = within(scenario).getByRole("group", { name: "Scenario grid" });
     const ruleset = within(scenario).getByRole("group", { name: "Win rules" });
-    const configure = within(scenario).getByText("Configure win rules");
+    const configure = within(scenario).getByRole("button", {
+      name: /Grid and layout/u,
+    });
     expect(
       grid.compareDocumentPosition(ruleset) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
@@ -176,10 +183,10 @@ describe("Paylines and Win Rules visual fidelity", () => {
     ).toBeVisible();
     expect(within(inspector).getByText("L2 1× + L4 25×")).toBeVisible();
     expect(
-      within(inspector).getByRole("button", { name: "Edit 5 active lines →" }),
+      within(inspector).getByRole("button", { name: /Active lines/u }),
     ).toBeVisible();
     expect(
-      within(inspector).getByRole("button", { name: "Open paytable →" }),
+      within(inspector).getByRole("button", { name: /Awards.*Paytable/u }),
     ).toBeVisible();
 
     await user.selectOptions(
@@ -200,10 +207,17 @@ describe("Paylines and Win Rules visual fidelity", () => {
       within(scenario).getByLabelText("Award resolution"),
       "highest",
     );
+    expect(draft.revision.get().value.winRules?.between).toBe("sum");
+    expect(
+      screen.queryByRole("button", { name: "Continue to Targets" }),
+    ).not.toBeInTheDocument();
+    const apply = screen.getByRole("button", { name: "Apply win rules" });
+    expect(apply).toHaveClass("button-primary");
+    await user.click(apply);
     expect(draft.revision.get().value.winRules?.between).toBe("highest");
 
     await user.click(
-      within(inspector).getByRole("button", { name: "Edit 5 active lines →" }),
+      within(inspector).getByRole("button", { name: /Active lines/u }),
     );
     expect(
       screen.getByRole("region", { name: "Payline editor" }),

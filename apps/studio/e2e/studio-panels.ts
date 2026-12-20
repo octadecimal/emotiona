@@ -130,7 +130,10 @@ export async function undoDraft(page: Page): Promise<void> {
     await closeDraftMenu(page);
     return;
   }
-  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await page
+    .locator(".studio-shell-top")
+    .getByRole("button", { name: "Undo", exact: true })
+    .click();
 }
 
 export async function redoDraft(page: Page): Promise<void> {
@@ -153,7 +156,9 @@ export async function expectUndoDisabled(page: Page): Promise<void> {
     return;
   }
   await expect(
-    page.getByRole("button", { name: "Undo", exact: true }),
+    page
+      .locator(".studio-shell-top")
+      .getByRole("button", { name: "Undo", exact: true }),
   ).toBeDisabled();
 }
 
@@ -200,4 +205,37 @@ export async function openStage(page: Page, name: string): Promise<void> {
   }
   await button.click();
   await expectStageLoaded(page);
+}
+
+export async function openWinRule(page: Page, name: RegExp): Promise<Locator> {
+  await closePhonePanelSheet(page);
+  await page
+    .getByRole("group", { name: "Win rules", exact: true })
+    .getByRole("button", { name })
+    .click();
+  const panel = await openUtilityPanel(page, "Inspector");
+  const more = panel.locator("details.studio-win-more");
+  if ((await more.getAttribute("open")) === null)
+    await more.getByText("More settings").click();
+  return panel;
+}
+
+export async function openRulesGrid(page: Page): Promise<Locator> {
+  await closePhonePanelSheet(page);
+  await page.getByRole("button", { name: /Grid and layout/u }).click();
+  return openUtilityPanel(page, "Inspector");
+}
+
+export async function applyWinRules(page: Page): Promise<void> {
+  await closePhonePanelSheet(page);
+  await page
+    .getByRole("button", { name: "Apply win rules", exact: true })
+    .click();
+}
+
+export async function openRuleMatches(page: Page): Promise<Locator> {
+  await closePhonePanelSheet(page);
+  await page.getByRole("button", { name: /^Matches/u }).click();
+  const panel = await openUtilityPanel(page, "Inspector");
+  return panel.getByRole("region", { name: "Evaluation trace" });
 }

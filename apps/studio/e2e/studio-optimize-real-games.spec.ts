@@ -1,3 +1,4 @@
+import { applyWinRules, openRulesGrid, openWinRule } from "./studio-panels";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import {
@@ -111,11 +112,11 @@ test("co-evolves Ways Win Rules and Grid Effects refill + Collect coin weights c
 
   // Configure Ways win rule.
   await page.getByRole("button", { name: "Win rules", exact: true }).click();
-  await page.getByText("Configure win rules", { exact: true }).click();
+  await openRulesGrid(page);
   await page.getByRole("button", { name: "Enable custom layout" }).click();
-  await page.getByText("rule-1 · Line", { exact: true }).click();
+  await openWinRule(page, /Line wins/u);
   await page.getByLabel("Match type").selectOption("ways");
-  await page.getByRole("button", { name: "Apply win rules" }).click();
+  await applyWinRules(page);
 
   // Enable Grid Effects and add a Collect coin action.
   await page.getByRole("button", { name: "Features", exact: true }).click();

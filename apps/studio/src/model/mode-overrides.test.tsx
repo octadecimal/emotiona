@@ -569,7 +569,9 @@ describe("Reactive ModeSelector, ModeInheritanceBar, and per-mode Game tabs", ()
 
     // Enable Free Spins -> ModeSelector reactively gains Free Spins.
     await user.click(screen.getByRole("button", { name: "Features" }));
-    await user.click(screen.getByRole("button", { name: "Enable Free Spins" }));
+    await user.click(
+      await screen.findByRole("button", { name: "Enable Free Spins" }),
+    );
     expect(within(modeSelect).getAllByRole("option")).toHaveLength(2);
 
     // Switch to Free Spins mode and open Paytable.
@@ -756,6 +758,7 @@ describe("Reactive ModeSelector, ModeInheritanceBar, and per-mode Game tabs", ()
       screen.getByLabelText("Award resolution"),
       "highest",
     );
+    await user.click(screen.getByRole("button", { name: "Apply win rules" }));
     expect(draft.revision.get().value.winRules?.between).toBe("sum");
     expect(
       resolveModeDraft(draft.revision.get().value, "free-spins").draft.winRules
