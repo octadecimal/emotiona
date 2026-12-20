@@ -68,7 +68,7 @@ export const targetsSteps: readonly TourStepDef[] = [
     kind: "explain",
     target: '[data-tour="targets-mix"]',
     title: "Plan your payout mix and RTP",
-    body: "The KPI strip summarizes planned RTP (96%), hit share (35%), and minimum unique seeds. Below it, the Round probability bar shows how often players land each band while the RTP contribution bar shows where the return comes from.",
+    body: "The summary shows planned RTP (96%), hit rate (35%), and volatility. Under Planned payout mix, Share of rounds shows how often players land each range and Share of RTP shows where the return comes from.",
     entry: { stage: "targets" },
     before: async (ctx, signal) => {
       targetView(asLinesDraft(ctx)).set("mix");

@@ -345,7 +345,7 @@ export const quickTourEntries: readonly QuickTourStepEntry[] = [
       kind: "explain",
       target: '[data-tour="targets-mix"]',
       title: "Balance exact payout targets",
-      body: "Watch the RTP contribution and Round probability bars sweep and auto-balance live at exact 96% RTP.",
+      body: "Watch the Share of RTP and Share of rounds bars update as the mix rebalances at 96% RTP.",
       allowTargetInteraction: true,
       autoPlayMs: 7800,
       entry: { stage: "targets" },
