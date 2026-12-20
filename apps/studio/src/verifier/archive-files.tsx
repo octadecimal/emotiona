@@ -237,7 +237,7 @@ export function ArchiveFilesPanel({
           {selectedFile.bytes.toLocaleString("en-US")} bytes
         </Fact>
 
-        {isNdjson && (
+        {!phone && isNdjson && (
           <Fact label="Records">{recordCount.toLocaleString("en-US")}</Fact>
         )}
 

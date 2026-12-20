@@ -1362,6 +1362,10 @@
   margin-right: 42px;
 }
 
+.verifier-detail-sheet {
+  gap: 12px;
+}
+
 .verifier-detail-sheet > .verifier-file-format:first-child {
   margin-right: 38px;
 }
