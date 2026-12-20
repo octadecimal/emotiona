@@ -645,13 +645,13 @@ describe("FitView (Slice 3 Evolution Cockpit + Lattice coexistence)", () => {
     });
     expect(applyBtn).not.toBeDisabled();
     await user.click(applyBtn);
+    const undoBtn = await screen.findByRole("button", { name: "Undo fit" });
 
     expect(draft.revision.get().value.awards).toEqual(expectedNext.awards);
     expect(featureIndependentWeights(draft.revision.get().value)).toEqual(
       featureIndependentWeights(expectedNext),
     );
 
-    const undoBtn = await screen.findByRole("button", { name: "Undo fit" });
     await user.click(undoBtn);
     expect(draft.revision.get().value.awards).toEqual(orchardFreeSpins.awards);
   });
