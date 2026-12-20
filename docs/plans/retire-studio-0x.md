@@ -273,26 +273,16 @@ Rules:
 
 ### Slice 12: Split the shell
 
-- **Status:** in progress
+- **Status:** merged in #516
 - **Merge:** on green
 - **Depends on:** Slice 4
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/462 (79026bef6a8b33891b5a1b1c0cb46e0efed22862) on Dec 19, 2026.
+Split the Studio shell into header, draft menu and status, phone panels, panel and Playtest hooks, and lazy view helpers. The 696-line shell entry still owns the visited-stage and covered-Playtest Activities.
 
-**Outcome** `studio/shell.tsx` goes from 1,847 lines to at most 750.
+Rules:
 
-| File in `studio/shell/` | Responsibility | Lines |
-| --- | --- | --- |
-| `draft-menu.tsx` | History slot and draft menu | 360 |
-| `draft-status.tsx` | Save status, unsaved-work warning and issue count | 160 |
-| `phone-panels.tsx` | Phone panels button and sheet | 240 |
-| `header.tsx` | Mode selector and banner art | 130 |
-| `use-playtest-surface.ts` | Opening, closing and returning from Playtest | 120 |
-| `use-panels.ts` | Panel, sheet and inspector host state | 200 |
-
-Keep the single map over stages that mounts visited editors in `Activity`, the Suspense boundaries from Slice 4, the `BannerArt` memo, and the order of the focus, scroll and sticky-header effects.
-
-**Verify** The shared extraction checks, `corepack pnpm check`, and `corepack pnpm exec nx run studio:e2e -- studio-shell.spec.ts studio-welcome.spec.ts studio-preferences.spec.ts studio-playtest.spec.ts studio-tour.spec.ts`. Profile a stage switch, opening and closing the phone panels, and a round trip to Playtest.
+- Import the shell and its existing draft helpers from the original entry path.
+- Preserve the lazy view boundaries and the order of the sticky chrome, Playtest scroll and responsive focus effects when changing navigation.
 
 ### Slice 13: Enforce one-way folder layers
 
