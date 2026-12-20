@@ -949,15 +949,13 @@ export const quickTourEntries: readonly QuickTourStepEntry[] = [
         { type: "wait", ms: 700 },
         {
           type: "click",
-          selector:
-            ".analysis-bars-chart button.analysis-bar-col:nth-of-type(3)",
+          selector: '[data-tour="analyze-range-2"]',
           moveMs: 460,
           afterMs: 950,
         },
         {
           type: "click",
-          selector:
-            ".analysis-bars-chart button.analysis-bar-col:nth-of-type(4)",
+          selector: '[data-tour="analyze-range-3"]',
           moveMs: 420,
           afterMs: 950,
         },

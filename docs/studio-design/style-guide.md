@@ -66,6 +66,8 @@ Natural, planned and final are the same quantity at three moments, so they take 
 - **Desktop:** Legend and a one-line note sit under the chart.
 - **Phone:** The same chart, five groups across. The legend wraps.
 
+In Analyze, each range or payout chart control announces its series and values. The exact payouts chart uses a labelled log scale. Its rows use the same figures, including unavailable values, and keep the planned figure in the inspector on phone.
+
 ### Rule 5: One place for the next step
 
 Every stage declares one primary action and at most two secondary ones. The shell places them. While a run is in progress nothing is filled: Pause is secondary and the progress bar carries the mint.

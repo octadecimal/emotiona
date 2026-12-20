@@ -320,7 +320,7 @@ test("fits, forks, resumes, sweeps and exports the original feature run", async 
   await expect(page.getByText("Saved", { exact: true }).first()).toBeVisible();
   await fitsViewport(page);
 
-  await button(page, "Review selected run for export").click();
+  await button(page, "Review for export").click();
   await page.reload();
   await expect(page.getByLabel("Generation run")).toHaveValue(id);
   await expect(page.getByText("Mandatory checks passed.")).toBeVisible();

@@ -188,25 +188,63 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
   await expect(
     analyze.locator(".analysis-kpis").getByText("400%", { exact: true }),
   ).toBeVisible();
-  await analyze.getByRole("button", { name: "Run details" }).click();
+  await openUtilityPanel(page, "Inspector");
+  const inspector = utilityPanel(page, "Range inspector");
+  await inspector.getByRole("button", { name: "Run details" }).click();
   await expect(
-    analyze.getByRole("code").filter({ hasText: run.id }),
+    inspector.getByRole("code").filter({ hasText: run.id }),
   ).toBeVisible();
   await expect(
     page.getByText(/Exact enumeration of 4 possibilities/u),
   ).toBeVisible();
-  await analyze.getByRole("button", { name: "Run details" }).click();
+  await inspector.getByRole("button", { name: "Range", exact: true }).click();
+  await closePhonePanelSheet(page);
   await page.getByText("Round statistics and limits", { exact: true }).click();
   await expect(page.getByText("6×", { exact: true })).toBeVisible();
   await navigation.getByRole("button", { name: "Distribution" }).click();
-  await page.getByRole("button", { name: "Payout range 1–5×" }).click();
-  await closePhonePanelSheet(page);
-  await page.getByRole("button", { name: "Inspect 4× return" }).click();
-  const inspector = utilityPanel(page, "Range inspector");
+  const chart = analyze.getByRole("group", { name: "Exact payouts chart" });
+  const bar = chart.getByRole("button", { name: "4× payout" });
+  await bar.click();
   await expect(inspector).toContainText("4× per paid round");
   await expect(inspector.getByText("25%", { exact: true })).toBeVisible();
   await closePhonePanelSheet(page);
-  await page.getByRole("button", { name: "Variance", exact: true }).click();
+  const exactRow = analyze.getByRole("button", { name: "Inspect 4× return" });
+  for (const [measure, description] of [
+    ["Chance", "Natural Chance, 25% Planned Chance, 100% Final Chance, 100%"],
+    [
+      "RTP",
+      "Natural RTP contribution, 100 pp Planned RTP contribution, 400 pp Final RTP contribution, 400 pp",
+    ],
+    [
+      "Variance",
+      "Natural Variance share, 75% Planned Variance share, unavailable Final Variance share, unavailable",
+    ],
+  ] as const) {
+    await analyze.getByRole("button", { name: measure, exact: true }).click();
+    await expect(bar).toHaveAccessibleDescription(description);
+    await expect(exactRow).toHaveAccessibleDescription(description);
+  }
+  const legend = analyze.locator(".result-legend");
+  await expect(legend.locator('[data-series="Natural"]')).toHaveCSS(
+    "opacity",
+    "0.38",
+  );
+  await expect(legend.locator('[data-series="Planned"]')).toHaveCSS(
+    "border-top-style",
+    "dashed",
+  );
+  await expect(legend.locator('[data-series="Final"]')).toHaveCSS(
+    "opacity",
+    "1",
+  );
+  await exactRow.click();
+  await expect(inspector).toContainText("4× per paid round");
+  await inspector.getByRole("button", { name: "Replay a 4× round" }).click();
+  await expect(
+    inspector.getByRole("heading", { name: "Recorded event" }),
+  ).toBeVisible();
+  await inspector.getByRole("button", { name: "Clear" }).click();
+  await closePhonePanelSheet(page);
   if (isPhoneViewport(page)) {
     await openUtilityPanel(page, "Inspector");
   }
@@ -269,7 +307,7 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
     await page.setViewportSize(viewport);
     await expect(navigation).toHaveCount(1);
     const exact = page
-      .getByRole("group", { name: "Exact returns in 1–5×" })
+      .getByRole("rowgroup", { name: "Exact returns in 1–5×" })
       .getByRole("button", { name: "Inspect 4× return" });
     await expect(exact).toHaveAttribute("aria-pressed", "true");
     await expect(exact).toHaveAccessibleDescription(
@@ -569,24 +607,18 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
     }
   }
   await expect(saved).toHaveAttribute("aria-pressed", "true");
-  const replacement = savedRegion.getByRole("button", {
-    name: `Result ${secondRun.id.slice(0, 8)}`,
-  });
-  await replacement.click();
-  await expect(replacement).toHaveAttribute("aria-pressed", "true");
   await closePhonePanelSheet(page);
   await openStage(page, "Analyze");
+  await page.getByLabel("Run", { exact: true }).selectOption(secondRun.id);
   await expect(
     analyze.locator(".analysis-kpis").getByText("200%", { exact: true }),
   ).toBeVisible();
-  await analyze.getByRole("button", { name: "Run details" }).click();
+  await openUtilityPanel(page, "Inspector");
+  await inspector.getByRole("button", { name: "Run details" }).click();
   await expect(
-    analyze.getByRole("code").filter({ hasText: secondRun.id }),
+    inspector.getByRole("code").filter({ hasText: secondRun.id }),
   ).toBeVisible();
-  await analyze.getByRole("button", { name: "Run details" }).click();
-  if (isPhoneViewport(page)) {
-    await openUtilityPanel(page, "Inspector");
-  }
+  await inspector.getByRole("button", { name: "Range", exact: true }).click();
   await expect(utilityPanel(page, "Range inspector")).toContainText(
     "0× per paid round",
   );
