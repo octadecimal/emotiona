@@ -1,7 +1,7 @@
 import { resolveActiveTargets } from "../model/active-targets";
 import { analyzeView } from "../model/analyze-view";
 import type { AnalyzeView } from "../model/analyze-view";
-import { exportView } from "../model/export-view";
+import { exportReadinessChrome, exportView } from "../model/export-view";
 import type { ExportView } from "../model/export-view";
 import { buildAllocationLedger } from "../model/lines-allocation";
 import { gameView } from "../model/lines-game-view";
@@ -175,6 +175,8 @@ const analyzeEditor = {
 const exportEditor = {
   requires: ["lines-export"],
   View: onDemand(async () => (await import("../export/export")).Export),
+  actionState: exportReadinessChrome,
+  actions: ({ draft }) => exportReadinessChrome(draft).get()?.actions,
   sections: {
     navLabel: "Export views",
     navRole: "navigation",
@@ -359,8 +361,13 @@ export const studioRegistry: StudioRegistry<LinesDraft> = {
     if (count) return paytableAttentionLabel(count);
   },
   stageSubtitle(draft, source, stage) {
+    if (stage === "export") {
+      const readiness = exportReadinessChrome(draft).get();
+      if (readiness) return readiness.subtitle;
+    }
+    const value = draft.revision.get().value;
+    const dims = draftDimensions(value);
     if (stage === "game" && gameView(draft).get() === "Paytable") {
-      const value = draft.revision.get().value;
       const { draft: effective } = resolveModeDraft(
         value,
         effectiveModeId(value, draft.mode.get()),
@@ -369,8 +376,6 @@ export const studioRegistry: StudioRegistry<LinesDraft> = {
         ? "Pays per line as a multiple of the base wager."
         : "Pays as a multiple of the base wager.";
     }
-    const value = draft.revision.get().value;
-    const dims = draftDimensions(value);
     const featureParts: string[] = [];
     if (value.freeSpins) {
       const sym = value.symbols.find((s) => s.id === value.freeSpins?.symbolId);

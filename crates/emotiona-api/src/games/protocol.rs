@@ -4,6 +4,7 @@ use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, value::RawValue};
 use sha2::{Digest as _, Sha256};
+use std::collections::HashSet;
 
 pub(super) const MAX_TITLE_BYTES: usize = 512;
 pub(super) const MAX_DRAFT_BYTES: usize = 16 * 1024;
@@ -172,6 +173,14 @@ pub(super) enum Scope {
 
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct StudioSummaryRef {
+    pub(super) game_id: String,
+    pub(super) content_revision: i64,
+    pub(super) saved_at: i64,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct Cursor {
     pub(super) time: i64,
     pub(super) game_id: String,
@@ -246,6 +255,10 @@ pub(super) enum Operation {
         #[serde(default = "page_limit")]
         limit: u8,
         after: Option<Cursor>,
+    },
+    StudioSummaries {
+        scope: Scope,
+        games: Vec<StudioSummaryRef>,
     },
     Detail {
         game_id: String,
@@ -413,6 +426,17 @@ impl Operation {
                     && after
                         .as_ref()
                         .is_none_or(|cursor| cursor.time >= 0 && valid_game_id(&cursor.game_id))
+            }
+            Self::StudioSummaries { scope, games } => {
+                let mut ids = HashSet::new();
+                *scope != Scope::Public
+                    && (1..=usize::from(MAX_PAGE)).contains(&games.len())
+                    && games.iter().all(|game| {
+                        valid_game_id(&game.game_id)
+                            && game.content_revision > 0
+                            && game.saved_at >= 0
+                            && ids.insert(&game.game_id)
+                    })
             }
             Self::Detail { game_id } | Self::Open { game_id } => valid_game_id(game_id),
             Self::Recent {} => true,
