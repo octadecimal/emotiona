@@ -994,18 +994,9 @@ test("renders dynamic PaylineHeatmap and EventInspector in Analyze and reports e
     page.getByRole("heading", { name: "Verified", exact: true }),
   ).toBeVisible({ timeout: 15_000 });
   await expect(page.getByText("Mandatory checks passed.")).toBeVisible();
-  await expect(page.getByText("100% covered")).toBeVisible();
-
-  if (phone) {
-    await openUtilityPanel(page, "Inspector");
-    await expect(
-      page.getByRole("button", { name: "Verify and download" }),
-    ).toBeEnabled();
-    await closePhonePanelSheet(page);
-  } else {
-    await expect(
-      page.getByRole("button", { name: "Verify and download" }),
-    ).toBeEnabled();
-  }
+  await expect(page.getByText("100% of planned payouts covered")).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Verify and download" }),
+  ).toBeEnabled();
   await assertNoHorizontalOverflow(page);
 });

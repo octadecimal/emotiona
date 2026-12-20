@@ -1,5 +1,11 @@
-import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { ReactNode } from "react";
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import {
   GenerationEvidenceError,
   GenerationOwnerError,
@@ -9,12 +15,14 @@ import {
 } from "../runs/client";
 import { readRunDraft, type RunDraftIdentity } from "../runs/draft-identity";
 import { DraftNotice } from "../runs/draft-notice";
-import { payoutRange } from "../runs/report";
 import { useGenerationSelection } from "../runs/selection";
 import type { SavedGenerationRun } from "../runs/selection";
-import { maximumReturnLabels } from "../round-contract/maximum-return";
 import { useStudioValue } from "../model/draft";
-import { exportView, exportViews } from "../model/export-view";
+import {
+  exportReadinessChrome,
+  exportView,
+  exportViews,
+} from "../model/export-view";
 import type { ExportView } from "../model/export-view";
 import { StageInspector, useStageInspector } from "../stage-kit/inspector-slot";
 import type { LinesDraft } from "../model/lines-draft";
@@ -24,10 +32,12 @@ import {
   formatWagerModeBadge,
   formatWagerMultiple,
 } from "../model/wager-modes";
-import { multiplier } from "../model/live-mix-display";
 import { emitTourEvent, useTourHost } from "../stage-kit/signals";
-import { downloadPackage, percentage, reviewRun } from "./client";
+import { PlaytestIcon, StageIcon, StrokeIcon } from "../stage-kit/icons";
+import { usePhoneLayout } from "../stage-kit/sticky-chrome";
+import { downloadPackage, reviewRun } from "./client";
 import type { PackageKind, Readiness, Supplements } from "./client";
+import { ReadinessChecks } from "./readiness";
 import {
   EventInspector,
   JsonPreview,
@@ -37,6 +47,7 @@ import {
 } from "./round";
 import { ParSheetWorkspace } from "./par-sheet-view";
 import "./export.css";
+import "./readiness.css";
 
 const exportTabTourIds: Readonly<Record<ExportView, string>> = {
   Readiness: "export-tab-readiness",
@@ -88,14 +99,23 @@ function OfflineVerifierLink() {
 function RunSelector({
   selection,
   run,
+  disabled,
+  readiness = false,
 }: {
   selection: GenerationSelection | null;
   run: SavedGenerationRun | null | undefined;
+  disabled?: boolean | undefined;
+  readiness?: boolean;
 }) {
   return (
     <select
       aria-label="Generation run"
-      className="studio-export-select"
+      disabled={disabled}
+      className={
+        readiness
+          ? "ui-field studio-export-readiness-picker"
+          : "studio-export-select"
+      }
       value={run?.id ?? ""}
       onChange={(event) => {
         const id = event.currentTarget.value;
@@ -121,6 +141,7 @@ export function Export({
   openPlaytest,
   gameTitle,
   shellSections,
+  draftSave,
 }: EditorProps<LinesDraft>) {
   const selection = useGenerationSelection();
   const tourHost = useTourHost();
@@ -164,6 +185,7 @@ export function Export({
           draft={draft}
           selection={selection}
           openStage={openStage}
+          draftSave={draftSave}
           {...(openPlaytest ? { openPlaytest } : {})}
           {...(gameTitle !== undefined ? { gameTitle } : {})}
           {...(shellSections ? { shellSections } : {})}
@@ -299,6 +321,7 @@ function ReviewRun({
   openPlaytest,
   gameTitle,
   shellSections,
+  draftSave,
 }: {
   draft: EditorProps<LinesDraft>["draft"];
   run: SavedGenerationRun;
@@ -308,6 +331,7 @@ function ReviewRun({
   openPlaytest?: EditorProps<LinesDraft>["openPlaytest"];
   gameTitle?: string;
   shellSections?: boolean | undefined;
+  draftSave: EditorProps<LinesDraft>["draftSave"];
 }) {
   const [state, setState] = useState<
     { data: Readiness } | { error: string } | null
@@ -339,6 +363,8 @@ function ReviewRun({
     return () => controller.abort();
   }, [run, owner, attempt]);
 
+  const invalidate = useCallback((error: string) => setState({ error }), []);
+
   if (state && "data" in state) {
     return (
       <RunEvidence
@@ -349,10 +375,11 @@ function ReviewRun({
         input={input}
         selection={selection}
         openStage={openStage}
+        draftSave={draftSave}
         {...(openPlaytest ? { openPlaytest } : {})}
         {...(gameTitle !== undefined ? { gameTitle } : {})}
         {...(shellSections ? { shellSections } : {})}
-        invalidate={(error) => setState({ error })}
+        invalidate={invalidate}
       />
     );
   }
@@ -431,6 +458,7 @@ function RunEvidence({
   openPlaytest,
   gameTitle,
   shellSections,
+  draftSave,
   invalidate,
 }: {
   review: Readiness;
@@ -443,6 +471,7 @@ function RunEvidence({
   openPlaytest?: EditorProps<LinesDraft>["openPlaytest"];
   gameTitle?: string;
   shellSections?: boolean | undefined;
+  draftSave: EditorProps<LinesDraft>["draftSave"];
   invalidate: (message: string) => void;
 }) {
   const { openInspector } = useStageInspector();
@@ -495,8 +524,14 @@ function RunEvidence({
     view === "Round replay" ? selectedRound : undefined,
   );
 
-  async function startDownload() {
-    if (request.current || review.blocked[kind] !== null) return;
+  const startDownload = useCallback(async () => {
+    if (
+      request.current ||
+      draftSave ||
+      draft.pending.get() ||
+      review.blocked[kind] !== null
+    )
+      return;
     const controller = new AbortController();
     request.current = controller;
     setPending(true);
@@ -521,38 +556,126 @@ function RunEvidence({
       request.current = null;
       if (!controller.signal.aborted) setPending(false);
     }
+  }, [
+    draft.pending,
+    draftSave,
+    invalidate,
+    kind,
+    options,
+    owner,
+    review.blocked,
+    run,
+  ]);
+
+  const readiness = view === "Readiness";
+  const phone = usePhoneLayout();
+  const blocked = Boolean(draftSave) || review.blocked[kind] !== null;
+  const downloadLabel = pending ? "Verifying package…" : "Verify and download";
+  const math = review.mathHash.slice(0, 8);
+  const plan = review.planHash.slice(0, 8);
+  useLayoutEffect(() => {
+    if (!shellSections || !readiness) return;
+    const chrome = exportReadinessChrome(draft);
+    const wagerMode = review.wagerMode
+      ? `${formatWagerModeBadge(review.wagerMode)} · `
+      : "";
+    chrome.set({
+      subtitle: `${wagerMode}Math ${math} · frozen payout plan ${plan}`,
+      actions: {
+        primary: {
+          label: downloadLabel,
+          icon: (
+            <StageIcon stage="export" className="studio-export-download-icon" />
+          ),
+          onClick: () => void startDownload(),
+          disabled: blocked || pending,
+        },
+        accessory: ({ phone, disabled }) =>
+          phone ? (
+            <button
+              type="button"
+              className="button button-secondary button-icon"
+              aria-label="Package settings"
+              disabled={disabled}
+              onClick={openInspector}
+            >
+              <StrokeIcon>
+                <path d="M4 7h16M4 12h16M4 17h10" />
+              </StrokeIcon>
+            </button>
+          ) : (
+            <RunSelector
+              run={run}
+              selection={selection}
+              disabled={disabled}
+              readiness
+            />
+          ),
+        running: pending,
+      },
+    });
+    return () => chrome.set(undefined);
+  }, [
+    blocked,
+    downloadLabel,
+    draft,
+    math,
+    openInspector,
+    pending,
+    plan,
+    readiness,
+    review.wagerMode,
+    run,
+    selection,
+    shellSections,
+    startDownload,
+  ]);
+
+  function changeKind(next: PackageKind) {
+    setKind(next);
+    setStatus(undefined);
+  }
+
+  function changeOptions(next: Supplements) {
+    setOptions(next);
+    setStatus(undefined);
   }
 
   return (
     <>
-      <div className="studio-export-top">
-        <div className="studio-export-meta">
-          <strong>Revision {review.revision?.slice(0, 8) ?? "unsaved"}</strong>
-          <small className="studio-export-digests">
-            {review.wagerMode && (
-              <>
-                <strong>{formatWagerModeBadge(review.wagerMode)}</strong> ·{" "}
-              </>
+      {!readiness && (
+        <div className="studio-export-top">
+          <div className="studio-export-meta">
+            <strong>
+              Revision {review.revision?.slice(0, 8) ?? "unsaved"}
+            </strong>
+            <small className="studio-export-digests">
+              {review.wagerMode && (
+                <>
+                  <strong>{formatWagerModeBadge(review.wagerMode)}</strong>{" "}
+                  ·{" "}
+                </>
+              )}
+              Math <code>{review.mathHash.slice(0, 12)}</code> · Frozen payout
+              plan <code>{review.planHash.slice(0, 12)}</code>
+            </small>
+          </div>
+          <div className="studio-preview-actions">
+            {openPlaytest && (
+              <button
+                type="button"
+                className="studio-preview-outline"
+                data-tour="export-playtest-run"
+                onClick={() => openPlaytest({ fromStage: "export" })}
+              >
+                ▶ Playtest run
+              </button>
             )}
-            Math <code>{review.mathHash.slice(0, 12)}</code> · Frozen payout
-            plan <code>{review.planHash.slice(0, 12)}</code>
-          </small>
+            <OfflineVerifierLink />
+            <RunSelector selection={selection} run={run} />
+          </div>
         </div>
-        <div className="studio-preview-actions">
-          {openPlaytest && (
-            <button
-              type="button"
-              className="studio-preview-outline"
-              data-tour="export-playtest-run"
-              onClick={() => openPlaytest({ fromStage: "export" })}
-            >
-              ▶ Playtest run
-            </button>
-          )}
-          <OfflineVerifierLink />
-          <RunSelector selection={selection} run={run} />
-        </div>
-      </div>
+      )}
       {!shellSections && (
         <nav aria-label="Export views" className="studio-export-tabs">
           {views.map((name) => (
@@ -568,12 +691,43 @@ function RunEvidence({
           ))}
         </nav>
       )}
-      {view === "Readiness" && (
-        <Checks
-          review={review}
-          onInspectPackage={() => setView("Package")}
-          onReviewMissing={() => openStage("generate")}
-        />
+      {readiness && (
+        <div className="studio-export-readiness">
+          {(!shellSections || phone) && (
+            <div
+              className="studio-export-readiness-run"
+              data-shell={shellSections || undefined}
+            >
+              <RunSelector selection={selection} run={run} readiness />
+              <span className="ui-label">
+                Math <code>{math}</code>
+              </span>
+              {!shellSections && (
+                <button
+                  type="button"
+                  className="button button-primary"
+                  disabled={blocked || pending}
+                  onClick={() => void startDownload()}
+                >
+                  {downloadLabel}
+                </button>
+              )}
+            </div>
+          )}
+          <ReadinessChecks
+            review={review}
+            draftSave={draftSave}
+            integrity={status && !status.failed ? "passed" : "skipped"}
+            onInspectPackage={() => setView("Package")}
+            onReviewMissing={() => openStage("generate")}
+          />
+          {pending && (
+            <p role="status">The server is checking the serialized package.</p>
+          )}
+          {status && (
+            <p role={status.failed ? "alert" : "status"}>{status.message}</p>
+          )}
+        </div>
       )}
       {view === "Package" && (
         <PackageFiles
@@ -654,14 +808,191 @@ function RunEvidence({
               options={options}
               pending={pending}
               status={status}
-              onKindChange={setKind}
-              onOptionsChange={setOptions}
+              onKindChange={changeKind}
+              onOptionsChange={changeOptions}
               onDownload={() => void startDownload()}
+              saveReason={draftSave?.reason}
+              readiness={readiness}
+              onPlaytest={
+                openPlaytest
+                  ? () => openPlaytest({ fromStage: "export" })
+                  : undefined
+              }
             />
           )}
         </StageInspector>
       )}
     </>
+  );
+}
+
+function ReadinessPackage({
+  review,
+  kind,
+  options,
+  pending,
+  onKindChange,
+  onOptionsChange,
+  onPlaytest,
+}: {
+  review: Readiness;
+  kind: PackageKind;
+  options: Supplements;
+  pending: boolean;
+  onKindChange: (kind: PackageKind) => void;
+  onOptionsChange: (options: Supplements) => void;
+  onPlaytest: (() => void) | undefined;
+}) {
+  const files = [
+    ["Game definition", "Frozen"],
+    ["Rounds and weights", review.rounds.length.toLocaleString()],
+    ["Verification record", "Manifest"],
+    ...supplementOptions
+      .filter(
+        ({ id }) =>
+          options[id] && (id !== "visualKit" || review.visualKitAvailable),
+      )
+      .map(({ id, label }) => [
+        label,
+        id === "visualKit" && review.visualKitAssetCount
+          ? artworkFileCount(review.visualKitAssetCount)
+          : "JSON",
+      ]),
+  ];
+  return (
+    <div className="studio-export-readiness-package">
+      <div>
+        <h2 className="ui-heading">Package</h2>
+        <p className="ui-label">
+          <code>emotiona-rounds.tar</code>
+        </p>
+      </div>
+      <div>
+        <fieldset className="studio-export-package-type" disabled={pending}>
+          <legend className="studio-preview-sr-only">Type</legend>
+          <div className="studio-export-package-type-line">
+            <span aria-hidden="true" className="ui-label">
+              Type
+            </span>
+            <div className="ui-segments">
+              {kinds.map(({ id, label }) => (
+                <label
+                  key={id}
+                  className="studio-export-package-kind"
+                  title={review.blocked[id] ?? undefined}
+                >
+                  <input
+                    className="studio-export-package-input"
+                    type="radio"
+                    name="export-kind"
+                    value={id}
+                    checked={kind === id && review.blocked[id] === null}
+                    disabled={review.blocked[id] !== null}
+                    onChange={() => onKindChange(id)}
+                  />
+                  <span className="button">{label}</span>
+                </label>
+              ))}
+            </div>
+          </div>
+        </fieldset>
+        {kind === "development" && review.blocked.development === null && (
+          <p className="ui-label">
+            Development only. The manifest discloses any distinct-seed
+            shortfall.
+          </p>
+        )}
+        {review.blocked[kind] && (
+          <p className="ui-label">{review.blocked[kind]}</p>
+        )}
+        <fieldset
+          className="studio-export-package-options"
+          disabled={pending || review.blocked[kind] !== null}
+        >
+          <legend className="studio-preview-sr-only">Include</legend>
+          {supplementOptions.map(({ id, label }) => {
+            const unavailable =
+              id === "visualKit" && !review.visualKitAvailable;
+            const hint = id === "visualKit" ? visualKitHint(review) : undefined;
+            return (
+              <label
+                key={id}
+                className="studio-export-package-option"
+                title={hint}
+              >
+                <input
+                  className="studio-export-package-input"
+                  type="checkbox"
+                  aria-label={label}
+                  checked={options[id] && !unavailable}
+                  disabled={unavailable}
+                  aria-describedby={
+                    hint ? "export-readiness-visual-kit" : undefined
+                  }
+                  onChange={(event) =>
+                    onOptionsChange({
+                      ...options,
+                      [id]: event.currentTarget.checked,
+                    })
+                  }
+                />
+                <span>{label}</span>
+                <span
+                  aria-hidden="true"
+                  className="studio-export-package-toggle"
+                />
+                {hint && (
+                  <small
+                    id="export-readiness-visual-kit"
+                    className="studio-preview-sr-only"
+                  >
+                    {hint}
+                  </small>
+                )}
+              </label>
+            );
+          })}
+        </fieldset>
+      </div>
+      <div className="studio-export-package-contents">
+        <h3 className="ui-eyebrow">Contents</h3>
+        <ul>
+          {files.map(([name, detail]) => (
+            <li key={name}>
+              <StrokeIcon size={14}>
+                <path d="M7 3h7l4 4v14H7zM14 3v4h4" />
+              </StrokeIcon>
+              {name}
+              <span className="ui-label">{detail}</span>
+            </li>
+          ))}
+        </ul>
+      </div>
+      <div className="studio-export-readiness-links">
+        {onPlaytest && (
+          <button
+            type="button"
+            className="button button-secondary"
+            data-tour="export-playtest-run"
+            onClick={onPlaytest}
+          >
+            <PlaytestIcon /> Playtest run
+          </button>
+        )}
+        <a
+          className="button"
+          href="/verify"
+          aria-label="Open Offline Verifier"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          Offline verifier{" "}
+          <StrokeIcon size={14}>
+            <path d="M14 5h5v5M19 5l-8 8M11 6H6v12h12v-5" />
+          </StrokeIcon>
+        </a>
+      </div>
+    </div>
   );
 }
 
@@ -674,6 +1005,9 @@ function ExportSettings({
   onKindChange,
   onOptionsChange,
   onDownload,
+  saveReason,
+  readiness,
+  onPlaytest,
 }: {
   review: Readiness;
   kind: PackageKind;
@@ -683,7 +1017,24 @@ function ExportSettings({
   onKindChange: (kind: PackageKind) => void;
   onOptionsChange: (options: Supplements) => void;
   onDownload: () => void;
+  saveReason: string | undefined;
+  readiness: boolean;
+  onPlaytest: (() => void) | undefined;
 }) {
+  if (readiness)
+    return (
+      <ReadinessPackage
+        {...{
+          review,
+          kind,
+          options,
+          pending,
+          onKindChange,
+          onOptionsChange,
+          onPlaytest,
+        }}
+      />
+    );
   const blocked = review.blocked[kind] !== null;
   const bothBlocked = review.blocked.development !== null;
   return (
@@ -780,13 +1131,14 @@ function ExportSettings({
       <button
         className="studio-preview-primary studio-export-download"
         type="button"
-        disabled={pending || blocked}
+        disabled={pending || blocked || Boolean(saveReason)}
         onClick={onDownload}
       >
         {pending ? "Verifying package…" : "Verify and download"}
       </button>
       <p className="studio-export-hint">
-        The server verifies and reopens the archive before download.
+        {saveReason ??
+          "The server verifies and reopens the archive before download."}
       </p>
       {pending && (
         <p role="status" className="studio-export-hint">
@@ -802,253 +1154,6 @@ function ExportSettings({
         </p>
       )}
     </div>
-  );
-}
-
-function Check({
-  label,
-  result,
-  ok = true,
-  children,
-}: {
-  label: string;
-  result: string;
-  ok?: boolean;
-  children: ReactNode;
-}) {
-  return (
-    <details
-      className="studio-export-check"
-      data-ok={ok ? "true" : "false"}
-      onToggle={(event) => {
-        if (event.currentTarget.open) {
-          emitTourEvent({ type: "export:check-expand" });
-        }
-      }}
-    >
-      <summary>
-        <i className="studio-export-dot" aria-hidden="true" />
-        <strong>{label}</strong>
-        <span>{result}</span>
-      </summary>
-      <div>{children}</div>
-    </details>
-  );
-}
-
-const diversityLabels = {
-  distinctSeeds: "distinct seeds",
-  grids: "grids",
-  patterns: "patterns",
-  experiences: "experiences",
-} as const;
-const diversityKeys = [
-  "distinctSeeds",
-  "grids",
-  "patterns",
-  "experiences",
-] as const;
-
-function Checks({
-  review,
-  onInspectPackage,
-  onReviewMissing,
-}: {
-  review: Readiness;
-  onInspectPackage: () => void;
-  onReviewMissing: () => void;
-}) {
-  const { blocked, shortfalls, rounds } = review;
-  const verifiedReady = blocked.verified === null;
-  const developmentOnly = !verifiedReady && blocked.development === null;
-  const stateHeading = verifiedReady
-    ? "Verified"
-    : developmentOnly
-      ? "Incomplete"
-      : "Invalid";
-  const stateSubtitle = verifiedReady
-    ? "Mandatory checks passed."
-    : developmentOnly
-      ? "Development only. Distinct seeds fall short."
-      : (blocked.development ?? "Verification checks failed.");
-
-  return (
-    <>
-      <section
-        className="studio-preview-card"
-        data-tour="export-readiness-card"
-      >
-        <div className="studio-export-seal-head">
-          <span
-            className={`studio-export-seal${verifiedReady ? "" : " attention"}`}
-            aria-hidden="true"
-          >
-            {verifiedReady ? "✓" : "!"}
-          </span>
-          <div>
-            <h2>{stateHeading}</h2>
-            <small>{stateSubtitle}</small>
-          </div>
-        </div>
-        <dl className="studio-export-kpis">
-          {review.wagerMode && (
-            <div>
-              <dt>Wager mode</dt>
-              <dd>{formatWagerModeBadge(review.wagerMode)}</dd>
-            </div>
-          )}
-          <div>
-            <dt>Weighted RTP</dt>
-            <dd>{percentage(review.assignedRtp)}</dd>
-          </div>
-          <div>
-            <dt>Hit rate</dt>
-            <dd>{percentage(review.assignedHitRate)}</dd>
-          </div>
-          <div>
-            <dt>Seeds</dt>
-            <dd>{rounds.length.toLocaleString()}</dd>
-          </div>
-        </dl>
-      </section>
-      <section className="studio-preview-card">
-        <div className="studio-export-row">
-          <h2>Verification</h2>
-          <small>Frozen run checks</small>
-        </div>
-        <p className="studio-export-muted">
-          Expand a check to inspect the evidence. Checks apply to this run’s
-          frozen payout plan and resolved definition.
-        </p>
-        <div className="studio-export-checks" data-tour="export-checks">
-          <Check
-            label="Exact payout mix"
-            result={
-              review.coverageComplete ? "100% covered" : "Uncovered payout"
-            }
-            ok={review.coverageComplete}
-          >
-            <p>
-              {percentage(review.retainedMass)} of required probability is
-              represented. Every positive payout allocation needs a retained
-              round.
-            </p>
-            {!!review.missingPayouts.length && (
-              <p>
-                Uncovered payouts:{" "}
-                {review.missingPayouts
-                  .map((payout) => multiplier(BigInt(payout)))
-                  .join(", ")}
-                .
-              </p>
-            )}
-          </Check>
-          <Check
-            label="RTP and hit rate"
-            result={`${percentage(review.assignedRtp)} · ${percentage(review.assignedHitRate)}`}
-            ok={review.coverageComplete}
-          >
-            <p>
-              Planned RTP {percentage(review.plannedRtp)}. Planned hit rate{" "}
-              {percentage(review.plannedHitRate)}.
-            </p>
-            {!review.coverageComplete && (
-              <p>These weighted results cover only the retained outcomes.</p>
-            )}
-          </Check>
-          <Check
-            label="Mandatory diversity"
-            result={
-              shortfalls.length ? `${shortfalls.length} shortfalls` : "Complete"
-            }
-            ok={shortfalls.length === 0}
-          >
-            {shortfalls.length ? (
-              <ul>
-                {shortfalls.map(({ scope, lower, upper, actual, required }) => (
-                  <li key={`${scope}-${lower}-${upper}`}>
-                    {payoutRange(BigInt(lower), BigInt(upper))} ({scope}) ·{" "}
-                    {diversityKeys
-                      .filter((key) => actual[key] < required[key])
-                      .map(
-                        (key) =>
-                          `${actual[key]} of ${required[key]} required ${diversityLabels[key]}`,
-                      )
-                      .join(", ")}
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p>
-                All required seed, grid, pattern and experience minima are met.
-              </p>
-            )}
-          </Check>
-          <Check
-            label="Deterministic replay"
-            result={`${rounds.length} reproduced`}
-            ok={rounds.length > 0}
-          >
-            <p>
-              The server replayed the frozen run and matched the retained
-              result.
-            </p>
-          </Check>
-          <Check
-            label="Maximum return"
-            result={
-              review.maximum === null
-                ? "No retained rounds"
-                : multiplier(BigInt(review.maximum))
-            }
-            ok={review.maximum !== null}
-          >
-            <p>
-              {review.maximumReturnPolicy
-                ? `${maximumReturnLabels[review.maximumReturnPolicy.kind]} · Threshold`
-                : "Configured cap"}{" "}
-              {multiplier(BigInt(review.cap))}.
-            </p>
-          </Check>
-          <Check
-            label="Package integrity"
-            result={
-              blocked.development === null ? "Checked on download" : "Blocked"
-            }
-            ok={blocked.development === null}
-          >
-            {blocked.development === null ? (
-              <p>
-                The server writes and reopens the archive before releasing it.
-              </p>
-            ) : (
-              <p>{blocked.development}</p>
-            )}
-          </Check>
-        </div>
-        {verifiedReady ? (
-          <button
-            type="button"
-            className="studio-preview-soft studio-preview-full"
-            onClick={onInspectPackage}
-          >
-            Inspect package →
-          </button>
-        ) : developmentOnly ? (
-          <button
-            type="button"
-            className="studio-preview-outline studio-preview-full"
-            onClick={onReviewMissing}
-          >
-            Review missing seeds →
-          </button>
-        ) : (
-          <div className="studio-export-note warn">
-            Both package types are blocked.
-          </div>
-        )}
-      </section>
-    </>
   );
 }
 

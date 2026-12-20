@@ -9,6 +9,7 @@ import {
   expectStageLoaded,
   isPhoneViewport,
   openStage,
+  saveDraft,
   utilityPanel,
   openUtilityPanel,
 } from "./studio-panels";
@@ -219,12 +220,11 @@ test("reviews live runs, replays a round and downloads eligible packages", async
     { owner, extended, runs },
   );
   await page.getByRole("button", { name: /Quick start/u }).click();
+  await saveDraft(page);
   await openStage(page, "Export");
   await expect(page.getByRole("heading", { name: "Verified" })).toBeVisible();
   await expect(page.getByText("Mandatory checks passed.")).toBeVisible();
-  await expect(
-    page.getByText(/Checks apply to this run’s frozen payout plan/u),
-  ).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Checks" })).toBeVisible();
   const exportSettings = await openExportSettings(page);
   await expect(
     exportSettings.getByRole("radio", { name: "Development" }),
@@ -235,6 +235,7 @@ test("reviews live runs, replays a round and downloads eligible packages", async
     .filter({ hasText: "Exact payout mix" })
     .press("Enter");
   await expect(page.getByText(/100% of required probability/u)).toBeVisible();
+  await closePhonePanelSheet(page);
   await page
     .getByRole("button", { name: "Package", exact: true })
     .press("Enter");
@@ -316,6 +317,7 @@ test("reviews live runs, replays a round and downloads eligible packages", async
     .filter({ hasText: "Mandatory diversity" })
     .press("Enter");
   await expect(page.getByText(/1 of 2 required distinct seeds/u)).toBeVisible();
+  await closePhonePanelSheet(page);
   const devOptions = await openExportSettings(page);
   await devOptions.getByRole("checkbox", { name: "Replay evidence" }).uncheck();
   const dev = await downloadInStudio(
@@ -335,14 +337,10 @@ test("reviews live runs, replays a round and downloads eligible packages", async
   await closePhonePanelSheet(page);
   await selector.selectOption(uncovered);
   await expect(page.getByText("Both package types are blocked.")).toBeVisible();
+  await expect(page.getByText(/\d+ uncovered payouts?/u)).toBeVisible();
   await expect(
-    page.getByText("Uncovered payout", { exact: true }),
-  ).toBeVisible();
-  const uncoveredSettings = await openExportSettings(page);
-  await expect(
-    uncoveredSettings.getByRole("button", { name: "Verify and download" }),
+    page.getByRole("button", { name: "Verify and download" }),
   ).toBeDisabled();
-  await closePhonePanelSheet(page);
   expect(
     (await requestPackage(page, owner, uncovered, "development")).status,
   ).toBe(422);
@@ -362,8 +360,7 @@ test("reviews live runs, replays a round and downloads eligible packages", async
   await selector.selectOption(extended);
   await expect(page.getByText("Mandatory checks passed.")).toBeVisible();
   changeRetainedPayout(extended);
-  const tamperedSettings = await openExportSettings(page);
-  await tamperedSettings
+  await page
     .getByRole("button", { name: "Verify and download" })
     .press("Enter");
   await closePhonePanelSheet(page);
@@ -477,12 +474,11 @@ async function openExportSettings(page: Page) {
 }
 
 async function downloadInStudio(page: Page, saveTo: string) {
-  const settings = await openExportSettings(page);
+  await closePhonePanelSheet(page);
+  await page.getByRole("button", { name: "Readiness", exact: true }).click();
   const [download] = await Promise.all([
     page.waitForEvent("download"),
-    settings
-      .getByRole("button", { name: "Verify and download" })
-      .press("Enter"),
+    page.getByRole("button", { name: "Verify and download" }).press("Enter"),
   ]);
   expect(download.suggestedFilename()).toBe("emotiona-rounds.tar");
   await download.saveAs(saveTo);

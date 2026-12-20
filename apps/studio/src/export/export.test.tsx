@@ -410,14 +410,14 @@ describe("Export single right-rail, Readiness split, Package cards, and SVG Roun
     ).toBeNull();
   });
 
-  it("splits Verified Readiness and Verification cards, portals Export settings, and preserves state across rail close", async () => {
+  it("shows the verdict and checks, and preserves package options across rail close", async () => {
     const user = userEvent.setup();
     renderExportShell();
 
     expect(
       await screen.findByRole("heading", { name: "Verified" }),
     ).toBeVisible();
-    expect(screen.getByRole("heading", { name: "Verification" })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Checks" })).toBeVisible();
     expect(screen.getAllByRole("complementary")).toHaveLength(1);
 
     const aside = screen.getByRole("complementary", {
@@ -468,7 +468,7 @@ describe("Export single right-rail, Readiness split, Package cards, and SVG Roun
     expect(screen.getByRole("heading", { name: "pool.ndjson" })).toBeVisible();
   });
 
-  it("renders Incomplete and Invalid status headings with matching actions and disabled full-width download button", async () => {
+  it("renders Incomplete and Invalid status headings and blocks invalid downloads", async () => {
     const onStage = vi.fn();
     mocks.reviewRun.mockResolvedValueOnce(
       makeReadiness({
@@ -509,7 +509,7 @@ describe("Export single right-rail, Readiness split, Package cards, and SVG Roun
       name: "Verify and download",
     });
     expect(downloadBtn).toBeDisabled();
-    expect(downloadBtn).toHaveClass("studio-export-download");
+    expect(downloadBtn).toBeVisible();
   });
 
   it("renders SVG Round Replay grid, numbered events, and steps smoothly on phones without modal lockup", async () => {
@@ -599,7 +599,7 @@ describe("Export single right-rail, Readiness split, Package cards, and SVG Roun
     await user.click(screen.getByRole("button", { name: "Package" }));
     const files = screen.getByRole("group", { name: "Package files" });
     expect(within(files).queryByText("visual-kit.json")).toBeNull();
-    await user.click(toggle);
+    await user.click(screen.getByRole("checkbox", { name: "Visual kit" }));
     expect(within(files).getByText("visual-kit.json")).toBeVisible();
     expect(screen.getByText(/"version": 9/u)).toBeVisible();
 
@@ -805,7 +805,7 @@ describe("Export single right-rail, Readiness split, Package cards, and SVG Roun
     ).toBeVisible();
   });
 
-  it("renders the Open Offline Verifier handoff link in both draft and reviewed-run Export headers without altering tabs", async () => {
+  it("links to the offline verifier from draft and reviewed-run Export", async () => {
     mocks.selection = {
       owner: "test",
       current: null,
