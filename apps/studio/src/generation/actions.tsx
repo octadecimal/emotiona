@@ -26,12 +26,14 @@ export function GenerateHeader({
   command,
   phone,
   preset,
+  reviewPayoutOnly = false,
   active,
 }: {
   draft: Draft;
   command: Omit<CommandStripProps, "progressPct">;
   phone: boolean;
   preset: string;
+  reviewPayoutOnly?: boolean;
   active: boolean;
 }) {
   const callbacks = useRef(command);
@@ -54,6 +56,7 @@ export function GenerateHeader({
     if (!active) return;
     const settings = {
       label: "Budget",
+      tourId: "generate-open-budget",
       onClick: () => callbacks.current.onOpenBudget?.(),
       icon: (
         <svg
@@ -119,13 +122,21 @@ export function GenerateHeader({
               primary: start
                 ? {
                     label: "Start search",
+                    ...(!phone && { tourId: "generate-start" }),
                     disabled: blocked,
                     onClick: () => callbacks.current.onStartDefault?.(),
                   }
                 : next,
               ...(!phone && budget ? { secondary: [settings] as const } : {}),
             }
-          : { running: true, primary: budget && !phone ? settings : next };
+          : phone && reviewPayoutOnly && budget
+            ? {
+                primary: {
+                  label: "Review payout-only launch",
+                  onClick: settings.onClick,
+                },
+              }
+            : { running: true, primary: budget && !phone ? settings : next };
     state.set({ actions, subtitle });
     return () => state.set(undefined);
   }, [
@@ -139,6 +150,7 @@ export function GenerateHeader({
     budget,
     disabled,
     blocked,
+    reviewPayoutOnly,
     subtitle,
   ]);
   return null;

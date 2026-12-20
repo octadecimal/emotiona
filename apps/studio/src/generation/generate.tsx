@@ -602,9 +602,7 @@ function GenerateWorkspace({
             />
           ) : railMode === "run" ? (
             <RunConsoleContent
-              slotStart={Boolean(
-                idleCommandBar.onStartDefault && !isPhone && !tourHost?.active,
-              )}
+              slotStart={Boolean(idleCommandBar.onStartDefault && !isPhone)}
               isIdle={!savedReport}
               activeReport={savedReport}
               hasGap={savedStatus.hasGap}
@@ -750,6 +748,9 @@ function GenerateWorkspace({
             draft={draft}
             active={stageActive}
             command={idleCommandBar}
+            reviewPayoutOnly={
+              !savedReport && roundTargetsRevision !== undefined
+            }
             phone={isPhone}
             preset={
               savedReport

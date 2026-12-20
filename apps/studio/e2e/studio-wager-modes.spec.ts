@@ -452,22 +452,20 @@ test("plays Standard, Ante Bet, and both Buy Bonus rounds with exact bankroll, m
 });
 
 async function openGenerateRunRail(page: Page): Promise<void> {
-  const saved = page.getByRole("region", { name: "Saved results" });
-  if (await saved.isVisible().catch(() => false)) return;
-  const runTab = page
-    .getByRole("group", { name: "Inspector views" })
-    .getByRole("button", { name: "Run" });
-  if (await runTab.isVisible().catch(() => false)) {
-    await runTab.click();
-    await expect(saved).toBeVisible();
-    return;
+  if (isPhoneViewport(page)) {
+    await page
+      .getByRole("region", { name: "Live search" })
+      .getByRole("button", { name: "Budget", exact: true })
+      .click();
+  } else {
+    await page
+      .getByRole("group", { name: "Inspector views" })
+      .getByRole("button", { name: "Run", exact: true })
+      .click();
   }
-  const budgetBtn = page
-    .getByRole("region", { name: "Live search" })
-    .getByRole("button", { name: "Budget", exact: true });
-  await expect(budgetBtn).toBeVisible({ timeout: 30_000 });
-  await budgetBtn.click();
-  await expect(saved).toBeVisible();
+  await expect(
+    page.getByRole("region", { name: "Saved results" }),
+  ).toBeVisible();
 }
 
 /** Orchard Lines keeps a 5,000× cap, so a 100× buy gets cost-scaled targets. */
@@ -662,7 +660,9 @@ test("carries Buy Free Spins from Preview Generate through Analyze, Export, and 
   await expect(result).toHaveAttribute("aria-pressed", "true");
   await closePhonePanelSheet(page);
   await expect(
-    page.getByText("100× Buy Free Spins", { exact: true }),
+    page
+      .getByRole("region", { name: "Live search" })
+      .getByText("100× Buy Free Spins", { exact: true }),
   ).toBeVisible();
   await assertNoHorizontalOverflow(page);
 

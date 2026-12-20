@@ -195,6 +195,33 @@ describe("Discovery", () => {
     }));
   });
 
+  it("keeps the active wager visible alongside live and completed searches", () => {
+    const view = (running: boolean) => (
+      <InspectorHarness openInspector={vi.fn()}>
+        <Discovery
+          frames={[]}
+          liveRunning={running}
+          commandBar={{
+            statusText: running ? "Discovering outcomes" : "Search complete",
+            beaconState: running ? "live" : "done",
+            cursor: { searched: running ? 256 : 512, budget: 512 },
+            roundsPerSecond: 100,
+            wagerBadge: "100× Buy Free Spins",
+          }}
+        />
+      </InspectorHarness>
+    );
+    const { rerender } = render(view(true));
+    const headline = within(
+      screen.getByRole("region", { name: "Live search" }),
+    );
+    expect(headline.getByText("100× Buy Free Spins")).toBeVisible();
+    expect(headline.getByText(/100 seeds\/s/)).toBeVisible();
+    rerender(view(false));
+    expect(headline.getByText("Search complete")).toBeVisible();
+    expect(headline.getByText("100× Buy Free Spins")).toBeVisible();
+  });
+
   it("shows the newest kept seeds across payouts and fills in late splits without changing the selection", () => {
     const group = makeGroup(0, { retained: 2, minimum: 1 });
     const bucket = group.buckets[0]!;

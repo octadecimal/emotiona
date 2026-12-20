@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
+import { isPhoneViewport, openStage } from "./studio-panels";
 
 const jobs = "/api/generation/jobs";
 test.use({ storageState: { cookies: [], origins: [] } });
@@ -129,11 +130,11 @@ test("fits losing-grid diversity without moving payout mass", async ({
   );
   await page.reload();
   await page.getByRole("button", { name: /Quick start/u }).click();
-  await page.getByRole("button", { name: "Generate", exact: true }).click();
+  await openStage(page, "Generate");
   const weightsTab = page
     .getByRole("group", { name: "Inspector views" })
     .getByRole("button", { name: "Weights" });
-  if (!(await weightsTab.isVisible().catch(() => false))) {
+  if (isPhoneViewport(page)) {
     await page
       .getByRole("region", { name: "Live search" })
       .getByRole("button", { name: "Budget", exact: true })

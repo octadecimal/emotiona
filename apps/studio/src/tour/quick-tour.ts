@@ -9,6 +9,7 @@ import {
   waitForGeneticCandidatePreview,
   waitForGeneticReport,
 } from "./optimize-tour";
+import { openRunConsole } from "./generate-tour";
 import { isTourBootstrapRun } from "./sandbox-run";
 import {
   emitTourEvent,
@@ -120,36 +121,6 @@ async function showSample(
     await new Promise((resolve) => requestAnimationFrame(resolve));
   }
   await waitForSelector(ctx, result, signal);
-}
-
-async function openRunConsole(
-  ctx: TourStepContext,
-  desiredSelector: string,
-  signal: AbortSignal,
-): Promise<void> {
-  if (signal.aborted || ctx.resolveTarget(desiredSelector) !== null) return;
-  await waitForSelector(
-    ctx,
-    `${desiredSelector}, [data-tour="generate-run-tab"], [aria-label="Live search"] button[title="Budget & new search"]`,
-    signal,
-    5_000,
-  );
-  if (signal.aborted || ctx.resolveTarget(desiredSelector) !== null) return;
-  const runTab = ctx.resolveTarget('[data-tour="generate-run-tab"]');
-  if (runTab) {
-    if (runTab.getAttribute("aria-pressed") !== "true") {
-      runTab.click();
-    }
-    await waitForSelector(ctx, desiredSelector, signal, 5_000);
-    return;
-  }
-  const budgetBtn = ctx.resolveTarget(
-    '[aria-label="Live search"] button[title="Budget & new search"]',
-  );
-  if (budgetBtn) {
-    budgetBtn.click();
-    await waitForSelector(ctx, desiredSelector, signal, 5_000);
-  }
 }
 
 interface QuickGenerateState {

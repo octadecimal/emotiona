@@ -82,6 +82,40 @@ async function start(page: Page) {
   return job;
 }
 
+for (const entry of ["stage action", "Run tab"] as const) {
+  test(`opens the first completed result in Analyze from the ${entry}`, async ({
+    page,
+  }, info) => {
+    await openGenerate(page, generationOwner("history", info.project.name));
+    const job = await start(page);
+    const analyze = page.getByRole("button", {
+      name: "Analyze result",
+      exact: true,
+    });
+    await expect(analyze).toBeEnabled({ timeout: 30_000 });
+    await openRunRail(page);
+    const saved = page.getByRole("button", {
+      name: `Result ${job.id.slice(0, 8)}`,
+      exact: true,
+    });
+    await expect(saved).toHaveAttribute("aria-pressed", "false");
+    if (entry === "stage action") {
+      await closePhonePanelSheet(page);
+      await analyze.click();
+    } else {
+      await page
+        .getByRole("button", { name: "Analyze selected result" })
+        .click();
+    }
+    const report = page.getByRole("region", { name: "Analyze", exact: true });
+    await expect(
+      report.getByRole("heading", { name: "Overview", exact: true }),
+    ).toBeVisible();
+    await report.getByRole("button", { name: "Run details" }).click();
+    await expect(report.getByRole("code")).toHaveText([job.id]);
+  });
+}
+
 test("reopens a verified terminal result from History for its owner", async ({
   page,
 }, info) => {

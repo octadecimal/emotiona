@@ -21,7 +21,7 @@ import type { LinesDraft } from "../model/lines-draft";
 import { orchardFreeSpins } from "../model/orchard-free-spins";
 import * as resolution from "../round-contract/resolution";
 import { quickTourEntries } from "../tour/quick-tour";
-import { subscribeTourEvent } from "../stage-kit/signals";
+import { subscribeTourEvent, TourHostContext } from "../stage-kit/signals";
 import type { TourEvent, TourStepContext } from "../stage-kit/signals";
 import { starterMix, wagerUnits } from "../model/live-mix-starter";
 import * as generationClient from "../runs/client";
@@ -211,6 +211,43 @@ describe("Generate extension bounds and defaults", () => {
       addEventListener() {},
       removeEventListener() {},
     }));
+  });
+
+  it("gives the desktop tour one Start search target in the header", () => {
+    vi.mocked(readLiveGeneration).mockReturnValue(null);
+    render(
+      <TourHostContext.Provider
+        value={{
+          active: true,
+          loading: false,
+          launchId: "generate",
+          startTour: vi.fn(),
+          endTour: vi.fn(),
+          setSheetDock: vi.fn(),
+          stickyHeight: 0,
+          setStickyHeight: vi.fn(),
+          pinToolbar: false,
+          setPinToolbar: vi.fn(),
+        }}
+      >
+        <InspectorShell>
+          <Generate
+            draft={draftProp}
+            stage="generate"
+            available={["generate"]}
+            openStage={vi.fn()}
+            inspect={vi.fn()}
+          />
+        </InspectorShell>
+      </TourHostContext.Provider>,
+    );
+    expect(screen.queryByRole("button", { name: "Start search" })).toBeNull();
+    const actions = generateActionState(draftProp).get()?.actions;
+    expect(actions?.primary).toMatchObject({
+      label: "Start search",
+      tourId: "generate-start",
+    });
+    expect(actions?.secondary?.[0].tourId).toBe("generate-open-budget");
   });
 
   it("hides Extend budget for legacy global-limit runs at 4,096 / 2,048", () => {

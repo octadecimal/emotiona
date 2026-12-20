@@ -178,6 +178,7 @@ export function CommandStrip({
           )}
         </div>
         <div className="ui-label">
+          {wagerBadge && <span className="block">{wagerBadge}</span>}
           <span
             className={
               searching && !statusText.includes(" · ")
@@ -191,7 +192,6 @@ export function CommandStrip({
           {jobIdShort && (
             <code className="studio-preview-sr-only">{jobIdShort}</code>
           )}
-          {wagerBadge && <span> · {wagerBadge}</span>}
           {searching && rate && (
             <span className="generation-wide">
               {Math.round(rate).toLocaleString()} seeds/s ·{" "}
@@ -215,6 +215,7 @@ export function CommandStrip({
           <button
             type="button"
             title="Budget & new search"
+            data-tour="generate-open-budget"
             className="button button-secondary generation-compact"
             onClick={onOpenBudget}
           >

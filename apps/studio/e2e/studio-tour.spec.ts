@@ -1160,6 +1160,18 @@ test("walks the 21-step (~2m) Live Tour from the Playtest cold open through a 10
 
   for (let number = 2; number <= 8; number += 1) {
     await expectLiveTourStep(page, number);
+    if (number === 7 && !isMobile) {
+      await expect(
+        sandbox.getByRole("button", { name: "Start search", exact: true }),
+      ).toHaveCount(1);
+      const run = sandbox.locator('[data-tour="generate-budget"]');
+      await expect(run).toBeVisible();
+      await sandbox
+        .locator(".studio-preview-panel")
+        .getByRole("button", { name: /^Close /u })
+        .press("Enter");
+      await expect(run).toBeHidden();
+    }
     if (number < 8) await next();
   }
   await assertNoHorizontalOverflow(page, width);
@@ -1167,6 +1179,7 @@ test("walks the 21-step (~2m) Live Tour from the Playtest cold open through a 10
   // Going back over the finished search does not submit it again.
   await back();
   await expectLiveTourStep(page, 7);
+  await expect(page.locator('[data-tour="generate-start"]')).toBeVisible();
   await next();
   await expectLiveTourStep(page, 8);
   expect(searches.map(({ seedBudget }) => seedBudget)).toEqual([512, 10_000]);

@@ -153,6 +153,16 @@ export function LiveJob({
     unregisterTourEphemeralJob(ref.id);
     emitTourEvent({ type: "generate:completed", runId: ref.id });
   });
+  // The shell resolves locked sections from the selection at render time.
+  // Navigate only after it has seen the run chosen by the Analyze action.
+  const analyzeAfterSelection = useRef<string | null>(null);
+  useEffect(() => {
+    const requested = analyzeAfterSelection.current;
+    if (!requested) return;
+    analyzeAfterSelection.current = null;
+    if (stageActive && selection?.current?.id === requested) onAnalyze?.();
+  }, [stageActive, selection?.current?.id, onAnalyze]);
+
   const [extension, setExtension] = useState(false);
   const [confirmDrop, setConfirmDrop] = useState(false);
   const { job, frames, saved } = run;
@@ -321,10 +331,19 @@ export function LiveJob({
     onExtendBudget:
       canExtend && !extension ? () => openRunRail(true) : undefined,
     onAnalyze:
-      terminal && !statusInfo.hasGap && saved && onAnalyze
+      terminal &&
+      !statusInfo.hasGap &&
+      saved &&
+      activeReport &&
+      selection &&
+      onAnalyze
         ? () => {
-            if (activeReport) selection?.select(saved, activeReport);
-            onAnalyze();
+            if (selection.current?.id === saved.id) {
+              onAnalyze();
+              return;
+            }
+            analyzeAfterSelection.current = saved.id;
+            selection.select(saved, activeReport);
           }
         : undefined,
     onOpenBudget: () => openRunRail(false),

@@ -232,15 +232,15 @@ test("fits, forks, resumes, sweeps and exports the original feature run", async 
     generateHelp.getByRole("button", { name: /Generate\s+Current/u }),
   ).toHaveAttribute("aria-current", "location");
   await page.keyboard.press("Escape");
-  if (
-    !(await button(page, "Custom")
-      .isVisible()
-      .catch(() => false))
-  ) {
+  if (isPhoneViewport(page)) {
     await page
-      .getByRole("region", { name: "Live search" })
-      .getByRole("button", { name: "Budget", exact: true })
+      .locator(".studio-shell-dock")
+      .getByRole("button", { name: "Review payout-only launch" })
       .click();
+    await expect(
+      page.getByLabel("Search payout targets only"),
+    ).not.toBeChecked();
+    await expect(button(page, "Start payout-only search")).toBeDisabled();
   }
   await button(page, "Custom").click();
   await page.getByLabel("Seed limit", { exact: true }).fill("4288");
