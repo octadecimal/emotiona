@@ -288,25 +288,17 @@ Rules:
 
 ### Slice 8: Game › Reels
 
-- **Status:** in progress
+- **Status:** merged in #526
 - **Merge:** on green
 - **Depends on:** Slice 4 and Slice 5
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/474 (100feeaccb53beabe04d49b4f7a9c78ca47b82f1) on Dec 19, 2026.
+Shipped an outlined visible window, larger stop targets, and a desktop Composition panel that counts symbols on each strip. The shared inspector and phone sheet edit the selected stop and show its reel length, bounds, and locks.
 
-Mockup: [Game › Reels](mockups/studio-redesign/8.html)
+Rules:
 
-**Outcome** Every reel stop is a comfortable target at both widths, and the visible window reads without colour.
-
-**Changes for members** Strips are as wide as a symbol needs, with 40px stops on desktop and 48px on the phone. The visible window is one outlined band, and stops outside it dim. A Composition panel shows how each reel divides by symbol. Selecting a stop opens it in the inspector, or in a sheet on the phone.
-
-The slice covers:
-
-- Fixed-width stop cells, the window band and the Composition panel, which needs per-reel symbol counts.
-- The stop inspector with the reel's length, bounds and locks beneath.
-- Dragging, the one-reel and move-together modes and the scrubber keep their behaviour.
-
-**Verify** Standard checks, with `studio-reels-preview.spec.ts`, `studio-grid-dimensions.spec.ts` and `studio-tour.spec.ts`. Drag through a cyclic boundary, change a stop, undo, redo, save and reopen. Check a game with mixed reel lengths and one with eight reels on the phone.
+- Keep the mode picker at the top on phones (Decision 46). Stop targets are 40px high on desktop and 48px high on phones. Wider banks scroll inside the Reels panel.
+- Shift each reel by the requested delta and wrap by its own length. Scrubbing and dragging leave the draft history alone.
+- Stop edits respect reel lengths, symbol counts, and locks. Inserting or removing a stop shifts lock indices with the stops they protect.
 
 ### Slice 9: Game › Paytable
 

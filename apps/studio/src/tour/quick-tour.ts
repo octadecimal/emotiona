@@ -1137,7 +1137,7 @@ export const quickTourEntries: readonly QuickTourStepEntry[] = [
       kind: "explain",
       target: '[data-tour="reels-workspace"]',
       title: "Cyclic reel strips",
-      body: "Each column loops at its amber stop-1 seam. Scrub stops freely without altering your draft.",
+      body: "The outline marks the visible window. Each strip loops from its last numbered stop back to stop 1. Scrub stops freely without altering your draft.",
       allowTargetInteraction: true,
       autoPlayMs: 4400,
       entry: { stage: "game", gameView: "Reels" },

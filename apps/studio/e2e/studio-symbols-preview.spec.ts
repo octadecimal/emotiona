@@ -299,7 +299,7 @@ test("keeps the selected symbol, reel locks and award rules across editors and u
   await reels.click();
   await diamondStop.click();
   await inspector
-    .getByRole("button", { name: "Lock stop", exact: true })
+    .getByRole("switch", { name: "Lock stop", exact: true })
     .click();
   await closePhonePanelSheet(page);
   await paytable.click();

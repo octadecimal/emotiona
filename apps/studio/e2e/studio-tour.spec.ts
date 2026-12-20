@@ -271,6 +271,7 @@ test("walks the full Game tour across every sub-tab and runs standalone Paytable
 
   // 3. Reels
   await expect(card).toContainText("Read cyclic reel strips and seams");
+  await expect(card).toContainText("The outline marks the visible window");
   await card.getByRole("button", { name: "Next" }).click();
 
   await expect(card).toContainText("Scrub or step a reel strip");
@@ -613,16 +614,19 @@ async function walkThroughReelScrubber(page: Page, width: number) {
         scrubber.locator("button, input").evaluateAll((controls) =>
           controls.map((control) => {
             const rect = control.getBoundingClientRect();
-            return control.contains(
-              document.elementFromPoint(
-                rect.left + rect.width / 2,
-                rect.top + rect.height / 2,
-              ),
+            return (
+              rect.width >= 44 &&
+              rect.height >= 44 &&
+              [rect.left + 4, rect.right - 4].every((x) =>
+                [rect.top + 4, rect.bottom - 4].every((y) =>
+                  control.contains(document.elementFromPoint(x, y)),
+                ),
+              )
             );
           }),
         ),
       )
-      .toEqual([true, true, true]);
+      .toEqual([true, true, true, true]);
   }
   // Check before Playwright can scroll one button into view and again
   // after the completion message changes the card height.
