@@ -1,13 +1,15 @@
 import * as AlertDialog from "@radix-ui/react-alert-dialog";
 import * as Dialog from "@radix-ui/react-dialog";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import type { FormEvent, KeyboardEvent } from "react";
+import type { FormEvent, KeyboardEvent, MouseEvent } from "react";
 import type { Account } from "../auth/client";
 import { createMember, listAccounts } from "./client";
 import type { AdminError, AdminResult, ManagedAccount } from "./client";
 import { resetPassword, revokeSessions, setAccountDisabled } from "./client";
 import { OpsDashboard } from "./ops-dashboard";
-import { AccountPageFrame } from "./views";
+import { AccountInspector } from "./inspector";
+import { AccountPageFrame, Icon } from "./views";
+import "./accounts.css";
 
 const FORBIDDEN_MESSAGE = "Only the root account can manage accounts.";
 
@@ -60,27 +62,65 @@ function sortAccounts(
 export function AccountsPage({
   account,
   onBack,
+  phone = false,
+  initialTab = "accounts",
+  onTabChange,
 }: {
   account: Account;
   onBack: () => void;
+  phone?: boolean;
+  initialTab?: AdminTab;
+  onTabChange?: (tab: AdminTab) => void;
 }) {
   if (account.role !== "root") {
     return (
-      <AccountPageFrame title="Accounts" onBack={onBack}>
+      <AccountPageFrame
+        title={initialTab === "operations" ? "Operations" : "Accounts"}
+        onBack={onBack}
+      >
         <p className="account-error" role="alert">
           {FORBIDDEN_MESSAGE}
         </p>
       </AccountPageFrame>
     );
   }
-  return <RootAccounts onBack={onBack} />;
+  return (
+    <RootAccounts
+      onBack={onBack}
+      phone={phone}
+      initialTab={initialTab}
+      {...(onTabChange && { onTabChange })}
+    />
+  );
 }
 
 type AdminTab = "accounts" | "operations";
 
-function RootAccounts({ onBack }: { onBack: () => void }) {
-  const [activeTab, setActiveTab] = useState<AdminTab>("accounts");
+type Selection = { kind: "add" } | { kind: "account"; username: string };
+
+function RootAccounts({
+  onBack,
+  phone,
+  initialTab,
+  onTabChange,
+}: {
+  onBack: () => void;
+  phone: boolean;
+  initialTab: AdminTab;
+  onTabChange?: (tab: AdminTab) => void;
+}) {
+  const [localTab, setLocalTab] = useState(initialTab);
+  const activeTab = onTabChange ? initialTab : localTab;
+  const [selection, setSelection] = useState<Selection | null>(null);
+  const inspectorTrigger = useRef<HTMLElement>(null);
+  const addButton = useRef<HTMLButtonElement>(null);
+  const confirmTrigger = useRef<HTMLElement>(null);
   const tabsId = useId();
+  const [opsActionHost, setOpsActionHost] = useState<HTMLDivElement | null>(
+    null,
+  );
+  const [opsInspectorHost, setOpsInspectorHost] =
+    useState<HTMLDivElement | null>(null);
   const accountsTabRef = useRef<HTMLButtonElement>(null);
   const operationsTabRef = useRef<HTMLButtonElement>(null);
   const [load, setLoad] = useState<Load>({ kind: "loading" });
@@ -108,8 +148,15 @@ function RootAccounts({ onBack }: { onBack: () => void }) {
     setLoad({ kind: "loading" });
     void listAccounts(controller.signal).then((result) => {
       if (controller.signal.aborted) return;
-      if (result.ok) setLoad({ kind: "ready", accounts: result.value });
-      else if (result.error === "forbidden") setForbidden(true);
+      if (result.ok) {
+        setLoad({ kind: "ready", accounts: result.value });
+        setSelection((item) =>
+          item?.kind === "account" &&
+          !result.value.some(({ username }) => username === item.username)
+            ? null
+            : item,
+        );
+      } else if (result.error === "forbidden") setForbidden(true);
       else setLoad({ kind: "failed" });
     });
   }, []);
@@ -188,14 +235,21 @@ function RootAccounts({ onBack }: { onBack: () => void }) {
     return result.error;
   }
 
-  const selectTab = useCallback((next: AdminTab, focusTab = false) => {
-    setActiveTab(next);
-    if (focusTab) {
-      const target =
-        next === "accounts" ? accountsTabRef.current : operationsTabRef.current;
-      target?.focus();
-    }
-  }, []);
+  const selectTab = useCallback(
+    (next: AdminTab, focusTab = false) => {
+      if (onTabChange) onTabChange(next);
+      else setLocalTab(next);
+      setSelection(null);
+      if (focusTab) {
+        const target =
+          next === "accounts"
+            ? accountsTabRef.current
+            : operationsTabRef.current;
+        target?.focus();
+      }
+    },
+    [onTabChange],
+  );
 
   const handleTabKeyDown = useCallback(
     (event: KeyboardEvent<HTMLButtonElement>) => {
@@ -224,7 +278,10 @@ function RootAccounts({ onBack }: { onBack: () => void }) {
 
   if (forbidden) {
     return (
-      <AccountPageFrame title="Accounts" onBack={onBack}>
+      <AccountPageFrame
+        title={activeTab === "operations" ? "Operations" : "Accounts"}
+        onBack={onBack}
+      >
         <p className="account-error" role="alert">
           {FORBIDDEN_MESSAGE}
         </p>
@@ -237,58 +294,199 @@ function RootAccounts({ onBack }: { onBack: () => void }) {
   const operationsTabId = `${tabsId}-tab-operations`;
   const operationsPanelId = `${tabsId}-panel-operations`;
 
+  const accounts = load.kind === "ready" ? load.accounts : [];
+  const selected =
+    selection?.kind === "account"
+      ? accounts.find((row) => row.username === selection.username)
+      : undefined;
+  const adding = selection?.kind === "add";
+  const closeDetails = () => setSelection(null);
+  const memberCount = accounts.filter(({ role }) => role === "member").length;
+  const addAction = (
+    <div className="account-dock">
+      <button
+        ref={addButton}
+        className={`button ${adding || confirm?.kind === "reset" ? "button-secondary" : "button-primary"}`}
+        type="button"
+        aria-disabled={adding || confirm?.kind === "reset"}
+        onClick={(event) => {
+          if (adding || confirm?.kind === "reset") return;
+          inspectorTrigger.current = event.currentTarget;
+          setSelection({ kind: "add" });
+        }}
+      >
+        <Icon size={14}>
+          <path d="M12 5v14M5 12h14" />
+        </Icon>
+        Add member
+      </button>
+    </div>
+  );
+  const tabs = (
+    <div
+      className={phone ? "admin-tabs ui-strip" : "admin-tabs ui-segments"}
+      role="tablist"
+      aria-label="Admin sections"
+    >
+      <button
+        ref={accountsTabRef}
+        id={accountsTabId}
+        className="admin-tab"
+        type="button"
+        role="tab"
+        aria-selected={activeTab === "accounts"}
+        aria-controls={accountsPanelId}
+        tabIndex={activeTab === "accounts" ? 0 : -1}
+        onClick={() => selectTab("accounts")}
+        onKeyDown={handleTabKeyDown}
+      >
+        Accounts
+      </button>
+      <button
+        ref={operationsTabRef}
+        id={operationsTabId}
+        className="admin-tab"
+        type="button"
+        role="tab"
+        aria-selected={activeTab === "operations"}
+        aria-controls={operationsPanelId}
+        tabIndex={activeTab === "operations" ? 0 : -1}
+        onClick={() => selectTab("operations")}
+        onKeyDown={handleTabKeyDown}
+      >
+        Operations
+      </button>
+    </div>
+  );
+  const inspector = activeTab === "accounts" && (
+    <AccountInspector
+      title={adding ? "Add a member" : "Account"}
+      phone={phone}
+      trigger={inspectorTrigger}
+      onClose={adding || selected ? closeDetails : undefined}
+    >
+      {adding ? (
+        <AddMember
+          onCancel={() => {
+            closeDetails();
+            if (!phone) addButton.current?.focus();
+          }}
+          onAdded={(added) => {
+            add(added);
+            setSelection((current) =>
+              current?.kind === "add" ? null : current,
+            );
+            setMessage({ kind: "status", text: `Added ${added.username}.` });
+            if (!phone) addButton.current?.focus();
+          }}
+          onForbidden={handleForbidden}
+        />
+      ) : selected ? (
+        <AccountDetails
+          key={selected.username}
+          account={selected}
+          busy={busy.has(selected.username)}
+          onDisable={(event) => {
+            confirmTrigger.current = event.currentTarget;
+            setConfirm({ kind: "disable", username: selected.username });
+          }}
+          onEnable={() =>
+            void act(
+              selected.username,
+              () => setAccountDisabled(selected.username, false),
+              `Enabled ${selected.username}.`,
+            )
+          }
+          onReset={(event) => {
+            confirmTrigger.current = event.currentTarget;
+            setConfirm({ kind: "reset", username: selected.username });
+          }}
+          onRevoke={() =>
+            void act(
+              selected.username,
+              () => revokeSessions(selected.username),
+              `Signed out ${selected.username} everywhere.`,
+            )
+          }
+        />
+      ) : load.kind === "ready" ? (
+        <>
+          <div>
+            <p className="ui-eyebrow">Nothing selected</p>
+            <h3 className="ui-heading">Accounts summary</h3>
+          </div>
+          <dl className="account-summary-stats">
+            <div>
+              <dt>Accounts</dt>
+              <dd>{accounts.length}</dd>
+            </div>
+            <div>
+              <dt>Members</dt>
+              <dd>{memberCount}</dd>
+            </div>
+            <div>
+              <dt>Disabled</dt>
+              <dd>{accounts.filter(({ disabled }) => disabled).length}</dd>
+            </div>
+            <div>
+              <dt>Signed in now</dt>
+              <dd>{accounts.filter(({ sessions }) => sessions > 0).length}</dd>
+            </div>
+          </dl>
+          <p className="ui-label">Select an account to manage it here.</p>
+        </>
+      ) : null}
+    </AccountInspector>
+  );
+  function restoreConfirmFocus(event: Event) {
+    event.preventDefault();
+    const trigger = confirmTrigger.current;
+    if (trigger?.isConnected && !trigger.matches(":disabled")) trigger.focus();
+    else if (trigger?.isConnected)
+      trigger.closest<HTMLElement>(".account-details")?.focus();
+  }
+
   return (
     <AccountPageFrame
-      title="Accounts"
+      title={activeTab === "accounts" ? "Accounts" : "Operations"}
       onBack={onBack}
-      {...(activeTab === "operations" ? { className: "account-page-ops" } : {})}
+      className={
+        activeTab === "accounts" ? "account-page-admin" : "account-page-ops"
+      }
+      subtitle={
+        <p className="ui-label">
+          {activeTab === "operations"
+            ? "Workers, storage and sign-ins on this server"
+            : load.kind === "ready"
+              ? `${accounts.length} ${accounts.length === 1 ? "account" : "accounts"}${phone ? "" : memberCount === 0 ? " · the root account" : ` · ${memberCount} ${memberCount === 1 ? "member" : "members"} and the root account`}`
+              : load.kind === "loading"
+                ? "Loading accounts…"
+                : null}
+        </p>
+      }
+      before={phone ? tabs : null}
+      afterTitle={phone ? null : tabs}
+      action={
+        activeTab === "accounts" ? (
+          addAction
+        ) : !phone ? (
+          <div ref={setOpsActionHost} />
+        ) : undefined
+      }
+      inspector={
+        activeTab === "operations" && !phone ? (
+          <div ref={setOpsInspectorHost} className="account-ops-inspector" />
+        ) : (
+          inspector
+        )
+      }
     >
-      <div className="admin-tabs" role="tablist" aria-label="Admin sections">
-        <button
-          ref={accountsTabRef}
-          id={accountsTabId}
-          className="admin-tab"
-          type="button"
-          role="tab"
-          aria-selected={activeTab === "accounts"}
-          aria-controls={accountsPanelId}
-          tabIndex={activeTab === "accounts" ? 0 : -1}
-          onClick={() => selectTab("accounts")}
-          onKeyDown={handleTabKeyDown}
-        >
-          Accounts
-        </button>
-        <button
-          ref={operationsTabRef}
-          id={operationsTabId}
-          className="admin-tab"
-          type="button"
-          role="tab"
-          aria-selected={activeTab === "operations"}
-          aria-controls={operationsPanelId}
-          tabIndex={activeTab === "operations" ? 0 : -1}
-          onClick={() => selectTab("operations")}
-          onKeyDown={handleTabKeyDown}
-        >
-          Operations
-        </button>
-      </div>
       {activeTab === "accounts" ? (
         <div
           id={accountsPanelId}
           role="tabpanel"
           aria-labelledby={accountsTabId}
         >
-          <AddMember
-            onAdded={(added) => {
-              add(added);
-              setMessage({
-                kind: "status",
-                text: `Added ${added.username}.`,
-              });
-            }}
-            onForbidden={handleForbidden}
-          />
           {message && (
             <p
               className={
@@ -296,11 +494,18 @@ function RootAccounts({ onBack }: { onBack: () => void }) {
               }
               role={message.kind === "error" ? "alert" : "status"}
             >
+              <span
+                className="ui-status"
+                aria-hidden="true"
+                data-status={message.kind === "error" ? "failed" : "passed"}
+              />
               {message.text}
             </p>
           )}
-          <section className="account-section">
-            <h2>All accounts</h2>
+          <section className="ui-panel account-list-panel">
+            <h2 className="ui-panel-header ui-heading account-list-heading">
+              All accounts
+            </h2>
             {load.kind === "loading" && (
               <p className="account-placeholder" aria-busy="true">
                 Loading accounts…
@@ -316,46 +521,56 @@ function RootAccounts({ onBack }: { onBack: () => void }) {
                   type="button"
                   onClick={() => reload()}
                 >
-                  Retry
+                  Try again
                 </button>
               </div>
             )}
             {load.kind === "ready" && (
-              <ul className="account-list" aria-label="Accounts">
-                {load.accounts.map((row) => (
-                  <AccountRow
-                    key={row.username}
-                    account={row}
-                    busy={busy.has(row.username)}
-                    onDisable={() =>
-                      setConfirm({ kind: "disable", username: row.username })
-                    }
-                    onEnable={() =>
-                      void act(
-                        row.username,
-                        () => setAccountDisabled(row.username, false),
-                        `Enabled ${row.username}.`,
-                      )
-                    }
-                    onReset={() =>
-                      setConfirm({ kind: "reset", username: row.username })
-                    }
-                    onRevoke={() =>
-                      void act(
-                        row.username,
-                        () => revokeSessions(row.username),
-                        `Signed out ${row.username} everywhere.`,
-                      )
-                    }
-                  />
-                ))}
-              </ul>
+              <>
+                <div
+                  className="account-grid account-grid-labels"
+                  aria-hidden="true"
+                >
+                  <span>Account</span>
+                  <span>Role</span>
+                  <span>Status</span>
+                  <span>Signed in</span>
+                  <span>Last session</span>
+                  <span />
+                </div>
+                <ul className="account-list" aria-label="Accounts">
+                  {accounts.map((row) => (
+                    <AccountRow
+                      key={row.username}
+                      account={row}
+                      selected={selected?.username === row.username}
+                      onSelect={(event) => {
+                        inspectorTrigger.current = event.currentTarget;
+                        setSelection({
+                          kind: "account",
+                          username: row.username,
+                        });
+                      }}
+                    />
+                  ))}
+                </ul>
+                {memberCount === 0 && (
+                  <div className="account-empty">
+                    <h3 className="ui-heading">No members yet</h3>
+                    <p className="ui-label">
+                      Add a member so that someone else can sign in to this
+                      Studio.
+                    </p>
+                  </div>
+                )}
+              </>
             )}
           </section>
           {confirm?.kind === "disable" && (
             <DisableDialog
               username={confirm.username}
               onCancel={() => setConfirm(null)}
+              onCloseAutoFocus={restoreConfirmFocus}
               onConfirm={() => {
                 const { username } = confirm;
                 setConfirm(null);
@@ -363,7 +578,15 @@ function RootAccounts({ onBack }: { onBack: () => void }) {
                   username,
                   () => setAccountDisabled(username, true),
                   `Disabled ${username}.`,
-                );
+                ).then((error) => {
+                  if (!error && phone)
+                    setSelection((current) =>
+                      current?.kind === "account" &&
+                      current.username === username
+                        ? null
+                        : current,
+                    );
+                });
               }}
             />
           )}
@@ -371,6 +594,7 @@ function RootAccounts({ onBack }: { onBack: () => void }) {
             <ResetDialog
               username={confirm.username}
               onCancel={() => setConfirm(null)}
+              onCloseAutoFocus={restoreConfirmFocus}
               onReset={async (password) => {
                 const { username } = confirm;
                 const error = await act(
@@ -396,7 +620,12 @@ function RootAccounts({ onBack }: { onBack: () => void }) {
           role="tabpanel"
           aria-labelledby={operationsTabId}
         >
-          <OpsDashboard onForbidden={handleForbidden} />
+          <OpsDashboard
+            onForbidden={handleForbidden}
+            phone={phone}
+            actionHost={opsActionHost}
+            inspectorHost={opsInspectorHost}
+          />
         </div>
       )}
     </AccountPageFrame>
@@ -406,7 +635,9 @@ function RootAccounts({ onBack }: { onBack: () => void }) {
 function AddMember({
   onAdded,
   onForbidden,
+  onCancel,
 }: {
+  onCancel: () => void;
   onAdded: (account: ManagedAccount) => void;
   onForbidden: () => void;
 }) {
@@ -414,7 +645,12 @@ function AddMember({
   const password = useRef<HTMLInputElement>(null);
   const errorId = useId();
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{
+    message: string;
+    field?: "username" | "password" | undefined;
+  } | null>(null);
+  const usernameError = error?.field === "username";
+  const passwordError = error?.field === "password";
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -433,55 +669,90 @@ function AddMember({
     } else if (result.error === "forbidden") {
       onForbidden();
     } else {
-      setError(
-        ADD_ERRORS[result.error] ?? "The member was not added. Try again.",
-      );
+      const field =
+        result.error === "invalid_password"
+          ? "password"
+          : result.error === "invalid_username" ||
+              result.error === "username_taken"
+            ? "username"
+            : undefined;
+      setError({
+        message:
+          ADD_ERRORS[result.error] ?? "The member was not added. Try again.",
+        field,
+      });
+      if (field) (field === "username" ? username : password).current?.focus();
     }
   }
 
   return (
-    <section className="account-section">
-      <h2>Add a member</h2>
+    <>
+      <p className="ui-label">They sign in with this username and password.</p>
       <form
+        aria-label="Add a member"
         className="account-form"
         onSubmit={(event) => void submit(event)}
         noValidate
       >
-        <div className="name-field">
+        <div className="account-field">
           <label htmlFor="member-username">Username</label>
           <input
             ref={username}
             id="member-username"
+            className="ui-field"
             autoComplete="off"
             autoCapitalize="none"
             spellCheck={false}
-            aria-invalid={error !== null}
-            aria-describedby={error ? errorId : undefined}
+            aria-invalid={usernameError}
+            aria-describedby={usernameError ? errorId : undefined}
           />
+          {usernameError && (
+            <p id={errorId} className="ui-field-error" role="alert">
+              {error.message}
+            </p>
+          )}
         </div>
-        <div className="name-field">
+        <div className="account-field">
           <label htmlFor="member-password">Initial password</label>
           <input
             ref={password}
             id="member-password"
+            className="ui-field"
             type="password"
             autoComplete="new-password"
+            aria-invalid={passwordError}
+            aria-describedby={passwordError ? errorId : undefined}
           />
+          {passwordError && (
+            <p id={errorId} className="ui-field-error" role="alert">
+              {error.message}
+            </p>
+          )}
         </div>
-        {error && (
-          <p id={errorId} className="account-error" role="alert">
-            {error}
+        {error && !error.field && (
+          <p className="account-error" role="alert">
+            {error.message}
           </p>
         )}
-        <button
-          className="button button-primary account-submit"
-          type="submit"
-          disabled={pending}
-        >
-          {pending ? "Adding…" : "Add member"}
-        </button>
+        <div className="account-form-actions">
+          <button
+            className="button button-secondary"
+            type="button"
+            disabled={pending}
+            onClick={onCancel}
+          >
+            Cancel
+          </button>
+          <button
+            className="button button-primary account-submit"
+            type="submit"
+            disabled={pending}
+          >
+            {pending ? "Adding…" : "Add member"}
+          </button>
+        </div>
       </form>
-    </section>
+    </>
   );
 }
 
@@ -489,7 +760,58 @@ function formatLoginTime(unixSeconds: number): string {
   return new Date(unixSeconds * 1000).toLocaleString();
 }
 
+function AccountStatus({ disabled }: { disabled: boolean }) {
+  return (
+    <span className="account-state">
+      <span
+        className="ui-status"
+        aria-hidden="true"
+        data-status={disabled ? "skipped" : "passed"}
+      />
+      {disabled ? "Disabled" : "Active"}
+    </span>
+  );
+}
+
 function AccountRow({
+  account,
+  selected,
+  onSelect,
+}: {
+  account: ManagedAccount;
+  selected: boolean;
+  onSelect: (event: MouseEvent<HTMLButtonElement>) => void;
+}) {
+  const recent = account.recentLogins[0];
+  return (
+    <li>
+      <button
+        type="button"
+        className="account-grid account-row-button"
+        aria-label={`View ${account.username}`}
+        aria-expanded={selected}
+        onClick={onSelect}
+      >
+        <strong className="account-name">{account.username}</strong>
+        <span className="ui-chip account-role">
+          {account.role === "root" ? "Root" : "Member"}
+        </span>
+        <AccountStatus disabled={account.disabled} />
+        <span className="account-sessions">
+          {sessionsText(account.sessions)}
+        </span>
+        <span className="account-latest">
+          {recent ? formatLoginTime(recent.loggedInAt) : "No sessions recorded"}
+        </span>
+        <Icon size={14}>
+          <path d="m9 6 6 6-6 6" />
+        </Icon>
+      </button>
+    </li>
+  );
+}
+
+function AccountDetails({
   account,
   busy,
   onDisable,
@@ -499,82 +821,58 @@ function AccountRow({
 }: {
   account: ManagedAccount;
   busy: boolean;
-  onDisable: () => void;
+  onDisable: (event: MouseEvent<HTMLButtonElement>) => void;
   onEnable: () => void;
-  onReset: () => void;
+  onReset: (event: MouseEvent<HTMLButtonElement>) => void;
   onRevoke: () => void;
 }) {
   const { username, recentLogins } = account;
   const root = account.role === "root";
   return (
-    <li className="account-row">
-      <div className="account-row-main">
-        <div className="account-summary">
-          <strong className="account-name">{username}</strong>
-          <span className="account-badge">{root ? "Root" : "Member"}</span>
-          <span
-            className={`account-state${account.disabled ? " account-state-disabled" : ""}`}
-          >
-            {account.disabled ? "Disabled" : "Active"}
-          </span>
-          <span className="account-sessions">
-            {sessionsText(account.sessions)}
-          </span>
-        </div>
-        {root ? (
-          <p className="account-note">
-            Change this account's password from Your account.
-          </p>
-        ) : (
-          <div className="account-actions">
-            {account.disabled ? (
-              <button
-                className="button button-secondary"
-                type="button"
-                aria-label={`Enable ${username}`}
-                disabled={busy}
-                onClick={onEnable}
-              >
-                Enable
-              </button>
-            ) : (
-              <button
-                className="button button-secondary"
-                type="button"
-                aria-label={`Disable ${username}`}
-                disabled={busy}
-                onClick={onDisable}
-              >
-                Disable
-              </button>
-            )}
-            <button
-              className="button button-secondary"
-              type="button"
-              aria-label={`Reset password for ${username}`}
-              disabled={busy}
-              onClick={onReset}
-            >
-              Reset password
-            </button>
-            <button
-              className="button button-secondary"
-              type="button"
-              aria-label={`Sign out ${username} everywhere`}
-              disabled={busy || account.sessions === 0}
-              onClick={onRevoke}
-            >
-              Sign out everywhere
-            </button>
-          </div>
-        )}
+    <div className="account-details" tabIndex={-1}>
+      <div className="account-detail-name">
+        <h3 className="ui-heading">{username}</h3>
+        <span className="ui-chip">{root ? "Root" : "Member"}</span>
       </div>
-      <details className="account-logins">
-        <summary className="account-logins-toggle">
+      <div className="account-detail-meta">
+        <AccountStatus disabled={account.disabled} />
+        <span>{sessionsText(account.sessions)}</span>
+      </div>
+      {root ? (
+        <p className="account-note">
+          Change this account's password from Your account.
+        </p>
+      ) : (
+        <div className="account-actions">
+          <button
+            className="button button-secondary"
+            type="button"
+            aria-label={`Reset password for ${username}`}
+            disabled={busy}
+            onClick={onReset}
+          >
+            Reset password
+          </button>
+          <button
+            className="button button-secondary"
+            type="button"
+            aria-label={`Sign out ${username} everywhere`}
+            disabled={busy || account.sessions === 0}
+            onClick={onRevoke}
+          >
+            Sign out everywhere
+          </button>
+        </div>
+      )}
+      <div className="account-logins">
+        <h4 className="ui-eyebrow">
           {recentLogins.length === 0
-            ? "No sessions recorded"
+            ? "Sessions"
             : `Last ${recentLogins.length} ${recentLogins.length === 1 ? "session" : "sessions"}`}
-        </summary>
+        </h4>
+        {recentLogins.length === 0 && (
+          <p className="ui-label">No sessions recorded</p>
+        )}
         {recentLogins.length > 0 && (
           <div
             className="account-login-list"
@@ -595,8 +893,30 @@ function AccountRow({
             ))}
           </div>
         )}
-      </details>
-    </li>
+      </div>
+      {!root &&
+        (account.disabled ? (
+          <button
+            className="button button-secondary account-disable"
+            type="button"
+            aria-label={`Enable ${username}`}
+            disabled={busy}
+            onClick={onEnable}
+          >
+            Enable
+          </button>
+        ) : (
+          <button
+            className="button button-danger account-disable"
+            type="button"
+            aria-label={`Disable ${username}`}
+            disabled={busy}
+            onClick={onDisable}
+          >
+            Disable
+          </button>
+        ))}
+    </div>
   );
 }
 
@@ -604,10 +924,12 @@ function DisableDialog({
   username,
   onCancel,
   onConfirm,
+  onCloseAutoFocus,
 }: {
   username: string;
   onCancel: () => void;
   onConfirm: () => void;
+  onCloseAutoFocus: (event: Event) => void;
 }) {
   return (
     <AlertDialog.Root
@@ -617,8 +939,15 @@ function DisableDialog({
       }}
     >
       <AlertDialog.Portal>
-        <AlertDialog.Overlay className="ui-scrim ui-confirm-scrim" />
-        <AlertDialog.Content className="ui-dialog ui-dialog-sheet">
+        <AlertDialog.Overlay
+          className="ui-scrim ui-confirm-scrim"
+          data-studio-dialog=""
+        />
+        <AlertDialog.Content
+          className="ui-dialog ui-dialog-sheet"
+          data-studio-dialog=""
+          onCloseAutoFocus={onCloseAutoFocus}
+        >
           <AlertDialog.Title className="ui-heading ui-dialog-title">
             Disable {username}?
           </AlertDialog.Title>
@@ -655,10 +984,12 @@ function ResetDialog({
   username,
   onCancel,
   onReset,
+  onCloseAutoFocus,
 }: {
   username: string;
   onCancel: () => void;
   onReset: (password: string) => Promise<AdminError | null>;
+  onCloseAutoFocus: (event: Event) => void;
 }) {
   const password = useRef<HTMLInputElement>(null);
   const errorId = useId();
@@ -687,9 +1018,14 @@ function ResetDialog({
       }}
     >
       <Dialog.Portal>
-        <Dialog.Overlay className="ui-scrim ui-confirm-scrim" />
+        <Dialog.Overlay
+          className="ui-scrim ui-confirm-scrim"
+          data-studio-dialog=""
+        />
         <Dialog.Content
           className="ui-dialog ui-dialog-sheet"
+          data-studio-dialog=""
+          onCloseAutoFocus={onCloseAutoFocus}
           onEscapeKeyDown={(event) => {
             if (pending) event.preventDefault();
           }}
@@ -706,7 +1042,7 @@ function ResetDialog({
             onSubmit={(event) => void submit(event)}
             noValidate
           >
-            <div className="name-field">
+            <div className="account-field">
               <label htmlFor="reset-password">New password</label>
               <input
                 ref={password}

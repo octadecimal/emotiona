@@ -1,0 +1,20 @@
+.studio-account-shell {
+  min-height: 100dvh;
+  --studio-preview-sticky-height: 48px;
+  font: var(--font-weight-normal) var(--text-body)/20px var(--font-sans);
+}
+
+.studio-account-shell.is-phone {
+  --studio-preview-sticky-height: 52px;
+}
+
+.studio-account-shell .studio-shell-gsw {
+  cursor: default;
+  background: transparent;
+}
+
+@media (max-width: 640px) {
+  .studio-account-shell .account-page-top {
+    display: none;
+  }
+}

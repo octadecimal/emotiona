@@ -1,0 +1,114 @@
+import { useRef, useState } from "react";
+import type { ReactNode } from "react";
+import mark from "../emotiona.svg?no-inline";
+import type { Stage } from "../model/registry";
+import { AccountMenu } from "./shell/account-menu";
+import type { ShellAccountActions } from "./shell/account-menu";
+import { TourHostContext, useTourHost } from "../stage-kit/signals";
+import { WorkflowHelp } from "./workflow-help";
+import "./account-top-bar.css";
+
+export interface AccountGameContext {
+  name: string;
+  saveLabel: string;
+  saveAttention: boolean;
+  stage: Stage | undefined;
+  onRequestSignOut: (returnFocus?: HTMLElement | null) => void;
+}
+
+export function AccountTopBar({
+  game,
+  account,
+  phone,
+  releaseVersion,
+  onBack,
+}: {
+  game: AccountGameContext | undefined;
+  account: ShellAccountActions;
+  phone: boolean;
+  releaseVersion: ReactNode;
+  onBack: () => void;
+}) {
+  const tourHost = useTourHost();
+  const accountButton = useRef<HTMLButtonElement>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+  return (
+    <header className={phone ? "studio-shell-ptop" : "studio-shell-top"}>
+      {phone && (
+        <button
+          type="button"
+          className="button button-icon"
+          aria-label="Back to Studio"
+          onClick={onBack}
+        >
+          <svg
+            width="18"
+            height="18"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            aria-hidden="true"
+          >
+            <path d="M19 12H5m7-7-7 7 7 7" />
+          </svg>
+        </button>
+      )}
+      {(!phone || !game) && (
+        <div className="studio-shell-brand">
+          <img src={mark} alt="" width={22} height={22} />
+          <span>Emotiona</span>
+        </div>
+      )}
+      {game &&
+        (phone ? (
+          <div className="studio-shell-ptop-title">
+            <div className="studio-shell-ptop-name">{game.name}</div>
+            <div
+              className={`ui-label studio-shell-ptop-state${game.saveAttention ? " is-warn" : ""}`}
+            >
+              {game.saveLabel}
+            </div>
+          </div>
+        ) : (
+          <>
+            <div className="studio-shell-sep" aria-hidden="true" />
+            <span className="studio-shell-gsw">
+              <span className="studio-shell-gsw-name">{game.name}</span>
+            </span>
+            <span
+              className={`ui-chip studio-shell-save-chip${game.saveAttention ? " ui-chip-attention" : ""}`}
+            >
+              <span className="ui-dot" aria-hidden="true" />
+              {game.saveLabel}
+            </span>
+          </>
+        ))}
+      <div className="studio-shell-sp" />
+      <TourHostContext.Provider
+        value={
+          tourHost && {
+            ...tourHost,
+            startTour: (id) => {
+              onBack();
+              tourHost.startTour(id);
+            },
+          }
+        }
+      >
+        <WorkflowHelp stage={game?.stage ?? "game"} phone={phone} />
+      </TourHostContext.Provider>
+      <AccountMenu
+        account={account}
+        releaseVersion={releaseVersion}
+        open={menuOpen}
+        onOpenChange={setMenuOpen}
+        triggerRef={accountButton}
+        onRequestSignOut={() => {
+          if (game) game.onRequestSignOut(accountButton.current);
+          else account.onSignOut();
+        }}
+      />
+    </header>
+  );
+}

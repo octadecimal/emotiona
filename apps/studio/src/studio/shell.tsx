@@ -97,6 +97,8 @@ function writeRailCollapsed(collapsed: boolean) {
   }
 }
 
+import type { AccountGameContext } from "./account-top-bar";
+
 export function StudioShell<Draft>({
   ref,
   available,
@@ -120,6 +122,7 @@ export function StudioShell<Draft>({
   protectedSaved = false,
   alert = "",
   onDismissAlert,
+  renderCovered,
 }: {
   ref?: Ref<StudioShellHandle>;
   available: readonly Stage[];
@@ -143,6 +146,7 @@ export function StudioShell<Draft>({
   protectedSaved?: boolean;
   alert?: string;
   onDismissAlert?: () => void;
+  renderCovered?: (game: AccountGameContext) => ReactNode;
 }) {
   const tourHost = useTourHost();
   const [visited, setVisited] = useState<readonly Stage[]>(() =>
@@ -411,19 +415,24 @@ export function StudioShell<Draft>({
     setFocusReopen(true);
   }
 
-  const requestSignOut = useCallback(() => {
-    if (!account) return;
-    draft.finishEdit();
-    const guardedDraft = sandbox ? protectedDraft : draft;
-    if (guardedDraft) {
-      guardedDraft.finishEdit();
-      if (guardedDraft.dirty.get() || guardedDraft.pending.get()) {
-        setConfirmSignOut(true);
-        return;
+  const signOutReturnFocus = useRef<HTMLElement | null>(null);
+  const requestSignOut = useCallback(
+    (returnFocus?: HTMLElement | null) => {
+      if (!account) return;
+      draft.finishEdit();
+      const guardedDraft = sandbox ? protectedDraft : draft;
+      if (guardedDraft) {
+        guardedDraft.finishEdit();
+        if (guardedDraft.dirty.get() || guardedDraft.pending.get()) {
+          signOutReturnFocus.current = returnFocus ?? null;
+          setConfirmSignOut(true);
+          return;
+        }
       }
-    }
-    account.onSignOut();
-  }, [account, draft, protectedDraft, sandbox]);
+      account.onSignOut();
+    },
+    [account, draft, protectedDraft, sandbox],
+  );
 
   const issueCount = useRegisteredIssueCount(
     registry,
@@ -1042,17 +1051,25 @@ export function StudioShell<Draft>({
             account.onSignOut();
           }}
           onCloseAutoFocus={(event) => {
-            const target = phone
-              ? moreButtonRef.current
-              : accountButtonRef.current;
-            if (target?.isConnected) {
+            const target =
+              signOutReturnFocus.current ??
+              (phone ? moreButtonRef.current : accountButtonRef.current);
+            signOutReturnFocus.current = null;
+            if (target?.isConnected && !target.closest("[hidden], [inert]")) {
               event.preventDefault();
-              target.focus();
+              target.focus({ preventScroll: true });
             }
           }}
         />
       )}
       {visible && <ToastHost />}
+      {renderCovered?.({
+        name: source.name,
+        saveLabel,
+        saveAttention,
+        stage,
+        onRequestSignOut: requestSignOut,
+      })}
     </StageInspectorHostProvider>
   );
   const { DraftScope } = registry;
