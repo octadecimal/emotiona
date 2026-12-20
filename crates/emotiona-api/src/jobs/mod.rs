@@ -35,7 +35,10 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{get, post},
 };
-use emotiona_contract::feasibility::{Blocker, PlanInput};
+use emotiona_contract::{
+    feasibility::{Blocker, PlanInput},
+    generation::checkpoint_lists,
+};
 use serde::Deserialize;
 
 use crate::{ApiError, AppState, Auth, auth::CurrentAccount};
@@ -220,6 +223,7 @@ pub(crate) fn routes() -> Router<AppState> {
         )
         .route("/api/generation/jobs/{id}/par-sheet", post(par_sheet::run))
         .route("/api/generation/jobs/{id}/trace/{ordinal}", get(trace))
+        .route("/api/generation/jobs/{id}/kept-seeds", get(kept_seeds))
         .route("/api/generation/jobs/{id}/{kind}", get(artifact))
 }
 
@@ -775,7 +779,7 @@ async fn progress(
         store::ProgressLookup::Missing => return Err(Error::Missing),
         store::ProgressLookup::OtherDriver => {}
     }
-    inspect(state, account, id, None).await
+    inspect(state, account, id).await
 }
 
 async fn trace(
@@ -783,50 +787,108 @@ async fn trace(
     Extension(account): Extension<CurrentAccount>,
     Path((id, ordinal)): Path<(String, u32)>,
 ) -> Result<impl IntoResponse> {
-    inspect(state, account, id, Some(ordinal)).await
+    if !valid_id(&id) {
+        return Err(Error::Missing);
+    }
+    // Refuse a seed the run has not kept before it can wait for a slot.
+    let (auth, acct, job_id) = (state.auth.clone(), account.clone(), id.clone());
+    blocking(move || {
+        let evidence = store::evidence(&auth, &acct, &job_id)?;
+        match checkpoint_lists(&evidence.checkpoint, ordinal) {
+            Ok(true) => Ok(()),
+            Ok(false) => Err(Error::Missing),
+            Err(_) => Err(Error::Corrupt),
+        }
+    })
+    .await?;
+    let permit = state
+        .generation_checkpoints
+        .replay_slot(&state.run_limit)
+        .await?;
+    let bytes = blocking(move || {
+        let _permit = permit;
+        store::with_replay_lease(&state.auth, &account, &id, |evidence| {
+            state
+                .generation_checkpoints
+                .evidence(&state.auth, &account, evidence, Some(ordinal))
+        })
+    })
+    .await?;
+    json_artifact(&input::digest(&bytes), bytes)
+}
+
+/// The latest kept seeds of a finished run with their award splits. Progress
+/// lists them while the run searches; the result document never does.
+async fn kept_seeds(
+    State(state): State<AppState>,
+    Extension(account): Extension<CurrentAccount>,
+    Path(id): Path<String>,
+) -> Result<impl IntoResponse> {
+    if !valid_id(&id) {
+        return Err(Error::Missing);
+    }
+    let (warm, acct, job_id) = (state.clone(), account.clone(), id.clone());
+    let listed = blocking(move || {
+        let (digest, _) =
+            store::artifact(&warm.auth, &acct, &job_id, "result", warm.generation_stub)?;
+        let evidence = store::evidence(&warm.auth, &acct, &job_id)?;
+        warm.generation_checkpoints
+            .get_warm(&evidence.checkpoint_digest)
+            .map(|verified| verified.kept_seeds(&digest))
+            .transpose()
+    })
+    .await?;
+    if let Some(bytes) = listed {
+        return json_artifact(&input::digest(&bytes), bytes);
+    }
+    let permit = state
+        .generation_checkpoints
+        .replay_slot(&state.run_limit)
+        .await?;
+    let bytes = blocking(move || {
+        let _permit = permit;
+        store::with_replay_lease(&state.auth, &account, &id, |evidence| {
+            let (digest, result) =
+                store::artifact(&state.auth, &account, &id, "result", state.generation_stub)?;
+            generation::kept_seeds(
+                &evidence,
+                &digest,
+                &result,
+                state.generation_checkpoints.compute_pool(),
+            )
+        })
+    })
+    .await?;
+    json_artifact(&input::digest(&bytes), bytes)
 }
 
 async fn inspect(
     state: AppState,
     account: CurrentAccount,
     id: String,
-    ordinal: Option<u32>,
 ) -> Result<(HeaderMap, Vec<u8>)> {
-    if !valid_id(&id) {
-        return Err(Error::Missing);
-    }
     // Serve precomputed `/progress` reports for warm checkpoints without
     // consuming a `run_limit` worker permit. Cold misses still acquire a slot
     // before replaying `0..cursor`.
-    if ordinal.is_none() {
-        let auth = state.auth.clone();
-        let acct = account.clone();
-        let job_id = id.clone();
-        let checkpoints = state.generation_checkpoints.clone();
-        if let Some(bytes) = blocking(move || {
-            let evidence = store::evidence(&auth, &acct, &job_id)?;
-            Ok(checkpoints.get_progress(&evidence.checkpoint_digest))
-        })
-        .await?
-        {
-            return json_artifact(&input::digest(&bytes), bytes.to_vec());
-        }
+    let auth = state.auth.clone();
+    let acct = account.clone();
+    let job_id = id.clone();
+    let checkpoints = state.generation_checkpoints.clone();
+    if let Some(bytes) = blocking(move || {
+        let evidence = store::evidence(&auth, &acct, &job_id)?;
+        Ok(checkpoints.get_progress(&evidence.checkpoint_digest))
+    })
+    .await?
+    {
+        return json_artifact(&input::digest(&bytes), bytes.to_vec());
     }
     let permit = slot(&state)?;
     let bytes = blocking(move || {
         let _permit = permit;
-        if ordinal.is_some() {
-            return store::with_replay_lease(&state.auth, &account, &id, |evidence| {
-                state
-                    .generation_checkpoints
-                    .evidence(&state.auth, &account, evidence, ordinal)
-            });
-        }
         let evidence = store::evidence(&state.auth, &account, &id)?;
-        let bytes =
-            state
-                .generation_checkpoints
-                .evidence(&state.auth, &account, evidence, ordinal)?;
+        let bytes = state
+            .generation_checkpoints
+            .evidence(&state.auth, &account, evidence, None)?;
         store::get(&state.auth, &account, &id, state.generation_stub)?;
         Ok(bytes)
     })

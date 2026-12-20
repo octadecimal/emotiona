@@ -188,27 +188,17 @@ The slice covers:
 
 ### Slice 5: Split the Lines draft model
 
-- **Status:** in progress
+- **Status:** merged in #509
 - **Merge:** on green
 - **Depends on:** Slice 3
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/462 (79026bef6a8b33891b5a1b1c0cb46e0efed22862) on Dec 19, 2026.
+The Lines draft model is split into seven focused modules behind the existing entry point. The explicit facade preserves the public value and type exports and every existing caller path.
 
-**Outcome** `model/lines-draft.ts` (2,652 lines, 144 importers) becomes an explicit list of exports over focused files.
+Rules:
 
-| File in `model/lines-draft/` | Responsibility | Lines |
-| --- | --- | --- |
-| `types.ts` | Types, limits and constants | 220 |
-| `decode-game.ts` | Symbols, reels, awards and paths | 450 |
-| `decode-modes.ts` | Feature, override and wager-mode decoders | 530 |
-| `decode.ts` | `decodeLinesDraft` | 250 |
-| `authoring.ts` | `linesAuthoringJson` | 240 |
-| `references.ts` | References and participation | 250 |
-| `resize.ts` | Migration and dimension changes | 620 |
-
-These are pure functions, so whole functions move. Several model files already import each other in loops. Keep constants that run during module loading in `types.ts`, which has no runtime imports from those files, and keep the order of validation checks because it decides which error appears first.
-
-**Verify** Extraction checks 1 and 2, `corepack pnpm check`, and `corepack pnpm exec nx run studio:e2e -- auth.spec.ts studio-lines-journey.spec.ts studio-grid-dimensions.spec.ts studio-full-workflow.spec.ts`. `auth.spec.ts` opens the built Studio after sign-in. That catches a constant read before it is initialized, which can happen in a bundle of looping modules even when unit tests pass. The set of exported names matches the base.
+- The public entry point stays at `model/lines-draft.ts`. Only that entry imports the split modules from outside their folder.
+- Keep module-load constants in `types.ts` with type-only imports. The override decoder creates its section allowlist after the model has initialized.
+- Preserve validation order so the same error appears first.
 
 ### Slice 6: Split the Optimize view
 
@@ -227,28 +217,15 @@ Rules:
 
 ### Slice 7: Split the feature editor
 
-- **Status:** in progress
+- **Status:** merged in #506
 - **Merge:** on green
 - **Depends on:** Slice 3
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/462 (79026bef6a8b33891b5a1b1c0cb46e0efed22862) on Dec 19, 2026.
+The 710-line feature editor entry delegates to eight modules under `editor/feature-editor/`, each below 900 lines. Components moved whole, preserving their state, hooks, and render behavior.
 
-**Outcome** `editor/feature-editor.tsx` goes from 3,810 lines to about 700, which is the `FeatureEditor` component itself.
+Rules:
 
-| File in `editor/feature-editor/` | Responsibility | Lines |
-| --- | --- | --- |
-| `presets.ts` | Presets and labels | 200 |
-| `controls.tsx` | Option pills, custom values and scoped state | 200 |
-| `flows.tsx` | Free Spins, Hold & Spin and sibling flows, with rule lists | 660 |
-| `part-inspector.tsx` | Free Spins part and test inspectors | 600 |
-| `hold-spin-inspector.tsx` | Hold & Spin part inspector | 570 |
-| `mode-grid-effects.tsx` | Per-mode grid effects card | 280 |
-| `wager-modes.tsx` | Wager cost control and modes panel | 500 |
-| `summary.tsx` | Math identity and feature distribution | 140 |
-
-These are existing components, so whole components move.
-
-**Verify** The shared extraction checks, `corepack pnpm check`, and `corepack pnpm exec nx run studio:e2e -- studio-features-preview.spec.ts studio-grid-effects.spec.ts studio-wager-modes.spec.ts studio-feature-export.spec.ts`. Profile typing a custom value and switching the selected feature.
+- Import `FeatureEditor`, `WagerModesPanel` and `WagerModesPanelProps` through `editor/feature-editor.tsx`. The sibling modules are private to the feature editor.
 
 ### Slice 8: Split Discovery
 
@@ -280,25 +257,16 @@ Rules:
 
 ### Slice 10: Split the Analyze breakdowns
 
-- **Status:** in progress
+- **Status:** merged in #508
 - **Merge:** on green
 - **Depends on:** Slice 3
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/462 (79026bef6a8b33891b5a1b1c0cb46e0efed22862) on Dec 19, 2026.
+The 238-line `analysis/breakdown-view.tsx` entry keeps `BreakdownView` and the original exports. Its seven sibling modules hold grouping, shared parts, Symbols, Features, comparison and diversity, the recorded-event inspector, and the breakdown inspector, with matching HTML, CSS, and render counts.
 
-**Outcome** `analysis/breakdown-view.tsx` goes from 2,448 lines to about 250, holding `BreakdownView`.
+Rules:
 
-| File in `analysis/breakdown-view/` | Responsibility | Lines |
-| --- | --- | --- |
-| `grouping.ts` | Grouping and formatting helpers | 300 |
-| `parts.tsx` | Badges, event buttons and the payline heatmap | 220 |
-| `symbols.tsx` | Symbols view | 390 |
-| `features.tsx` | Features view | 320 |
-| `comparison.tsx` | Natural comparison, experience and diversity | 350 |
-| `event-inspector.tsx` | Event inspector | 240 |
-| `inspector.tsx` | Draft layout matching and breakdown inspector | 450 |
-
-**Verify** The shared extraction checks, `corepack pnpm check`, and `corepack pnpm exec nx run studio:e2e -- studio-analysis.spec.ts studio-sweep.spec.ts`. Profile selecting a symbol and stepping through events.
+- Import the breakdown view, inspector, and their types through the original entry path.
+- Keep selection state in its existing owner and recorded-event navigation in the event inspector.
 
 ### Slice 11: Split saved games and history
 

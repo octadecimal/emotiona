@@ -203,27 +203,17 @@ Rules:
 
 ### Slice 2: One token set and shared components
 
-- **Status:** in progress
+- **Status:** merged in #510
 - **Merge:** on green
 - **Depends on:** Slice 1, retire-studio-0x/3 and retire-studio-0x/8
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/474 (100feeaccb53beabe04d49b4f7a9c78ca47b82f1) on Dec 19, 2026.
+Studio, sign-in and the verifier now share the theme and component classes in `styles.css`. The [style guide](../studio-design/style-guide.md#components) lists the classes and their states. Targets, Generate and the weight inspector use one payout colour ramp.
 
-Mockup: [Tokens and components](mockups/studio-redesign/2.html)
+Rules:
 
-**Outcome** Studio, sign-in and the verifier read one token set, and the shared classes exist for every later slice.
-
-**Changes for members** Borders, muted text, hover and warning colours become consistent across Studio. Corners and control heights become uniform. Payout ranges change colour: the mint range becomes violet, and the ramp runs from slate through blue, violet and pink to amber on Targets and Generate.
-
-The slice covers:
-
-- The tokens Slice 1 names, defined in `styles.css` with the study's values. Every `--preview-*` use is re-pointed and that set is removed from `studio/shell.css`.
-- The shared classes from the component sheet in `styles.css`, with the existing shared control classes (`studio-preview-primary`, `-outline`, `-soft`, `-icon-button`, `-eyebrow`) expressed through them. Class names don't change.
-- One bucket ramp in `model/`, used by `live-mix-display.ts`, `generation/discovery.tsx` and the weight inspector (Decision 4). Symbol art and theme-kit colours are not touched.
-- The status icon set with its neutral value (Decision 16). Pages adopt it in their own slices.
-- Every unit and browser assertion that names a changed colour. Layouts, type sizes on pages and Analyze's series colours wait for their slices.
-
-**Verify** Standard checks, with `studio-targets-preview.spec.ts`, `studio-live-generation.spec.ts`, `studio-shell.spec.ts`, `auth.spec.ts` and `consumer-verifier.spec.ts`. A search finds no `--preview-` variable. A computed-style check on one button, field, panel and chip in Studio, on sign-in and on `/verify` matches the mockup's values. Walk all six stages, Playtest, sign-in and `/verify` at both widths and confirm nothing is unreadable or misplaced.
+- Use the shared CSS classes at all three entry points. Keep token values in the `@theme` block of `styles.css`.
+- Get payout colours from `bucketColor(index)` in `model/bucket-color.ts`. Zero is no win. Paying ranges cycle from blue through indigo.
+- Use `.ui-status` with `data-status` set to `passed`, `attention`, `failed` or `skipped` for checks.
 
 ### Slice 3: Navigation shell
 
@@ -463,25 +453,17 @@ The slice covers:
 
 ### Slice 13a: Live kept seeds in generation progress
 
-- **Status:** in progress
+- **Status:** merged in #505
 - **Merge:** on green
 - **Depends on:** retire-studio-0x/3
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/474 (100feeaccb53beabe04d49b4f7a9c78ca47b82f1) on Dec 19, 2026.
+Per-bucket progress lists each payout's newest kept seeds with their base and feature split, and `GET /api/generation/jobs/{id}/kept-seeds` gives the same list for a finished run. A listed seed replays while its own job runs: the request waits its turn for a run slot and plays only that round. Studio decodes both as `latestKept` on each bucket in `runs/report.ts`, and adds the splits to finished and reopened results after they load.
 
-**Outcome** While a search runs, its progress reports each bucket's latest kept seeds with their base and feature split, a listed seed can be replayed at once, and the split is still there when the run finishes or is reopened. No screen changes.
+Rules:
 
-The slice covers:
-
-- **Split (`crates/emotiona-contract/src/generation/discovery.rs`):** Nothing retains the split today. Compute it where a kept round is described, from the round's events: credited amounts at the top of the mode path are base, and deeper ones are feature. This needs nothing from `crates/emotiona-core`.
-- **Progress:** `Discovery` already holds every kept `Outcome` during a run. The progress report gains an optional per-bucket list of the latest kept outcomes: ordinal, seed tag, payout and the split. The progress report is built in memory and only serialized. `Checkpoint` is persisted and rejects unknown fields, so it stays byte-for-byte as it is and paused jobs resume.
-- **Finished and reopened results:** Studio switches from `/progress` to `/result` when a search ends (`generation/live-run.ts`) and when a saved result is opened, and `Outcome` there has no split. The split is carried for finished results too, as an optional value. If putting it inside `Outcome` would change export archive bytes or any hash that verified archives rely on, carry it beside the outcomes. A result saved before this change decodes without it.
-- **Replay mid-run (`crates/emotiona-api/src/jobs/mod.rs`, `worker.rs`):** Replay is `GET /api/generation/jobs/{id}/trace/{ordinal}`, during and after a run. Today it takes a `run_limit` slot, which the job's own worker holds during each batch, so with the default limit of 1 it answers 429 `job_capacity`. Each published batch also evicts the previous checkpoint from the cache, so a request that races a publish rescans from seed 0. The slice makes a trace request for a listed kept seed succeed while its own job runs, without a full rescan, and without letting trace requests exceed the service's compute bound.
-- **Studio (`runs/report.ts`, today `generation/report.ts`):** `decodeGenerationProgress` rejects `outcomes` on a per-bucket progress snapshot today. It accepts the new list and the split as optional, validates them at the boundary, and keeps accepting data without them.
-- **Bounded size:** At most eight kept seeds per bucket in progress, newest first, whatever the retention cap. The slice states the largest snapshot this allows and asserts it in a test.
-- **Unchanged:** Which seeds are kept, checkpoints, run hashes, and the bytes of exported archives.
-
-**Verify** `corepack pnpm check`, with `studio-live-generation.spec.ts`, `studio-generation-service.spec.ts` and `studio-feature-export.spec.ts`. Trace one run through Rust, the API and the Studio decoder. For a fixed game and seed budget, the kept seeds reported for each bucket match a list derived independently from the finished result, and each split sums to its payout and matches a hand-derived split for a known Free Spins round from the [symbol model](../symbol-model/README.md) fixtures. With the run limit at 1, a kept seed replayed mid-run answers without a 429, including while a batch is being published, and gives the same round, by trace hash, as the same seed replayed after the run. The split is the same in progress, in the finished result and after reopening it. A paused job resumes and finishes with the same result as an uninterrupted one. A checkpoint, a progress snapshot and a result saved before this change still decode in Rust and in Studio. An archive exported from a new result verifies in `/verify`, and one exported before the change still verifies.
+- Never add fields to the `/result` document or to `Outcome`. Archives record that document's digest, and exports require a rebuilt result to match it byte for byte. Carry new evidence beside it, bound by `resultDigest`.
+- `latestKept` holds at most eight seeds, newest first. Treat the list and each `split` as optional: a finished result shows its seeds before their splits arrive, and the splits can fail to load.
+- Replay a listed seed through `trace/{ordinal}`. It can wait for a batch to finish, so show a pending state, and handle a 429 when eight replays already wait.
 
 ### Slice 14: Generate
 

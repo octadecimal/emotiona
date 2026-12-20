@@ -378,7 +378,7 @@ export async function saveGenerationDiversity(
 
 async function readArtifact(
   id: string,
-  kind: "input" | "result" | "progress",
+  kind: "input" | "result" | "progress" | "kept-seeds",
   signal: AbortSignal,
   verifyBytes = false,
 ) {
@@ -420,6 +420,11 @@ export function readGenerationResult(
 
 export function readGenerationProgress(id: string, signal: AbortSignal) {
   return readArtifact(id, "progress", signal);
+}
+
+/** The award splits of a finished run's latest kept seeds. */
+export function readGenerationKeptSeeds(id: string, signal: AbortSignal) {
+  return readArtifact(id, "kept-seeds", signal);
 }
 
 export function missingGeneration(error: unknown) {

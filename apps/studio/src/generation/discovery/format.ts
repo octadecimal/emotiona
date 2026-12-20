@@ -1,3 +1,4 @@
+import { bucketColor } from "../../model/bucket-color";
 import { baseWager } from "../../round-contract/composed";
 import type { LinesDraft } from "../../model/lines-draft";
 import { buildAllocationLedger } from "../../model/lines-allocation";
@@ -5,14 +6,6 @@ import { payoutRange } from "../../runs/report";
 import type { GenerationReport } from "../../runs/report";
 
 export const pageSize = 12;
-export const vesselShades = [
-  "#84aedb",
-  "#60d3ee",
-  "#68e5ca",
-  "#b79cf9",
-  "#ffbd75",
-  "#ff869f",
-] as const;
 export const percent = new Intl.NumberFormat(undefined, {
   maximumFractionDigits: 4,
 });
@@ -21,13 +14,13 @@ export const formatTime = (ms: number) => {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}.${Math.floor(ms / 100) % 10}`;
 };
 
+export function vesselShade(group: { readonly rangeSlot: number } | undefined) {
+  return group ? bucketColor(group.rangeSlot) : "var(--color-muted)";
+}
+
 export function formatRate(rate: number): string {
   if (rate >= 1000) return `${(rate / 1000).toFixed(1)}k/s`;
   return `${Math.round(rate).toLocaleString()}/s`;
-}
-
-export function vesselShade(index: number): string {
-  return vesselShades[index % vesselShades.length] ?? "#68e5ca";
 }
 
 function fractionPercent(numerator: bigint, denominator: bigint): number {
@@ -46,6 +39,7 @@ export function buildPlaceholderGroups(
   const ledger = buildAllocationLedger(targets, wager);
   const rawGroups: {
     id: string;
+    rangeSlot: number;
     name: string;
     minimum: number;
     chance: number;
@@ -60,6 +54,7 @@ export function buildPlaceholderGroups(
     const min = Math.max(1, ledger.zero.minima.distinctSeeds ?? 0);
     rawGroups.push({
       id: "0",
+      rangeSlot: 0,
       name: "No win",
       minimum: ledger.zero.minima.distinctSeeds ?? 0,
       chance: zeroChance,
@@ -92,6 +87,7 @@ export function buildPlaceholderGroups(
     if (exacts.length === 0 && chance <= 0) continue;
     rawGroups.push({
       id: lower.toString(),
+      rangeSlot: index + 1,
       name: payoutRange(lower, upper),
       minimum: range.minima.distinctSeeds ?? 0,
       chance,
@@ -129,6 +125,7 @@ export function buildPlaceholderGroups(
     const groupChance = Math.max(0.0001, group.chance);
     return {
       id: group.id,
+      rangeSlot: group.rangeSlot,
       name: group.name,
       minimum: group.minimum,
       retained: 0,

@@ -136,6 +136,7 @@ function makeReport(
     groups: [
       {
         id: "0",
+        rangeSlot: 0,
         name: "No win",
         minimum: 1,
         retained: 60,
@@ -161,6 +162,7 @@ function makeReport(
       },
       {
         id: "10000000",
+        rangeSlot: 1,
         name: "10×",
         minimum: 1,
         retained: 10,
@@ -824,6 +826,7 @@ describe("Playtest source model (Decision 2)", () => {
       groups: [
         {
           id: "10000000",
+          rangeSlot: 1,
           name: "10×",
           minimum: 1,
           retained: 0,

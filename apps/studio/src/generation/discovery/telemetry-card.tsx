@@ -201,7 +201,10 @@ export function TelemetryBentoCard({
           )
           .join(" ");
   const areaPath = `${linePath} L${lastSvg.x.toFixed(1)} 82 L4 82 Z`;
-  const stroke = metric === "missingKeys" ? "#ffbd75" : "#68e5ca";
+  const stroke =
+    metric === "missingKeys"
+      ? "var(--color-bucket-4)"
+      : "var(--color-bucket-1)";
 
   const visibleHairlines = useMemo(() => {
     if (isIdle || currentDraw <= 0) return [];
@@ -261,12 +264,12 @@ export function TelemetryBentoCard({
               className="generation-split-bar generation-split-bar-tall"
               aria-hidden="true"
             >
-              {groups.map((item, index) => (
+              {groups.map((item) => (
                 <i
                   key={item.id}
                   style={{
                     flex: Math.max(1.5, item.chance),
-                    background: vesselShade(index),
+                    background: vesselShade(item),
                   }}
                 />
               ))}
@@ -282,10 +285,10 @@ export function TelemetryBentoCard({
               aria-hidden="true"
             >
               {groups
-                .map((item, index) => ({
+                .map((item) => ({
                   id: item.id,
                   rtp: groupRtpContribution(item, wager),
-                  color: vesselShade(index),
+                  color: vesselShade(item),
                 }))
                 .filter((item) => item.rtp > 0)
                 .map((item) => (

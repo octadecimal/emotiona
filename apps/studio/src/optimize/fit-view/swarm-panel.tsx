@@ -30,7 +30,7 @@ function originTagLabel(origin: GeneticOrigin, isVerifiedLeader: boolean) {
 }
 
 function originDotColor(origin: GeneticOrigin) {
-  if (origin === "elite") return "#68e5ca";
+  if (origin === "elite") return "var(--color-bucket-5)";
   if (origin === "crossover") return "#60d3ee";
   if (origin === "mutation" || origin === "immigrant") return "#b79cf9";
   return "#a5b6cc";
@@ -144,7 +144,7 @@ export function SwarmPanel({
           ariaLabel: `Trial ${cand.iteration}, ${cRtp.toFixed(2)}% RTP, ${cHit.toFixed(1)}% hit, loss ${cLoss.toFixed(3)}`,
           tagClass: isLeader ? "elite" : "crossover",
           tagLabel: isLeader ? "Best trial" : "Trial",
-          color: isLeader ? "#68e5ca" : "#60d3ee",
+          color: isLeader ? "var(--color-bucket-5)" : "#60d3ee",
         });
       }
       return list;
@@ -361,7 +361,7 @@ export function SwarmPanel({
           {isLattice ? (
             <>
               <span className="opt-lg">
-                <i style={{ background: "#68e5ca" }} />
+                <i style={{ background: "var(--color-bucket-5)" }} />
                 Best
               </span>
               <span className="opt-lg">
@@ -372,7 +372,7 @@ export function SwarmPanel({
           ) : (
             <>
               <span className="opt-lg">
-                <i style={{ background: "#68e5ca" }} />
+                <i style={{ background: "var(--color-bucket-5)" }} />
                 Elite
               </span>
               <span className="opt-lg">
@@ -540,9 +540,9 @@ export function SwarmPanel({
                     width={w}
                     height={h}
                     rx={3}
-                    fill="#68e5ca"
+                    fill="var(--color-bucket-5)"
                     fillOpacity={0.1}
-                    stroke="#68e5ca"
+                    stroke="var(--color-bucket-5)"
                     strokeOpacity={0.62}
                     strokeWidth={1.1}
                     strokeDasharray="3 2"
@@ -630,7 +630,7 @@ export function SwarmPanel({
             <polyline
               points={championPathPoints}
               fill="none"
-              stroke="#68e5ca"
+              stroke="var(--color-bucket-5)"
               strokeOpacity={0.42}
               strokeWidth={1.5}
               strokeDasharray="3 2"
@@ -683,7 +683,7 @@ export function SwarmPanel({
                     cx={x}
                     cy={y}
                     r={11}
-                    fill="#68e5ca"
+                    fill="var(--color-bucket-5)"
                     fillOpacity={0.14}
                   />
                 )}

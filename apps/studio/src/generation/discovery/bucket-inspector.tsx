@@ -1,11 +1,11 @@
 import { baseWager } from "../../round-contract/composed";
 import type { GenerationReport } from "../../runs/report";
-import { groupRtpContribution, percent, vesselShades } from "./format";
+import { groupRtpContribution, percent, vesselShade } from "./format";
 import { ExactOutcomes } from "./pool";
 
 export function BucketInspectorContent({
   group,
-  shade = vesselShades[0],
+  shade = vesselShade(group),
   isIdle = false,
   liveRunning = false,
   weightedPayouts,
@@ -80,9 +80,7 @@ export function BucketInspectorContent({
   return (
     <div className="generation-bucket-inspector generation-wside">
       <div className="generation-bucket-head">
-        <h3 className="generation-bucket-title" style={{ color: shade }}>
-          {group.name}
-        </h3>
+        <h3 className="generation-bucket-title">{group.name}</h3>
         <small className="generation-bucket-sub">{statusSub}</small>
       </div>
       <div className="generation-r-rows">

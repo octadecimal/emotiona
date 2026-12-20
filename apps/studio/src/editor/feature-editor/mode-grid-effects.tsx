@@ -1,0 +1,291 @@
+import { useState } from "react";
+import { draftDimensions } from "../../model/grid-dimensions";
+import {
+  defaultFeatureGridEffects,
+  enableGridEffects,
+  GridEffectsConfigForm,
+} from "../grid-effects-editor";
+import {
+  defaultHoldSpinGridEffects,
+  holdSpinModeId,
+  withoutGridEffects,
+} from "../../model/lines-draft";
+import type {
+  DraftFreeSpinsConfig,
+  DraftHoldSpinConfig,
+  LinesDraft,
+  LinesSymbol,
+} from "../../model/lines-draft";
+import { linesMode, setModeGridEffects } from "../../model/mode-overrides";
+import { summarizeGridEffects } from "./presets";
+import type { Edit } from "./presets";
+
+export function PerModeGridEffectsCard({
+  value,
+  freeSpins,
+  holdSpin,
+  symbols,
+  edit,
+}: {
+  value: LinesDraft;
+  freeSpins: DraftFreeSpinsConfig | undefined;
+  holdSpin: DraftHoldSpinConfig | undefined;
+  symbols: readonly LinesSymbol[];
+  edit: Edit;
+}) {
+  const [requestedMode, setRequestedMode] = useState<
+    "base" | "free-spins" | "hold-spin"
+  >(holdSpin && !freeSpins ? "hold-spin" : "base");
+  const targetMode: "base" | "free-spins" | "hold-spin" =
+    requestedMode === "free-spins" && !freeSpins
+      ? "base"
+      : requestedMode === "hold-spin" && !holdSpin
+        ? "base"
+        : requestedMode;
+  const fsModeId = freeSpins?.modeId ?? "free-spins";
+  const fsOverride = freeSpins
+    ? value.modeOverrides?.[fsModeId]?.gridEffects
+    : undefined;
+  const fsState: "inherit" | "disabled" | "override" =
+    fsOverride === undefined
+      ? "inherit"
+      : fsOverride === null
+        ? "disabled"
+        : "override";
+  const hsModeId = holdSpin?.modeId ?? holdSpinModeId;
+  const hsOverride = holdSpin
+    ? value.modeOverrides?.[hsModeId]?.gridEffects
+    : undefined;
+
+  const dimensions = draftDimensions(value);
+  return (
+    <section
+      className="studio-preview-card studio-features studio-grid-mode-card"
+      aria-label="Per-mode Grid Effects"
+    >
+      <div className="studio-feature-head">
+        <h3>Grid Effects</h3>
+        <div
+          className="studio-feature-switch"
+          role="group"
+          aria-label="Grid Effects mode"
+        >
+          <button
+            type="button"
+            className={
+              targetMode === "base" ? "studio-preview-soft" : undefined
+            }
+            aria-pressed={targetMode === "base"}
+            onClick={() => setRequestedMode("base")}
+          >
+            Base game
+          </button>
+          {freeSpins && (
+            <button
+              type="button"
+              className={
+                targetMode === "free-spins" ? "studio-preview-soft" : undefined
+              }
+              aria-pressed={targetMode === "free-spins"}
+              onClick={() => setRequestedMode("free-spins")}
+            >
+              Free Spins
+            </button>
+          )}
+          {holdSpin && (
+            <button
+              type="button"
+              className={
+                targetMode === "hold-spin" ? "studio-preview-soft" : undefined
+              }
+              aria-pressed={targetMode === "hold-spin"}
+              onClick={() => setRequestedMode("hold-spin")}
+            >
+              Hold &amp; Spin
+            </button>
+          )}
+        </div>
+      </div>
+
+      {targetMode === "base" ? (
+        value.gridEffects ? (
+          <div className="studio-grid-mode-body">
+            <GridEffectsConfigForm
+              config={value.gridEffects}
+              symbols={symbols}
+              dimensions={dimensions}
+              allowFeatureScope={false}
+              onSave={(label, next) =>
+                edit(label, (current) =>
+                  setModeGridEffects(current, linesMode.id, next),
+                )
+              }
+            />
+            <div className="studio-preview-actions studio-preview-line">
+              <button
+                type="button"
+                className="studio-preview-outline"
+                onClick={() =>
+                  edit("Disable Base Grid Effects", withoutGridEffects)
+                }
+              >
+                Disable Base Grid Effects
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="studio-grid-mode-empty">
+            <p className="studio-feature-notice">
+              Off on Base game. Add cascades, respins, mystery reveals, or coin
+              collection alongside your features.
+            </p>
+            <div className="studio-preview-actions">
+              <button
+                type="button"
+                className="studio-preview-soft"
+                disabled={symbols.length === 0}
+                onClick={() =>
+                  edit("Enable Base Grid Effects", enableGridEffects)
+                }
+              >
+                Enable Grid Effects
+              </button>
+            </div>
+          </div>
+        )
+      ) : targetMode === "free-spins" && freeSpins ? (
+        <div className="studio-grid-mode-body">
+          <div
+            className="studio-feature-options studio-grid-mode-policy"
+            role="group"
+            aria-label="Free Spins Grid Effects policy"
+          >
+            <button
+              type="button"
+              className={
+                fsState === "inherit" ? "studio-preview-soft" : undefined
+              }
+              aria-pressed={fsState === "inherit"}
+              onClick={() =>
+                edit("Inherit Free Spins Grid Effects", (current) =>
+                  setModeGridEffects(current, fsModeId, undefined),
+                )
+              }
+            >
+              Inherit from Base
+            </button>
+            <button
+              type="button"
+              className={
+                fsState === "disabled" ? "studio-preview-soft" : undefined
+              }
+              aria-pressed={fsState === "disabled"}
+              onClick={() =>
+                edit("Disable Free Spins Grid Effects", (current) =>
+                  setModeGridEffects(current, fsModeId, null),
+                )
+              }
+            >
+              Disable in Free Spins
+            </button>
+            <button
+              type="button"
+              className={
+                fsState === "override" ? "studio-preview-soft" : undefined
+              }
+              aria-pressed={fsState === "override"}
+              onClick={() => {
+                if (fsState === "override") return;
+                edit("Override Free Spins Grid Effects", (current) =>
+                  setModeGridEffects(
+                    current,
+                    fsModeId,
+                    current.gridEffects
+                      ? structuredClone(current.gridEffects)
+                      : defaultFeatureGridEffects(current),
+                  ),
+                );
+              }}
+            >
+              Override in Free Spins
+            </button>
+          </div>
+          {fsState === "inherit" && (
+            <p className="studio-feature-notice">
+              Inherits Base game Grid Effects:{" "}
+              <strong>{summarizeGridEffects(value.gridEffects)}</strong>.
+            </p>
+          )}
+          {fsState === "disabled" && (
+            <p className="studio-feature-notice">
+              Grid Effects are explicitly disabled during Free Spins, even if
+              active in Base game.
+            </p>
+          )}
+          {fsState === "override" && fsOverride && (
+            <GridEffectsConfigForm
+              config={fsOverride}
+              symbols={symbols}
+              dimensions={dimensions}
+              allowFeatureScope
+              onSave={(label, next) =>
+                edit(`Free Spins: ${label}`, (current) =>
+                  setModeGridEffects(current, fsModeId, next),
+                )
+              }
+            />
+          )}
+        </div>
+      ) : holdSpin ? (
+        <div className="studio-grid-mode-body">
+          <p className="studio-feature-notice">
+            Hold &amp; Spin requires an explicit Grid Effects configuration with
+            exactly one Lock weighted coins action targeting its trigger symbol.
+          </p>
+          {hsOverride ? (
+            <GridEffectsConfigForm
+              config={hsOverride}
+              symbols={symbols}
+              dimensions={dimensions}
+              allowFeatureScope
+              allowLock
+              requiredLockSymbolId={holdSpin.symbolId}
+              onRestoreDefaultLock={() =>
+                edit("Restore Hold & Spin Lock action", (current) =>
+                  setModeGridEffects(
+                    current,
+                    hsModeId,
+                    defaultHoldSpinGridEffects(holdSpin.symbolId),
+                  ),
+                )
+              }
+              onSave={(label, next) =>
+                edit(`Hold & Spin: ${label}`, (current) =>
+                  setModeGridEffects(current, hsModeId, next),
+                )
+              }
+            />
+          ) : (
+            <div className="studio-preview-actions">
+              <button
+                type="button"
+                className="studio-preview-soft"
+                onClick={() =>
+                  edit("Restore Hold & Spin Lock action", (current) =>
+                    setModeGridEffects(
+                      current,
+                      hsModeId,
+                      defaultHoldSpinGridEffects(holdSpin.symbolId),
+                    ),
+                  )
+                }
+              >
+                Restore default Lock action
+              </button>
+            </div>
+          )}
+        </div>
+      ) : null}
+    </section>
+  );
+}

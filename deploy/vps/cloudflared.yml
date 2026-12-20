@@ -10,4 +10,9 @@ ingress:
     service: http://127.0.0.1:8080
   - hostname: dev.emotiona.app
     service: http://127.0.0.1:8090
+  # Folkstead production, on its own loopback port.
+  - hostname: folkstead.app
+    service: http://127.0.0.1:3082
+  - hostname: www.folkstead.app
+    service: http://127.0.0.1:3082
   - service: http_status:404

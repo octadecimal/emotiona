@@ -10,6 +10,15 @@ resolver = "3"
 [workspace.package]
 license = "PolyForm-Noncommercial-1.0.0"
 
+# Each worktree builds its own target directory. Line tables keep file and line
+# numbers in our backtraces; dependencies carry no debug info. Together they
+# cut a debug test build to a fraction of its size.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
 # Debug test builds hash passwords with argon2id; optimize it so they stay fast.
 [profile.dev.package.argon2]
 opt-level = 3

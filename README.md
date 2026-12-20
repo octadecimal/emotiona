@@ -97,6 +97,21 @@ ports for both processes. For example, in PowerShell set
 `$env:EMOTIONA_API_ORIGIN = "http://127.0.0.1:43132"` before starting Vite.
 Use the same API port in both settings and a different port for Studio.
 
+On Windows, a running `emotiona-api.exe` locks its file, so the next
+`cargo build` in that worktree fails while the service is up. For a preview you
+rebuild, run a copy instead of using `cargo run` or a separate `--target-dir`.
+Each new target directory holds another full build. In PowerShell:
+
+```powershell
+cargo build --locked --release -p emotiona-api
+New-Item -ItemType Directory -Force target/preview | Out-Null
+Copy-Item target/release/emotiona-api.exe target/preview/emotiona-api.exe
+target/preview/emotiona-api.exe
+```
+
+Stop the copy before you remove the worktree. Windows cannot delete a running
+executable, so removing the worktree fails partway.
+
 Generation, optimization, export checks, and sampling share one pool of compute
 threads. Set `EMOTIONA_COMPUTE_THREADS` to a number from 1 to 64 to size it. The
 default is 1 thread on one core, 2 on two cores, and one fewer than the core count,

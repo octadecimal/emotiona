@@ -134,8 +134,9 @@ function makeOrchardReport(): GenerationReport {
     missingProbability: 0,
     assignedRtp: 96,
     shortfalls: [],
-    groups: buckets.map((b) => ({
+    groups: buckets.map((b, rangeSlot) => ({
       id: b.payout.toString(),
+      rangeSlot,
       name: `${b.payout}`,
       minimum: 1,
       retained: 20,

@@ -502,7 +502,10 @@ test("sweeps 5-point paytable grids with deduplication, inspection, reproduction
     await route.fulfill({ response: paused });
   });
   await sweep.getByRole("button", { name: "Start sweep" }).click();
-  await expect(sweep.getByText(/^paused ·/u)).toBeVisible();
+  // The second job starts only after the first one finishes.
+  await expect(sweep.getByText(/^paused ·/u)).toBeVisible({
+    timeout: 30_000,
+  });
   await sweep.getByRole("button", { name: "Cancel sweep" }).click();
   await expect(
     sweep.getByText("Sweep cancelled. Started jobs remain in run history."),

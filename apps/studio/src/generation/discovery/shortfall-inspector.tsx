@@ -61,13 +61,13 @@ export function ShortfallCard({
     );
   }
 
-  const missingBuckets = report.groups.flatMap((group, groupIndex) =>
+  const missingBuckets = report.groups.flatMap((group) =>
     group.buckets
       .filter((item) => item.diversity.distinctSeeds === 0)
       .map((item) => ({
         payout: item.payout,
         probability: item.probability,
-        shade: vesselShade(groupIndex),
+        shade: vesselShade(group),
       })),
   );
   const hasGap =
@@ -143,7 +143,7 @@ export function ShortfallCard({
           </p>
           <div className="generation-shortfall-bars">
             {visibleShortfalls.map(
-              ({ scope, lower, upper, required, actual }, index) => {
+              ({ scope, lower, upper, required, actual }) => {
                 const seedReq = required.distinctSeeds;
                 const seedAct = actual.distinctSeeds;
                 const fillPct =
@@ -164,13 +164,13 @@ export function ShortfallCard({
                           )) *
                           100,
                       );
-                const groupIndex = report.groups.findIndex((group) =>
+                const matched = report.groups.find((group) =>
                   group.buckets.some(
                     (bucket) =>
                       bucket.payout >= lower && bucket.payout <= upper,
                   ),
                 );
-                const shade = vesselShade(groupIndex >= 0 ? groupIndex : index);
+                const shade = vesselShade(matched);
                 const details = (
                   [
                     ["distinctSeeds", "seeds"],

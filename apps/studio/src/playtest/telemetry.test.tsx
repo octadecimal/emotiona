@@ -125,8 +125,9 @@ function makeCompleteReport(): GenerationReport {
     missingProbability: 0,
     assignedRtp: 96,
     shortfalls: [],
-    groups: entries.map((entry) => ({
+    groups: entries.map((entry, rangeSlot) => ({
       id: entry.payout.toString(),
+      rangeSlot,
       name: `${entry.payout}`,
       minimum: 1,
       retained: 20,

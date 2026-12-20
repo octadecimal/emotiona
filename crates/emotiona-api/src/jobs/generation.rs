@@ -6,12 +6,12 @@ use emotiona_contract::{
     feasibility::{DiversityMinima, FrozenAllocation, PayoutStatus, PlanInput, Share},
     generation::{
         Comparison, Discovery, DiversityFits, DiversityShortfall, Error as EngineError,
-        FitPreferences, Generation, MAX_RETAINED_SEEDS, MAX_SEED_BUDGET, PatternPins, Pool,
-        RetentionPolicy, SeedDecision, Settings,
+        FitPreferences, Generation, KeptSeed, MAX_LATEST_KEPT, MAX_RETAINED_SEEDS, MAX_SEED_BUDGET,
+        Outcome, PatternPins, Pool, RetentionPolicy, SeedDecision, Settings,
     },
     maximum_return::MaximumReturnStats,
     resolution::{ResolvedSnapshot, read_canonical_lines, resolve_lines},
-    round::{ROUND_VERSION, RoundError},
+    round::{GeneratedRound, ROUND_VERSION, RoundError},
 };
 
 pub(super) fn analysis_input(
@@ -32,6 +32,7 @@ use serde_json::{Value, json, value::RawValue};
 use super::{
     Error, Result,
     input::{BATCH, MAX_INPUT, MAX_SEEDS, Prepared, digest, valid_id},
+    store::Evidence,
     worker::Progress,
 };
 
@@ -228,13 +229,6 @@ impl VerifiedProgress {
         )
     }
 
-    pub(super) fn evidence(&self, ordinal: Option<u32>) -> Result<Vec<u8>> {
-        match ordinal {
-            Some(ordinal) => self.trace(ordinal),
-            None => self.progress(),
-        }
-    }
-
     pub(super) fn progress(&self) -> Result<Vec<u8>> {
         let run = self.frozen_run()?;
         self.input.progress_bytes(&run, &self.discovery)
@@ -247,26 +241,19 @@ impl VerifiedProgress {
         )?)
     }
 
-    fn trace(&self, ordinal: u32) -> Result<Vec<u8>> {
+    pub(super) fn trace(&self, ordinal: u32) -> Result<Vec<u8>> {
         let run = self.frozen_run()?;
         let outcome = self
             .discovery
             .outcomes()
             .find(|outcome| outcome.ordinal == ordinal)
             .ok_or(Error::Missing)?;
-        let trace = run
-            .replay_bounded(outcome, crate::MAX_RESPONSE_BYTES)
-            .map_err(|error| match error {
-                EngineError::Replay(RoundError::LedgerLimit) => Error::ResponseTooLarge,
-                _ => Error::Corrupt,
-            })?;
-        crate::encode_round(&trace).map_err(|error| {
-            if error.is_io() {
-                Error::ResponseTooLarge
-            } else {
-                Error::Corrupt
-            }
-        })
+        encode_trace(run.replay_bounded(outcome, crate::MAX_RESPONSE_BYTES))
+    }
+
+    /// The latest kept seeds of a finished run, beside its result document.
+    pub(super) fn kept_seeds(&self, result_digest: &str) -> Result<Vec<u8>> {
+        encode_kept_seeds(result_digest, self.discovery.latest_kept())
     }
 
     pub(super) fn package_readiness(&self) -> Result<Value> {
@@ -479,6 +466,9 @@ struct ProgressBucket<'a> {
     retention_cap: Option<u32>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     saturated: bool,
+    /// At most [`MAX_LATEST_KEPT`] seeds, newest first.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    latest_kept: Vec<KeptSeed>,
 }
 
 #[derive(Serialize)]
@@ -784,6 +774,7 @@ impl Input {
         pool: &'a Pool,
         recent_seeds: Vec<SeedDecision>,
     ) -> ProgressReport<'a> {
+        let mut latest_kept = discovery.latest_kept();
         let buckets = pool
             .buckets()
             .iter()
@@ -795,6 +786,7 @@ impl Input {
                 diversity: bucket.diversity,
                 retention_cap: bucket.retention_cap,
                 saturated: bucket.saturated,
+                latest_kept: latest_kept.remove(&bucket.payout).unwrap_or_default(),
             })
             .collect();
         ProgressReport {
@@ -848,6 +840,105 @@ impl Input {
             failure,
         })
     }
+}
+
+fn encode_trace(replayed: std::result::Result<GeneratedRound, EngineError>) -> Result<Vec<u8>> {
+    let trace = replayed.map_err(|error| match error {
+        EngineError::Replay(RoundError::LedgerLimit) => Error::ResponseTooLarge,
+        _ => Error::Corrupt,
+    })?;
+    crate::encode_round(&trace).map_err(|error| {
+        if error.is_io() {
+            Error::ResponseTooLarge
+        } else {
+            Error::Corrupt
+        }
+    })
+}
+
+/// Replay one kept seed from a digest-checked checkpoint. Only that round is
+/// played, so the cost does not grow with the seeds already searched.
+pub(super) fn trace_checkpoint(evidence: &Evidence, ordinal: u32) -> Result<Vec<u8>> {
+    let (input, snapshot) = Input::reopen(&evidence.input, &evidence.job.snapshot_hash)?;
+    let replayed = input
+        .run(&snapshot)?
+        .replay_checkpointed(&evidence.checkpoint, ordinal, crate::MAX_RESPONSE_BYTES)
+        .transpose()
+        .ok_or(Error::Missing)?;
+    encode_trace(replayed)
+}
+
+/// Award splits sit beside the result, never inside it: an archive records the
+/// digest of the whole result document, and exports require a rebuilt result to
+/// match the stored one byte for byte.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct KeptSeeds<'a> {
+    version: u8,
+    result_digest: &'a str,
+    buckets: Vec<KeptBucket>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct KeptBucket {
+    payout: Amount,
+    latest_kept: Vec<KeptSeed>,
+}
+
+fn encode_kept_seeds(
+    result_digest: &str,
+    latest: BTreeMap<Amount, Vec<KeptSeed>>,
+) -> Result<Vec<u8>> {
+    let buckets = latest
+        .into_iter()
+        .map(|(payout, latest_kept)| KeptBucket {
+            payout,
+            latest_kept,
+        })
+        .collect();
+    Ok(serde_json::to_vec(&KeptSeeds {
+        version: 1,
+        result_digest,
+        buckets,
+    })?)
+}
+
+/// Build the same list for a run that is no longer warm by replaying only the
+/// listed seeds. This also covers results saved before splits existed.
+pub(super) fn kept_seeds(
+    evidence: &Evidence,
+    result_digest: &str,
+    result: &[u8],
+    pool: &ComputePool,
+) -> Result<Vec<u8>> {
+    #[derive(Deserialize)]
+    struct Saved {
+        pool: SavedPool,
+    }
+    #[derive(Deserialize)]
+    struct SavedPool {
+        buckets: Vec<SavedBucket>,
+    }
+    #[derive(Deserialize)]
+    struct SavedBucket {
+        outcomes: Vec<Outcome>,
+    }
+    let saved: Saved = serde_json::from_slice(result).map_err(|_| Error::Corrupt)?;
+    let (input, snapshot) = Input::reopen(&evidence.input, &evidence.job.snapshot_hash)?;
+    let run = input.run(&snapshot)?;
+    let listed: Vec<_> = saved
+        .pool
+        .buckets
+        .iter()
+        .flat_map(|bucket| bucket.outcomes.iter().rev().take(MAX_LATEST_KEPT))
+        .collect();
+    let mut latest = BTreeMap::<Amount, Vec<KeptSeed>>::new();
+    for kept in pool.par_map_ordered(&listed, |outcome| run.kept_seed(outcome)) {
+        let kept = kept.map_err(|_| Error::Corrupt)?;
+        latest.entry(kept.payout).or_default().push(kept);
+    }
+    encode_kept_seeds(result_digest, latest)
 }
 
 fn restore(

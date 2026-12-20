@@ -29,7 +29,7 @@
 }
 
 .admin-tab:hover {
-  background: var(--color-hover);
+  background: var(--color-raised);
   color: var(--color-foreground);
 }
 
