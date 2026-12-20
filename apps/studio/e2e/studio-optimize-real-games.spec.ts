@@ -3,6 +3,7 @@ import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import {
   closePhonePanelSheet,
+  confirmCandidatePayoutWarning,
   isPhoneViewport,
   openStage,
   openUtilityPanel,
@@ -94,10 +95,8 @@ test("optimizes Free Spins under Pool exclusion via inspector shortcut, verifies
     timeout: 20_000,
   });
   await page.locator('[data-tour="optimize-apply"]').click();
+  await confirmCandidatePayoutWarning(page);
   await closePhonePanelSheet(page);
-  await expect(
-    page.getByText(/Draft updated in one undoable revision/u),
-  ).toBeVisible();
   await page.getByRole("button", { name: "Undo fit", exact: true }).click();
   await expect(
     page.getByText(/Draft updated in one undoable revision/u),
@@ -163,10 +162,8 @@ test("co-evolves Ways Win Rules and Grid Effects refill + Collect coin weights c
     timeout: 20_000,
   });
   await page.locator('[data-tour="optimize-apply"]').click();
+  await confirmCandidatePayoutWarning(page);
   await closePhonePanelSheet(page);
-  await expect(
-    page.getByText(/Draft updated in one undoable revision/u),
-  ).toBeVisible();
 });
 
 test("preserves zero-scroll desktop height budgets and 44px phone touch targets in the Evolution Cockpit", async ({
@@ -348,10 +345,8 @@ test("co-evolves Hold & Spin and overridden Free Spins per-mode genes, shows per
     timeout: 20_000,
   });
   await page.locator('[data-tour="optimize-apply"]').click();
+  await confirmCandidatePayoutWarning(page);
   await closePhonePanelSheet(page);
-  await expect(
-    page.getByText(/Draft updated in one undoable revision/u),
-  ).toBeVisible();
   await page.getByRole("button", { name: "Undo fit", exact: true }).click();
   await expect(
     page.getByText(/Draft updated in one undoable revision/u),

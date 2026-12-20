@@ -198,6 +198,28 @@ export async function prepareChampionApply(
   );
 }
 
+export async function confirmAutomatedChampionApply(
+  ctx: TourStepContext,
+  signal?: AbortSignal,
+): Promise<void> {
+  const session = fitSession(asLinesDraft(ctx));
+  if (session.applying.get() && !signal?.aborted) {
+    await new Promise<void>((resolve) => {
+      const finish = () => {
+        unsubscribe();
+        signal?.removeEventListener("abort", finish);
+        resolve();
+      };
+      const unsubscribe = session.applying.subscribe(() => {
+        if (!session.applying.get()) finish();
+      });
+      signal?.addEventListener("abort", finish, { once: true });
+    });
+  }
+  if (!signal?.aborted && session.payoutWarnings.get().length > 0)
+    await session.apply(true);
+}
+
 interface PriorityBaseline {
   readonly mode: string;
   readonly preset: string;
@@ -455,28 +477,8 @@ export const optimizeSteps: readonly TourStepDef[] = [
       );
     },
     performSkip: async (ctx) => {
-      const linesDraft = asLinesDraft(ctx);
-      const button = ctx.resolveTarget('[data-tour="optimize-apply"]');
-      if (button && !(button as HTMLButtonElement).disabled) {
-        button.click();
-      } else {
-        await fitSession(linesDraft).apply();
-      }
-      const session = fitSession(linesDraft);
-      if (session.appliedRevision.get() === linesDraft.revision.get()) return;
-      await new Promise<void>((resolve) => {
-        const timeout = window.setTimeout(() => {
-          unsubscribe();
-          resolve();
-        }, 2500);
-        const unsubscribe = session.appliedRevision.subscribe(() => {
-          if (session.appliedRevision.get() === linesDraft.revision.get()) {
-            window.clearTimeout(timeout);
-            unsubscribe();
-            resolve();
-          }
-        });
-      });
+      await fitSession(asLinesDraft(ctx)).apply();
+      await confirmAutomatedChampionApply(ctx);
     },
   },
 ];

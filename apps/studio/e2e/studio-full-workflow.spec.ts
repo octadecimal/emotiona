@@ -6,6 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 import { validGameId } from "../src/games/ids";
 import {
   closePhonePanelSheet,
+  confirmCandidatePayoutWarning,
   expectStageLoaded,
   gameMenuTrigger,
   isPhoneViewport,
@@ -217,10 +218,8 @@ test("fits, forks, resumes, sweeps and exports the original feature run", async 
   }
   await expect(page.getByText("Cherry · Free Spins cell weight")).toBeVisible();
   await page.locator('[data-tour="optimize-apply"]').click();
+  await confirmCandidatePayoutWarning(page);
   await closePhonePanelSheet(page);
-  await expect(
-    page.getByText(/Draft updated in one undoable revision/u),
-  ).toBeVisible();
   await expect(button(page, "Continue to Generate")).toBeVisible();
   await button(page, "Undo fit").click();
   await expect(page.getByText("Saved", { exact: true }).first()).toBeVisible();

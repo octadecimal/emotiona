@@ -2,7 +2,10 @@ import { randomUUID } from "node:crypto";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { mockOwnedGames } from "./home-games";
-import { isPhoneViewport } from "./studio-panels";
+import {
+  confirmCandidatePayoutWarning,
+  isPhoneViewport,
+} from "./studio-panels";
 import {
   launchWelcomeLiveTour,
   launchStageTourFromHome,
@@ -518,7 +521,10 @@ test("runs Targets, Optimize, and Generate tours against the live API without le
   await expect(applyButton).toBeEnabled({ timeout: 15_000 });
   await applyButton.click();
 
-  await expect(card).toContainText("Completed ✓");
+  await confirmCandidatePayoutWarning(
+    page,
+    card.getByText("Completed ✓", { exact: true }),
+  );
   await card.getByRole("button", { name: "Continue to Generate" }).click();
 
   // 3. Generate tour (canonical reset + ephemeral 10,000-seed Standard job + live simulation)
@@ -799,7 +805,10 @@ test("walks all 6 stage tours from Welcome via Continue to next stage with zero 
   const fullApply = page.locator('[data-tour="optimize-apply"]');
   await expect(fullApply).toBeEnabled({ timeout: 15_000 });
   await fullApply.click();
-  await expect(card).toContainText("Completed ✓");
+  await confirmCandidatePayoutWarning(
+    page,
+    card.getByText("Completed ✓", { exact: true }),
+  );
 
   // Stage handoff: Optimize -> Generate
   await card.getByRole("button", { name: "Continue to Generate" }).click();

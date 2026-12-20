@@ -95,18 +95,24 @@ export function ApplyPayoutWarningDialog({
     <ConfirmDialog
       open={warnings.length > 0}
       title="Planned payouts at risk"
-      description="The proposed game may leave Generate short of seeds for these exact payouts."
+      description={
+        <>
+          The proposed game may leave Generate short of seeds for these exact
+          payouts.
+          <span role="list" className="block list-disc pl-5">
+            {warnings.map((warning, index) => (
+              <span role="listitem" className="list-item" key={index}>
+                {warning}
+              </span>
+            ))}
+          </span>
+        </>
+      }
       confirmLabel="Apply anyway"
       confirmTone="primary"
       pending={applying}
       onConfirm={onConfirm}
       onCancel={onCancel}
-    >
-      <ul className="ui-dialog-description list-disc pl-5">
-        {warnings.map((warning, index) => (
-          <li key={index}>{warning}</li>
-        ))}
-      </ul>
-    </ConfirmDialog>
+    />
   );
 }

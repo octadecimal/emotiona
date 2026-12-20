@@ -524,6 +524,9 @@ describe("FitView (Slice 3 Evolution Cockpit + Lattice coexistence)", () => {
     await user.click(screen.getByRole("button", { name: "Apply Champion A" }));
 
     expect(await screen.findByText(/0\.5×.*impossible/u)).toBeVisible();
+    expect(
+      screen.getByRole("alertdialog", { name: "Planned payouts at risk" }),
+    ).toHaveAccessibleDescription(/0\.5×.*impossible/u);
     expect(draft.revision.get().value.awards).toEqual(orchardFreeSpins.awards);
     await user.click(screen.getByRole("button", { name: "Apply anyway" }));
     expect(

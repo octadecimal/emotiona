@@ -4,6 +4,7 @@ import { spawnSync } from "node:child_process";
 import { decodeGenerationReport } from "../src/runs/report";
 import {
   closePhonePanelSheet,
+  confirmCandidatePayoutWarning,
   openStage,
   openUtilityPanel,
   playtestTrigger,
@@ -296,10 +297,8 @@ async function runQuickGeneticOptimization(page: Page) {
     timeout: 20_000,
   });
   await page.locator('[data-tour="optimize-apply"]').click();
+  await confirmCandidatePayoutWarning(page);
   await closePhonePanelSheet(page);
-  await expect(
-    page.getByText(/Draft updated in one undoable revision/u),
-  ).toBeVisible();
   await button(page, "Undo fit").click();
   await expect(
     page.getByText(/Draft updated in one undoable revision/u),
