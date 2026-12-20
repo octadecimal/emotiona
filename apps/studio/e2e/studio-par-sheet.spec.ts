@@ -14,6 +14,7 @@ import {
   openSavedHistory,
   openStage,
   saveDraft,
+  openUtilityPanel,
 } from "./studio-panels";
 
 test.use({ storageState: { cookies: [], origins: [] } });
@@ -201,12 +202,7 @@ async function openParSheetInspector(page: Page): Promise<Locator> {
     await dialog.waitFor({ state: "visible" });
     return dialog;
   }
-  const toggle = page
-    .getByRole("group", { name: "Utility panels" })
-    .getByRole("button", { name: "Inspector", exact: true });
-  if ((await toggle.getAttribute("aria-expanded")) === "false") {
-    await toggle.click();
-  }
+  await openUtilityPanel(page, "Inspector");
   const aside = page.getByRole("complementary", { name: "PAR sheet export" });
   await aside.waitFor({ state: "visible" });
   return aside;

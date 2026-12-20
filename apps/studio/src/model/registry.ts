@@ -109,7 +109,22 @@ export function isOnDemand<Props>(
   return "load" in view;
 }
 
+export interface StageAction {
+  readonly label: string;
+  readonly onClick: () => void;
+  readonly disabled?: boolean;
+  readonly icon?: ReactNode;
+  readonly tourId?: string;
+}
+
+export interface StageActions {
+  readonly primary: StageAction;
+  readonly secondary?: readonly [StageAction, StageAction?];
+  readonly running?: boolean;
+}
+
 export interface StudioEditor<Draft> {
+  readonly actions?: (props: EditorProps<Draft>) => StageActions | undefined;
   readonly requires: readonly string[];
   readonly View: StudioView<EditorProps<Draft>>;
   readonly sections?: StudioStageSections<Draft> | undefined;

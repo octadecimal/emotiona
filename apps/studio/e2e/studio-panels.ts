@@ -15,38 +15,27 @@ export async function openUtilityPanel(
   page: Page,
   name: string,
 ): Promise<Locator> {
-  if (isPhoneViewport(page)) {
-    const dialog = page.getByRole("dialog", { name });
-    if (await dialog.isVisible()) return dialog;
-    const sheet = page.getByRole("dialog");
-    const closeButton = sheet.getByRole("button", { name: "Close panels" });
-    if (await closeButton.isVisible()) {
-      const back = sheet.getByRole("button", { name: "Back to panels" });
-      if (await back.isVisible()) await back.click();
-    } else {
+  const tabs = page.getByRole("tablist", { name: "Utility panels" });
+  if (!(await tabs.isVisible())) {
+    if (isPhoneViewport(page)) {
       const more = await openDraftMenu(page);
-      await more.getByRole("button", { name: /^Panels(?:,|\s|$)/u }).click();
+      await more.getByRole("button", { name: /^Inspector(?:,|$)/u }).click();
+    } else {
+      await page
+        .getByRole("button", { name: "Inspector", exact: true })
+        .click();
     }
-    await page
-      .getByRole("dialog", { name: "Panels" })
-      .getByRole("button", { name: new RegExp(`^${name}(?:\\s|$)`, "u") })
-      .click();
-    return dialog;
   }
-  const toggle = page
-    .getByRole("group", { name: "Utility panels" })
-    .getByRole("button", { name, exact: true });
-  if ((await toggle.getAttribute("aria-expanded")) === "false") {
-    await toggle.click();
-  }
-  return page.getByRole("complementary", { name });
+  const tab = tabs.getByRole("tab", { name, exact: true });
+  if ((await tab.getAttribute("aria-selected")) !== "true") await tab.click();
+  return utilityPanel(page, name);
 }
 
 export async function closePhonePanelSheet(page: Page): Promise<void> {
   if (!isPhoneViewport(page)) return;
   const closeButton = page
     .getByRole("dialog")
-    .getByRole("button", { name: "Close panels" });
+    .getByRole("button", { name: "Done", exact: true });
   const deadline = Date.now() + 10_000;
   while (Date.now() < deadline) {
     if (!(await closeButton.isVisible())) return;

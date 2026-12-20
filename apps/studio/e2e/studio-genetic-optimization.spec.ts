@@ -74,7 +74,7 @@ test("verifies Evolution Cockpit live GA + Holdout Verification, Apply + Undo, a
     expect(phoneAudit.scrollW).toBeLessThanOrEqual(320);
     expect(phoneAudit.under44).toEqual([]);
 
-    // Tapping Champion A opens PhonePanelsSheet directly to Candidate A, Apply + Undo works
+    // Tapping Champion A opens InspectorSheet directly to Candidate A, Apply + Undo works
     await page
       .locator(
         '[data-tour="optimize-candidates"] button.studio-fit-row-trigger',

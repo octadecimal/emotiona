@@ -863,7 +863,7 @@ function TourSession<Draft>({
     if (!dock || signal?.aborted) return Promise.resolve();
     const dialog = dock.closest<HTMLElement>('[role="dialog"]') ?? dock;
     const closeButton = dialog.querySelector<HTMLButtonElement>(
-      'button[aria-label="Close panels"], button[aria-label="Close draft menu"], button[aria-label="Close menu"]',
+      'button[data-tour="inspector-done"], button[aria-label="Close draft menu"], button[aria-label="Close menu"]',
     );
     if (!closeButton || closeButton.disabled) return Promise.resolve();
     closeButton.click();
@@ -1012,6 +1012,12 @@ function TourSession<Draft>({
             controller.signal,
           );
           if (controller.signal.aborted) return;
+          // The phone strip follows the selected section. Reveal the next
+          // control before Joyride measures its spotlight, including on retry.
+          const target = ctx.resolveTarget(compiled.step.target);
+          if (target?.parentElement?.classList.contains("ui-strip")) {
+            target.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+          }
         }
         setPrepState({ status: "ready", visitKey: targetVisitKey });
       } catch (error) {

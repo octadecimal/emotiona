@@ -1092,7 +1092,7 @@ describe("reactive <= 640px breakpoint transitions", () => {
     },
   };
 
-  it("closes an inline panel on desktop->phone, opens an active sheet panel inline on phone->desktop, and closes list-only sheets", async () => {
+  it("closes an inline panel on desktop->phone, opens an active sheet panel inline on phone->desktop, and closes More", async () => {
     const user = userEvent.setup();
     const media = createMediaController(false);
     render(
@@ -1119,10 +1119,9 @@ describe("reactive <= 640px breakpoint transitions", () => {
     expect(screen.queryByRole("complementary")).toBeNull();
     expect(screen.queryByRole("dialog")).toBeNull();
 
-    // Open Panels sheet via More sheet (list-only) and cross phone -> desktop: closes sheet, no inline panel.
+    // Open More and cross phone -> desktop: closes sheet, no inline panel.
     await user.click(screen.getByRole("button", { name: "More" }));
-    await user.click(screen.getByRole("button", { name: "Panels" }));
-    expect(screen.getByRole("dialog", { name: "Panels" })).toBeVisible();
+    expect(screen.getByRole("dialog")).toBeVisible();
     const main = screen.getByRole("main", { hidden: true });
     expect(main).toHaveAttribute("inert");
 
@@ -1134,8 +1133,8 @@ describe("reactive <= 640px breakpoint transitions", () => {
     // Cross back to phone, open Math inside sheet, then cross phone -> desktop: opens Math inline.
     media.setPhone(true);
     await user.click(screen.getByRole("button", { name: "More" }));
-    await user.click(screen.getByRole("button", { name: "Panels" }));
-    await user.click(screen.getByRole("button", { name: "Math" }));
+    await user.click(screen.getByRole("button", { name: "Inspector" }));
+    await user.click(screen.getByRole("tab", { name: "Math" }));
     expect(screen.getByRole("dialog", { name: "Math" })).toBeVisible();
 
     media.setPhone(false);
@@ -1221,7 +1220,7 @@ describe("reactive <= 640px breakpoint transitions", () => {
     expect(draft.pending.get()).toBe(false);
     expect(screen.queryByRole("dialog")).toBeNull();
     await user.click(screen.getByRole("button", { name: "More" }));
-    expect(screen.getByRole("button", { name: "Panels" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Inspector" })).toBeEnabled();
     expect(screen.getByRole("button", { name: "Undo" })).toBeEnabled();
     await user.click(screen.getByRole("button", { name: "Close menu" }));
 
@@ -1232,7 +1231,7 @@ describe("reactive <= 640px breakpoint transitions", () => {
   });
 });
 
-describe("phone modal Panels sheet, pending-edit lock and Issues badge", () => {
+describe("phone inspector sheet, pending-edit lock and Issues badge", () => {
   function PendingInspector({ draft }: EditorProps<number>) {
     const pending = draft.pending.get();
     return (
@@ -1306,20 +1305,19 @@ describe("phone modal Panels sheet, pending-edit lock and Issues badge", () => {
     const moreButton = screen.getByRole("button", { name: "More" });
     expect(moreButton).toHaveAttribute("aria-haspopup", "dialog");
 
-    // Open list via More sheet, check capability-disabled panel, navigate into Preview and Back.
+    // Open the inspector via More, check capabilities, then switch tabs.
     await user.click(moreButton);
-    await user.click(screen.getByRole("button", { name: "Panels" }));
-    expect(screen.getByRole("dialog", { name: "Panels" })).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Inspector" }));
+    expect(screen.getByRole("dialog", { name: "Inspector" })).toBeVisible();
     expect(main).toHaveAttribute("inert");
-    expect(screen.getByRole("button", { name: "Jobs" })).toBeDisabled();
+    expect(screen.getByRole("tab", { name: "Jobs" })).toBeDisabled();
 
-    await user.click(screen.getByRole("button", { name: "Preview" }));
+    await user.click(screen.getByRole("tab", { name: "Preview" }));
     expect(screen.getByRole("dialog", { name: "Preview" })).toBeVisible();
     expect(screen.getByText("Preview detail")).toBeVisible();
 
-    await user.click(screen.getByRole("button", { name: "Back to panels" }));
-    expect(screen.getByRole("dialog", { name: "Panels" })).toBeVisible();
-    expect(screen.getByRole("button", { name: "Preview" })).toHaveFocus();
+    await user.click(screen.getByRole("tab", { name: "Inspector" }));
+    expect(screen.getByRole("tab", { name: "Inspector" })).toHaveFocus();
 
     // Escape closes the sheet and restores focus to the More button.
     await user.keyboard("{Escape}");
@@ -1330,28 +1328,28 @@ describe("phone modal Panels sheet, pending-edit lock and Issues badge", () => {
     // Triggering inspect() from the stage editor opens directly to Inspector.
     await user.click(screen.getByRole("button", { name: "Inspect Amber" }));
     expect(screen.getByRole("dialog", { name: "Inspector" })).toBeVisible();
-    expect(screen.getByRole("heading", { name: "Inspector" })).toHaveFocus();
+    expect(screen.getByRole("tab", { name: "Inspector" })).toHaveFocus();
 
-    // Pending edit locks Back, Close, and Escape while keeping Apply reachable.
+    // Pending edits allow tab changes but lock dismissal.
     await user.click(screen.getByRole("button", { name: "Start edit" }));
-    expect(
-      screen.getByRole("button", { name: "Back to panels" }),
-    ).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Close panels" })).toBeDisabled();
+    await user.click(screen.getByRole("tab", { name: "Preview" }));
+    await user.click(screen.getByRole("tab", { name: "Inspector" }));
+    expect(screen.getByRole("button", { name: "Done" })).toBeDisabled();
     await user.keyboard("{Escape}");
     expect(screen.getByRole("dialog", { name: "Inspector" })).toBeVisible();
 
-    // Applying unlocks dismissal and Close restores focus to More.
+    // Applying unlocks dismissal and returns focus to the selected row.
     await user.click(screen.getByRole("button", { name: "Apply edit" }));
-    expect(
-      screen.getByRole("button", { name: "Back to panels" }),
-    ).toBeEnabled();
-    await user.click(screen.getByRole("button", { name: "Close panels" }));
+    await user.click(screen.getByRole("button", { name: "Done" }));
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(moreButton).toHaveFocus();
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Inspect Amber" }),
+      ).toHaveFocus(),
+    );
   });
 
-  it("closes the phone Panels sheet when a panel navigates to another stage", async () => {
+  it("closes the phone inspector sheet when a panel navigates to another stage", async () => {
     const user = userEvent.setup();
     createMediaController(true);
     const onStage = vi.fn();
@@ -1384,7 +1382,6 @@ describe("phone modal Panels sheet, pending-edit lock and Issues badge", () => {
       />,
     );
     await user.click(screen.getByRole("button", { name: "More" }));
-    await user.click(screen.getByRole("button", { name: "Panels" }));
     await user.click(screen.getByRole("button", { name: "Inspector" }));
     await user.click(screen.getByRole("button", { name: "Open Targets" }));
     expect(onStage).toHaveBeenCalledWith("targets");
@@ -1392,7 +1389,7 @@ describe("phone modal Panels sheet, pending-edit lock and Issues badge", () => {
     expect(screen.getByRole("main")).not.toHaveAttribute("inert");
   });
 
-  it("disables the phone Panels trigger while a main-stage edit is pending so the user is never trapped", async () => {
+  it("disables the phone inspector trigger while a main-stage edit is pending so the user is never trapped", async () => {
     const user = userEvent.setup();
     createMediaController(true);
     const draft = createStudioDraft(1, Number, "base");
@@ -1440,20 +1437,20 @@ describe("phone modal Panels sheet, pending-edit lock and Issues badge", () => {
     );
 
     await user.click(screen.getByRole("button", { name: "More" }));
-    expect(screen.getByRole("button", { name: "Panels" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Inspector" })).toBeEnabled();
     await user.click(screen.getByRole("button", { name: "Close menu" }));
 
     await user.click(screen.getByRole("button", { name: "Start stage edit" }));
     await user.click(screen.getByRole("button", { name: "More" }));
-    expect(screen.getByRole("button", { name: "Panels" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Inspector" })).toBeDisabled();
     await user.click(screen.getByRole("button", { name: "Close menu" }));
 
     await user.click(screen.getByRole("button", { name: "Finish stage edit" }));
     await user.click(screen.getByRole("button", { name: "More" }));
-    const panelsButton = screen.getByRole("button", { name: "Panels" });
+    const panelsButton = screen.getByRole("button", { name: "Inspector" });
     expect(panelsButton).toBeEnabled();
     await user.click(panelsButton);
-    expect(screen.getByRole("dialog", { name: "Panels" })).toBeVisible();
+    expect(screen.getByRole("dialog", { name: "Inspector" })).toBeVisible();
   });
 
   it("keeps focus inside an open phone sheet panel when draft pending state changes", async () => {
@@ -1500,7 +1497,6 @@ describe("phone modal Panels sheet, pending-edit lock and Issues badge", () => {
       />,
     );
     await user.click(screen.getByRole("button", { name: "More" }));
-    await user.click(screen.getByRole("button", { name: "Panels" }));
     await user.click(screen.getByRole("button", { name: "Inspector" }));
     act(() => draft.setPending(true, "game"));
     await user.click(screen.getByRole("button", { name: "Set automatic" }));
@@ -1538,17 +1534,19 @@ describe("phone modal Panels sheet, pending-edit lock and Issues badge", () => {
     await user.click(screen.getByRole("button", { name: "More" }));
     const sheet = screen.getByRole("dialog", { name: "Status test" });
     expect(
-      within(sheet).getByRole("button", { name: "Panels, 1 issue" }),
+      within(sheet).getByRole("button", { name: "Inspector, 1 issue" }),
     ).toBeVisible();
 
     act(() => draft.edit("Add issues", () => 3));
     expect(
-      within(sheet).getByRole("button", { name: "Panels, 3 issues" }),
+      within(sheet).getByRole("button", { name: "Inspector, 3 issues" }),
     ).toBeVisible();
 
     // Zero issues omits badge.
     act(() => draft.edit("Resolve issues", () => 0));
-    expect(within(sheet).getByRole("button", { name: "Panels" })).toBeVisible();
+    expect(
+      within(sheet).getByRole("button", { name: "Inspector" }),
+    ).toBeVisible();
 
     // Issues panel unregistered omits badge even if issueCount returns > 0.
     act(() => draft.edit("Add issue back", () => 2));
@@ -1568,7 +1566,9 @@ describe("phone modal Panels sheet, pending-edit lock and Issues badge", () => {
         exitButton={null}
       />,
     );
-    expect(within(sheet).getByRole("button", { name: "Panels" })).toBeVisible();
+    expect(
+      within(sheet).getByRole("button", { name: "Inspector" }),
+    ).toBeVisible();
   });
 });
 
@@ -1637,7 +1637,7 @@ describe("Help and Return focus restoration across desktop and phone states", ()
   });
 });
 
-describe("StageInspector portal contract, narrow width, and inspector isolation", () => {
+describe("StageInspector portal contract, and inspector isolation", () => {
   it("persists uncommitted draft.pending input across stage switches and capability rollbacks", async () => {
     const user = userEvent.setup();
     const draft = createStudioDraft(1, Number, "base");
@@ -1806,64 +1806,115 @@ describe("StageInspector portal contract, narrow width, and inspector isolation"
           openStage={() => undefined}
         />,
       );
-      expect(container).toBeEmptyDOMElement();
+      expect(within(container).getByText("Game summary")).toBeVisible();
+      expect(within(container).queryByText("Diamond")).toBeNull();
       unmount();
     }
   });
 
-  it("applies narrow inspector width only when Inspector is active and switches panels without doubling", async () => {
-    const user = userEvent.setup();
-    function AnalyzeStage() {
-      return (
-        <div>
-          <p>Analyze main</p>
-          <StageInspector title="Analyze inspector" width="narrow">
-            <p>Narrow inspector body</p>
-          </StageInspector>
-        </div>
+  for (const phone of [false, true]) {
+    it(`keeps an unapplied portal edit across tabs on ${phone ? "phone" : "desktop"}`, async () => {
+      const user = userEvent.setup();
+      createMediaController(phone);
+      function AnalyzeStage({ draft }: EditorProps<number>) {
+        const { openInspector } = useStageInspector();
+        return (
+          <>
+            <button onClick={openInspector}>Select sample</button>
+            <StageInspector title="Analyze inspector">
+              <input
+                aria-label="Sample"
+                onChange={() =>
+                  draft.setPending(true, "analyze", () => undefined)
+                }
+              />
+              <button onClick={() => draft.setPending(false)}>Apply</button>
+            </StageInspector>
+          </>
+        );
+      }
+      const draft = createStudioDraft(1, Number, "base");
+      render(
+        <StudioShell
+          available={["analyze"]}
+          draft={draft}
+          registry={{
+            ...registry,
+            editors: { analyze: { requires: [], View: AnalyzeStage } },
+            panels: {
+              inspector: () => <p>Fallback</p>,
+              preview: () => <p>Preview content</p>,
+            },
+          }}
+          source={source}
+          stage="analyze"
+          visible
+          onStage={() => undefined}
+        />,
       );
-    }
-    const narrowRegistry: StudioRegistry<number> = {
-      ...registry,
-      capabilities: new Set(["analyze"]),
-      editors: {
-        analyze: { requires: ["analyze"], View: AnalyzeStage },
-      },
-      panels: {
-        inspector: () => <p>Fallback</p>,
-        preview: () => <p>Preview panel content</p>,
-      },
-    };
-    const { container } = render(
+      const opener = screen.getByRole("button", { name: "Select sample" });
+      await user.click(opener);
+      await user.type(screen.getByLabelText("Sample"), "unfinished");
+      await user.click(screen.getByRole("tab", { name: "Preview" }));
+      expect(screen.getByText("Preview content")).toBeVisible();
+      expect(screen.getByLabelText("Sample")).not.toBeVisible();
+      await user.keyboard("{ArrowLeft}");
+      expect(screen.getByRole("tab", { name: "Inspector" })).toHaveFocus();
+      expect(screen.getByLabelText("Sample")).toHaveValue("unfinished");
+      expect(draft.pending.get()).toBe(true);
+      await user.click(screen.getByRole("button", { name: "Apply" }));
+      if (phone) {
+        await user.click(screen.getByRole("button", { name: "Done" }));
+        await waitFor(() => expect(opener).toHaveFocus());
+      }
+    });
+  }
+
+  it("places registered actions in one slot and leaves running work unfilled", async () => {
+    const media = createMediaController(false);
+    const user = userEvent.setup();
+    const stop = vi.fn();
+    const renderStage = (running: boolean) => (
       <StudioShell
-        available={["analyze"]}
+        available={["game"]}
         draft={createStudioDraft(1, Number, "base")}
-        registry={narrowRegistry}
+        registry={{
+          ...registry,
+          editors: {
+            game: {
+              requires: [],
+              View: () => null,
+              actions: () => ({
+                primary: { label: "Run", onClick: vi.fn() },
+                running,
+                secondary: [
+                  { label: "Stop", onClick: stop },
+                  { label: "Reset", onClick: vi.fn() },
+                ],
+              }),
+            },
+          },
+        }}
         source={source}
-        modes={[]}
-        stage="analyze"
+        stage="game"
         visible
         onStage={() => undefined}
-        exitButton={null}
-      />,
+      />
     );
-    const work = container.querySelector(".studio-preview-work");
-    expect(work).toHaveAttribute("data-inspector-width", "narrow");
-    expect(screen.getAllByRole("complementary")).toHaveLength(1);
-    expect(screen.getByText("Narrow inspector body")).toBeVisible();
-
-    await user.click(screen.getByRole("button", { name: "Preview" }));
-    expect(work).not.toHaveAttribute("data-inspector-width");
-    expect(screen.getAllByRole("complementary")).toHaveLength(1);
-    expect(screen.getByText("Preview panel content")).toBeVisible();
-    expect(screen.queryByText("Narrow inspector body")).toBeNull();
-
-    await user.click(screen.getByRole("button", { name: "Inspector" }));
-    expect(work).toHaveAttribute("data-inspector-width", "narrow");
-    expect(screen.getByText("Narrow inspector body")).toBeVisible();
+    const { rerender, container } = render(renderStage(false));
+    expect(screen.getByRole("button", { name: "Run" })).toHaveClass(
+      "button-primary",
+    );
+    expect(screen.getByRole("button", { name: "Reset" })).toBeVisible();
+    media.setPhone(true);
+    rerender(renderStage(true));
+    expect(container.querySelector(".button-primary")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Stage actions" }));
+    await user.click(screen.getByRole("button", { name: "Stop" }));
+    expect(stop).toHaveBeenCalledOnce();
   });
 
-  it("portals StageInspector into PhonePanelsSheet via openInspector and locks dismissal while pending", async () => {
+  it("portals StageInspector into InspectorSheet via openInspector and locks dismissal while pending", async () => {
     const user = userEvent.setup();
     createMediaController(true);
     const draft = createStudioDraft(1, Number, "base");
@@ -1925,21 +1976,17 @@ describe("StageInspector portal contract, narrow width, and inspector isolation"
     await user.click(
       within(dialog).getByRole("button", { name: "Mark pending" }),
     );
-    expect(
-      within(dialog).getByRole("button", { name: "Close panels" }),
-    ).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "Done" })).toBeDisabled();
     await user.keyboard("{Escape}");
     expect(dialog).toBeVisible();
 
     await user.click(
       within(dialog).getByRole("button", { name: "Clear pending" }),
     );
-    await user.click(
-      within(dialog).getByRole("button", { name: "Close panels" }),
-    );
+    await user.click(within(dialog).getByRole("button", { name: "Done" }));
     expect(screen.queryByRole("dialog")).toBeNull();
 
-    // Reopen and verify closeInspector() closes PhonePanelsSheet on mobile.
+    // Reopen and verify closeInspector() closes InspectorSheet on mobile.
     await user.click(screen.getByRole("button", { name: "Inspect detail" }));
     const reopened = screen.getByRole("dialog", { name: "Stage details" });
     expect(reopened).toBeVisible();

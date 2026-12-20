@@ -73,6 +73,8 @@ Every stage declares one primary action and at most two secondary ones. The shel
 - **Desktop:** Right end of the stage header, which does not scroll.
 - **Phone:** A 64px dock pinned above the stage bar. Secondary actions collapse to one icon button.
 
+Register actions through `StudioEditor.actions` in `model/registry.ts`. Return a primary action and up to two secondary actions. Set `running` for an unfilled primary or return `undefined` for no slot. The shell reserves `--studio-dock-height` only when the dock is present. The phone stage bar and dock together set `--studio-dock-offset`. Add the bottom safe area once when positioning content or toasts.
+
 ### Rule 5a: Playtest's one mint button is Spin
 
 Playtest has no next step, so nothing is filled in its header. Spin is the only mint on the screen. Toggles that are on are white, and a win is a white outline with the rest of the grid dimmed. Playtest is a rail tool, not a seventh stage.
@@ -85,7 +87,9 @@ Playtest has no next step, so nothing is filled in its header. Spin is the only 
 Collections are hairline-divided rows inside a single panel, never a card per item. Selecting a row marks it (raised, mint edge) and opens its editor. With nothing selected the inspector shows the game summary.
 
 - **Desktop:** The inspector is a persistent 320px right column with Inspector and Preview tabs, plus further tabs for Math, Issues and Jobs. Rows show hover.
-- **Phone:** Rows are two-line with a chevron. The same inspector content opens as a bottom sheet.
+- **Phone:** Rows are two-line with a chevron. The same inspector content opens as a bottom sheet. Done returns focus to the opening row. More › Inspector also opens the tabs when there is no row to select.
+
+Register panel views through `StudioRegistry.panels` and stage-specific editors through `StageInspector`. Switching tabs keeps inspector input mounted, including unapplied changes. Arrow keys, Home and End move among available tabs. Finish or discard an unapplied edit before dismissing the sheet.
 
 ### Rule 7: The workflow is the navigation
 

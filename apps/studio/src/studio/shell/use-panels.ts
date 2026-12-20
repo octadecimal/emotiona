@@ -1,21 +1,24 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { StudioDraft, StudioSelection } from "../../model/draft";
 import { useStageInspectorHost } from "../../stage-kit/inspector-slot";
-import type { Panel, Stage, StudioRegistry } from "../../model/registry";
+import {
+  panelOrder,
+  type Panel,
+  type Stage,
+  type StudioRegistry,
+} from "../../model/registry";
 import { usePhoneLayout } from "../../stage-kit/sticky-chrome";
 import type { Dispatch, SetStateAction } from "react";
 
 export function usePanels<Draft>({
   draft,
   registry,
-  stage,
   pending,
   setDraftMenuOpen,
   setPreferencesOpen,
 }: {
   draft: StudioDraft<Draft>;
   registry: StudioRegistry<Draft>;
-  stage: Stage | undefined;
   pending: boolean;
   setDraftMenuOpen: Dispatch<SetStateAction<boolean>>;
   setPreferencesOpen: Dispatch<SetStateAction<boolean>>;
@@ -59,12 +62,9 @@ export function usePanels<Draft>({
   });
 
   const [panel, setPanel] = useState<Panel | null>(() =>
-    phone
-      ? null
-      : stage === "game" || !registry.panels.math
-        ? "inspector"
-        : "math",
+    phone ? null : (panelOrder.find((id) => registry.panels[id]) ?? null),
   );
+  const returnFocus = useRef<HTMLElement | null>(null);
   panelRef.current = panel;
   phoneSheetOpenRef.current = phoneSheetOpen;
   if (!pending) pendingSourceRef.current = null;
@@ -92,13 +92,12 @@ export function usePanels<Draft>({
       }
     });
   }, [draft]);
-  const [lastPanel, setLastPanel] = useState<Panel | null>(panel);
+
   return {
     phone,
     panel,
     setPanel,
-    lastPanel,
-    setLastPanel,
+    returnFocus,
     phoneSheetOpen,
     setPhoneSheetOpen,
     pendingStageFocus,
@@ -113,7 +112,7 @@ export function useInspectorPanels<Draft>({
   phone,
   panel,
   setPanel,
-  setLastPanel,
+  returnFocus,
   setPhoneSheetOpen,
   setDraftMenuOpen,
   setPreferencesOpen,
@@ -122,7 +121,7 @@ export function useInspectorPanels<Draft>({
   phone: boolean;
   panel: Panel | null;
   setPanel: Dispatch<SetStateAction<Panel | null>>;
-  setLastPanel: Dispatch<SetStateAction<Panel | null>>;
+  returnFocus: React.RefObject<HTMLElement | null>;
   setPhoneSheetOpen: Dispatch<SetStateAction<boolean>>;
   setDraftMenuOpen: Dispatch<SetStateAction<boolean>>;
   setPreferencesOpen: Dispatch<SetStateAction<boolean>>;
@@ -131,10 +130,16 @@ export function useInspectorPanels<Draft>({
     if (draft.pending.get()) return;
     setDraftMenuOpen(false);
     setPreferencesOpen(false);
-    setLastPanel("inspector");
+    const active = document.activeElement;
+    if (
+      phone &&
+      active instanceof HTMLElement &&
+      !active.closest('[role="dialog"]')
+    )
+      returnFocus.current = active;
     setPanel("inspector");
     if (phone) setPhoneSheetOpen(true);
-  }, [draft, phone]);
+  }, [draft, phone, returnFocus]);
   const closeInspector = useCallback(() => {
     if (draft.pending.get()) return;
     if (phone) {

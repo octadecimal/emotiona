@@ -155,9 +155,9 @@ export function DraftMenu<Draft>({
   onOpenPreferences,
   hasHelp,
   onOpenHelp,
-  hasPanels,
+  inspectorLabel,
   issueCount,
-  onOpenPanels,
+  onOpenInspector,
   onExit,
   exitLabel,
   exitButton,
@@ -186,9 +186,9 @@ export function DraftMenu<Draft>({
   onOpenPreferences: () => void;
   hasHelp: boolean;
   onOpenHelp: () => void;
-  hasPanels: boolean;
+  inspectorLabel: string | undefined;
   issueCount: number;
-  onOpenPanels: () => void;
+  onOpenInspector: () => void;
   onExit?: (() => void) | undefined;
   exitLabel?: string | undefined;
   exitButton?: ReactNode;
@@ -456,23 +456,23 @@ export function DraftMenu<Draft>({
                   <div className="studio-shell-menu-saved">{historyNode}</div>
                 )}
                 <div className="studio-shell-more-list">
-                  {hasPanels && (
+                  {inspectorLabel && (
                     <button
                       type="button"
                       className="ui-menu-item studio-shell-more-row"
                       aria-label={
                         issueCount > 0
-                          ? `Panels, ${issueCount} ${issueCount === 1 ? "issue" : "issues"}`
-                          : "Panels"
+                          ? `${inspectorLabel}, ${issueCount} ${issueCount === 1 ? "issue" : "issues"}`
+                          : inspectorLabel
                       }
                       disabled={pending}
                       onClick={() => {
                         onClose();
-                        onOpenPanels();
+                        onOpenInspector();
                       }}
                     >
                       <PanelsIcon />
-                      <span>Panels</span>
+                      <span>{inspectorLabel}</span>
                       {issueCount > 0 && (
                         <span
                           className="ui-chip ui-chip-attention"

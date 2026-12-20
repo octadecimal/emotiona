@@ -139,7 +139,7 @@ test("walks the full Game tour across every sub-tab and runs standalone Paytable
     await page.getByRole("button", { name: "Start 5×3 Lines" }).click();
     await assertNoHorizontalOverflow(page, 320);
 
-    // Standalone Paytable on phone (including interacting inside PhonePanelsSheet)
+    // Standalone Paytable on phone (including interacting inside InspectorSheet)
     await openTourFromHelp(page, "Paytable");
 
     await expect(card).toContainText("Explore the paytable matrix");
@@ -574,7 +574,7 @@ test("walks all 6 stage tours from Welcome via Continue to next stage with zero 
   await sandbox.locator('[data-tour="overview-grid"] button').first().click();
   await expect(card).toContainText("Completed ✓");
   if (isMobile) {
-    // Docked card inside PhonePanelsSheet on 320px phone
+    // Docked card inside InspectorSheet on 320px phone
     await expect(
       page.locator('[data-tour-card="active"][data-tour-docked="true"]'),
     ).toBeVisible();
@@ -892,7 +892,7 @@ test("runs standalone Analyze › Breakdowns and Export › Round replay with ca
   await page.locator('[data-tour="targets-row-1"]').click();
   await page.locator('[data-tour="targets-lock-button"]').click();
   if (isMobile) {
-    const closePanels = page.getByRole("button", { name: "Close panels" });
+    const closePanels = page.getByRole("button", { name: "Done", exact: true });
     if (await closePanels.isVisible()) await closePanels.click();
   }
   await assertNoHorizontalOverflow(page, width);
