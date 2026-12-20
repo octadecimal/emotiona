@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
-import { posix } from "node:path";
+import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
+import { fileURLToPath } from "node:url";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
 import {
@@ -11,6 +12,8 @@ import {
 } from "../module-layers.mjs";
 
 const src = new URL("./", import.meta.url);
+const srcPath = fileURLToPath(src);
+const studioPath = fileURLToPath(new URL("../", src));
 const isTest = (file: string) => /\.test\.tsx?$/u.test(file);
 const isExempt = (file: string) =>
   isTest(file) || testSupportFiles.includes(file);
@@ -22,16 +25,43 @@ function ownerOf(file: string): string {
 function importOwner(file: string, specifier: string): string | undefined {
   const path = specifier.split(/[?#]/u)[0] ?? specifier;
   const resolved = path.startsWith("/src/")
-    ? posix.normalize(path.slice("/src/".length))
+    ? resolve(studioPath, path.slice(1))
     : path.startsWith(".")
-      ? posix.join(posix.dirname(file), path)
+      ? resolve(srcPath, dirname(file), path)
       : undefined;
-  if (!resolved || resolved.startsWith("../")) return undefined;
-  const name = ownerOf(resolved);
+  if (resolved === undefined) return undefined;
+  const withinSrc = relative(srcPath, resolved);
+  if (
+    isAbsolute(withinSrc) ||
+    withinSrc === ".." ||
+    withinSrc.startsWith(`..${sep}`)
+  ) {
+    return undefined;
+  }
+  const name = ownerOf(withinSrc.split(sep).join("/"));
   return (
     [name, `${name}.ts`, `${name}.tsx`].find((entry) =>
       moduleLayers.has(entry),
     ) ?? name
+  );
+}
+
+function importSpecifiers(file: string, contents: string): string[] {
+  if (!file.endsWith(".css")) {
+    return ts
+      .preProcessFile(contents, true, true)
+      .importedFiles.map(({ fileName }) => fileName);
+  }
+
+  // Skip comments and accept quoted @imports and both forms of url().
+  const imports =
+    /\/\*[\s\S]*?\*\/|@import\s+(?:url\(\s*(?:"([^"]*)"|'([^']*)'|([^\s)]+))\s*\)|"([^"]*)"|'([^']*)')/giu;
+  return [...contents.matchAll(imports)].flatMap(
+    ([, doubleUrl, singleUrl, bareUrl, doubleQuoted, singleQuoted]) => {
+      const specifier =
+        doubleUrl ?? singleUrl ?? bareUrl ?? doubleQuoted ?? singleQuoted;
+      return specifier === undefined ? [] : [specifier];
+    },
   );
 }
 
@@ -41,8 +71,7 @@ function violations(file: string, contents: string): string[] {
   if (!policy && isExempt(file)) return [];
   if (!moduleLayers.has(owner)) return [`Unassigned source: ${file}`];
 
-  const imports = ts.preProcessFile(contents, true, true).importedFiles;
-  return imports.flatMap(({ fileName }) => {
+  return importSpecifiers(file, contents).flatMap((fileName) => {
     const target = importOwner(file, fileName);
     const blockedPackage = policy?.blockedPackages.some(
       (pkg) => fileName === pkg || fileName.startsWith(`${pkg}/`),
@@ -86,6 +115,26 @@ describe("Studio folder layers", () => {
 
   it.each([
     ["upward import", "model/example.ts", 'import "../studio/shell";'],
+    [
+      "relative import that re-enters src",
+      "model/example.ts",
+      'import "../../src/studio/shell";',
+    ],
+    [
+      "CSS import with a quoted url",
+      "model/example.css",
+      '@import url("../studio/shell.css");',
+    ],
+    [
+      "CSS import with an unquoted url",
+      "model/example.css",
+      "@import url(../studio/shell.css);",
+    ],
+    [
+      "CSS import with a quoted path",
+      "model/example.css",
+      '@import "../studio/shell.css";',
+    ],
     ["sibling import", "analysis/example.ts", 'import "../export/view";'],
     [
       "type-only import",
@@ -106,6 +155,21 @@ describe("Studio folder layers", () => {
     ["unassigned folder", "new-folder/example.ts", ""],
   ])("rejects %s", (_kind, file, contents) => {
     expect(violations(file, contents)).toHaveLength(1);
+  });
+
+  it("ignores imports outside src and external CSS imports", () => {
+    expect(
+      violations("model/example.ts", 'import "../../module-layers.mjs";'),
+    ).toEqual([]);
+    expect(
+      violations(
+        "model/example.css",
+        `/* @import url("../studio/ignored.css"); */
+        @import url("https://example.com/theme.css");
+        @import url(//example.com/theme.css);
+        @import "tailwindcss";`,
+      ),
+    ).toEqual([]);
   });
 
   it("allows nested files to import their own folder and lower layers", () => {
