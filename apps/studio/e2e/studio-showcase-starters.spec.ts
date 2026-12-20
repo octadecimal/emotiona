@@ -3,13 +3,12 @@ import { spawnSync } from "node:child_process";
 import { decodeGenerationReport } from "../src/runs/report";
 import {
   closePhonePanelSheet,
-  isPhoneViewport,
-  openDraftMenu,
   openStage,
   openUtilityPanel,
   playtestTrigger,
   redoDraft,
   undoDraft,
+  utilityPanel,
 } from "./studio-panels";
 
 const button = (page: Page, name: string) =>
@@ -60,26 +59,8 @@ async function openGenerateRunRail(page: Page) {
 }
 
 async function openExportSettings(page: Page) {
-  if (isPhoneViewport(page)) {
-    const dialog = page.getByRole("dialog", { name: "Export settings" });
-    if (await dialog.isVisible().catch(() => false)) return dialog;
-    await closePhonePanelSheet(page);
-    const more = await openDraftMenu(page);
-    await more.getByRole("button", { name: /^Panels(?:,|$)/u }).click();
-    await page
-      .getByRole("dialog", { name: "Panels" })
-      .getByRole("button", { name: /^Inspector(?:\s|$)/u })
-      .click();
-    await dialog.waitFor({ state: "visible" });
-    return dialog;
-  }
-  const toggle = page
-    .getByRole("group", { name: "Utility panels" })
-    .getByRole("button", { name: "Inspector", exact: true });
-  if ((await toggle.getAttribute("aria-expanded")) === "false") {
-    await toggle.click();
-  }
-  return page.getByRole("complementary", { name: "Export settings" });
+  await openUtilityPanel(page, "Inspector");
+  return utilityPanel(page, "Export settings");
 }
 
 async function expectTargetRtp96(page: Page) {

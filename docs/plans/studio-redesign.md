@@ -232,26 +232,17 @@ Rules:
 
 ### Slice 4: Action slot, dock and inspector host
 
-- **Status:** in progress
+- **Status:** merged in #523
 - **Merge:** on green
 - **Depends on:** Slice 3
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/474 (100feeaccb53beabe04d49b4f7a9c78ca47b82f1) on Dec 19, 2026.
+Moved Continue to Targets into the desktop stage header and phone dock. The 320px inspector column and phone sheet share tabs, preserve unapplied edits when switching tabs and show the game summary when nothing is selected. On phones, Done returns focus to the opening row and More opens Inspector directly.
 
-Mockup: [Action slot, dock and inspector](mockups/studio-redesign/4.html)
+Rules:
 
-**Outcome** Each stage has one place for its next step and one inspector that works as a column or a sheet.
-
-**Changes for members** "Continue to…" moves from a bar under the content to the top right of the stage header on desktop and to a dock above the stage bar on the phone. The inspector is a 320px column with Inspector and Preview tabs. With nothing selected it shows the game summary. On the phone, selecting something opens the same content as a bottom sheet, and the Panels button is gone.
-
-The slice covers:
-
-- A registry where a stage declares one primary and up to two secondary actions. The shell renders them in the header or the dock, with a running state where nothing is filled (Rule 5).
-- The shell's own Continue actions in the slot. A stage's own main button stays in its page until that stage's slice moves it.
-- One inspector host with two presentations (Rule 6). Preview becomes a tab. The registry's Math, Issues and Jobs panels stay reachable as further tabs (Decision 21).
-- The dock's height as a token, so Slice 5's toasts sit above it.
-
-**Verify** Standard checks, with `studio-shell.spec.ts`, `studio-symbols-preview.spec.ts`, `studio-targets-preview.spec.ts`, `studio-full-workflow.spec.ts` and `studio-tour.spec.ts`. On the phone, the dock never covers the last row of content, and a sheet returns focus to the row that opened it. An unapplied inspector edit survives switching tabs.
+- Use `StudioEditor.actions` to declare one primary and up to two secondary actions. Set `running` to leave all actions unfilled. Keep stage-owned controls in place until their slice moves them.
+- Use `--studio-dock-height` for the 64px phone dock. `--studio-dock-offset` includes the stage bar and any visible dock. Add the bottom safe area once when positioning content and toasts.
+- Register tabs through `StudioRegistry.panels` and render stage-specific inspector content through `StageInspector`. Keep the inspector mounted across tab switches so selections and pending edits survive.
 
 ### Slice 5: Shared states
 

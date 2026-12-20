@@ -176,6 +176,8 @@ export interface TourStepDef {
   readonly placement?: Placement | "auto" | "center" | undefined;
   readonly isFixed?: boolean | undefined;
   readonly pinToolbar?: boolean | undefined;
+  /** Align the entire control above the phone dock with the card above it. */
+  readonly phoneTargetAtEnd?: boolean | undefined;
   /**
    * Minimum dwell time in milliseconds when autoplay is active.
    */

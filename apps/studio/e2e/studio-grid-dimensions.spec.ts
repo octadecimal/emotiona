@@ -15,7 +15,6 @@ import {
 import {
   closePhonePanelSheet,
   isPhoneViewport,
-  openDraftMenu,
   openStage,
   openUtilityPanel,
   playtestTrigger,
@@ -998,12 +997,7 @@ test("renders dynamic PaylineHeatmap and EventInspector in Analyze and reports e
   await expect(page.getByText("100% covered")).toBeVisible();
 
   if (phone) {
-    const more = await openDraftMenu(page);
-    await more.getByRole("button", { name: /^Panels(?:,|$)/u }).click();
-    await page
-      .getByRole("dialog", { name: "Panels" })
-      .getByRole("button", { name: /^Inspector(?:\s|$)/u })
-      .click();
+    await openUtilityPanel(page, "Inspector");
     await expect(
       page.getByRole("button", { name: "Verify and download" }),
     ).toBeEnabled();

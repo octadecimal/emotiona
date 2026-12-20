@@ -91,15 +91,13 @@ test("restores panel focus and keeps selection while undoing one grouped edit", 
   const inspector = utilityPanel(page, "Inspector");
   await expect(inspector.getByRole("heading", { name: "Amber" })).toBeVisible();
   if (phone) {
-    const heading = inspector.getByRole("heading", { name: "Inspector" });
-    await expect(heading).toBeFocused();
-    await expect(heading).toBeInViewport({ ratio: 1 });
-    await inspector.getByRole("button", { name: "Back to panels" }).click();
-    const listDialog = page.getByRole("dialog", { name: "Panels" });
-    await expect(listDialog).toBeVisible();
-    await listDialog.getByRole("button", { name: "Close panels" }).click();
-    const moreButton = page.getByRole("button", { name: "More", exact: true });
-    await expect(moreButton).toBeFocused();
+    const activeTab = inspector.getByRole("tab", { name: "Inspector" });
+    await expect(activeTab).toBeFocused();
+    await expect(activeTab).toBeInViewport({ ratio: 1 });
+    await inspector.getByRole("button", { name: "Done" }).click();
+    await expect(
+      page.getByRole("button", { name: "Amber", exact: true }).first(),
+    ).toBeFocused();
     await openUtilityPanel(page, "Inspector");
     await expect(
       inspector.getByRole("heading", { name: "Amber" }),
@@ -445,18 +443,18 @@ for (const viewport of [
       expect(metrics.dockOffset).toContain("64px");
       expect(metrics.scrollPaddingBottom).toContain("safe-area-inset-bottom");
 
-      // Open modal Panels sheet via More, navigate into Math, Back, and Close.
       const more = await openDraftMenu(page);
-      await more.getByRole("button", { name: /^Panels, 1 issue$/u }).click();
-      const panelsDialog = page.getByRole("dialog", { name: "Panels" });
-      await expect(panelsDialog).toBeVisible();
-      await panelsDialog.getByRole("button", { name: /^Math/u }).click();
-      const mathDialog = page.getByRole("dialog", { name: "Math" });
-      await expect(mathDialog).toBeVisible();
-      await mathDialog.getByRole("button", { name: "Back to panels" }).click();
-      await expect(panelsDialog).toBeVisible();
-      await panelsDialog.getByRole("button", { name: "Close panels" }).click();
-      await expect(panelsDialog).toHaveCount(0);
+      await expect(more.getByRole("button", { name: /^Panels/u })).toHaveCount(
+        0,
+      );
+      await more.getByRole("button", { name: "Inspector, 1 issue" }).click();
+      await expect(
+        page.getByRole("tab", { name: "Issues, 1 issue", exact: true }),
+      ).toBeEnabled();
+      for (const name of ["Math", "Jobs", "Issues", "Preview", "Inspector"]) {
+        await expect(await openUtilityPanel(page, name)).toBeVisible();
+      }
+      await closePhonePanelSheet(page);
     } else {
       expect(metrics.topHeight).toBe(48);
       expect(metrics.railWidth).toBe(216);
@@ -496,6 +494,31 @@ for (const viewport of [
     await expect(
       page.getByRole("heading", { name: "Game configuration" }),
     ).toBeInViewport();
+    const next = page.getByRole("button", { name: "Continue to Targets" });
+    await expect(next).toBeInViewport({ ratio: 1 });
+    if (phone) {
+      await page.evaluate(() =>
+        window.scrollTo(0, document.documentElement.scrollHeight),
+      );
+      await expect(next).toBeInViewport({ ratio: 1 });
+      const dock = page.locator(".studio-shell-dock");
+      await expect(dock).toHaveCSS("height", "64px");
+      await expect(next).toHaveCSS("height", "44px");
+      await expect(page.locator(".ui-toast-host")).toHaveCSS("bottom", "140px");
+      expect(
+        await page
+          .locator(".studio-preview-content")
+          .evaluate((el) => el.getBoundingClientRect().bottom),
+      ).toBeLessThanOrEqual((await dock.boundingBox())!.y);
+    } else {
+      await expect(page.locator(".studio-shell-shead")).toContainText(
+        "Continue to Targets",
+      );
+      await expect(page.locator(".studio-preview-panel")).toHaveCSS(
+        "width",
+        "320px",
+      );
+    }
     expect(
       await page.evaluate(
         () => document.documentElement.scrollWidth <= innerWidth,
@@ -503,6 +526,77 @@ for (const viewport of [
     ).toBe(true);
   });
 }
+
+test("keeps header controls, connection retry and scrolled targets clear of the inspector", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 800, height: 720 });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Start Orchard Free Spins" }).click();
+  const panel = page.locator(".studio-preview-panel");
+  const next = page.getByRole("button", { name: "Continue to Targets" });
+  const mode = page.getByLabel("Game mode");
+  const heading = page.locator(".studio-shell-shead");
+  const retry = page.getByRole("button", { name: "Retry", exact: true });
+  await expect(next).toBeVisible();
+  await expect(panel).toHaveCount(0);
+  await page.addStyleTag({
+    content:
+      ".studio-preview-content::after {content:''; display:block; height: 1600px;}",
+  });
+  for (const width of [800, 1280, 641]) {
+    await page.setViewportSize({ width, height: 720 });
+    if (width !== 1280) {
+      await expect(panel).toHaveCount(0);
+      const trigger = page.getByRole("button", {
+        name: "Inspector",
+        exact: true,
+      });
+      if (width === 641) await trigger.press("Enter");
+      else await trigger.click();
+      await expect(page.getByRole("tab", { name: "Inspector" })).toBeFocused();
+    }
+    await expect(panel).toBeVisible();
+    await next.click({ trial: true });
+    await mode.click({ trial: true });
+    await page.evaluate(() => window.dispatchEvent(new Event("offline")));
+    await expect(retry).toBeVisible();
+    const target = page.getByRole("heading", { name: "Game overview" });
+    await expect
+      .poll(async () => {
+        const box = await heading.boundingBox();
+        const padding = await page.evaluate(() =>
+          parseFloat(
+            getComputedStyle(document.documentElement).scrollPaddingTop,
+          ),
+        );
+        return Math.round(padding - box!.y - box!.height);
+      })
+      .toBe(8);
+    await target.evaluate((el) => el.scrollIntoView({ block: "start" }));
+    await expect
+      .poll(async () => {
+        const box = await heading.boundingBox();
+        return (await target.boundingBox())!.y >= box!.y + box!.height;
+      })
+      .toBe(true);
+    await expect
+      .poll(async () => {
+        const bottom = await page
+          .locator(".ui-connection-strip")
+          .evaluate((el) => el.getBoundingClientRect().bottom);
+        return (
+          (await panel.boundingBox())!.y >= bottom &&
+          (await heading.boundingBox())!.y >= bottom
+        );
+      })
+      .toBe(true);
+    await next.click({ trial: true });
+    await mode.click({ trial: true });
+    await retry.click();
+    await expect(retry).toHaveCount(0);
+  }
+});
 
 test("animates the mobile inspector sheet in over 0.5s and dims the workspace", async ({
   page,
@@ -574,7 +668,7 @@ test("toggles full-width and centered desktop layouts from Game menu and persist
 
   const centeredBox = await content.boundingBox();
   expect(centeredBox).not.toBeNull();
-  // At 1600px, centered max-width 1160px narrows the work column and shifts it inward.
+  // At 1600px, centering the workspace including its inspector narrows the work column and shifts it inward.
   expect(centeredBox!.width).toBeLessThanOrEqual(1162);
   expect(centeredBox!.width).toBeLessThan(wideWidth - 100);
   expect(centeredBox!.x).toBeGreaterThan(wideBox!.x + 60);

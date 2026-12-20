@@ -137,7 +137,7 @@ test("walks the full Game tour across every sub-tab and runs standalone Paytable
     await page.getByRole("button", { name: "Start 5×3 Lines" }).click();
     await assertNoHorizontalOverflow(page, 320);
 
-    // Standalone Paytable on phone (including interacting inside PhonePanelsSheet)
+    // Standalone Paytable on phone (including interacting inside InspectorSheet)
     await openTourFromHelp(page, "Paytable");
 
     await expect(card).toContainText("Explore the paytable matrix");
@@ -544,20 +544,8 @@ test("runs Targets, Optimize, and Generate tours against the live API without le
   expect(await readGenerationHistoryIds(page)).toEqual(beforeHistory);
 });
 
-test("walks all 6 stage tours from Welcome via Continue to next stage with zero storage or history leaks", async ({
-  page,
-  isMobile,
-}) => {
-  test.setTimeout(180_000);
-  const width = isMobile ? 320 : 1280;
-  await page.setViewportSize({ width, height: isMobile ? 640 : 840 });
-  await signInTourMember(page, isMobile);
-  await assertNoHorizontalOverflow(page, width);
-
-  const beforeWelcome = await readStorageEntries(page);
-  const beforeHistory = await readGenerationHistoryIds(page);
-
-  const startStageTour = welcomeLiveTourButton(page);
+async function walkThroughReelScrubber(page: Page, width: number) {
+  const phone = isPhoneViewport(page);
   await launchStageTourFromHome(page);
 
   const sandbox = page.locator('[data-tour-sandbox="true"]');
@@ -571,8 +559,8 @@ test("walks all 6 stage tours from Welcome via Continue to next stage with zero 
   await expect(card).toContainText("Inspect a symbol from the grid");
   await sandbox.locator('[data-tour="overview-grid"] button').first().click();
   await expect(card).toContainText("Completed ✓");
-  if (isMobile) {
-    // Docked card inside PhonePanelsSheet on 320px phone
+  if (phone) {
+    // Docked card inside InspectorSheet on phones
     await expect(
       page.locator('[data-tour-card="active"][data-tour-docked="true"]'),
     ).toBeVisible();
@@ -606,14 +594,72 @@ test("walks all 6 stage tours from Welcome via Continue to next stage with zero 
   await expect(card).toContainText("Read cyclic reel strips and seams");
   await card.getByRole("button", { name: "Next" }).click();
   await expect(card).toContainText("Scrub or step a reel strip");
-  await sandbox
-    .locator(
-      '[data-tour="reels-scrubber"] button[aria-label="Next center stop"]',
-    )
-    .click();
+  const scrubber = sandbox.locator('[data-tour="reels-scrubber"]');
+  async function expectScrubberReachable() {
+    await expect
+      .poll(() =>
+        scrubber.locator("button, input").evaluateAll((controls) =>
+          controls.map((control) => {
+            const rect = control.getBoundingClientRect();
+            return control.contains(
+              document.elementFromPoint(
+                rect.left + rect.width / 2,
+                rect.top + rect.height / 2,
+              ),
+            );
+          }),
+        ),
+      )
+      .toEqual([true, true, true]);
+  }
+  // Check before Playwright can scroll one button into view and again
+  // after the completion message changes the card height.
+  if (phone) await expectScrubberReachable();
+  const slider = scrubber.getByRole("slider", { name: "Center stop" });
+  const previous = await slider.inputValue();
+  await scrubber.getByRole("button", { name: "Next center stop" }).click();
   await expect(card).toContainText("Completed ✓");
+  await expect(slider).not.toHaveValue(previous);
+  if (phone) await expectScrubberReachable();
   await card.getByRole("button", { name: "Next" }).click();
   await expect(card).toContainText("Inspect a stop or reel header");
+}
+
+for (const [width, height, reducedMotion] of [
+  [320, 640, "reduce"],
+  [320, 640, "no-preference"],
+  [390, 844, "reduce"],
+  [390, 844, "no-preference"],
+] as const) {
+  test(`keeps the reel scrubber reachable after Symbols at ${width}px with ${reducedMotion} motion`, async ({
+    page,
+    isMobile,
+  }) => {
+    await page.setViewportSize({ width, height });
+    await page.emulateMedia({ reducedMotion });
+    await signInTourMember(page, isMobile);
+    await walkThroughReelScrubber(page, width);
+  });
+}
+
+test("walks all 6 stage tours from Welcome via Continue to next stage with zero storage or history leaks", async ({
+  page,
+  isMobile,
+}) => {
+  test.setTimeout(180_000);
+  const width = isMobile ? 320 : 1280;
+  await page.setViewportSize({ width, height: isMobile ? 640 : 840 });
+  await signInTourMember(page, isMobile);
+  await assertNoHorizontalOverflow(page, width);
+
+  const beforeWelcome = await readStorageEntries(page);
+  const beforeHistory = await readGenerationHistoryIds(page);
+
+  const startStageTour = welcomeLiveTourButton(page);
+  const sandbox = page.locator('[data-tour-sandbox="true"]');
+  const card = page.locator('[data-tour-card="active"]');
+  // The narrow-phone project covers 320px with reduced motion.
+  await walkThroughReelScrubber(page, width);
   await sandbox.locator('[data-tour="reels-stop"]').first().click();
   await expect(card).toContainText("Completed ✓");
   await card.getByRole("button", { name: "Next" }).click();
@@ -890,7 +936,7 @@ test("runs standalone Analyze › Breakdowns and Export › Round replay with ca
   await page.locator('[data-tour="targets-row-1"]').click();
   await page.locator('[data-tour="targets-lock-button"]').click();
   if (isMobile) {
-    const closePanels = page.getByRole("button", { name: "Close panels" });
+    const closePanels = page.getByRole("button", { name: "Done", exact: true });
     if (await closePanels.isVisible()) await closePanels.click();
   }
   await assertNoHorizontalOverflow(page, width);

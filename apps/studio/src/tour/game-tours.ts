@@ -168,6 +168,7 @@ export const gameReelsSteps: readonly TourStepDef[] = [
   },
   {
     id: "game-reels-scrub",
+    phoneTargetAtEnd: true,
     kind: "action",
     target: '[data-tour="reels-scrubber"]',
     title: "Scrub or step a reel strip",

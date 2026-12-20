@@ -250,7 +250,10 @@ function Fixture() {
       <div
         className="studio-preview-actions"
         aria-label="Test capabilities"
-        style={{ paddingBottom: "4.5rem" }}
+        style={{
+          paddingBottom:
+            "calc(var(--studio-dock-offset, 0px) + env(safe-area-inset-bottom, 0px) + 8px)",
+        }}
       >
         <button type="button" onClick={() => setGame(!game)}>
           {game ? "Withdraw Game capability" : "Restore Game capability"}

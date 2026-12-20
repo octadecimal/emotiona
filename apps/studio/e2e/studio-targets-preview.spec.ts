@@ -106,7 +106,7 @@ test("quick start rebalances live, groups a drag, and preserves the valid mix af
   await expect(inspector.getByRole("alert")).toContainText("last valid mix");
   if (phone) {
     await expect(
-      inspector.getByRole("button", { name: "Close panels" }),
+      inspector.getByRole("button", { name: "Done", exact: true }),
     ).toBeDisabled();
   } else {
     await expect(exact).toContainText("8.01%");
@@ -167,7 +167,7 @@ test("game-first and Targets share a session-only draft without writing a save",
   );
   if (phone) {
     await expect(
-      inspector.getByRole("button", { name: "Close panels" }),
+      inspector.getByRole("button", { name: "Done", exact: true }),
     ).toBeDisabled();
   } else {
     await expect(
@@ -426,7 +426,7 @@ test("checks the live Targets plan and clears stale diagnostics without losing p
 
   if (phone) {
     await expect(
-      inspector.getByRole("button", { name: "Close panels" }),
+      inspector.getByRole("button", { name: "Done", exact: true }),
     ).toBeDisabled();
   } else {
     await verifyReport();

@@ -19,8 +19,6 @@ import {
 } from "../../../packages/emotiona-consumer/src/index";
 import {
   closePhonePanelSheet,
-  isPhoneViewport,
-  openDraftMenu,
   openSavedHistory,
   openStage,
   playtestTrigger,
@@ -28,6 +26,7 @@ import {
   saveDraft,
   undoDraft,
   utilityPanel,
+  openUtilityPanel,
 } from "./studio-panels";
 
 test.use({
@@ -211,26 +210,8 @@ async function readMathHash(page: Page) {
 
 /** Opens the stage inspector, whose phone sheet takes the inspector's title. */
 async function openInspector(page: Page, title: string) {
-  if (!isPhoneViewport(page)) {
-    const toggle = button(
-      page.getByRole("group", { name: "Utility panels" }),
-      "Inspector",
-    );
-    if ((await toggle.getAttribute("aria-expanded")) === "false")
-      await toggle.click();
-    return page.getByRole("complementary", { name: title });
-  }
-  const sheet = page.getByRole("dialog", { name: title });
-  if (await sheet.isVisible()) return sheet;
-  await closePhonePanelSheet(page);
-  const more = await openDraftMenu(page);
-  await more.getByRole("button", { name: /^Panels(?:,|$)/u }).click();
-  await page
-    .getByRole("dialog", { name: "Panels" })
-    .getByRole("button", { name: /^Inspector(?:\s|$)/u })
-    .click();
-  await expect(sheet).toBeVisible();
-  return sheet;
+  await openUtilityPanel(page, "Inspector");
+  return utilityPanel(page, title);
 }
 
 function sendImage(page: Page, scope: Locator, label: string, file: ImageFile) {

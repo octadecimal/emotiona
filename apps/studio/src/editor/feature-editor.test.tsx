@@ -148,7 +148,7 @@ it("opens immediate 5×3 Test replay and steps without opening the phone modal s
   expect(
     within(sheet).getByRole("heading", { name: "Retrigger" }),
   ).toBeVisible();
-  await user.click(within(sheet).getByRole("button", { name: "Close panels" }));
+  await user.click(within(sheet).getByRole("button", { name: "Done" }));
   expect(screen.queryByRole("dialog", { name: "Inspector" })).toBeNull();
 
   // Test round CTA opens immediate 5×3 replay.

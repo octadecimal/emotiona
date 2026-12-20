@@ -1,21 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { StudioDraft, StudioSelection } from "../../model/draft";
 import { useStageInspectorHost } from "../../stage-kit/inspector-slot";
-import type { Panel, Stage, StudioRegistry } from "../../model/registry";
+import type { Panel, Stage } from "../../model/registry";
 import { usePhoneLayout } from "../../stage-kit/sticky-chrome";
 import type { Dispatch, SetStateAction } from "react";
 
 export function usePanels<Draft>({
   draft,
-  registry,
-  stage,
+  firstPanel,
   pending,
   setDraftMenuOpen,
   setPreferencesOpen,
 }: {
   draft: StudioDraft<Draft>;
-  registry: StudioRegistry<Draft>;
-  stage: Stage | undefined;
+  firstPanel: Panel | undefined;
   pending: boolean;
   setDraftMenuOpen: Dispatch<SetStateAction<boolean>>;
   setPreferencesOpen: Dispatch<SetStateAction<boolean>>;
@@ -23,10 +21,22 @@ export function usePanels<Draft>({
   const pendingStageFocus = useRef<Stage | null>(null);
   const pendingSourceRef = useRef<"panel" | "stage" | "unknown" | null>(null);
   const panelRef = useRef<Panel | null>(null);
-  const phoneSheetOpenRef = useRef(false);
+  const clickTarget = useRef<HTMLElement | null>(null);
   const contentRef = useRef<HTMLDivElement>(null);
-  const desktopPanelRef = useRef<HTMLElement>(null);
-  const phoneSheetBodyRef = useRef<HTMLDivElement>(null);
+  // A stable portal target keeps the editor mounted when the sheet becomes
+  // a column. Re-appending to the same parent would blur its focused control.
+  const [inspectorRoot] = useState(() => {
+    const root = document.createElement("div");
+    root.style.display = "contents";
+    return root;
+  });
+  const mountInspector = useCallback(
+    (parent: HTMLElement | null) => {
+      if (parent && inspectorRoot.parentElement !== parent)
+        parent.append(inspectorRoot);
+    },
+    [inspectorRoot],
+  );
   const [phoneSheetOpen, setPhoneSheetOpen] = useState(false);
   const phone = usePhoneLayout((nextPhone) => {
     const active = document.activeElement;
@@ -36,8 +46,7 @@ export function usePanels<Draft>({
         : undefined;
     pendingStageFocus.current = focusedStage ?? null;
 
-    const closingMountedPanel =
-      panelRef.current !== null && (nextPhone || phoneSheetOpenRef.current);
+    const closingMountedPanel = nextPhone && panelRef.current !== null;
     if (
       closingMountedPanel &&
       draft.pending.get() &&
@@ -59,14 +68,24 @@ export function usePanels<Draft>({
   });
 
   const [panel, setPanel] = useState<Panel | null>(() =>
-    phone
+    phone || window.matchMedia?.("(max-width: 1000px)").matches
       ? null
-      : stage === "game" || !registry.panels.math
-        ? "inspector"
-        : "math",
+      : (firstPanel ?? null),
   );
+  const returnFocus = useRef<HTMLElement | null>(null);
   panelRef.current = panel;
-  phoneSheetOpenRef.current = phoneSheetOpen;
+  useEffect(() => {
+    if (!panel) inspectorRoot.remove();
+  }, [inspectorRoot, panel]);
+  useEffect(() => {
+    const compact = window.matchMedia?.("(max-width: 1000px)");
+    if (!compact) return;
+    function collapse(event: MediaQueryListEvent) {
+      if (event.matches && !draft.pending.get() && !phone) setPanel(null);
+    }
+    compact.addEventListener("change", collapse);
+    return () => compact.removeEventListener("change", collapse);
+  }, [draft, phone]);
   if (!pending) pendingSourceRef.current = null;
 
   useEffect(() => {
@@ -76,11 +95,7 @@ export function usePanels<Draft>({
         return;
       }
       const active = document.activeElement;
-      if (
-        active instanceof Node &&
-        (desktopPanelRef.current?.contains(active) ||
-          phoneSheetBodyRef.current?.contains(active))
-      ) {
+      if (active instanceof Node && inspectorRoot.contains(active)) {
         pendingSourceRef.current = "panel";
       } else if (
         active instanceof Node &&
@@ -91,20 +106,20 @@ export function usePanels<Draft>({
         pendingSourceRef.current = "unknown";
       }
     });
-  }, [draft]);
-  const [lastPanel, setLastPanel] = useState<Panel | null>(panel);
+  }, [draft, inspectorRoot]);
+
   return {
     phone,
     panel,
     setPanel,
-    lastPanel,
-    setLastPanel,
+    returnFocus,
+    clickTarget,
     phoneSheetOpen,
     setPhoneSheetOpen,
     pendingStageFocus,
     contentRef,
-    desktopPanelRef,
-    phoneSheetBodyRef,
+    inspectorRoot,
+    mountInspector,
   };
 }
 
@@ -113,7 +128,8 @@ export function useInspectorPanels<Draft>({
   phone,
   panel,
   setPanel,
-  setLastPanel,
+  returnFocus,
+  clickTarget,
   setPhoneSheetOpen,
   setDraftMenuOpen,
   setPreferencesOpen,
@@ -122,7 +138,8 @@ export function useInspectorPanels<Draft>({
   phone: boolean;
   panel: Panel | null;
   setPanel: Dispatch<SetStateAction<Panel | null>>;
-  setLastPanel: Dispatch<SetStateAction<Panel | null>>;
+  returnFocus: React.RefObject<HTMLElement | null>;
+  clickTarget: React.RefObject<HTMLElement | null>;
   setPhoneSheetOpen: Dispatch<SetStateAction<boolean>>;
   setDraftMenuOpen: Dispatch<SetStateAction<boolean>>;
   setPreferencesOpen: Dispatch<SetStateAction<boolean>>;
@@ -131,10 +148,18 @@ export function useInspectorPanels<Draft>({
     if (draft.pending.get()) return;
     setDraftMenuOpen(false);
     setPreferencesOpen(false);
-    setLastPanel("inspector");
+    if (phone && !panel) {
+      const active = clickTarget.current ?? document.activeElement;
+      returnFocus.current =
+        active instanceof HTMLElement &&
+        active !== document.body &&
+        !active.closest('[role="dialog"]')
+          ? active
+          : null;
+    }
     setPanel("inspector");
     if (phone) setPhoneSheetOpen(true);
-  }, [draft, phone]);
+  }, [draft, phone, panel, clickTarget, returnFocus]);
   const closeInspector = useCallback(() => {
     if (draft.pending.get()) return;
     if (phone) {

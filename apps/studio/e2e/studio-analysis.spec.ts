@@ -236,7 +236,7 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
           Math.round((await navigation.boundingBox())?.width ?? 0),
         )
         .toBeLessThanOrEqual(216);
-      const expectedAsideWidth = width >= 1040 ? 235 : width >= 900 ? 300 : 218;
+      const expectedAsideWidth = 320;
       await expect
         .poll(async () =>
           Math.round(

@@ -558,7 +558,7 @@ describe("Export single right-rail, Readiness split, Package cards, and SVG Roun
     });
     expect(settingsDialog).toBeVisible();
     await user.click(
-      within(settingsDialog).getByRole("button", { name: "Close panels" }),
+      within(settingsDialog).getByRole("button", { name: "Done" }),
     );
     expect(
       screen.getByRole("heading", { name: "events.ndjson" }),

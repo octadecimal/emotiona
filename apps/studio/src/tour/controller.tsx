@@ -865,7 +865,7 @@ function TourSession<Draft>({
     if (!dock || signal?.aborted) return Promise.resolve();
     const dialog = dock.closest<HTMLElement>('[role="dialog"]') ?? dock;
     const closeButton = dialog.querySelector<HTMLButtonElement>(
-      'button[aria-label="Close panels"], button[aria-label="Close draft menu"], button[aria-label="Close menu"]',
+      'button[data-tour="inspector-done"], button[aria-label="Close draft menu"], button[aria-label="Close menu"]',
     );
     if (!closeButton || closeButton.disabled) return Promise.resolve();
     closeButton.click();
@@ -1006,7 +1006,8 @@ function TourSession<Draft>({
         const ctx = buildStepContext(compiled.key);
         await compiled.step.before?.(ctx, controller.signal);
         if (controller.signal.aborted) return;
-        if (!completedStepsRef.current.has(compiled.key)) {
+        const alignAboveDock = phone && compiled.step.phoneTargetAtEnd;
+        if (alignAboveDock || !completedStepsRef.current.has(compiled.key)) {
           await waitForTourTarget(
             sandboxRootRef,
             compiled.step.target,
@@ -1014,6 +1015,20 @@ function TourSession<Draft>({
             controller.signal,
           );
           if (controller.signal.aborted) return;
+          const target = ctx.resolveTarget(compiled.step.target);
+          if (alignAboveDock) {
+            // Root scroll padding includes the dock, stage bar and safe area.
+            // Align the whole control before Joyride measures its spotlight.
+            target?.scrollIntoView?.({
+              block: "end",
+              inline: "nearest",
+              behavior: "instant",
+            });
+          } else if (target?.parentElement?.classList.contains("ui-strip")) {
+            // The strip follows the selected section, which can leave the
+            // next tour control offscreen when returning to a step.
+            target.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+          }
         }
         setPrepState({ status: "ready", visitKey: targetVisitKey });
       } catch (error) {
@@ -1271,6 +1286,17 @@ function TourSession<Draft>({
         placement:
           compiled.step.placement ??
           (compiled.step.kind === "intro" ? "center" : "bottom"),
+        ...(phone && compiled.step.phoneTargetAtEnd
+          ? {
+              placement: "top" as const,
+              skipScroll: true,
+              offset: 6,
+              floatingOptions: {
+                flipOptions: false as const,
+                shiftOptions: { crossAxis: false },
+              },
+            }
+          : {}),
         isFixed: Boolean(compiled.step.isFixed),
         blockTargetInteraction:
           compiled.step.kind !== "action" &&
