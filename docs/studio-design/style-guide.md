@@ -257,6 +257,19 @@ Panel fill, strong outline, radius 10, 4px padding, shadow. Items are `--control
 - **Sheet (phone):** from the bottom, panel fill, top corners 20px, a strong line on top, a 36×4px grab handle, 16px side padding, scrim behind. Used for the inspector and confirms.
 - **Dialog (desktop):** panel fill, strong outline, radius 12, 16px padding, shadow, scrim behind.
 
+### Jump to
+
+Jump to uses a modal menu surface with a 44px search row, grouped results, and
+the shared keycaps. Keep focus in the search field while the arrow keys move
+the active result. Use the raised tone for that result. A locked destination
+stays searchable and carries the same reason shown in the stage navigation.
+Section and symbol results use the shell's navigation and inspector, and
+actions use the current stage's action registry.
+
+Studio shortcuts yield to text entry, input method composition, menus, sheets,
+and dialogs. Shortcut actions follow the same availability and pending-edit
+rules as the controls they invoke.
+
 ### Selection and position
 
 Selection is a raised surface plus a mint edge: left on rows, bottom on segments and strip pills.

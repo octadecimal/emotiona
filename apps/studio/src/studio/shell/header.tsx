@@ -17,6 +17,7 @@ import type {
   StudioSource,
 } from "../../model/registry";
 import { WorkflowHelp } from "../workflow-help";
+import { useStageActionState } from "./actions";
 import { AccountMenu } from "./account-menu";
 import type { ShellAccountActions } from "./account-menu";
 import {
@@ -205,6 +206,7 @@ export function DesktopTopBar<Draft>({
   history,
   saveLabel,
   saveAttention,
+  jumpButton,
   gameButtonRef,
   accountButtonRef,
   gameMenuOpen,
@@ -229,6 +231,7 @@ export function DesktopTopBar<Draft>({
   history: ReturnType<StudioDraft<Draft>["history"]["get"]>;
   saveLabel: string;
   saveAttention: boolean;
+  jumpButton: ReactNode;
   gameButtonRef: RefObject<HTMLButtonElement | null>;
   accountButtonRef: RefObject<HTMLButtonElement | null>;
   gameMenuOpen: boolean;
@@ -285,6 +288,7 @@ export function DesktopTopBar<Draft>({
         </span>
       )}
       <div className="studio-shell-sp" />
+      {jumpButton}
       <div
         className="studio-shell-top-group"
         role="group"
@@ -374,6 +378,7 @@ export function StageHeader<Draft>({
 }) {
   useStudioValue(draft.revision);
   const selection = useGenerationSelection();
+  useStageActionState(registry, draft, stage);
   const baseSubtitle = stage
     ? (registry.stageSubtitle?.(draft, source, stage) ?? source.name)
     : source.name;

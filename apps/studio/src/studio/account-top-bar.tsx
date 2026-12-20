@@ -4,6 +4,8 @@ import mark from "../emotiona.svg?no-inline";
 import type { Stage } from "../model/registry";
 import { AccountMenu } from "./shell/account-menu";
 import type { ShellAccountActions } from "./shell/account-menu";
+import { JumpButton } from "./shell/jump-palette";
+import { useStudioShortcuts } from "./shell/use-shortcuts";
 import { TourHostContext, useTourHost } from "../stage-kit/signals";
 import { WorkflowHelp } from "./workflow-help";
 import "./account-top-bar.css";
@@ -13,6 +15,7 @@ export interface AccountGameContext {
   saveLabel: string;
   saveAttention: boolean;
   stage: Stage | undefined;
+  openJump?: (trigger: Element | null, onBack: () => void) => void;
   onRequestSignOut: (returnFocus?: HTMLElement | null) => void;
 }
 
@@ -32,6 +35,10 @@ export function AccountTopBar({
   const tourHost = useTourHost();
   const accountButton = useRef<HTMLButtonElement>(null);
   const [menuOpen, setMenuOpen] = useState(false);
+  const openJump = game?.openJump;
+  useStudioShortcuts(Boolean(openJump) && !menuOpen, {
+    jump: () => openJump?.(document.activeElement, onBack),
+  });
   return (
     <header className={phone ? "studio-shell-ptop" : "studio-shell-top"}>
       {phone && (
@@ -85,6 +92,12 @@ export function AccountTopBar({
           </>
         ))}
       <div className="studio-shell-sp" />
+      {openJump && (
+        <JumpButton
+          phone={phone}
+          onClick={(event) => openJump(event.currentTarget, onBack)}
+        />
+      )}
       <TourHostContext.Provider
         value={
           tourHost && {

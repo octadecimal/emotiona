@@ -57,6 +57,8 @@ import {
 import { InspectorHost, InspectorSheet } from "./shell/inspector";
 import { StageActionSlot } from "./shell/actions";
 import { CloseIcon } from "../stage-kit/icons";
+import { JumpButton, JumpPalette, ShortcutDialog } from "./shell/jump-palette";
+import { hasShortcutOverlay, useStudioShortcuts } from "./shell/use-shortcuts";
 import { DesktopRail } from "./shell/rail";
 import { LOCKED_STAGE_REASON, useStageState } from "./shell/stage-state";
 import { useInspectorPanels, usePanels } from "./shell/use-panels";
@@ -168,6 +170,12 @@ export function StudioShell<Draft>({
   const [preferencesOpen, setPreferencesOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [confirmSignOut, setConfirmSignOut] = useState(false);
+  const [shortcutDialog, setShortcutDialog] = useState<"jump" | "help" | null>(
+    null,
+  );
+  const shortcutFocus = useRef<HTMLElement | null>(null);
+  const shortcutSave = useRef<(() => void) | null>(null);
+  const returnFromAccount = useRef<(() => void) | null>(null);
   const [railCollapsedPref, setRailCollapsedPref] =
     useState<boolean>(readRailCollapsed);
   const railSlim = !sandbox && railCollapsedPref;
@@ -402,6 +410,10 @@ export function StudioShell<Draft>({
   }, [draft, phone, visible]);
 
   useEffect(() => {
+    if (!visible && !renderCovered) setShortcutDialog(null);
+  }, [renderCovered, visible]);
+
+  useEffect(() => {
     if (!stage) return;
     setVisited((previous) =>
       previous.includes(stage) ? previous : [...previous, stage],
@@ -494,6 +506,126 @@ export function StudioShell<Draft>({
   }, [sandbox]);
 
   const menuTriggerRef = phone ? moreButtonRef : gameButtonRef;
+  const shortcutBlocked =
+    draftMenuOpen ||
+    accountMenuOpen ||
+    preferencesOpen ||
+    helpOpen ||
+    phoneSheetOpen ||
+    confirmSignOut;
+
+  function openShortcutDialog(
+    dialog: "jump" | "help",
+    trigger = document.activeElement,
+    onReturn?: () => void,
+  ) {
+    if (shortcutBlocked || hasShortcutOverlay()) return;
+    shortcutFocus.current = trigger instanceof HTMLElement ? trigger : null;
+    returnFromAccount.current = onReturn ?? null;
+    setShortcutDialog(dialog);
+  }
+
+  function restoreShortcutFocus() {
+    const trigger = shortcutFocus.current;
+    shortcutFocus.current = null;
+    returnFromAccount.current = null;
+    if (trigger?.isConnected && !trigger.closest("[hidden], [inert]")) {
+      trigger.focus({ preventScroll: true });
+    }
+  }
+
+  function jumpToStage(next: Stage) {
+    if (!available.includes(next)) return;
+    const leaveAccount = returnFromAccount.current;
+    if (leaveAccount || next !== stage || playtestOpen) {
+      shortcutFocus.current = null;
+    }
+    leaveAccount?.();
+    openStage(next);
+  }
+
+  function jumpToSection(next: Stage, id: string) {
+    const sections = registry.editors[next]?.sections;
+    const section = sections?.items.find((item) => item.id === id);
+    if (
+      !sections ||
+      !section ||
+      !available.includes(next) ||
+      sectionLocked(section) ||
+      draft.pending.get()
+    ) {
+      return;
+    }
+    jumpToStage(next);
+    sections.select(draft, id);
+    clearRedirectNotice();
+  }
+
+  function jumpToSymbol(id: string) {
+    if (!available.includes("game") || draft.pending.get()) return;
+    const trigger = shortcutFocus.current;
+    if (
+      registry.editors.game?.sections?.items.some(
+        (item) => item.id === "Symbols",
+      )
+    ) {
+      jumpToSection("game", "Symbols");
+    } else {
+      jumpToStage("game");
+    }
+    inspect({ kind: "symbol", id });
+    if (phone) {
+      shortcutFocus.current = null;
+      returnFocus.current = trigger;
+    }
+  }
+
+  function toggleInspectorFromShortcut() {
+    if (draft.pending.get() || !firstPanel) return;
+    if (panel) {
+      closePanel();
+      return;
+    }
+    draft.finishEdit();
+    if (phone) {
+      returnFocus.current =
+        document.activeElement instanceof HTMLElement
+          ? document.activeElement
+          : null;
+      setPhoneSheetOpen(true);
+    } else {
+      focusPanel.current = true;
+    }
+    setPanel(firstPanel);
+  }
+
+  useStudioShortcuts(visible && !shortcutBlocked && !shortcutDialog, {
+    jump: () => openShortcutDialog("jump"),
+    help: () => openShortcutDialog("help"),
+    stage: openStage,
+    rail: () => {
+      if (!phone && !playtestOpen) toggleRailSlim();
+    },
+    inspector: () => {
+      if (!playtestOpen) toggleInspectorFromShortcut();
+    },
+    save: () => {
+      if (!playtestOpen) shortcutSave.current?.();
+    },
+    undo: () => {
+      if (!playtestOpen && !draft.pending.get()) draft.undo();
+    },
+    redo: () => {
+      if (!playtestOpen && !draft.pending.get()) draft.redo();
+    },
+  });
+
+  const jumpButton = (
+    <JumpButton
+      phone={phone}
+      onClick={(event) => openShortcutDialog("jump", event.currentTarget)}
+    />
+  );
 
   const inspector = !playtestOpen &&
     panel &&
@@ -633,6 +765,7 @@ export function StudioShell<Draft>({
               saveLabel={saveLabel}
               saveAttention={saveAttention}
               pending={pending}
+              jumpButton={jumpButton}
               PlaytestView={PlaytestView}
               moreButtonRef={moreButtonRef}
               moreOpen={draftMenuOpen}
@@ -670,6 +803,7 @@ export function StudioShell<Draft>({
             history={history}
             saveLabel={saveLabel}
             saveAttention={saveAttention}
+            jumpButton={jumpButton}
             gameButtonRef={gameButtonRef}
             accountButtonRef={accountButtonRef}
             gameMenuOpen={draftMenuOpen}
@@ -962,6 +1096,7 @@ export function StudioShell<Draft>({
         pending={pending}
         conflict={conflictState.conflict}
         savedHistory={sandbox ? undefined : savedHistory}
+        shortcutSave={shortcutSave}
         triggerRef={menuTriggerRef}
         wideToggleAvailable={wideToggleAvailable}
         wideLayout={wideLayout}
@@ -1063,11 +1198,36 @@ export function StudioShell<Draft>({
         />
       )}
       {visible && <ToastHost />}
+      {(visible || renderCovered) &&
+        (shortcutDialog === "jump" ? (
+          <JumpPalette
+            registry={registry}
+            editorProps={{ ...baseEditorProps, openStage: jumpToStage }}
+            showActions={visible && !playtestOpen}
+            canInspect={
+              available.includes("game") &&
+              Boolean(registry.panels.inspector) &&
+              panelAvailable("inspector")
+            }
+            sectionLocked={sectionLocked}
+            openSection={jumpToSection}
+            openSymbol={jumpToSymbol}
+            close={() => setShortcutDialog(null)}
+            restoreFocus={restoreShortcutFocus}
+          />
+        ) : shortcutDialog === "help" ? (
+          <ShortcutDialog
+            close={() => setShortcutDialog(null)}
+            restoreFocus={restoreShortcutFocus}
+          />
+        ) : null)}
       {renderCovered?.({
         name: source.name,
         saveLabel,
         saveAttention,
         stage,
+        openJump: (trigger, onBack) =>
+          openShortcutDialog("jump", trigger, onBack),
         onRequestSignOut: requestSignOut,
       })}
     </StageInspectorHostProvider>

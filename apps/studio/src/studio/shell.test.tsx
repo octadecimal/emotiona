@@ -11,7 +11,7 @@ import { useState } from "react";
 import type { ReactElement } from "react";
 import { flushSync } from "react-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createStudioDraft } from "../model/draft";
+import { createStudioDraft, signal } from "../model/draft";
 import { StudioHost } from "./host";
 import { ConfirmDialog } from "../stage-kit/confirm-dialog";
 import { StageInspector, useStageInspector } from "../stage-kit/inspector-slot";
@@ -52,6 +52,81 @@ const registry: StudioRegistry<number> = {
   editors: {},
   panels: {},
 };
+
+it("opens Jump to from the keyboard and dismisses it back to the trigger", async () => {
+  const user = userEvent.setup();
+  render(
+    <StudioShell
+      available={["game"]}
+      draft={createStudioDraft(1, Number, "base")}
+      registry={registry}
+      source={source}
+      stage="game"
+      visible
+      onStage={() => undefined}
+    />,
+  );
+  const trigger = screen.getByRole("button", { name: "Jump to" });
+  trigger.focus();
+  await user.keyboard("{Control>}k{/Control}");
+  const palette = screen.getByRole("dialog", { name: "Jump to" });
+  expect(within(palette).getByRole("combobox")).toHaveFocus();
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(trigger).toHaveFocus());
+});
+
+it("updates registered palette actions and disables them while edits are pending", async () => {
+  const user = userEvent.setup();
+  const draft = createStudioDraft(1, Number, "base");
+  const ready = signal(false);
+  const check = vi.fn();
+  const localRegistry: StudioRegistry<number> = {
+    ...registry,
+    editors: {
+      targets: {
+        requires: [],
+        View: () => null,
+        actionState: () => ready,
+        actions: () => ({
+          primary: { label: "Continue", onClick: () => undefined },
+          palette: [
+            {
+              label: "Check feasibility",
+              disabled: !ready.get(),
+              onClick: check,
+            },
+          ],
+        }),
+      },
+    },
+  };
+  render(
+    <StudioShell
+      available={["targets"]}
+      draft={draft}
+      registry={localRegistry}
+      source={source}
+      stage="targets"
+      visible
+      onStage={() => undefined}
+    />,
+  );
+  await user.click(screen.getByRole("button", { name: "Jump to" }));
+  await user.type(screen.getByRole("combobox"), "feas");
+  const option = screen.getByRole("option", {
+    name: "Check feasibility",
+  });
+  expect(option).toHaveAttribute("aria-disabled", "true");
+  act(() => ready.set(true));
+  expect(option).not.toHaveAttribute("aria-disabled");
+  act(() => draft.setPending(true, "targets"));
+  expect(option).toHaveAttribute("aria-disabled", "true");
+  await user.keyboard("{Enter}");
+  expect(check).not.toHaveBeenCalled();
+  act(() => draft.setPending(false));
+  await user.keyboard("{Enter}");
+  expect(check).toHaveBeenCalledTimes(1);
+});
 
 const originalMatchMedia = Object.getOwnPropertyDescriptor(
   window,
@@ -2073,14 +2148,63 @@ describe("StageInspector portal contract, and inspector isolation", () => {
     );
   });
 
+  it("refreshes registered actions and the subtitle without editing the draft", async () => {
+    const draft = createStudioDraft(1, Number, "base");
+    const ready = signal(false);
+    const revision = draft.revision.get();
+    render(
+      <StudioShell
+        available={["game"]}
+        draft={draft}
+        registry={{
+          ...registry,
+          stageSubtitle: () => (ready.get() ? "Search complete" : "Searching"),
+          editors: {
+            game: {
+              requires: [],
+              View: () => null,
+              actionState: () => ready,
+              actions: () => ({
+                primary: {
+                  label: ready.get() ? "Apply result" : "Stop search",
+                  onClick: vi.fn(),
+                },
+                running: !ready.get(),
+              }),
+            },
+          },
+        }}
+        source={source}
+        stage="game"
+        visible
+        onStage={() => undefined}
+      />,
+    );
+    expect(screen.getByRole("button", { name: "Stop search" })).toHaveClass(
+      "button-secondary",
+    );
+    expect(screen.getByText("Searching")).toBeVisible();
+    await act(async () => {
+      await Promise.resolve();
+      ready.set(true);
+    });
+    expect(screen.getByRole("button", { name: "Apply result" })).toHaveClass(
+      "button-primary",
+    );
+    expect(screen.getByText("Search complete")).toBeVisible();
+    expect(draft.revision.get()).toBe(revision);
+    expect(draft.selection.get()).toBeNull();
+  });
+
   it("places registered actions in one slot and leaves running work unfilled", async () => {
     const media = createMediaController(false);
     const user = userEvent.setup();
     const stop = vi.fn();
+    const draft = createStudioDraft(1, Number, "base");
     const renderStage = (running: boolean) => (
       <StudioShell
         available={["game"]}
-        draft={createStudioDraft(1, Number, "base")}
+        draft={draft}
         registry={{
           ...registry,
           editors: {
@@ -2089,6 +2213,11 @@ describe("StageInspector portal contract, and inspector isolation", () => {
               View: () => null,
               actions: () => ({
                 primary: { label: "Run", onClick: vi.fn() },
+                accessory: ({ phone, disabled }) => (
+                  <button type="button" disabled={disabled}>
+                    {phone ? "Phone settings" : "Desktop settings"}
+                  </button>
+                ),
                 running,
                 secondary: [
                   { label: "Stop", onClick: stop },
@@ -2109,12 +2238,23 @@ describe("StageInspector portal contract, and inspector isolation", () => {
       "button-primary",
     );
     expect(screen.getByRole("button", { name: "Reset" })).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "Desktop settings" }),
+    ).toBeEnabled();
     media.setPhone(true);
     rerender(renderStage(true));
     expect(container.querySelector(".button-primary")).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Phone settings" }),
+    ).toBeEnabled();
     await user.click(screen.getByRole("button", { name: "Stage actions" }));
     await user.click(screen.getByRole("button", { name: "Stop" }));
     expect(stop).toHaveBeenCalledOnce();
+    act(() => draft.setPending(true, "game"));
+    expect(
+      screen.getByRole("button", { name: "Phone settings" }),
+    ).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Run" })).toBeDisabled();
   });
 
   it("portals StageInspector into InspectorSheet via openInspector and locks dismissal while pending", async () => {
