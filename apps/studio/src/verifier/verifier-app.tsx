@@ -92,6 +92,7 @@ export function VerifierApp() {
     Partial<Record<VerifierSectionId, HTMLButtonElement | null>>
   >({});
   const sheetTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const wasSheetVisibleRef = useRef(false);
 
   const isPhone = useIsPhone();
   const [loaded, setLoaded] = useState<LoadedArchiveState | null>(null);
@@ -291,11 +292,6 @@ export function VerifierApp() {
 
   const handleClosePhoneSheet = useCallback((): void => {
     setPhoneSheetOpen(false);
-    const trigger = sheetTriggerRef.current;
-    sheetTriggerRef.current = null;
-    if (trigger && trigger.isConnected) {
-      trigger.focus();
-    }
   }, []);
 
   function jumpToReplay(poolIndex: number): void {
@@ -338,6 +334,7 @@ export function VerifierApp() {
     if (nextIndex === null) return;
     event.preventDefault();
     const target = enabled[nextIndex]!;
+    setPhoneSheetOpen(false);
     setActiveSection(target.id);
     tabRefs.current[target.id]?.focus();
   }
@@ -352,6 +349,42 @@ export function VerifierApp() {
       : undefined;
   const showDesktopInspector =
     !isPhone && loaded !== null && activeSection === "checks" && inspectorOpen;
+  const phoneSheetVisible =
+    isPhone &&
+    loaded !== null &&
+    activeSection === "checks" &&
+    phoneSheetOpen &&
+    selectedCheck !== null;
+
+  useEffect(() => {
+    if (phoneSheetOpen && (!isPhone || activeSection !== "checks")) {
+      setPhoneSheetOpen(false);
+    }
+  }, [phoneSheetOpen, isPhone, activeSection]);
+
+  useEffect(() => {
+    const wasVisible = wasSheetVisibleRef.current;
+    wasSheetVisibleRef.current = phoneSheetVisible;
+    if (!wasVisible || phoneSheetVisible) return;
+
+    const trigger = sheetTriggerRef.current;
+    sheetTriggerRef.current = null;
+    if (loaded === null) return;
+
+    const active = document.activeElement;
+    const focusLost =
+      active === null || active === document.body || !active.isConnected;
+    if (!focusLost) return;
+
+    if (trigger && trigger.isConnected) {
+      trigger.focus();
+      return;
+    }
+    const activeTab = tabRefs.current[activeSection];
+    if (activeTab && activeTab.isConnected) {
+      activeTab.focus();
+    }
+  }, [phoneSheetVisible, loaded, activeSection]);
 
   const isFailed = loaded !== null && !loaded.result.ok;
   const announcement =
@@ -425,7 +458,10 @@ export function VerifierApp() {
               aria-selected={selected}
               aria-controls={`verifier-panel-${section.id}`}
               disabled={disabled}
-              onClick={() => setActiveSection(section.id)}
+              onClick={() => {
+                setPhoneSheetOpen(false);
+                setActiveSection(section.id);
+              }}
             >
               {section.label}
             </button>
@@ -703,7 +739,7 @@ export function VerifierApp() {
 
           {isPhone && selectedCheck !== null && (
             <PhoneCheckSheet
-              open={phoneSheetOpen}
+              open={phoneSheetVisible}
               check={selectedCheck}
               result={loaded.result}
               byteLength={loaded.byteLength}

@@ -195,6 +195,9 @@ export function Scorecard({
                 />
                 <span className="verifier-check-row-body">
                   <span className="verifier-check-row-name">{check.label}</span>
+                  <span className="verifier-sr-only">
+                    , {check.statusLabel}.{" "}
+                  </span>
                   <span className="ui-label verifier-check-row-message">
                     {check.message}
                   </span>
@@ -217,7 +220,12 @@ export function Scorecard({
               Compare these with the ones the studio published.
             </span>
           </div>
-          <div className="verifier-hash-rows">
+          <div
+            className="verifier-hash-rows"
+            data-wide-labels={
+              hashes.some((item) => item.label.length > 10) ? "true" : undefined
+            }
+          >
             {hashes.map((item) => {
               const copied = copiedKey === item.key;
               return (

@@ -1,11 +1,28 @@
 import { useEffect, useRef } from "react";
 import type { PoolStats, VerificationResult } from "@emotiona/consumer";
-import {
-  buildCheckFacts,
-  checkStatusLabel,
-  type CheckRow,
-} from "./checks-model";
+import { buildCheckFacts, listChecks, type CheckRow } from "./checks-model";
+import { STAGE_LABELS } from "./format";
 import { CloseIcon, PlayIcon } from "./verifier-icons";
+
+const FOCUSABLE_SELECTOR = [
+  "a[href]",
+  "button:not([disabled])",
+  "input:not([disabled])",
+  "select:not([disabled])",
+  "textarea:not([disabled])",
+  '[tabindex]:not([tabindex="-1"])',
+].join(", ");
+
+function getFocusableElements(container: HTMLElement): HTMLElement[] {
+  return Array.from(
+    container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR),
+  ).filter(
+    (element) =>
+      element.isConnected &&
+      !element.hasAttribute("hidden") &&
+      element.getAttribute("aria-hidden") !== "true",
+  );
+}
 
 export type VerifierInspectorTab = "check" | "scope";
 
@@ -35,7 +52,9 @@ export function CheckInspectorContent({
   closeLabel = "Hide panel",
 }: CheckInspectorProps) {
   const facts = buildCheckFacts(check, result, byteLength, stats);
-  const statusText = checkStatusLabel(check.status, result.ok);
+  const statusText = check.statusLabel;
+  const hasNotRunChecks =
+    !result.ok && listChecks(result.report).some((row) => row.notRun);
   const subtitle =
     check.id === "eventLedger" && result.ok && stats !== null
       ? `${statusText} · ${stats.roundCount} round${stats.roundCount === 1 ? "" : "s"}, ${stats.eventCount} event${stats.eventCount === 1 ? "" : "s"}`
@@ -107,7 +126,7 @@ export function CheckInspectorContent({
             {check.message}
           </p>
 
-          {check.status === "skipped" && !result.ok && (
+          {check.notRun && (
             <p className="ui-label">
               An earlier check failed, so this check did not run.
             </p>
@@ -158,14 +177,31 @@ export function CheckInspectorContent({
           aria-labelledby="verifier-insp-tab-scope"
           className="verifier-insp-body"
         >
-          <div className="verifier-insp-note">
-            <div className="ui-eyebrow">Verified offline in this browser</div>
-            <ul className="verifier-scope-list">
-              {result.report.offlineBoundary.verifiedOffline.map((item) => (
-                <li key={item}>{item}</li>
-              ))}
-            </ul>
-          </div>
+          {result.ok ? (
+            <div className="verifier-insp-note">
+              <div className="ui-eyebrow">Verified offline in this browser</div>
+              <ul className="verifier-scope-list">
+                {result.report.offlineBoundary.verifiedOffline.map((item) => (
+                  <li key={item}>{item}</li>
+                ))}
+              </ul>
+            </div>
+          ) : (
+            <div className="verifier-insp-note">
+              <div className="ui-eyebrow">What this browser checks</div>
+              <p className="verifier-text-secondary">
+                This file failed offline checks at{" "}
+                {STAGE_LABELS[result.error.stage]}
+                {hasNotRunChecks ? ", so later checks did not run." : "."}
+              </p>
+              <p className="verifier-text-secondary">
+                For an intact archive, this page checks container framing,
+                SHA-256 digests, canonical JSON, cryptographic identities, exact
+                rational math, any included supplements and the round event
+                ledger locally.
+              </p>
+            </div>
+          )}
 
           <div className="verifier-insp-hr" />
 
@@ -193,19 +229,57 @@ export function PhoneCheckSheet({
   onClose,
   ...props
 }: PhoneCheckSheetProps) {
+  const sheetRef = useRef<HTMLDivElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     if (!open) return;
     closeButtonRef.current?.focus();
+
     const onKeyDown = (event: KeyboardEvent): void => {
       if (event.key === "Escape") {
         event.preventDefault();
         onClose();
+        return;
+      }
+      if (event.key !== "Tab") return;
+      const sheet = sheetRef.current;
+      if (!sheet) return;
+      const focusables = getFocusableElements(sheet);
+      if (focusables.length === 0) {
+        event.preventDefault();
+        sheet.focus();
+        return;
+      }
+      const first = focusables[0]!;
+      const last = focusables[focusables.length - 1]!;
+      const active = document.activeElement as HTMLElement | null;
+      if (event.shiftKey) {
+        if (!active || !sheet.contains(active) || active === first) {
+          event.preventDefault();
+          last.focus();
+        }
+      } else if (!active || !sheet.contains(active) || active === last) {
+        event.preventDefault();
+        first.focus();
       }
     };
+
+    const onFocusIn = (event: FocusEvent): void => {
+      const sheet = sheetRef.current;
+      if (!sheet) return;
+      const target = event.target as Node | null;
+      if (target && sheet.contains(target)) return;
+      const focusables = getFocusableElements(sheet);
+      (focusables[0] ?? closeButtonRef.current ?? sheet).focus();
+    };
+
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    document.addEventListener("focusin", onFocusIn);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("focusin", onFocusIn);
+    };
   }, [open, onClose]);
 
   if (!open) return null;
@@ -218,6 +292,8 @@ export function PhoneCheckSheet({
         onClick={onClose}
       />
       <div
+        ref={sheetRef}
+        tabIndex={-1}
         className="ui-sheet verifier-sheet"
         role="dialog"
         aria-modal="true"

@@ -78,7 +78,6 @@ export function Dropzone({
             type="button"
             className="button button-primary verifier-choose-button"
             onClick={onChooseFile}
-            disabled={reading}
           >
             Choose file
           </button>
@@ -97,7 +96,6 @@ export function Dropzone({
                 className="ui-panel verifier-sample-card"
                 onClick={() => onLoadSample(sample)}
                 title={sample.description}
-                disabled={reading}
               >
                 <span className="ui-tile verifier-sample-tile">
                   <SampleGlyph kind={sample.icon} />

@@ -494,10 +494,35 @@ test("keeps the verifier within the viewport with 32px desktop controls and at l
     "Clear button",
   );
 
-  const sectionTabs = page
-    .getByRole("tablist", { name: "Verifier sections" })
-    .getByRole("tab");
+  const sectionTablist = page.getByRole("tablist", {
+    name: "Verifier sections",
+  });
+  const sectionTabs = sectionTablist.getByRole("tab");
   await expect(sectionTabs).toHaveCount(5);
+  if (isMobile) {
+    for (let i = 0; i < 5; i += 1) {
+      await expectControlHeight(sectionTabs.nth(i), `section tab #${i}`);
+    }
+    await page.getByRole("button", { name: /Event Ledger/i }).click();
+    const sheet = page.getByRole("dialog", { name: "Event Ledger" });
+    await expect(sheet).toBeVisible();
+    await expectControlHeight(
+      sheet.getByRole("tab", { name: "Check" }),
+      "Phone sheet Check tab",
+    );
+    await expectControlHeight(
+      sheet.getByRole("tab", { name: "Scope" }),
+      "Phone sheet Scope tab",
+    );
+    await expectControlHeight(
+      sheet.getByRole("button", { name: "Close details" }),
+      "Phone sheet Close details button",
+    );
+    await sheet.getByRole("button", { name: "Close details" }).click();
+    await expect(sheet).toBeHidden();
+  } else {
+    await expectControlHeight(sectionTablist, "Verifier sections control");
+  }
 
   await page.getByRole("tab", { name: "Playtest" }).click();
   await expectNoHorizontalOverflow(page);

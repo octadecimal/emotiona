@@ -1,4 +1,6 @@
 import {
+  MAX_RECORD,
+  MAX_RECORD_V8,
   VISUAL_KIT_ARCHIVE_VERSION,
   type CheckStatus,
   type PoolStats,
@@ -16,12 +18,16 @@ import {
 
 export type CheckStageId = VerificationStageName | "visual-kit";
 export type UiStatusValue = "passed" | "attention" | "failed" | "skipped";
+export type CheckStatusLabel =
+  "Passed" | "Failed" | "Not run" | "Not applicable";
 
 export interface CheckRow {
   readonly id: CheckStageId;
   readonly label: string;
   readonly status: CheckStatus;
   readonly uiStatus: UiStatusValue;
+  readonly statusLabel: CheckStatusLabel;
+  readonly notRun: boolean;
   readonly message: string;
 }
 
@@ -57,14 +63,31 @@ export function mapCheckStatus(status: CheckStatus): UiStatusValue {
   }
 }
 
-export function checkStatusLabel(status: CheckStatus, ok: boolean): string {
+function isUnreachedMessage(message: string): boolean {
+  return message === "not reached" || message === "pending";
+}
+
+function formatByteLimit(bytes: number): string {
+  if (bytes % (1024 * 1024) === 0) {
+    return `${bytes / (1024 * 1024)} MiB`;
+  }
+  if (bytes % 1024 === 0) {
+    return `${bytes / 1024} KiB`;
+  }
+  return formatBytes(bytes);
+}
+
+export function checkStatusLabel(
+  status: CheckStatus,
+  notRun: boolean,
+): CheckStatusLabel {
   switch (status) {
     case "pass":
       return "Passed";
     case "fail":
       return "Failed";
     case "skipped":
-      return ok ? "Not applicable" : "Not run";
+      return notRun ? "Not run" : "Not applicable";
   }
 }
 
@@ -118,31 +141,56 @@ export function getVerdict(result: VerificationResult): VerdictInfo {
 
 /** Every stage, plus the visual kit for the archive version that carries one. */
 export function listChecks({
+  ok,
   archiveVersion,
   checks,
 }: VerificationReport): readonly CheckRow[] {
+  let earlierFailed = false;
+  let beforeSupplementsFailed = false;
   const rows: CheckRow[] = STAGE_ORDER.map((stage) => {
+    if (stage === "supplements") {
+      beforeSupplementsFailed = earlierFailed;
+    }
     const item = checks[stage];
+    const notRun =
+      item.status === "skipped" &&
+      !ok &&
+      (earlierFailed || isUnreachedMessage(item.message));
+    if (item.status === "fail") {
+      earlierFailed = true;
+    }
     return {
       id: stage,
       label: STAGE_LABELS[stage],
       status: item.status,
       uiStatus: mapCheckStatus(item.status),
+      statusLabel: checkStatusLabel(item.status, notRun),
+      notRun,
       message: item.message,
     };
   });
   const kit = checks["visual-kit"];
   if (kit || archiveVersion === VISUAL_KIT_ARCHIVE_VERSION) {
     const status: CheckStatus = kit?.status ?? "skipped";
+    const message =
+      kit?.status === "pass"
+        ? `${kit.message}. Artwork bytes match their SHA-256 IDs.`
+        : (kit?.message ?? "not reached");
+    const supplementsFailed = checks.supplements.status === "fail";
+    const notRun =
+      status === "skipped" &&
+      !ok &&
+      (beforeSupplementsFailed ||
+        supplementsFailed ||
+        isUnreachedMessage(message));
     rows.push({
       id: "visual-kit",
       label: "Visual Kit",
       status,
       uiStatus: mapCheckStatus(status),
-      message:
-        kit?.status === "pass"
-          ? `${kit.message}. Artwork bytes match their SHA-256 IDs.`
-          : (kit?.message ?? "not reached"),
+      statusLabel: checkStatusLabel(status, notRun),
+      notRun,
+      message,
     });
   }
   return rows;
@@ -164,20 +212,23 @@ export function summarizeChecks(
 ): string {
   let passed = 0;
   let failed = 0;
-  let skipped = 0;
+  let notRun = 0;
+  let notApplicable = 0;
   for (const row of checks) {
     if (row.status === "pass") passed += 1;
     else if (row.status === "fail") failed += 1;
-    else skipped += 1;
+    else if (row.notRun) notRun += 1;
+    else notApplicable += 1;
   }
   if (!ok) {
     const parts: string[] = [];
     if (failed > 0) parts.push(`${failed} failed`);
-    if (skipped > 0) parts.push(`${skipped} not run`);
+    if (notRun > 0) parts.push(`${notRun} not run`);
+    if (notApplicable > 0) parts.push(`${notApplicable} not applicable`);
     return parts.join(" · ");
   }
   const parts = [`${passed} passed`];
-  if (skipped > 0) parts.push(`${skipped} not applicable`);
+  if (notApplicable > 0) parts.push(`${notApplicable} not applicable`);
   return parts.join(" · ");
 }
 
@@ -233,7 +284,7 @@ export function buildCheckFacts(
   if (!result.ok) {
     const facts: CheckFact[] = [
       { label: "Stage", value: check.label },
-      { label: "Result", value: checkStatusLabel(check.status, false) },
+      { label: "Result", value: check.statusLabel },
       { label: "Archive size", value: formatBytes(byteLength) },
     ];
     if (result.report.archiveVersion !== undefined) {
@@ -254,22 +305,28 @@ export function buildCheckFacts(
         { label: "Entries", value: String(archive.files.length) },
         { label: "Size", value: formatBytes(byteLength) },
       ];
-    case "digests":
+    case "digests": {
+      const listedCount = archive.files.filter(
+        (file) => file.path !== "manifest.json",
+      ).length;
       return [
         {
           label: "Files matched",
-          value: `${archive.files.length} of ${archive.files.length}`,
+          value: `${listedCount} of ${listedCount}`,
         },
         { label: "Algorithm", value: "SHA-256" },
       ];
-    case "canonicalJson":
+    }
+    case "canonicalJson": {
+      const recordCap =
+        archive.kind === "run-package" && archive.math.isComposed
+          ? MAX_RECORD_V8
+          : MAX_RECORD;
       return [
         { label: "Encoding", value: "UTF-8 canonical JSON" },
-        {
-          label: "Record cap",
-          value: archive.version >= 8 ? "1 MiB" : "256 KiB",
-        },
+        { label: "Record cap", value: formatByteLimit(recordCap) },
       ];
+    }
     case "identities":
       return extractHashes(archive).map((item) => ({
         label: item.label,

@@ -21,6 +21,7 @@ import {
   type JsonObject,
   type VerifiedRunArchive,
 } from "@emotiona/consumer";
+import { buildCheckFacts, listChecks, summarizeChecks } from "./checks-model";
 import { MAX_VERIFY_ARCHIVE_BYTES } from "./format";
 import { ArchiveFilesPanel } from "./inspector-tabs";
 import { OfflinePlaytest } from "./offline-playtest";
@@ -175,6 +176,39 @@ function buildValidDevelopmentTar(baseBytes: Uint8Array): Uint8Array {
   if (!check.ok || check.archive.kind !== "run-package") {
     throw new Error(
       `Synthetic development archive failed: ${check.ok ? "wrong kind" : check.error.message}`,
+    );
+  }
+  return repacked;
+}
+
+function buildEventLedgerFailureTar(baseBytes: Uint8Array): Uint8Array {
+  const parts = unpackTar(baseBytes);
+  const decoder = new TextDecoder("utf-8");
+  const manifest = JSON.parse(decoder.decode(parts[0]!.body)) as {
+    files: Array<{ path: string; bytes: string; sha256: string }>;
+  };
+  const eventsPart = parts.find((part) => part.path === "events.ndjson")!;
+  const lines = decoder.decode(eventsPart.body).trimEnd().split("\n");
+  const firstRound = JSON.parse(lines[0]!) as {
+    events: Array<{ sequence: number }>;
+  };
+  // Break sequence numbering so container/digests/canonicalJson/identities/math pass
+  // and supplements is skipped ("No optional supplement files..."), while eventLedger fails.
+  firstRound.events[0]!.sequence = 99;
+  lines[0] = decoder.decode(encodeCanonicalJsonLine(firstRound)).trimEnd();
+  eventsPart.body = encodeUtf8(`${lines.join("\n")}\n`);
+
+  const eventsEntry = manifest.files.find(
+    (entry) => entry.path === "events.ndjson",
+  )!;
+  eventsEntry.bytes = String(eventsPart.body.length);
+  eventsEntry.sha256 = sha256Hex(eventsPart.body);
+  parts[0]!.body = encodeCanonicalJsonLine(manifest);
+  const repacked = packTar(parts);
+  const check = verifyArchive(repacked);
+  if (check.ok || check.error.stage !== "eventLedger") {
+    throw new Error(
+      `Expected eventLedger failure, got ${check.ok ? "ok" : check.error.stage}`,
     );
   }
   return repacked;
@@ -1169,43 +1203,356 @@ describe("Offline Archive Verifier (/verify)", () => {
     ).toBeVisible();
     expect(screen.queryByText("0 B")).toBeNull();
 
-    // 2. Stale slow file.arrayBuffer() resolution after picking a second file is ignored
-    let resolveSlowRead: ((buffer: ArrayBuffer) => void) | undefined;
+    // 2. Stale slow file.arrayBuffer() resolution after choosing a bundled sample
+    //    or picking a second file through visible controls is ignored.
     const v2Bytes = BUNDLED_SAMPLES[0]!.getBytes();
     const v8Bytes = BUNDLED_SAMPLES[1]!.getBytes();
-    const slowFile = new File([new Uint8Array(16)], "stale-slow.tar", {
-      type: "application/x-tar",
-    });
-    Object.defineProperty(slowFile, "arrayBuffer", {
+
+    await userEvent
+      .setup()
+      .click(screen.getByRole("button", { name: "Clear" }));
+
+    let resolveSlowForSample: ((buffer: ArrayBuffer) => void) | undefined;
+    const slowFileForSample = new File(
+      [new Uint8Array(16)],
+      "slow-sample.tar",
+      {
+        type: "application/x-tar",
+      },
+    );
+    Object.defineProperty(slowFileForSample, "arrayBuffer", {
       value: () =>
         new Promise<ArrayBuffer>((resolve) => {
-          resolveSlowRead = resolve;
+          resolveSlowForSample = resolve;
         }),
     });
 
-    fireEvent.change(input, { target: { files: [slowFile] } });
+    const user = userEvent.setup();
+    fireEvent.change(input, { target: { files: [slowFileForSample] } });
     expect(screen.getByText("Reading archive locally…")).toBeVisible();
-    // Nothing from oversizedFile remains while slowFile is being read.
+    // Nothing from oversizedFile remains while slowFileForSample is being read.
     expect(screen.queryByText("huge-export.tar")).toBeNull();
 
-    // Before slowFile resolves, user picks a second file directly
-    fireEvent.change(input, {
-      target: {
-        files: [makeTarFile(v8Bytes, "run-v8-composed-per-bucket.tar")],
-      },
+    // Visible Choose file and bundled sample buttons stay enabled during a read.
+    const chooseFileBtn = screen.getByRole("button", { name: "Choose file" });
+    const sampleBtn = screen.getByRole("button", {
+      name: /Composed Features/i,
     });
-    expect(
-      await screen.findByText("run-v8-composed-per-bucket.tar"),
-    ).toBeVisible();
+    expect(chooseFileBtn).toBeEnabled();
+    expect(sampleBtn).toBeEnabled();
 
-    // Now the stale read resolves with v2 bytes -> must NOT overwrite the active v8 archive
-    const copy = new Uint8Array(v2Bytes.byteLength);
-    copy.set(v2Bytes);
-    resolveSlowRead?.(copy.buffer);
+    // Choosing a bundled sample during a pending read wins immediately.
+    await user.click(sampleBtn);
+    expect(screen.getByText("run-v8-composed-per-bucket.tar")).toBeVisible();
+
+    const copyV2 = new Uint8Array(v2Bytes.byteLength);
+    copyV2.set(v2Bytes);
+    resolveSlowForSample?.(copyV2.buffer);
     await Promise.resolve();
     await Promise.resolve();
 
     expect(screen.getByText("run-v8-composed-per-bucket.tar")).toBeVisible();
+    expect(screen.queryByText("slow-sample.tar")).toBeNull();
+
+    // Replacing a pending read via the visible Choose file control also lets the newest file win.
+    await user.click(screen.getByRole("button", { name: "Clear" }));
+    let resolveSlowForFile: ((buffer: ArrayBuffer) => void) | undefined;
+    const slowFileForPicker = new File([new Uint8Array(16)], "stale-slow.tar", {
+      type: "application/x-tar",
+    });
+    Object.defineProperty(slowFileForPicker, "arrayBuffer", {
+      value: () =>
+        new Promise<ArrayBuffer>((resolve) => {
+          resolveSlowForFile = resolve;
+        }),
+    });
+
+    fireEvent.change(input, { target: { files: [slowFileForPicker] } });
+    expect(screen.getByText("Reading archive locally…")).toBeVisible();
+
+    const inputClickSpy = vi.spyOn(input, "click");
+    await user.click(screen.getByRole("button", { name: "Choose file" }));
+    expect(inputClickSpy).toHaveBeenCalledTimes(1);
+    inputClickSpy.mockRestore();
+
+    fireEvent.change(input, {
+      target: {
+        files: [makeTarFile(v8Bytes, "replacement-v8.tar")],
+      },
+    });
+    expect(await screen.findByText("replacement-v8.tar")).toBeVisible();
+
+    resolveSlowForFile?.(copyV2.buffer);
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(screen.getByText("replacement-v8.tar")).toBeVisible();
     expect(screen.queryByText("stale-slow.tar")).toBeNull();
+  });
+
+  it("reports exact listed digest counts, evaluator-keyed record caps, accurate skipped reasons, non-claiming Scope on failure, and accessible row statuses", async () => {
+    const user = userEvent.setup();
+    render(<VerifierApp />);
+
+    // 1. Classic Lines (v2, non-composed): 4 listed files digested (excluding manifest.json), 256 KiB cap
+    await user.click(screen.getByRole("button", { name: /Classic Lines/i }));
+    const stages = screen.getByLabelText("Verification stages");
+    const digestsRow = within(stages).getByRole("button", {
+      name: /SHA-256 Digests.*Passed/i,
+    });
+    expect(
+      within(stages).getByRole("button", {
+        name: /Optional Supplements.*Not applicable/i,
+      }),
+    ).toBeVisible();
+
+    await user.click(digestsRow);
+    const inspector = screen.getByRole("complementary", {
+      name: "Verification check details",
+    });
+    expect(within(inspector).getByText("4 of 4")).toBeVisible();
+    expect(within(inspector).queryByText("5 of 5")).toBeNull();
+
+    await user.click(
+      within(stages).getByRole("button", { name: /Canonical JSON.*Passed/i }),
+    );
+    expect(within(inspector).getByText("256 KiB")).toBeVisible();
+
+    // 2. Composed Features (v8, Evaluator 8 composed): 6 listed files digested, 2 MiB record cap
+    await user.click(screen.getByRole("button", { name: "Clear" }));
+    await user.click(
+      screen.getByRole("button", { name: /Composed Features/i }),
+    );
+    const v8Stages = screen.getByLabelText("Verification stages");
+    const v8Inspector = screen.getByRole("complementary", {
+      name: "Verification check details",
+    });
+    await user.click(
+      within(v8Stages).getByRole("button", {
+        name: /SHA-256 Digests.*Passed/i,
+      }),
+    );
+    expect(within(v8Inspector).getByText("6 of 6")).toBeVisible();
+    expect(within(v8Inspector).queryByText("7 of 7")).toBeNull();
+
+    await user.click(
+      within(v8Stages).getByRole("button", {
+        name: /Canonical JSON.*Passed/i,
+      }),
+    );
+    expect(within(v8Inspector).getByText("2 MiB")).toBeVisible();
+
+    // Non-composed v8 archive still gets the 256 KiB cap (keyed on isComposed, not archive version)
+    const verifiedV8 = verifyArchive(BUNDLED_SAMPLES[1]!.getBytes());
+    if (!verifiedV8.ok || verifiedV8.archive.kind !== "run-package") {
+      throw new Error("Expected verified v8 archive");
+    }
+    const nonComposedV8 = {
+      ...verifiedV8,
+      archive: {
+        ...verifiedV8.archive,
+        math: { ...verifiedV8.archive.math, isComposed: false },
+      },
+    };
+    const canonicalRow = listChecks(nonComposedV8.report).find(
+      (row) => row.id === "canonicalJson",
+    )!;
+    const nonComposedFacts = buildCheckFacts(
+      canonicalRow,
+      nonComposedV8,
+      1024,
+      null,
+    );
+    expect(nonComposedFacts).toContainEqual({
+      label: "Record cap",
+      value: "256 KiB",
+    });
+
+    // 3. Failure at eventLedger on a v2 archive with no optional supplements:
+    //    supplements is "Not applicable" with the reader's reason, never "An earlier check failed".
+    const eventLedgerFailBytes = buildEventLedgerFailureTar(
+      BUNDLED_SAMPLES[0]!.getBytes(),
+    );
+    const eventLedgerCheck = verifyArchive(eventLedgerFailBytes);
+    expect(
+      summarizeChecks(listChecks(eventLedgerCheck.report), eventLedgerCheck.ok),
+    ).toBe("1 failed · 1 not applicable");
+
+    const input = screen.getByLabelText("Choose an Emotiona .tar archive");
+    fireEvent.change(input, {
+      target: {
+        files: [makeTarFile(eventLedgerFailBytes, "bad-ledger.tar")],
+      },
+    });
+    expect(await screen.findByText("Verification failed")).toBeVisible();
+
+    const failStages = screen.getByLabelText("Verification stages");
+    const failInspector = screen.getByRole("complementary", {
+      name: "Verification check details",
+    });
+    expect(
+      within(failStages).getByRole("button", {
+        name: /Event Ledger.*Failed/i,
+      }),
+    ).toBeVisible();
+    const skippedSupplements = within(failStages).getByRole("button", {
+      name: /Optional Supplements.*Not applicable/i,
+    });
+    await user.click(skippedSupplements);
+    expect(within(failInspector).getAllByText("Not applicable")).toHaveLength(
+      2,
+    );
+    expect(
+      within(failInspector).getByText(
+        "No optional supplement files included in archive",
+      ),
+    ).toBeVisible();
+    expect(
+      within(failInspector).queryByText(/An earlier check failed/i),
+    ).toBeNull();
+
+    // 4. Scope on a failed archive must not say "Verified" or list unrun capabilities.
+    await user.click(within(failInspector).getByRole("tab", { name: "Scope" }));
+    expect(
+      within(failInspector).queryByText("Verified offline in this browser"),
+    ).toBeNull();
+    expect(
+      within(failInspector).queryByText(/Visual Kit manifest/i),
+    ).toBeNull();
+    expect(
+      within(failInspector).getByText("What this browser checks"),
+    ).toBeVisible();
+    expect(
+      within(failInspector).getByText(
+        /This file failed offline checks at Event Ledger\./i,
+      ),
+    ).toBeVisible();
+
+    // 5. Earlier failure (container/digests) marks blocked stages "Not run" and gives the reason.
+    const tamperedBytes = new Uint8Array(BUNDLED_SAMPLES[0]!.getBytes());
+    tamperedBytes[512 + 20] = (tamperedBytes[512 + 20]! ^ 0xff) & 0xff;
+    fireEvent.change(input, {
+      target: { files: [makeTarFile(tamperedBytes, "tampered-early.tar")] },
+    });
+    expect(await screen.findByText("tampered-early.tar")).toBeVisible();
+    const earlyStages = screen.getByLabelText("Verification stages");
+    const earlyInspector = screen.getByRole("complementary", {
+      name: "Verification check details",
+    });
+    const unreachedLedger = within(earlyStages).getByRole("button", {
+      name: /Event Ledger.*Not run/i,
+    });
+    await user.click(unreachedLedger);
+    expect(
+      within(earlyInspector).getByText(
+        "An earlier check failed, so this check did not run.",
+      ),
+    ).toBeVisible();
+    await user.click(
+      within(earlyInspector).getByRole("tab", { name: "Scope" }),
+    );
+    expect(
+      within(earlyInspector).queryByText("Verified offline in this browser"),
+    ).toBeNull();
+    expect(
+      within(earlyInspector).getByText(/so later checks did not run\./i),
+    ).toBeVisible();
+  });
+
+  it("traps focus inside the phone sheet and closes it permanently on viewport widening or section change", async () => {
+    let matchesPhone = true;
+    const listeners = new Set<(event: MediaQueryListEvent) => void>();
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      get matches() {
+        return query === "(max-width: 640px)" ? matchesPhone : false;
+      },
+      media: query,
+      addEventListener: (
+        _type: string,
+        listener: (event: MediaQueryListEvent) => void,
+      ) => {
+        if (query === "(max-width: 640px)") listeners.add(listener);
+      },
+      removeEventListener: (
+        _type: string,
+        listener: (event: MediaQueryListEvent) => void,
+      ) => {
+        listeners.delete(listener);
+      },
+    }));
+
+    function setPhoneWidth(next: boolean): void {
+      matchesPhone = next;
+      const event = { matches: next } as MediaQueryListEvent;
+      for (const listener of listeners) {
+        listener(event);
+      }
+    }
+
+    const user = userEvent.setup();
+    render(<VerifierApp />);
+
+    await user.click(screen.getByRole("button", { name: /Classic Lines/i }));
+    const ledgerRow = screen.getByRole("button", {
+      name: /Event Ledger.*Passed/i,
+    });
+    await user.click(ledgerRow);
+
+    const dialog = screen.getByRole("dialog", { name: "Event Ledger" });
+    const checkTab = within(dialog).getByRole("tab", { name: "Check" });
+    const scopeTab = within(dialog).getByRole("tab", { name: "Scope" });
+    const closeBtn = within(dialog).getByRole("button", {
+      name: "Close details",
+    });
+    const replayBtn = within(dialog).getByRole("button", {
+      name: /Replay round 1/i,
+    });
+
+    // Initial focus is on Close details; Tab wraps through every focusable inside the sheet
+    expect(closeBtn).toHaveFocus();
+    await user.tab();
+    expect(replayBtn).toHaveFocus();
+    await user.tab();
+    expect(checkTab).toHaveFocus();
+    await user.tab({ shift: true });
+    expect(replayBtn).toHaveFocus();
+    await user.tab({ shift: true });
+    expect(closeBtn).toHaveFocus();
+    await user.tab({ shift: true });
+    expect(scopeTab).toHaveFocus();
+
+    // Widening past 640px closes the sheet permanently and keeps focus on an existing element
+    act(() => {
+      setPhoneWidth(false);
+    });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).not.toBe(document.body);
+    expect(document.activeElement?.isConnected).toBe(true);
+    expect(ledgerRow).toHaveFocus();
+
+    // Shrinking back to <= 640px must NOT reopen the closed sheet
+    act(() => {
+      setPhoneWidth(true);
+    });
+    expect(screen.queryByRole("dialog")).toBeNull();
+
+    // Changing section while sheet is open (Replay round 1) closes it permanently with valid focus
+    await user.click(
+      screen.getByRole("button", { name: /Event Ledger.*Passed/i }),
+    );
+    const reopenedDialog = screen.getByRole("dialog", {
+      name: "Event Ledger",
+    });
+    await user.click(
+      within(reopenedDialog).getByRole("button", { name: /Replay round 1/i }),
+    );
+    expect(screen.queryByRole("dialog")).toBeNull();
+    const replayTab = screen.getByRole("tab", { name: "Round replay" });
+    expect(replayTab).toHaveAttribute("aria-selected", "true");
+    expect(replayTab).toHaveFocus();
+
+    // Returning to Checks must NOT reopen the sheet
+    await user.click(screen.getByRole("tab", { name: "Checks" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 });

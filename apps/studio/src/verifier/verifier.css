@@ -346,6 +346,12 @@
   display: none;
 }
 
+.verifier-phone-strip > * {
+  height: var(--control-height-phone);
+  min-height: var(--control-height-phone);
+  border-radius: 22px;
+}
+
 .verifier-phone-file-bar {
   display: flex;
   align-items: center;
@@ -548,15 +554,17 @@
 }
 
 .verifier-check-row-body {
+  position: relative;
   flex: 1;
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 0;
 }
 
 .verifier-check-row-name {
-  width: 196px;
+  width: 200px;
+  padding-right: 12px;
   flex: none;
   font-weight: var(--font-weight-medium);
   color: var(--color-foreground);
@@ -585,8 +593,12 @@
 }
 
 .verifier-hash-label {
-  width: 120px;
+  width: 76px;
   flex: none;
+}
+
+.verifier-hash-rows[data-wide-labels="true"] .verifier-hash-label {
+  width: 116px;
 }
 
 .verifier-hash-value {
@@ -760,7 +772,8 @@
 }
 
 .verifier-sheet .verifier-insp-tab {
-  height: 36px;
+  height: var(--control-height-phone);
+  min-height: var(--control-height-phone);
   padding: 0 var(--space-12);
   font-size: var(--text-body);
 }
@@ -2006,7 +2019,7 @@
 
   .verifier-check-row {
     min-height: 52px;
-    padding: 10px 14px;
+    padding: 6px 14px;
   }
 
   .verifier-check-row-body {
@@ -2017,6 +2030,7 @@
 
   .verifier-check-row-name {
     width: auto;
+    padding-right: 0;
   }
 
   .verifier-check-row-message {
@@ -2030,7 +2044,11 @@
   }
 
   .verifier-hash-label {
-    width: 104px;
+    width: 76px;
+  }
+
+  .verifier-hash-rows[data-wide-labels="true"] .verifier-hash-label {
+    width: 112px;
   }
 
   .verifier-section-card,
