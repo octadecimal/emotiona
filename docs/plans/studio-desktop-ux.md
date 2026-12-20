@@ -2,9 +2,9 @@
 
 **Status:** proposed
 
-Proposed Dec 20, 2026 from the [desktop critique](evidence/studio-desktop-ux/desktop-ux-critique.md). No slice is authorized. No mockup, design choice or rejection has been approved for this work.
+Proposed Dec 20, 2026 from the [desktop critique](evidence/studio-desktop-ux/desktop-ux-critique.md). The owner approved Draft 1 for slices 1, 2, 3, 3a and 4 as written on Dec 20, 2026. Slice status records implementation authorization separately.
 
-[Planning index](../plans.md) · [Choices and scope](#choices-and-scope) · [Delivery order](#delivery-order) · [Checks](#checks) · [Slices](#slices)
+[Planning index](../plans.md) · [Decisions](#decisions) · [Choices and scope](#choices-and-scope) · [Delivery order](#delivery-order) · [Checks](#checks) · [Slices](#slices)
 
 **Goal** A designer can tell what is clickable, what changed and what to do next, from choosing a starter through reopening a finished result. Keep useful figures close together, common edits in view and evidence within reach.
 
@@ -14,9 +14,19 @@ The critique followed Orchard Free Spins on `e71ebbd2`, saved, optimized with Qu
 
 Each slice cites finding IDs and filenames from the [screenshots](evidence/studio-desktop-ux/shots/) without the `.png` suffix. These are observations at 1440×900, with extra 1280×720 and 1920×1080 captures for selected views. Preserve Readiness’s verdict and action, Analyze’s chart/table agreement, the paired payout bars, nested rail and Preferences selection treatment.
 
+## Decisions
+
+The linked Draft 1 files preserve the exact review copies, including their original pending labels. These desktop decisions record the owner’s approval.
+
+1. **Actions and status** (Dec 20, 2026). Give standalone actions a border. Keep icon-led toolbar actions and Run again beside Skip to Generate quiet, along with running Stop and End tour. Require both verified scope and verified eligibility for the positive Verified Run chip.
+2. **Single choices** (Dec 20, 2026). Raise the selected option within one well and give it a 2px mint bottom edge, including multiline options. Use radios for values and tabs for switching panels.
+3. **Inspector sub-tabs** (Dec 20, 2026). Use flat, equal-width tabs on a continuous hairline with a 2px mint edge under the active label. Keep shell utility tabs raised and hidden panels mounted and inert.
+4. **Preview and dismissal** (Dec 20, 2026). Reset Preview to Inspector on a stage change unless a jump or tour explicitly targets a panel. Require Apply or Discard before dismissing Inspector with pending Win rules edits, removing the shell’s recovery exception for dismissal only.
+5. **Saved-game history** (Dec 20, 2026). Only the stored game link can establish association. Conflicting revision evidence invalidates that association. Keep revision-only runs available for manual review under existing checks.
+
 ## Choices and scope
 
-Every proposed change below is open for review. Prior decisions refer to the [Studio redesign](studio-redesign.md#decisions). Keep the [style guide](../studio-design/style-guide.md), [game editing model](../studio-design/game.md), [math and export rules](../studio-design/math.md) and [revision guarantees](../studio-design/revisions.md) unless the owner explicitly resolves a conflict. Amend affected guidance with the approved change.
+Choices in gated slices remain open for review. Decision references without the desktop qualifier refer to the [Studio redesign](studio-redesign.md#decisions). Keep the [style guide](../studio-design/style-guide.md), [game editing model](../studio-design/game.md), [math and export rules](../studio-design/math.md) and [revision guarantees](../studio-design/revisions.md) unless the owner explicitly resolves a conflict. Amend affected guidance with the approved change.
 
 - Prefer shared controls with adoption at the named sites. A global restyle would also change sign-in and the verifier. Screen-by-screen variants would perpetuate the current inconsistencies. Keep tokens and public classes in `styles.css`, shared Studio controls in `stage-kit`, data in the owning model or client and assembly in `studio`. Respect [module layers](../../apps/studio/module-layers.mjs), including CSS-only reuse below the shared controls.
 - The proposal covers desktop Studio. Phone, keyboard-only use, live tour playback, Accounts, the offline verifier and the four showcase starters were outside the critique. Check affected paths for regressions. No general redesign of these surfaces, new gameplay, symbol creation, flow canvas redesign, payout changes, search algorithm changes or archive changes. Any required expansion returns for a separate decision.
@@ -42,7 +52,7 @@ Only `Depends on` expresses a required prior merge. Each slice owns its named be
 | History | 4 owns the response, reader, shared types and data adapter. 8 owns the history surface, 5 selection and Generate rows, 11 display names. Recheck all against the same contract fixtures. |
 | Rail | 13 owns the Targets percentage in `stageMetas` and figure placement. 23 owns completion evidence and marks in `stage-state.ts`. 24 owns navigation history. |
 
-[PR #545](https://github.com/octadecimal/emotiona/pull/545) touches feasibility, shortfalls, Optimize, Targets synthesis and tours. Reconcile 1, 5, 6, 10, 17, 18 and 24a against its actual disposition before approving affected mockups. Preserve its fixes, including Apply warnings and the `targets-volatility-synthesis` coverage, without duplicating them.
+[PR #545](https://github.com/octadecimal/emotiona/pull/545) merged at `83bb5df1`. Slice 1 preserves its Apply warnings and shortfall recovery. Reconcile the mockups for 5, 6, 10, 17, 18 and 24a against the merged feasibility, shortfall, Optimize, Targets synthesis and tour changes before approval. Preserve the fixes and `targets-volatility-synthesis` coverage without duplicating them.
 
 ## Checks
 
@@ -68,59 +78,72 @@ Jump to a journey or surface.
 ### Slice 1: Recognizable actions and honest status
 
 - **Status:** proposed
-- **Gates:** Owner approves the action and status mockup, including quiet-button exceptions.
+
+Mockup: [Actions and status · Draft 1](mockups/studio-desktop-ux/1.html)
 
 **Outcome** X1 and X3. Distinguish actions from captions and reserve mint for progress, position, positive chips and the single forward action.
 
-**Changes for members** Promote standalone quiet actions to secondary. Keep quiet actions with an icon in toolbars or beside a secondary, respecting running Stop and tour exceptions. Cover Next Cherry, Run again, Budget, Open Run console, Open Parameter sweep, Inspect package, New seed and Quick start. Use existing shell slots and limits, including unfilled running actions.
+**Changes for members** Give Next Cherry, Budget, Open Run console, Open Parameter sweep, Inspect package, New seed and Quick start the bordered secondary treatment. Add a repeat icon to Run again beside Skip to Generate (desktop Decision 1). Keep existing shell slots and limits. Running actions stay unfilled, the tour owns Next and only Spin is filled in Playtest.
 
-Use a good chip for Verified Run only when true. Keep BEST HIT and MAX TARGET neutral absent an alert.
+Use the positive Verified Run chip only for an eligible verified run. Distinguish draft, development and ineligible evidence. Keep BEST HIT and MAX TARGET neutral absent an alert.
 
-**Verify** Check default, hover, focused, disabled, pending and running states against [11-reels](evidence/studio-desktop-ux/shots/11-reels.png), [33-optimize-done](evidence/studio-desktop-ux/shots/33-optimize-done.png), [40-generate](evidence/studio-desktop-ux/shots/40-generate.png), [44-generate-insp-weights](evidence/studio-desktop-ux/shots/44-generate-insp-weights.png), [51-an-compare-runs](evidence/studio-desktop-ux/shots/51-an-compare-runs.png), [60-export](evidence/studio-desktop-ux/shots/60-export.png), [70-playtest-spun](evidence/studio-desktop-ux/shots/70-playtest-spun.png), [01-home-full](evidence/studio-desktop-ux/shots/01-home-full.png), [62-ex-par-sheet](evidence/studio-desktop-ux/shots/62-ex-par-sheet.png) and [43-generate-done-scrolled](evidence/studio-desktop-ux/shots/43-generate-done-scrolled.png). Exercise `shell` and `full-workflow`, including a coverage warning.
+Preserve #545’s advisory Planned payouts at risk dialog in Optimize and Match game to targets. Cancel leaves the draft unchanged and Apply anyway confirms the change. Keep Generate’s coverage counts, failure context and recovery order. Exercise both warning paths and retain the `targets-volatility-synthesis` checks.
+
+**Verify** Check default, hover, focused, disabled, pending and running states against [11-reels](evidence/studio-desktop-ux/shots/11-reels.png), [33-optimize-done](evidence/studio-desktop-ux/shots/33-optimize-done.png), [40-generate](evidence/studio-desktop-ux/shots/40-generate.png), [44-generate-insp-weights](evidence/studio-desktop-ux/shots/44-generate-insp-weights.png), [51-an-compare-runs](evidence/studio-desktop-ux/shots/51-an-compare-runs.png), [60-export](evidence/studio-desktop-ux/shots/60-export.png), [70-playtest-spun](evidence/studio-desktop-ux/shots/70-playtest-spun.png), [01-home-full](evidence/studio-desktop-ux/shots/01-home-full.png), [62-ex-par-sheet](evidence/studio-desktop-ux/shots/62-ex-par-sheet.png) and [43-generate-done-scrolled](evidence/studio-desktop-ux/shots/43-generate-done-scrolled.png). Exercise `shell` and `full-workflow`, including a coverage warning. Check the Apply advisories in `optimize-preview` and `targets-volatility-synthesis`.
 
 ### Slice 2: One treatment for single choices
 
 - **Status:** proposed
-- **Gates:** Owner approves the segmented control and multiline option mockup.
+
+Mockup: [Single choices · Draft 1](mockups/studio-desktop-ux/2.html)
 
 **Outcome** X2. A selected choice is obvious even without reading its neighbours.
 
-**Changes for members** Match Preferences and linked reel movement with one Segmented control using the existing well, raised selection and mint bottom edge. Adopt it for Paylines views, Features minimum Stars, timing and Flow/Rules/Test, Theme frame, badge and fit, and Targets Chance/RTP share. Specify the same selected cue for explanatory option cards. Preserve the distinct semantics of a value selection and a panel switch.
+**Changes for members** Match Preferences and linked reel movement with one segmented control (desktop Decision 2). Adopt it for Paylines views, Features minimum Stars, timing and Flow/Rules/Test, Theme frame, badge and fit, and Targets Chance/RTP share. Connect panel tabs to their panels. Arrow keys wrap and skip unavailable options in both controls. Only draft edits enter undo history. The multiline example specifies the selection cue alone. Slices 6 and 10 own budget and tuning content. Update the style guide to specify radio `aria-checked` for values and reserve segmented panel tabs for controls such as Flow, Rules and Test.
 
 **Verify** Compare [73-preferences](evidence/studio-desktop-ux/shots/73-preferences.png), [11-reels](evidence/studio-desktop-ux/shots/11-reels.png), [11-paylines](evidence/studio-desktop-ux/shots/11-paylines.png), [11-features](evidence/studio-desktop-ux/shots/11-features.png), [11-theme](evidence/studio-desktop-ux/shots/11-theme.png) and [21-targets-row](evidence/studio-desktop-ux/shots/21-targets-row.png). Assert the announced and raised choice agree after keyboard selection, undo and rerender. Check disabled options, long labels and `preferences`.
 
 ### Slice 3: Inspector tabs that follow the task
 
 - **Status:** proposed
-- **Gates:** Owner approves the shared inspector sub-tab mockup.
+
+Mockup: [Inspector sub-tabs · Draft 1](mockups/studio-desktop-ux/3.html)
 
 **Outcome** X2. The active inspector sub-tab is recognizable across stages.
 
-**Changes for members** Share one inspector sub-tab control across Generate, Optimize, Analyze including Range and Sessions, Export including PAR sheet, and Win rules. Keep these distinct from shell utility tabs. Preserve selected content and mounted pending inputs under Rule 6.
+**Changes for members** Share one Inspector sub-tab control across Generate, Optimize, Analyze including Range and Sessions, Export including PAR sheet, and Win rules (desktop Decision 3). Arrows select and focus enabled tabs. Preserve pending input across tab switches and sheet rotation under Rule 6. Done returns focus to the opener. Slice 3a owns the Win rules dismissal guard and pending action placement shown in both mockups. Update the style guide to distinguish flat Inspector sub-tabs from raised shell utility tabs and segmented panel tabs.
 
 **Verify** Exercise arrows, Home, End, focus return, sheet rotation and pending edits in `shell` and the affected stage specs. Compare [44-generate-insp-bucket](evidence/studio-desktop-ux/shots/44-generate-insp-bucket.png), [33-optimize-done](evidence/studio-desktop-ux/shots/33-optimize-done.png), [51-an-overview](evidence/studio-desktop-ux/shots/51-an-overview.png), [51-an-sessions](evidence/studio-desktop-ux/shots/51-an-sessions.png), [60-export](evidence/studio-desktop-ux/shots/60-export.png), [62-ex-par-sheet](evidence/studio-desktop-ux/shots/62-ex-par-sheet.png) and [11-win-rules](evidence/studio-desktop-ux/shots/11-win-rules.png).
 
 ### Slice 3a: Return to Inspector on stage change
 
 - **Status:** proposed
-- **Gates:** Owner approves the Preview reset policy and stage-transition mockup.
+
+Mockup: [Preview on stage change · Draft 1](mockups/studio-desktop-ux/3a.html)
 
 **Outcome** J12 Preview ([13-preview-tab](evidence/studio-desktop-ux/shots/13-preview-tab.png), [20-targets](evidence/studio-desktop-ux/shots/20-targets.png)). Switching stages exposes the relevant inspector.
 
-**Changes for members** In the shell, return from Preview to Inspector on an actual stage change unless an explicit navigation or tour target requests a tab. Preserve same-stage choices, other utility tabs and mounted pending inputs under Rule 6.
+**Changes for members** On an actual stage change, return from Preview to Inspector (desktop Decision 4). Preserve same-stage choices, other available utility tabs and closed inspectors. Ordinary navigation focuses the destination heading and leaves the phone sheet closed. An explicit jump or tour panel request opens and focuses its tab. Apply the same rules on Back and Forward. The extra Math tab is a registry fixture only.
 
-**Verify** In `shell` and `jump`, switch Game Preview → Targets, navigate within Targets, follow a targeted jump and return through browser history. Check the active tab, focus, typed values and phone sheet state.
+Keep pending input mounted under Rule 6. Even when the [shell](../../apps/studio/src/studio/shell.tsx) offers recovery, block Inspector dismissal until the designer applies or discards pending Win rules edits. Keep recovery for opening Inspector and enabling both resolution actions. Apply the dismissal guard to the desktop Inspector and the phone sheet, including the close handler and its pending state. Slice 3a owns moving the pending actions from the shell action slot to the row below the heading on desktop and inside the phone sheet. Update the style guide for that action placement and for the dismissal guard on both surfaces.
+
+**Verify** In `shell`, `jump` and `tour`, switch Game Preview → Targets, navigate within Targets, follow explicit panel targets and return through browser history. Check tab, focus and sheet state. Edit Win rules Priority, visit Matches and Preview, rotate the sheet and confirm the typed value survives. Check Close, Done, Escape and backdrop dismissal while pending and after both Apply and Discard, including invalid input that can only be corrected or discarded. Verify Inspector can reopen and that the pending actions stay enabled when their input is valid.
 
 ### Slice 4: Identify saved-game runs reliably
 
 - **Status:** proposed
-- **Gates:** Owner approves the additive owner-only history contract.
+
+Contract: [Saved-game history · Draft 1](evidence/studio-desktop-ux/history-contract.md)
 
 **Outcome** J1, X8 ([45-generate-run-tab](evidence/studio-desktop-ux/shots/45-generate-run-tab.png), [72-saved-history](evidence/studio-desktop-ux/shots/72-saved-history.png)). Studio can tell which retained results belong to a saved game. This contract PR has no visual changes.
 
-[History storage](../../crates/emotiona-api/src/jobs/history.sql) has `game_id`. The [history response](../../crates/emotiona-api/src/jobs/history.rs) omits it, and revision provenance alone misses draft runs. Expose nullable `gameId` for live and expired history. Own the validated shared history reader in `runs` and migrate `studio/run-history.tsx` to it. Include existing creation time, budget, availability and digests. Treat absent or conflicting associations conservatively. Keep account-only results manually accessible. No migration or change to artifact bytes, selection or permissions.
+[History storage](../../crates/emotiona-api/src/jobs/history.sql) has `game_id`. Expose it as a lowercase UUID v4 or explicit null on every live and expired row in the [authenticated history response](../../crates/emotiona-api/src/jobs/history.rs). Keep the account-wide query scoped to the signed-in owner, ordered by creation time then ID, both descending. Preserve availability, digest suppression, quotas and retention. No migration, backfill, permission change or artifact rewrite.
 
-**Verify** Cargo and client contract tests cover two owners, identical drafts in different games, named revisions, linked draft runs, unlinked and expired rows, malformed input, old responses and deterministic creation-time/ID ordering. Trace save → generate → authenticated history with `generation-service` and `saved-history`.
+Use one validated `runs` reader for initial load, refresh and the pre-selection reread in `studio/run-history.tsx`. Keep the stored link separate from `revisionGameId` and `revisionId` (desktop Decision 5). A linked draft needs no revision. Missing legacy links, null links and conflicts are distinct cases that all yield a null `associatedGameId`. Reject malformed data. Never infer a link from matching math, a source job or client state. Decode queued, running, paused, succeeded, cancelled and failed history states.
+
+Keep the existing null-or-current-game filter and Account run label based on revision provenance. Preserve manual access and all account and artifact checks. A link alone cannot select, verify or unlock a result. The client association rule is deliberately narrower than the server’s existing revision fallback. The server’s behavior for continuation, PAR titles, visual kit and purge stays in effect. Slices 5, 8 and 11 own selection, history presentation and names respectively and must account for the two rules disagreeing.
+
+**Verify** Run the [contract evidence checks](evidence/studio-desktop-ux/history-contract.md#evidence-required-before-acceptance). Cover two owners, identical drafts in different games, every association case, live and archived ties, expiry, malformed input and older responses in Cargo and client tests. Trace save → generate → authenticated history with `generation-service` and `saved-history`. Confirm exact links, unchanged manual behavior and no automatic selection. Cover a revision-only source whose continuation is linked, unchanged PAR titles and visual kit for revision-only runs, and purge of revision-only rows.
 
 ### Slice 5: Reopen on a usable result
 
