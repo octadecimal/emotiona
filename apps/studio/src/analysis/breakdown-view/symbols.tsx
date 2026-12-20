@@ -62,10 +62,7 @@ export function Symbols({
     (paylines || report.unexaminedRtp.numerator === 0n)
   ) {
     return (
-      <section
-        className="breakdown-panel"
-        data-tour="analyze-breakdown-symbols"
-      >
+      <section className="breakdown-panel">
         <EmptyBreakdown
           title={
             paylines
@@ -140,10 +137,7 @@ function SymbolRows({
 
   return (
     <>
-      <section
-        className="breakdown-panel"
-        data-tour="analyze-breakdown-symbols"
-      >
+      <section className="breakdown-panel">
         <PanelHeading
           title="RTP by symbol"
           detail="All modes, one paying symbol per award"
@@ -246,10 +240,7 @@ function Paylines({
   const total = lines.reduce((acc, line) => sum(acc, line.rtp), zeroFraction);
   return (
     <>
-      <section
-        className="breakdown-panel"
-        data-tour="analyze-breakdown-symbols"
-      >
+      <section className="breakdown-panel">
         <PanelHeading
           title="RTP through each position"
           detail={active?.rows && "Line " + active.label + " drawn in white"}
@@ -318,8 +309,7 @@ function Paylines({
         </div>
       </section>
       <p className="breakdown-footnote">
-        {dimensions.reels}×{dimensions.rows} grid shading shows accumulated RTP
-        points through each reel position.
+        Each position adds up the lines that cross it.
       </p>
     </>
   );
@@ -347,10 +337,7 @@ function Awards({
   const max = approximate(awards[0]?.rtp ?? zeroFraction);
   return (
     <>
-      <section
-        className="breakdown-panel"
-        data-tour="analyze-breakdown-symbols"
-      >
+      <section className="breakdown-panel">
         <PanelHeading
           title="Every award"
           detail={awards.length.toLocaleString() + " awards, highest first"}

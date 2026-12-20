@@ -44,6 +44,10 @@ export const zeroFraction: AllocationFraction = {
   denominator: 1n,
 };
 
+export function featureKey(feature: Breakdown["features"][number]): string {
+  return JSON.stringify(feature.path);
+}
+
 export function modeColorAt(index: number): string {
   return index === 0 ? "var(--color-muted)" : "var(--color-bucket-5)";
 }
@@ -358,7 +362,7 @@ export type BreakdownSelectionState = {
   readonly poolView?: "ranges" | "experiences" | "natural";
   readonly selectedSymbol: string | null;
   readonly selectedLine: string | null;
-  readonly selectedFeature: number;
+  readonly selectedFeature: string | null;
   readonly selectedPoolRange: number;
   readonly selectedAward?: string;
   readonly selectedExperience?: string;

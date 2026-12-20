@@ -7,6 +7,7 @@ import type {
 import type { Analysis } from "./evidence";
 import type { SampleSelection } from "./sampling";
 import type { LinesDraft } from "../model/lines-draft";
+import { Skeleton } from "../stage-kit/skeleton";
 import { useStageInspector } from "../stage-kit/inspector-slot";
 import { useState, useEffect } from "react";
 import { loadBreakdown } from "./breakdown";
@@ -15,6 +16,7 @@ import { generationMessage } from "../runs/client";
 import { multiplier } from "../model/live-mix-display";
 import {
   BreakdownError,
+  BreakdownNotice,
   BreakdownTabs,
   Exact,
   PanelHeading,
@@ -129,7 +131,15 @@ export function BreakdownView({
   const payoutLabel = payout ? multiplier(BigInt(payout)) : undefined;
 
   return (
-    <section className="analysis-main analysis-breakdown" aria-label={view}>
+    <section
+      className="analysis-main analysis-breakdown"
+      aria-label={view}
+      data-tour={
+        view === "Symbols & Lines" && report && "data" in report.result
+          ? "analyze-breakdown-symbols"
+          : undefined
+      }
+    >
       <div className="breakdown-setup">
         <label className="breakdown-payout">
           <small>Payout</small>
@@ -151,7 +161,8 @@ export function BreakdownView({
         </label>
         <small className="breakdown-seed-count">
           {data
-            ? data.seeds.toLocaleString() + " retained seeds"
+            ? data.seeds.toLocaleString() +
+              (data.seeds === 1 ? " retained seed" : " retained seeds")
             : !state && "Reading recorded rounds…"}
         </small>
         {view === "Symbols & Lines" && (
@@ -173,16 +184,16 @@ export function BreakdownView({
       </div>
 
       {incomplete && (
-        <p role="status" className="breakdown-notice">
+        <BreakdownNotice>
           <strong>Provisional pool. Some planned payouts have no seed.</strong>{" "}
           <Exact value={analysis.final.coverage} /> of probability is
           represented and <Exact value={analysis.final.missing} /> is missing.
           {view === "Features" &&
             " Feature figures cover examined rounds only."}
-        </p>
+        </BreakdownNotice>
       )}
       {data && data.unexamined.numerator > 0n && (
-        <p role="status" className="breakdown-notice">
+        <BreakdownNotice>
           <strong>
             <Exact value={data.unexamined} /> of paid-round probability passed
             the event work limit.
@@ -190,30 +201,25 @@ export function BreakdownView({
           Those rounds still count in the seed, grid and pattern totals.
           {view === "Features" &&
             " Feature figures cover examined rounds only."}
-        </p>
+        </BreakdownNotice>
       )}
 
       {!state && (
-        <div className="breakdown-panel" role="status">
-          <span className="analysis-visually-hidden">
-            Reading recorded rounds…
-          </span>
+        <div className="breakdown-panel">
           <PanelHeading
             title={view === "Symbols & Lines" ? "RTP by symbol" : view}
           />
-          <div className="breakdown-skeleton" aria-hidden="true">
-            <i />
-            <i />
-            <i />
-            <i />
-            <i />
-            <i />
-          </div>
+          <Skeleton
+            rows={6}
+            key={payout + "/" + attempt}
+            label="Reading recorded rounds…"
+          />
         </div>
       )}
       {state && "error" in state && (
         <BreakdownError
           title="Could not read this breakdown"
+          description="Your run and draft are unchanged."
           error={state.error}
           retry={() => setAttempt((n) => n + 1)}
         />
@@ -236,6 +242,7 @@ export function BreakdownView({
           draft={draft}
           selectedFeature={breakdownSelection.selectedFeature}
           payoutLabel={payoutLabel}
+          plannedRtp={payout === "" ? analysis.planned.rtp : undefined}
           showAll={() => changePayout("")}
           onSelectFeature={(selectedFeature) =>
             selectItem({ selectedFeature }, true)

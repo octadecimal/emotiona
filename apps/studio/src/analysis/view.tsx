@@ -1551,7 +1551,7 @@ export function AnalysisReport({
       dimension: "symbols",
       selectedSymbol: null,
       selectedLine: null,
-      selectedFeature: 0,
+      selectedFeature: null,
       selectedPoolRange: 0,
       reference: undefined,
     });

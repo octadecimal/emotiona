@@ -1,3 +1,4 @@
+import { Skeleton } from "../../stage-kit/skeleton";
 import { useEffect, useMemo, useState } from "react";
 import type { LinesDraft } from "../../model/lines-draft";
 import { bucketColor } from "../../model/bucket-color";
@@ -20,6 +21,7 @@ import {
 import type { BreakdownSelectionState, Result } from "./grouping";
 import {
   BreakdownError,
+  BreakdownNotice,
   Bar,
   DataRow,
   EmptyBreakdown,
@@ -74,17 +76,14 @@ function NaturalComparison({
     return (
       <section className="breakdown-panel" role="status">
         <PanelHeading title="Drawing independent natural rounds…" />
-        <div className="breakdown-skeleton" aria-hidden="true">
-          <i />
-          <i />
-          <i />
-        </div>
+        <Skeleton key={attempt} className="breakdown-skeleton" rows={3} />
       </section>
     );
   if ("error" in state)
     return (
       <BreakdownError
         title="Could not compare natural rounds"
+        description="Your run and draft are unchanged."
         error={state.error}
         retry={() => setAttempt((n) => n + 1)}
       />
@@ -125,23 +124,23 @@ function NaturalComparison({
         ]}
       />
       {omitted > 0 && (
-        <p className="breakdown-notice" role="status">
+        <BreakdownNotice status="skipped">
           {omitted} draws are not counted: {comparison.evaluatorUnclassified}{" "}
           passed evaluator limits, {comparison.ledgerTruncated} passed replay
           limits and {comparison.unallocatable} are outside the plan.
-        </p>
+        </BreakdownNotice>
       )}
       {comparison.retainedTruncated > 0 && (
-        <p className="breakdown-notice" role="status">
+        <BreakdownNotice status="skipped">
           {comparison.retainedTruncated} retained ledgers exceeded the
           comparison limit. Experience fingerprints are available.
-        </p>
+        </BreakdownNotice>
       )}
       {matching > 0 && matching < comparison.minimumMatches && (
-        <p className="breakdown-notice" role="status">
+        <BreakdownNotice>
           Only {matching} natural matches. Estimated frequencies can vary a lot
           with so few.
-        </p>
+        </BreakdownNotice>
       )}
       {matching > 0 && (
         <section className="breakdown-panel">
@@ -216,6 +215,71 @@ function comparisonLabel(
   return label;
 }
 
+function NaturalView({
+  report,
+  analysis,
+  selection,
+  payout,
+  draft,
+}: {
+  report: Breakdown;
+  analysis: Analysis;
+  selection: SampleSelection;
+  payout: string;
+  draft: LinesDraft | undefined;
+}) {
+  const [compare, setCompare] = useState(false);
+  if (!payout || !report.seeds) {
+    return (
+      <section className="breakdown-panel">
+        <EmptyBreakdown
+          title={
+            payout
+              ? "No retained seeds at this payout"
+              : "Choose an exact payout"
+          }
+        >
+          Natural and retained rounds are compared within one payout at a time.
+        </EmptyBreakdown>
+      </section>
+    );
+  }
+  const label = multiplier(BigInt(payout));
+  const index = rangeIndexFor(BigInt(payout), analysis.wager);
+  if (compare) {
+    return (
+      <NaturalComparison
+        selection={selection}
+        payout={payout}
+        seeds={report.seeds}
+        color={bucketColor(index)}
+        draft={draft}
+      />
+    );
+  }
+  return (
+    <section className="breakdown-panel">
+      <EmptyBreakdown
+        showIcon
+        title={"Compare " + label + " with natural play"}
+        action={
+          <button
+            type="button"
+            className="button button-secondary"
+            onClick={() => setCompare(true)}
+          >
+            Compare natural draws
+          </button>
+        }
+      >
+        Studio draws 1,024 independent natural rounds, keeps the ones that pay{" "}
+        {label}, and compares them with the {report.seeds.toLocaleString()}{" "}
+        {report.seeds === 1 ? "retained seed" : "retained seeds"}.
+      </EmptyBreakdown>
+    </section>
+  );
+}
+
 export function Diversity({
   report,
   analysis,
@@ -235,62 +299,16 @@ export function Diversity({
   onSelectExperience: (fingerprint: string) => void;
   draft: LinesDraft | undefined;
 }) {
-  const [compare, setCompare] = useState(false);
   const poolView = selected.poolView ?? "ranges";
   if (poolView === "natural") {
-    if (!payout || !report.seeds)
-      return (
-        <section className="breakdown-panel">
-          <EmptyBreakdown
-            title={
-              payout
-                ? "No retained seeds at this payout"
-                : "Choose an exact payout"
-            }
-          >
-            Natural and retained rounds are compared within one payout at a
-            time.
-          </EmptyBreakdown>
-        </section>
-      );
-    const label = multiplier(BigInt(payout));
-    const index = rangeIndexFor(BigInt(payout), analysis.wager);
-    return compare ? (
-      <>
-        <NaturalComparison
-          selection={selection}
-          payout={payout}
-          seeds={report.seeds}
-          color={bucketColor(index)}
-          draft={draft}
-        />
-        <button
-          type="button"
-          className="button breakdown-close-comparison"
-          onClick={() => setCompare(false)}
-        >
-          Close natural comparison
-        </button>
-      </>
-    ) : (
-      <section className="breakdown-panel">
-        <EmptyBreakdown
-          title={"Compare " + label + " with natural play"}
-          action={
-            <button
-              type="button"
-              className="button button-secondary"
-              onClick={() => setCompare(true)}
-            >
-              Compare natural draws
-            </button>
-          }
-        >
-          Studio draws 1,024 independent natural rounds, keeps the ones that pay{" "}
-          {label}, and compares them with the {report.seeds.toLocaleString()}{" "}
-          retained seeds.
-        </EmptyBreakdown>
-      </section>
+    return (
+      <NaturalView
+        report={report}
+        analysis={analysis}
+        selection={selection}
+        payout={payout}
+        draft={draft}
+      />
     );
   }
   const pct = (count: number) =>
@@ -305,7 +323,7 @@ export function Diversity({
           {
             label: "Distinct seeds",
             value: report.seeds.toLocaleString(),
-            detail: "retained in this selection",
+            detail: payout ? "at this payout" : "retained in this pool",
           },
           {
             label: "Distinct grids",

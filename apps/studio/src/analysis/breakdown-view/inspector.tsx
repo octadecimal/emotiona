@@ -1,3 +1,4 @@
+import { Skeleton } from "../../stage-kit/skeleton";
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { linesAuthoringJson } from "../../model/lines-draft";
@@ -17,6 +18,7 @@ import {
   awardKey,
   awardLabels,
   compact,
+  featureKey,
   featureRtp,
   groupLines,
   groupSymbols,
@@ -185,15 +187,7 @@ export function BreakdownInspector({
       ) : tab === "run" ? (
         runDetails
       ) : !state || !report ? (
-        <div
-          className="breakdown-skeleton"
-          aria-label="Reading breakdown details"
-          role="status"
-        >
-          <i />
-          <i />
-          <i />
-        </div>
+        <Skeleton label="Reading breakdown details" />
       ) : state.view === "Symbols & Lines" ? (
         <AttributionDetails
           report={report}
@@ -206,7 +200,7 @@ export function BreakdownInspector({
         <FeatureDetails
           report={report}
           draft={draft}
-          index={state.selection.selectedFeature}
+          selected={state.selection.selectedFeature}
           inspect={inspect}
           onOpenCompare={onOpenCompare}
         />
@@ -325,8 +319,19 @@ function AwardDetailsList({
           const labels = awardLabels(award, draft);
           return (
             <details key={awardKey(award)} open={index === 0}>
-              <summary>
-                <span>
+              <summary
+                title={[award.symbol, award.line, award.rule, ...award.mode]
+                  .filter(Boolean)
+                  .join(" · ")}
+              >
+                {byLine && labels.symbol && (
+                  <SymbolBadge
+                    symbol={labels.symbol}
+                    label={labels.symbolName ?? labels.name}
+                    color={labels.symbol.color}
+                  />
+                )}
+                <span className="breakdown-award-caption">
                   <strong>
                     {(byLine ? labels.symbolName : labels.line) ?? labels.rule}
                   </strong>
@@ -337,12 +342,12 @@ function AwardDetailsList({
                 <strong>
                   <Exact value={award.rtp} unit=" pp" />
                 </strong>
+                <RtpBar
+                  value={award.rtp}
+                  max={approximate(groupRtp)}
+                  color={labels.symbol?.color ?? neutral}
+                />
               </summary>
-              <RtpBar
-                value={award.rtp}
-                max={approximate(groupRtp)}
-                color={labels.symbol?.color ?? neutral}
-              />
               {award.events.length ? (
                 <EventButtons
                   events={award.events}
@@ -359,6 +364,16 @@ function AwardDetailsList({
         })}
     </section>
   );
+}
+
+const ordinalRules = new Intl.PluralRules("en", { type: "ordinal" });
+const ordinalSuffixes = { one: "st", two: "nd", few: "rd" } as const;
+
+function ordinalSuffix(n: number) {
+  const category = ordinalRules.select(n);
+  return category === "one" || category === "two" || category === "few"
+    ? ordinalSuffixes[category]
+    : "th";
 }
 
 function AttributionDetails({
@@ -453,7 +468,8 @@ function AttributionDetails({
         <InspectorHeading
           title={"Line " + line.label}
           detail={
-            rank +
+            new Intl.NumberFormat().format(rank) +
+            ordinalSuffix(rank) +
             " of " +
             lines.length +
             (lines.length === 1 ? " line" : " lines")
@@ -477,7 +493,7 @@ function AttributionDetails({
           <Facts
             items={[
               {
-                label: "Rows from reel 1 to " + line.rows.length,
+                label: "Rows, reel 1 to " + line.rows.length,
                 value: line.rows.map((row) => row + 1).join(" → "),
               },
             ]}
@@ -549,17 +565,17 @@ function AttributionDetails({
 function FeatureDetails({
   report,
   draft,
-  index,
+  selected,
   inspect,
   onOpenCompare,
 }: {
   report: Breakdown;
   draft: LinesDraft | undefined;
-  index: number;
+  selected: string | null;
   inspect: Inspect;
   onOpenCompare: () => void;
 }) {
-  const feature = report.features[index - 1];
+  const feature = report.features.find((item) => featureKey(item) === selected);
   const isReset = feature && isHoldSpinFeature(feature, report, draft);
   const hold = isReset && summarizeHoldSpinAwards(feature.path, report, draft);
   const items = [
@@ -602,7 +618,7 @@ function FeatureDetails({
         title={feature ? modePathLabel(feature.path, draft) : "Base game"}
         detail="Per paid round"
         id={feature?.path.join(" › ") ?? "base"}
-        icon={<Swatch color={modeColorAt(feature ? index : 0)} />}
+        icon={<Swatch color={modeColorAt(feature ? 1 : 0)} />}
       />
       <RtpFacts
         part={feature?.rtp ?? featureRtp(report).base}

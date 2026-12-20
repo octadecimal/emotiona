@@ -1,6 +1,7 @@
+import type { AllocationFraction } from "../../round-contract/allocation-fraction";
 import type { Breakdown } from "../breakdown";
 import type { LinesDraft } from "../../model/lines-draft";
-import { featureRtp, modeColorAt, modePathLabel } from "./grouping";
+import { featureKey, featureRtp, modeColorAt, modePathLabel } from "./grouping";
 import { approximate } from "../report";
 import {
   DataRow,
@@ -22,26 +23,31 @@ export function Features({
   selectedFeature,
   onSelectFeature,
   payoutLabel,
+  plannedRtp,
   showAll,
 }: {
   report: Breakdown;
   draft: LinesDraft | undefined;
-  selectedFeature: number;
-  onSelectFeature: (index: number) => void;
+  selectedFeature: string | null;
+  onSelectFeature: (id: string | null) => void;
   payoutLabel: string | undefined;
+  plannedRtp: AllocationFraction | undefined;
   showAll: () => void;
 }) {
   const { features, base } = featureRtp(report);
   const modes = [
-    { label: "Base game", id: "base", rtp: base, feature: undefined },
+    { label: "Base game", id: null, rtp: base, feature: undefined },
     ...report.features.map((feature) => ({
       label: modePathLabel(feature.path, draft),
-      id: JSON.stringify(feature.path),
+      id: featureKey(feature),
       rtp: feature.rtp,
       feature,
     })),
   ];
-  const activeIndex = modes[selectedFeature] ? selectedFeature : 0;
+  const activeIndex = Math.max(
+    0,
+    modes.findIndex(({ id }) => id === selectedFeature),
+  );
   const max = modes.reduce(
     (largest, mode) => Math.max(largest, approximate(mode.rtp)),
     0,
@@ -72,7 +78,15 @@ export function Features({
               </>
             ),
           },
-          { label: "Total RTP", value: <Exact value={report.creditedRtp} /> },
+          {
+            label: "Total RTP",
+            value: <Exact value={report.creditedRtp} />,
+            detail: plannedRtp && (
+              <>
+                planned <Exact value={plannedRtp} />
+              </>
+            ),
+          },
         ]}
       />
       <section
@@ -81,6 +95,7 @@ export function Features({
       >
         {report.features.length === 0 ? (
           <EmptyBreakdown
+            showIcon
             title={
               provisional
                 ? "No feature entries in examined rounds"
@@ -145,9 +160,9 @@ export function Features({
                 );
                 return (
                   <DataRow
-                    key={id}
+                    key={id ?? "base"}
                     selected={index === activeIndex}
-                    onSelect={() => onSelectFeature(index)}
+                    onSelect={() => onSelectFeature(id)}
                   >
                     <RowName
                       title={label}

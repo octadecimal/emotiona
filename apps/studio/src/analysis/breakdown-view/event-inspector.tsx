@@ -1,3 +1,4 @@
+import { Skeleton } from "../../stage-kit/skeleton";
 import { readRecordedRound } from "../breakdown";
 import type { RecordedEvent } from "../breakdown";
 import type { SampleSelection } from "../sampling";
@@ -55,13 +56,11 @@ export function EventInspector({
   }, [owner, run, analysis, ordinal, sequence, attempt]);
   if (!state)
     return breakdown ? (
-      <div className="breakdown-skeleton" role="status">
-        <span className="analysis-visually-hidden">
-          Loading recorded round…
-        </span>
-        <i />
-        <i />
-      </div>
+      <Skeleton
+        rows={2}
+        label="Loading recorded round…"
+        className="breakdown-skeleton"
+      />
     ) : (
       <p role="status">Loading recorded round…</p>
     );
@@ -69,6 +68,7 @@ export function EventInspector({
     return breakdown ? (
       <BreakdownError
         title="Could not open this round"
+        description="The breakdown stays on screen."
         error={state.error}
         retry={() => {
           setState(undefined);
@@ -269,7 +269,13 @@ export function EventInspector({
           );
         })()}
       {breakdown && !grid && (
-        <p className="breakdown-event-no-grid">No grid at this event.</p>
+        <p className="breakdown-event-no-grid">
+          {data
+            .slice(index + 1)
+            .some(({ payload: upcoming }) => upcoming.kind === "grid-revealed")
+            ? "No grid yet. The next spin reveals one."
+            : "No grid at this event."}
+        </p>
       )}
       {payload.kind === "award-applied" &&
         (breakdown ? (
@@ -299,49 +305,135 @@ export function EventInspector({
             {multiplier(event.delta)}
           </p>
         ))}
-      {payload.kind === "variable-set" && (
-        <p>
-          <span title={breakdown ? payload.id : undefined}>
-            {breakdown ? displayId(payload.id) : payload.id}
-          </span>{" "}
-          · {String(payload.previous?.value ?? "—")} →{" "}
-          {String(payload.value.value)}
-        </p>
-      )}
-      {payload.kind === "grid-transformed" && (
-        <p>
-          <span title={breakdown ? payload.action : undefined}>
-            {breakdown ? displayId(payload.action) : payload.action}
-          </span>{" "}
-          · {payload.operation}
-          {payload.lockedValues &&
-            payload.lockedValues.length > 0 &&
-            ` · ${payload.lockedValues.length} locked coins (${multiplier(
-              payload.lockedValues.reduce((acc, [, amt]) => acc + amt, 0n),
-            )})`}
-          {payload.heldCells &&
-            (!payload.lockedValues || payload.lockedValues.length === 0) &&
-            payload.heldCells.some((c) => c.scope === "feature") &&
-            ` · ${payload.heldCells.filter((c) => c.scope === "feature").length} sticky`}
-          {payload.collected > 0n && ` · +${multiplier(payload.collected)}`}
-        </p>
-      )}
-      {payload.kind === "win-rules-evaluated" &&
-        payload.candidates.some(
-          (c) =>
-            c.disposition === "accepted" && "ways" in c && c.ways && c.ways > 1,
-        ) && (
+      {payload.kind === "variable-set" &&
+        (breakdown ? (
+          <Facts
+            items={[
+              {
+                label: "Variable",
+                value: <span title={payload.id}>{displayId(payload.id)}</span>,
+              },
+              {
+                label: "Change",
+                value:
+                  String(payload.previous?.value ?? "—") +
+                  " → " +
+                  String(payload.value.value),
+              },
+            ]}
+          />
+        ) : (
           <p>
-            {payload.candidates
-              .filter((c) => c.disposition === "accepted")
-              .map((c) =>
-                "ways" in c && c.ways && c.ways > 1
-                  ? `${symbolName(c.symbolId)} (${c.ways} ways)`
-                  : symbolName(c.symbolId),
-              )
-              .join(", ")}
+            {payload.id} · {String(payload.previous?.value ?? "—")} →{" "}
+            {String(payload.value.value)}
           </p>
-        )}
+        ))}
+      {payload.kind === "grid-transformed" &&
+        (breakdown ? (
+          <Facts
+            items={[
+              {
+                label: "Action",
+                value: (
+                  <span title={payload.action}>
+                    {payload.action === "carry-lock"
+                      ? "Carry locked coins"
+                      : displayId(payload.action)}
+                  </span>
+                ),
+              },
+              ...(payload.lockedValues?.length
+                ? [
+                    {
+                      label: "Locked coins",
+                      value:
+                        payload.lockedValues.length +
+                        ", worth " +
+                        multiplier(
+                          payload.lockedValues.reduce(
+                            (sum, [, amount]) => sum + amount,
+                            0n,
+                          ),
+                        ),
+                    },
+                  ]
+                : []),
+              ...(!payload.lockedValues?.length &&
+              payload.heldCells?.some((cell) => cell.scope === "feature")
+                ? [
+                    {
+                      label: "Sticky cells",
+                      value: payload.heldCells.filter(
+                        (cell) => cell.scope === "feature",
+                      ).length,
+                    },
+                  ]
+                : []),
+              ...(payload.collected > 0n
+                ? [{ label: "Collected", value: multiplier(payload.collected) }]
+                : []),
+            ]}
+          />
+        ) : (
+          <p>
+            {payload.action} · {payload.operation}
+            {payload.lockedValues &&
+              payload.lockedValues.length > 0 &&
+              ` · ${payload.lockedValues.length} locked coins (${multiplier(
+                payload.lockedValues.reduce((acc, [, amt]) => acc + amt, 0n),
+              )})`}
+            {payload.heldCells &&
+              (!payload.lockedValues || payload.lockedValues.length === 0) &&
+              payload.heldCells.some((c) => c.scope === "feature") &&
+              ` · ${payload.heldCells.filter((c) => c.scope === "feature").length} sticky`}
+            {payload.collected > 0n && ` · +${multiplier(payload.collected)}`}
+          </p>
+        ))}
+      {payload.kind === "win-rules-evaluated" &&
+        (() => {
+          const accepted = payload.candidates.filter(
+            (candidate) => candidate.disposition === "accepted",
+          );
+          if (
+            !accepted.length ||
+            (!breakdown &&
+              !accepted.some(
+                (candidate) =>
+                  "ways" in candidate && candidate.ways && candidate.ways > 1,
+              ))
+          )
+            return null;
+          const values = accepted
+            .map((candidate) =>
+              "ways" in candidate && candidate.ways && candidate.ways > 1
+                ? symbolName(candidate.symbolId) +
+                  (breakdown
+                    ? ", " + candidate.ways + " ways"
+                    : " (" + candidate.ways + " ways)")
+                : symbolName(candidate.symbolId),
+            )
+            .join(breakdown ? " · " : ", ");
+          return breakdown ? (
+            <Facts
+              items={[
+                {
+                  label: "Accepted",
+                  value: (
+                    <span
+                      title={accepted
+                        .map(({ symbolId }) => symbolId)
+                        .join(", ")}
+                    >
+                      {values}
+                    </span>
+                  ),
+                },
+              ]}
+            />
+          ) : (
+            <p>{values}</p>
+          );
+        })()}
       {breakdown ? (
         <Facts
           items={[

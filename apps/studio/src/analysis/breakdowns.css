@@ -93,9 +93,7 @@
 }
 .breakdown-panel-heading h2,
 .breakdown-inspector h2,
-.breakdown-inspector h3,
-.analysis-layout .breakdown-empty h3,
-.analysis-layout .breakdown-error h3 {
+.breakdown-inspector h3 {
   margin: 0;
   font-size: var(--text-heading);
   font-weight: var(--font-weight-bold);
@@ -181,8 +179,7 @@
     minmax(50px, auto) minmax(72px, auto);
 }
 .breakdown-mode-rows {
-  --breakdown-columns: minmax(0, 1fr) 28% minmax(54px, auto) minmax(86px, auto)
-    minmax(70px, auto);
+  --breakdown-columns: minmax(0, 1fr) 28% 16% 17% 15%;
 }
 .breakdown-range-rows {
   --breakdown-columns: minmax(0, 1fr) minmax(48px, auto) minmax(84px, auto)
@@ -192,7 +189,7 @@
   --breakdown-columns: minmax(0, 1fr) minmax(50px, auto) 42% minmax(60px, auto);
 }
 .breakdown-natural-rows {
-  --breakdown-columns: minmax(0, 1fr) 26% minmax(55px, auto) minmax(55px, auto);
+  --breakdown-columns: minmax(0, 1fr) 26% 16% 16%;
 }
 .breakdown-award-rows,
 .breakdown-experience-rows {
@@ -236,11 +233,15 @@
 .studio-preview .analysis-breakdown button.breakdown-row[aria-pressed="true"] {
   background: var(--color-raised);
   color: var(--color-secondary);
-  box-shadow: inset 3px 0 var(--color-action);
+  box-shadow: inset 2px 0 var(--color-action);
 }
 .studio-preview .analysis-breakdown button.breakdown-row:focus-visible {
   outline-offset: -3px;
 }
+.studio-preview
+  .analysis-breakdown
+  .breakdown-rows:not(:has(+ .breakdown-more))
+  > button.breakdown-row:last-child,
 .breakdown-row:last-child {
   border-radius: 0 0 var(--radius-panel) var(--radius-panel);
 }
@@ -260,6 +261,8 @@
   font-weight: var(--font-weight-bold);
 }
 .breakdown-more {
+  display: grid;
+  justify-items: center;
   padding: 4px 16px;
   border-top: 1px solid var(--color-line);
 }
@@ -277,6 +280,7 @@
   background: var(--color-input);
 }
 .analysis-breakdown .analysis-linegrid-cell {
+  position: relative;
   min-height: 44px;
   border: 0;
   border-radius: var(--radius-chip);
@@ -296,8 +300,13 @@
   min-height: 32px;
 }
 .analysis-breakdown .analysis-heat-val {
+  position: absolute;
+  top: 4px;
+  left: 8px;
+  padding: 0 3px;
   font: inherit;
-  background: none;
+  line-height: 16px;
+  background: var(--color-input);
 }
 .analysis-breakdown .analysis-linegrid-svg {
   inset: 6px;
@@ -356,36 +365,21 @@
 }
 
 .breakdown-empty {
-  display: grid;
-  justify-items: center;
-  align-content: center;
+  justify-content: center;
   gap: 8px;
+  max-width: 420px;
   min-height: 148px;
   padding: 20px 16px;
-  text-align: center;
 }
-.breakdown-empty p {
-  max-width: 40ch;
-  color: var(--color-secondary);
-}
-.breakdown-error,
 .breakdown-notice {
   padding: 12px 16px;
 }
-.breakdown-error {
-  display: grid;
-  gap: 12px;
-  border-color: var(--color-danger);
-}
-.breakdown-error h3 {
-  color: var(--color-foreground);
-}
-.breakdown-error button + button {
-  margin-left: 6px;
-}
 .breakdown-notice {
-  background: var(--color-warning-soft);
-  border: 1px solid var(--color-warning-line);
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  background: var(--color-card);
+  border: 1px solid var(--color-line);
   border-radius: var(--radius-control);
   color: var(--color-secondary);
 }
@@ -396,14 +390,6 @@
   display: grid;
   gap: 12px;
   padding: 12px 16px 16px;
-}
-.breakdown-skeleton i {
-  height: 14px;
-  border-radius: var(--radius-chip);
-  background: var(--color-raised);
-}
-.breakdown-skeleton i:nth-child(even) {
-  width: 62%;
 }
 .breakdown-legend,
 .breakdown-legend > span {
@@ -429,9 +415,6 @@
 }
 .breakdown-natural-rows strong > small {
   display: none;
-}
-.breakdown-close-comparison {
-  justify-self: start;
 }
 
 .breakdown-inspector {
@@ -510,12 +493,15 @@
   font-size: var(--text-eyebrow);
   color: var(--color-muted);
 }
-.breakdown-detail-list summary {
-  display: flex;
+.studio-preview .breakdown-detail-list details > summary {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr) auto;
+  width: 100%;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   min-height: var(--control-height);
   cursor: pointer;
+  color: var(--color-foreground);
 }
 .breakdown-detail-list summary::before {
   content: "›";
@@ -524,12 +510,25 @@
 .breakdown-detail-list details[open] summary::before {
   transform: rotate(90deg);
 }
-.breakdown-detail-list summary > span {
-  display: grid;
-  flex: 1;
+.breakdown-detail-list .breakdown-award-caption {
+  grid-column: 3;
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0 6px;
 }
-.breakdown-detail-list summary > strong {
-  margin-left: auto;
+.breakdown-detail-list summary > .breakdown-bar {
+  grid-column: 2 / -1;
+}
+.breakdown-detail-list
+  summary
+  :is(
+    .analysis-symbol-icon,
+    .analysis-symbol-icon .studio-symbol-glyph,
+    .analysis-symbol-icon svg
+  ) {
+  width: 16px;
+  height: 16px;
 }
 .breakdown-detail-list details {
   padding-bottom: 6px;
@@ -556,6 +555,27 @@
 }
 .breakdown-event-row:hover {
   background: var(--color-row-hover);
+}
+.breakdown-event-row strong {
+  margin-inline-end: auto;
+}
+.breakdown-event-row::after {
+  content: "›" / "";
+  color: var(--color-muted);
+}
+.studio-preview .breakdown-exact-toggle {
+  display: inline-block;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline dotted var(--color-muted);
+  text-underline-offset: 3px;
+}
+.breakdown-exact > small {
+  display: block;
+  overflow-wrap: anywhere;
 }
 .breakdown-event-unavailable {
   display: grid;
@@ -630,6 +650,29 @@
 .breakdown-inspector .analysis-event-grid .analysis-symbol-icon {
   margin: auto;
 }
+.breakdown-inspector {
+  --breakdown-event-art: 24px;
+}
+.breakdown-inspector .analysis-event-grid[data-dense="true"] {
+  --breakdown-event-art: 18px;
+}
+.breakdown-inspector
+  .analysis-event-grid
+  :is(
+    .analysis-symbol-icon,
+    .analysis-symbol-icon .studio-symbol-glyph,
+    .analysis-symbol-icon svg
+  ) {
+  width: var(--breakdown-event-art);
+  height: var(--breakdown-event-art);
+}
+.breakdown-inspector
+  .breakdown-inspector-heading
+  .analysis-symbol-icon-lg
+  :is(.studio-symbol-glyph, svg) {
+  width: 30px;
+  height: 30px;
+}
 .breakdown-inspector
   .analysis-event-grid[data-dense="true"]
   .analysis-symbol-icon {
@@ -647,6 +690,14 @@
 }
 
 @media (max-width: 640px) {
+  .breakdown-inspector {
+    --breakdown-event-art: 28px;
+  }
+  .studio-preview
+    .analysis-breakdown
+    button.breakdown-row[aria-pressed="true"] {
+    box-shadow: inset 3px 0 var(--color-action);
+  }
   .analysis-breakdown {
     gap: 12px;
   }

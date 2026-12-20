@@ -11,45 +11,48 @@ import { draftDimensions } from "../../model/grid-dimensions";
 import { isActive } from "../../round-contract/topology";
 import type { CSSProperties, ReactNode } from "react";
 import { approximate } from "../report";
-import { useState } from "react";
+import { createContext, useContext, useState } from "react";
+import { ErrorState } from "../../stage-kit/error-state";
+import { EmptyState } from "../../stage-kit/empty-state";
+import { StrokeIcon } from "../../stage-kit/icons";
+import { StatusIcon } from "../../stage-kit/status-row";
+import type { StatusValue } from "../../stage-kit/status-row";
+
+const RevealExact = createContext(false);
 
 export function BreakdownError({
   title,
+  description,
   error,
   retry,
 }: {
   title: string;
+  description: string;
   error: string;
   retry: () => void;
 }) {
-  const [copied, setCopied] = useState(false);
   return (
-    <div className="breakdown-panel breakdown-error">
-      <div role="alert">
-        <h3>{title}</h3>
-        <p>{error}</p>
-      </div>
-      <div>
-        <button
-          type="button"
-          className="button button-secondary"
-          onClick={retry}
-        >
-          Try again
-        </button>
-        <button
-          type="button"
-          className="button"
-          onClick={() => {
-            void navigator.clipboard.writeText(error).then(
-              () => setCopied(true),
-              () => setCopied(false),
-            );
-          }}
-        >
-          {copied ? "Copied" : "Copy details"}
-        </button>
-      </div>
+    <ErrorState
+      className="breakdown-panel"
+      title={title}
+      description={description}
+      details={error}
+      onRetry={retry}
+    />
+  );
+}
+
+export function BreakdownNotice({
+  status = "attention",
+  children,
+}: {
+  status?: StatusValue;
+  children: ReactNode;
+}) {
+  return (
+    <div role="status" className="breakdown-notice">
+      <StatusIcon status={status} />
+      <div>{children}</div>
     </div>
   );
 }
@@ -227,7 +230,7 @@ export function Facts({
         <div key={label}>
           <dt>{label}</dt>
           <dd>
-            {value}
+            <RevealExact.Provider value>{value}</RevealExact.Provider>
             {detail && <small>{detail}</small>}
           </dd>
         </div>
@@ -240,17 +243,31 @@ export function EmptyBreakdown({
   title,
   children,
   action,
+  showIcon = false,
 }: {
   title: string;
   children: ReactNode;
   action?: ReactNode;
+  showIcon?: boolean;
 }) {
   return (
-    <div className="breakdown-empty">
-      <h3>{title}</h3>
-      <p>{children}</p>
-      {action}
-    </div>
+    <EmptyState
+      className="breakdown-empty"
+      title={
+        <span role="heading" aria-level={3}>
+          {title}
+        </span>
+      }
+      description={children}
+      actions={action}
+      icon={
+        showIcon ? (
+          <StrokeIcon size={21}>
+            <path d="m12 3 9 5-9 5-9-5 9-5Zm-9 9 9 5 9-5M3 16l9 5 9-5" />
+          </StrokeIcon>
+        ) : undefined
+      }
+    />
   );
 }
 
@@ -321,10 +338,40 @@ export function Exact({
   const text = (digits === 4 ? precise : compact).format(
     coefficient * 10 ** scale,
   );
-  return (
-    <span title={`${value.numerator}/${value.denominator}`}>
-      {text}
-      {unit === " pp" ? "" : unit}
+  const reveal = useContext(RevealExact);
+  const [expanded, setExpanded] = useState(false);
+  const fraction = value.numerator + "/" + value.denominator;
+  const display = text + (unit === "%" ? "%" : "");
+  const roundsToZero =
+    value.numerator !== 0n &&
+    text === (digits === 4 ? precise : compact).format(0);
+  return reveal ? (
+    <span className="breakdown-exact">
+      <button
+        type="button"
+        className="breakdown-exact-toggle"
+        title={fraction}
+        aria-expanded={expanded}
+        aria-label={
+          display +
+          (roundsToZero ? ", rounded from a nonzero value" : "") +
+          ", exact fraction"
+        }
+        onClick={() => setExpanded((shown) => !shown)}
+      >
+        {display}
+        {roundsToZero && <sup aria-hidden="true">*</sup>}
+      </button>
+      {expanded && (
+        <small>
+          Exact fraction <bdi>{fraction}</bdi>
+        </small>
+      )}
+    </span>
+  ) : (
+    <span title={fraction} aria-description={"Exact fraction " + fraction}>
+      {display}
+      {roundsToZero && <sup aria-hidden="true">*</sup>}
     </span>
   );
 }

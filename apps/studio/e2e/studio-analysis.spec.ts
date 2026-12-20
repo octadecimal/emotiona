@@ -462,12 +462,31 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
     .click();
   const diversityInspector = utilityPanel(page, "Pool Diversity");
   await expect(diversityInspector.getByText(/\d+\.\d{4}%/u)).toBeVisible();
+  const exactChance = diversityInspector.getByRole("button", {
+    name: /\d+\.\d{4}%.*exact fraction/u,
+  });
+  if (isPhoneViewport(page)) {
+    await exactChance.tap();
+  } else {
+    await exactChance.focus();
+    await exactChance.press("Enter");
+  }
+  await expect(exactChance).toHaveAttribute("aria-expanded", "true");
   await diversityInspector
     .getByRole("button", { name: /Inspect experience event/u })
     .first()
     .click();
   await expect(diversityInspector).toContainText("Grid revealed");
   await closePhonePanelSheet(page);
+  const comparisons: string[] = [];
+  page.on("request", (request) => {
+    if (
+      request.method() === "POST" &&
+      new URL(request.url()).pathname.endsWith("/diversity")
+    ) {
+      comparisons.push(request.url());
+    }
+  });
   await diversity.getByRole("button", { name: "Natural play" }).click();
   await diversity
     .getByRole("button", { name: "Compare natural draws" })
@@ -478,6 +497,14 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
   await expect(
     diversity.getByText("Final weighted pool", { exact: true }),
   ).toBeVisible();
+  const requestsAfterComparison = comparisons.length;
+  expect(requestsAfterComparison).toBeGreaterThan(0);
+  await diversity.getByRole("button", { name: "Ranges", exact: true }).click();
+  await diversity.getByRole("button", { name: "Natural play" }).click();
+  await expect(
+    diversity.getByRole("button", { name: "Compare natural draws" }),
+  ).toBeVisible();
+  expect(comparisons).toHaveLength(requestsAfterComparison);
   await navigation
     .getByRole("button", { name: "Features", exact: true })
     .click();
