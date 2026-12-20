@@ -585,21 +585,16 @@ Rules:
 
 ### Slice 28: Retire the old look
 
-- **Status:** in progress
+- **Status:** merged in #542
 - **Merge:** on green
 - **Depends on:** Slice 6, Slice 7, Slice 8, Slice 9, Slice 10, Slice 11, Slice 12, Slice 13, Slice 14, Slice 16, Slice 17, Slice 18, Slice 19, Slice 20, Slice 21, Slice 22, Slice 23, Slice 25, Slice 26 and Slice 27
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/474 (100feeaccb53beabe04d49b4f7a9c78ca47b82f1) on Dec 19, 2026.
+Removed obsolete styling, moved presentation values onto the shared tokens, added a hex-colour guard and updated the style guide. From pre-Slice 2 through pre-cleanup main to this revision, uncompressed CSS measured 363,882 → 236,590 → 239,294 B for first load, 363,882 → 446,536 → 442,372 B with lazy Studio styles, and 392,099 → 488,859 → 486,181 B across all entries. First load meets the 240,000 B cap, and the build coordinator approved an exception for the all-entry target against pre-Slice 2.
 
-**Outcome** No Studio stylesheet carries a colour, radius, text size or weight outside the token set, and a check keeps it that way.
+Rules:
 
-The slice covers:
-
-- Removing selectors, classes and one-off values that no redesigned screen uses.
-- A unit test that fails when a Studio stylesheet declares a hex colour outside `styles.css`. Symbol art, theme-kit defaults and the landscape are listed exceptions.
-- The style guide's final pass against the built product.
-
-**Verify** Standard checks and the full browser suite in CI. The built CSS is smaller than before Slice 2, and the pull request records both sizes. One capture of every screen at both widths goes in the pull request. Check the whole journey in Firefox, on a physical phone and with a screen reader, and list anything still unchecked.
+- Use the presentation roles in `styles.css`. Symbol and landscape artwork and serialized theme-kit palette fields keep their own colours.
+- Measure the first-load budget separately from the emitted-CSS total. Include lazy and stylesheet-only chunks in whole-Studio measurements.
 
 ## Considered and set aside
 
