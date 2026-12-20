@@ -10,7 +10,7 @@ setup("signs in as the Studio member", async ({ page }) => {
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(
     page.getByRole("heading", {
-      name: "Emotiona Studio",
+      name: "Your games",
       exact: true,
     }),
   ).toBeVisible();

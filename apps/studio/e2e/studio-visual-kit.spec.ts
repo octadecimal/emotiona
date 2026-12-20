@@ -555,7 +555,8 @@ test("carries uploaded artwork and a custom theme from Studio to a signed-out /v
 
   await test.step("duplicate with artwork and logo", async () => {
     await returnToWelcome();
-    await button(welcome, `Duplicate ${title}`).click();
+    await button(welcome, `Actions for ${title}`).click();
+    await button(page, `Duplicate ${title}`).click();
     await button(welcome, `Open ${title} (Copy)`).click();
     await expect(
       page.getByRole("heading", { name: "Game overview" }),

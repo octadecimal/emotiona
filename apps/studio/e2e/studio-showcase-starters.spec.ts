@@ -9,7 +9,6 @@ import {
   playtestTrigger,
   redoDraft,
   undoDraft,
-  utilityPanel,
 } from "./studio-panels";
 
 const button = (page: Page, name: string) =>
@@ -57,11 +56,6 @@ async function openGenerateRunRail(page: Page) {
   await expect(budgetBtn).toBeVisible({ timeout: 30_000 });
   await budgetBtn.click();
   await expect(saved).toBeVisible();
-}
-
-async function openExportSettings(page: Page) {
-  await openUtilityPanel(page, "Inspector");
-  return utilityPanel(page, "Export settings");
 }
 
 async function expectTargetRtp96(page: Page) {
@@ -244,12 +238,16 @@ async function verifyExportReadiness(
 
   if (options?.downloadAndVerify) {
     const { info, archiveName } = options.downloadAndVerify;
-    const settings = await openExportSettings(page);
+    await button(page, "Readiness").click();
+    const checks = page.locator('[data-tour="export-checks"]');
+    const action = button(page, "Verify and download");
+    await expect(checks.getByText("Draft not saved")).toBeVisible();
+    await expect(action).toBeDisabled();
+    await checks.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(action).toBeEnabled();
     const [download] = await Promise.all([
       page.waitForEvent("download", { timeout: 30_000 }),
-      settings
-        .getByRole("button", { name: "Verify and download", exact: true })
-        .click(),
+      action.click(),
     ]);
     await closePhonePanelSheet(page);
     expect(download.suggestedFilename()).toBe("emotiona-rounds.tar");

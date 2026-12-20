@@ -18,7 +18,7 @@ it("shows Development beside the account controls when the build has no stamp", 
     ),
   );
   render(<AuthGate />);
-  await screen.findByRole("heading", { name: "Emotiona Studio" });
+  await screen.findByRole("heading", { name: "Your games" });
   const controls = within(screen.getByRole("navigation", { name: "Account" }));
   expect(controls.getByText("Development", { exact: true })).toBeVisible();
   expect(controls.getByRole("button", { name: "Accounts" })).toBeVisible();

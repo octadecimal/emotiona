@@ -1,5 +1,6 @@
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
+import { sessionDraftTest as test } from "./session-draft-reads";
 import {
   clickStudioHome,
   closePhonePanelSheet,
@@ -15,7 +16,7 @@ import {
 async function openReels(page: Page) {
   await page.goto("/");
   await expect(
-    page.getByRole("heading", { name: "Emotiona Studio", exact: true }),
+    page.getByRole("heading", { name: "Your games", exact: true }),
   ).toBeVisible();
   await page.getByRole("button", { name: "Start 5×3 Lines" }).click();
   await page.getByRole("button", { name: "Reels", exact: true }).click();
@@ -139,20 +140,9 @@ test("redraws the cyclic window during a drag, swaps once and undoes", async ({
 
 test("protects locked stops and keeps copy and lock changes out of existing Studio", async ({
   page,
+  checkSavedGameReads,
 }) => {
   const bank = await openReels(page);
-  const writes: string[] = [];
-  page.on("request", (request) => {
-    if (
-      new URL(request.url()).pathname.startsWith("/api/games") &&
-      request.method() !== "GET"
-    ) {
-      const body = request.postDataJSON() as {
-        operation?: { type?: string };
-      } | null;
-      if (body?.operation?.type !== "list") writes.push(request.method());
-    }
-  });
 
   await bank.getByRole("button", { name: /^Reel 1, stop 3, Diamond/u }).click();
   await page.getByRole("button", { name: "Lock stop", exact: true }).click();
@@ -187,9 +177,9 @@ test("protects locked stops and keeps copy and lock changes out of existing Stud
   await clickStudioHome(page);
   await discard.getByRole("button", { name: "Discard and return" }).click();
   await expect(
-    page.getByRole("heading", { name: "Emotiona Studio", exact: true }),
+    page.getByRole("heading", { name: "Your games", exact: true }),
   ).toBeVisible();
-  expect(writes).toEqual([]);
+  await checkSavedGameReads();
 });
 
 test("resizes mixed reels, wraps them by the same delta and protects each reel's constraints", async ({

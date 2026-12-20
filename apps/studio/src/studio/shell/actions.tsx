@@ -1,8 +1,10 @@
 import * as Popover from "@radix-ui/react-popover";
 import { useLayoutEffect } from "react";
-import { useStudioValue } from "../../model/draft";
+import { signal, useStudioValue } from "../../model/draft";
+import type { StudioDraft } from "../../model/draft";
 import type {
   EditorProps,
+  Stage,
   StudioRegistry,
   StageAction,
   StageActions,
@@ -24,6 +26,19 @@ export function hasStagePendingRecovery<Draft>(
     draft.pendingEditor() === stage &&
     registry.editors[stage]?.ownsPendingEdit?.(draft) === true
   );
+}
+
+const noActionState = signal(undefined);
+
+export function useStageActionState<Draft>(
+  registry: StudioRegistry<Draft>,
+  draft: StudioDraft<Draft>,
+  stage: Stage | undefined,
+) {
+  const source = stage
+    ? registry.editors[stage]?.actionState?.(draft)
+    : undefined;
+  useStudioValue(source ?? noActionState);
 }
 
 /** The slot and command palette share capability checks and shell navigation. */
@@ -57,6 +72,7 @@ export function resolveStageActions<Draft>(
   const result: StageActions = {
     ...actions,
     primary: disabled(actions.primary),
+    ...(actions.palette ? { palette: actions.palette.map(disabled) } : {}),
   };
   if (!actions.secondary) return result;
   const [first, second] = actions.secondary;
@@ -82,8 +98,13 @@ export function StageActionSlot<Draft>({
   const { draft } = editorProps;
   useStudioValue(draft.mode);
   useStudioValue(draft.selection);
-  useStudioValue(draft.pending);
+  const pending = useStudioValue(draft.pending);
   useStudioValue(draft.revision);
+  useStageActionState(
+    registry,
+    draft,
+    playtest ? undefined : editorProps.stage,
+  );
   const actions = playtest
     ? undefined
     : resolveStageActions(registry, editorProps);
@@ -103,6 +124,7 @@ export function StageActionSlot<Draft>({
     <ActionSlot
       actions={actions}
       phone={phone}
+      disabled={pending}
       pendingRecovery={hasStagePendingRecovery(registry, editorProps)}
     />
   ) : null;
@@ -127,29 +149,25 @@ function Secondary({ action, phone }: { action: StageAction; phone: boolean }) {
 function ActionSlot({
   actions,
   phone,
+  disabled,
   pendingRecovery,
 }: {
   actions: StageActions;
   phone: boolean;
+  disabled: boolean;
   pendingRecovery: boolean;
 }) {
-  const { primary, running } = actions;
+  const { primary, accessory, running } = actions;
   const secondary = actions.secondary?.filter((action): action is StageAction =>
     Boolean(action && (!phone || !action.desktopOnly)),
   );
   const inline = phone && pendingRecovery;
-  const buttons = secondary?.map(
-    (action) =>
-      action && (
-        <Secondary
-          key={action.label}
-          action={action}
-          phone={phone && !inline}
-        />
-      ),
-  );
+  const buttons = secondary?.map((action) => (
+    <Secondary key={action.label} action={action} phone={phone && !inline} />
+  ));
   return (
     <div className={phone ? "studio-shell-dock" : "studio-shell-actions"}>
+      {accessory?.({ phone, disabled })}
       {phone && secondary?.length && !inline ? (
         <Popover.Root>
           <Popover.Trigger

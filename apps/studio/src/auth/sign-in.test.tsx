@@ -12,7 +12,6 @@ import {
   resetMotionSyncForTests,
   resetPreferences,
 } from "../preferences";
-import { SHOWCASE_HANDOFF_KEY } from "../showcase/handoff";
 import {
   DEFAULT_SIGN_IN_CYCLE_MS,
   SIGN_IN_CAROUSEL_SLIDES,
@@ -265,6 +264,6 @@ describe("sign-in page", () => {
     fireEvent.click(screen.getByRole("button", { name: "Pause carousel" }));
     await fillAndSubmit(user);
     await waitFor(() => expect(rootNav.replace).toHaveBeenCalledWith("/"));
-    expect(sessionStorage.getItem(SHOWCASE_HANDOFF_KEY)).toBeNull();
+    expect(sessionStorage.length).toBe(0);
   });
 });

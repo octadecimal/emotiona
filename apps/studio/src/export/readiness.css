@@ -1,0 +1,423 @@
+.studio-export-readiness,
+.studio-export-readiness-package {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+.studio-export-readiness-run,
+.studio-export-readiness-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.studio-export-readiness-run[data-shell] {
+  display: none;
+}
+
+.studio-preview .studio-export-readiness-picker {
+  width: 124px;
+  height: var(--control-height);
+  padding: 0 9px;
+  border: 1px solid var(--color-line-strong);
+  border-radius: var(--radius-control);
+  background: var(--color-input);
+  font-size: var(--text-label);
+  font-weight: var(--font-weight-medium);
+}
+
+.studio-export-download-icon {
+  order: -1;
+  width: 14px;
+  height: 14px;
+}
+
+.studio-export-verdict {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 16px;
+}
+
+.studio-export-verdict-state {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  gap: 16px;
+  min-width: 0;
+}
+
+.studio-export-verdict .studio-export-verdict-mark {
+  width: 44px;
+  height: 44px;
+}
+
+.studio-export-verdict-mark::before {
+  width: 24px;
+  height: 24px;
+}
+
+.studio-export-readiness .ui-label,
+.studio-export-readiness-package .ui-label {
+  margin: 0;
+}
+
+.studio-export-readiness-figures {
+  display: grid;
+  grid-template-columns: repeat(3, auto);
+  gap: 16px;
+  margin: 0;
+}
+
+.studio-export-readiness-figures > div {
+  padding-left: 20px;
+  border-left: 1px solid var(--color-line);
+}
+
+.studio-export-readiness-figures dd {
+  margin: 0;
+  font-size: var(--text-figure);
+  font-weight: var(--font-weight-bold);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+
+.studio-export-readiness-panel .ui-panel-header {
+  justify-content: space-between;
+}
+
+.studio-export-readiness-panel .ui-panel-body {
+  padding-bottom: 4px;
+}
+
+.studio-export-readiness-check + .studio-export-readiness-check,
+.studio-export-readiness-save + .studio-export-readiness-check,
+.studio-export-readiness-save {
+  border-top: 1px solid var(--color-line);
+}
+
+.studio-export-readiness-check summary {
+  width: 100%;
+  list-style: none;
+  cursor: pointer;
+  font-weight: var(--font-weight-normal);
+}
+
+.studio-export-readiness-check summary::-webkit-details-marker {
+  display: none;
+}
+
+.studio-export-readiness-check summary:hover {
+  background: var(--color-row-hover);
+}
+
+.studio-export-readiness-check .ui-status-row,
+.studio-export-readiness-save.ui-status-row {
+  min-height: 44px;
+  padding: 0;
+  gap: 8px;
+  background: none;
+  border-radius: 0;
+}
+
+.studio-export-readiness-panel .ui-status-row-main {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.studio-export-readiness-panel .ui-status-row-value {
+  color: var(--color-secondary);
+  text-align: end;
+}
+
+.studio-export-readiness-panel .ui-status-row-value[data-emphasis="attention"] {
+  color: var(--color-warning);
+}
+
+.studio-export-check-arrow {
+  color: var(--color-muted);
+  font-size: 18px;
+  line-height: 1;
+}
+
+.studio-export-readiness-check[open] .studio-export-check-arrow {
+  transform: rotate(90deg);
+}
+
+.studio-export-check-evidence {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+}
+
+.studio-export-readiness-check .studio-export-check-evidence {
+  margin: 0 0 12px 28px;
+}
+
+.studio-export-check-evidence p {
+  margin: 0;
+}
+
+.studio-export-check-odds {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.studio-export-check-odds :is(th, td) {
+  padding: 3px 0 3px 12px;
+  text-align: end;
+}
+
+.studio-export-check-odds th {
+  font-weight: inherit;
+}
+
+.studio-export-check-odds thead {
+  color: var(--color-muted);
+  font-size: var(--text-label);
+}
+
+.studio-export-check-odds :is(th, td):first-child {
+  padding-left: 0;
+  text-align: start;
+}
+
+.studio-export-readiness-package :is(fieldset, ul) {
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+  border: 0;
+  list-style: none;
+}
+
+.studio-export-package-type .ui-segments {
+  display: flex;
+  flex: 1;
+}
+
+.studio-export-package-type-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: var(--control-height);
+}
+
+.studio-export-package-type-line > .ui-label {
+  flex: 0 1 104px;
+}
+
+.studio-export-package-kind {
+  flex: 1;
+  cursor: pointer;
+}
+
+.studio-export-package-kind,
+.studio-export-package-option {
+  position: relative;
+}
+
+.studio-export-readiness-package .studio-export-package-input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: inherit;
+}
+
+.studio-export-package-kind .button {
+  justify-content: center;
+  width: 100%;
+  padding-inline: 6px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--color-secondary);
+}
+
+.studio-export-package-kind input:checked + .button {
+  color: var(--color-foreground);
+  background: var(--color-raised);
+}
+
+.studio-export-package-kind input:disabled + .button,
+.studio-export-package-option:has(input:disabled) {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.studio-export-package-kind input:focus-visible + .button,
+.studio-export-package-option:has(input:focus-visible) {
+  outline: 2px solid var(--color-action);
+  outline-offset: 2px;
+}
+
+.studio-export-package-option,
+.studio-export-package-contents li {
+  display: flex;
+  min-height: 32px;
+  align-items: center;
+  gap: 8px;
+}
+
+.studio-export-package-option {
+  justify-content: space-between;
+  cursor: pointer;
+}
+
+.studio-export-readiness-package .studio-export-readiness-links {
+  gap: 4px;
+}
+
+.studio-export-readiness-package .studio-export-readiness-links .button {
+  padding-inline: 8px;
+}
+
+.studio-export-package-toggle {
+  position: relative;
+  flex: none;
+  width: 36px;
+  height: 20px;
+  border-radius: 99px;
+  background: var(--color-line-strong);
+}
+
+.studio-export-package-toggle::before {
+  position: absolute;
+  inset: 2px auto 2px 2px;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: var(--color-muted);
+  content: "";
+}
+
+.studio-export-package-option input:checked ~ .studio-export-package-toggle {
+  background: var(--color-secondary);
+}
+
+.studio-export-package-option
+  input:checked
+  ~ .studio-export-package-toggle::before {
+  right: 2px;
+  left: auto;
+  background: var(--color-canvas);
+}
+
+.studio-export-package-contents li {
+  border-top: 1px solid var(--color-line);
+}
+
+.studio-export-package-contents svg {
+  flex: none;
+  color: var(--color-muted);
+}
+
+.studio-export-package-contents .ui-label {
+  margin-left: auto;
+  text-align: end;
+}
+
+@media (width <= 640px) {
+  .studio-export-readiness {
+    gap: 14px;
+  }
+
+  .studio-export-readiness-run[data-shell] {
+    display: flex;
+    justify-content: space-between;
+    padding-top: 14px;
+  }
+
+  .studio-shell.is-phone:has(
+      .studio-preview-work[data-stage="export"] .studio-export-readiness
+    )
+    .studio-shell-shead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .studio-export-verdict {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0;
+    padding: 0;
+  }
+
+  .studio-export-verdict-state {
+    padding: 14px;
+    gap: 12px;
+  }
+
+  .studio-export-readiness-figures {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0;
+    border-top: 1px solid var(--color-line);
+  }
+
+  .studio-export-readiness-figures > div {
+    padding: 10px 12px;
+  }
+
+  .studio-export-readiness-figures > div:first-child {
+    border-left: 0;
+  }
+
+  .studio-export-readiness-figures dd {
+    font-size: 20px;
+  }
+
+  .studio-export-readiness-panel :is(.ui-panel-header, .ui-panel-body) {
+    padding-inline: 14px;
+  }
+
+  .studio-export-readiness-panel .ui-panel-header {
+    min-height: 44px;
+  }
+
+  .studio-export-readiness-panel .ui-panel-header p {
+    display: none;
+  }
+
+  .studio-export-readiness-panel .ui-panel-body > :first-child {
+    border-top: 1px solid var(--color-line);
+  }
+
+  .studio-export-readiness-check .ui-status-row,
+  .studio-export-readiness-save.ui-status-row {
+    min-height: 56px;
+  }
+
+  .studio-export-readiness-panel .ui-status-row-main {
+    flex-direction: column;
+    align-items: start;
+    gap: 2px;
+  }
+
+  .studio-export-readiness-panel .ui-status-row-value {
+    text-align: start;
+  }
+
+  .studio-export-package-option {
+    min-height: 44px;
+  }
+
+  .studio-export-package-toggle {
+    width: 44px;
+    height: 26px;
+  }
+
+  .studio-export-package-contents li {
+    min-height: 40px;
+  }
+}
