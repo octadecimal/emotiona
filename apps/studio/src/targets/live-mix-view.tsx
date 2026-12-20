@@ -23,6 +23,7 @@ import type { LinesAllocationLedger } from "../model/lines-allocation";
 import { mixHitRate, sameValue } from "../model/live-mix";
 import { MaximumReturnControl } from "./maximum-return-control";
 import {
+  clearFeatureTarget,
   FeatureContributions,
   featureTargetName,
   targetFeatures,
@@ -379,6 +380,8 @@ export function LiveMix({
               openStage("game");
             }}
             canAddFeature={available.includes("game")}
+            onClearFeature={() => clearFeatureTarget(draft)}
+            disabled={pending}
           />
           <RoundPartitionView
             authoring={authoring}

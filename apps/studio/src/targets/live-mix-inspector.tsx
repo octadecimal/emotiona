@@ -48,8 +48,10 @@ import {
   maxRoundTargets,
 } from "../model/round-target-intent";
 import {
+  clearFeatureTarget,
   contributionColor,
   featureTargetName,
+  isFeatureMixRequest,
   targetFeatures,
 } from "./feature-contributions";
 import { RoundInspectorOutlet } from "./round-inspector";
@@ -599,20 +601,6 @@ function TargetControls<Draft extends TargetDraft>({
   );
 }
 
-function isFeatureMixRequest(request: {
-  constraints: readonly { scope?: unknown; metric: string; relation: string }[];
-}) {
-  return (
-    request.constraints.length > 0 &&
-    request.constraints.every(
-      (c) =>
-        !c.scope &&
-        c.relation === "=" &&
-        (c.metric === "visits" || c.metric === "bonus"),
-    )
-  );
-}
-
 function FeatureTargetControls({
   draft,
   available,
@@ -724,20 +712,6 @@ function FeatureTargetControls({
       return withActiveTargets(value, {
         ...currentMix,
         roundTargets: [...remaining, request],
-      });
-    });
-  }
-
-  function clearFeatureTarget() {
-    draft.edit("Clear feature contribution", (value) => {
-      const { roundTargets, ...rest } = resolveActiveTargets(value).mix;
-      const remaining = (roundTargets ?? []).filter(
-        (entry) => !isFeatureMixRequest(entry),
-      );
-      if (remaining.length === roundTargets?.length) return value;
-      return withActiveTargets(value, {
-        ...rest,
-        ...(remaining.length ? { roundTargets: remaining } : {}),
       });
     });
   }
@@ -906,7 +880,7 @@ function FeatureTargetControls({
           type="button"
           className="button button-secondary"
           disabled={pending}
-          onClick={clearFeatureTarget}
+          onClick={() => clearFeatureTarget(draft)}
         >
           Clear feature target
         </button>

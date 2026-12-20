@@ -567,3 +567,21 @@
     border-top: 1px solid var(--color-line);
   }
 }
+.studio-round-payout-table.studio-round-payouts-in-sheet {
+  margin: 0;
+}
+
+.studio-round-payouts-in-sheet button.studio-round-pay-row {
+  grid-template-columns: minmax(0, 1fr) repeat(4, auto);
+  padding-inline: 0;
+}
+
+.studio-round-payouts-in-sheet .studio-round-exact-row > :first-child {
+  padding-left: 0;
+}
+.studio-round-check .studio-round-evidence-summary {
+  padding: 10px 16px;
+  border-top: 1px solid var(--color-line);
+  border-radius: 0;
+  background: transparent;
+}

@@ -135,7 +135,7 @@ async function replaySeeds(page: Page, seeds?: string) {
       .fill(seeds);
   await fields
     .getByRole("button", {
-      name: seeds === undefined ? "Replay selected run seeds" : "Replay seeds",
+      name: seeds === undefined ? "Use run seeds" : "Replay seeds",
       exact: true,
     })
     .click();
@@ -275,6 +275,25 @@ test("replays an attainable editable Free Spins mix from a verified selected gen
   await expect(
     panel.locator('dl[aria-label="Complete-round metrics"] dd'),
   ).toHaveText(["18", "78", "26%", "3×", "0", "1.7784"]);
+  await panel.getByRole("button", { name: /^Below 10×/u }).click();
+  const payouts = isPhoneViewport(page)
+    ? utilityPanel(page, "Inspector")
+    : panel;
+  await payouts.getByRole("button", { name: /^exactly 3×/u }).click();
+  const payout = utilityPanel(page, "Inspector");
+  await expect(
+    payout.getByRole("heading", { name: "3× payout" }),
+  ).toBeVisible();
+  await expect(
+    payout.getByText("Free Spins wins only", { exact: true }),
+  ).toBeVisible();
+  if (isPhoneViewport(page)) {
+    await payout.getByRole("button", { name: "Back to Below 10×" }).click();
+    await expect(
+      payout.getByRole("button", { name: /^exactly 2×/u }),
+    ).toBeVisible();
+  }
+  await closePhonePanelSheet(page);
 
   await page.getByRole("button", { name: "Continue to Generate" }).click();
   await page.getByRole("button", { name: "Extend budget" }).click();

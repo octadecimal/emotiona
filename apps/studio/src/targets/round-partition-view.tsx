@@ -233,6 +233,7 @@ function ActiveTargets({
   active,
   checked = false,
   check,
+  evidenceDetails,
   inspector,
   featureName,
 }: {
@@ -241,6 +242,7 @@ function ActiveTargets({
   active: boolean;
   checked?: boolean;
   check?: ReactNode;
+  evidenceDetails?: ReactNode;
   inspector?: RoundInspector | undefined;
   featureName: string;
 }) {
@@ -257,6 +259,7 @@ function ActiveTargets({
       ledger={ledger}
       active={active}
       check={check}
+      evidenceDetails={evidenceDetails}
       inspector={inspector}
       featureName={featureName}
     />
@@ -270,6 +273,7 @@ function RoundTargets({
   ledger,
   active,
   check,
+  evidenceDetails,
   actions,
   inspector,
   featureName = "Free Spins",
@@ -280,6 +284,7 @@ function RoundTargets({
   ledger?: LinesAllocationLedger;
   active: boolean;
   check?: ReactNode;
+  evidenceDetails?: ReactNode;
   actions?: ReactNode;
   inspector?: RoundInspector | undefined;
   featureName?: string;
@@ -384,7 +389,7 @@ function RoundTargets({
             >
               {trial.requests.map((item, index) => {
                 const id = requestKey(item, index);
-                const { label, scope, value } = roundTargetRow(
+                const { label, scope, value, featureTarget } = roundTargetRow(
                   item,
                   featureName,
                 );
@@ -396,7 +401,11 @@ function RoundTargets({
                         className="studio-round-request-row"
                         aria-pressed={requestIndex === index}
                         onClick={() =>
-                          inspector.inspect({ kind: "round-request", id })
+                          inspector.inspect(
+                            featureTarget
+                              ? { kind: "feature-target", id: "feature" }
+                              : { kind: "round-request", id },
+                          )
                         }
                       >
                         <span>{label}</span>
@@ -529,6 +538,7 @@ function RoundTargets({
               />
             )}
           </div>
+          {evidenceDetails}
         </section>
       )}
     </>
@@ -544,6 +554,7 @@ function roundTargetRow(request: TargetRequest, name: string) {
   )?.value;
   if (visits?.numerator && bonus && request.constraints.length === 2) {
     return {
+      featureTarget: true,
       label: `${name === "All features" ? "Feature" : name} entry and average`,
       scope: "All paid rounds",
       value: `1 in ${decimalText(quotient({ numerator: 1n, denominator: 1n }, visits), 1n, 4)} · ${decimalText(quotient(bonus, visits))}×`,
@@ -753,7 +764,7 @@ function EvidencePanel({
             formNoValidate
             value="retained"
           >
-            Replay selected run seeds
+            Use run seeds
           </button>
         )}
       </div>
@@ -811,8 +822,15 @@ function EvidencePanel({
           {error}
         </p>
       )}
+    </>
+  );
+  const evidenceDetails = (
+    <>
       {value && (
-        <div className="studio-round-status" role="status">
+        <div
+          className="studio-round-status studio-round-evidence-summary"
+          role="status"
+        >
           <p>
             {value.rounds.length} complete{" "}
             {value.rounds.length === 1 ? "round" : "rounds"}.{" "}
@@ -876,13 +894,19 @@ function EvidencePanel({
       active
       checked={Boolean(value)}
       check={check}
+      evidenceDetails={evidenceDetails}
       featureName={featureName}
       inspector={inspector}
     />
   ) : (
     <ExampleTrials
       rounds={value?.rounds ?? noRounds}
-      check={check}
+      check={
+        <>
+          {check}
+          {evidenceDetails}
+        </>
+      }
       checked={Boolean(value)}
     />
   );

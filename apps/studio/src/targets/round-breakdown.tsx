@@ -205,6 +205,52 @@ export function RoundBreakdown({
     inspector?.selected?.kind === "round-payout"
       ? payouts.find(({ amount }) => String(amount) === inspector.selected?.id)
       : undefined;
+  const payoutRanges = ledger
+    ? [
+        {
+          index: -1,
+          label: "No win",
+          items: payouts.filter(({ amount }) => amount === 0n),
+        },
+        ...ledger.ranges.map(({ remainder }, index) => ({
+          index,
+          label: rangeLabel(ledger, index),
+          items: payouts.filter(
+            ({ amount }) =>
+              amount >= remainder.lower &&
+              (remainder.includesUpper
+                ? amount <= remainder.upper
+                : amount < remainder.upper),
+          ),
+        })),
+      ].filter(({ items }) => items.length > 0)
+    : [];
+  const rangeInSheet =
+    inspector?.selected?.kind === "round-range"
+      ? payoutRanges.find(
+          ({ index }) => String(index) === inspector.selected?.id,
+        )
+      : undefined;
+  const currentRange =
+    activePayout &&
+    payoutRanges.find(({ items }) => items.includes(activePayout));
+
+  function exactRow(item: Payout) {
+    return (
+      <button
+        key={String(item.amount)}
+        type="button"
+        className="studio-round-pay-row studio-round-exact-row"
+        aria-pressed={activePayout === item}
+        onClick={() =>
+          inspector?.inspect({ kind: "round-payout", id: String(item.amount) })
+        }
+      >
+        <span>exactly {multiplier(item.amount)}</span>
+        <PayoutValues items={[item]} />
+      </button>
+    );
+  }
   return (
     <>
       <dl className="studio-round-stats" aria-label="Complete-round metrics">
@@ -304,68 +350,70 @@ export function RoundBreakdown({
             <span>Avg pay</span>
             <span>Seeds</span>
           </div>
-          {[
-            {
-              index: -1,
-              label: "No win",
-              items: payouts.filter(({ amount }) => amount === 0n),
-            },
-            ...ledger.ranges.map(({ remainder }, index) => ({
-              index,
-              label: rangeLabel(ledger, index),
-              items: payouts.filter(
-                ({ amount }) =>
-                  amount >= remainder.lower &&
-                  (remainder.includesUpper
-                    ? amount <= remainder.upper
-                    : amount < remainder.upper),
-              ),
-            })),
-          ]
-            .filter(({ items }) => items.length > 0)
-            .map(({ index, label, items }) => (
-              <div key={index}>
-                <button
-                  type="button"
-                  className="studio-round-pay-row"
-                  aria-expanded={openRange === index}
-                  onClick={() =>
-                    setOpenRange(openRange === index ? undefined : index)
+          {payoutRanges.map(({ index, label, items }) => (
+            <div key={index}>
+              <button
+                type="button"
+                className="studio-round-pay-row"
+                aria-expanded={phone ? undefined : openRange === index}
+                aria-pressed={
+                  phone
+                    ? rangeInSheet?.index === index ||
+                      currentRange?.index === index
+                    : undefined
+                }
+                aria-haspopup={phone ? "dialog" : undefined}
+                onClick={() => {
+                  if (phone) {
+                    const only = items.length === 1 ? items[0] : undefined;
+                    inspector.inspect(
+                      only
+                        ? { kind: "round-payout", id: String(only.amount) }
+                        : { kind: "round-range", id: String(index) },
+                    );
+                  } else {
+                    setOpenRange(openRange === index ? undefined : index);
                   }
-                >
-                  <span>
-                    <i
-                      aria-hidden="true"
-                      style={{ backgroundColor: rangeColor(index) }}
-                    />
-                    {label}
-                  </span>
-                  <PayoutValues items={items} />
-                </button>
-                {openRange === index &&
-                  items.map((item) => (
-                    <button
-                      key={String(item.amount)}
-                      type="button"
-                      className="studio-round-pay-row studio-round-exact-row"
-                      aria-pressed={activePayout === item}
-                      onClick={() =>
-                        inspector.inspect({
-                          kind: "round-payout",
-                          id: String(item.amount),
-                        })
-                      }
-                    >
-                      <span>exactly {multiplier(item.amount)}</span>
-                      <PayoutValues items={[item]} />
-                    </button>
-                  ))}
+                }}
+              >
+                <span>
+                  <i
+                    aria-hidden="true"
+                    style={{ backgroundColor: rangeColor(index) }}
+                  />
+                  {label}
+                </span>
+                <PayoutValues items={items} />
+              </button>
+              {!phone && openRange === index && items.map(exactRow)}
+            </div>
+          ))}
+          {rangeInSheet && (
+            <RoundInspectorPortal draft={inspector.draft}>
+              <h3 className="ui-heading">{rangeInSheet.label}</h3>
+              <div className="studio-round-payout-table studio-round-payouts-in-sheet">
+                {rangeInSheet.items.map(exactRow)}
               </div>
-            ))}
+            </RoundInspectorPortal>
+          )}
           {inspector.selected?.kind === "round-payout" && (
             <RoundInspectorPortal draft={inspector.draft}>
               {activePayout ? (
                 <>
+                  {phone && currentRange && currentRange.items.length > 1 && (
+                    <button
+                      type="button"
+                      className="button button-secondary"
+                      onClick={() =>
+                        inspector.inspect({
+                          kind: "round-range",
+                          id: String(currentRange.index),
+                        })
+                      }
+                    >
+                      Back to {currentRange.label}
+                    </button>
+                  )}
                   <h3 className="ui-heading">
                     {multiplier(activePayout.amount)} payout
                   </h3>

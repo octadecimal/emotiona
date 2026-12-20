@@ -316,3 +316,14 @@
     margin-left: 0;
   }
 }
+.studio-feature-orphan {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 0 16px 12px;
+}
+
+.studio-feature-orphan .studio-mix-feedback {
+  flex-basis: 100%;
+  margin: 0;
+}

@@ -1,4 +1,10 @@
 import { useId } from "react";
+import {
+  resolveActiveTargets,
+  withActiveTargets,
+} from "../model/active-targets";
+import type { StudioDraft } from "../model/draft";
+import type { TargetRequest } from "../model/round-target-intent";
 import { useDisplayFormatters } from "../preferences/format";
 import {
   decimalText,
@@ -9,6 +15,32 @@ import type { AllocationFraction } from "../round-contract/allocation-fraction";
 import { lessThan } from "../round-contract/allocation-fraction";
 import { StrokeIcon } from "../stage-kit/icons";
 import "./feature-contributions.css";
+
+export function isFeatureMixRequest(request: TargetRequest) {
+  return (
+    request.constraints.length > 0 &&
+    request.constraints.every(
+      (constraint) =>
+        !constraint.scope &&
+        constraint.relation === "=" &&
+        (constraint.metric === "visits" || constraint.metric === "bonus"),
+    )
+  );
+}
+
+export function clearFeatureTarget(draft: StudioDraft<LinesDraft>) {
+  draft.edit("Clear feature contribution", (value) => {
+    const { roundTargets, ...mix } = resolveActiveTargets(value).mix;
+    const remaining = (roundTargets ?? []).filter(
+      (request) => !isFeatureMixRequest(request),
+    );
+    if (remaining.length === (roundTargets?.length ?? 0)) return value;
+    return withActiveTargets(value, {
+      ...mix,
+      ...(remaining.length ? { roundTargets: remaining } : {}),
+    });
+  });
+}
 
 export function targetFeatures(value: LinesDraft) {
   const describe = (
@@ -46,6 +78,8 @@ export function FeatureContributions({
   onSelect,
   onAddFeature,
   canAddFeature,
+  onClearFeature,
+  disabled,
 }: {
   features: ReturnType<typeof targetFeatures>;
   summary: Summary;
@@ -56,6 +90,8 @@ export function FeatureContributions({
   onSelect: (id: "base" | "feature") => void;
   onAddFeature: () => void;
   canAddFeature: boolean;
+  onClearFeature: () => void;
+  disabled: boolean;
 }) {
   const title = useId();
   const { formatFractionPercent } = useDisplayFormatters();
@@ -186,10 +222,30 @@ export function FeatureContributions({
           </p>
         )}
         {noFeatures && summary.targeted && (
-          <p className="studio-mix-feedback bad" role="status">
-            This game has no features. Add a feature to check the saved target,
-            or clear it in the inspector.
-          </p>
+          <div className="studio-feature-orphan">
+            <p className="studio-mix-feedback bad" role="status">
+              This game has no features. Add a feature to check the saved
+              target, or clear it here.
+            </p>
+            {canAddFeature && (
+              <button
+                type="button"
+                className="button button-secondary"
+                disabled={disabled}
+                onClick={onAddFeature}
+              >
+                Add a feature
+              </button>
+            )}
+            <button
+              type="button"
+              className="button button-secondary"
+              disabled={disabled}
+              onClick={onClearFeature}
+            >
+              Clear feature target
+            </button>
+          </div>
         )}
         <div className="studio-payout-bars">
           <div className="studio-payout-bar">
@@ -287,7 +343,7 @@ export function FeatureContributions({
           </ul>
         )}
       </section>
-      {noFeatures && (
+      {noFeatures && !summary.targeted && (
         <section className="ui-panel studio-feature-empty">
           <div className="studio-feature-empty-icon">
             <StrokeIcon size={20}>
