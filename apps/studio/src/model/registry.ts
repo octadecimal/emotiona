@@ -134,7 +134,13 @@ export interface StageActions {
   readonly running?: boolean;
 }
 
+export interface StageHeading {
+  readonly badge?: string;
+  readonly badgeTone?: "good";
+}
+
 export interface StudioEditor<Draft> {
+  readonly heading?: (draft: StudioDraft<Draft>) => StageHeading | undefined;
   /** Stable per-draft source for actions and subtitles that change between edits. */
   readonly actionState?: (draft: StudioDraft<Draft>) => {
     readonly get: () => unknown;
@@ -194,10 +200,6 @@ export interface StudioRegistry<Draft> {
   readonly footerSummary?: (
     draft: StudioDraft<Draft>,
   ) => StudioFooterSummary | undefined;
-  readonly stageBadge?: (
-    draft: StudioDraft<Draft>,
-    stage: Stage,
-  ) => string | undefined;
   readonly stageSubtitle?: (
     draft: StudioDraft<Draft>,
     source: StudioSource,

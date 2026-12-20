@@ -328,6 +328,18 @@ test("sweeps 5-point paytable grids with deduplication, inspection, reproduction
   const nav = page.getByRole("navigation", { name: "Analysis views" });
   await nav.getByRole("button", { name: "Parameter sweep" }).click();
   const sweep = page.getByRole("region", { name: "Parameter Sweep" });
+  await expect(
+    page.getByRole("heading", { name: "Parameter sweep", level: 1 }),
+  ).toBeVisible();
+  const exploration = page.getByText("Exploration only", { exact: true });
+  await expect(exploration).toBeVisible();
+  await expect(exploration).not.toHaveClass(/ui-chip-good/u);
+  await expect(
+    page.getByText(
+      "One parameter varies; the plan and seed stream stay fixed.",
+      { exact: true },
+    ),
+  ).toBeVisible();
   if (!isPhoneViewport(page)) {
     const original = page.viewportSize();
     await page.setViewportSize({ width: 1100, height: 800 });
@@ -496,6 +508,7 @@ test("sweeps 5-point paytable grids with deduplication, inspection, reproduction
   await expect(
     page.getByRole("heading", { level: 1, name: "Compare runs" }),
   ).toBeVisible();
+  await expect(exploration).toHaveCount(0);
   await nav.getByRole("button", { name: "Parameter sweep" }).click();
   await expect(
     sweep.getByRole("heading", { name: "Center reproduction · 0.5×" }),

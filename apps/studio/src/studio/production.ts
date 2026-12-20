@@ -115,6 +115,10 @@ const generateEditor = {
 const analyzeEditor = {
   actionState: analyzeActionState,
   actions: analyzeActions,
+  heading: (draft) =>
+    analyzeView(draft).get() === "Parameter Sweep"
+      ? { badge: "Exploration only" }
+      : undefined,
   requires: ["lines-analysis"],
   View: onDemand(async () => (await import("../analysis/analyze")).Analyze),
   sections: {
@@ -381,11 +385,6 @@ export const studioRegistry: StudioRegistry<LinesDraft> = {
       targetRtp: percent(ledger.contribution),
       hitRate: percent(mixHitRate(ledger)),
     };
-  },
-  stageBadge(draft, stage) {
-    return stage === "analyze" && analyzeView(draft).get() === "Parameter Sweep"
-      ? "Exploration only"
-      : undefined;
   },
   stageSubtitle(draft, source, stage) {
     if (stage === "analyze") {
