@@ -19,6 +19,7 @@ import { fitSession } from "../fit/fit-session";
 import { FitView } from "../optimize/fit-view";
 import { StudioViewerProvider } from "../stage-kit/viewer";
 import { StudioHost } from "./host";
+import type { PreviewHistoryProps } from "./host";
 import { StudioSavedGameIdProvider } from "../stage-kit/saved-game-id";
 import {
   StageInspectorHostProvider,
@@ -26,13 +27,14 @@ import {
   StageInspectorScopeProvider,
   useStageInspectorHost,
 } from "../stage-kit/inspector-slot";
-import type { Stage } from "../model/registry";
+import type { Stage, StudioRegistry } from "../model/registry";
 import {
   decodeLinesDraft,
   draftDimensions,
   linesAuthoringJson,
   resizeDraftDimensions,
 } from "../model/lines-draft";
+import type { LinesDraft } from "../model/lines-draft";
 import { orchardLines } from "../model/lines-starter";
 import { onDemand } from "./on-demand";
 import { studioRegistry } from "./production";
@@ -44,7 +46,7 @@ import {
   createPreviewPersistence,
   dedupeOwnedGames,
 } from "./saved-history";
-import { DraftHistorySlot } from "./shell";
+import { DraftHistorySlot, StudioShell } from "./shell";
 import { extractDraftAssetIds, themePresets } from "../model/theme-kit";
 
 function deferred<T>() {
@@ -1647,6 +1649,107 @@ describe("a tour that is still loading when a saved game opens", () => {
 });
 
 describe("SavedHistory in-draft lifecycle and cross-tab recovery", () => {
+  it("keeps the Export save action and the shortcut wired to the same draft", async () => {
+    const user = userEvent.setup();
+    const server = createMockGamesServer([]);
+    const draft = createStudioDraft(
+      decodeLinesDraft(orchardLines),
+      decodeLinesDraft,
+      "base",
+    );
+    const persistence = createPreviewPersistence(OWNER, () => null);
+    const registry: StudioRegistry<LinesDraft> = {
+      ...studioRegistry,
+      editors: {
+        export: {
+          requires: [],
+          View: ({ draftSave }) =>
+            draftSave && (
+              <button
+                type="button"
+                disabled={draftSave.disabled}
+                onClick={draftSave.save}
+              >
+                Save from Readiness
+              </button>
+            ),
+        },
+      },
+    };
+    function Workspace() {
+      const [saved, setSaved] =
+        useState<PreviewHistoryProps<LinesDraft>["saved"]>();
+      const source = studioRegistry.sources[1]!;
+      return (
+        <StudioShell
+          available={["export"]}
+          registry={registry}
+          draft={draft}
+          source={source}
+          stage="export"
+          visible
+          saved={saved !== undefined}
+          onStage={vi.fn()}
+          savedHistory={
+            <persistence.History
+              draft={draft}
+              saved={saved}
+              name={source.name}
+              onOpening={vi.fn()}
+              open={vi.fn()}
+              close={vi.fn()}
+              attach={setSaved}
+            />
+          }
+        />
+      );
+    }
+    render(<Workspace />);
+    const exportSave = screen.getByRole("button", {
+      name: "Save from Readiness",
+    });
+    const saveCount = () =>
+      server.operations.filter((op) => op.type === "saveVersionedDraft").length;
+
+    act(() => draft.setPending(true, "export"));
+    expect(exportSave).toBeDisabled();
+    await user.keyboard("{Control>}s{/Control}");
+    expect(saveCount()).toBe(0);
+
+    act(() => draft.setPending(false));
+    await user.click(exportSave);
+    await waitFor(() => expect(exportSave).not.toBeInTheDocument());
+    expect(saveCount()).toBe(1);
+    expect(server.games.size).toBe(1);
+
+    act(() =>
+      draft.edit("Rename symbol", (value) => ({
+        ...value,
+        symbols: value.symbols.map((symbol, index) =>
+          index === 0 ? { ...symbol, name: "Saved jewel" } : symbol,
+        ),
+      })),
+    );
+    expect(
+      screen.getByRole("button", { name: "Save from Readiness" }),
+    ).toBeEnabled();
+    const jump = screen.getByRole("button", { name: "Jump to" });
+    await user.click(jump);
+    await user.keyboard("{Control>}s{/Control}");
+    expect(saveCount()).toBe(1);
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(jump).toHaveFocus());
+    await user.keyboard("{Control>}s{/Control}");
+
+    await waitFor(() => expect(draft.dirty.get()).toBe(false));
+    expect(saveCount()).toBe(2);
+    expect(server.games.size).toBe(1);
+    expect(server.games.get(GAME_NEW)?.editor).toContain("Saved jewel");
+    expect(
+      screen.queryByRole("button", { name: "Save from Readiness" }),
+    ).toBeNull();
+  });
+
   function renderHistory(initialDraft = orchardLines) {
     const draft = createStudioDraft(
       decodeLinesDraft(initialDraft),

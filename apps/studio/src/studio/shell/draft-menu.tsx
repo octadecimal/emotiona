@@ -29,6 +29,7 @@ interface DraftMenuBridgeValue {
   readonly phone: boolean;
   readonly headerSaveSlot: HTMLDivElement | null;
   readonly historyNode: ReactNode;
+  readonly shortcutSave: RefObject<(() => void) | null>;
   readonly draftSaveRequest?: RefObject<
     ((onReview: () => void) => void) | null
   >;
@@ -56,6 +57,7 @@ export function useDraftMenuLayout() {
     inMenu: bridge !== null,
     phone: bridge?.phone ?? false,
     headerSaveSlot: bridge?.headerSaveSlot ?? null,
+    shortcutSave: bridge?.shortcutSave,
     draftSaveRequest: bridge?.draftSaveRequest,
   };
 }
@@ -153,6 +155,7 @@ export function DraftMenu<Draft>({
   pending,
   conflict,
   savedHistory,
+  shortcutSave,
   triggerRef,
   wideToggleAvailable,
   wideLayout,
@@ -185,6 +188,7 @@ export function DraftMenu<Draft>({
   pending: boolean;
   conflict: boolean;
   savedHistory: ReactNode;
+  shortcutSave: RefObject<(() => void) | null>;
   triggerRef: RefObject<HTMLButtonElement | null>;
   wideToggleAvailable: boolean;
   wideLayout: boolean;
@@ -301,6 +305,7 @@ export function DraftMenu<Draft>({
       phone,
       headerSaveSlot,
       historyNode,
+      shortcutSave,
       draftSaveRequest,
       registerHistorySlot,
       registerHistoryControl,
@@ -311,6 +316,7 @@ export function DraftMenu<Draft>({
       phone,
       headerSaveSlot,
       historyNode,
+      shortcutSave,
       draftSaveRequest,
       registerHistorySlot,
       registerHistoryControl,
