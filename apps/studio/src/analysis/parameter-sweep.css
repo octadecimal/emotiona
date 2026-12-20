@@ -344,6 +344,11 @@
   gap: 10px;
 }
 
+.sweep-evidence .ui-segments {
+  max-width: 100%;
+  flex-wrap: wrap;
+}
+
 .sweep-point-slider {
   display: grid;
   gap: 4px;

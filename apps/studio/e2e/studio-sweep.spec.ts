@@ -441,11 +441,11 @@ test("sweeps 5-point paytable grids with deduplication, inspection, reproduction
   });
   await upperPoint.focus();
   await upperPoint.press("Enter");
-  await expect(upperPoint).toHaveAttribute("aria-pressed", "true");
   await expect(
     inspector.getByRole("heading", { name: "Cherry · 4 matches = 0.7×" }),
   ).toBeVisible();
   await closePhonePanelSheet(page);
+  await expect(upperPoint).toHaveAttribute("aria-pressed", "true");
 
   // Inspect Point 4 via the Sensitivity comparison table and verify right-rail deltas.
   const table = sweep.getByRole("table", { name: "Sensitivity comparison" });
@@ -806,7 +806,13 @@ test("sweeps Evaluator 8 families with CRN sensitivity metrics, boundary grids a
   const extraMetrics = sweep.getByRole("group", {
     name: "Additional sweep metrics",
   });
-  await extraMetrics.getByRole("button", { name: "Final RTP" }).click();
+  async function selectExtraMetric(name: string) {
+    const button = extraMetrics.getByRole("button", { name, exact: true });
+    if (isPhoneViewport(page)) await button.tap();
+    else await button.click();
+    await expect(button).toHaveAttribute("aria-pressed", "true");
+  }
+  await selectExtraMetric("Final RTP");
   await expect(summaryCallout).toContainText("Center (+0×) · Final RTP");
 
   await metricGroup.getByRole("button", { name: "Hit rate" }).click();
@@ -816,19 +822,19 @@ test("sweeps Evaluator 8 families with CRN sensitivity metrics, boundary grids a
   await sourceGroup.getByRole("button", { name: "Final", exact: true }).click();
   await expect(summaryCallout).toContainText("Final Hit Rate");
 
-  await extraMetrics.getByRole("button", { name: "Volatility (SD)" }).click();
+  await selectExtraMetric("Volatility (SD)");
   await expect(summaryCallout).toContainText("Final Volatility (SD)");
   await sourceGroup
     .getByRole("button", { name: "Natural", exact: true })
     .click();
   await expect(summaryCallout).toContainText("Natural Volatility SD (sampled)");
 
-  await extraMetrics.getByRole("button", { name: "Feature entry" }).click();
+  await selectExtraMetric("Feature entry");
   await expect(summaryCallout).toContainText("Natural Feature Entry (sampled)");
   await sourceGroup.getByRole("button", { name: "Final", exact: true }).click();
   await expect(summaryCallout).toContainText("Final Feature Entry");
 
-  await extraMetrics.getByRole("button", { name: "Coverage" }).click();
+  await selectExtraMetric("Coverage");
   await expect(summaryCallout).toContainText("Coverage");
 
   // Check Sensitivity comparison table populates all columns for all 3 points.
