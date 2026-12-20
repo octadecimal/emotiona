@@ -1,3 +1,4 @@
+import * as Dialog from "@radix-ui/react-dialog";
 import { useId, useMemo, useState } from "react";
 import { useStudioValue } from "../model/draft";
 import type { StudioDraft } from "../model/draft";
@@ -17,13 +18,13 @@ import type {
 } from "../model/lines-allocation";
 import { sameValue } from "../model/live-mix";
 import { decimalText, percent } from "../model/live-mix-display";
+import { usePhoneLayout } from "../stage-kit/sticky-chrome";
 import {
   MAX_TARGET_RTP,
   MIN_TARGET_RTP,
   TARGET_RTP_PRESETS,
   VOLATILITY_PROFILES,
   buildVolatilityMix,
-  detectVolatilityProfile,
   getVolatilityProfile,
   mixVolatilitySigma,
   parseTargetRtpPercent,
@@ -105,10 +106,14 @@ export function VolatilityProfileBar({
   draft,
   ledger,
   pending,
+  activeProfile,
+  condensed,
 }: {
   draft: StudioDraft<LinesDraft>;
   ledger: LinesAllocationLedger;
   pending: boolean;
+  activeProfile: VolatilityProfileId | null;
+  condensed: boolean;
 }) {
   const revision = useStudioValue(draft.revision);
   const activeTarget = useMemo(
@@ -122,14 +127,8 @@ export function VolatilityProfileBar({
   const headingId = useId();
   const rtpInputId = useId();
 
-  const activeProfile = useMemo(
-    () => detectVolatilityProfile(targets, wager),
-    [targets, wager],
-  );
-  const sigma = useMemo(
-    () => mixVolatilitySigma(ledger, wager),
-    [ledger, wager],
-  );
+  const phone = usePhoneLayout();
+  const [editing, setEditing] = useState(false);
 
   const [prevRevision, setPrevRevision] = useState(revision);
   const [customRtpText, setCustomRtpText] = useState<string | null>(null);
@@ -250,6 +249,169 @@ export function VolatilityProfileBar({
     }
   }
 
+  const profiles = (
+    <div
+      className="studio-mix-vol-profiles"
+      role="group"
+      aria-label="Volatility profiles"
+    >
+      {VOLATILITY_PROFILES.map((profile) => {
+        const active = activeProfile === profile.id;
+        return (
+          <button
+            key={profile.id}
+            type="button"
+            className="studio-mix-vol-profile"
+            aria-pressed={active}
+            title={profile.summary}
+            disabled={pending}
+            onClick={() => applyProfile(profile.id)}
+          >
+            <strong>{profile.label}</strong>
+            <small>
+              {percent(profile.hitRate)}
+              {!condensed && " hits"}
+            </small>
+          </button>
+        );
+      })}
+    </div>
+  );
+  const presets = (
+    <div
+      className="studio-mix-vol-rtp-presets"
+      role="group"
+      aria-label="Target RTP presets"
+    >
+      {TARGET_RTP_PRESETS.map((preset) => {
+        const presetFraction = fraction(BigInt(preset), 100n);
+        const active =
+          ledger.contribution !== null &&
+          sameValue(ledger.contribution, presetFraction);
+        return (
+          <button
+            key={preset}
+            type="button"
+            className="studio-preview-outline studio-mix-vol-rtp-btn"
+            aria-pressed={active}
+            disabled={pending}
+            onClick={() => applyTargetRtp(presetFraction)}
+          >
+            {preset}%
+          </button>
+        );
+      })}
+    </div>
+  );
+  const customForm = (
+    <form className="studio-mix-vol-rtp-form" onSubmit={handleCustomRtpSubmit}>
+      <label htmlFor={rtpInputId}>Custom RTP (%)</label>
+      <div className="studio-mix-vol-rtp-input-wrap">
+        <input
+          id={rtpInputId}
+          type="text"
+          inputMode="decimal"
+          value={displayedRtpText}
+          aria-invalid={visibleError ? true : undefined}
+          disabled={pending}
+          onChange={(event) => {
+            setCustomRtpText(event.currentTarget.value);
+            if (visibleError) setVisibleError(null);
+          }}
+        />
+        <button
+          type="submit"
+          className="studio-preview-outline"
+          disabled={pending}
+        >
+          Apply RTP
+        </button>
+      </div>
+    </form>
+  );
+  const error = visibleError && (
+    <div className="studio-mix-feedback bad" role="alert">
+      <p>{visibleError}</p>
+    </div>
+  );
+
+  if (condensed) {
+    return (
+      <section
+        className="ui-panel studio-payout-shape studio-mix-vol-card"
+        aria-label="Volatility & Target RTP"
+      >
+        <Dialog.Root open={editing} onOpenChange={setEditing}>
+          {phone ? (
+            <>
+              <div className="studio-payout-shape-summary">
+                <span className="ui-label">Shape</span>
+                <b>
+                  {activeProfileDef?.label ?? "Custom"} volatility ·{" "}
+                  {percent(ledger.contribution)} RTP
+                </b>
+              </div>
+              <Dialog.Trigger
+                className="button button-secondary"
+                disabled={pending}
+              >
+                Change
+              </Dialog.Trigger>
+            </>
+          ) : (
+            <>
+              <div className="studio-payout-shape-control">
+                <span className="ui-label">Volatility</span>
+                {profiles}
+              </div>
+              <div className="studio-payout-shape-control">
+                <span className="ui-label">RTP</span>
+                <div className="studio-payout-rtp-options">
+                  {presets}
+                  <Dialog.Trigger
+                    className="button studio-payout-custom"
+                    disabled={pending}
+                  >
+                    Custom
+                  </Dialog.Trigger>
+                </div>
+              </div>
+            </>
+          )}
+          <Dialog.Portal>
+            <Dialog.Overlay
+              className="ui-scrim ui-confirm-scrim"
+              data-studio-dialog=""
+            />
+            <Dialog.Content
+              className="studio-preview ui-dialog ui-dialog-sheet studio-payout-shape-dialog studio-mix-vol-card"
+              aria-describedby={undefined}
+              data-studio-dialog=""
+            >
+              <div className="studio-target-tool-head">
+                <Dialog.Title className="ui-heading">
+                  {phone ? "Volatility & Target RTP" : "Custom RTP"}
+                </Dialog.Title>
+                <Dialog.Close className="button button-secondary">
+                  Done
+                </Dialog.Close>
+              </div>
+              {phone && (
+                <>
+                  {profiles}
+                  {presets}
+                </>
+              )}
+              {customForm}
+              {error}
+            </Dialog.Content>
+          </Dialog.Portal>
+        </Dialog.Root>
+      </section>
+    );
+  }
+
+  const sigma = formatSigma(mixVolatilitySigma(ledger, wager));
   return (
     <section
       className="studio-preview-card studio-mix-vol-card"
@@ -259,104 +421,23 @@ export function VolatilityProfileBar({
         <div className="studio-mix-vol-title">
           <h2 id={headingId}>Volatility &amp; Target RTP</h2>
           <span className="studio-mix-vol-caption">
-            {activeProfileDef
-              ? activeProfileDef.summary
-              : "Custom payout shape"}
+            {activeProfileDef?.summary ?? "Custom payout shape"}
           </span>
         </div>
         <div
           className="studio-mix-vol-sigma"
-          aria-label={`Theoretical volatility sigma ${formatSigma(sigma)}`}
+          aria-label={`Theoretical volatility sigma ${sigma}`}
         >
           <span>Theoretical σ</span>
-          <strong>{formatSigma(sigma)}</strong>
+          <strong>{sigma}</strong>
         </div>
       </div>
-
-      <div
-        className="studio-mix-vol-profiles"
-        role="group"
-        aria-label="Volatility profiles"
-      >
-        {VOLATILITY_PROFILES.map((profile) => {
-          const active = activeProfile === profile.id;
-          return (
-            <button
-              key={profile.id}
-              type="button"
-              className="studio-mix-vol-profile"
-              aria-pressed={active}
-              title={profile.summary}
-              disabled={pending}
-              onClick={() => applyProfile(profile.id)}
-            >
-              <strong>{profile.label}</strong>
-              <small>{percent(profile.hitRate)} hits</small>
-            </button>
-          );
-        })}
-      </div>
-
+      {profiles}
       <div className="studio-mix-vol-rtp-row">
-        <div
-          className="studio-mix-vol-rtp-presets"
-          role="group"
-          aria-label="Target RTP presets"
-        >
-          {TARGET_RTP_PRESETS.map((preset) => {
-            const presetFraction = fraction(BigInt(preset), 100n);
-            const active =
-              ledger.contribution !== null &&
-              sameValue(ledger.contribution, presetFraction);
-            return (
-              <button
-                key={preset}
-                type="button"
-                className="studio-preview-outline studio-mix-vol-rtp-btn"
-                aria-pressed={active}
-                disabled={pending}
-                onClick={() => applyTargetRtp(presetFraction)}
-              >
-                {preset}%
-              </button>
-            );
-          })}
-        </div>
-
-        <form
-          className="studio-mix-vol-rtp-form"
-          onSubmit={handleCustomRtpSubmit}
-        >
-          <label htmlFor={rtpInputId}>Custom RTP (%)</label>
-          <div className="studio-mix-vol-rtp-input-wrap">
-            <input
-              id={rtpInputId}
-              type="text"
-              inputMode="decimal"
-              value={displayedRtpText}
-              aria-invalid={visibleError ? true : undefined}
-              disabled={pending}
-              onChange={(event) => {
-                setCustomRtpText(event.currentTarget.value);
-                if (visibleError) setVisibleError(null);
-              }}
-            />
-            <button
-              type="submit"
-              className="studio-preview-outline"
-              disabled={pending}
-            >
-              Apply RTP
-            </button>
-          </div>
-        </form>
+        {presets}
+        {customForm}
       </div>
-
-      {visibleError && (
-        <div className="studio-mix-feedback bad" role="alert">
-          <p>{visibleError}</p>
-        </div>
-      )}
+      {error}
     </section>
   );
 }

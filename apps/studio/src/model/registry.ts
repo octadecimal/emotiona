@@ -120,10 +120,20 @@ export interface StageAction {
 export interface StageActions {
   readonly primary: StageAction;
   readonly secondary?: readonly [StageAction, StageAction?];
+  readonly palette?: readonly StageAction[];
+  readonly accessory?: (props: {
+    readonly phone: boolean;
+    readonly disabled: boolean;
+  }) => ReactNode;
   readonly running?: boolean;
 }
 
 export interface StudioEditor<Draft> {
+  /** Stable per-draft source for actions and subtitles that change between edits. */
+  readonly actionState?: (draft: StudioDraft<Draft>) => {
+    readonly get: () => unknown;
+    readonly subscribe: (listener: () => void) => () => void;
+  };
   readonly actions?: (props: EditorProps<Draft>) => StageActions | undefined;
   readonly requires: readonly string[];
   readonly View: StudioView<EditorProps<Draft>>;

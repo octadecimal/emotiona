@@ -185,7 +185,10 @@ test("fits, forks, resumes, sweeps and exports the original feature run", async 
   const originalGame = new URL(page.url()).searchParams.get("studio-draft");
   expect(validGameId(originalGame)).toBe(true);
 
-  await button(page, "Open Optimize").click();
+  await page
+    .getByRole("navigation", { name: "Studio stages" })
+    .getByRole("button", { name: "Optimize", exact: true })
+    .click();
   if (isPhoneViewport(page)) {
     await page.locator('[data-tour="optimize-priorities-trigger"]').click();
   }

@@ -7,6 +7,7 @@ import {
   isPhoneViewport,
   openUtilityPanel,
   redoDraft,
+  saveDraft,
   undoDraft,
   utilityPanel,
 } from "./studio-panels";
@@ -119,6 +120,49 @@ test("quick start rebalances live, groups a drag, and preserves the valid mix af
       () => document.documentElement.scrollWidth <= innerWidth,
     ),
   ).toBe(true);
+});
+
+test("shows known payout averages and saves one rebalance across reopening", async ({
+  page,
+  hasTouch,
+}, testInfo) => {
+  await page.setViewportSize(
+    hasTouch ? { width: 390, height: 844 } : { width: 1280, height: 800 },
+  );
+  await choosePreview(page, "Quick start");
+  const mix = page.getByRole("region", { name: "Planned payout mix" });
+  const range = mix.getByRole("button", { name: "1× to <5×", exact: true });
+  const exact = mix.getByRole("button", { name: "2× payout", exact: true });
+  await expect(range).toHaveAccessibleDescription(/17% chance. 34 RTP points/u);
+  await expect(range.locator(".studio-payout-average")).toHaveText("2×");
+  await expect(
+    mix
+      .getByRole("button", { name: "No win" })
+      .locator(".studio-payout-average"),
+  ).toHaveText("—");
+  if (hasTouch) await exact.tap();
+  else await exact.click();
+  const inspector = utilityPanel(page, "Inspector");
+  const chance = inspector.getByRole("textbox", {
+    name: "Chance (% of paid rounds)",
+  });
+  const rebalance = inspector.locator('dl[aria-label="Changes to mix"]');
+  await chance.fill("8");
+  await chance.press("Enter");
+  await expect(rebalance).toContainText("7% → 8%");
+  await expect(rebalance.locator(".studio-mix-moved").first()).toBeVisible();
+  await inspector
+    .getByRole("button", { name: "Undo edit", exact: true })
+    .click();
+  await expect(chance).toHaveValue("7");
+  await closePhonePanelSheet(page);
+  await expectUndoDisabled(page);
+  await redoDraft(page);
+  await expect(exact).toContainText("8%");
+  await saveDraft(page, `Payout mix ${testInfo.project.name} ${Date.now()}`);
+  await page.goto(page.url());
+  await expect(exact).toContainText("8%");
+  await expect(mix.getByTitle("Balanced · 96% RTP and 35% hits")).toBeVisible();
 });
 
 test("game-first and Targets share a session-only draft without writing a save", async ({

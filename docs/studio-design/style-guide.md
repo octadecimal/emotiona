@@ -313,6 +313,12 @@ The icon carries the colour (Rule 3a). Each icon sits in a 20px circle, and the 
 
 **Locked stage.** Analyze and Export carry the lock mark while the game has no generation result, but both stay enterable. Only the sections that need a result are locked. The lock mark and each locked section show the tooltip "Generate or select a result first" on hover, focus or tap. Parameter sweep, Compare runs, Readiness and the draft PAR sheet stay open. [Stage state](../plans/studio-redesign.md#stage-state) lists every section and says what happens on a link to a locked one.
 
+## Payout mix
+
+Align stacked-bar labels, bars and totals on desktop. Put the label and total above each bar on the phone. Keep each range's colour across both bars, its desktop row and the inspector.
+
+Show average pay as RTP contribution divided by chance, in multiples of the active wager. Use a dash when a range has zero chance or an unknown return. In the range inspector, amber identifies values moved by the rebalance. One Undo restores the entire gesture.
+
 ## Contrast
 
 Ratios from the design study, on panel `#131923` unless noted:

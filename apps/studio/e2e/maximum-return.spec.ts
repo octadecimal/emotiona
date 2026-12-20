@@ -12,7 +12,19 @@ test("edits, undoes, and reopens the member's maximum return policy", async ({
     .getByRole("navigation", { name: "Studio stages" })
     .getByRole("button", { name: "Targets", exact: true });
   await targets.click();
-  const policy = page.getByLabel("Maximum return policy", { exact: true });
+  const tools = page.getByRole("dialog", {
+    name: "Maximum return",
+    exact: true,
+  });
+  const openPolicy = async () => {
+    await page.getByRole("button", { name: "Tools", exact: true }).click();
+    await page
+      .getByRole("button", { name: "Maximum return policy", exact: true })
+      .click();
+  };
+  const closePolicy = () => tools.getByRole("button", { name: "Done" }).click();
+  await openPolicy();
+  const policy = tools.getByLabel("Maximum return policy", { exact: true });
   await expect(policy).toHaveValue("hard-stop");
   await policy.selectOption("capped-continuation");
   await expect(policy).toHaveAccessibleDescription(/zero additional credit/u);
@@ -23,16 +35,23 @@ test("edits, undoes, and reopens the member's maximum return policy", async ({
   await policy.selectOption("pool-exclusion");
   await expect(policy).toHaveAccessibleDescription(/Exclude the entire seed/u);
 
+  await closePolicy();
   await undoDraft(page);
+  await openPolicy();
   await expect(policy).toHaveValue("natural-limit");
+  await closePolicy();
   await redoDraft(page);
+  await openPolicy();
   await expect(policy).toHaveValue("pool-exclusion");
+  await closePolicy();
   await saveDraft(page, name);
   const link = page.url();
   expect(new URL(link).searchParams.get("studio-draft")).toBeTruthy();
   await page.goto(link);
-  if (!(await policy.isVisible())) await targets.click();
+  await targets.click();
+  await openPolicy();
   await expect(policy).toHaveValue("pool-exclusion");
+  await closePolicy();
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth),
   ).toBeLessThanOrEqual(
