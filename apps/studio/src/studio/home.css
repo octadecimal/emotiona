@@ -656,6 +656,10 @@
 }
 
 @media (max-width: 355px) {
+  .studio-preview.studio-home .studio-saved-search {
+    flex-basis: 100%;
+  }
+
   .studio-home-progress-bars span {
     width: 4px;
   }

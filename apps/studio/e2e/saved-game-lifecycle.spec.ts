@@ -586,6 +586,30 @@ test("manages a game without a Studio draft from Welcome across desktop and phon
     await expect(saved.getByText(`Archived “${renamed}”.`)).toBeVisible();
     await scope("Archived").click();
     await expect(row(renamed)).toContainText("No Studio draft");
+    if (isPhoneViewport(page)) {
+      await page.setViewportSize({ width: 320, height: 640 });
+      const search = saved.getByRole("searchbox", {
+        name: "Search saved games",
+        exact: true,
+      });
+      await expect(search).toHaveAttribute(
+        "placeholder",
+        "Search saved games…",
+      );
+      await expect(search).toBeInViewport({ ratio: 1 });
+      const [input, archivedTab] = await Promise.all([
+        search.boundingBox(),
+        scope("Archived").boundingBox(),
+      ]);
+      if (!input || !archivedTab)
+        throw new Error("Expected archived search controls");
+      expect(input.y).toBeGreaterThanOrEqual(
+        archivedTab.y + archivedTab.height,
+      );
+      expect(input.width).toBeGreaterThanOrEqual(260);
+      await assertNoHorizontalOverflow(page);
+      await page.setViewportSize(viewportForProject(testInfo.project.name));
+    }
     await expect(
       row(renamed).getByRole("button", { name: /and open/u }),
     ).toHaveCount(0);

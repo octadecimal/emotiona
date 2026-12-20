@@ -939,7 +939,7 @@ test("runs standalone Analyze › Breakdowns and Export › Round replay with ca
   await expect(card).toContainText("Open Features breakdown");
   await expect(card).not.toContainText("You navigated away from this step.");
 
-  await sandbox.locator('[data-tour="analyze-nav-features"]').press("Enter");
+  await sandbox.locator('[data-tour="analyze-nav-features"]').click();
   await expect(card).toContainText("Inspect Features and Pool Diversity", {
     timeout: 20_000,
   });

@@ -1,5 +1,6 @@
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import { sessionDraftTest as test } from "./session-draft-reads";
 import {
   clickStudioHome,
   closePhonePanelSheet,
@@ -363,21 +364,10 @@ test("shares undo between Targets and Paytable, including a disabled award", asy
 
 test("requires explicit remapping and keeps edits out of the legacy workspace", async ({
   page,
+  checkSavedGameReads,
 }) => {
   await openSymbols(page);
   const phone = isPhoneViewport(page);
-  const writes: string[] = [];
-  page.on("request", (request) => {
-    if (
-      new URL(request.url()).pathname.startsWith("/api/games") &&
-      request.method() !== "GET"
-    ) {
-      const body = request.postDataJSON() as {
-        operation?: { type?: string };
-      } | null;
-      if (body?.operation?.type !== "list") writes.push(request.method());
-    }
-  });
   await page.getByRole("button", { name: "Diamond", exact: true }).click();
   const inspector = utilityPanel(page, "Inspector");
   await inspector.getByText("Symbol settings").click();
@@ -432,7 +422,7 @@ test("requires explicit remapping and keeps edits out of the legacy workspace", 
   await expect(
     page.getByRole("heading", { name: "Your games", exact: true }),
   ).toBeVisible();
-  expect(writes).toEqual([]);
+  await checkSavedGameReads();
 });
 
 test("falls back from an invalid route and opens Export directly in an opted-in tab", async ({
