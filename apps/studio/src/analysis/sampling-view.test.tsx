@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Activity } from "react";
 import { afterEach, expect, it, vi } from "vitest";
@@ -49,9 +49,9 @@ it("lets a visitor run a sample again after leaving Analyze cancels it", async (
   expect(signals[0]?.aborted).toBe(true);
   rerender(page("visible"));
 
-  expect(
-    await screen.findByRole("button", { name: "Run sample" }),
-  ).toBeEnabled();
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "Run sample" })).toBeEnabled(),
+  );
   expect(screen.queryByText("Drawing independent rounds…")).toBeNull();
   await user.click(screen.getByRole("button", { name: "Run sample" }));
   expect(signals).toHaveLength(2);

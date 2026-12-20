@@ -1,3 +1,4 @@
+import * as Popover from "@radix-ui/react-popover";
 import {
   useCallback,
   useEffect,
@@ -5,7 +6,6 @@ import {
   useMemo,
   useRef,
   useState,
-  type ReactNode,
 } from "react";
 import {
   generationMessage,
@@ -34,6 +34,7 @@ import {
   adoptSweepPoint,
   hasAppliedRoundTargets,
   prepareSweep,
+  previewSweep,
   runSweep,
   sweepBudgets,
   sweepParameterFamilyLabels,
@@ -463,6 +464,10 @@ export type ParameterSweepInspectorState = {
   readonly metricSource: SweepMetricSource;
   readonly isMultiFeature: boolean;
   readonly hasFeatures: boolean;
+  readonly studyId?: string | undefined;
+  readonly setupCost?: number | undefined;
+  readonly onReproduce?: (() => void) | undefined;
+  readonly reproduceDisabled?: boolean | undefined;
 };
 
 function InspectorDeltaRow({
@@ -513,10 +518,30 @@ export function ParameterSweepInspector({
   draft: LinesDraft | undefined;
   onOpenCompare: () => void;
 }) {
-  const [tab, setTab] = useState<"point" | "sweep">("point");
+  const [tab, setTab] = useState<"point" | "sweep" | null>(null);
+  const activeTab = tab ?? (state?.rows.length ? "point" : "sweep");
+  const tabs = (
+    <div className="ui-segments" role="group" aria-label="Sweep inspector">
+      <button
+        type="button"
+        aria-pressed={activeTab === "point"}
+        onClick={() => setTab("point")}
+      >
+        Point
+      </button>
+      <button
+        type="button"
+        aria-pressed={activeTab === "sweep"}
+        onClick={() => setTab("sweep")}
+      >
+        Sweep
+      </button>
+    </div>
+  );
   if (!state) {
     return (
-      <div className="analysis-inspector-body">
+      <div className="analysis-inspector-body sweep-inspector">
+        {tabs}
         <h2>Parameter Sweep</h2>
         <p>
           Choose a parameter across Paytable &amp; Win Rules, Weights &amp;
@@ -544,70 +569,86 @@ export function ParameterSweepInspector({
 
   if (!inspected) {
     return (
-      <div className="analysis-inspector-body">
-        <div className="analysis-key">
-          {symbol && (
-            <span className="analysis-symbol-icon analysis-symbol-icon-lg">
-              <SymbolGlyph symbol={symbol} />
-            </span>
-          )}
-          <h2>{state.parameterLabel ?? "Sweep configuration"}</h2>
-        </div>
-        {(familyName || state.modeLabel) && (
-          <div className="experiment-inspector-tags">
-            {familyName && (
-              <span className="experiment-inspector-tag">{familyName}</span>
+      <div className="analysis-inspector-body sweep-inspector">
+        {tabs}
+        {activeTab === "point" ? (
+          <>
+            <h2>No point selected</h2>
+            <p>Run the sweep to inspect each point.</p>
+          </>
+        ) : (
+          <>
+            <div className="analysis-key">
+              {symbol && (
+                <span className="analysis-symbol-icon analysis-symbol-icon-lg">
+                  <SymbolGlyph symbol={symbol} />
+                </span>
+              )}
+              <h2>{state.parameterLabel ?? "Sweep configuration"}</h2>
+            </div>
+            {(familyName || state.modeLabel) && (
+              <div className="experiment-inspector-tags">
+                {familyName && (
+                  <span className="experiment-inspector-tag">{familyName}</span>
+                )}
+                {state.modeLabel && (
+                  <span className="experiment-inspector-tag">
+                    {state.modeLabel}
+                  </span>
+                )}
+                {state.willOverrideSection && (
+                  <span className="experiment-scope-badge">
+                    Override only · Base unchanged
+                  </span>
+                )}
+              </div>
             )}
-            {state.modeLabel && (
-              <span className="experiment-inspector-tag">
-                {state.modeLabel}
-              </span>
-            )}
-            {state.willOverrideSection && (
-              <span className="experiment-scope-badge">
-                Override only · Base unchanged
-              </span>
-            )}
-          </div>
+            <p>Run the sweep to inspect each point.</p>
+            <div className="analysis-kv-list">
+              {state.currentLabel && (
+                <div className="analysis-kv-row">
+                  <span>Current value</span>
+                  <strong>{state.currentLabel}</strong>
+                </div>
+              )}
+              {state.increment && (
+                <div className="analysis-kv-row">
+                  <span>Increment</span>
+                  <strong>
+                    {state.unit === "×"
+                      ? `${state.increment}×`
+                      : `${state.increment} ${state.unit ?? ""}`.trim()}
+                  </strong>
+                </div>
+              )}
+              <div className="analysis-kv-row">
+                <span>Sweep points</span>
+                <strong>{state.pointCount}</strong>
+              </div>
+              <div className="analysis-kv-row">
+                <span>Seeds per point</span>
+                <strong>{state.budget.toLocaleString()}</strong>
+              </div>
+              {state.setupCost !== undefined && (
+                <InspectorDeltaRow
+                  label="Search seeds"
+                  value={state.setupCost.toLocaleString()}
+                />
+              )}
+            </div>
+            <p className="analysis-hint">
+              Exploration only. The saved game and targets stay unchanged until
+              you adopt a point.
+            </p>
+            <button
+              type="button"
+              className="studio-preview-outline studio-preview-full"
+              onClick={onOpenCompare}
+            >
+              Back to comparison
+            </button>
+          </>
         )}
-        <p>Preview and start the sweep to inspect each point.</p>
-        <div className="analysis-kv-list">
-          {state.currentLabel && (
-            <div className="analysis-kv-row">
-              <span>Current value</span>
-              <strong>{state.currentLabel}</strong>
-            </div>
-          )}
-          {state.increment && (
-            <div className="analysis-kv-row">
-              <span>Increment</span>
-              <strong>
-                {state.unit === "×"
-                  ? `${state.increment}×`
-                  : `${state.increment} ${state.unit ?? ""}`.trim()}
-              </strong>
-            </div>
-          )}
-          <div className="analysis-kv-row">
-            <span>Sweep points</span>
-            <strong>{state.pointCount}</strong>
-          </div>
-          <div className="analysis-kv-row">
-            <span>Seeds per point</span>
-            <strong>{state.budget.toLocaleString()}</strong>
-          </div>
-        </div>
-        <p className="analysis-hint">
-          Exploration only. The saved game and targets stay unchanged until you
-          adopt a point.
-        </p>
-        <button
-          type="button"
-          className="studio-preview-outline studio-preview-full"
-          onClick={onOpenCompare}
-        >
-          Back to comparison
-        </button>
       </div>
     );
   }
@@ -649,23 +690,8 @@ export function ParameterSweepInspector({
 
   return (
     <div className="analysis-inspector-body sweep-inspector">
-      <div className="ui-segments" role="group" aria-label="Sweep inspector">
-        <button
-          type="button"
-          aria-pressed={tab === "point"}
-          onClick={() => setTab("point")}
-        >
-          Point
-        </button>
-        <button
-          type="button"
-          aria-pressed={tab === "sweep"}
-          onClick={() => setTab("sweep")}
-        >
-          Sweep
-        </button>
-      </div>
-      {tab === "sweep" ? (
+      {tabs}
+      {activeTab === "sweep" ? (
         <div className="analysis-kv-list">
           <h2>{state.parameterLabel ?? "Sweep"}</h2>
           <InspectorDeltaRow
@@ -673,17 +699,37 @@ export function ParameterSweepInspector({
             value={state.currentLabel ?? "—"}
           />
           <InspectorDeltaRow label="Points" value={String(state.pointCount)} />
+          {state.studyId && (
+            <InspectorDeltaRow
+              label="Study"
+              value={state.studyId.slice(0, 8)}
+            />
+          )}
+          <InspectorDeltaRow
+            label="Search seeds"
+            value={(state.pointCount * state.budget).toLocaleString()}
+          />
           <InspectorDeltaRow
             label="Seeds per point"
             value={state.budget.toLocaleString()}
           />
-          <button
-            type="button"
-            className="button button-secondary"
-            onClick={onOpenCompare}
-          >
-            Back to comparison
-          </button>
+          {state.onReproduce && (
+            <>
+              <button
+                type="button"
+                className="button button-secondary"
+                disabled={state.reproduceDisabled}
+                onClick={state.onReproduce}
+              >
+                Reproduce {state.currentLabel}
+              </button>
+              <p className="ui-label">
+                Runs the current value again with the same{" "}
+                {state.budget.toLocaleString()} seeds and checks that both
+                artifacts match.
+              </p>
+            </>
+          )}
         </div>
       ) : (
         <>
@@ -1138,11 +1184,9 @@ export function ParameterSweep({
   draft,
   owner,
   onInspectorStateChange,
-  runControls,
 }: {
   draft: StudioDraft<LinesDraft>;
   owner: string;
-  runControls?: ReactNode;
   onInspectorStateChange?: (state: ParameterSweepInspectorState) => void;
 }) {
   const { openInspector } = useStageInspector();
@@ -1158,16 +1202,16 @@ export function ParameterSweep({
   const [target, setTarget] = useState("");
   const [lower, setLower] = useState("");
   const [upper, setUpper] = useState("");
-  const [pointCount, setPointCount] = useState<number>(3);
+  const [pointCount, setPointCount] = useState<number>(5);
   const [budget, setBudget] = useState(64);
   const [approvedRevision, setApprovedRevision] = useState<typeof revision>();
-  const [preview, setPreview] = useState<PreparedSweep>();
   const [study, setStudy] = useState<Study>();
   const [rows, setRows] = useState<readonly PointResult[]>([]);
   const [inspectedIndex, setInspectedIndex] = useState(0);
   const [metric, setMetric] = useState<SweepMetric>("naturalRtp");
   const [metricSource, setMetricSource] =
     useState<SweepMetricSource>("natural");
+  const [moreOpen, setMoreOpen] = useState(false);
   const [repeat, setRepeat] = useState<PointResult>();
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
@@ -1189,7 +1233,6 @@ export function ParameterSweep({
   useEffect(() => {
     if (previousModeRef.current === activeMode) return;
     previousModeRef.current = activeMode;
-    setPreview(undefined);
     setIssue("");
     const nextParam = parameters.find(({ key }) => key === target);
     if (nextParam) {
@@ -1308,6 +1351,17 @@ export function ParameterSweep({
     0,
     Math.min(inspectedIndex, Math.max(0, rows.length - 1)),
   );
+  const runningPoint = rows.findIndex(
+    ({ status }) =>
+      status === "submitting" ||
+      status === "running" ||
+      status === "queued" ||
+      status === "paused",
+  );
+  const searchedSeeds = rows.reduce(
+    (sum, point) => sum + (point.cursor ?? 0),
+    0,
+  );
 
   const activeParameter = study?.sweep.parameter ?? selected ?? null;
   const activeParameterDraft = study?.sweep.source.value ?? revision.value;
@@ -1315,48 +1369,8 @@ export function ParameterSweep({
     ? parameterModeScopeText(activeParameterDraft, activeParameter)
     : null;
 
-  useEffect(() => {
-    onInspectorStateChange?.({
-      parameterLabel: study?.label ?? selected?.label ?? null,
-      parameterFamily: activeParameter?.family ?? null,
-      parameterKind: activeParameter?.kind ?? null,
-      modeId: activeParameter?.modeId ?? null,
-      modeLabel: activeModeLabel,
-      willOverrideSection: activeParameter?.willOverrideSection ?? false,
-      symbolId: activeParameter?.symbolId ?? null,
-      currentLabel: activeParameter?.currentLabel ?? null,
-      increment: activeParameter?.increment ?? null,
-      unit: activeParameter?.unit ?? null,
-      pointCount: study?.sweep.points.length ?? pointCount,
-      budget: study?.sweep.settings.seedBudget ?? budget,
-      rows,
-      centerIndex,
-      inspectedIndex: clampedInspected,
-      metric: effectiveMetric,
-      metricSource: effectiveSource,
-      isMultiFeature: featureContext.isMultiFeature,
-      hasFeatures: featureContext.hasFeatureData,
-    });
-  }, [
-    onInspectorStateChange,
-    study,
-    selected,
-    activeParameter,
-    activeModeLabel,
-    pointCount,
-    budget,
-    rows,
-    centerIndex,
-    clampedInspected,
-    effectiveMetric,
-    effectiveSource,
-    featureContext.isMultiFeature,
-    featureContext.hasFeatureData,
-  ]);
-
   function invalidate() {
     if (study) setEditing(true);
-    setPreview(undefined);
     setIssue("");
   }
 
@@ -1367,7 +1381,7 @@ export function ParameterSweep({
         !reproduce &&
         (draft.pending.get() || draft.revision.get() !== nextStudy.sweep.source)
       ) {
-        setIssue("The draft changed. Preview a new sweep.");
+        setIssue("The draft changed. Set up a new sweep.");
         return;
       }
       if (!reproduce) {
@@ -1379,7 +1393,7 @@ export function ParameterSweep({
           nextStudy.sweep.parameter.modeId !== "game" &&
           nextStudy.sweep.parameter.modeId !== currentMode
         ) {
-          setIssue("The active mode changed. Preview a new sweep.");
+          setIssue("The active mode changed. Set up a new sweep.");
           return;
         }
       }
@@ -1388,9 +1402,7 @@ export function ParameterSweep({
         (approvedRevision !== nextStudy.sweep.source ||
           draft.revision.get() !== nextStudy.sweep.source)
       ) {
-        setIssue(
-          "Preview a payout-only sweep with consent for the current draft.",
-        );
+        setIssue("Approve a payout-only sweep for the current draft.");
         return;
       }
       const request = new AbortController();
@@ -1415,10 +1427,11 @@ export function ParameterSweep({
       }
       function publish(index: number, result: PointResult) {
         if (reproduce) setRepeat(result);
-        else
+        else {
           setRows((previous) =>
             previous.map((row, i) => (i === index ? result : row)),
           );
+        }
       }
       try {
         if (!centerPoint) throw new Error("The sweep is missing its center.");
@@ -1562,16 +1575,86 @@ export function ParameterSweep({
         featureContext,
       )
     : undefined;
-  const canRun = Boolean(
+  const ready = Boolean(
     selected && !pending && !busy && (!needsPayoutConsent || payoutApproved),
   );
+  const prepared = useMemo(() => {
+    if (!selected) return null;
+    try {
+      return {
+        sweep: previewSweep(
+          revision,
+          selected,
+          lower,
+          upper,
+          pointCount,
+          budget,
+        ),
+      };
+    } catch (error) {
+      return { issue: generationMessage(error) };
+    }
+  }, [revision, selected, lower, upper, pointCount, budget]);
   const validPreview =
-    preview?.source === revision &&
-    (preview.parameter.modeId === "game" ||
-      preview.parameter.modeId === activeMode) &&
-    (!preview.payoutOnly || payoutApproved)
-      ? preview
-      : undefined;
+    prepared && "sweep" in prepared ? prepared.sweep : undefined;
+  const canRun = ready && Boolean(validPreview);
+  const reproduce = useCallback(() => {
+    if (study && center?.resultDigest) void execute(study, true);
+  }, [center?.resultDigest, execute, study]);
+  const canReproduce = Boolean(center?.resultDigest);
+  const reproduceDisabled =
+    busy ||
+    Boolean(
+      study?.sweep.payoutOnly &&
+      (!payoutApproved || study.sweep.source !== revision),
+    );
+
+  useEffect(() => {
+    onInspectorStateChange?.({
+      parameterLabel: study?.label ?? selected?.label ?? null,
+      parameterFamily: activeParameter?.family ?? null,
+      parameterKind: activeParameter?.kind ?? null,
+      modeId: activeParameter?.modeId ?? null,
+      modeLabel: activeModeLabel,
+      willOverrideSection: activeParameter?.willOverrideSection ?? false,
+      symbolId: activeParameter?.symbolId ?? null,
+      currentLabel: activeParameter?.currentLabel ?? null,
+      increment: activeParameter?.increment ?? null,
+      unit: activeParameter?.unit ?? null,
+      pointCount: study?.sweep.points.length ?? pointCount,
+      budget: study?.sweep.settings.seedBudget ?? budget,
+      rows,
+      centerIndex,
+      inspectedIndex: clampedInspected,
+      metric: effectiveMetric,
+      metricSource: effectiveSource,
+      isMultiFeature: featureContext.isMultiFeature,
+      hasFeatures: featureContext.hasFeatureData,
+      studyId: study?.id,
+      setupCost: validPreview?.seedCost,
+      onReproduce: canReproduce ? reproduce : undefined,
+      reproduceDisabled,
+    });
+  }, [
+    onInspectorStateChange,
+    validPreview?.seedCost,
+    canReproduce,
+    reproduce,
+    reproduceDisabled,
+    study,
+    selected,
+    activeParameter,
+    activeModeLabel,
+    pointCount,
+    budget,
+    rows,
+    centerIndex,
+    clampedInspected,
+    effectiveMetric,
+    effectiveSource,
+    featureContext.isMultiFeature,
+    featureContext.hasFeatureData,
+  ]);
 
   const run = useCallback(() => {
     if (
@@ -1582,17 +1665,15 @@ export function ParameterSweep({
       return;
     setIssue("");
     try {
-      const sweep =
-        validPreview ??
-        prepareSweep(
-          revision,
-          selected,
-          lower,
-          upper,
-          pointCount,
-          budget,
-          approvedRevision,
-        );
+      const sweep = prepareSweep(
+        revision,
+        selected,
+        lower,
+        upper,
+        pointCount,
+        budget,
+        approvedRevision,
+      );
       setEditing(false);
       void execute({
         id: newGenerationId(),
@@ -1608,7 +1689,6 @@ export function ParameterSweep({
   }, [
     selected,
     canRun,
-    validPreview,
     revision,
     lower,
     upper,
@@ -1673,10 +1753,10 @@ export function ParameterSweep({
     openInspector();
   }
 
-  const previewSampledNote = preview
+  const previewSampledNote = validPreview
     ? expectsSampledNatural(
-        preview.source.value,
-        preview.settings.enumerationLimit,
+        validPreview.source.value,
+        validPreview.settings.enumerationLimit,
       )
     : false;
 
@@ -1694,33 +1774,75 @@ export function ParameterSweep({
       study.sweep.requestedPointCount !== pointCount ||
       study.sweep.settings.seedBudget !== budget),
   );
-  const showCapturedSetup = study && (phone || editing || nextSetupDiffers);
+  const showCapturedSetup =
+    study && (phone || editing || nextSetupDiffers || busy);
   const hideForm = showCapturedSetup && !editing;
   const showSetupDetails = !study || editing;
 
+  const additionalMetrics = [
+    ["finalRtp", "Final RTP", false],
+    ["volatility", "Volatility", !hasVolatility],
+    ["featureEntry", "Feature entry", !featureContext.hasPlottableFeatureData],
+    ["coverage", "Coverage", false],
+  ] as const;
+
   const metricChoices = (
-    <div className="ui-segments" role="group" aria-label="Sweep chart metric">
-      {(
-        [
-          ["naturalRtp", "RTP", !hasNaturalRtp],
-          ["hitRate", "Hit rate", !hasHitRate],
+    <div className="sweep-chart-choices">
+      <div className="ui-segments" role="group" aria-label="Sweep chart metric">
+        {(
           [
-            "largestWeight",
-            "Weight",
-            !rows.some((row) => row.largestWeight !== undefined),
-          ],
-        ] as const
-      ).map(([key, label, unavailable]) => (
-        <button
-          key={key}
-          type="button"
-          aria-pressed={effectiveMetric === key}
-          disabled={unavailable}
-          onClick={() => setMetric(key)}
+            ["naturalRtp", "RTP", !hasNaturalRtp],
+            ["hitRate", "Hit rate", !hasHitRate],
+            [
+              "largestWeight",
+              "Weight",
+              !rows.some((row) => row.largestWeight !== undefined),
+            ],
+          ] as const
+        ).map(([key, label, unavailable]) => (
+          <button
+            key={key}
+            type="button"
+            aria-pressed={effectiveMetric === key}
+            disabled={unavailable}
+            onClick={() => setMetric(key)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      <Popover.Root open={moreOpen} onOpenChange={setMoreOpen}>
+        <Popover.Trigger
+          className="button button-secondary"
+          aria-label="More sweep metrics"
         >
-          {label}
-        </button>
-      ))}
+          More
+        </Popover.Trigger>
+        <Popover.Portal>
+          <Popover.Content
+            className="studio-preview ui-menu sweep-metric-menu"
+            aria-label="Additional sweep metrics"
+            align="end"
+            sideOffset={4}
+          >
+            {additionalMetrics.map(([key, label, unavailable]) => (
+              <button
+                type="button"
+                key={key}
+                className="ui-menu-item"
+                aria-pressed={effectiveMetric === key}
+                disabled={unavailable}
+                onClick={() => {
+                  setMetric(key);
+                  setMoreOpen(false);
+                }}
+              >
+                {label}
+              </button>
+            ))}
+          </Popover.Content>
+        </Popover.Portal>
+      </Popover.Root>
     </div>
   );
 
@@ -1796,24 +1918,7 @@ export function ParameterSweep({
           aria-label={study && editing ? "Next sweep settings" : undefined}
           onSubmit={(event) => {
             event.preventDefault();
-            if (!selected || pending || busy) return;
-            setIssue("");
-            try {
-              setPreview(
-                prepareSweep(
-                  revision,
-                  selected,
-                  lower,
-                  upper,
-                  pointCount,
-                  budget,
-                  approvedRevision,
-                ),
-              );
-            } catch (error) {
-              setPreview(undefined);
-              setIssue(generationMessage(error));
-            }
+            run();
           }}
         >
           <fieldset disabled={busy} aria-label="Sweep settings">
@@ -2017,13 +2122,6 @@ export function ParameterSweep({
                     </label>
                   </div>
                 )}
-                <button
-                  type="submit"
-                  className="button button-secondary"
-                  disabled={!canRun}
-                >
-                  Preview sweep
-                </button>
                 {study && editing && (
                   <button
                     type="button"
@@ -2037,23 +2135,23 @@ export function ParameterSweep({
             )}
           </fieldset>
         </form>
-        {!study && (
-          <div className="sweep-explanation">
-            {runControls}
-            <p>
-              Sweep one parameter across 3 to 9 values while keeping the target
-              plan and seed stream fixed. Compare natural and final sensitivity
-              metrics across points before adopting a value.
-            </p>
-          </div>
-        )}
         {!hideForm && validPreview && (
           <div className="sweep-preview">
-            <div className="analysis-formula">
-              {validPreview.points
-                .map(({ valueLabel }) => valueLabel)
-                .join(" · ")}
-            </div>
+            <ol
+              className="sweep-preview-points"
+              role="list"
+              aria-label="Sweep values"
+            >
+              {validPreview.points.map(({ valueLabel }, index) => (
+                <li
+                  key={valueLabel}
+                  data-current={index === validPreview.centerIndex}
+                >
+                  <span>{valueLabel}</span>
+                  {index === validPreview.centerIndex && <small>now</small>}
+                </li>
+              ))}
+            </ol>
             {validPreview.deduplicated && (
               <p className="analysis-provisional-status">
                 Requested {validPreview.requestedPointCount} points; bounds
@@ -2070,6 +2168,9 @@ export function ParameterSweep({
             </p>
           </div>
         )}
+        {!hideForm && prepared && "issue" in prepared && prepared.issue && (
+          <p role="alert">{prepared.issue}</p>
+        )}
         {issue && <p role="alert">{issue}</p>}
         {notice && (
           <p
@@ -2083,6 +2184,36 @@ export function ParameterSweep({
         )}
       </div>
 
+      {!study && (
+        <div className="ui-panel sweep-explanation sample-empty">
+          <h3 className="ui-heading">See what one setting does</h3>
+          <p>
+            Studio searches a small pool at each value with the same plan and
+            seeds. Compare natural return, hit rate and volatility before
+            adopting a value.
+          </p>
+        </div>
+      )}
+      {study && busy && (
+        <div className="ui-panel sweep-progress" role="status">
+          <progress
+            aria-label="Sweep seeds searched"
+            value={searchedSeeds}
+            max={study.sweep.seedCost}
+          />
+          <div>
+            <span>
+              {searchedSeeds.toLocaleString()} of{" "}
+              {study.sweep.seedCost.toLocaleString()} seeds
+            </span>
+            <span>
+              {runningPoint >= 0
+                ? `Point ${runningPoint + 1} of ${rows.length}`
+                : "Preparing points"}
+            </span>
+          </div>
+        </div>
+      )}
       {study && (
         <section className="sweep-results" aria-label="Sweep results">
           {unavailableReason && (
@@ -2095,9 +2226,31 @@ export function ParameterSweep({
               <h3 className="ui-heading">
                 {metricLabel.replace(/ \((?:exact|sampled)\)$/u, "")} by value
               </h3>
-              {!phone && metricChoices}
+              {metricChoices}
             </div>
             <div className="ui-panel-body">
+              {canToggleSource && (
+                <div
+                  className="ui-segments"
+                  role="group"
+                  aria-label="Metric source"
+                >
+                  <button
+                    type="button"
+                    aria-pressed={effectiveSource === "natural"}
+                    onClick={() => setMetricSource("natural")}
+                  >
+                    Natural
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={effectiveSource === "final"}
+                    onClick={() => setMetricSource("final")}
+                  >
+                    Final
+                  </button>
+                </div>
+              )}
               <SweepChart
                 label={metricLabel + " by value"}
                 points={plottedPoints.map(({ index, point, value }) => ({
@@ -2227,8 +2380,6 @@ export function ParameterSweep({
           <details className="ui-panel sweep-evidence">
             <summary>Sweep evidence</summary>
             <div className="ui-panel-body experiment-card">
-              {runControls}
-              {phone && metricChoices}
               {!phone && !editing && (
                 <button
                   type="button"
@@ -2238,58 +2389,6 @@ export function ParameterSweep({
                   Edit setup
                 </button>
               )}
-              <div className="experiment-metric-controls">
-                <div
-                  className="ui-segments"
-                  role="group"
-                  aria-label="Additional sweep metrics"
-                >
-                  {(
-                    [
-                      ["finalRtp", "Final RTP", false],
-                      ["volatility", "Volatility (SD)", !hasVolatility],
-                      [
-                        "featureEntry",
-                        "Feature entry",
-                        !featureContext.hasPlottableFeatureData,
-                      ],
-                      ["coverage", "Coverage", false],
-                    ] as const
-                  ).map(([key, label, unavailable]) => (
-                    <button
-                      key={key}
-                      type="button"
-                      aria-pressed={effectiveMetric === key}
-                      disabled={unavailable}
-                      onClick={() => setMetric(key)}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
-                {canToggleSource && (
-                  <div
-                    className="ui-segments"
-                    role="group"
-                    aria-label="Metric source"
-                  >
-                    <button
-                      type="button"
-                      aria-pressed={effectiveSource === "natural"}
-                      onClick={() => setMetricSource("natural")}
-                    >
-                      Natural
-                    </button>
-                    <button
-                      type="button"
-                      aria-pressed={effectiveSource === "final"}
-                      onClick={() => setMetricSource("final")}
-                    >
-                      Final
-                    </button>
-                  </div>
-                )}
-              </div>
               {inspectedPoint && (
                 <p className="analysis-call" aria-live="polite">
                   {pointLabel(clampedInspected, rows.length, centerIndex)} (
@@ -2364,20 +2463,6 @@ export function ParameterSweep({
                   />
                 )}
               </ol>
-              {center?.resultDigest && (
-                <button
-                  type="button"
-                  className="button button-secondary"
-                  disabled={
-                    busy ||
-                    (study.sweep.payoutOnly &&
-                      (!payoutApproved || study.sweep.source !== revision))
-                  }
-                  onClick={() => void execute(study, true)}
-                >
-                  Reproduce center ({study.sweep.settings.seedBudget} seeds)
-                </button>
-              )}
             </div>
           </details>
         </section>

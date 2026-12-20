@@ -269,6 +269,13 @@ describe("ParameterSweep workbench UI", () => {
       screen.getByRole("combobox", { name: "Parameter" }),
       "grid-effects:limit",
     );
+
+    await user.click(
+      within(screen.getByRole("group", { name: "Points" })).getByRole(
+        "button",
+        { name: "3" },
+      ),
+    );
     await user.click(screen.getByRole("button", { name: "Run sweep" }));
     await screen.findByText("Sweep finished.");
     const point = screen.getByRole("button", { name: /^Center /u });
@@ -291,7 +298,7 @@ describe("ParameterSweep workbench UI", () => {
       screen
         .getByRole("group", { name: "Sweep settings" })
         .compareDocumentPosition(
-          screen.getByText(/Sweep one parameter across/u),
+          screen.getByText("See what one setting does"),
         ) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
   });
@@ -384,12 +391,15 @@ describe("ParameterSweep workbench UI", () => {
     await user.type(lowerInput, "0");
     await user.clear(upperInput);
     await user.type(upperInput, "2");
-    await user.click(screen.getByRole("button", { name: "Preview sweep" }));
 
     expect(
       screen.getByText(/Requested 7 points; bounds yield 3 distinct values/i),
     ).toBeVisible();
-    expect(screen.getByText("+0× · +1× · +2×")).toBeVisible();
+    expect(
+      within(screen.getByRole("list", { name: "Sweep values" }))
+        .getAllByRole("listitem")
+        .map((point) => point.querySelector("span")?.textContent),
+    ).toEqual(["+0×", "+1×", "+2×"]);
     expect(screen.getByText(/192 search seeds across 3 jobs/i)).toBeVisible();
     expect(
       screen.getByText(/Common Random Numbers sample per completed point/i),
@@ -527,7 +537,6 @@ describe("ParameterSweep workbench UI", () => {
     const upperInput = screen.getByRole("textbox", { name: /Upper bound/i });
     await user.clear(upperInput);
     await user.type(upperInput, "2");
-    await user.click(screen.getByRole("button", { name: "Preview sweep" }));
     await user.click(screen.getByRole("button", { name: "Run sweep" }));
 
     await expect(screen.findByText("Sweep finished.")).resolves.toBeVisible();
@@ -552,14 +561,17 @@ describe("ParameterSweep workbench UI", () => {
     await user.click(upper);
     expect(upper).toHaveAttribute("aria-pressed", "true");
     await user.click(screen.getByText("Sweep evidence", { exact: true }));
-    const additionalMetrics = screen.getByRole("group", {
+    await user.click(
+      screen.getByRole("button", { name: "More sweep metrics" }),
+    );
+    const additionalMetrics = screen.getByRole("dialog", {
       name: "Additional sweep metrics",
     });
 
     // Switch to Volatility (SD): shows Natural/Final source toggle & × wager unit
     await user.click(
       within(additionalMetrics).getByRole("button", {
-        name: "Volatility (SD)",
+        name: "Volatility",
       }),
     );
     expect(
@@ -583,8 +595,9 @@ describe("ParameterSweep workbench UI", () => {
     // Switch to Feature Entry while sweeping free-spins parameter on dual-feature game:
     // Natural shows Any-feature entry (sampled); Final plots Free Spins entry only (NOT 9% + 4% = 13%)
     await user.click(
-      within(additionalMetrics).getByRole("button", { name: "Feature entry" }),
+      screen.getByRole("button", { name: "More sweep metrics" }),
     );
+    await user.click(screen.getByRole("button", { name: "Feature entry" }));
     expect(screen.getByText(/Free Spins entry \(Final\)\s+9%/i)).toBeVisible();
     expect(screen.queryByText(/13%/u)).toBeNull();
 
@@ -668,7 +681,6 @@ describe("ParameterSweep workbench UI", () => {
       screen.getByRole("combobox", { name: "Parameter" }),
       fsPaytable.key,
     );
-    await user.click(screen.getByRole("button", { name: "Preview sweep" }));
     await user.click(screen.getByRole("button", { name: "Run sweep" }));
 
     await waitFor(() =>
@@ -736,7 +748,6 @@ describe("ParameterSweep workbench UI", () => {
       screen.getByRole("combobox", { name: "Parameter" }),
       "grid-effects:limit",
     );
-    await user.click(screen.getByRole("button", { name: "Preview sweep" }));
     expect(screen.getByText(/search seeds across/u)).toBeVisible();
 
     // External top-bar mode switch via draft.setMode(...)
@@ -745,9 +756,7 @@ describe("ParameterSweep workbench UI", () => {
     });
 
     await waitFor(() =>
-      expect(
-        screen.queryByText(/search seeds across/u),
-      ).not.toBeInTheDocument(),
+      expect(screen.getByText(/search seeds across/u)).toBeVisible(),
     );
     expect(screen.getByRole("combobox", { name: "Mode" })).toHaveValue(
       "free-spins",
@@ -814,7 +823,6 @@ describe("ParameterSweep workbench UI", () => {
       screen.getByRole("combobox", { name: "Parameter" }),
       paytableParam.key,
     );
-    await user.click(screen.getByRole("button", { name: "Preview sweep" }));
     await user.click(screen.getByRole("button", { name: "Run sweep" }));
 
     await waitFor(() =>
@@ -823,7 +831,10 @@ describe("ParameterSweep workbench UI", () => {
 
     // Feature Entry chart button must be disabled because neither Natural nor Final can be plotted
     await user.click(screen.getByText("Sweep evidence", { exact: true }));
-    const additionalMetrics = screen.getByRole("group", {
+    await user.click(
+      screen.getByRole("button", { name: "More sweep metrics" }),
+    );
+    const additionalMetrics = screen.getByRole("dialog", {
       name: "Additional sweep metrics",
     });
     expect(

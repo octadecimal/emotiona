@@ -518,73 +518,99 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
   const samplePath = `/api/generation/jobs/${run.id}/sample`;
   const resultPath = `/api/generation/jobs/${run.id}/result`;
   const originalPool = await (await page.request.get(resultPath)).text();
-  let samples = 0;
+  const sampleSeeds: number[][] = [];
   page.on("request", (request) => {
-    if (new URL(request.url()).pathname === samplePath) samples += 1;
+    if (new URL(request.url()).pathname === samplePath) {
+      sampleSeeds.push((request.postDataJSON() as { seed: number[] }).seed);
+    }
   });
   await navigation.getByRole("button", { name: "Sessions" }).click();
   const sessions = analyze.getByRole("region", { name: "Sessions" });
-  await expect(sessions.getByText("Net return by percentile")).toHaveCount(0);
-  expect(samples).toBe(0);
+  const review = page.getByRole("button", {
+    name: "Review for export",
+    exact: true,
+  });
+  const runSample = page.getByRole("button", {
+    name: "Run sample",
+    exact: true,
+  });
+  await expect(sessions.getByText("No sample yet")).toBeVisible();
+  await expect(runSample).toHaveClass(/button-primary/u);
+  if (!isPhoneViewport(page))
+    await expect(review).toHaveClass(/button-secondary/u);
+  expect(sampleSeeds).toHaveLength(0);
   const seed = "1".repeat(64);
   await sessions.getByLabel("Sample seed").fill(seed);
   await sessions.getByLabel("Rounds per session").selectOption("10");
-  await sessions.getByRole("button", { name: "Run sample" }).click();
-  await expect(sessions.getByText(/Simulated · Natural rules/u)).toBeVisible();
-  const ranks = sessions.getByRole("group", { name: "Session rank" });
+  await runSample.click();
+  const ranks = sessions.getByRole("table", {
+    name: "Sessions by ending balance",
+  });
+  await expect(ranks).toBeVisible();
+  await expect(review).toHaveClass(/button-primary/u);
   const naturalRanks = await ranks.innerText();
   await ranks.getByRole("button", { name: /Lowest/u }).click();
+  await expect(utilityPanel(page, "Session replay")).toContainText(
+    "Full session",
+  );
+  await closePhonePanelSheet(page);
   const replay = sessions.getByRole("slider", { name: "Replay round" });
   await replay.press("Home");
-  if (isPhoneViewport(page)) {
-    await expect(page.getByRole("dialog")).toHaveCount(0);
-  }
   await expect(sessions.getByText(/Round 1 of 10/u)).toBeVisible();
   await replay.press("End");
   if (isPhoneViewport(page)) {
     await expect(page.getByRole("dialog")).toHaveCount(0);
     await openUtilityPanel(page, "Inspector");
   }
+  const sessionInspector = utilityPanel(page, "Session replay");
   await expect(
-    utilityPanel(page, "Session replay").getByText("10 of 10", { exact: true }),
+    sessionInspector.getByText("10 of 10", { exact: true }),
   ).toBeVisible();
+  await sessionInspector.getByRole("button", { name: "Run details" }).click();
+  await expect(sessionInspector.getByText(seed, { exact: true })).toBeVisible();
+  await sessionInspector
+    .getByRole("button", { name: "Session", exact: true })
+    .click();
   await closePhonePanelSheet(page);
-  expect(samples).toBe(1);
+  expect(sampleSeeds).toHaveLength(1);
 
-  await sessions.getByRole("button", { name: "Run sample" }).click();
+  async function sessionSetup() {
+    if (isPhoneViewport(page)) {
+      await sessions.getByRole("button", { name: "Edit", exact: true }).tap();
+      return page.getByRole("dialog", { name: "Sample setup" });
+    }
+    return sessions;
+  }
+  let setup = await sessionSetup();
+  await setup.getByRole("button", { name: "Run again", exact: true }).click();
   await expect.poll(() => ranks.innerText()).toBe(naturalRanks);
-  expect(samples).toBe(2);
-  await sessions
+  expect(sampleSeeds).toHaveLength(2);
+  expect(sampleSeeds[1]).toEqual(sampleSeeds[0]);
+  setup = await sessionSetup();
+  await setup
     .getByRole("group", { name: "Sample source" })
     .getByRole("button", { name: "Final", exact: true })
     .click();
-  await sessions.getByRole("button", { name: "Run sample" }).click();
-  await expect(
-    sessions.getByText(/Simulated · Final weighted pool/u),
-  ).toBeVisible();
-  await expect(sessions.getByText("400%", { exact: true })).toHaveCount(1);
-  if (isPhoneViewport(page)) {
-    await openUtilityPanel(page, "Inspector");
-  }
-  await expect(
-    utilityPanel(page, "Session replay").getByText("400%", { exact: true }),
-  ).toHaveCount(2);
+  await setup.getByRole("button", { name: "Run again", exact: true }).click();
+  await expect(ranks.getByRole("row", { name: /Highest/u })).toContainText(
+    "30×",
+  );
+  if (isPhoneViewport(page)) await openUtilityPanel(page, "Inspector");
+  await expect(sessionInspector.getByText("400%", { exact: true })).toHaveCount(
+    2,
+  );
   await closePhonePanelSheet(page);
-  await expect(
-    ranks.getByRole("button", { name: "Highest 30×" }),
-  ).toBeVisible();
-  expect(samples).toBe(3);
+  expect(sampleSeeds).toHaveLength(3);
 
   await navigation.getByRole("button", { name: "Convergence" }).click();
   const convergence = analyze.getByRole("region", { name: "Convergence" });
-  await expect(
-    convergence.getByRole("heading", { name: "RTP convergence" }),
-  ).toHaveCount(0);
+  await expect(convergence.getByText("No sample yet")).toBeVisible();
+  await expect(runSample).toHaveClass(/button-primary/u);
   await convergence.getByLabel("Sample seed").fill(seed);
   await convergence.getByLabel("Maximum sample size").selectOption("1000");
-  await convergence.getByRole("button", { name: "Run sample" }).click();
+  await runSample.click();
   await expect(
-    convergence.getByText("Approximate 95% interval", { exact: true }),
+    convergence.getByText("Approx. 95% interval", { exact: true }).first(),
   ).toBeVisible();
   await expect(
     convergence.locator("svg.analysis-plot-deep polygon.analysis-plot-band"),
@@ -592,27 +618,26 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
   await expect(
     convergence.locator("svg.analysis-plot-deep circle.analysis-plot-dot"),
   ).toHaveCount(4);
+  await expect(convergence.getByRole("slider")).toHaveCount(0);
+  const checkpoint = convergence.getByRole("button", { name: /^100 rounds/u });
+  await checkpoint.click();
+  const checkpointInspector = utilityPanel(page, "Convergence");
+  await expect(checkpointInspector).toContainText("100 rounds");
   await expect(
-    convergence.getByText("Known RTP", { exact: true }).locator(".."),
+    checkpointInspector.getByText("Known RTP", { exact: true }).locator(".."),
   ).toContainText("100%");
-  const checkpoint = convergence.getByRole("slider", {
-    name: "Inspect checkpoint",
-  });
-  await checkpoint.press("Home");
-  await expect(checkpoint).toHaveAttribute("aria-valuetext", "100 rounds");
-  await expect(convergence.getByText("100", { exact: true })).toBeVisible();
-  if (isPhoneViewport(page)) {
-    await openUtilityPanel(page, "Inspector");
-  }
-  await expect(utilityPanel(page, "Convergence")).toContainText("100 rounds");
   await closePhonePanelSheet(page);
-  expect(samples).toBe(4);
-  await convergence.getByRole("button", { name: "Resample" }).click();
-  await expect(
-    convergence.getByText(/Estimated · Natural rules/u),
-  ).toBeVisible();
-  await expect(convergence.getByLabel("Sample seed")).not.toHaveValue(seed);
-  expect(samples).toBe(5);
+  expect(sampleSeeds).toHaveLength(4);
+  if (isPhoneViewport(page)) {
+    await page.getByRole("button", { name: "New sample", exact: true }).tap();
+  } else {
+    await convergence
+      .getByRole("button", { name: "New sample", exact: true })
+      .click();
+  }
+  await expect(checkpoint).toBeVisible();
+  expect(sampleSeeds).toHaveLength(5);
+  expect(sampleSeeds[4]).not.toEqual(sampleSeeds[3]);
   await navigation.getByRole("button", { name: "Compare runs" }).click();
   const comparison = page.getByRole("region", { name: "Compare Runs" });
   if (!isPhoneViewport(page)) {
@@ -629,10 +654,15 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
     }
     await page.setViewportSize(first);
   }
-  await comparison.getByLabel("Other run").selectOption(repeat.id);
   await comparison
-    .getByRole("button", { name: "Compare selected runs" })
-    .click();
+    .getByLabel("Other run", { exact: true })
+    .selectOption(repeat.id);
+  const compareAction = page.getByRole("button", {
+    name: "Compare",
+    exact: true,
+  });
+  await expect(compareAction).toHaveClass(/button-primary/u);
+  await compareAction.click();
   await expect(
     comparison.getByText(
       "Payout units, execution versions and limit policy align.",
@@ -644,18 +674,30 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
   await expect(
     comparison.getByRole("heading", { name: "Where return changed" }),
   ).toBeVisible();
-  await expect(comparison.locator(".experiment-barline")).toHaveCount(1);
+  await expect(comparison.locator(".comparison-range")).toHaveCount(1);
+  await expect(review).toHaveClass(/button-primary/u);
   if (isPhoneViewport(page)) {
     await openUtilityPanel(page, "Inspector");
   }
-  await expect(utilityPanel(page, "Compare Runs")).toContainText(
-    "Configuration diff",
-  );
-  await closePhonePanelSheet(page);
-  await comparison.getByLabel("Other run").selectOption(secondRun.id);
-  await comparison
-    .getByRole("button", { name: "Compare selected runs" })
+  const comparisonInspector = utilityPanel(page, "Compare Runs");
+  await expect(comparisonInspector).toContainText("What differs");
+  await comparisonInspector
+    .getByRole("button", { name: "Provenance", exact: true })
     .click();
+  await expect(
+    comparisonInspector.getByText(run.id, { exact: true }),
+  ).toBeVisible();
+  await comparisonInspector
+    .getByRole("button", { name: "Other run", exact: true })
+    .click();
+  await expect(
+    comparisonInspector.getByText(repeat.id, { exact: true }),
+  ).toBeVisible();
+  await closePhonePanelSheet(page);
+  await comparison
+    .getByLabel("Other run", { exact: true })
+    .selectOption(secondRun.id);
+  await compareAction.click();
   await expect(
     comparison.getByText("Configured payout caps differ."),
   ).toBeVisible();
@@ -668,9 +710,11 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
 
   await navigation.getByRole("button", { name: "Sessions" }).click();
   await expect(
-    ranks.getByRole("button", { name: "Highest 30×" }),
+    ranks
+      .getByRole("row", { name: /Highest/u })
+      .getByText("30×", { exact: true }),
   ).toBeVisible();
-  expect(samples).toBe(5);
+  expect(sampleSeeds).toHaveLength(5);
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth),
   ).toBeLessThanOrEqual(first.width);
@@ -771,7 +815,7 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
   await expect(runPicker).toHaveValue(secondRun.id);
   await navigation.getByRole("button", { name: "Sessions" }).click();
   await expect(sessions.getByLabel("Sample seed")).toHaveValue("");
-  await expect(sessions.getByText("Net return by percentile")).toHaveCount(0);
+  await expect(sessions.getByText("No sample yet")).toBeVisible();
   await navigation.getByRole("button", { name: "Symbols & lines" }).click();
   await expect(symbols.getByLabel("Breakdown payout")).toHaveValue("");
   await expect(

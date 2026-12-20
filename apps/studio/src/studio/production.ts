@@ -494,6 +494,11 @@ export const studioRegistry: StudioRegistry<LinesDraft> = {
       if (view === "Features") return "How much of the return each mode pays.";
       if (view === "Pool Diversity")
         return "How varied the retained rounds are.";
+      if (view === "Sessions")
+        return "What 100 short sessions might look like.";
+      if (view === "Convergence") return "How fast the average return settles.";
+      if (view === "Compare Runs")
+        return "The selected run against another saved result.";
       if (view === "Parameter Sweep")
         return "One parameter varies; the plan and seed stream stay fixed.";
     }

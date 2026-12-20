@@ -3099,7 +3099,6 @@ describe("component-level useStudioSavedGameId() propagation across Generate, Sw
     await user.type(lowerInput, String(centerAmount - step));
     await user.clear(upperInput);
     await user.type(upperInput, String(centerAmount + step));
-    await user.click(screen.getByRole("button", { name: "Preview sweep" }));
     const action =
       analyzeActionState(draft).get().views?.["Parameter Sweep"]?.primary;
     expect(action).toMatchObject({ label: "Run sweep", disabled: false });

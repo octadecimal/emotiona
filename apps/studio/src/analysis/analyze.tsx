@@ -19,7 +19,7 @@ import { useStudioValue } from "../model/draft";
 import { StageInspector } from "../stage-kit/inspector-slot";
 import { analyzeView } from "../model/analyze-view";
 import type { LinesDraft } from "../model/lines-draft";
-import type { EditorProps, StageActions } from "../model/registry";
+import type { EditorProps, StageAction, StageActions } from "../model/registry";
 import { generationMessage } from "../runs/client";
 import { StrokeIcon } from "../stage-kit/icons";
 import { useTourHost } from "../stage-kit/signals";
@@ -34,6 +34,7 @@ import { readAnalysisRun } from "./read-run";
 import { AnalysisReport } from "./view";
 import { analyzeActionState } from "../model/analyze-actions";
 import "./experiments.css";
+import "./sample-views.css";
 
 function RunPicker({ disabled = false }: { disabled?: boolean }) {
   const selection = useGenerationSelection();
@@ -65,8 +66,7 @@ function RunPicker({ disabled = false }: { disabled?: boolean }) {
     }
   }
 
-  if (!selection || (!selection.current && !selection.saved.length))
-    return null;
+  if (!selection) return null;
   const { current, saved } = selection;
   const options =
     current && !saved.some(({ id }) => id === current.id)
@@ -79,12 +79,14 @@ function RunPicker({ disabled = false }: { disabled?: boolean }) {
         id={label}
         className="ui-field"
         value={current?.id ?? ""}
-        disabled={disabled || selection.settled === false || pending}
+        disabled={
+          disabled || selection.settled === false || pending || !options.length
+        }
         onChange={(event) => void select(event.currentTarget.value)}
       >
         {!current && (
           <option value="" disabled>
-            Choose a run
+            {options.length ? "Choose a run" : "None selected"}
           </option>
         )}
         {options.map(({ id }) => (
@@ -122,7 +124,6 @@ function SelectedAnalysis({
   owner,
   draft,
   empty,
-  onPlaytest,
   shellSections,
   available,
   openStage,
@@ -131,7 +132,6 @@ function SelectedAnalysis({
   owner: string;
   draft: EditorProps<LinesDraft>["draft"];
   empty: ReactNode;
-  onPlaytest?: (() => void) | undefined;
   shellSections?: boolean | undefined;
   available: EditorProps<LinesDraft>["available"];
   openStage: EditorProps<LinesDraft>["openStage"];
@@ -215,20 +215,27 @@ function SelectedAnalysis({
   const current = state && "analysis" in state ? state : null;
   const status = useRunDraftStatus(draft, current?.frozen ?? null);
   const matches = status.matches && view === "Overview";
-  const review = Boolean(current && available.includes("export"));
+  const canReview = Boolean(current && available.includes("export"));
+  const review = useMemo<StageAction | undefined>(
+    () =>
+      canReview
+        ? {
+            label: "Review for export",
+            onClick: () => openStage("export"),
+            icon: (
+              <StrokeIcon>
+                <path d="M5 12h14m-6-6 6 6-6 6" />
+              </StrokeIcon>
+            ),
+          }
+        : undefined,
+    [canReview, openStage],
+  );
   const fallback = useMemo<StageActions | undefined>(
     () =>
       review
         ? {
-            primary: {
-              label: "Review for export",
-              onClick: () => openStage("export"),
-              icon: (
-                <StrokeIcon>
-                  <path d="M5 12h14m-6-6 6 6-6 6" />
-                </StrokeIcon>
-              ),
-            },
+            primary: review,
             accessory: ({ phone, disabled }) =>
               phone ? null : (
                 <div className="analyze-run-field">
@@ -238,7 +245,7 @@ function SelectedAnalysis({
               ),
           }
         : undefined,
-    [review, openStage, matches, status.message],
+    [review, matches, status.message],
   );
   useLayoutEffect(() => {
     const actions = analyzeActionState(draft);
@@ -251,7 +258,7 @@ function SelectedAnalysis({
     };
   }, [draft, fallback, view]);
   const picker =
-    (phone || !review) && (selection?.current || selection?.saved.length) ? (
+    (phone || !review) && selection ? (
       <>
         <RunPicker disabled={draftPending} />
         <MatchChip matches={matches} message={status.message} phone={phone} />
@@ -259,10 +266,30 @@ function SelectedAnalysis({
     ) : null;
   const phoneResults =
     phone && current && (view === "Overview" || view === "Distribution");
+  const openGenerate = available.includes("generate")
+    ? () => openStage("generate")
+    : undefined;
   return (
     <>
-      {!phoneResults && view !== "Parameter Sweep" && picker && (
+      {!phoneResults && picker && (
         <div className="analyze-run-field">{picker}</div>
+      )}
+      {view === "Parameter Sweep" && !run && selection?.settled !== false && (
+        <div className="ui-panel sweep-locked-description">
+          <p>
+            Generate or select a result first to unlock analysis of saved runs.
+            You can sweep a parameter or open Compare runs now.
+          </p>
+          {openGenerate && (
+            <button
+              type="button"
+              className="button button-secondary"
+              onClick={openGenerate}
+            >
+              Open Generate
+            </button>
+          )}
+        </div>
       )}
       {current && !status.matches && (
         <p className="studio-preview-card" role="status">
@@ -285,12 +312,15 @@ function SelectedAnalysis({
         compareState={compareState}
         sweepState={sweepState}
         empty={run ? waiting : empty}
-        {...(onPlaytest ? { onPlaytest } : {})}
+        review={review}
         {...(shellSections ? { shellSections } : {})}
         experiments={{
           compare: (
             <CompareRuns
               baseline={run}
+              draft={shellSections ? draft : undefined}
+              review={review}
+              onOpenGenerate={openGenerate}
               onInspectorStateChange={handleCompareState}
             />
           ),
@@ -299,7 +329,6 @@ function SelectedAnalysis({
               owner={owner}
               draft={draft}
               onInspectorStateChange={handleSweepState}
-              runControls={view === "Parameter Sweep" ? picker : undefined}
             />
           ),
         }}
@@ -311,7 +340,6 @@ function SelectedAnalysis({
 export function Analyze({
   available,
   openStage,
-  openPlaytest,
   draft,
   shellSections,
 }: EditorProps<LinesDraft>) {
@@ -378,11 +406,6 @@ export function Analyze({
         empty={empty}
         available={available}
         openStage={openStage}
-        onPlaytest={
-          openPlaytest
-            ? () => openPlaytest({ fromStage: "analyze" })
-            : undefined
-        }
         {...(shellSections ? { shellSections } : {})}
       />
     </>

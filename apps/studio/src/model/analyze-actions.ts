@@ -24,23 +24,30 @@ export function analyzeActionState(draft: StudioDraft<unknown>) {
   return state;
 }
 
-export function analyzeActions({ draft }: EditorProps<unknown>) {
+export function analyzeActions({
+  draft,
+}: EditorProps<unknown>): StageActions | undefined {
   const { activeView, fallback, views } = analyzeActionState(draft).get();
   const active = activeView ? views?.[activeView] : undefined;
-  if (active && !active.accessory && fallback?.accessory) {
-    return { ...active, accessory: fallback.accessory };
+  if (active && fallback?.accessory) {
+    const fallbackAccessory = fallback.accessory;
+    return {
+      ...active,
+      accessory: (props) =>
+        active.accessory?.(props) ?? fallbackAccessory(props),
+    };
   }
   return active ?? fallback;
 }
 
 /** A mounted view can own its next action while the run picker stays in the frame. */
 export function useAnalyzeViewActions(
-  draft: StudioDraft<unknown>,
+  draft: StudioDraft<unknown> | undefined,
   view: AnalyzeView,
   actions: StageActions | undefined,
 ) {
   useLayoutEffect(() => {
-    if (!actions) return;
+    if (!draft || !actions) return;
     const state = analyzeActionState(draft);
     state.set({
       ...state.get(),

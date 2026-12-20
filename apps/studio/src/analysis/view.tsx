@@ -11,6 +11,8 @@ import type { GenerationReport } from "../runs/report";
 import { analyzeView } from "../model/analyze-view";
 import type { AnalyzeView } from "../model/analyze-view";
 import { StageInspector, useStageInspector } from "../stage-kit/inspector-slot";
+import type { StageAction } from "../model/registry";
+import { usePhoneLayout } from "../stage-kit/sticky-chrome";
 import type { LinesDraft } from "../model/lines-draft";
 import { formatWagerModeBadge } from "../model/wager-modes";
 import {
@@ -39,6 +41,7 @@ import type { SampleSelection } from "./sampling";
 import {
   ConvergenceInspector,
   SamplingView,
+  SampleRunDetails,
   SessionReplayInspector,
   type ConvergenceInspectorState,
   type SessionReplayState,
@@ -1016,12 +1019,14 @@ function ExactPayoutsTable({
   choosePayout: (index: number, payout: bigint) => void;
   controlsInFrame: boolean;
 }) {
+  const phone = usePhoneLayout();
   const payout = usePayoutText();
   const multiplier = usePreference(
     (preference) => preference.display.unitMode === "multiplier",
   );
   const descriptionId = useId();
   const [collapsed, setCollapsed] = useState(false);
+  const [phoneExpanded, setPhoneExpanded] = useState<number | null>(selected);
   const groups = useMemo(
     () =>
       rangesForWager(final.wager).map(({ label }, index) => {
@@ -1040,6 +1045,7 @@ function ExactPayoutsTable({
   );
   const chooseExact = (index: number, key: bigint) => {
     setCollapsed(false);
+    setPhoneExpanded(index);
     choosePayout(index, key);
   };
   const points = groups.flatMap(({ exacts, keys }, index) =>
@@ -1111,7 +1117,9 @@ function ExactPayoutsTable({
             </tr>
           </thead>
           {groups.map(({ label, keys }, index) => {
-            const expanded = index === selected && !collapsed;
+            const expanded = phone
+              ? index === phoneExpanded
+              : index === selected && !collapsed;
             const values = sources.map(
               ({ summary }) => summary?.ranges[index]?.[metric],
             );
@@ -1132,29 +1140,45 @@ function ExactPayoutsTable({
               <tbody key={label} aria-label={`Exact returns in ${label}`}>
                 <tr>
                   <th scope="row">
-                    <button
-                      type="button"
-                      className="result-row-button"
-                      aria-expanded={expanded}
-                      aria-label={`Payout range ${label}`}
-                      aria-describedby={sources
-                        .map(({ label }) => `${rangeId}-${label}`)
-                        .join(" ")}
-                      onClick={() => {
-                        if (expanded) setCollapsed(true);
-                        else {
-                          setCollapsed(false);
-                          chooseRange(index);
-                        }
-                      }}
-                    >
-                      <ChevronDownIcon />
-                      <i
-                        className="result-swatch"
-                        style={{ background: bucketColor(index) }}
-                      />
-                      {rangeTitleFor(final.wager, index)}
-                    </button>
+                    <div className="result-range-row-controls">
+                      {phone && keys.length > 0 && (
+                        <button
+                          type="button"
+                          className="button button-icon result-range-disclosure"
+                          aria-expanded={expanded}
+                          aria-label={`${expanded ? "Collapse" : "Expand"} exact payouts in ${label}`}
+                          onClick={() =>
+                            setPhoneExpanded(expanded ? null : index)
+                          }
+                        >
+                          <ChevronDownIcon />
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="result-row-button"
+                        aria-expanded={phone ? undefined : expanded}
+                        aria-label={`Payout range ${label}`}
+                        aria-describedby={sources
+                          .map(({ label }) => `${rangeId}-${label}`)
+                          .join(" ")}
+                        onClick={() => {
+                          if (phone) chooseRange(index);
+                          else if (expanded) setCollapsed(true);
+                          else {
+                            setCollapsed(false);
+                            chooseRange(index);
+                          }
+                        }}
+                      >
+                        {!phone && <ChevronDownIcon />}
+                        <i
+                          className="result-swatch"
+                          style={{ background: bucketColor(index) }}
+                        />
+                        {rangeTitleFor(final.wager, index)}
+                      </button>
+                    </div>
                   </th>
                   {cells(rangeId, values)}
                   <td className="result-count">
@@ -1499,6 +1523,50 @@ function RangeInspectorBody({
   );
 }
 
+function SampleInspector({
+  title,
+  state,
+  analysis,
+  runId,
+  children,
+}: {
+  title: string;
+  state: SessionReplayState | ConvergenceInspectorState | null;
+  analysis: Analysis;
+  runId: string | undefined;
+  children: ReactNode;
+}) {
+  const [details, setDetails] = useState(false);
+  return (
+    <div className="sample-inspector">
+      <div className="ui-segments" role="group" aria-label="Sample inspector">
+        <button
+          type="button"
+          aria-pressed={!details}
+          onClick={() => setDetails(false)}
+        >
+          {title}
+        </button>
+        <button
+          type="button"
+          aria-pressed={details}
+          onClick={() => setDetails(true)}
+        >
+          Run details
+        </button>
+      </div>
+      {details ? (
+        <div className="analysis-inspector-body">
+          <SampleRunDetails state={state} />
+          <RunDetails analysis={analysis} runId={runId} />
+        </div>
+      ) : (
+        children
+      )}
+    </div>
+  );
+}
+
 export function AnalysisReport({
   analysis,
   runId,
@@ -1511,7 +1579,7 @@ export function AnalysisReport({
   compareState,
   sweepState,
   empty,
-  onPlaytest,
+  review,
   shellSections,
 }: {
   analysis?: Analysis;
@@ -1525,7 +1593,7 @@ export function AnalysisReport({
   compareState?: CompareRunsInspectorState | null;
   sweepState?: ParameterSweepInspectorState | null;
   empty?: ReactNode;
-  onPlaytest?: (() => void) | undefined;
+  review?: StageAction | undefined;
   shellSections?: boolean | undefined;
 }) {
   const { openInspector } = useStageInspector();
@@ -1634,12 +1702,29 @@ export function AnalysisReport({
         </p>
       </div>
     ) : view === "Sessions" ? (
-      <SessionReplayInspector state={sessionState} />
+      <SampleInspector
+        key={view}
+        title="Session"
+        state={sessionState}
+        analysis={analysis}
+        runId={runId}
+      >
+        <SessionReplayInspector state={sessionState} />
+      </SampleInspector>
     ) : view === "Convergence" ? (
-      <ConvergenceInspector
+      <SampleInspector
+        key={view}
+        title="Checkpoint"
         state={convergenceState}
-        onOpenOverview={() => setView("Overview")}
-      />
+        analysis={analysis}
+        runId={runId}
+      >
+        <ConvergenceInspector
+          state={convergenceState}
+          analysis={analysis}
+          onOpenOverview={() => setView("Overview")}
+        />
+      </SampleInspector>
     ) : isBreakdownView && selection ? (
       <BreakdownInspector
         state={breakdownInspector?.view === view ? breakdownInspector : null}
@@ -1710,9 +1795,9 @@ export function AnalysisReport({
   );
   const experimentPanels = experiments && (
     <>
-      {view === "Compare Runs" && (
-        <div className="experiment-panel">{experiments.compare}</div>
-      )}
+      <div className="experiment-panel" hidden={view !== "Compare Runs"}>
+        {experiments.compare}
+      </div>
       <div className="experiment-panel" hidden={view !== "Parameter Sweep"}>
         {experiments.sweep}
       </div>
@@ -1728,11 +1813,12 @@ export function AnalysisReport({
         analysis={analysis}
         view={name}
         hidden={view !== name}
+        studioDraft={shellSections ? studioDraft : undefined}
+        review={review}
         {...(name === "Sessions"
           ? {
               sessionState,
               onSessionStateChange: setSessionState,
-              ...(onPlaytest ? { onPlaytest } : {}),
             }
           : {
               convergenceState,
