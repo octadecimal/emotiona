@@ -435,9 +435,18 @@ export function StudioHost<Draft>({
     if (restore && surface !== "tour") {
       pendingRestoreRef.current = null;
       window.scrollTo(0, restore.scrollY);
-      if (restore.focus?.isConnected) {
-        restore.focus.focus({ preventScroll: true });
-      }
+      // Home unmounts while the sandbox is open. Find the replacement
+      // launcher after returning, including the restored showcase slide.
+      const focus = restore.focus;
+      const launcher = focus?.hasAttribute("data-tour-stage")
+        ? "button[data-tour-stage]"
+        : 'button[data-tour="welcome-live-tour"]';
+      const target = focus?.isConnected
+        ? focus
+        : surface === "chooser"
+          ? document.querySelector<HTMLElement>(launcher)
+          : null;
+      target?.focus({ preventScroll: true });
       return;
     }
     if (surface === "draft" && window.scrollY > 0) window.scrollTo(0, 0);

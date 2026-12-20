@@ -220,7 +220,8 @@ test("walks the full Game tour across every sub-tab and runs standalone Paytable
     ".react-joyride__spotlight path.tour-v1-spotlight-action",
   );
   await expect(actionRing).toHaveCount(1);
-  await expect(actionRing).toHaveAttribute("stroke", "#ffc384");
+  await expect(actionRing).toHaveCSS("stroke", "rgb(241, 245, 252)");
+  await expect(card).toHaveCSS("background-color", "rgb(19, 25, 35)");
   await expect(
     card.getByRole("button", { name: "Go to control" }),
   ).toBeVisible();
@@ -1083,10 +1084,62 @@ async function expectLiveTourStep(page: Page, number: number) {
   const [title, secondsLeft] = step;
   const card = page.locator('[data-tour-card="active"]');
   await expect(card).toContainText(
-    `Quick tour · Step ${number} of ${liveTourSteps.length} · ~${secondsLeft}s left`,
+    `Step ${number} of ${liveTourSteps.length}`,
     { timeout: 45_000 },
   );
   await expect(card).toContainText(title);
+  await expect(card).toContainText(
+    secondsLeft >= 60
+      ? `about ${Math.round(secondsLeft / 60)} min left`
+      : `~${secondsLeft}s left`,
+  );
+  await expect(card.getByRole("progressbar")).toHaveAttribute(
+    "aria-valuenow",
+    String(number),
+  );
+  await expect(card.locator(".button-primary")).toHaveCount(1);
+  // The previous step can leave the pointer over the new Next button.
+  await page.mouse.move(0, 0);
+  await expect(card.getByRole("button", { name: "Next" })).toHaveCSS(
+    "background-color",
+    "rgb(104, 229, 202)",
+  );
+  if (isPhoneViewport(page)) {
+    // A modal inspector (for example, Apply champion) owns its focus trap.
+    // The card must move into that sheet while it is open.
+    const sheet = page.locator(".studio-inspector-sheet");
+    if (await sheet.isVisible()) {
+      await expect(sheet.locator('[data-tour-docked="true"]')).toBeInViewport();
+      await expect(card.getByRole("button", { name: "Next" })).toBeInViewport();
+      if (number === 7) {
+        const start = sheet.locator('[data-tour="generate-start"]');
+        await expect(start).toHaveCSS("background-color", "rgb(26, 34, 48)");
+        await expect
+          .poll(() =>
+            start.evaluate((button) => {
+              const rect = button.getBoundingClientRect();
+              return button.contains(
+                document.elementFromPoint(
+                  rect.left + rect.width / 2,
+                  rect.top + rect.height / 2,
+                ),
+              );
+            }),
+          )
+          .toBe(true);
+      }
+    } else {
+      await expect
+        .poll(() =>
+          card.evaluate((element) =>
+            Math.round(
+              window.innerHeight - element.getBoundingClientRect().bottom,
+            ),
+          ),
+        )
+        .toBe(64);
+    }
+  }
 }
 
 test("walks the 21-step (~2m) Live Tour from the Playtest cold open through a 10,000-seed search and back to Playtest", async ({
@@ -1235,14 +1288,22 @@ test("auto-advances the Live Tour from Playtest to Targets on desktop with no-pr
     await signInTourMember(page, isMobile);
 
     const beforeWelcome = await readStorageEntries(page);
+    await welcomeLiveTourButton(page).focus();
+    const scrollY = await page.evaluate(() => window.scrollY);
     await launchWelcomeLiveTour(page);
 
     await expectLiveTourStep(page, 1);
     await expect(resumeAutoplay).toBeVisible();
+    await resumeAutoplay.click();
+    await expect(pauseAutoplay).toBeVisible();
+    await expect(page.locator("[data-tour-virtual-cursor]")).toHaveCount(0);
+    await pauseAutoplay.click();
     await expect(resumeAutoplay).toHaveAttribute("aria-pressed", "false");
 
     await card.getByRole("button", { name: "End tour" }).click();
     await expect(sandbox).toHaveCount(0);
+    await expect(welcomeLiveTourButton(page)).toBeFocused();
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(scrollY);
     expect(await readStorageEntries(page)).toEqual(beforeWelcome);
     return;
   }
@@ -1257,6 +1318,8 @@ test("auto-advances the Live Tour from Playtest to Targets on desktop with no-pr
   // nothing to press and the stage change alone must close Playtest.
   for (const width of [1280, 760]) {
     await page.setViewportSize({ width, height: 840 });
+    await welcomeLiveTourButton(page).focus();
+    const scrollY = await page.evaluate(() => window.scrollY);
     await launchWelcomeLiveTour(page);
 
     await expectLiveTourStep(page, 1);
@@ -1271,6 +1334,8 @@ test("auto-advances the Live Tour from Playtest to Targets on desktop with no-pr
 
     await card.getByRole("button", { name: "End tour" }).click();
     await expect(sandbox).toHaveCount(0);
+    await expect(welcomeLiveTourButton(page)).toBeFocused();
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(scrollY);
   }
   expect(await readStorageEntries(page)).toEqual(beforeWelcome);
 });
