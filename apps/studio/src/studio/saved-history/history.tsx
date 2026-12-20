@@ -6,6 +6,7 @@ import type { LibraryClient } from "../../library/client";
 import { PersonalLibrary } from "../../library/library";
 import { useStudioValue } from "../../model/draft";
 import type { LinesDraft } from "../../model/lines-draft";
+import { FieldError } from "../../stage-kit/field-error";
 import type { PreviewHistoryProps } from "../host";
 import type { RunHistoryProps } from "../run-history";
 import { DraftHistorySlot, useReportDraftConflict } from "../shell";
@@ -281,7 +282,7 @@ export function SavedHistory({
           </button>
         </div>
       )}
-      {error && <p role="alert">{error}</p>}
+      <FieldError>{error}</FieldError>
       <DraftHistorySlot />
       <div className="studio-preview-line studio-saved-secondary">
         {gameId && recoveryMode !== "deleted" && (
@@ -425,9 +426,7 @@ export function SavedHistory({
             </>
           )}
           <span role="status">{sharing.status}</span>
-          {!sharing.dialog && sharing.error && (
-            <p role="alert">{sharing.error}</p>
-          )}
+          {!sharing.dialog && <FieldError>{sharing.error}</FieldError>}
           {sharing.retry && (
             <button
               type="button"

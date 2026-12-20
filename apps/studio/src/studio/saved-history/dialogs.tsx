@@ -1,6 +1,7 @@
-import * as AlertDialog from "@radix-ui/react-alert-dialog";
 import * as Dialog from "@radix-ui/react-dialog";
 import { useEffect, useState } from "react";
+import { ConfirmDialog } from "../../stage-kit/confirm-dialog";
+import { FieldError } from "../../stage-kit/field-error";
 
 export function RenameDialog({
   open,
@@ -32,13 +33,21 @@ export function RenameDialog({
       }}
     >
       <Dialog.Portal>
-        <Dialog.Overlay className="dialog-overlay studio-lifecycle-overlay" />
-        <Dialog.Content
-          className="dialog-card studio-lifecycle-dialog"
+        <Dialog.Overlay
+          className="ui-scrim ui-confirm-scrim"
           data-studio-dialog=""
+        />
+        <Dialog.Content
+          className="ui-dialog ui-dialog-sheet"
+          data-studio-dialog=""
+          onEscapeKeyDown={(event) => {
+            if (pending) event.preventDefault();
+          }}
         >
-          <Dialog.Title className="dialog-title">Rename game</Dialog.Title>
-          <Dialog.Description className="dialog-description">
+          <Dialog.Title className="ui-heading ui-dialog-title">
+            Rename game
+          </Dialog.Title>
+          <Dialog.Description className="ui-dialog-description">
             Choose a new title for this saved game.
           </Dialog.Description>
           <form
@@ -52,18 +61,16 @@ export function RenameDialog({
             <label className="studio-lifecycle-field">
               Game name
               <input
+                className="ui-field"
                 maxLength={120}
                 value={value}
                 disabled={pending}
+                aria-invalid={error ? true : undefined}
                 onChange={(event) => setValue(event.target.value)}
               />
             </label>
-            {error && (
-              <p className="studio-lifecycle-dialog-error" role="alert">
-                {error}
-              </p>
-            )}
-            <div className="dialog-actions">
+            <FieldError>{error}</FieldError>
+            <div className="ui-dialog-actions">
               <Dialog.Close
                 type="button"
                 className="button button-secondary"
@@ -73,7 +80,7 @@ export function RenameDialog({
               </Dialog.Close>
               <button
                 type="submit"
-                className="button studio-preview-primary"
+                className="button button-primary"
                 disabled={!trimmed || pending}
               >
                 {pending ? "Saving…" : "Save name"}
@@ -100,51 +107,17 @@ export function DeleteConfirmDialog({
   onConfirm: () => void;
 }) {
   return (
-    <AlertDialog.Root
+    <ConfirmDialog
       open={target !== null}
-      onOpenChange={(nextOpen) => {
-        if (!nextOpen && !pending) onCancel();
-      }}
-    >
-      <AlertDialog.Portal>
-        <AlertDialog.Overlay className="dialog-overlay studio-lifecycle-overlay" />
-        <AlertDialog.Content
-          className="dialog-card studio-lifecycle-dialog"
-          data-studio-dialog=""
-        >
-          <AlertDialog.Title className="dialog-title">
-            {target ? `Delete “${target.title}” permanently?` : "Delete game?"}
-          </AlertDialog.Title>
-          <AlertDialog.Description className="dialog-description">
-            This permanently removes the saved draft, its named revisions, and
-            generation runs or exports linked to this saved game (active
-            downloads finish first). Pre-save runs, independent copies, and
-            personal templates stay intact. This cannot be undone.
-          </AlertDialog.Description>
-          {error && (
-            <p className="studio-lifecycle-dialog-error" role="alert">
-              {error}
-            </p>
-          )}
-          <div className="dialog-actions">
-            <AlertDialog.Cancel
-              className="button button-secondary"
-              disabled={pending}
-            >
-              Cancel
-            </AlertDialog.Cancel>
-            <button
-              type="button"
-              className="button button-danger"
-              disabled={pending}
-              onClick={onConfirm}
-            >
-              {pending ? "Deleting…" : "Delete permanently"}
-            </button>
-          </div>
-        </AlertDialog.Content>
-      </AlertDialog.Portal>
-    </AlertDialog.Root>
+      title={target ? `Delete “${target.title}” permanently?` : "Delete game?"}
+      description="This permanently removes the saved draft, its named revisions, and generation runs or exports linked to this saved game (active downloads finish first). Pre-save runs, independent copies, and personal templates stay intact. This cannot be undone."
+      confirmLabel={pending ? "Deleting…" : "Delete permanently"}
+      confirmTone="danger"
+      pending={pending}
+      error={error}
+      onCancel={onCancel}
+      onConfirm={onConfirm}
+    />
   );
 }
 
@@ -167,72 +140,45 @@ export function ArchiveConfirmDialog({
   onArchive: () => void;
   onSaveAndArchive?: () => void;
 }) {
+  const description = `${
+    dirty
+      ? "You have unsaved edits in this tab. Save them before archiving, or discard them and archive the last saved version."
+      : isPublic
+        ? "Archiving hides this game from your active list, switches its visibility to private, and revokes access to public and shared revision links. Restoring keeps it private until you share a revision again."
+        : "Archiving hides this game from your active list. You can restore or duplicate it later from Archived."
+  }${
+    dirty && isPublic
+      ? " Archiving also switches visibility to private and revokes public and shared revision links."
+      : ""
+  }`;
+
   return (
-    <AlertDialog.Root
+    <ConfirmDialog
       open={target !== null}
-      onOpenChange={(nextOpen) => {
-        if (!nextOpen && !pending) onCancel();
-      }}
-    >
-      <AlertDialog.Portal>
-        <AlertDialog.Overlay className="dialog-overlay studio-lifecycle-overlay" />
-        <AlertDialog.Content
-          className="dialog-card studio-lifecycle-dialog"
-          data-studio-dialog=""
-        >
-          <AlertDialog.Title className="dialog-title">
-            {target ? `Archive “${target.title}”?` : "Archive game?"}
-          </AlertDialog.Title>
-          <AlertDialog.Description className="dialog-description">
-            {dirty
-              ? "You have unsaved edits in this tab. Save them before archiving, or discard them and archive the last saved version."
-              : isPublic
-                ? "Archiving hides this game from your active list, switches its visibility to private, and revokes access to public and shared revision links. Restoring keeps it private until you share a revision again."
-                : "Archiving hides this game from your active list. You can restore or duplicate it later from Archived."}
-            {dirty && isPublic
-              ? " Archiving also switches visibility to private and revokes public and shared revision links."
-              : ""}
-          </AlertDialog.Description>
-          {error && (
-            <p className="studio-lifecycle-dialog-error" role="alert">
-              {error}
-            </p>
-          )}
-          <div className="dialog-actions">
-            <AlertDialog.Cancel
-              className="button button-secondary"
-              disabled={pending}
-            >
-              Cancel
-            </AlertDialog.Cancel>
-            {dirty && onSaveAndArchive && (
-              <button
-                type="button"
-                className="button studio-preview-primary"
-                disabled={pending}
-                onClick={onSaveAndArchive}
-              >
-                {pending ? "Archiving…" : "Save & archive"}
-              </button>
-            )}
-            <button
-              type="button"
-              className={
-                dirty ? "button button-danger" : "button studio-preview-primary"
-              }
-              disabled={pending}
-              onClick={onArchive}
-            >
-              {pending
-                ? "Archiving…"
-                : dirty
-                  ? "Discard edits & archive"
-                  : "Archive game"}
-            </button>
-          </div>
-        </AlertDialog.Content>
-      </AlertDialog.Portal>
-    </AlertDialog.Root>
+      title={target ? `Archive “${target.title}”?` : "Archive game?"}
+      description={description}
+      confirmLabel={
+        pending
+          ? "Archiving…"
+          : dirty
+            ? "Discard edits & archive"
+            : "Archive game"
+      }
+      confirmTone={dirty ? "danger" : "primary"}
+      extraAction={
+        dirty && onSaveAndArchive
+          ? {
+              label: pending ? "Archiving…" : "Save & archive",
+              onClick: onSaveAndArchive,
+              tone: "primary",
+            }
+          : undefined
+      }
+      pending={pending}
+      error={error}
+      onCancel={onCancel}
+      onConfirm={onArchive}
+    />
   );
 }
 
@@ -255,58 +201,32 @@ export function SharingDialog({
   onCancel: () => void;
   restoreFocus: () => void;
 }) {
+  const description = `${
+    revision
+      ? `This makes “${title}” public. Any signed-in member with the link can see and copy this revision, including its artwork. Your draft, other revisions and generated runs stay private.`
+      : "Every shared link to this game stops working. Making the game public again doesn't bring them back. You would need to share each revision again. Copies that other members already made stay theirs."
+  }${
+    revision && hasRuns
+      ? " This game also has results from the original Studio. While it is public, other members can find the game and read and copy those results through the API, even without the link."
+      : ""
+  }`;
+
   return (
-    <AlertDialog.Root
+    <ConfirmDialog
       open
-      onOpenChange={(open) => {
-        if (!open && !pending) onCancel();
+      title={revision ? `Share “${revision}”?` : `Make “${title}” private?`}
+      description={description}
+      confirmLabel={revision ? "Make public and share" : "Make private"}
+      confirmTone={revision ? "primary" : "danger"}
+      pending={pending}
+      error={error}
+      onCancel={onCancel}
+      onConfirm={onConfirm}
+      dataAttributes={{ "data-sharing-dialog": "" }}
+      onCloseAutoFocus={(event) => {
+        event.preventDefault();
+        restoreFocus();
       }}
-    >
-      <AlertDialog.Portal>
-        <AlertDialog.Overlay className="dialog-overlay studio-lifecycle-overlay" />
-        <AlertDialog.Content
-          className="dialog-card studio-lifecycle-dialog"
-          data-sharing-dialog=""
-          data-studio-dialog=""
-          onCloseAutoFocus={(event) => {
-            event.preventDefault();
-            restoreFocus();
-          }}
-        >
-          <AlertDialog.Title className="dialog-title">
-            {revision ? `Share “${revision}”?` : `Make “${title}” private?`}
-          </AlertDialog.Title>
-          <AlertDialog.Description className="dialog-description">
-            {revision
-              ? `This makes “${title}” public. Any signed-in member with the link can see and copy this revision, including its artwork. Your draft, other revisions and generated runs stay private.`
-              : "Every shared link to this game stops working. Making the game public again doesn't bring them back. You would need to share each revision again. Copies that other members already made stay theirs."}
-            {revision &&
-              hasRuns &&
-              " This game also has results from the original Studio. While it is public, other members can find the game and read and copy those results through the API, even without the link."}
-          </AlertDialog.Description>
-          {error && (
-            <p className="studio-lifecycle-dialog-error" role="alert">
-              {error}
-            </p>
-          )}
-          <div className="dialog-actions">
-            <AlertDialog.Cancel
-              className="button button-secondary"
-              disabled={pending}
-            >
-              Cancel
-            </AlertDialog.Cancel>
-            <button
-              type="button"
-              className="button button-primary"
-              disabled={pending}
-              onClick={onConfirm}
-            >
-              {revision ? "Make public and share" : "Make private"}
-            </button>
-          </div>
-        </AlertDialog.Content>
-      </AlertDialog.Portal>
-    </AlertDialog.Root>
+    />
   );
 }

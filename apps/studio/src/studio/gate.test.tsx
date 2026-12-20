@@ -2,6 +2,7 @@ import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { reportUnauthenticated } from "../auth/client";
+import { resetConnectionState } from "../stage-kit/connection-strip";
 import { AuthGate } from "./gate";
 import { stubLocation } from "../auth/location-stub";
 import type { StudioRegistry } from "../model/registry";
@@ -404,6 +405,41 @@ describe("AuthGate", () => {
       );
     } finally {
       gate.unmount();
+      window.history.replaceState(null, "", "/");
+      sessionStorage.clear();
+    }
+  });
+
+  it("shows one connection strip on account pages and keeps sign-out failure separate", async () => {
+    resetConnectionState();
+    const user = userEvent.setup();
+    window.history.replaceState(null, "", "/");
+    stubApi((path, init) => {
+      if (path === "/api/auth/logout") {
+        return Promise.reject(new TypeError("Failed to fetch"));
+      }
+      return emptyWorkspace(path, init);
+    });
+    const gate = render(<AuthGate />);
+    try {
+      await user.click(await screen.findByRole("button", { name: "Sign out" }));
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "Sign-out failed. Check the connection and try again.",
+      );
+      expect(document.querySelectorAll("[data-connection-strip]")).toHaveLength(
+        1,
+      );
+
+      await user.click(screen.getByRole("button", { name: "Your account" }));
+      expect(
+        await screen.findByRole("heading", { name: "Your account" }),
+      ).toBeVisible();
+      expect(document.querySelectorAll("[data-connection-strip]")).toHaveLength(
+        1,
+      );
+    } finally {
+      gate.unmount();
+      resetConnectionState();
       window.history.replaceState(null, "", "/");
       sessionStorage.clear();
     }

@@ -4,6 +4,11 @@ import { fetchAccount, onUnauthenticated, signOut } from "../auth/client";
 import type { Account } from "../auth/client";
 import { useGenerationSelection } from "../runs/selection";
 import { useSyncMotionAttribute } from "../preferences";
+import {
+  ConnectionStrip,
+  useConnectionObserver,
+} from "../stage-kit/connection-strip";
+import { ErrorState } from "../stage-kit/error-state";
 import { StudioHost } from "./host";
 import { linesStudioPath, linkedGame } from "./entry";
 import { LazyBoundary, ViewFailure, ViewLoading } from "./lazy-boundary";
@@ -109,6 +114,7 @@ function AccountView({
 export function AuthGate() {
   useSyncMotionAttribute();
   const [state, setState] = useState<State>({ kind: "checking" });
+  useConnectionObserver(state.kind === "signed-in");
   const [signOutFailed, setSignOutFailed] = useState(false);
   const signOutPending = useRef(false);
   const [accountView, setAccountView] = useState<
@@ -171,16 +177,18 @@ export function AuthGate() {
         </header>
         <main className="sign-in">
           <div className="ui-panel sign-in-panel">
-            <p className="sign-in-error" role="alert">
-              <span
-                className="ui-status"
-                data-status="failed"
-                aria-hidden="true"
-              />
-              <span>
-                Emotiona could not be reached. Check the connection and reload.
-              </span>
-            </p>
+            <ErrorState
+              title="Emotiona could not be reached. Check the connection and reload."
+              actions={
+                <button
+                  type="button"
+                  className="button button-secondary"
+                  onClick={() => window.location.reload()}
+                >
+                  Reload
+                </button>
+              }
+            />
           </div>
         </main>
       </div>
@@ -192,9 +200,11 @@ export function AuthGate() {
   return (
     <>
       {signOutFailed && (
-        <p className="auth-banner" role="alert">
-          Sign-out failed. Check the connection and try again.
-        </p>
+        <div className="studio-container studio-sign-out-alert">
+          <div className="ui-panel ui-panel-body">
+            <ErrorState title="Sign-out failed. Check the connection and try again." />
+          </div>
+        </div>
       )}
       <div hidden={accountView !== null} inert={accountView !== null}>
         <StudioHost
@@ -238,12 +248,15 @@ export function AuthGate() {
         />
       </div>
       {accountView !== null && (
-        <AccountView
-          key={accountView}
-          page={accountView}
-          account={state.account}
-          onBack={() => setAccountView(null)}
-        />
+        <div className="studio-account-shell">
+          <ConnectionStrip hostClassName="studio-container" />
+          <AccountView
+            key={accountView}
+            page={accountView}
+            account={state.account}
+            onBack={() => setAccountView(null)}
+          />
+        </div>
       )}
     </>
   );

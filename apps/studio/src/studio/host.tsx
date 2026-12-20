@@ -1,4 +1,3 @@
-import * as AlertDialog from "@radix-ui/react-alert-dialog";
 import {
   useCallback,
   useEffect,
@@ -18,8 +17,12 @@ import { clearShowcaseHandoff, peekShowcaseHandoff } from "../showcase/handoff";
 import type { ShowcasePlaybackSnapshot } from "../showcase/handoff";
 import type { TourController } from "../tour/controller";
 import { cancelAllTourEphemeralJobs } from "../runs/ephemeral-jobs";
+import { ConfirmDialog } from "../stage-kit/confirm-dialog";
+import { ConnectionStrip } from "../stage-kit/connection-strip";
+import { ErrorState } from "../stage-kit/error-state";
 import { TourHostContext } from "../stage-kit/signals";
 import type { TourHostContextValue, TourLaunchId } from "../stage-kit/signals";
+import { ToastHost } from "../stage-kit/toast";
 import { createStudioDraft } from "../model/draft";
 import type { StudioDraft, StudioSelection } from "../model/draft";
 import { LiveTourIcon, ReturnIcon, StrokeIcon } from "../stage-kit/icons";
@@ -828,38 +831,28 @@ export function StudioHost<Draft>({
               </StudioSavedGameIdProvider>
             </PreviewViewer.Provider>
           </GenerationSelectionProvider>
-          <AlertDialog.Root
+          <ConfirmDialog
             open={showDraft && confirmExit}
-            onOpenChange={setConfirmExit}
-          >
-            <AlertDialog.Portal>
-              <AlertDialog.Overlay className="dialog-overlay" />
-              <AlertDialog.Content
-                className="dialog-card"
-                data-studio-dialog=""
-              >
-                <AlertDialog.Title className="dialog-title">
-                  {savedId
-                    ? "Discard unsaved changes?"
-                    : "Discard session-only changes?"}
-                </AlertDialog.Title>
-                <AlertDialog.Description className="dialog-description">
-                  Returning to Studio home clears unsaved changes in this tab.
-                </AlertDialog.Description>
-                <div className="dialog-actions">
-                  <AlertDialog.Cancel className="button button-secondary">
-                    Cancel
-                  </AlertDialog.Cancel>
-                  <AlertDialog.Action
-                    className="button button-danger"
-                    onClick={exit}
-                  >
-                    Discard and return
-                  </AlertDialog.Action>
-                </div>
-              </AlertDialog.Content>
-            </AlertDialog.Portal>
-          </AlertDialog.Root>
+            title={
+              savedId
+                ? "Discard unsaved changes?"
+                : "Discard session-only changes?"
+            }
+            description="Returning to Studio home clears unsaved changes in this tab."
+            confirmLabel="Discard and return"
+            confirmTone="danger"
+            onCancel={() => setConfirmExit(false)}
+            onConfirm={exit}
+            onCloseAutoFocus={(event) => {
+              const target = document.querySelector<HTMLElement>(
+                '.studio-shell-gsw, .studio-shell-ptop button[aria-label="More"]',
+              );
+              if (target) {
+                event.preventDefault();
+                target.focus();
+              }
+            }}
+          />
         </div>
       )}
 
@@ -958,6 +951,7 @@ export function StudioHost<Draft>({
               )}
             </div>
           </header>
+          {!covered && <ConnectionStrip hostClassName="studio-container" />}
           <main
             className="studio-preview studio-container studio-preview-start"
             data-handoff-enter={handoffEntrance ? "true" : undefined}
@@ -1105,7 +1099,7 @@ export function StudioHost<Draft>({
                     carry over.
                   </p>
                 )}
-                {sourceError && <p role="alert">{sourceError}</p>}
+                {sourceError && <ErrorState title={sourceError} />}
               </div>
             </FeatureShowcaseHero>
             {SavedChooser && (
@@ -1249,6 +1243,7 @@ export function StudioHost<Draft>({
               </a>
             </footer>
           </main>
+          <ToastHost />
         </div>
       )}
     </TourHostContext.Provider>

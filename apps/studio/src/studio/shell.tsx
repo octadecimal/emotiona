@@ -2,7 +2,6 @@
 import "../stage-kit/theme-kit.css";
 import "../stage-kit/mode-inheritance-bar.css";
 import "../editor/paytable.css";
-import * as AlertDialog from "@radix-ui/react-alert-dialog";
 import {
   Activity,
   useCallback,
@@ -34,9 +33,12 @@ import type {
   StudioRegistry,
   StudioSource,
 } from "../model/registry";
-import { useWideToggleAvailable } from "../stage-kit/sticky-chrome";
+import { ConfirmDialog } from "../stage-kit/confirm-dialog";
+import { ConnectionStrip } from "../stage-kit/connection-strip";
 import { PreferencesMenu } from "../stage-kit/preferences-menu";
+import { useWideToggleAvailable } from "../stage-kit/sticky-chrome";
 import { useTourHost } from "../stage-kit/signals";
+import { ToastHost } from "../stage-kit/toast";
 import { WagerModeSwitcher } from "../stage-kit/wager-mode-switcher";
 import { WAGER_MODES_UI_ENABLED } from "../model/wager-modes";
 import { WorkflowHelp } from "./workflow-help";
@@ -228,13 +230,20 @@ export function StudioShell<Draft>({
     sandbox,
   });
 
-  // Publish sticky top bar and phone stage bar offsets so focus & toasts stay clear.
+  // Publish sticky top bar and phone stage bar offsets so strip, focus & toasts stay clear.
   useLayoutEffect(() => {
-    if (!visible || playtestOpen) return;
+    if (!visible) return;
     const root = document.documentElement;
-    const topOffset = phone ? (currentSections ? 108 : 52) : 48;
+    const topOffset = playtestOpen
+      ? 48
+      : phone
+        ? currentSections
+          ? 108
+          : 52
+        : 48;
+    root.style.setProperty("--studio-preview-sticky-height", `${topOffset}px`);
     root.style.setProperty("scroll-padding-top", `${topOffset + 8}px`);
-    if (phone) {
+    if (phone && !playtestOpen) {
       root.style.setProperty(
         "--studio-dock-offset",
         "calc(64px + env(safe-area-inset-bottom, 0px))",
@@ -245,6 +254,7 @@ export function StudioShell<Draft>({
       );
     }
     return () => {
+      root.style.removeProperty("--studio-preview-sticky-height");
       root.style.removeProperty("scroll-padding-top");
       root.style.removeProperty("--studio-dock-offset");
       root.style.removeProperty("scroll-padding-bottom");
@@ -573,6 +583,7 @@ export function StudioShell<Draft>({
             onRequestSignOut={requestSignOut}
           />
         )}
+        {visible && <ConnectionStrip />}
 
         <div
           className={`studio-shell-frame${playtestOpen ? " is-playtest" : ""}`}
@@ -950,41 +961,25 @@ export function StudioShell<Draft>({
           }}
         />
       )}
-
       {account && (
-        <AlertDialog.Root
+        <ConfirmDialog
           open={confirmSignOut}
-          onOpenChange={setConfirmSignOut}
-        >
-          <AlertDialog.Portal>
-            <AlertDialog.Overlay className="dialog-overlay" />
-            <AlertDialog.Content className="dialog-card" data-studio-dialog="">
-              <AlertDialog.Title className="dialog-title">
-                {saved
-                  ? "Discard unsaved changes?"
-                  : "Discard session-only changes?"}
-              </AlertDialog.Title>
-              <AlertDialog.Description className="dialog-description">
-                Signing out clears unsaved changes in this tab.
-              </AlertDialog.Description>
-              <div className="dialog-actions">
-                <AlertDialog.Cancel className="button button-secondary">
-                  Cancel
-                </AlertDialog.Cancel>
-                <AlertDialog.Action
-                  className="button button-danger"
-                  onClick={() => {
-                    setConfirmSignOut(false);
-                    account.onSignOut();
-                  }}
-                >
-                  Discard and sign out
-                </AlertDialog.Action>
-              </div>
-            </AlertDialog.Content>
-          </AlertDialog.Portal>
-        </AlertDialog.Root>
+          title={
+            saved
+              ? "Discard unsaved changes?"
+              : "Discard session-only changes?"
+          }
+          description="Signing out clears unsaved changes in this tab."
+          confirmLabel="Discard and sign out"
+          confirmTone="danger"
+          onCancel={() => setConfirmSignOut(false)}
+          onConfirm={() => {
+            setConfirmSignOut(false);
+            account.onSignOut();
+          }}
+        />
       )}
+      {visible && <ToastHost />}
     </StageInspectorHostProvider>
   );
   const { DraftScope } = registry;

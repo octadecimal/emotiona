@@ -1,6 +1,8 @@
 import { Component, Suspense, lazy, useState } from "react";
 import type { ComponentType, ReactNode } from "react";
 import type { OnDemand } from "../model/registry";
+import { ErrorState } from "../stage-kit/error-state";
+import { Skeleton } from "../stage-kit/skeleton";
 
 class ErrorBoundary extends Component<
   { readonly failure: ReactNode; readonly children: ReactNode },
@@ -52,29 +54,21 @@ export function LazyBoundary<Props>({
 
 export function ViewLoading({ name }: { name: string }) {
   return (
-    <p className="studio-view-loading" role="status">
-      Loading {name}…
-    </p>
+    <Skeleton
+      className="studio-view-loading"
+      label={`Loading ${name}…`}
+      rows={3}
+    />
   );
 }
 
 export function ViewFailure({ retry }: { retry: () => void }) {
   return (
-    <div className="studio-view-failure">
-      <div className="studio-view-failure-message">
-        <span className="ui-status" data-status="failed" aria-hidden="true" />
-        <p role="alert">
-          This part of Studio couldn&apos;t load. Save your game, then reload.
-        </p>
-      </div>
-      <div className="studio-view-failure-actions">
-        <button
-          type="button"
-          className="button button-secondary"
-          onClick={retry}
-        >
-          Try again
-        </button>
+    <ErrorState
+      className="studio-view-failure"
+      title="This part of Studio couldn't load. Save your game, then reload."
+      onRetry={retry}
+      actions={
         <button
           type="button"
           className="button"
@@ -82,7 +76,7 @@ export function ViewFailure({ retry }: { retry: () => void }) {
         >
           Reload
         </button>
-      </div>
-    </div>
+      }
+    />
   );
 }

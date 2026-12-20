@@ -96,7 +96,9 @@ export function AccountMenu({
               if (
                 event.target instanceof Element &&
                 (triggerRef.current?.contains(event.target) ||
-                  event.target.closest("[data-studio-dialog]"))
+                  event.target.closest(
+                    "[data-studio-dialog], [data-sharing-dialog]",
+                  ))
               ) {
                 event.preventDefault();
               }
@@ -105,7 +107,9 @@ export function AccountMenu({
               if (
                 event.target instanceof Element &&
                 (triggerRef.current?.contains(event.target) ||
-                  event.target.closest("[data-studio-dialog]"))
+                  event.target.closest(
+                    "[data-studio-dialog], [data-sharing-dialog]",
+                  ))
               ) {
                 event.preventDefault();
               }

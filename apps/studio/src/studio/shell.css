@@ -3691,28 +3691,14 @@ button:hover > .studio-preview-icon-dot {
   color: var(--color-secondary);
 }
 
-.studio-view-failure-message {
-  display: flex;
-  gap: var(--space-8);
-  line-height: 20px;
-}
-
-.studio-view-failure-message p {
-  margin: 0;
-}
-
-.studio-view-failure-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-8);
-  margin-top: var(--space-12);
-}
-
 /* The control that raises this alert is in the sticky header, so keep the alert
-   in view at any scroll position. */
+   in view at any scroll position, below the sticky connection strip when shown. */
 .studio-preview-host-alert {
   position: sticky;
-  top: calc(var(--studio-preview-sticky-height, 0px) + 12px);
+  top: calc(
+    var(--studio-preview-sticky-height, 0px) +
+      var(--studio-connection-strip-offset, 0px) + 12px
+  );
   z-index: 4;
 }
 
@@ -3725,4 +3711,20 @@ button:hover > .studio-preview-icon-dot {
 .showcase-cap-tour[aria-busy="true"] {
   cursor: progress;
   opacity: 0.7;
+}
+
+.studio-preview > [data-connection-host] .ui-connection-strip {
+  width: auto;
+  margin: var(--space-12) var(--space-gutter) 0;
+}
+
+.studio-welcome-shell > [data-connection-host] .ui-connection-strip {
+  margin-top: var(--space-12);
+}
+
+@media (max-width: 640px) {
+  .studio-preview,
+  .studio-preview ~ .ui-toast-host {
+    --studio-dock-offset: calc(64px + env(safe-area-inset-bottom, 0px));
+  }
 }

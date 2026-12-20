@@ -6,6 +6,7 @@ import { flushSync } from "react-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createStudioDraft } from "../model/draft";
 import { StudioHost } from "./host";
+import { ConfirmDialog } from "../stage-kit/confirm-dialog";
 import { StageInspector, useStageInspector } from "../stage-kit/inspector-slot";
 import { decodeLinesDraft } from "../model/lines-draft";
 import { LinesInspector } from "./lines-inspector";
@@ -2089,5 +2090,63 @@ describe("status footerSummary hook, Overview Shuffle grid, and header draft con
     expect(
       screen.getByRole("button", { name: /Layout:\s*full width/u }),
     ).toBeVisible();
+  });
+
+  it("keeps the desktop draft menu open when opening and closing a ConfirmDialog from inside it", async () => {
+    createMediaController(false);
+    const user = userEvent.setup();
+    const draft = createStudioDraft(1, Number, "base");
+
+    function SavedHistoryWithConfirm() {
+      const [confirmOpen, setConfirmOpen] = useState(false);
+      return (
+        <>
+          <button type="button" onClick={() => setConfirmOpen(true)}>
+            Delete draft
+          </button>
+          <ConfirmDialog
+            open={confirmOpen}
+            title="Delete draft?"
+            description="This cannot be undone."
+            confirmLabel="Delete"
+            onCancel={() => setConfirmOpen(false)}
+            onConfirm={() => setConfirmOpen(false)}
+          />
+        </>
+      );
+    }
+
+    render(
+      <StudioShell
+        available={["game"]}
+        draft={draft}
+        registry={registry}
+        source={source}
+        modes={[]}
+        stage="game"
+        visible
+        onStage={() => undefined}
+        exitButton={null}
+        savedHistory={<SavedHistoryWithConfirm />}
+        saved
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Status test" }));
+    const draftMenu = screen.getByRole("dialog", { name: "Game menu" });
+    expect(draftMenu).toBeVisible();
+
+    await user.click(
+      within(draftMenu).getByRole("button", { name: "Delete draft" }),
+    );
+    expect(
+      screen.getByRole("alertdialog", { name: "Delete draft?" }),
+    ).toBeVisible();
+    // Game menu remains mounted and open beneath the confirm dialog.
+    expect(document.getElementById("studio-game-menu")).toBeTruthy();
+
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(screen.getByRole("dialog", { name: "Game menu" })).toBeVisible();
   });
 });

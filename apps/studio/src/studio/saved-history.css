@@ -17,6 +17,7 @@
 .studio-preview .studio-saved-browser > .studio-saved-banner,
 .studio-preview .studio-saved-browser > .studio-saved-recovery-card,
 .studio-preview .studio-saved-browser > .studio-saved-panel,
+.studio-preview .studio-saved-browser > .ui-error,
 .studio-preview .studio-saved-browser > [role="status"],
 .studio-preview .studio-saved-browser > [role="alert"],
 .studio-preview .studio-saved-browser > .studio-library[open] {
@@ -358,10 +359,17 @@
   font-size: 0.75rem;
 }
 
-.studio-preview .studio-saved-controls [role="alert"] {
+.studio-preview
+  .studio-saved-controls
+  [role="alert"]:not(.ui-field-error, .ui-error-title, .ui-error-copy) {
   margin: 8px 0 0;
   color: var(--color-warning);
   font-size: 12px;
+}
+
+.studio-preview .studio-saved-controls .ui-field-error,
+.studio-preview .studio-saved-controls .ui-error {
+  margin-top: 8px;
 }
 
 .studio-preview .studio-saved-history {
@@ -396,47 +404,22 @@
   overflow-wrap: anywhere;
 }
 
-.dialog-overlay.studio-lifecycle-overlay {
-  z-index: 40;
-}
-
-.studio-lifecycle-dialog {
-  overflow-wrap: anywhere;
-  grid-template-columns: minmax(0, 1fr);
-  z-index: 41;
-  display: grid;
-  gap: 12px;
-}
-
 .studio-lifecycle-dialog-form {
   display: grid;
   gap: 12px;
+  margin-top: 6px;
 }
 
 .studio-lifecycle-field {
   display: grid;
   gap: 6px;
   color: var(--color-secondary);
-  font-size: 13px;
-  font-weight: 560;
+  font-size: var(--text-label);
+  font-weight: var(--font-weight-medium);
 }
 
 .studio-lifecycle-field input {
-  box-sizing: border-box;
   width: 100%;
-  min-height: 40px;
-  padding: 8px 10px;
-  border: 1px solid #374963;
-  border-radius: 6px;
-  background: var(--color-input);
-  color: var(--color-foreground);
-  font: inherit;
-}
-
-.studio-lifecycle-dialog-error {
-  margin: 0;
-  color: var(--color-warning);
-  font-size: 12.5px;
 }
 
 @media (max-width: 640px) {
@@ -471,9 +454,7 @@
   .studio-preview .studio-welcome-saved .studio-saved-more button,
   .studio-preview .studio-welcome-saved .studio-saved-banner button,
   .studio-preview .studio-saved-manage-actions button,
-  .studio-preview .studio-saved-recovery button,
-  .studio-lifecycle-field input,
-  .studio-lifecycle-dialog .dialog-actions button {
+  .studio-preview .studio-saved-recovery button {
     min-height: 44px;
   }
 

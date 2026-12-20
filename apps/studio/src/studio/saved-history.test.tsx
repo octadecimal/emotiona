@@ -761,6 +761,117 @@ describe("SavedChooser lifecycle management", () => {
     ).toBeVisible();
   });
 
+  it("clears the stale scope list when switching scopes fails and recovers with Try again", async () => {
+    const user = userEvent.setup();
+    const g1 = makeGame(GAME_1, "Keep Visible");
+    const server = createMockGamesServer([g1]);
+    let failArchived = true;
+    server.setIntercept((op) => {
+      if (op.type === "list" && op.scope === "archived" && failArchived) {
+        failArchived = false;
+        return Response.json(
+          {
+            error: {
+              code: "internal_error",
+              message: "Could not load saved games.",
+              path: null,
+            },
+          },
+          { status: 500 },
+        );
+      }
+      return undefined;
+    });
+
+    const persistence = createPreviewPersistence(OWNER, () => null);
+    render(
+      <StudioHost
+        registry={studioRegistry}
+        viewer={OWNER}
+        persistence={persistence}
+      />,
+    );
+
+    expect(
+      await screen.findByRole("button", { name: "Open Keep Visible" }),
+    ).toBeVisible();
+
+    await user.click(screen.getByRole("button", { name: /^Archived/u }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Could not load saved games.",
+    );
+    expect(
+      screen.queryByRole("button", { name: "Open Keep Visible" }),
+    ).toBeNull();
+    expect(screen.queryByText("Loading saved games…")).toBeNull();
+    expect(screen.queryByText("No archived games.")).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("No archived games.")).toBeVisible();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("keeps an already loaded saved games list when a search in the same scope fails and recovers with Try again", async () => {
+    const user = userEvent.setup();
+    const g1 = makeGame(GAME_1, "Keep Visible");
+    const g2 = makeGame(GAME_2, "Other Game");
+    const server = createMockGamesServer([g1, g2]);
+    let failSearch = true;
+    server.setIntercept((op) => {
+      if (
+        op.type === "list" &&
+        op.scope === "owned" &&
+        op.search === "Keep" &&
+        failSearch
+      ) {
+        failSearch = false;
+        return Response.json(
+          {
+            error: {
+              code: "internal_error",
+              message: "Could not load saved games.",
+              path: null,
+            },
+          },
+          { status: 500 },
+        );
+      }
+      return undefined;
+    });
+
+    const persistence = createPreviewPersistence(OWNER, () => null);
+    render(
+      <StudioHost
+        registry={studioRegistry}
+        viewer={OWNER}
+        persistence={persistence}
+      />,
+    );
+
+    expect(
+      await screen.findByRole("button", { name: "Open Keep Visible" }),
+    ).toBeVisible();
+
+    await user.type(screen.getByLabelText("Search saved games"), "Keep");
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Could not load saved games.",
+    );
+    expect(
+      screen.getByRole("button", { name: "Open Keep Visible" }),
+    ).toBeVisible();
+
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("alert")).toBeNull();
+      expect(
+        screen.queryByRole("button", { name: "Open Other Game" }),
+      ).toBeNull();
+    });
+    expect(
+      screen.getByRole("button", { name: "Open Keep Visible" }),
+    ).toBeVisible();
+  });
+
   it("ignores stale More games responses after scope change and hides stale-scope rows while switching tabs", async () => {
     const user = userEvent.setup();
     const g1 = makeGame(GAME_1, "Active One");
@@ -1416,6 +1527,9 @@ describe("SavedHistory in-draft lifecycle and cross-tab recovery", () => {
       const dialog = await screen.findByRole("alertdialog", {
         name: "Share “Baseline”?",
       });
+      expect(
+        within(dialog).getByRole("button", { name: "Make public and share" }),
+      ).toHaveClass("button-primary");
       expect(dialog).toHaveTextContent(
         "This makes “My Slot” public. Any signed-in member with the link can see and copy this revision, including its artwork. Your draft, other revisions and generated runs stay private.",
       );
@@ -1458,11 +1572,13 @@ describe("SavedHistory in-draft lifecycle and cross-tab recovery", () => {
       await click(share);
       await waitFor(() => expect(status).toHaveTextContent("Revision shared"));
       await click(hide);
+      const privateDialog = await screen.findByRole("alertdialog", {
+        name: "Make “My Slot” private?",
+      });
       expect(
-        await screen.findByRole("alertdialog", {
-          name: "Make “My Slot” private?",
-        }),
-      ).toHaveTextContent(
+        within(privateDialog).getByRole("button", { name: "Make private" }),
+      ).toHaveClass("button-danger");
+      expect(privateDialog).toHaveTextContent(
         "Every shared link to this game stops working. Making the game public again doesn't bring them back. You would need to share each revision again. Copies that other members already made stay theirs.",
       );
       await click("Cancel");
