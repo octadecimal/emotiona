@@ -212,26 +212,20 @@ async function assertPhoneSweepResponsive(page: Page, sweep: Locator) {
         `expected zero horizontal overflow at ${width}px`,
       ).toBeLessThanOrEqual(width);
 
-      const tableScrollIssues = await sweep.evaluate((root, maxWidth) => {
-        const problems: string[] = [];
-        for (const container of root.querySelectorAll(
-          ".experiment-table-scroll",
-        )) {
-          const style = getComputedStyle(container);
-          if (style.overflowX !== "auto" && style.overflowX !== "scroll") {
-            problems.push(`overflow-x=${style.overflowX}`);
-          }
-          const rect = container.getBoundingClientRect();
-          if (rect.width > maxWidth + 0.5) {
-            problems.push(`width=${rect.width.toFixed(1)}px>${maxWidth}px`);
-          }
-        }
-        return problems;
-      }, width);
-      expect(
-        tableScrollIssues,
-        `expected contained comparison table scroll at ${width}px`,
-      ).toEqual([]);
+      const table = sweep.getByRole("table", {
+        name: "Sensitivity comparison",
+      });
+      const rowBounds = await table.locator("tbody tr").evaluateAll((rows) =>
+        rows.map((row) => {
+          const { left, right } = row.getBoundingClientRect();
+          return { left, right };
+        }),
+      );
+      expect(rowBounds.length).toBeGreaterThan(0);
+      for (const { left, right } of rowBounds) {
+        expect(left).toBeGreaterThanOrEqual(0);
+        expect(right).toBeLessThanOrEqual(width);
+      }
 
       const undersized = await sweep.evaluate((root) => {
         const selectors = [
@@ -592,7 +586,7 @@ test("sweeps 5-point paytable grids with deduplication, inspection, reproduction
   await expect(sweep.getByText(/^paused ·/u)).toBeVisible({
     timeout: 30_000,
   });
-  await sweep.getByRole("button", { name: "Cancel sweep" }).click();
+  await page.getByRole("button", { name: "Cancel sweep", exact: true }).click();
   await expect(
     sweep.getByText("Sweep cancelled. Started jobs remain in run history."),
   ).toBeVisible();
@@ -772,7 +766,13 @@ test("sweeps Evaluator 8 families with CRN sensitivity metrics, boundary grids a
   );
 
   // Center must be anchored at index 0 (+0x), with no Lower point.
-  await sweep.getByText("Sweep evidence", { exact: true }).click();
+  if (
+    !(await sweep
+      .getByRole("group", { name: "Additional sweep metrics" })
+      .isVisible())
+  ) {
+    await sweep.getByText("Sweep evidence", { exact: true }).click();
+  }
   const pointCards = sweep.getByRole("listitem");
   await expect(pointCards).toHaveCount(3);
   await expect(
