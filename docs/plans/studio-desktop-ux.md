@@ -105,16 +105,16 @@ Rules:
 
 ### Slice 3: Inspector tabs that follow the task
 
-- **Status:** in progress
+- **Status:** merged in #553
 - **Merge:** on green
 
-Mockup: [Inspector sub-tabs · Draft 1](mockups/studio-desktop-ux/3.html)
+Generate, Optimize, Analyze, Export and Win rules share linked flat Inspector sub-tabs. Recoverable Win rules edits and the selected view survive switching between the phone sheet and desktop column.
 
-**Outcome** X2. The active inspector sub-tab is recognizable across stages.
+Rules:
 
-**Changes for members** Share one Inspector sub-tab control across Generate, Optimize, Analyze including Range and Sessions, Export including PAR sheet, and Win rules (desktop Decision 3). Arrows select and focus enabled tabs. Preserve pending input across tab switches and sheet rotation under Rule 6. Done returns focus to the opener. Slice 3a owns the Win rules dismissal guard and pending action placement shown in both mockups. Update the style guide to distinguish flat Inspector sub-tabs from raised shell utility tabs and segmented panel tabs.
-
-**Verify** Exercise arrows, Home, End, focus return, sheet rotation and pending edits in `shell` and the affected stage specs. Compare [44-generate-insp-bucket](evidence/studio-desktop-ux/shots/44-generate-insp-bucket.png), [33-optimize-done](evidence/studio-desktop-ux/shots/33-optimize-done.png), [51-an-overview](evidence/studio-desktop-ux/shots/51-an-overview.png), [51-an-sessions](evidence/studio-desktop-ux/shots/51-an-sessions.png), [60-export](evidence/studio-desktop-ux/shots/60-export.png), [62-ex-par-sheet](evidence/studio-desktop-ux/shots/62-ex-par-sheet.png) and [11-win-rules](evidence/studio-desktop-ux/shots/11-win-rules.png).
+- Use equal-width Inspector sub-tabs with a continuous hairline and a 2px mint active edge. Keep 44px touch targets in the phone sheet. Keep raised shell utility tabs and segmented choices as distinct controls.
+- Left and Right wrap across enabled tabs. Home and End move to the first or last enabled tab. Selecting a tab moves focus to it and hides its inactive panels with inert content.
+- Keep the pending Win rules editor mounted through tab switches and rotation. Done returns focus to the opener. Slice 3a owns pending action placement and dismissal.
 
 ### Slice 3a: Return to Inspector on stage change
 
