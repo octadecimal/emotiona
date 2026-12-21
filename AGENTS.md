@@ -46,6 +46,7 @@ An approved mockup is the visual specification for the change it covers.
 ## Commits and pull requests
 
 - Submit changes through pull requests. Do not push directly to `main`.
+- Multiple slices may share a pull request when they need to be verified together and can be reverted together.
 - Use [Conventional Commits](https://www.conventionalcommits.org/) for commit subjects and squash-merge titles. Examples include `feat: add interactive timeline`, `fix: restore playback position`, and `docs: explain local setup`.
 - Never attribute commits, pull requests, reviews, or comments to an AI model or provider. Omit `Co-Authored-By` trailers, generated footers, and AI names, signatures, and email addresses, including those added by tooling.
 - Merge only after CI passes for the current PR head, the owner tests the change, and the owner explicitly approves the tested revision. Carry approval forward after a conflict-free base-only update only when the diff is unchanged and the base changes do not affect tested behavior. Record both the tested and green SHAs in the merge handoff.
