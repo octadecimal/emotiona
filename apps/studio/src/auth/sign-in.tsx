@@ -113,7 +113,7 @@ export function SignIn() {
 
   return (
     <div className="sign-in-page">
-      <header className="sign-in-top">
+      <header className="sign-in-top sign-in-top-aligned">
         <Brand />
       </header>
       <main className="sign-in-main">

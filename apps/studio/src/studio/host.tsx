@@ -235,7 +235,10 @@ export function StudioHost<Draft>({
   persistence?: PreviewPersistence<Draft>;
   /** Another page hides this one. */
   covered?: boolean;
-  renderCovered?: (game?: AccountGameContext) => ReactNode;
+  renderCovered?: (
+    game?: AccountGameContext,
+    requestWelcome?: () => void,
+  ) => ReactNode;
 }) {
   useSyncMotionAttribute();
   const key = `emotiona:studio-preview:${viewer}`;
@@ -287,6 +290,7 @@ export function StudioHost<Draft>({
     readonly focus: HTMLElement | null;
   } | null>(null);
   const [confirmExit, setConfirmExit] = useState(false);
+  const exitTrigger = useRef<HTMLButtonElement | null>(null);
   const [sourceError, setSourceError] = useState("");
   const [archivedLink, setArchivedLink] = useState<ArchivedDraftInfo | null>(
     null,
@@ -700,12 +704,13 @@ export function StudioHost<Draft>({
     setOpened(null);
   }
 
-  function requestExit() {
+  function requestExit(trigger?: HTMLButtonElement) {
     requestTour(null);
     opened?.draft.finishEdit();
-    if (opened && (opened.draft.dirty.get() || opened.draft.pending.get()))
+    if (opened && (opened.draft.dirty.get() || opened.draft.pending.get())) {
+      exitTrigger.current = trigger ?? null;
       setConfirmExit(true);
-    else exit();
+    } else exit();
   }
 
   const recentId = surface === "chooser" ? preference(sourceKey) : null;
@@ -721,6 +726,11 @@ export function StudioHost<Draft>({
     startingSources[0];
   const showDraft = surface === "draft";
   const showTour = surface === "tour" && activeTour !== null;
+  const requestWelcomeFromAccount = showTour
+    ? returnToWelcomeFromTour
+    : showDraft
+      ? requestExit
+      : undefined;
   const tourStage = activeTour
     ? landingStage(
         available,
@@ -783,7 +793,10 @@ export function StudioHost<Draft>({
                   source={opened.source}
                   stage={stage}
                   visible={showDraft && !covered}
-                  {...(renderCovered && { renderCovered })}
+                  {...(renderCovered && {
+                    renderCovered: (game) =>
+                      renderCovered(game, requestWelcomeFromAccount),
+                  })}
                   onOpenPlaytest={cancelTourRequest}
                   onStage={(requested) => {
                     if (requested === stage) return;
@@ -850,6 +863,16 @@ export function StudioHost<Draft>({
             onCancel={() => setConfirmExit(false)}
             onConfirm={exit}
             onCloseAutoFocus={(event) => {
+              const trigger = exitTrigger.current;
+              exitTrigger.current = null;
+              if (
+                trigger?.isConnected &&
+                !trigger.closest("[hidden], [inert]")
+              ) {
+                event.preventDefault();
+                trigger.focus();
+                return;
+              }
               const candidates = document.querySelectorAll<HTMLElement>(
                 '.studio-shell-gsw, .studio-shell-ptop button[aria-label="More"]',
               );
@@ -889,7 +912,11 @@ export function StudioHost<Draft>({
                 source={activeTour.opened.source}
                 stage={tourStage}
                 visible={!covered}
-                {...(!opened && renderCovered && { renderCovered })}
+                {...(!opened &&
+                  renderCovered && {
+                    renderCovered: (game) =>
+                      renderCovered(game, returnToWelcomeFromTour),
+                  })}
                 onStage={(requested) => {
                   setActiveTour((current) =>
                     current
@@ -901,6 +928,7 @@ export function StudioHost<Draft>({
                   );
                 }}
                 onExit={endTour}
+                onGoToWelcome={returnToWelcomeFromTour}
                 exitLabel={
                   activeTour.launchId === null ? "Exit sandbox" : "End tour"
                 }
@@ -964,7 +992,7 @@ export function StudioHost<Draft>({
           inert={showTour}
         >
           <header className="studio-header studio-welcome-header">
-            <div className="studio-container header-content">
+            <div className="studio-home-container header-content">
               <Brand />
               {(releaseVersion || chooserAccount) && (
                 <nav className="account-nav" aria-label="Account">
@@ -977,7 +1005,7 @@ export function StudioHost<Draft>({
           {!covered && !showTour && (
             <ConnectionStrip hostClassName="studio-container" />
           )}
-          <main className="studio-preview studio-home">
+          <main className="studio-preview studio-home studio-home-container">
             <div className="studio-home-heading">
               <div>
                 <h1 ref={choiceHeading} tabIndex={-1}>

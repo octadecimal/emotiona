@@ -124,6 +124,7 @@ export function StudioShell<Draft>({
   onOpenPlaytest,
   onStage,
   onExit,
+  onGoToWelcome = onExit,
   exitLabel,
   exitButton,
   account,
@@ -147,7 +148,8 @@ export function StudioShell<Draft>({
   visible: boolean;
   onOpenPlaytest?: () => void;
   onStage: (stage: Stage) => void;
-  onExit?: () => void;
+  onExit?: (trigger?: HTMLButtonElement) => void;
+  onGoToWelcome?: (trigger: HTMLButtonElement) => void;
   exitLabel?: string;
   exitButton?: ReactNode;
   account?: ShellAccountActions;
@@ -903,6 +905,7 @@ export function StudioShell<Draft>({
               playtestToggle={playtestToggle}
               moreButtonRef={moreButtonRef}
               moreOpen={draftMenuOpen}
+              onGoToWelcome={onGoToWelcome}
               onOpenPlaytest={playtestOpen ? closePlaytest : openPlaytest}
               onToggleMore={() => {
                 setPreferencesOpen(false);
@@ -971,6 +974,7 @@ export function StudioShell<Draft>({
             account={account}
             releaseVersion={releaseVersion}
             onRequestSignOut={requestSignOut}
+            onGoToWelcome={onGoToWelcome}
           />
         )}
         {visible && <ConnectionStrip />}

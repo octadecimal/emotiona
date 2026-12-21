@@ -516,6 +516,29 @@
   flex: none;
 }
 
+button.studio-shell-brand,
+button.studio-shell-ptop-mark {
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  cursor: pointer;
+}
+
+button.studio-shell-brand {
+  height: var(--control-height);
+  padding-inline: var(--space-8);
+}
+
+.studio-shell-ptop button.studio-shell-brand {
+  height: var(--control-height-phone);
+}
+
+button.studio-shell-brand:hover,
+button.studio-shell-ptop-mark:hover {
+  background: var(--color-raised);
+}
+
 .studio-shell-gsw {
   display: inline-flex;
   align-items: center;
@@ -1166,11 +1189,11 @@
 }
 
 .studio-shell-ptop-mark {
-  display: block;
+  display: grid;
   flex: none;
-  width: 24px;
-  height: 24px;
-  margin-right: 6px;
+  width: var(--control-height-phone);
+  height: var(--control-height-phone);
+  place-items: center;
 }
 
 .studio-shell-ptop-title {
