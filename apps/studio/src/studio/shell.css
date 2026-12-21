@@ -527,6 +527,7 @@ button.studio-shell-ptop-mark {
 
 button.studio-shell-brand {
   height: var(--control-height);
+  padding-inline: var(--space-8);
 }
 
 .studio-shell-ptop button.studio-shell-brand {

@@ -992,7 +992,7 @@ export function StudioHost<Draft>({
           inert={showTour}
         >
           <header className="studio-header studio-welcome-header">
-            <div className="studio-container header-content">
+            <div className="studio-home-container header-content">
               <Brand />
               {(releaseVersion || chooserAccount) && (
                 <nav className="account-nav" aria-label="Account">
@@ -1005,7 +1005,7 @@ export function StudioHost<Draft>({
           {!covered && !showTour && (
             <ConnectionStrip hostClassName="studio-container" />
           )}
-          <main className="studio-preview studio-home">
+          <main className="studio-preview studio-home studio-home-container">
             <div className="studio-home-heading">
               <div>
                 <h1 ref={choiceHeading} tabIndex={-1}>

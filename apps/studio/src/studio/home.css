@@ -1,14 +1,15 @@
-.studio-preview.studio-home {
-  width: min(1120px, calc(100% - 48px));
+.studio-home-container {
+  width: min(1120px, calc(100% - var(--space-24) * 2));
   margin-inline: auto;
+}
+
+.studio-preview.studio-home {
   min-height: 0;
   padding-top: 24px;
   font: var(--font-weight-normal) var(--text-body)/1.4 var(--font-sans);
 }
 
 .studio-welcome-header .header-content {
-  width: calc(100% - 32px);
-  max-width: none;
   min-height: 54px;
 }
 
@@ -429,8 +430,11 @@
 }
 
 @media (max-width: 760px) {
+  .studio-home-container {
+    width: calc(100% - var(--space-gutter-phone) * 2);
+  }
+
   .studio-preview.studio-home {
-    width: calc(100% - 28px);
     padding-top: 14px;
     font-size: var(--text-body);
   }
