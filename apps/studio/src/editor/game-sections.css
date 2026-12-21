@@ -896,6 +896,10 @@ button.studio-game-phone {
   color: var(--color-foreground);
 }
 
+.studio-win-priority-error {
+  color: var(--color-danger);
+}
+
 .studio-pending-rule-actions {
   display: flex;
   flex: none;

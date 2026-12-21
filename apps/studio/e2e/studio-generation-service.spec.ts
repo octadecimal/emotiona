@@ -1139,6 +1139,38 @@ test("refines a real 197-of-200 payout without moving its exact mass", async ({
     releaseSave();
   }
   await expect(inspector.getByRole("alert")).toHaveText("Test response lost");
+  let releaseAbortedSave!: () => void;
+  let reportAbortedSave!: () => void;
+  const heldResponse = new Promise<void>((resolve) => {
+    releaseAbortedSave = resolve;
+  });
+  const heldRequest = new Promise<void>((resolve) => {
+    reportAbortedSave = resolve;
+  });
+  await page.route(
+    `**${refine}`,
+    async (route) => {
+      const accepted = await route.fetch();
+      expect(accepted.status()).toBe(202);
+      reportAbortedSave();
+      await heldResponse;
+      await route.fulfill({ response: accepted });
+    },
+    { times: 1 },
+  );
+  await save.click();
+  try {
+    await heldRequest;
+    await closePhonePanelSheet(page);
+    await openStage(page, "Targets");
+    await openStage(page, "Generate");
+    await openUtilityPanel(page, "Inspector");
+    await weightsTab.click();
+    await expect(inspector.getByLabel("Pattern 1 share (%)")).toHaveValue("60");
+    await expect(save).toBeEnabled();
+  } finally {
+    releaseAbortedSave();
+  }
   const refinedResponse = page.waitForResponse(
     (res) => new URL(res.url()).pathname === refine,
   );

@@ -21,3 +21,5 @@ Each image pairs Studio with the approved Draft 1 at the same viewport width. Th
 - Studio keeps Candidate disabled before an optimization result exists. Draft 1 shows a completed run. The after-run pairs show both enabled selections and keyboard focus.
 - Studio and Draft 1 both measure 28px from the hairline to the panel. The phone controls use a 44px minimum height. Raster image edges can round by a pixel.
 - Studio uses live fixture data and its existing panel content. Draft 1 uses illustrative values and shell context.
+
+- The 390px Optimize candidate capture includes the full candidate tab, Apply action, and Champion A summary. Studio and Draft 1 use different sample counts.

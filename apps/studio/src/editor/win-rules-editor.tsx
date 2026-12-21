@@ -478,7 +478,13 @@ function Whole({
         }}
       />
       {error ? (
-        <FieldError id={errorId}>{error}</FieldError>
+        field === "priority" ? (
+          <span id={errorId} className="studio-win-priority-error" role="alert">
+            {error}
+          </span>
+        ) : (
+          <FieldError id={errorId}>{error}</FieldError>
+        )
       ) : (
         status && (
           <small id={errorId} role="status">

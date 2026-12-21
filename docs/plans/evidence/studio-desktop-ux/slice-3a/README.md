@@ -32,3 +32,5 @@ The pairs show Studio and the approved Draft 1 at 1280×720, 1440×900, 1920×10
 - The phone sheet provides recovery above Done when Preview, Matches or collapsed More settings hides Priority. It names the Priority range and location when invalid input is hidden. When an edit starts outside the sheet, the phone dock keeps the same two actions reachable. Draft 1 illustrates recovery only beside Priority.
 - The phone keeps its sticky Done control with an opaque background when disabled. Draft 1 places Done outside its scrolling form.
 - Studio commits the valid rule with undo support. Draft 1 simulates applying and discarding.
+
+- The desktop stage keeps the existing “Apply or discard win rules first” status row from the baseline. When Priority is hidden and invalid, an additional guidance line adds 26px below the heading so members can find the field. The Draft shows its validation beside the visible field.

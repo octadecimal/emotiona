@@ -4,8 +4,6 @@ import "../stage-kit/mode-inheritance-bar.css";
 import "../editor/paytable.css";
 import {
   Activity,
-  lazy,
-  Suspense,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -31,6 +29,7 @@ import {
 import { panelOrder, panels, stageOrder, stages } from "../model/registry";
 import type {
   EditorProps,
+  OnDemand,
   Panel,
   Stage,
   StudioRegistry,
@@ -61,7 +60,9 @@ import { InspectorHost, InspectorSheet } from "./shell/inspector";
 import { hasStagePendingRecovery, StageActionSlot } from "./shell/actions";
 import { CloseIcon } from "../stage-kit/icons";
 import { JumpButton } from "./shell/jump-button";
-import type { JumpPalette } from "./shell/jump-palette";
+import type { JumpPalette as JumpPaletteView } from "./shell/jump-palette";
+import { LazyBoundary } from "./lazy-boundary";
+import { onDemand } from "./on-demand";
 import { hasShortcutOverlay, useStudioShortcuts } from "./shell/use-shortcuts";
 import { DesktopRail } from "./shell/rail";
 import { LOCKED_STAGE_REASON, useStageState } from "./shell/stage-state";
@@ -84,12 +85,12 @@ export {
 export type { StudioShellHandle } from "./shell/use-playtest-surface";
 export type { ShellAccountActions } from "./shell/account-menu";
 
-const LazyJumpPalette = lazy(async () => ({
-  default: (await import("./shell/jump-palette")).JumpPalette,
-})) as typeof JumpPalette;
-const ShortcutDialog = lazy(async () => ({
-  default: (await import("./shell/jump-palette")).ShortcutDialog,
-}));
+const jumpPalette = onDemand(
+  async () => (await import("./shell/jump-palette")).JumpPalette,
+);
+const keyboardHelp = onDemand(
+  async () => (await import("./shell/jump-palette")).ShortcutDialog,
+);
 
 const RAIL_COLLAPSED_KEY = "emotiona:studio-rail-collapsed";
 
@@ -630,6 +631,27 @@ export function StudioShell<Draft>({
     }
     shortcutFocus.current = null;
     returnFromAccount.current = null;
+  }
+
+  function shortcutLoadFailure(retry: () => void) {
+    return (
+      <ConfirmDialog
+        open
+        title={shortcutDialog === "jump" ? "Jump to" : "Keyboard shortcuts"}
+        description={
+          <span role="alert">This part of Studio couldn't load.</span>
+        }
+        confirmLabel="Try again"
+        confirmTone="primary"
+        cancelLabel="Close"
+        onConfirm={retry}
+        onCancel={() => {
+          setShortcutDialog(null);
+          requestAnimationFrame(() => finishShortcutDialog());
+        }}
+        onCloseAutoFocus={(event) => event.preventDefault()}
+      />
+    );
   }
 
   function jumpToStage(next: Stage) {
@@ -1340,32 +1362,46 @@ export function StudioShell<Draft>({
         />
       )}
       {visible && !(phone && phoneSheetOpen && inspector) && <ToastHost />}
-      {!tourBusy && (visible || renderCovered) && shortcutDialog && (
-        <Suspense>
-          {shortcutDialog === "jump" ? (
-            <LazyJumpPalette
-              registry={registry}
-              editorProps={{ ...baseEditorProps, openStage: jumpToStage }}
-              showActions={visible && !playtestOpen}
-              canInspect={
-                available.includes("game") &&
-                Boolean(registry.panels.inspector) &&
-                panelAvailable("inspector")
-              }
-              sectionLocked={sectionLocked}
-              openSection={jumpToSection}
-              openSymbol={jumpToSymbol}
-              close={() => setShortcutDialog(null)}
-              onDismiss={finishShortcutDialog}
-            />
-          ) : (
-            <ShortcutDialog
-              close={() => setShortcutDialog(null)}
-              restoreFocus={finishShortcutDialog}
-            />
-          )}
-        </Suspense>
-      )}
+      {!tourBusy &&
+        (visible || renderCovered) &&
+        (shortcutDialog === "jump" ? (
+          <LazyBoundary
+            view={jumpPalette as OnDemand<typeof JumpPaletteView<Draft>>}
+            loading={null}
+            failure={shortcutLoadFailure}
+          >
+            {(JumpPalette) => (
+              <JumpPalette
+                registry={registry}
+                editorProps={{ ...baseEditorProps, openStage: jumpToStage }}
+                showActions={visible && !playtestOpen}
+                canInspect={
+                  available.includes("game") &&
+                  Boolean(registry.panels.inspector) &&
+                  panelAvailable("inspector")
+                }
+                sectionLocked={sectionLocked}
+                openSection={jumpToSection}
+                openSymbol={jumpToSymbol}
+                close={() => setShortcutDialog(null)}
+                onDismiss={finishShortcutDialog}
+              />
+            )}
+          </LazyBoundary>
+        ) : shortcutDialog === "help" ? (
+          <LazyBoundary
+            view={keyboardHelp}
+            loading={null}
+            failure={shortcutLoadFailure}
+          >
+            {(ShortcutDialog) => (
+              <ShortcutDialog
+                close={() => setShortcutDialog(null)}
+                restoreFocus={finishShortcutDialog}
+              />
+            )}
+          </LazyBoundary>
+        ) : null)}
       {renderCovered?.({
         name: source.name,
         saveLabel,

@@ -156,6 +156,39 @@ test("a missing stage keeps the unsaved draft, which can be saved, retried and r
   await expectUnsaved(page);
 });
 
+for (const name of ["Jump to", "Keyboard shortcuts"]) {
+  test(`recovers a missing ${name} chunk inside Studio`, async ({ page }) => {
+    await openGame(page);
+    await editDraft(page);
+    const restore = await removeChunk(
+      page,
+      "src/studio/shell/jump-palette.tsx",
+    );
+    const trigger = button(page, "Jump to");
+    const open = () =>
+      name === "Jump to" ? trigger.click() : page.keyboard.press("?");
+    await trigger.focus();
+    await open();
+
+    const error = page.getByRole("alertdialog", { name });
+    await expect(error.getByRole("alert")).toHaveText(
+      "This part of Studio couldn't load.",
+    );
+    await error.getByRole("button", { name: "Close" }).click();
+    await expect(error).toBeHidden();
+    await expect(trigger).toBeFocused();
+    await expectUnsaved(page);
+    await open();
+    await expect(error).toBeVisible();
+    await restore();
+    await error.getByRole("button", { name: "Try again" }).click();
+    await expect(page.getByRole("dialog", { name })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expectUnsaved(page);
+    await undoDraft(page);
+  });
+}
+
 test("Reload recovers a saved game on the stage that failed", async ({
   page,
 }, info) => {

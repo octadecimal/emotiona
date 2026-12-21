@@ -538,7 +538,7 @@ test("pending Win rules block dismissal and keep both resolution actions reachab
 test("keeps phone dock recovery reachable for settings edited outside the sheet", async ({
   page,
 }) => {
-  test.skip(!isPhoneViewport(page), "Phone dock");
+  await page.setViewportSize({ width: 390, height: 844 });
   await openPaths(page);
   await page
     .getByRole("button", { name: "Test in Win rules", exact: true })
@@ -570,7 +570,7 @@ test("keeps phone dock recovery reachable for settings edited outside the sheet"
 test("keeps pending phone Inspector edits and focus through Back and Forward", async ({
   page,
 }) => {
-  test.skip(!isPhoneViewport(page), "Phone Inspector sheet");
+  await page.setViewportSize({ width: 390, height: 844 });
   await openPaths(page);
   await openStage(page, "Targets");
   const targetsUrl = page.url();

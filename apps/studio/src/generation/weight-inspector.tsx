@@ -756,7 +756,7 @@ function PayoutWeights({
     } catch (error) {
       if (!signal.aborted) setIssue(generationMessage(error));
     } finally {
-      if (!signal.aborted) {
+      if (request.current === controller) {
         request.current = null;
         setBusy(false);
       }
