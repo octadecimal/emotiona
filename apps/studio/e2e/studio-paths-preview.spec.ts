@@ -59,7 +59,7 @@ test("edits geometry, rejects duplicates and generates all 243 paths in one revi
   await expect(
     lines.getByRole("button", { name: "Line 6 enabled" }),
   ).toHaveAttribute("aria-pressed", "true");
-  await editor.getByRole("button", { name: "All", exact: true }).click();
+  await editor.getByRole("radio", { name: "All", exact: true }).click();
   await expect(cells.locator("polyline")).toHaveCount(6);
   await expect(cells.locator("polyline.studio-path-muted")).toHaveCount(5);
   await expect(cells.locator("polyline.studio-path-trace")).toHaveCount(1);
@@ -79,7 +79,7 @@ test("edits geometry, rejects duplicates and generates all 243 paths in one revi
     await closePhonePanelSheet(page);
     await expect(lines.getByRole("button")).toHaveCount(count);
   }
-  await editor.getByRole("button", { name: "Coverage", exact: true }).click();
+  await editor.getByRole("radio", { name: "Coverage", exact: true }).click();
   await expect(
     cells.getByRole("button", { name: "Reel 1, row 1, 2 enabled paths" }),
   ).toBeVisible();

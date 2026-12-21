@@ -1,3 +1,4 @@
+import { SegmentedRadioGroup } from "../stage-kit/segmented";
 import { useEffect, useId, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import { StageInspector, useStageInspector } from "../stage-kit/inspector-slot";
@@ -151,22 +152,18 @@ function Choices<T extends string>({
   return (
     <div className="studio-theme-choice">
       <span>{label}</span>
-      <div className="studio-theme-choices" role="group" aria-label={label}>
-        {options.map((option) => (
-          <button
-            key={option}
-            type="button"
-            className="studio-preview-outline"
-            aria-pressed={value === option}
-            disabled={pending}
-            onClick={() => {
-              if (option !== value) onChange(option);
-            }}
-          >
-            {title(option)}
-          </button>
-        ))}
-      </div>
+      <SegmentedRadioGroup
+        ariaLabel={label}
+        value={value}
+        options={options.map((option) => ({
+          value: option,
+          label: title(option),
+          disabled: pending,
+        }))}
+        onChange={(option) => {
+          if (option !== value) onChange(option);
+        }}
+      />
     </div>
   );
 }

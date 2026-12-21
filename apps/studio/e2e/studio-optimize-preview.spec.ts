@@ -173,7 +173,8 @@ test("gives advice for an unavailable feature scope and fits an explicit Free Sp
   await openStage(page, "Game");
   await button("Features").click();
   await button("Enable Free Spins").click();
-  await button("Rules").click();
+  const featureViews = page.getByRole("tablist", { name: "Feature views" });
+  await featureViews.getByRole("tab", { name: "Rules", exact: true }).click();
   await page
     .getByRole("list", { name: "Ordered feature rules" })
     .getByRole("button", { name: /Retrigger/ })
@@ -187,7 +188,7 @@ test("gives advice for an unavailable feature scope and fits an explicit Free Sp
     .getByRole("button", { name: "Apply custom values" })
     .click();
   await closePhonePanelSheet(page);
-  await button("Flow").click();
+  await featureViews.getByRole("tab", { name: "Flow", exact: true }).click();
   await featureNode.click();
   const featureInspector = await openUtilityPanel(page, "Inspector");
   await featureInspector

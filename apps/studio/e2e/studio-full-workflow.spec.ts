@@ -157,7 +157,10 @@ test("fits, forks, resumes, sweeps and exports the original feature run", async 
   const hash = page.getByLabel("Math hash");
   await expect(hash).toHaveText(/^[a-f0-9]{64}$/u);
   const originalHash = await hash.innerText();
-  await button(page, "Test").click();
+  await page
+    .getByRole("tablist", { name: "Feature views" })
+    .getByRole("tab", { name: "Test", exact: true })
+    .click();
   await button(page, "Run seeded round").click();
   const player = page.getByRole("region", { name: "Natural round" });
   const playerStream = player.getByLabel("Event stream");

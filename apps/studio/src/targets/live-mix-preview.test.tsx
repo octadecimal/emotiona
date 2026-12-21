@@ -259,7 +259,7 @@ it("restores a zero-chance range using its known RTP points and highlights seed 
   await user.keyboard("{Enter}");
   expect(range).toHaveAccessibleDescription(/0% chance/u);
   expect(range.querySelector(".studio-payout-average")).toHaveTextContent("—");
-  await user.click(screen.getByRole("button", { name: "RTP share" }));
+  await user.click(screen.getByRole("radio", { name: "RTP share" }));
   const points = screen.getByRole("textbox", { name: "RTP points" });
   await user.clear(points);
   await user.type(points, "34");
@@ -295,8 +295,8 @@ it("keeps locked inspector controls mounted, highlights chance edits, and offers
 
   const exact = screen.getByRole("button", { name: "2× payout" });
   await user.click(exact);
-  const chanceToggle = screen.getByRole("button", { name: "Chance" });
-  const rtpToggle = screen.getByRole("button", { name: "RTP share" });
+  const chanceToggle = screen.getByRole("radio", { name: "Chance" });
+  const rtpToggle = screen.getByRole("radio", { name: "RTP share" });
   const chanceInput = screen.getByRole("textbox", {
     name: "Chance (% of paid rounds)",
   });
@@ -322,6 +322,10 @@ it("keeps locked inspector controls mounted, highlights chance edits, and offers
   expect(rtpToggle).toBeVisible();
   expect(chanceToggle).toBeDisabled();
   expect(rtpToggle).toBeDisabled();
+  expect(chanceToggle).toBeChecked();
+  expect(rtpToggle).not.toBeChecked();
+  expect(chanceToggle).toHaveAttribute("tabindex", "-1");
+  expect(rtpToggle).toHaveAttribute("tabindex", "-1");
   expect(chanceInput).toBeVisible();
   expect(chanceInput).toBeDisabled();
 
@@ -629,7 +633,7 @@ it("falls back to defaultRange in TargetInspector when selection is stale and re
   ).toBeVisible();
 
   // RTP share slider max rounds fractional RTP up (92.25% -> 93)
-  await user.click(screen.getByRole("button", { name: "RTP share" }));
+  await user.click(screen.getByRole("radio", { name: "RTP share" }));
   expect(
     screen.getByRole("slider", { name: "Adjust RTP share" }),
   ).toHaveAttribute("max", "93");

@@ -59,7 +59,7 @@ test("edits, undoes, and reopens the member's maximum return policy", async ({
   const hash = page.getByLabel("Math hash");
   await expect(hash).toHaveText(/^[0-9a-f]{64}$/u);
   const expectedId = await hash.textContent();
-  await page.getByRole("button", { name: "Test", exact: true }).click();
+  await page.getByRole("tab", { name: "Test", exact: true }).click();
   const replay = page.waitForResponse((response) =>
     response.url().endsWith("/api/studio/seeded-round"),
   );

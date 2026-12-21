@@ -274,8 +274,10 @@ async function expectThemedGame(
   );
   await closePhonePanelSheet(page);
   await expect(
-    button(page.getByRole("group", { name: "Symbol frame" }), "Pill"),
-  ).toHaveAttribute("aria-pressed", "true");
+    page
+      .getByRole("radiogroup", { name: "Symbol frame" })
+      .getByRole("radio", { name: "Pill" }),
+  ).toHaveAttribute("aria-checked", "true");
   await openGameView(page, "Overview");
   await expectDecoded(
     page.locator(".studio-overview-masthead img"),
@@ -490,15 +492,14 @@ test("carries uploaded artwork and a custom theme from Studio to a signed-out /v
     await accentInput.fill(accent);
     await expect(accentInput).toHaveValue(accent);
     await closePhonePanelSheet(page);
-    const frames = page.getByRole("group", { name: "Symbol frame" });
-    const pill = button(frames, "Pill");
+    const frames = page.getByRole("radiogroup", { name: "Symbol frame" });
+    const pill = frames.getByRole("radio", { name: "Pill" });
     await pill.click();
-    await expect(pill).toHaveAttribute("aria-pressed", "true");
+    await expect(pill).toHaveAttribute("aria-checked", "true");
     await undoDraft(page);
-    await expect(button(frames, "Rounded")).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
+    await expect(
+      frames.getByRole("radio", { name: "Rounded" }),
+    ).toHaveAttribute("aria-checked", "true");
     await undoDraft(page);
     await button(page, /^Accent #/u).click();
     await expect(accentInput).toHaveValue("#e8b954");
@@ -511,7 +512,7 @@ test("carries uploaded artwork and a custom theme from Studio to a signed-out /v
     await expect(accentInput).toHaveValue(accent);
     await closePhonePanelSheet(page);
     await redoDraft(page);
-    await expect(pill).toHaveAttribute("aria-pressed", "true");
+    await expect(pill).toHaveAttribute("aria-checked", "true");
 
     await button(page, /^Game logo/u).click();
     const panel = await openUtilityPanel(page, "Inspector");

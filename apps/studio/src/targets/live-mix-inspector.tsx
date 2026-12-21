@@ -1,3 +1,4 @@
+import { SegmentedRadioGroup } from "../stage-kit/segmented";
 import { useRef, useState } from "react";
 import { useStudioValue } from "../model/draft";
 import type { StudioDraft } from "../model/draft";
@@ -319,47 +320,32 @@ function TargetControls<Draft extends TargetDraft>({
           <p className="ui-label">{subtitle}</p>
         </div>
       </div>
-      <div
+      <SegmentedRadioGroup<MixQuantity>
+        ariaLabel="Edit quantity"
         className="studio-mix-mode"
-        role="group"
-        aria-label="Edit quantity"
-        data-locked={controlsLocked ? "true" : undefined}
-      >
-        <button
-          type="button"
-          className={
-            quantity === "chance"
-              ? "studio-preview-soft"
-              : "studio-preview-outline"
-          }
-          aria-pressed={quantity === "chance"}
-          disabled={controlsLocked || !!invalid}
-          onClick={() => {
-            restore();
-            setQuantity("chance");
-          }}
-        >
-          Chance
-        </button>
-        {range >= 0 && (
-          <button
-            type="button"
-            className={
-              quantity === "contribution"
-                ? "studio-preview-soft"
-                : "studio-preview-outline"
-            }
-            aria-pressed={quantity === "contribution"}
-            disabled={controlsLocked || !!invalid || unavailableContribution}
-            onClick={() => {
-              restore();
-              setQuantity("contribution");
-            }}
-          >
-            RTP share
-          </button>
-        )}
-      </div>
+        value={quantity}
+        options={[
+          {
+            value: "chance",
+            label: "Chance",
+            disabled: controlsLocked || !!invalid,
+          },
+          ...(range >= 0
+            ? [
+                {
+                  value: "contribution" as const,
+                  label: "RTP share",
+                  disabled:
+                    controlsLocked || !!invalid || unavailableContribution,
+                },
+              ]
+            : []),
+        ]}
+        onChange={(next) => {
+          restore();
+          setQuantity(next);
+        }}
+      />
       <div className="studio-payout-allocation-edit">
         <label className="studio-payout-field">
           {quantity === "chance" ? "Chance" : "RTP share"}

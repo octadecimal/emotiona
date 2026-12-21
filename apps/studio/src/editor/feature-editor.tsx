@@ -1,5 +1,6 @@
+import { SegmentedPanel, SegmentedTabs } from "../stage-kit/segmented";
 import { pluralizeSymbol } from "../model/symbol-label";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useId, useEffect, useMemo, useRef, useState } from "react";
 import { classicWinRules } from "../round-contract/win-rules";
 import { formatAmount } from "../round-player/frame";
 import { useStudioValue } from "../model/draft";
@@ -243,6 +244,8 @@ export function FeatureEditor({ draft }: { draft: StudioDraft<LinesDraft> }) {
     setSelected(part);
     openInspector();
   }
+
+  const featureTabsId = useId();
 
   function switchView(next: FeatureView) {
     setError("");
@@ -489,139 +492,142 @@ export function FeatureEditor({ draft }: { draft: StudioDraft<LinesDraft> }) {
       >
         <div className="studio-feature-head">
           <h2>{cardHeading}</h2>
-          <div
-            className="studio-feature-switch"
-            role="group"
-            aria-label="Feature views"
-          >
-            {views.map((name) => (
-              <button
-                type="button"
-                key={name}
-                data-tour={
-                  name === "Flow"
-                    ? "features-flow-tab"
-                    : name === "Rules"
-                      ? "features-rules-tab"
-                      : name === "Test"
-                        ? "features-test-tab"
-                        : undefined
-                }
-                className={view === name ? "studio-preview-soft" : undefined}
-                aria-pressed={view === name}
-                onClick={() => switchView(name)}
-              >
-                {name}
-              </button>
-            ))}
-          </div>
+          <SegmentedTabs
+            tabsId={featureTabsId}
+            ariaLabel="Feature views"
+            value={view}
+            options={views.map((name) => ({
+              value: name,
+              label: name,
+              tourTarget: `features-${name.toLowerCase()}-tab`,
+            }))}
+            onChange={switchView}
+          />
         </div>
 
-        {view === "Flow" ? (
-          config && holdSpin ? (
-            <SiblingFeaturesFlow
-              value={value}
-              freeSpins={config}
-              holdSpin={holdSpin}
-              baseSymbol={baseSymbol}
-              fsTriggerSymbol={triggerSymbol}
-              hsTriggerSymbol={hsTriggerSymbol}
-              selected={effectiveSelected}
-              onSelect={selectPart}
-            />
-          ) : config ? (
-            <FeatureFlow
-              value={value}
-              config={config}
-              baseSymbol={baseSymbol}
-              triggerSymbol={triggerSymbol}
-              selected={effectiveSelected}
-              onSelect={selectPart}
-            />
-          ) : holdSpin ? (
-            <HoldSpinFlow
-              value={value}
-              holdSpin={holdSpin}
-              baseSymbol={baseSymbol}
-              triggerSymbol={hsTriggerSymbol}
-              selected={effectiveSelected}
-              onSelect={selectPart}
-            />
-          ) : null
-        ) : view === "Rules" ? (
-          config && holdSpin ? (
-            <>
-              {orderedSiblingKinds(config, holdSpin).map((kind, idx) =>
-                kind === "free-spins" ? (
-                  <FeatureRulesList
-                    key="free-spins"
-                    value={value}
-                    config={config}
-                    symbolName={triggerSymbol?.name ?? config.symbolId}
-                    selected={effectiveSelected}
-                    onSelect={selectPart}
-                    heading={`#${idx + 1} Free Spins · Priority ${config.priority ?? 0}`}
-                  />
-                ) : (
-                  <HoldSpinRulesList
-                    key="hold-spin"
-                    holdSpin={holdSpin}
-                    symbolName={hsTriggerSymbol?.name ?? holdSpin.symbolId}
-                    selected={effectiveSelected}
-                    onSelect={selectPart}
-                    heading={`#${idx + 1} Hold & Spin · Priority ${holdSpin.priority}`}
-                  />
-                ),
-              )}
-            </>
-          ) : config ? (
-            <FeatureRulesList
-              value={value}
-              config={config}
-              symbolName={triggerSymbol?.name ?? config.symbolId}
-              selected={effectiveSelected}
-              onSelect={selectPart}
-            />
-          ) : holdSpin ? (
-            <HoldSpinRulesList
-              holdSpin={holdSpin}
-              symbolName={hsTriggerSymbol?.name ?? holdSpin.symbolId}
-              selected={effectiveSelected}
-              onSelect={selectPart}
-            />
-          ) : null
-        ) : (
-          <div data-tour="features-test-panel">
-            {config && triggerSymbol && (
-              <FeatureSampleReplay
-                config={config}
-                triggerSymbol={triggerSymbol}
-                dimensions={draftDimensions(value)}
-                {...(value.winRules?.layout !== undefined && {
-                  layout: value.winRules.layout,
-                })}
-                frames={sampleFrames}
-                step={clampedStep}
-                playing={playing}
-                onStep={(next) => {
-                  setPlaying(false);
-                  setStep(Math.max(0, Math.min(next, lastSampleStep)));
-                  emitTourEvent({ type: "features:test-step" });
-                }}
-                onTogglePlay={() => {
-                  if (playing) {
-                    setPlaying(false);
-                    return;
-                  }
-                  if (clampedStep >= lastSampleStep) setStep(0);
-                  setPlaying(true);
-                  emitTourEvent({ type: "features:test-step" });
-                }}
+        <SegmentedPanel
+          tabsId={featureTabsId}
+          name="Flow"
+          active={view === "Flow"}
+        >
+          {view === "Flow" &&
+            (config && holdSpin ? (
+              <SiblingFeaturesFlow
+                value={value}
+                freeSpins={config}
+                holdSpin={holdSpin}
+                baseSymbol={baseSymbol}
+                fsTriggerSymbol={triggerSymbol}
+                hsTriggerSymbol={hsTriggerSymbol}
+                selected={effectiveSelected}
+                onSelect={selectPart}
               />
-            )}
-            <FeatureTest key={`test-${id}`} value={value} />
-          </div>
-        )}
+            ) : config ? (
+              <FeatureFlow
+                value={value}
+                config={config}
+                baseSymbol={baseSymbol}
+                triggerSymbol={triggerSymbol}
+                selected={effectiveSelected}
+                onSelect={selectPart}
+              />
+            ) : holdSpin ? (
+              <HoldSpinFlow
+                value={value}
+                holdSpin={holdSpin}
+                baseSymbol={baseSymbol}
+                triggerSymbol={hsTriggerSymbol}
+                selected={effectiveSelected}
+                onSelect={selectPart}
+              />
+            ) : null)}
+        </SegmentedPanel>
+        <SegmentedPanel
+          tabsId={featureTabsId}
+          name="Rules"
+          active={view === "Rules"}
+        >
+          {view === "Rules" &&
+            (config && holdSpin ? (
+              <>
+                {orderedSiblingKinds(config, holdSpin).map((kind, idx) =>
+                  kind === "free-spins" ? (
+                    <FeatureRulesList
+                      key="free-spins"
+                      value={value}
+                      config={config}
+                      symbolName={triggerSymbol?.name ?? config.symbolId}
+                      selected={effectiveSelected}
+                      onSelect={selectPart}
+                      heading={`#${idx + 1} Free Spins · Priority ${config.priority ?? 0}`}
+                    />
+                  ) : (
+                    <HoldSpinRulesList
+                      key="hold-spin"
+                      holdSpin={holdSpin}
+                      symbolName={hsTriggerSymbol?.name ?? holdSpin.symbolId}
+                      selected={effectiveSelected}
+                      onSelect={selectPart}
+                      heading={`#${idx + 1} Hold & Spin · Priority ${holdSpin.priority}`}
+                    />
+                  ),
+                )}
+              </>
+            ) : config ? (
+              <FeatureRulesList
+                value={value}
+                config={config}
+                symbolName={triggerSymbol?.name ?? config.symbolId}
+                selected={effectiveSelected}
+                onSelect={selectPart}
+              />
+            ) : holdSpin ? (
+              <HoldSpinRulesList
+                holdSpin={holdSpin}
+                symbolName={hsTriggerSymbol?.name ?? holdSpin.symbolId}
+                selected={effectiveSelected}
+                onSelect={selectPart}
+              />
+            ) : null)}
+        </SegmentedPanel>
+        <SegmentedPanel
+          tabsId={featureTabsId}
+          name="Test"
+          active={view === "Test"}
+        >
+          {view === "Test" && (
+            <div data-tour="features-test-panel">
+              {config && triggerSymbol && (
+                <FeatureSampleReplay
+                  config={config}
+                  triggerSymbol={triggerSymbol}
+                  dimensions={draftDimensions(value)}
+                  {...(value.winRules?.layout !== undefined && {
+                    layout: value.winRules.layout,
+                  })}
+                  frames={sampleFrames}
+                  step={clampedStep}
+                  playing={playing}
+                  onStep={(next) => {
+                    setPlaying(false);
+                    setStep(Math.max(0, Math.min(next, lastSampleStep)));
+                    emitTourEvent({ type: "features:test-step" });
+                  }}
+                  onTogglePlay={() => {
+                    if (playing) {
+                      setPlaying(false);
+                      return;
+                    }
+                    if (clampedStep >= lastSampleStep) setStep(0);
+                    setPlaying(true);
+                    emitTourEvent({ type: "features:test-step" });
+                  }}
+                />
+              )}
+              <FeatureTest key={`test-${id}`} value={value} />
+            </div>
+          )}
+        </SegmentedPanel>
 
         {view !== "Test" && (
           <button

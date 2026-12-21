@@ -1,3 +1,4 @@
+import { SegmentedRadioGroup } from "../../stage-kit/segmented";
 import type { StepOn, TriggerTiming } from "../../round-contract/composed";
 import { canGridRemoveTriggerSymbol } from "../../round-contract/grid-effects";
 import { awardUnits } from "../../round-contract/resolution-exact";
@@ -167,40 +168,24 @@ export function HoldSpinPartInspector({
           />
           <div className="studio-feature-field">
             <span className="studio-feature-field-label">Trigger timing</span>
-            <div
-              className="studio-feature-options"
-              role="group"
-              aria-label="Hold & Spin trigger timing presets"
-            >
-              {timingOptions.map((option) => {
-                const blockedByCarry =
-                  option.value === "accumulated" && holdSpin.carryTriggerHolds;
-                const blockedBySettled =
-                  option.value === "settled" &&
-                  baseSettledConflict &&
-                  timing !== "settled";
-                return (
-                  <button
-                    key={option.value}
-                    type="button"
-                    className={
-                      timing === option.value
-                        ? "studio-preview-soft"
-                        : undefined
-                    }
-                    aria-pressed={timing === option.value}
-                    disabled={blockedByCarry || blockedBySettled}
-                    onClick={() =>
-                      onPatchHoldSpin("Edit Hold & Spin trigger timing", {
-                        timing: option.value,
-                      })
-                    }
-                  >
-                    {option.label}
-                  </button>
-                );
-              })}
-            </div>
+            <SegmentedRadioGroup
+              ariaLabel="Hold & Spin trigger timing presets"
+              value={timing}
+              options={timingOptions.map((option) => ({
+                ...option,
+                disabled:
+                  (option.value === "accumulated" &&
+                    holdSpin.carryTriggerHolds) ||
+                  (option.value === "settled" &&
+                    baseSettledConflict &&
+                    timing !== "settled"),
+              }))}
+              onChange={(next) =>
+                onPatchHoldSpin("Edit Hold & Spin trigger timing", {
+                  timing: next,
+                })
+              }
+            />
             {holdSpin.carryTriggerHolds && (
               <p className="studio-feature-notice">
                 Accumulated timing requires disabling Carry trigger holds.

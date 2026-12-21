@@ -129,9 +129,9 @@ describe("ThemeKitPanel", () => {
     const user = userEvent.setup();
     const { kit } = open();
     await user.click(button("Neon Arcade"));
-    await user.click(button("Pill"));
-    await user.click(button("Glass"));
-    await user.click(button("Cover"));
+    await user.click(screen.getByRole("radio", { name: "Pill" }));
+    await user.click(screen.getByRole("radio", { name: "Glass" }));
+    await user.click(screen.getByRole("radio", { name: "Cover" }));
     expect(kit()).toEqual({
       ...themePresets["neon-arcade"],
       presetId: "custom",

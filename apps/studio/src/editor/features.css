@@ -756,6 +756,11 @@
   font-weight: var(--font-weight-medium);
 }
 
+.studio-feature-field > .ui-segmented {
+  display: flex;
+  margin: 8px 0 12px;
+}
+
 .studio-feature-options {
   display: flex;
   gap: 4px;

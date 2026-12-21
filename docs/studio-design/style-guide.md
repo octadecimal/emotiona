@@ -215,7 +215,7 @@ These classes live in `styles.css` so sign-in and the verifier can use them with
 | --- | --- |
 | Button | `.button` is quiet. Add `.button-primary`, `.button-secondary` or `.button-danger` and optionally `.button-icon`. |
 | Field | `.ui-field` with `aria-invalid="true"` for an error. Use a labelled native range input for a slider. A switch uses `.ui-toggle` with `aria-checked`. |
-| Selection | `.ui-segments` or `.ui-strip` with `aria-selected`, `aria-pressed` or `aria-current="page"` on the chosen child. |
+| Selection | Studio-only `.ui-segmented` uses `aria-checked` for segmented values and `aria-selected` for panel tabs. Existing `.ui-segments` controls can use `aria-pressed` for the active button. Navigation strips use `aria-current="page"`. |
 | Chip | `.ui-chip` with optional `.ui-chip-good`, `.ui-chip-attention` or `.ui-chip-win`. Add `.ui-dot` and, for live progress, `.ui-dot-live`. |
 | Panel | `.ui-panel` with `.ui-panel-header`, `.ui-panel-body` and `.ui-well`. |
 | Rows | `.ui-table` with `.ui-number` on numeric cells, or `.ui-row` for a list. Use `aria-selected="true"` for selection. |
@@ -253,7 +253,7 @@ Use a 3px mint line for step progress. The live tour puts the stage and step in 
 
 ### Segmented controls and section strip
 
-- **Segmented:** a well with a `--color-line` border and 2px padding. The chosen segment is raised, with a 2px mint inner edge at the bottom.
+- **Segmented:** a well with a `--color-line` border and 2px padding. The chosen segment is raised, with a 2px mint inner edge at the bottom, including multiline choices. Use `SegmentedRadioGroup` for values and `SegmentedTabs` for panel switches such as Features’ Flow, Rules and Test. Connect each tab to its panel. Arrow keys select and focus the next enabled choice and wrap at the ends. Only draft edits enter undo history.
 - **Section strip (phone):** 36px pills on the panel tone. The chosen pill is raised, strong-outlined, with the same mint edge.
 
 ### Chips

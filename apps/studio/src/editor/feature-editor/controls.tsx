@@ -1,3 +1,4 @@
+import { SegmentedRadioGroup } from "../../stage-kit/segmented";
 import { useState } from "react";
 import { freeSpinsFields } from "../../round-contract/free-spins";
 import { formatAmount } from "../../round-player/frame";
@@ -25,24 +26,15 @@ export function OptionPills({
   return (
     <div className="studio-feature-field">
       <span className="studio-feature-field-label">{label}</span>
-      <div
-        className="studio-feature-options"
-        role="group"
-        aria-label={`${label} presets`}
-      >
-        {presets.map((preset) => (
-          <button
-            key={preset}
-            type="button"
-            className={value === preset ? "studio-preview-soft" : undefined}
-            aria-pressed={value === preset}
-            onClick={() => onSelect(preset)}
-          >
-            {preset}
-            {suffix}
-          </button>
-        ))}
-      </div>
+      <SegmentedRadioGroup
+        ariaLabel={`${label} presets`}
+        value={value}
+        options={presets.map((preset) => ({
+          value: preset,
+          label: `${preset}${suffix}`,
+        }))}
+        onChange={onSelect}
+      />
     </div>
   );
 }

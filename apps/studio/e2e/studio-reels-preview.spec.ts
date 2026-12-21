@@ -188,16 +188,16 @@ test("drags across the outer stop edge and accepts a later swap destination", as
   hasTouch,
 }) => {
   const bank = await openReels(page);
-  const scrollMode = page.getByRole("group", { name: "Scroll mode" });
+  const scrollMode = page.getByRole("radiogroup", { name: "Scroll mode" });
   const location = isPhoneViewport(page)
     ? ".studio-reels-header"
     : ".studio-shell-actions";
   await expect(
-    page.locator(location).getByRole("group", { name: "Scroll mode" }),
+    page.locator(location).getByRole("radiogroup", { name: "Scroll mode" }),
   ).toBeVisible();
   await expect(
-    scrollMode.getByRole("button", { name: "Move together" }),
-  ).toHaveAttribute("aria-pressed", "true");
+    scrollMode.getByRole("radio", { name: "Move together" }),
+  ).toHaveAttribute("aria-checked", "true");
   const center = page.getByRole("slider", { name: "Center stop" });
   await checkWhileDragging(
     page,
@@ -280,7 +280,7 @@ test("redraws the cyclic window during a drag, swaps once and undoes", async ({
   );
   await expectUndoDisabled(page);
 
-  await page.getByRole("button", { name: "One reel", exact: true }).click();
+  await page.getByRole("radio", { name: "One reel", exact: true }).click();
   await page.getByRole("button", { name: "Next center stop" }).click();
   await expect(center).toHaveValue("1");
   await expect(
@@ -470,7 +470,7 @@ test("resizes mixed reels, wraps them by the same delta and protects each reel's
     .click();
   await closePhonePanelSheet(page);
 
-  await page.getByRole("button", { name: "One reel", exact: true }).click();
+  await page.getByRole("radio", { name: "One reel", exact: true }).click();
   const center = page.getByRole("slider", { name: "Center stop" });
   await center.focus();
   await center.press("Home");

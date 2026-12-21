@@ -1,3 +1,4 @@
+import { SegmentedRadioGroup } from "../../stage-kit/segmented";
 import { useMemo } from "react";
 import type { StepOn, TriggerTiming } from "../../round-contract/composed";
 import { canGridRemoveTriggerSymbol } from "../../round-contract/grid-effects";
@@ -122,34 +123,20 @@ export function FeaturePartInspector({
           />
           <div className="studio-feature-field">
             <span className="studio-feature-field-label">Trigger timing</span>
-            <div
-              className="studio-feature-options"
-              role="group"
-              aria-label="Trigger timing presets"
-            >
-              {timingOptions.map((option) => (
-                <button
-                  key={option.value}
-                  type="button"
-                  className={
-                    timing === option.value ? "studio-preview-soft" : undefined
-                  }
-                  aria-pressed={timing === option.value}
-                  disabled={
-                    option.value === "settled" &&
-                    settledConflict &&
-                    timing !== "settled"
-                  }
-                  onClick={() =>
-                    onPatchConfig("Edit trigger timing", {
-                      timing: option.value,
-                    })
-                  }
-                >
-                  {option.label}
-                </button>
-              ))}
-            </div>
+            <SegmentedRadioGroup
+              ariaLabel="Trigger timing presets"
+              value={timing}
+              options={timingOptions.map((option) => ({
+                ...option,
+                disabled:
+                  option.value === "settled" &&
+                  settledConflict &&
+                  timing !== "settled",
+              }))}
+              onChange={(next) =>
+                onPatchConfig("Edit trigger timing", { timing: next })
+              }
+            />
             {settledConflict && (
               <p className="studio-feature-warning" role="status">
                 Settled timing conflicts with a{" "}

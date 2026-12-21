@@ -77,21 +77,6 @@
   opacity: 0.65;
 }
 
-.studio-path-segment {
-  display: flex;
-  gap: 2px;
-  padding: 3px;
-  border-radius: var(--radius-menu-item);
-  background: var(--color-input);
-}
-
-.studio-preview .studio-path-segment button {
-  min-height: 26px;
-  padding: 5px 8px;
-  border: 0;
-  font-size: var(--text-label);
-}
-
 .studio-path-board {
   position: relative;
   isolation: isolate;
@@ -735,10 +720,6 @@
 
   .studio-grid-stepper-controls input {
     min-height: 44px;
-  }
-
-  .studio-preview .studio-path-segment button {
-    padding: 5px 6px;
   }
 
   .studio-path-tip {

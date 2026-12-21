@@ -1,3 +1,4 @@
+import { SegmentedRadioGroup } from "../stage-kit/segmented";
 import { useStudioValue } from "../model/draft";
 import type { StudioDraft } from "../model/draft";
 import type { LinesDraft } from "../model/lines-draft";
@@ -13,23 +14,15 @@ export function ReelScrollMode({
   const view = reelViewing(draft);
   const linked = useStudioValue(view.linked);
   return (
-    <div className="studio-reels-mode" role="group" aria-label="Scroll mode">
-      <button
-        type="button"
-        aria-pressed={!linked}
-        disabled={disabled}
-        onClick={() => view.linked.set(false)}
-      >
-        One reel
-      </button>
-      <button
-        type="button"
-        aria-pressed={linked}
-        disabled={disabled}
-        onClick={() => view.linked.set(true)}
-      >
-        Move together
-      </button>
-    </div>
+    <SegmentedRadioGroup
+      ariaLabel="Scroll mode"
+      className="studio-reels-mode"
+      value={linked ? "linked" : "single"}
+      options={[
+        { value: "single", label: "One reel", disabled },
+        { value: "linked", label: "Move together", disabled },
+      ]}
+      onChange={(next) => view.linked.set(next === "linked")}
+    />
   );
 }

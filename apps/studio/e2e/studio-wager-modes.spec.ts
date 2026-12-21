@@ -490,8 +490,8 @@ async function startBuyFreeSpinsGame(page: Page): Promise<void> {
     .click();
   const inspector = await openUtilityPanel(page, "Inspector");
   await inspector
-    .getByRole("group", { name: "Free spins awarded presets" })
-    .getByRole("button", { name: "10", exact: true })
+    .getByRole("radiogroup", { name: "Free spins awarded presets" })
+    .getByRole("radio", { name: "10", exact: true })
     .click();
   await closePhonePanelSheet(page);
   for (const name of ["Ante Bet", "Buy Free Spins"]) {

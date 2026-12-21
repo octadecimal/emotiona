@@ -1331,7 +1331,7 @@ export const quickTourEntries: readonly QuickTourStepEntry[] = [
           5_000,
         );
         const flowTab = ctx.resolveTarget('[data-tour="features-flow-tab"]');
-        if (flowTab && flowTab.getAttribute("aria-pressed") !== "true") {
+        if (flowTab && flowTab.getAttribute("aria-selected") !== "true") {
           flowTab.click();
         }
       },

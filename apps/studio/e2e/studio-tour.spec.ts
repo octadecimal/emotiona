@@ -318,7 +318,7 @@ test("walks the full Game tour across every sub-tab and runs standalone Paytable
   await expect(card).toContainText("Toggle the All overlay or a payline");
   await sandbox
     .locator('[data-tour="paylines-editor"]')
-    .getByRole("button", { name: "Coverage" })
+    .getByRole("radio", { name: "Coverage" })
     .click();
   await expect(card).toContainText("Completed ✓");
   await sandbox.locator('[data-tour="paylines-overlay-toggle"]').click();

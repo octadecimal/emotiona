@@ -87,16 +87,23 @@ it("portals Properties into the right rail, edits via option pills and custom va
   ).toBeVisible();
 
   // Instant option pill edit commits cleanly and supports single-step undo/redo.
-  const spinsGroup = inspector.getByRole("group", {
+  const spinsGroup = inspector.getByRole("radiogroup", {
     name: "Free spins awarded presets",
   });
-  await user.click(within(spinsGroup).getByRole("button", { name: "5" }));
+  const twoSpins = within(spinsGroup).getByRole("radio", { name: "2" });
+  const fiveSpins = within(spinsGroup).getByRole("radio", { name: "5" });
+  twoSpins.focus();
+  await user.keyboard("{ArrowRight}");
+  expect(fiveSpins).toHaveFocus();
+  expect(fiveSpins).toBeChecked();
   expect(flow).toHaveTextContent("5 spins");
 
   await user.click(screen.getByRole("button", { name: "Undo" }));
   expect(flow).toHaveTextContent("2 spins");
+  expect(twoSpins).toBeChecked();
   await user.click(screen.getByRole("button", { name: "Redo" }));
   expect(flow).toHaveTextContent("5 spins");
+  expect(fiveSpins).toBeChecked();
 
   // Non-preset valid values remain editable via Custom values and auto-open.
   await user.click(inspector.getByText("Custom values"));
@@ -110,7 +117,17 @@ it("portals Properties into the right rail, edits via option pills and custom va
   expect(inspector.getByLabelText("Entry threshold")).toHaveValue(15);
 
   // Switch to Rules tab: clickable 01-05 numbered cards synchronized with inspector.
-  await user.click(screen.getByRole("button", { name: "Rules" }));
+  const flowTab = screen.getByRole("tab", { name: "Flow" });
+  flowTab.focus();
+  await user.keyboard("{ArrowLeft}");
+  const testTab = screen.getByRole("tab", { name: "Test", selected: true });
+  expect(testTab).toHaveFocus();
+  await user.keyboard("{ArrowRight}{ArrowRight}");
+  const rulesTab = screen.getByRole("tab", { name: "Rules", selected: true });
+  const rulesPanel = screen.getByRole("tabpanel", { name: "Rules" });
+  expect(rulesTab).toHaveFocus();
+  expect(rulesTab).toHaveAttribute("aria-controls", rulesPanel.id);
+  expect(rulesPanel).toHaveAttribute("aria-labelledby", rulesTab.id);
   const rulesList = screen.getByRole("list", { name: "Ordered feature rules" });
   const ruleButtons = within(rulesList).getAllByRole("button");
   expect(ruleButtons).toHaveLength(5);
@@ -123,10 +140,10 @@ it("portals Properties into the right rail, edits via option pills and custom va
   expect(
     inspector.getByRole("heading", { name: "Win multiplier" }),
   ).toBeVisible();
-  const incGroup = inspector.getByRole("group", {
+  const incGroup = inspector.getByRole("radiogroup", {
     name: "Increase by presets",
   });
-  await user.click(within(incGroup).getByRole("button", { name: "2×" }));
+  await user.click(within(incGroup).getByRole("radio", { name: "2×" }));
   expect(
     within(rulesList).getByRole("button", { name: /Win multiplier/ }),
   ).toHaveTextContent("+2×");
@@ -442,15 +459,15 @@ it("composes Grid Effects with Free Spins in UI, exposes v8 timing/multiplier co
   const inspector = within(
     screen.getByRole("complementary", { name: "Inspector" }),
   );
-  const timingGroup = inspector.getByRole("group", {
+  const timingGroup = inspector.getByRole("radiogroup", {
     name: "Trigger timing presets",
   });
   await user.click(
-    within(timingGroup).getByRole("button", { name: "Accumulated" }),
+    within(timingGroup).getByRole("radio", { name: "Accumulated" }),
   );
   expect(
-    within(timingGroup).getByRole("button", { name: "Accumulated" }),
-  ).toHaveAttribute("aria-pressed", "true");
+    within(timingGroup).getByRole("radio", { name: "Accumulated" }),
+  ).toHaveAttribute("aria-checked", "true");
 
   const flow = screen.getByRole("group", { name: "Feature flow" });
   await user.click(
@@ -712,11 +729,11 @@ it("authors Hold & Spin alongside Free Spins in UI with sibling priority orderin
   ).toHaveAttribute("data-rank", "2");
 
   // Accumulated timing is disabled while Carry trigger coins is enabled
-  const hsTiming = inspector.getByRole("group", {
+  const hsTiming = inspector.getByRole("radiogroup", {
     name: "Hold & Spin trigger timing presets",
   });
   expect(
-    within(hsTiming).getByRole("button", { name: "Accumulated" }),
+    within(hsTiming).getByRole("radio", { name: "Accumulated" }),
   ).toBeDisabled();
 
   // Set Full-grid bonus and verify deep link straight into Hold & Spin Paytable mode
@@ -843,11 +860,11 @@ it("allows Free Spins and Hold & Spin thresholds above 15 on 7×7 grids and scal
   );
 
   // Switch to Test tab: 20 is available in paid trigger pills and renders a dense 7×7 sample grid.
-  await user.click(screen.getByRole("button", { name: "Test" }));
-  const triggerPills = inspector.getByRole("group", {
+  await user.click(screen.getByRole("tab", { name: "Test" }));
+  const triggerPills = inspector.getByRole("radiogroup", {
     name: "Stars on paid spin presets",
   });
-  await user.click(within(triggerPills).getByRole("button", { name: "20" }));
+  await user.click(within(triggerPills).getByRole("radio", { name: "20" }));
   const sampleGrid = screen.getByRole("img", {
     name: "7 by 7 sample grid, 20 Stars",
   });
@@ -856,7 +873,7 @@ it("allows Free Spins and Hold & Spin thresholds above 15 on 7×7 grids and scal
   expect(sampleGrid.querySelectorAll(".studio-feature-tile")).toHaveLength(49);
 
   // Enable Hold & Spin on the same 7×7 draft and confirm custom entry threshold up to 49.
-  await user.click(screen.getByRole("button", { name: "Flow" }));
+  await user.click(screen.getByRole("tab", { name: "Flow" }));
   await user.click(screen.getByRole("button", { name: "Enable Hold & Spin" }));
   const hsEntryNode = within(
     screen.getByRole("group", { name: "Feature flow" }),
