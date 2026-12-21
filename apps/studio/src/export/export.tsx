@@ -1,7 +1,9 @@
+import { InspectorTabs, SegmentedPanel } from "../stage-kit/segmented";
 import { Skeleton } from "../stage-kit/skeleton";
 import {
   useCallback,
   useEffect,
+  useId,
   useLayoutEffect,
   useRef,
   useState,
@@ -503,6 +505,7 @@ function RunEvidence({
     visualKit: false,
   });
   const [selectedFile, setSelectedFile] = useState("manifest.json");
+  const tabsId = useId();
   const [inspectorTab, setInspectorTab] = useState<
     "File" | "Package" | "Event"
   >("File");
@@ -684,6 +687,21 @@ function RunEvidence({
       : view === "Package"
         ? "File"
         : "Event";
+
+  const packageOptions = (
+    <ReadinessPackage
+      review={review}
+      kind={kind}
+      options={options}
+      pending={pending}
+      onKindChange={changeKind}
+      onOptionsChange={changeOptions}
+      showContents={readiness}
+      onPlaytest={
+        openPlaytest ? () => openPlaytest({ fromStage: "export" }) : undefined
+      }
+    />
+  );
 
   function openSampleReplay() {
     const first = review.rounds[0];
@@ -893,63 +911,67 @@ function RunEvidence({
             view === "Round replay" ? "Event inspector" : "Export settings"
           }
         >
-          {!readiness && (
-            <div
-              role="group"
-              aria-label="Export inspector view"
-              className="ui-segments studio-export-inspector-tabs"
-            >
-              {(view === "Package"
-                ? (["File", "Package"] as const)
-                : (["Event", "Package"] as const)
-              ).map((tab) => (
-                <button
-                  key={tab}
-                  type="button"
-                  className="button"
-                  aria-pressed={activeInspectorTab === tab}
-                  onClick={() => setInspectorTab(tab)}
-                >
-                  {tab}
-                </button>
-              ))}
-            </div>
-          )}
-          {view === "Round replay" && activeInspectorTab === "Event" ? (
-            <EventInspector
-              review={review}
-              runId={run.id}
-              replayState={replayState}
-              index={eventIndex}
-              ordinal={selectedOrdinal}
-              onViewPackage={() => {
-                setSelectedFile("events.ndjson");
-                setView("Package");
-              }}
-            />
-          ) : view === "Package" && activeInspectorTab === "File" ? (
-            <PackageFileInspector
-              file={file}
-              run={run}
-              owner={owner}
-              review={review}
-              onReplay={openSampleReplay}
-            />
+          {readiness ? (
+            packageOptions
           ) : (
-            <ReadinessPackage
-              review={review}
-              kind={kind}
-              options={options}
-              pending={pending}
-              onKindChange={changeKind}
-              onOptionsChange={changeOptions}
-              showContents={readiness}
-              onPlaytest={
-                openPlaytest
-                  ? () => openPlaytest({ fromStage: "export" })
-                  : undefined
-              }
-            />
+            <>
+              <InspectorTabs
+                ariaLabel="Export inspector view"
+                tabsId={tabsId}
+                value={activeInspectorTab}
+                onChange={setInspectorTab}
+                options={[
+                  {
+                    value: view === "Package" ? "File" : "Event",
+                    label: view === "Package" ? "File" : "Event",
+                  },
+                  { value: "Package", label: "Package" },
+                ]}
+              />
+              {view === "Round replay" ? (
+                <SegmentedPanel
+                  tabsId={tabsId}
+                  name="Event"
+                  active={activeInspectorTab === "Event"}
+                >
+                  {activeInspectorTab === "Event" && (
+                    <EventInspector
+                      review={review}
+                      runId={run.id}
+                      replayState={replayState}
+                      index={eventIndex}
+                      ordinal={selectedOrdinal}
+                      onViewPackage={() => {
+                        setSelectedFile("events.ndjson");
+                        setView("Package");
+                      }}
+                    />
+                  )}
+                </SegmentedPanel>
+              ) : (
+                <SegmentedPanel
+                  tabsId={tabsId}
+                  name="File"
+                  active={activeInspectorTab === "File"}
+                >
+                  {" "}
+                  <PackageFileInspector
+                    file={file}
+                    run={run}
+                    owner={owner}
+                    review={review}
+                    onReplay={openSampleReplay}
+                  />
+                </SegmentedPanel>
+              )}
+              <SegmentedPanel
+                tabsId={tabsId}
+                name="Package"
+                active={activeInspectorTab === "Package"}
+              >
+                {packageOptions}
+              </SegmentedPanel>
+            </>
           )}
         </StageInspector>
       )}

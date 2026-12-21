@@ -341,29 +341,12 @@
   padding-inline-start: 58px;
 }
 
-.result-inspector-tabs,
 .result-inspector-title,
 .result-inspector-list li,
 .result-inspector-facts > div {
   display: flex;
   align-items: center;
   gap: 8px;
-}
-
-.result-inspector-tabs {
-  border-bottom: 1px solid var(--color-line);
-}
-
-.studio-preview .result-inspector-tabs .button {
-  border-color: transparent;
-  background: transparent;
-  color: var(--color-muted);
-}
-
-.studio-preview .result-inspector-tabs [aria-pressed="true"] {
-  border-bottom-color: var(--color-action);
-  border-radius: 0;
-  color: var(--color-foreground);
 }
 
 .result-inspector-title .result-swatch {

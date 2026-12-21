@@ -317,11 +317,11 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
   const active: unknown = await submission.json();
   expect(active).toMatchObject({ id: expect.any(String), state: "queued" });
   expect(active).not.toMatchObject({ id: run.id });
-  const inspectorViews = page.getByRole("group", { name: "Inspector views" });
+  const inspectorViews = page.getByRole("tablist", { name: "Inspector views" });
   if (!(await inspectorViews.isVisible().catch(() => false))) {
     await openUtilityPanel(page, "Inspector");
   }
-  await inspectorViews.getByRole("button", { name: "Run" }).click();
+  await inspectorViews.getByRole("tab", { name: "Run" }).click();
   await expect(saved).toHaveAttribute("aria-pressed", "true");
   await closePhonePanelSheet(page);
   await openStage(page, "Analyze");
@@ -339,14 +339,14 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
   ).toBeVisible();
   await openUtilityPanel(page, "Inspector");
   const inspector = utilityPanel(page, "Range inspector");
-  await inspector.getByRole("button", { name: "Run details" }).click();
+  await inspector.getByRole("tab", { name: "Run details" }).click();
   await expect(
     inspector.getByRole("code").filter({ hasText: run.id }),
   ).toBeVisible();
   await expect(
     page.getByText(/Exact enumeration of 4 possibilities/u),
   ).toBeVisible();
-  await inspector.getByRole("button", { name: "Range", exact: true }).click();
+  await inspector.getByRole("tab", { name: "Range", exact: true }).click();
   await closePhonePanelSheet(page);
   await page.getByText("Round statistics and limits", { exact: true }).click();
   await expect(page.getByText("6×", { exact: true })).toBeVisible();
@@ -572,12 +572,15 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
   await expect(
     symbolsInspector.getByRole("heading", { name: "Award applied" }),
   ).toBeVisible();
-  await symbolsInspector
-    .getByRole("button", {
-      name: isPhoneViewport(page) ? "Back to symbol" : "Symbol",
-      exact: !isPhoneViewport(page),
-    })
-    .click();
+  if (isPhoneViewport(page)) {
+    await symbolsInspector
+      .getByRole("button", { name: "Back to symbol" })
+      .click();
+  } else {
+    await symbolsInspector
+      .getByRole("tab", { name: "Symbol", exact: true })
+      .click();
+  }
   await expect(
     symbolsInspector.getByRole("heading", { name: "A", exact: true }),
   ).toBeVisible();
@@ -726,17 +729,17 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
   await expect(
     sessionInspector.getByText("10 of 10", { exact: true }),
   ).toBeVisible();
-  await sessionInspector.getByRole("button", { name: "Run details" }).click();
+  await sessionInspector.getByRole("tab", { name: "Run details" }).click();
   await expect(sessionInspector.getByText(seed, { exact: true })).toBeVisible();
   if (isPhoneViewport(page)) {
     await sessionInspector
-      .getByRole("button", { name: "Session", exact: true })
+      .getByRole("tab", { name: "Session", exact: true })
       .click();
   } else {
     await ranks.getByRole("button", { name: /Lowest/u }).click();
     await expect(
-      sessionInspector.getByRole("button", { name: "Session", exact: true }),
-    ).toHaveAttribute("aria-pressed", "true");
+      sessionInspector.getByRole("tab", { name: "Session", exact: true }),
+    ).toHaveAttribute("aria-selected", "true");
   }
   await closePhonePanelSheet(page);
   expect(sampleSeeds).toHaveLength(1);
@@ -806,16 +809,14 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
     checkpointInspector.getByText("Known RTP", { exact: true }).locator(".."),
   ).toContainText("100%");
   if (!isPhoneViewport(page)) {
-    await checkpointInspector
-      .getByRole("button", { name: "Run details" })
-      .click();
+    await checkpointInspector.getByRole("tab", { name: "Run details" }).click();
     await checkpoint.click();
     await expect(
-      checkpointInspector.getByRole("button", {
+      checkpointInspector.getByRole("tab", {
         name: "Checkpoint",
         exact: true,
       }),
-    ).toHaveAttribute("aria-pressed", "true");
+    ).toHaveAttribute("aria-selected", "true");
   }
   await closePhonePanelSheet(page);
   if (isPhoneViewport(page))
@@ -892,7 +893,7 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
   const comparisonInspector = utilityPanel(page, "Compare Runs");
   await expect(comparisonInspector).toContainText("What differs");
   await comparisonInspector
-    .getByRole("button", { name: "Provenance", exact: true })
+    .getByRole("tab", { name: "Provenance", exact: true })
     .click();
   await expect(
     comparisonInspector.getByText(run.id, { exact: true }),
@@ -908,11 +909,11 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
       .getByRole("button", { name: "What differs", exact: true })
       .click();
     await expect(
-      comparisonInspector.getByRole("button", {
+      comparisonInspector.getByRole("tab", {
         name: "Differences",
         exact: true,
       }),
-    ).toHaveAttribute("aria-pressed", "true");
+    ).toHaveAttribute("aria-selected", "true");
   }
   await closePhonePanelSheet(page);
   if (isPhoneViewport(page))
@@ -990,8 +991,8 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
   await openStage(page, "Generate");
   if (!(await savedRegion.isVisible().catch(() => false))) {
     const runTab = page
-      .getByRole("group", { name: "Inspector views" })
-      .getByRole("button", { name: "Run" });
+      .getByRole("tablist", { name: "Inspector views" })
+      .getByRole("tab", { name: "Run" });
     if (await runTab.isVisible().catch(() => false)) {
       await runTab.click();
     } else {
@@ -1026,11 +1027,11 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
     analyze.locator(".analysis-kpis").getByText("200%", { exact: true }),
   ).toBeVisible();
   await openUtilityPanel(page, "Inspector");
-  await inspector.getByRole("button", { name: "Run details" }).click();
+  await inspector.getByRole("tab", { name: "Run details" }).click();
   await expect(
     inspector.getByRole("code").filter({ hasText: secondRun.id }),
   ).toBeVisible();
-  await inspector.getByRole("button", { name: "Range", exact: true }).click();
+  await inspector.getByRole("tab", { name: "Range", exact: true }).click();
   await expect(utilityPanel(page, "Range inspector")).toContainText(
     "0× per paid round",
   );
@@ -1053,7 +1054,7 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
     await openUtilityPanel(page, "Inspector");
   }
   await symbolsInspector
-    .getByRole("button", { name: "Event", exact: true })
+    .getByRole("tab", { name: "Event", exact: true })
     .click();
   await expect(symbolsInspector.getByText("No event selected")).toBeVisible();
   await expect(

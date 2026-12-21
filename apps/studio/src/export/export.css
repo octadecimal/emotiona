@@ -762,18 +762,6 @@
   display: none;
 }
 
-.studio-export-inspector-tabs {
-  width: 100%;
-  margin-bottom: 16px;
-}
-
-.studio-export-inspector-tabs > .button {
-  flex: 1;
-  justify-content: center;
-  min-height: var(--control-height);
-  border: 0;
-}
-
 .studio-export-file-header,
 .studio-preview .studio-export-file-row {
   display: grid;

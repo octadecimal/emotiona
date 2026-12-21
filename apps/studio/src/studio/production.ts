@@ -28,6 +28,7 @@ import { ShellArrowIcon } from "./shell/icons";
 import {
   applyPendingWinRules,
   ownsPendingWinRules,
+  winRulesBuffer,
 } from "../editor/win-rules-editor";
 import { canResetTheme, resetTheme } from "../editor/theme-kit-panel";
 import { orchardLines, orchardQuick } from "../model/lines-starter";
@@ -68,6 +69,7 @@ const symbolsEditor = {
     await import("../editor/game-sections.css");
     return SymbolsLibrary;
   }),
+  actionState: winRulesBuffer,
   ownsPendingEdit: (draft) =>
     gameView(draft).get() === "Win Rules" && ownsPendingWinRules(draft),
   actions: ({ draft, available, openStage }) => {
@@ -76,6 +78,15 @@ const symbolsEditor = {
       return {
         primary: {
           label: "Apply win rules",
+          disabled:
+            winRulesBuffer(draft)
+              .get()
+              ?.rules.some(
+                ({ priority }) =>
+                  !Number.isInteger(priority) ||
+                  priority < 0 ||
+                  priority > 65535,
+              ) ?? false,
           onClick: () => applyPendingWinRules(draft),
         },
         secondary: [

@@ -222,11 +222,14 @@ export async function openStage(page: Page, name: string): Promise<void> {
 }
 
 export async function openWinRule(page: Page, name: RegExp): Promise<Locator> {
-  await closePhonePanelSheet(page);
-  await page
-    .getByRole("group", { name: "Win rules", exact: true })
-    .getByRole("button", { name })
-    .click();
+  const current = utilityPanel(page, "Inspector");
+  if (!(await current.getByRole("heading", { name }).isVisible())) {
+    await closePhonePanelSheet(page);
+    await page
+      .getByRole("group", { name: "Win rules", exact: true })
+      .getByRole("button", { name })
+      .click();
+  }
   const panel = await openUtilityPanel(page, "Inspector");
   const more = panel.locator("details.studio-win-more");
   if ((await more.getAttribute("open")) === null)
@@ -241,16 +244,30 @@ export async function openRulesGrid(page: Page): Promise<Locator> {
 }
 
 export async function applyWinRules(page: Page): Promise<void> {
-  await closePhonePanelSheet(page);
   await page
     .getByRole("button", { name: "Apply win rules", exact: true })
     .click();
+  const done = page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Done", exact: true });
+  if (
+    isPhoneViewport(page) &&
+    (await done.isVisible()) &&
+    (await done.isEnabled())
+  ) {
+    await closePhonePanelSheet(page);
+  }
 }
 
 export async function openRuleMatches(page: Page): Promise<Locator> {
   await closePhonePanelSheet(page);
-  await page.getByRole("button", { name: /^Matches/u }).click();
+  if (isPhoneViewport(page)) {
+    await page.getByRole("button", { name: /^Matches/u }).click();
+  }
   const panel = await openUtilityPanel(page, "Inspector");
+  if (!isPhoneViewport(page)) {
+    await panel.getByRole("tab", { name: "Matches", exact: true }).click();
+  }
   return panel.getByRole("region", { name: "Evaluation trace" });
 }
 

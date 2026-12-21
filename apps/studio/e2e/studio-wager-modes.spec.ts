@@ -472,8 +472,8 @@ async function openGenerateRunRail(page: Page): Promise<void> {
       .click();
   } else {
     await page
-      .getByRole("group", { name: "Inspector views" })
-      .getByRole("button", { name: "Run", exact: true })
+      .getByRole("tablist", { name: "Inspector views" })
+      .getByRole("tab", { name: "Run", exact: true })
       .click();
   }
   await expect(

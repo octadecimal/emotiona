@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { InspectorTabs, SegmentedPanel } from "../stage-kit/segmented";
+import { useCallback, useEffect, useId, useMemo, useState } from "react";
 import { useReducedMotion } from "../preferences/motion";
 import { usePreference } from "../preferences/store";
 import { useTourHost } from "../stage-kit/signals";
@@ -81,6 +82,7 @@ export function FitView({
   const payoutWarnings = useStudioValue(actions.payoutWarnings);
   const priority = useStudioValue(actions.priority);
 
+  const tabsId = useId();
   const [inspectorMode, setInspectorMode] = useState<InspectorMode>("tuning");
   const [ribbonMetric, setRibbonMetric] = useState<RibbonMetric>("loss");
   const chimesEnabled = usePreference(
@@ -405,6 +407,8 @@ export function FitView({
     !activePolicyKind &&
     !tourHost?.active,
   );
+  const activeInspectorMode = hasSelectedCandidate ? inspectorMode : "tuning";
+  const candidateTabActive = activeInspectorMode === "candidate";
   useOptimizeActions({
     openTuning,
     verified: showBadge,
@@ -425,7 +429,7 @@ export function FitView({
     stopping: geneticState.kind === "running" && Boolean(geneticState.stopping),
     isLattice,
     subtitle,
-    sheetApply,
+    sheetApply: sheetApply && candidateTabActive,
   });
   const jump = (generation: number) => {
     setPlaying(false);
@@ -613,31 +617,26 @@ export function FitView({
       {/* 4. Active Right Rail Inspector (<StageInspector> Tuning | Candidate) */}
       <StageInspector title={inspectorTitle} width="default">
         <div className="opt-rail">
-          <div
-            className="opt-rail-seg"
-            role="group"
-            aria-label="Inspector views"
+          <InspectorTabs
+            ariaLabel="Inspector views"
+            tabsId={tabsId}
+            value={activeInspectorMode}
+            onChange={setInspectorMode}
+            options={[
+              {
+                value: "candidate",
+                label: "Candidate",
+                disabled: !hasSelectedCandidate,
+              },
+              { value: "tuning", label: "Tuning" },
+            ]}
+          />
+          <SegmentedPanel
+            tabsId={tabsId}
+            name="tuning"
+            active={!candidateTabActive}
           >
-            <button
-              type="button"
-              className={inspectorMode === "tuning" ? "on" : undefined}
-              aria-pressed={inspectorMode === "tuning"}
-              onClick={() => setInspectorMode("tuning")}
-            >
-              Tuning
-            </button>
-            <button
-              type="button"
-              className={inspectorMode === "candidate" ? "on" : undefined}
-              aria-pressed={inspectorMode === "candidate"}
-              disabled={!hasSelectedCandidate}
-              onClick={() => setInspectorMode("candidate")}
-            >
-              Candidate
-            </button>
-          </div>
-
-          {inspectorMode === "tuning" || !hasSelectedCandidate ? (
+            {" "}
             <div className="opt-rail-body">
               <SettingsRail
                 actions={actions}
@@ -678,9 +677,15 @@ export function FitView({
                 handleConfirmRoundsChange={handleConfirmRoundsChange}
               />
             </div>
-          ) : (
+          </SegmentedPanel>
+          <SegmentedPanel
+            tabsId={tabsId}
+            name="candidate"
+            active={candidateTabActive}
+          >
+            {" "}
             <div className="opt-rail-body">
-              {phone && (
+              {phone && candidateTabActive && (
                 <button
                   type="button"
                   ref={mountApply}
@@ -717,7 +722,7 @@ export function FitView({
                 )
               )}
             </div>
-          )}
+          </SegmentedPanel>
         </div>
       </StageInspector>
     </div>

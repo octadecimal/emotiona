@@ -64,8 +64,8 @@ async function startSearch(page: Page) {
   expect(response.status(), await response.text()).toBe(202);
   const { id } = (await response.json()) as { id: string };
   const runTab = page
-    .getByRole("group", { name: "Inspector views" })
-    .getByRole("button", { name: "Run" });
+    .getByRole("tablist", { name: "Inspector views" })
+    .getByRole("tab", { name: "Run" });
   if (await runTab.isVisible().catch(() => false)) {
     await runTab.click();
   } else {
@@ -239,8 +239,8 @@ test("edits, saves, reconnects and verifies a real Lines package", async ({
   await expect(page.getByTestId("live-cursor")).toHaveText("512 / 512");
   if (!(await run.result.isVisible().catch(() => false))) {
     const runTab = page
-      .getByRole("group", { name: "Inspector views" })
-      .getByRole("button", { name: "Run" });
+      .getByRole("tablist", { name: "Inspector views" })
+      .getByRole("tab", { name: "Run" });
     if (await runTab.isVisible().catch(() => false)) {
       await runTab.click();
     } else {
@@ -266,7 +266,7 @@ test("edits, saves, reconnects and verifies a real Lines package", async ({
   await expect(totals.getByText("35%", { exact: true })).toBeVisible();
   await openUtilityPanel(page, "Inspector");
   const rangeInspector = utilityPanel(page, "Range inspector");
-  await rangeInspector.getByRole("button", { name: "Run details" }).click();
+  await rangeInspector.getByRole("tab", { name: "Run details" }).click();
   await expect(
     rangeInspector.getByText(/Exact enumeration of 1,024 possibilities/u),
   ).toBeVisible();
@@ -275,9 +275,7 @@ test("edits, saves, reconnects and verifies a real Lines package", async ({
       .locator("code:visible")
       .filter({ hasText: new RegExp("^" + run.id + "$", "u") }),
   ).toBeVisible();
-  await rangeInspector
-    .getByRole("button", { name: "Range", exact: true })
-    .click();
+  await rangeInspector.getByRole("tab", { name: "Range", exact: true }).click();
   await closePhonePanelSheet(page);
   await analyze
     .locator("summary")

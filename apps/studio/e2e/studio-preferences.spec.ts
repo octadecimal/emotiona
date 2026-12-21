@@ -228,8 +228,8 @@ test("syncs master sound, volume, and stage bells with Playtest, Generate, and O
     const budgetPreset = page.getByRole("group", { name: "Budget preset" });
     if (!(await budgetPreset.isVisible().catch(() => false))) {
       await page
-        .getByRole("group", { name: "Inspector views" })
-        .getByRole("button", { name: "Run" })
+        .getByRole("tablist", { name: "Inspector views" })
+        .getByRole("tab", { name: "Run" })
         .click();
     }
     await budgetPreset

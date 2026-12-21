@@ -88,12 +88,18 @@ export function StageActionSlot<Draft>({
   phone,
   visible,
   playtest,
+  recover = false,
+  dockRecovery = false,
+  onResolve,
 }: {
   registry: StudioRegistry<Draft>;
   editorProps: EditorProps<Draft>;
   phone: boolean;
   visible: boolean;
   playtest: boolean;
+  recover?: boolean;
+  dockRecovery?: boolean;
+  onResolve?: () => void;
 }) {
   const { draft } = editorProps;
   useStudioValue(draft.mode);
@@ -105,13 +111,15 @@ export function StageActionSlot<Draft>({
     draft,
     playtest ? undefined : editorProps.stage,
   );
-  const actions = playtest
-    ? undefined
-    : resolveStageActions(registry, editorProps);
+  const recovery = hasStagePendingRecovery(registry, editorProps);
+  const actions =
+    playtest || recovery !== recover
+      ? undefined
+      : resolveStageActions(registry, editorProps);
   // Playtest renders its stateful Spin and Auto controls in the same dock.
   const docked = playtest || Boolean(actions);
   useLayoutEffect(() => {
-    if (!phone || !visible) return;
+    if ((recover && !dockRecovery) || !phone || !visible) return;
     const root = document.documentElement;
     if (playtest) root.style.setProperty("--studio-dock-height", "73px");
     root.style.setProperty(
@@ -122,18 +130,31 @@ export function StageActionSlot<Draft>({
       root.style.removeProperty("--studio-dock-offset");
       if (playtest) root.style.removeProperty("--studio-dock-height");
     };
-  }, [phone, visible, docked, playtest]);
+  }, [phone, visible, docked, playtest, recover, dockRecovery]);
   return actions ? (
     <ActionSlot
       actions={actions}
-      phone={phone}
+      phone={phone && !recover}
       disabled={pending}
-      pendingRecovery={hasStagePendingRecovery(registry, editorProps)}
+      recover={recover}
+      dockRecovery={dockRecovery}
+      onAction={(action) => {
+        action.onClick();
+        if (recover && !draft.pending.get()) onResolve?.();
+      }}
     />
   ) : null;
 }
 
-function Secondary({ action, phone }: { action: StageAction; phone: boolean }) {
+function Secondary({
+  action,
+  phone,
+  onAction,
+}: {
+  action: StageAction;
+  phone: boolean;
+  onAction: (action: StageAction) => void;
+}) {
   const button = (
     <button
       type="button"
@@ -146,7 +167,7 @@ function Secondary({ action, phone }: { action: StageAction; phone: boolean }) {
       }
       disabled={action.disabled}
       data-tour={action.tourId}
-      onClick={action.onClick}
+      onClick={() => onAction(action)}
     >
       {action.iconPosition === "start" && action.icon}
       {action.label}
@@ -160,25 +181,51 @@ function ActionSlot({
   actions,
   phone,
   disabled,
-  pendingRecovery,
+  recover,
+  dockRecovery,
+  onAction,
 }: {
   actions: StageActions;
   phone: boolean;
   disabled: boolean;
-  pendingRecovery: boolean;
+  recover: boolean;
+  dockRecovery: boolean;
+  onAction: (action: StageAction) => void;
 }) {
   const { primary, accessory, running } = actions;
   const secondary = actions.secondary?.filter((action): action is StageAction =>
     Boolean(action && (!phone || !action.desktopOnly)),
   );
-  const inline = phone && pendingRecovery;
   const buttons = secondary?.map((action) => (
-    <Secondary key={action.label} action={action} phone={phone && !inline} />
+    <Secondary
+      key={action.label}
+      action={action}
+      phone={phone}
+      onAction={onAction}
+    />
   ));
   return (
-    <div className={phone ? "studio-shell-dock" : "studio-shell-actions"}>
+    <div
+      className={
+        recover
+          ? dockRecovery
+            ? "studio-shell-dock studio-rule-recovery-dock"
+            : "studio-pending-rule-actions"
+          : phone
+            ? "studio-shell-dock"
+            : "studio-shell-actions"
+      }
+      role={recover ? "group" : undefined}
+      aria-label={recover ? "Pending win rule actions" : undefined}
+    >
+      {recover && primary.disabled && (
+        <p role="status">
+          Enter a whole number from 0 to 65,535 for Priority in Rule settings,
+          under More settings.
+        </p>
+      )}
       {accessory?.({ phone, disabled })}
-      {phone && secondary?.length && !inline ? (
+      {phone && secondary?.length ? (
         <Popover.Root>
           <Popover.Trigger
             className="button button-secondary button-icon"
@@ -208,7 +255,7 @@ function ActionSlot({
         }
         data-tour={primary.tourId}
         disabled={primary.disabled}
-        onClick={primary.onClick}
+        onClick={() => onAction(primary)}
       >
         {primary.label}
         {primary.icon}

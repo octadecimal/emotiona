@@ -55,8 +55,8 @@ async function openRunRail(page: Page) {
   const saved = page.getByRole("region", { name: "Saved results" });
   if (await saved.isVisible().catch(() => false)) return;
   const runTab = page
-    .getByRole("group", { name: "Inspector views" })
-    .getByRole("button", { name: "Run" });
+    .getByRole("tablist", { name: "Inspector views" })
+    .getByRole("tab", { name: "Run" });
   if (await runTab.isVisible().catch(() => false)) {
     await runTab.click();
     await expect(saved).toBeVisible();
@@ -181,7 +181,7 @@ test("reopens a verified terminal result from History for its owner", async ({
   ).toBeVisible();
   await openUtilityPanel(page, "Inspector");
   const rangeInspector = utilityPanel(page, "Range inspector");
-  await rangeInspector.getByRole("button", { name: "Run details" }).click();
+  await rangeInspector.getByRole("tab", { name: "Run details" }).click();
   await expect(rangeInspector.getByRole("code")).toHaveText([job.id]);
   await closePhonePanelSheet(page);
   await expect(
@@ -841,8 +841,8 @@ test("runs >4,096 seeds with slim progress, per-bucket saturation, and downstrea
   await saved.click();
   await expect(saved).toHaveAttribute("aria-pressed", "true");
   await page
-    .getByRole("group", { name: "Inspector views" })
-    .getByRole("button", { name: "Weights" })
+    .getByRole("tablist", { name: "Inspector views" })
+    .getByRole("tab", { name: "Weights" })
     .click();
   const weightsPanel = utilityPanel(page, "Pattern weights");
   await expect(weightsPanel).toBeVisible();
@@ -873,7 +873,7 @@ test("runs >4,096 seeds with slim progress, per-bucket saturation, and downstrea
   ).toBeVisible({ timeout: 15_000 });
   await openUtilityPanel(page, "Inspector");
   const rangeInspector = utilityPanel(page, "Range inspector");
-  await rangeInspector.getByRole("button", { name: "Run details" }).click();
+  await rangeInspector.getByRole("tab", { name: "Run details" }).click();
   await expect(
     rangeInspector.getByText(/retained from 10,000 searched/u),
   ).toBeVisible();

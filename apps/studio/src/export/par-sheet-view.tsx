@@ -1,8 +1,10 @@
+import { InspectorTabs, SegmentedPanel } from "../stage-kit/segmented";
 import type { ReactNode } from "react";
 import { usePhoneLayout } from "../stage-kit/sticky-chrome";
 import {
   useCallback,
   useEffect,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -356,6 +358,7 @@ function ParSheetViewBody({
 } & ParSheetChrome) {
   const { openInspector } = useStageInspector();
   const phone = usePhoneLayout();
+  const tabsId = useId();
   const [inspectorTab, setInspectorTab] = useState<"sheet" | "package">(
     "sheet",
   );
@@ -740,37 +743,21 @@ function ParSheetViewBody({
       )}
 
       <StageInspector title="PAR sheet export">
-        <div
-          role="group"
-          aria-label="Export inspector view"
-          className="ui-segments studio-export-inspector-tabs"
+        <InspectorTabs
+          ariaLabel="Export inspector view"
+          tabsId={tabsId}
+          value={inspectorTab}
+          onChange={setInspectorTab}
+          options={[
+            { value: "sheet", label: "PAR sheet" },
+            { value: "package", label: "Package" },
+          ]}
+        />
+        <SegmentedPanel
+          tabsId={tabsId}
+          name="sheet"
+          active={inspectorTab === "sheet"}
         >
-          <button
-            type="button"
-            className="button"
-            aria-label="PAR sheet settings"
-            aria-pressed={inspectorTab === "sheet"}
-            onClick={() => setInspectorTab("sheet")}
-          >
-            PAR sheet
-          </button>
-          <button
-            type="button"
-            className="button"
-            aria-label="Package settings"
-            aria-pressed={inspectorTab === "package"}
-            onClick={() => setInspectorTab("package")}
-          >
-            Package
-          </button>
-        </div>
-        {inspectorTab === "package" ? (
-          (packageSettings ?? (
-            <p className="studio-export-hint">
-              Select a retained run to configure package settings.
-            </p>
-          ))
-        ) : (
           <ParSheetInspector
             sheet={sheet}
             isDraft={isDraft}
@@ -784,7 +771,18 @@ function ParSheetViewBody({
             }}
             onAction={(action) => void runExportAction(action)}
           />
-        )}
+        </SegmentedPanel>
+        <SegmentedPanel
+          tabsId={tabsId}
+          name="package"
+          active={inspectorTab === "package"}
+        >
+          {packageSettings ?? (
+            <p className="studio-export-hint">
+              Select a retained run to configure package settings.
+            </p>
+          )}
+        </SegmentedPanel>
       </StageInspector>
     </div>
   );

@@ -888,3 +888,38 @@ test("waits for a stored generation run to settle on a slow connection before lo
   ).toBeVisible({ timeout: 15_000 });
   await expect(overviewBtn).toHaveAttribute("aria-disabled", "true");
 });
+
+test("Preview yields to Inspector only on an actual desktop stage transition", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  await page
+    .getByRole("button", { name: "Start 5×3 Lines", exact: true })
+    .click();
+  const stages = page.getByRole("navigation", { name: "Studio stages" });
+  const utility = page.getByRole("tablist", { name: "Utility panels" });
+  const preview = utility.getByRole("tab", { name: "Preview", exact: true });
+  const inspector = utility.getByRole("tab", {
+    name: "Inspector",
+    exact: true,
+  });
+  await preview.click();
+  await page.getByRole("button", { name: "Features", exact: true }).click();
+  await expect(preview).toHaveAttribute("aria-selected", "true");
+  await stages.getByRole("button", { name: "Targets", exact: true }).click();
+  await expect(inspector).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("heading", { level: 1 })).toBeFocused();
+  await preview.click();
+  await page.goBack();
+  await expect(inspector).toHaveAttribute("aria-selected", "true");
+  await preview.click();
+  await page.goForward();
+  await expect(inspector).toHaveAttribute("aria-selected", "true");
+  await page
+    .getByRole("complementary")
+    .getByRole("button", { name: /^Close /u })
+    .click();
+  await stages.getByRole("button", { name: "Game", exact: true }).click();
+  await expect(utility).toBeHidden();
+});

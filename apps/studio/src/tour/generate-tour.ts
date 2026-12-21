@@ -141,7 +141,7 @@ export async function openRunConsole(
   if (signal.aborted || ctx.resolveTarget(desiredSelector)) return;
   const tab = ctx.resolveTarget(runTab);
   if (tab) {
-    if (tab.getAttribute("aria-pressed") !== "true") tab.click();
+    if (tab.getAttribute("aria-selected") !== "true") tab.click();
   } else {
     ctx.resolveTarget(budget)?.click();
   }
@@ -408,7 +408,7 @@ export const generateSteps: readonly TourStepDef[] = [
       const toggle = ctx.resolveTarget('[data-tour="generate-weights-toggle"]');
       if (
         !ctx.resolveTarget('[data-tour="generate-weight-inspector"]') &&
-        toggle?.getAttribute("aria-expanded") !== "true"
+        toggle?.getAttribute("aria-selected") !== "true"
       ) {
         toggle?.click();
       }

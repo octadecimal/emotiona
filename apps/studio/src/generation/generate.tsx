@@ -1,5 +1,14 @@
+import { createPortal } from "react-dom";
+import { SegmentedPanel } from "../stage-kit/segmented";
 import { GenerateHeader } from "./actions";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { baseWager } from "../round-contract/composed";
 import { resolveLines } from "../round-contract/resolution";
 import { isCategoryAudible, unlockAudio } from "../preferences/sound-engine";
@@ -59,7 +68,11 @@ import {
 import type { GenerationReport } from "../runs/report";
 import { useGenerationSelection } from "../runs/selection";
 import type { SavedGenerationRun } from "../runs/selection";
-import { PoolImpactContent, WeightInspector } from "./weight-inspector";
+import {
+  PoolImpactContent,
+  RetainedWeightInspector,
+  useWeightInspectorPlacement,
+} from "./weight-inspector";
 import type {
   WeightInspectorSnapshot,
   WeightInspectorTarget,
@@ -68,7 +81,7 @@ import { LiveJob, summarizeStatus } from "./generate/live-job";
 import {
   presets,
   budgetName,
-  RailSegmentedSwitcher,
+  GenerateInspectorTabs,
   useIsPhoneViewport,
   useIsTabletViewport,
 } from "./generate/presets";
@@ -122,6 +135,7 @@ function GenerateWorkspace({
   onPlaytest?: (() => void) | undefined;
 }) {
   const selection = useGenerationSelection();
+  const weights = useWeightInspectorPlacement();
   const tourHost = useTourHost();
   const savedGameId = useStudioSavedGameId();
   const storage = selection?.storage ?? "persistent";
@@ -189,7 +203,7 @@ function GenerateWorkspace({
     useState<WeightInspectorSnapshot | null>(null);
   const [refinedId, setRefinedId] = useState<string>();
   const targetToken = useRef(0);
-  const autoOpenedIdleRef = useRef(false);
+  const hasEnteredStage = useRef(false);
   const [busy, setBusy] = useState(false);
   const [issue, setIssue] = useState("");
   const [savedExtension, setSavedExtension] = useState(false);
@@ -209,17 +223,10 @@ function GenerateWorkspace({
 
   // Auto-open the right rail to Search console on idle desktop mount.
   useEffect(() => {
-    if (
-      !stageActive ||
-      autoOpenedIdleRef.current ||
-      live ||
-      window.matchMedia("(max-width: 640px)").matches
-    ) {
-      return;
-    }
-    autoOpenedIdleRef.current = true;
-    setRailMode("run");
-    openInspector();
+    if (!stageActive || hasEnteredStage.current) return;
+    hasEnteredStage.current = true;
+    if (!live && !window.matchMedia("(max-width: 640px)").matches)
+      openInspector();
   }, [live, openInspector, stageActive]);
 
   const handleSelectRailMode = useCallback((mode: RailMode) => {
@@ -567,6 +574,8 @@ function GenerateWorkspace({
           ? "Run & budget"
           : "Search console";
 
+  const tabsId = useId();
+
   function renderIdleRail({
     group,
     shade,
@@ -577,12 +586,17 @@ function GenerateWorkspace({
     return (
       <StageInspector title={idleRailTitle}>
         <div className="generation-rail-console">
-          <RailSegmentedSwitcher
+          <GenerateInspectorTabs
+            tabsId={tabsId}
             railMode={railMode}
             hasGap={savedGapCount > 0}
             onSelectMode={handleSelectRailMode}
           />
-          {railMode === "bucket" ? (
+          <SegmentedPanel
+            tabsId={tabsId}
+            name="bucket"
+            active={railMode === "bucket"}
+          >
             <BucketInspectorContent
               runId={selection?.current?.id}
               snapshot={displayReport?.snapshotHash}
@@ -597,9 +611,17 @@ function GenerateWorkspace({
               onViewTarget={onViewTarget}
               wager={wager}
             />
-          ) : railMode === "run" ? (
+          </SegmentedPanel>
+          <SegmentedPanel
+            tabsId={tabsId}
+            name="run"
+            active={railMode === "run"}
+          >
             <RunConsoleContent
-              slotStart={Boolean(idleCommandBar.onStartDefault && !isPhone)}
+              slotStart={
+                railMode === "run" &&
+                Boolean(idleCommandBar.onStartDefault && !isPhone)
+              }
               isIdle={!savedReport}
               activeReport={savedReport}
               hasGap={savedStatus.hasGap}
@@ -630,59 +652,60 @@ function GenerateWorkspace({
               onAnalyze={savedReport && onAnalyze ? onAnalyze : undefined}
               onPlaytest={savedReport && onPlaytest ? onPlaytest : undefined}
             />
-          ) : canInspectWeights && selection?.current ? (
-            isTablet ? (
-              <PoolImpactContent
-                snapshot={weightSnapshot}
-                report={savedReport}
-                hasGap={savedStatus.hasGap}
-                onReviewShortfall={() => handleSelectRailMode("run")}
-                onCloseWeights={() => handleSelectRailMode("bucket")}
-              />
-            ) : (
-              <div className="generation-rail-weights">
-                {refinedId && selection.current.id === refinedId && (
-                  <p role="status" className="generation-rail-note">
-                    Saved a new result. Verify it before export.
-                  </p>
-                )}
-                <details className="generation-rail-details">
-                  <summary>Pool impact</summary>
-                  <div className="generation-rail-details-body">
-                    <PoolImpactContent
-                      snapshot={weightSnapshot}
-                      report={savedReport}
-                      hasGap={savedStatus.hasGap}
-                      onReviewShortfall={() => handleSelectRailMode("run")}
-                      onCloseWeights={() => handleSelectRailMode("bucket")}
-                    />
-                  </div>
-                </details>
-                <WeightInspector
-                  run={selection.current}
-                  owner={selection.owner}
-                  initialTarget={weightTarget}
-                  onInspectChange={setWeightSnapshot}
-                  onSaved={handleSavedWeights}
+          </SegmentedPanel>
+          <SegmentedPanel
+            tabsId={tabsId}
+            name="weights"
+            active={railMode === "weights"}
+          >
+            {canInspectWeights && selection?.current ? (
+              isTablet ? (
+                <PoolImpactContent
+                  snapshot={weightSnapshot}
+                  report={savedReport}
+                  hasGap={savedStatus.hasGap}
+                  onReviewShortfall={() => handleSelectRailMode("run")}
+                  onCloseWeights={() => handleSelectRailMode("bucket")}
                 />
+              ) : (
+                <div className="generation-rail-weights">
+                  {refinedId && selection.current.id === refinedId && (
+                    <p role="status" className="generation-rail-note">
+                      Saved a new result. Verify it before export.
+                    </p>
+                  )}
+                  <details className="generation-rail-details">
+                    <summary>Pool impact</summary>
+                    <div className="generation-rail-details-body">
+                      <PoolImpactContent
+                        snapshot={weightSnapshot}
+                        report={savedReport}
+                        hasGap={savedStatus.hasGap}
+                        onReviewShortfall={() => handleSelectRailMode("run")}
+                        onCloseWeights={() => handleSelectRailMode("bucket")}
+                      />
+                    </div>
+                  </details>
+                  <div ref={weights.mount} />
+                </div>
+              )
+            ) : (
+              <div className="generation-bucket-empty">
+                <h3>No saved result selected</h3>
+                <p>
+                  Start a search or select a saved result in Run to adjust
+                  pattern weights while keeping exact payout math locked.
+                </p>
+                <button
+                  type="button"
+                  className="button button-secondary"
+                  onClick={() => handleSelectRailMode("run")}
+                >
+                  Open Search console
+                </button>
               </div>
-            )
-          ) : (
-            <div className="generation-bucket-empty">
-              <h3>No saved result selected</h3>
-              <p>
-                Start a search or select a saved result in Run to adjust pattern
-                weights while keeping exact payout math locked.
-              </p>
-              <button
-                type="button"
-                className="button button-secondary"
-                onClick={() => handleSelectRailMode("run")}
-              >
-                Open Search console
-              </button>
-            </div>
-          )}
+            )}
+          </SegmentedPanel>
         </div>
       </StageInspector>
     );
@@ -773,22 +796,28 @@ function GenerateWorkspace({
             renderInspector={renderIdleRail}
             wager={wager}
           />
-          {isTablet &&
-            railMode === "weights" &&
-            canInspectWeights &&
-            selection?.current && (
-              <section
-                className="studio-preview-card generation-card generation-tablet-weights"
-                aria-label="Pattern weights"
-              >
-                <WeightInspector
-                  run={selection.current}
-                  owner={selection.owner}
-                  initialTarget={weightTarget}
-                  onInspectChange={setWeightSnapshot}
-                  onSaved={handleSavedWeights}
-                />
-              </section>
+          {isTablet && canInspectWeights && selection?.current && (
+            <section
+              className="studio-preview-card generation-card generation-tablet-weights"
+              aria-label="Pattern weights"
+              hidden={railMode !== "weights"}
+              inert={railMode !== "weights"}
+            >
+              <div ref={weights.mount} />
+            </section>
+          )}
+          {canInspectWeights &&
+            selection?.current &&
+            createPortal(
+              <RetainedWeightInspector
+                active={railMode === "weights"}
+                run={selection.current}
+                owner={selection.owner}
+                initialTarget={weightTarget}
+                onInspectChange={setWeightSnapshot}
+                onSaved={handleSavedWeights}
+              />,
+              weights.target,
             )}
         </>
       )}

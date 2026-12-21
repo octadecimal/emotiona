@@ -9,12 +9,14 @@ export function usePanels<Draft>({
   draft,
   firstPanel,
   pending,
+  canRecoverPending,
   setDraftMenuOpen,
   setPreferencesOpen,
 }: {
   draft: StudioDraft<Draft>;
   firstPanel: Panel | undefined;
   pending: boolean;
+  canRecoverPending: () => boolean;
   setDraftMenuOpen: Dispatch<SetStateAction<boolean>>;
   setPreferencesOpen: Dispatch<SetStateAction<boolean>>;
 }) {
@@ -47,8 +49,11 @@ export function usePanels<Draft>({
     pendingStageFocus.current = focusedStage ?? null;
 
     const closingMountedPanel = nextPhone && panelRef.current !== null;
+    const keepPendingPanel =
+      closingMountedPanel && draft.pending.get() && canRecoverPending();
     if (
       closingMountedPanel &&
+      !keepPendingPanel &&
       draft.pending.get() &&
       pendingSourceRef.current !== "stage"
     ) {
@@ -60,8 +65,8 @@ export function usePanels<Draft>({
     setPreferencesOpen(false);
     if (nextPhone) {
       if (!draft.pending.get()) draft.finishEdit();
-      setPhoneSheetOpen(false);
-      setPanel(null);
+      setPhoneSheetOpen(keepPendingPanel);
+      if (!keepPendingPanel) setPanel(null);
     } else {
       setPhoneSheetOpen(false);
     }
@@ -127,6 +132,7 @@ export function useInspectorPanels<Draft>({
   draft,
   canRecoverPending,
   phone,
+  phoneSheetOpen,
   panel,
   setPanel,
   returnFocus,
@@ -138,6 +144,7 @@ export function useInspectorPanels<Draft>({
   draft: StudioDraft<Draft>;
   canRecoverPending: () => boolean;
   phone: boolean;
+  phoneSheetOpen: boolean;
   panel: Panel | null;
   setPanel: Dispatch<SetStateAction<Panel | null>>;
   returnFocus: React.RefObject<HTMLElement | null>;
@@ -150,7 +157,7 @@ export function useInspectorPanels<Draft>({
     if (draft.pending.get() && !canRecoverPending()) return;
     setDraftMenuOpen(false);
     setPreferencesOpen(false);
-    if (phone && !panel) {
+    if (phone && !phoneSheetOpen) {
       const active = clickTarget.current ?? document.activeElement;
       returnFocus.current =
         active instanceof HTMLElement &&
@@ -161,16 +168,23 @@ export function useInspectorPanels<Draft>({
     }
     setPanel("inspector");
     if (phone) setPhoneSheetOpen(true);
-  }, [draft, canRecoverPending, phone, panel, clickTarget, returnFocus]);
+  }, [
+    draft,
+    canRecoverPending,
+    phone,
+    phoneSheetOpen,
+    clickTarget,
+    returnFocus,
+  ]);
   const closeInspector = useCallback(() => {
-    if (draft.pending.get() && !canRecoverPending()) return;
+    if (draft.pending.get()) return;
     if (phone) {
       setPhoneSheetOpen(false);
       setPanel(null);
     } else if (panel === "inspector") {
       setPanel(null);
     }
-  }, [draft, canRecoverPending, panel, phone]);
+  }, [draft, panel, phone]);
   const inspect = useCallback(
     (selected: StudioSelection) => {
       if (draft.pending.get()) return;

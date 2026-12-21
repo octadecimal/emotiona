@@ -31,8 +31,8 @@ async function openOptimizeTuning(page: Page) {
     return;
   }
   const tuningTab = page
-    .getByRole("group", { name: "Inspector views" })
-    .getByRole("button", { name: "Tuning", exact: true });
+    .getByRole("tablist", { name: "Inspector views" })
+    .getByRole("tab", { name: "Tuning", exact: true });
   if (await tuningTab.isVisible().catch(() => false)) {
     await tuningTab.click();
     return;
@@ -45,8 +45,8 @@ async function openGenerateRunRail(page: Page) {
   const saved = page.getByRole("region", { name: "Saved results" });
   if (await saved.isVisible().catch(() => false)) return;
   const runTab = page
-    .getByRole("group", { name: "Inspector views" })
-    .getByRole("button", { name: "Run" });
+    .getByRole("tablist", { name: "Inspector views" })
+    .getByRole("tab", { name: "Run" });
   if (await runTab.isVisible().catch(() => false)) {
     await runTab.click();
     await expect(saved).toBeVisible();
@@ -602,7 +602,7 @@ test("Prism Clusters: Cluster Pays & Mystery/Collect/Refill/Cascade effects, Tar
   ).toBeVisible({ timeout: 15_000 });
   await openUtilityPanel(page, "Inspector");
   const rangeInspector = utilityPanel(page, "Range inspector");
-  await rangeInspector.getByRole("button", { name: "Run details" }).click();
+  await rangeInspector.getByRole("tab", { name: "Run details" }).click();
   await expect(rangeInspector.getByRole("code")).toContainText([run.id]);
   await closePhonePanelSheet(page);
 

@@ -6,9 +6,11 @@ import {
   openSavedHistory,
   saveDraft,
   openRuleMatches,
+  openRulesGrid,
   openWinRule,
   expectUndoDisabled,
   isPhoneViewport,
+  openStage,
   openUtilityPanel,
   redoDraft,
   undoDraft,
@@ -255,8 +257,7 @@ test("composes grid and line awards and explains rejected overlap", async ({
   await scatter
     .getByRole("checkbox", { name: "Allow shared positions" })
     .uncheck();
-  await closePhonePanelSheet(page);
-  await expect(award).toHaveText("31×");
+  if (!isPhoneViewport(page)) await expect(award).toHaveText("31×");
   await applyWinRules(page);
   await expect(award).toHaveText("26×");
   const trace = await openRuleMatches(page);
@@ -382,4 +383,233 @@ test("saves a disabled line, immediate rule direction and custom theme color tog
   await page.locator('[data-tour="game-tab-theme"]').click();
   await page.getByRole("button", { name: /^Accent #/u }).click();
   await expect(page.getByLabel("Accent hex")).toHaveValue("#2255a2");
+});
+
+test("Win rules sub-tabs retain pending priority through sheet rotation", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openPaths(page);
+  await page
+    .getByRole("button", { name: "Test in Win rules", exact: true })
+    .click();
+
+  const opener = page
+    .getByRole("group", { name: "Win rules", exact: true })
+    .getByRole("button", { name: /Line wins/u });
+  await opener.click();
+  const tabs = page.getByRole("tablist", { name: "Win rules inspector views" });
+  const settings = tabs.getByRole("tab", { name: "Rule settings" });
+  const matches = tabs.getByRole("tab", { name: "Matches" });
+  const matchPanel = page.getByRole("tabpanel", {
+    name: "Matches",
+    exact: true,
+  });
+  const priority = page
+    .getByRole("tabpanel", { name: "Rule settings" })
+    .getByLabel("Priority");
+  expect((await settings.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+
+  await page
+    .getByRole("tabpanel", { name: "Rule settings" })
+    .getByText("More settings", { exact: true })
+    .click();
+  await priority.fill("12");
+  await settings.press("End");
+  await expect(matches).toBeFocused();
+  await expect(matchPanel).toBeVisible();
+
+  await page.setViewportSize({ width: 844, height: 390 });
+  await openUtilityPanel(page, "Inspector");
+  await expect(matches).toHaveAttribute("aria-selected", "true");
+  await matches.press("Home");
+  await expect(settings).toBeFocused();
+  await expect(priority).toHaveValue("12");
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  const inspector = await openUtilityPanel(page, "Inspector");
+  await expect(
+    inspector.getByRole("tab", { name: "Rule settings" }),
+  ).toHaveAttribute("aria-selected", "true");
+  await expect(priority).toHaveValue("12");
+});
+
+test("Rule settings returns to the grid after visiting Matches", async ({
+  page,
+}) => {
+  await openPaths(page);
+  await page
+    .getByRole("button", { name: "Test in Win rules", exact: true })
+    .click();
+  const inspector = await openRulesGrid(page);
+  const tabs = inspector.getByRole("tablist", {
+    name: "Win rules inspector views",
+  });
+  const settings = tabs.getByRole("tab", { name: "Rule settings" });
+  const grid = inspector.getByRole("heading", { name: "Grid and layout" });
+  await expect(grid).toBeVisible();
+  const rows = inspector.getByLabel("Rows", { exact: true });
+  const originalInput = await rows.elementHandle();
+  await settings.press("End");
+  await expect(grid).toBeHidden();
+  await tabs.getByRole("tab", { name: "Matches" }).press("Home");
+  await expect(settings).toBeFocused();
+  await expect(grid).toBeVisible();
+  expect(
+    await rows.evaluate((input, original) => input === original, originalInput),
+  ).toBe(true);
+  await originalInput.dispose();
+});
+
+test("Done returns focus to the Win rules sheet opener", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openPaths(page);
+  await page
+    .getByRole("button", { name: "Test in Win rules", exact: true })
+    .click();
+  const opener = page
+    .getByRole("group", { name: "Win rules", exact: true })
+    .getByRole("button", { name: /Line wins/u });
+  await opener.click();
+  await closePhonePanelSheet(page);
+  await expect(opener).toBeFocused();
+});
+
+test("pending Win rules block dismissal and keep both resolution actions reachable", async ({
+  page,
+}) => {
+  await openPaths(page);
+  await page
+    .getByRole("button", { name: "Test in Win rules", exact: true })
+    .click();
+  const inspector = await openWinRule(page, /Line wins/u);
+  const priority = inspector.getByLabel("Priority");
+  const recovery = page.getByRole("group", {
+    name: "Pending win rule actions",
+  });
+  const apply = recovery.getByRole("button", { name: "Apply win rules" });
+  const discard = recovery.getByRole("button", { name: "Discard rule edits" });
+  const phone = isPhoneViewport(page);
+  const close = phone
+    ? inspector.getByRole("button", { name: "Done" })
+    : inspector.getByRole("button", { name: "Close Inspector" });
+  await priority.fill("65536");
+  await expect(close).toBeDisabled();
+  await expect(apply).toBeDisabled();
+  await expect(discard).toBeEnabled();
+  await inspector.getByRole("tab", { name: "Preview", exact: true }).click();
+  await page.keyboard.press("Escape");
+  if (phone) {
+    await page
+      .locator(".studio-preview-sheet-scrim")
+      .click({ position: { x: 5, y: 5 } });
+  }
+  await expect(discard).toBeVisible();
+  await expect(recovery.getByRole("status")).toContainText(
+    "Priority in Rule settings, under More settings",
+  );
+  const utilities = page.getByRole("tablist", { name: "Utility panels" });
+  const inspectorTab = utilities.getByRole("tab", {
+    name: "Inspector",
+    exact: true,
+  });
+  const previewTab = utilities.getByRole("tab", {
+    name: "Preview",
+    exact: true,
+  });
+  await inspectorTab.click();
+  await expect(priority).toHaveValue("65536");
+  await previewTab.click();
+  await discard.click();
+  await expect(previewTab).toBeFocused();
+  await inspectorTab.click();
+  await expect(priority).toHaveValue("0");
+  await expect(close).toBeEnabled();
+  await priority.fill("4");
+  await expect(apply).toBeEnabled();
+  await apply.click();
+  await expect(priority).toBeFocused();
+  await expect(priority).toHaveValue("4");
+  await expect(close).toBeEnabled();
+  await close.click();
+  await expect(inspector).toBeHidden();
+});
+
+test("keeps phone dock recovery reachable for settings edited outside the sheet", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openPaths(page);
+  await page
+    .getByRole("button", { name: "Test in Win rules", exact: true })
+    .click();
+  const resolution = page.getByLabel("Award resolution");
+  const original = await resolution.inputValue();
+  const stack = page.getByLabel("Stack multipliers");
+  const originalStack = await stack.inputValue();
+  const choice = await stack
+    .locator("option:not(:checked)")
+    .first()
+    .getAttribute("value");
+  if (!choice) throw new Error("Expected another multiplier setting.");
+  await resolution.selectOption("highest");
+  await stack.selectOption(choice);
+  const actions = page.getByRole("group", { name: "Pending win rule actions" });
+  await actions.getByRole("button", { name: "Discard rule edits" }).click();
+  await expect(resolution).toHaveValue(original);
+  await expect(stack).toHaveValue(originalStack);
+  await expect(
+    page.getByRole("button", { name: "More", exact: true }),
+  ).toBeFocused();
+  await resolution.selectOption("highest");
+  await actions.getByRole("button", { name: "Apply win rules" }).click();
+  await expect(actions).toBeHidden();
+  await expect(resolution).toHaveValue("highest");
+});
+
+test("keeps pending phone Inspector edits and focus through Back and Forward", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openPaths(page);
+  await openStage(page, "Targets");
+  const targetsUrl = page.url();
+  await openStage(page, "Game");
+  const gameUrl = page.url();
+  await page.getByRole("button", { name: "Win rules", exact: true }).click();
+  const inspector = await openWinRule(page, /Line wins/u);
+  const priority = inspector.getByLabel("Priority");
+  const discard = page.getByRole("button", { name: "Discard rule edits" });
+  await priority.fill("4");
+
+  async function pressHistory(direction: "back" | "forward") {
+    return page.evaluate(
+      (direction) =>
+        new Promise<void>((resolve) => {
+          window.addEventListener("popstate", () => resolve(), { once: true });
+          window.history[direction]();
+        }),
+      direction,
+    );
+  }
+
+  await pressHistory("back");
+  await expect(page).toHaveURL(gameUrl);
+  await expect(priority).toBeFocused();
+  await expect(priority).toHaveValue("4");
+  await discard.click();
+  await closePhonePanelSheet(page);
+  await openStage(page, "Targets");
+  await page.goBack();
+  await expect(page).toHaveURL(gameUrl);
+  await openWinRule(page, /Line wins/u);
+  await priority.fill("5");
+  await pressHistory("forward");
+  await expect(page).toHaveURL(gameUrl);
+  await expect(priority).toBeFocused();
+  await expect(priority).toHaveValue("5");
+  await discard.click();
+  await closePhonePanelSheet(page);
+  await page.goForward();
+  await expect(page).toHaveURL(targetsUrl);
 });

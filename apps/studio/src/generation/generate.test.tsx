@@ -353,7 +353,7 @@ describe("Generate extension bounds and defaults", () => {
       </InspectorShell>,
     );
     expect(
-      screen.getByText(
+      within(screen.getByRole("region", { name: "Live search" })).getByText(
         "All positive payout buckets reached their retention caps at the maximum retained seed limit before diversity minima were met.",
       ),
     ).toBeVisible();
@@ -551,13 +551,14 @@ describe("Generate extension bounds and defaults", () => {
       name: "Search console",
     });
     expect(consoleRail).toBeVisible();
-    const switcher = within(consoleRail).getByRole("group", {
+    const switcher = within(consoleRail).getByRole("tablist", {
       name: "Inspector views",
     });
-    expect(
-      within(switcher).getByRole("button", { name: "Run" }),
-    ).toHaveAttribute("aria-pressed", "true");
-    fireEvent.click(within(switcher).getByRole("button", { name: "Bucket" }));
+    expect(within(switcher).getByRole("tab", { name: "Run" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    fireEvent.click(within(switcher).getByRole("tab", { name: "Bucket" }));
     expect(
       screen.getByRole("complementary", { name: "Bucket inspector" }),
     ).toBeVisible();
@@ -726,15 +727,13 @@ describe("Generate extension bounds and defaults", () => {
     expect(within(shortfall).getByText("900× shortfall")).toBeVisible();
     expect(within(shortfall).getByText("197 / 200 seeds")).toBeVisible();
 
-    fireEvent.click(within(runRail).getByRole("button", { name: "Weights" }));
+    fireEvent.click(within(runRail).getByRole("tab", { name: "Weights" }));
     const weightsRail = screen.getByRole("complementary", {
       name: "Pattern weights",
     });
     expect(within(weightsRail).getByText("Pool impact")).toBeVisible();
 
-    fireEvent.click(
-      within(weightsRail).getByRole("button", { name: "Bucket" }),
-    );
+    fireEvent.click(within(weightsRail).getByRole("tab", { name: "Bucket" }));
     expect(
       screen.getByRole("complementary", { name: "Bucket inspector" }),
     ).toBeVisible();
@@ -758,7 +757,7 @@ describe("Generate extension bounds and defaults", () => {
         />
       </InspectorShell>,
     );
-    fireEvent.click(screen.getByRole("button", { name: "Weights" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Weights" }));
     expect(
       screen.getByRole("region", { name: "Pattern weights" }),
     ).toBeVisible();
@@ -1288,7 +1287,7 @@ describe("Generate extension bounds and defaults", () => {
       );
 
       expect(
-        screen.getByText(
+        within(screen.getByRole("region", { name: "Live search" })).getByText(
           "Seed limit reached: all payouts found, 1 diversity quota unmet.",
         ),
       ).toBeVisible();

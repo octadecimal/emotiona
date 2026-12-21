@@ -4,7 +4,7 @@ import mark from "../emotiona.svg?no-inline";
 import type { Stage } from "../model/registry";
 import { AccountMenu } from "./shell/account-menu";
 import type { ShellAccountActions } from "./shell/account-menu";
-import { JumpButton } from "./shell/jump-palette";
+import { JumpButton } from "./shell/jump-button";
 import { useStudioShortcuts } from "./shell/use-shortcuts";
 import { TourHostContext, useTourHost } from "../stage-kit/signals";
 import { WorkflowHelp } from "./workflow-help";

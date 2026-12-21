@@ -105,31 +105,29 @@ Rules:
 
 ### Slice 3: Inspector tabs that follow the task
 
-- **Status:** in progress
+- **Status:** merged in #553
 - **Merge:** on green
 
-Mockup: [Inspector sub-tabs · Draft 1](mockups/studio-desktop-ux/3.html)
+Generate, Optimize, Analyze, Export and Win rules share linked flat Inspector sub-tabs. Recoverable Win rules edits and the selected view survive switching between the phone sheet and desktop column.
 
-**Outcome** X2. The active inspector sub-tab is recognizable across stages.
+Rules:
 
-**Changes for members** Share one Inspector sub-tab control across Generate, Optimize, Analyze including Range and Sessions, Export including PAR sheet, and Win rules (desktop Decision 3). Arrows select and focus enabled tabs. Preserve pending input across tab switches and sheet rotation under Rule 6. Done returns focus to the opener. Slice 3a owns the Win rules dismissal guard and pending action placement shown in both mockups. Update the style guide to distinguish flat Inspector sub-tabs from raised shell utility tabs and segmented panel tabs.
-
-**Verify** Exercise arrows, Home, End, focus return, sheet rotation and pending edits in `shell` and the affected stage specs. Compare [44-generate-insp-bucket](evidence/studio-desktop-ux/shots/44-generate-insp-bucket.png), [33-optimize-done](evidence/studio-desktop-ux/shots/33-optimize-done.png), [51-an-overview](evidence/studio-desktop-ux/shots/51-an-overview.png), [51-an-sessions](evidence/studio-desktop-ux/shots/51-an-sessions.png), [60-export](evidence/studio-desktop-ux/shots/60-export.png), [62-ex-par-sheet](evidence/studio-desktop-ux/shots/62-ex-par-sheet.png) and [11-win-rules](evidence/studio-desktop-ux/shots/11-win-rules.png).
+- Use equal-width Inspector sub-tabs with a continuous hairline and a 2px mint active edge. Keep 44px touch targets in the phone sheet. Keep raised shell utility tabs and segmented choices as distinct controls.
+- Left and Right wrap across enabled tabs. Home and End move to the first or last enabled tab. Selecting a tab moves focus to it and hides its inactive panels with inert content.
+- Keep the pending Win rules editor mounted through tab switches and rotation. Keep opened Generate weight editors mounted within the selected run and preserve pending saves on tab switches. Done returns focus to the opener.
 
 ### Slice 3a: Return to Inspector on stage change
 
-- **Status:** in progress
+- **Status:** merged in #553
 - **Merge:** on green
 
-Mockup: [Preview on stage change · Draft 1](mockups/studio-desktop-ux/3a.html)
+Changing stage returns an open Preview to Inspector. Pending Win rules edits keep the Inspector open until Apply or Discard. The resolution actions appear below the desktop heading and inside the phone sheet.
 
-**Outcome** J12 Preview ([13-preview-tab](evidence/studio-desktop-ux/shots/13-preview-tab.png), [20-targets](evidence/studio-desktop-ux/shots/20-targets.png)). Switching stages exposes the relevant inspector.
+Rules:
 
-**Changes for members** On an actual stage change, return from Preview to Inspector (desktop Decision 4). Preserve same-stage choices, other available utility tabs and closed inspectors. Ordinary navigation focuses the destination heading and leaves the phone sheet closed. An explicit jump or tour panel request opens and focuses its tab. Apply the same rules on Back and Forward. The extra Math tab is a registry fixture only.
-
-Keep pending input mounted under Rule 6. Even when the [shell](../../apps/studio/src/studio/shell.tsx) offers recovery, block Inspector dismissal until the designer applies or discards pending Win rules edits. Keep recovery for opening Inspector and enabling both resolution actions. Apply the dismissal guard to the desktop Inspector and the phone sheet, including the close handler and its pending state. Slice 3a owns moving the pending actions from the shell action slot to the row below the heading on desktop and inside the phone sheet. Update the style guide for that action placement and for the dismissal guard on both surfaces.
-
-**Verify** In `shell`, `jump` and `tour`, switch Game Preview → Targets, navigate within Targets, follow explicit panel targets and return through browser history. Check tab, focus and sheet state. Edit Win rules Priority, visit Matches and Preview, rotate the sheet and confirm the typed value survives. Check Close, Done, Escape and backdrop dismissal while pending and after both Apply and Discard, including invalid input that can only be corrected or discarded. Verify Inspector can reopen and that the pending actions stay enabled when their input is valid.
+- Reset Preview on an actual stage transition, including Back and Forward. Preserve same-stage utility choices and closed inspectors. Ordinary navigation focuses the stage heading and leaves the phone sheet closed. Explicit panel entry keeps its own focus.
+- Keep the pending Win rules editor mounted when switching utility tabs or rotating. Block Close, Done, Escape and backdrop dismissal until the edit is resolved. Block Back and Forward while the phone sheet holds the edit.
+- Put recovery below the heading on desktop and after Priority inside the phone sheet when the field is visible. Keep recovery reachable inside the sheet while other tabs hide the field, or in the phone dock when the edit starts outside the sheet.
 
 ### Slice 4: Identify saved-game runs reliably
 

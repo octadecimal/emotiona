@@ -223,10 +223,12 @@ test("walks the full Game tour across every sub-tab and runs standalone Paytable
   await expect(actionRing).toHaveCount(1);
   await expect(actionRing).toHaveCSS("stroke", "rgb(241, 245, 252)");
   await expect(card).toHaveCSS("background-color", "rgb(19, 25, 35)");
-  await expect(
-    card.getByRole("button", { name: "Go to control" }),
-  ).toBeVisible();
-  await sandbox.locator('[data-tour="overview-grid"] button').first().click();
+  await card.getByRole("button", { name: "Go to control" }).click();
+  const firstCell = sandbox
+    .locator('[data-tour="overview-grid"] button')
+    .first();
+  await expect(firstCell).toBeFocused();
+  await firstCell.click();
 
   await expect(card).toContainText("Inspect a symbol from the grid");
   await expect(card).toContainText("Completed ✓");

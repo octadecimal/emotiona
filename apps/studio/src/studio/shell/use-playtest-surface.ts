@@ -1,11 +1,5 @@
-import {
-  useCallback,
-  useImperativeHandle,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
-import type { Ref, RefObject } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
+import type { RefObject } from "react";
 import type { StudioDraft } from "../../model/draft";
 import type {
   PlaytestLaunchOptions,
@@ -15,6 +9,7 @@ import type {
 import type { Dispatch, SetStateAction } from "react";
 
 export interface StudioShellHandle {
+  readonly holdsPendingSheet: () => boolean;
   readonly openPlaytest: (options?: PlaytestLaunchOptions) => void;
 }
 
@@ -53,7 +48,6 @@ export function usePlaytestSurfaceState<Draft>(
 }
 
 export function usePlaytestSurface<Draft>({
-  ref,
   draft,
   registry,
   stage,
@@ -65,7 +59,6 @@ export function usePlaytestSurface<Draft>({
   setPlaytestState,
   playtestReturnScrollRef,
 }: {
-  ref: Ref<StudioShellHandle> | undefined;
   draft: StudioDraft<Draft>;
   registry: StudioRegistry<Draft>;
   stage: Stage | undefined;
@@ -101,7 +94,6 @@ export function usePlaytestSurface<Draft>({
     },
     [draft, onOpenPlaytest, registry.playtest, stage],
   );
-  useImperativeHandle(ref, () => ({ openPlaytest }), [openPlaytest]);
   // The host can change the stage without openStage. Comparing with the stage
   // Playtest was opened for keeps it open when both change in one batch.
   useLayoutEffect(() => {

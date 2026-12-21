@@ -255,11 +255,11 @@ test("replays an attainable editable Free Spins mix from a verified selected gen
   const submitted = await jobResponse;
   expect(submitted.status(), await submitted.text()).toBe(202);
   const { id } = (await submitted.json()) as { id: string };
-  const inspectorViews = page.getByRole("group", { name: "Inspector views" });
+  const inspectorViews = page.getByRole("tablist", { name: "Inspector views" });
   if (!(await inspectorViews.isVisible().catch(() => false))) {
     await openUtilityPanel(page, "Inspector");
   }
-  await inspectorViews.getByRole("button", { name: "Run" }).click();
+  await inspectorViews.getByRole("tab", { name: "Run" }).click();
   const saved = page
     .getByRole("region", { name: "Saved results" })
     .getByRole("button", { name: "Result " + id.slice(0, 8) });

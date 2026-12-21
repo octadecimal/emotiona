@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import { readPlayback } from "../src/round-player/source";
 import {
   applyWinRules,
+  isPhoneViewport,
   closePhonePanelSheet,
   openRuleMatches,
   openRulesGrid,
@@ -25,7 +26,7 @@ test("Apply reopens the first invalid rule field and the corrected count commits
   const count = inspector.getByRole("spinbutton", { name: "Award count" });
   await count.fill("0");
   await count.press("Tab");
-  await openWinRule(page, /Line wins/u);
+  if (!isPhoneViewport(page)) await openWinRule(page, /Line wins/u);
   await applyWinRules(page);
   await expect(count).toHaveValue("0");
   await expect(count).toBeFocused();
@@ -33,7 +34,6 @@ test("Apply reopens the first invalid rule field and the corrected count commits
     "Enter a whole number from 3 to 15.",
   );
 
-  await closePhonePanelSheet(page);
   await applyWinRules(page);
   await expect(count).toBeFocused();
   await count.fill("");

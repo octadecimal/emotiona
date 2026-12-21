@@ -686,8 +686,8 @@ test("composes Free Spins + Cascades + overridden Free Spins strips/paytable acr
     const saved = page.getByRole("region", { name: "Saved results" });
     if (await saved.isVisible().catch(() => false)) return;
     const runTab = page
-      .getByRole("group", { name: "Inspector views" })
-      .getByRole("button", { name: "Run" });
+      .getByRole("tablist", { name: "Inspector views" })
+      .getByRole("tab", { name: "Run" });
     if (await runTab.isVisible().catch(() => false)) {
       await runTab.click();
     } else {
@@ -964,8 +964,8 @@ test("authors Hold & Spin alongside Free Spins with priority ordering, forced/se
     const saved = page.getByRole("region", { name: "Saved results" });
     if (await saved.isVisible().catch(() => false)) return;
     const runTab = page
-      .getByRole("group", { name: "Inspector views" })
-      .getByRole("button", { name: "Run" });
+      .getByRole("tablist", { name: "Inspector views" })
+      .getByRole("tab", { name: "Run" });
     if (await runTab.isVisible().catch(() => false)) {
       await runTab.click();
     } else {

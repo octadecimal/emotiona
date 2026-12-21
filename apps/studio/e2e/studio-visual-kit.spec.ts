@@ -295,8 +295,8 @@ async function runPreview(page: Page) {
       "Budget",
     );
     const runTab = page
-      .getByRole("group", { name: "Inspector views" })
-      .getByRole("button", { name: "Run" });
+      .getByRole("tablist", { name: "Inspector views" })
+      .getByRole("tab", { name: "Run" });
     await expect(budget.or(runTab).first()).toBeVisible({ timeout: 30_000 });
     await ((await runTab.isVisible()) ? runTab : budget).click();
     await expect(saved).toBeVisible();
@@ -622,8 +622,8 @@ test("carries uploaded artwork and a custom theme from Studio to a signed-out /v
     await button(page, "Package").click();
     const settings = await openInspector(page, "Export settings");
     await settings
-      .getByRole("group", { name: "Export inspector view" })
-      .getByRole("button", { name: "Package", exact: true })
+      .getByRole("tablist", { name: "Export inspector view" })
+      .getByRole("tab", { name: "Package", exact: true })
       .click();
     const visualKit = settings.getByRole("checkbox", { name: "Visual kit" });
     await expect(visualKit).toBeEnabled();
