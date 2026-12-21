@@ -259,7 +259,10 @@ export function AuthGate() {
   };
   const releaseVersion = <ReleaseVersion onOpenChange={setChangelogOpen} />;
 
-  function renderAccountSurface(game?: AccountGameContext) {
+  function renderAccountSurface(
+    game?: AccountGameContext,
+    requestWelcome?: () => void,
+  ) {
     if (!accountView || !accountSurface || state.kind !== "signed-in")
       return null;
     const onBack = () => openAccountPage(null);
@@ -273,6 +276,10 @@ export function AuthGate() {
           phone={phone}
           releaseVersion={releaseVersion}
           onBack={onBack}
+          onGoToWelcome={() => {
+            onBack();
+            requestWelcome?.();
+          }}
         />
         <ConnectionStrip hostClassName="studio-container" />
         <AccountView

@@ -1,6 +1,5 @@
 import { useMemo } from "react";
 import type { Dispatch, ReactNode, RefObject, SetStateAction } from "react";
-import mark from "../../emotiona.svg?no-inline";
 import { useGenerationSelection } from "../../runs/selection";
 import { defaultDimensions } from "../../round-contract/composed";
 import { activeCells, isFullLayout } from "../../round-contract/topology";
@@ -24,6 +23,7 @@ import {
   ShellUndoIcon,
 } from "./icons";
 import { preloadOnIntent } from "./view-slot";
+import { StudioHome } from "./studio-home";
 
 function describeDraftGrid(value: unknown): string {
   if (typeof value !== "object" || value === null) return "5×3";
@@ -131,6 +131,7 @@ export function DesktopTopBar<Draft>({
   account,
   releaseVersion,
   onRequestSignOut,
+  onGoToWelcome,
 }: {
   draft: StudioDraft<Draft>;
   source: StudioSource;
@@ -157,13 +158,11 @@ export function DesktopTopBar<Draft>({
   account: ShellAccountActions | undefined;
   releaseVersion: ReactNode;
   onRequestSignOut: () => void;
+  onGoToWelcome: ((trigger: HTMLButtonElement) => void) | undefined;
 }) {
   return (
     <header className="studio-shell-top">
-      <div className="studio-shell-brand">
-        <img src={mark} alt="" width={22} height={22} aria-hidden="true" />
-        <span>Emotiona</span>
-      </div>
+      <StudioHome onGoToWelcome={onGoToWelcome} />
       <div className="studio-shell-sep" aria-hidden="true" />
       <button
         ref={gameButtonRef}

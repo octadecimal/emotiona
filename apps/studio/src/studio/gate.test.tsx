@@ -1,8 +1,9 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { reportUnauthenticated } from "../auth/client";
 import { resetConnectionState } from "../stage-kit/connection-strip";
+import { phoneMediaQuery } from "../stage-kit/sticky-chrome";
 import { AuthGate } from "./gate";
 import { stubLocation } from "../auth/location-stub";
 import type { StudioRegistry } from "../model/registry";
@@ -25,7 +26,17 @@ vi.mock("./production", () => ({
       game: {
         requires: [],
         // Unapplied input shows whether the same draft stayed mounted.
-        View: () => <input aria-label="Scratch" />,
+        View: ({ draft }) => (
+          <>
+            <input aria-label="Scratch" />
+            <button
+              type="button"
+              onClick={() => draft.setPending(true, "game")}
+            >
+              Leave an unapplied edit
+            </button>
+          </>
+        ),
       },
     },
     panels: {},
@@ -120,6 +131,76 @@ describe("AuthGate", () => {
       sessionStorage.clear();
     }
   });
+
+  it.each(["desktop", "phone", "account"] as const)(
+    "returns to Welcome from the %s logo through the draft guard",
+    async (surface) => {
+      const user = userEvent.setup();
+      window.history.replaceState(null, "", "/");
+      vi.stubGlobal("matchMedia", (query: string) => ({
+        matches: surface === "phone" && query === phoneMediaQuery,
+        addEventListener: () => undefined,
+        removeEventListener: () => undefined,
+      }));
+      stubApi(emptyWorkspace);
+      const gate = render(<AuthGate />);
+      try {
+        await user.click(
+          await screen.findByRole("button", { name: "From template" }),
+        );
+        await user.click(
+          await screen.findByRole("button", {
+            name: "Leave an unapplied edit",
+          }),
+        );
+        if (surface === "account") {
+          await user.click(
+            screen.getByRole("button", { name: /^Account menu/u }),
+          );
+          await user.click(
+            screen.getByRole("button", { name: "Your account" }),
+          );
+          await screen.findByRole("heading", { name: "Your account" });
+        }
+        const logo = screen.getByRole("button", {
+          name: "Emotiona Studio home",
+        });
+        if (surface === "phone") {
+          logo.focus();
+          await user.keyboard("{Enter}");
+        } else if (surface === "desktop") {
+          await user.click(within(logo).getByAltText(""));
+        } else {
+          await user.click(within(logo).getByText("Emotiona"));
+        }
+        expect(
+          await screen.findByRole("alertdialog", {
+            name: "Discard session-only changes?",
+          }),
+        ).toBeVisible();
+        await user.click(screen.getByRole("button", { name: "Cancel" }));
+        expect(screen.getByRole("textbox", { name: "Scratch" })).toBeVisible();
+        const workspaceLogo = screen.getByRole("button", {
+          name: "Emotiona Studio home",
+        });
+        if (surface !== "account") expect(workspaceLogo).toHaveFocus();
+        await user.click(workspaceLogo);
+        await user.click(
+          screen.getByRole("button", { name: "Discard and return" }),
+        );
+        expect(
+          await screen.findByRole("heading", { name: "Your games" }),
+        ).toBeVisible();
+        expect(window.location.pathname + window.location.search).toBe(
+          "/studio/1",
+        );
+      } finally {
+        gate.unmount();
+        window.history.replaceState(null, "", "/");
+        sessionStorage.clear();
+      }
+    },
+  );
 
   it("shows a connection error when the check cannot reach the service", async () => {
     const { replace } = stubLocation("/");

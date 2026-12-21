@@ -291,6 +291,33 @@ describe("a tour that loads on demand", () => {
     expect(scrollTo).toHaveBeenLastCalledWith(0, 120);
   });
 
+  it("uses the tour logo to return to Welcome through the personal draft guard", async () => {
+    const load = deferred();
+    render(
+      <StudioHost registry={makeRegistry(load.importView)} viewer="tour" />,
+    );
+    await openTest();
+    await user.click(screen.getByRole("button", { name: "Edit draft" }));
+    await startTourFromHelp();
+    await load.finish();
+    await screen.findByRole("button", { name: "Finish tour" });
+
+    await user.click(
+      screen.getByRole("button", { name: "Emotiona Studio home" }),
+    );
+    expect(
+      await screen.findByRole("alertdialog", {
+        name: "Discard session-only changes?",
+      }),
+    ).toBeVisible();
+    await user.click(
+      screen.getByRole("button", { name: "Discard and return" }),
+    );
+    expect(
+      await screen.findByRole("heading", { name: "Your games" }),
+    ).toBeVisible();
+  });
+
   it("closes an open menu when the tour starts", async () => {
     const load = deferred();
     render(

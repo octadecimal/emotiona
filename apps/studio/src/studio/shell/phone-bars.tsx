@@ -1,6 +1,5 @@
 import { useId, useLayoutEffect, useRef } from "react";
 import type { ReactNode, RefObject } from "react";
-import mark from "../../emotiona.svg?no-inline";
 import type { StudioDraft } from "../../model/draft";
 import { stageOrder, stages } from "../../model/registry";
 import type {
@@ -18,6 +17,7 @@ import {
 } from "./icons";
 import { LOCKED_STAGE_REASON, type StageMark } from "./stage-state";
 import { preloadOnIntent } from "./view-slot";
+import { StudioHome } from "./studio-home";
 
 export function PhoneTopBar<Draft>({
   gameName,
@@ -31,6 +31,7 @@ export function PhoneTopBar<Draft>({
   moreOpen,
   onOpenPlaytest,
   onToggleMore,
+  onGoToWelcome,
 }: {
   gameName: string;
   saveLabel: string;
@@ -43,17 +44,11 @@ export function PhoneTopBar<Draft>({
   moreOpen: boolean;
   onOpenPlaytest: (options?: PlaytestLaunchOptions) => void;
   onToggleMore: () => void;
+  onGoToWelcome: ((trigger: HTMLButtonElement) => void) | undefined;
 }) {
   return (
     <header className="studio-shell-ptop">
-      <img
-        className="studio-shell-ptop-mark"
-        src={mark}
-        alt=""
-        width={24}
-        height={24}
-        aria-hidden="true"
-      />
+      <StudioHome iconOnly onGoToWelcome={onGoToWelcome} />
       <div className="studio-shell-ptop-title">
         <div className="studio-shell-ptop-name">{gameName}</div>
         <div

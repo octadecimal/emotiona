@@ -1,10 +1,10 @@
 import { useRef, useState } from "react";
 import type { ReactNode } from "react";
-import mark from "../emotiona.svg?no-inline";
 import type { Stage } from "../model/registry";
 import { AccountMenu } from "./shell/account-menu";
 import type { ShellAccountActions } from "./shell/account-menu";
 import { JumpButton } from "./shell/jump-button";
+import { StudioHome } from "./shell/studio-home";
 import { useStudioShortcuts } from "./shell/use-shortcuts";
 import { TourHostContext, useTourHost } from "../stage-kit/signals";
 import { WorkflowHelp } from "./workflow-help";
@@ -25,12 +25,14 @@ export function AccountTopBar({
   phone,
   releaseVersion,
   onBack,
+  onGoToWelcome,
 }: {
   game: AccountGameContext | undefined;
   account: ShellAccountActions;
   phone: boolean;
   releaseVersion: ReactNode;
   onBack: () => void;
+  onGoToWelcome: () => void;
 }) {
   const tourHost = useTourHost();
   const accountButton = useRef<HTMLButtonElement>(null);
@@ -61,12 +63,7 @@ export function AccountTopBar({
           </svg>
         </button>
       )}
-      {(!phone || !game) && (
-        <div className="studio-shell-brand">
-          <img src={mark} alt="" width={22} height={22} />
-          <span>Emotiona</span>
-        </div>
-      )}
+      {(!phone || !game) && <StudioHome onGoToWelcome={onGoToWelcome} />}
       {game &&
         (phone ? (
           <div className="studio-shell-ptop-title">
