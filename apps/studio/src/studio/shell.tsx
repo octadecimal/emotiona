@@ -4,9 +4,12 @@ import "../stage-kit/mode-inheritance-bar.css";
 import "../editor/paytable.css";
 import {
   Activity,
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
   useLayoutEffect,
+  useImperativeHandle,
   useMemo,
   useRef,
   useState,
@@ -57,7 +60,8 @@ import {
 import { InspectorHost, InspectorSheet } from "./shell/inspector";
 import { hasStagePendingRecovery, StageActionSlot } from "./shell/actions";
 import { CloseIcon } from "../stage-kit/icons";
-import { JumpButton, JumpPalette, ShortcutDialog } from "./shell/jump-palette";
+import { JumpButton } from "./shell/jump-button";
+import type { JumpPalette } from "./shell/jump-palette";
 import { hasShortcutOverlay, useStudioShortcuts } from "./shell/use-shortcuts";
 import { DesktopRail } from "./shell/rail";
 import { LOCKED_STAGE_REASON, useStageState } from "./shell/stage-state";
@@ -79,6 +83,13 @@ export {
 
 export type { StudioShellHandle } from "./shell/use-playtest-surface";
 export type { ShellAccountActions } from "./shell/account-menu";
+
+const LazyJumpPalette = lazy(async () => ({
+  default: (await import("./shell/jump-palette")).JumpPalette,
+})) as typeof JumpPalette;
+const ShortcutDialog = lazy(async () => ({
+  default: (await import("./shell/jump-palette")).ShortcutDialog,
+}));
 
 const RAIL_COLLAPSED_KEY = "emotiona:studio-rail-collapsed";
 
@@ -299,14 +310,13 @@ export function StudioShell<Draft>({
 
   const openStage = useCallback(
     (next: Stage) => {
-      if (!available.includes(next)) return;
+      if (!available.includes(next) || (phoneSheetOpen && draft.pending.get()))
+        return;
       draft.finishEdit();
       setDraftMenuOpen(false);
       setAccountMenuOpen(false);
-      if (next !== stage) {
-        setPhoneSheetOpen(false);
-        if (phone) setPanel(null);
-      }
+      setPhoneSheetOpen(false);
+      if (next !== stage && phone) setPanel(null);
       setPreferencesOpen(false);
       setHelpOpen(false);
       if (playtestOpen) {
@@ -330,6 +340,7 @@ export function StudioShell<Draft>({
       draft,
       onStage,
       phone,
+      phoneSheetOpen,
       playtestOpen,
       stage,
       registry.editors,
@@ -339,7 +350,6 @@ export function StudioShell<Draft>({
   );
 
   const { openPlaytest, closePlaytest } = usePlaytestSurface({
-    ref,
     draft,
     registry,
     stage,
@@ -351,6 +361,15 @@ export function StudioShell<Draft>({
     setPlaytestState,
     playtestReturnScrollRef,
   });
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      openPlaytest,
+      holdsPendingSheet: () => phone && phoneSheetOpen && draft.pending.get(),
+    }),
+    [openPlaytest, phone, phoneSheetOpen, draft],
+  );
 
   const handlePreferencesOpenChange = useCallback(
     (nextOpen: boolean) => {
@@ -379,6 +398,7 @@ export function StudioShell<Draft>({
     draft,
     canRecoverPending,
     phone,
+    phoneSheetOpen,
     panel,
     setPanel,
     returnFocus,
@@ -658,7 +678,7 @@ export function StudioShell<Draft>({
 
   function toggleInspectorFromShortcut() {
     if ((draft.pending.get() && !canRecoverPending()) || !firstPanel) return;
-    if (panel) {
+    if (panel && (!phone || phoneSheetOpen)) {
       closePanel();
       return;
     }
@@ -672,7 +692,7 @@ export function StudioShell<Draft>({
     } else {
       focusPanel.current = true;
     }
-    setPanel(firstPanel);
+    setPanel(panel ?? firstPanel);
   }
 
   useStudioShortcuts(visible && !shortcutBlocked && !shortcutDialog, {
@@ -740,6 +760,24 @@ export function StudioShell<Draft>({
           }
         />
       );
+  function focusAfterRuleResolution() {
+    requestAnimationFrame(() => {
+      const priority = inspectorRoot.querySelector<HTMLElement>(
+        '[data-win-field="priority"]',
+      );
+      const priorityVisible =
+        priority?.checkVisibility?.() ??
+        Boolean(priority?.getClientRects().length);
+      const activeTab =
+        panel && (!phone || phoneSheetOpen)
+          ? inspectorRoot.querySelector<HTMLElement>(
+              '[role="tab"][tabindex="0"]',
+            )
+          : null;
+      const fallback = phone ? moreButtonRef.current : heading.current;
+      (priorityVisible ? priority : (activeTab ?? fallback))?.focus();
+    });
+  }
   const actionSlot = (
     <StageActionSlot
       registry={registry}
@@ -747,6 +785,9 @@ export function StudioShell<Draft>({
       phone={phone}
       visible={visible}
       playtest={playtestOpen}
+      recover={phone && !phoneSheetOpen && canRecoverPending()}
+      dockRecovery
+      onResolve={focusAfterRuleResolution}
     />
   );
 
@@ -758,6 +799,7 @@ export function StudioShell<Draft>({
       visible={visible}
       playtest={false}
       recover
+      onResolve={focusAfterRuleResolution}
     />
   );
 
@@ -1211,7 +1253,7 @@ export function StudioShell<Draft>({
           setPreferencesOpen(false);
           setHelpOpen(false);
           returnFocus.current = moreButtonRef.current;
-          setPanel(firstPanel ?? null);
+          setPanel(panel ?? firstPanel ?? null);
           setPhoneSheetOpen(true);
         }}
         onExit={onExit}
@@ -1298,30 +1340,32 @@ export function StudioShell<Draft>({
         />
       )}
       {visible && !(phone && phoneSheetOpen && inspector) && <ToastHost />}
-      {!tourBusy &&
-        (visible || renderCovered) &&
-        (shortcutDialog === "jump" ? (
-          <JumpPalette
-            registry={registry}
-            editorProps={{ ...baseEditorProps, openStage: jumpToStage }}
-            showActions={visible && !playtestOpen}
-            canInspect={
-              available.includes("game") &&
-              Boolean(registry.panels.inspector) &&
-              panelAvailable("inspector")
-            }
-            sectionLocked={sectionLocked}
-            openSection={jumpToSection}
-            openSymbol={jumpToSymbol}
-            close={() => setShortcutDialog(null)}
-            onDismiss={finishShortcutDialog}
-          />
-        ) : shortcutDialog === "help" ? (
-          <ShortcutDialog
-            close={() => setShortcutDialog(null)}
-            restoreFocus={finishShortcutDialog}
-          />
-        ) : null)}
+      {!tourBusy && (visible || renderCovered) && shortcutDialog && (
+        <Suspense>
+          {shortcutDialog === "jump" ? (
+            <LazyJumpPalette
+              registry={registry}
+              editorProps={{ ...baseEditorProps, openStage: jumpToStage }}
+              showActions={visible && !playtestOpen}
+              canInspect={
+                available.includes("game") &&
+                Boolean(registry.panels.inspector) &&
+                panelAvailable("inspector")
+              }
+              sectionLocked={sectionLocked}
+              openSection={jumpToSection}
+              openSymbol={jumpToSymbol}
+              close={() => setShortcutDialog(null)}
+              onDismiss={finishShortcutDialog}
+            />
+          ) : (
+            <ShortcutDialog
+              close={() => setShortcutDialog(null)}
+              restoreFocus={finishShortcutDialog}
+            />
+          )}
+        </Suspense>
+      )}
       {renderCovered?.({
         name: source.name,
         saveLabel,

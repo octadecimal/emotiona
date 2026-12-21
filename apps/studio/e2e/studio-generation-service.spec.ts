@@ -1085,6 +1085,15 @@ test("refines a real 197-of-200 payout without moving its exact mass", async ({
   const save = inspector.getByRole("button", { name: "Save as new result" });
   await expect(save).toBeDisabled();
   await inspector.getByLabel("Pattern 1 share (%)").fill("60");
+  const viewport = page.viewportSize();
+  if (!viewport) throw new Error("Expected a configured viewport.");
+  await page.setViewportSize({ width: 844, height: 620 });
+  const tablet = page.getByRole("region", { name: "Pattern weights" });
+  await expect(tablet.getByLabel("Pin pattern 1")).toBeChecked();
+  await expect(tablet.getByLabel("Pattern 1 share (%)")).toHaveValue("60");
+  await page.setViewportSize(viewport);
+  await openUtilityPanel(page, "Inspector");
+  await expect(inspector.getByLabel("Pattern 1 share (%)")).toHaveValue("60");
   let committedId: string | undefined;
   let releaseSave!: () => void;
   let reportCommitted!: () => void;

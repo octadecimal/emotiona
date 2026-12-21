@@ -132,6 +132,7 @@ export function useInspectorPanels<Draft>({
   draft,
   canRecoverPending,
   phone,
+  phoneSheetOpen,
   panel,
   setPanel,
   returnFocus,
@@ -143,6 +144,7 @@ export function useInspectorPanels<Draft>({
   draft: StudioDraft<Draft>;
   canRecoverPending: () => boolean;
   phone: boolean;
+  phoneSheetOpen: boolean;
   panel: Panel | null;
   setPanel: Dispatch<SetStateAction<Panel | null>>;
   returnFocus: React.RefObject<HTMLElement | null>;
@@ -155,7 +157,7 @@ export function useInspectorPanels<Draft>({
     if (draft.pending.get() && !canRecoverPending()) return;
     setDraftMenuOpen(false);
     setPreferencesOpen(false);
-    if (phone && !panel) {
+    if (phone && !phoneSheetOpen) {
       const active = clickTarget.current ?? document.activeElement;
       returnFocus.current =
         active instanceof HTMLElement &&
@@ -166,7 +168,14 @@ export function useInspectorPanels<Draft>({
     }
     setPanel("inspector");
     if (phone) setPhoneSheetOpen(true);
-  }, [draft, canRecoverPending, phone, panel, clickTarget, returnFocus]);
+  }, [
+    draft,
+    canRecoverPending,
+    phone,
+    phoneSheetOpen,
+    clickTarget,
+    returnFocus,
+  ]);
   const closeInspector = useCallback(() => {
     if (draft.pending.get()) return;
     if (phone) {

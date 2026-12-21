@@ -1,56 +1,13 @@
-.studio-jump-trigger {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 220px;
-  min-width: 108px;
-  height: 32px;
-  padding: 0 8px 0 10px;
-  border: 1px solid var(--color-line);
-  border-radius: var(--radius-control);
-  background: var(--color-input);
-  color: var(--color-muted);
-  font-size: var(--text-label);
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.studio-jump-trigger .ui-key,
 .studio-jump-option .ui-key {
   margin-left: auto;
   flex: none;
 }
 
-.studio-jump-trigger.is-phone {
-  justify-content: center;
-  width: 44px;
-  min-width: 44px;
-  height: 44px;
-  padding: 0;
-  border-color: transparent;
-  background: transparent;
-}
-
-@media (max-width: 720px) {
-  .studio-jump-trigger:not(.is-phone) {
-    justify-content: center;
-    width: 32px;
-    min-width: 32px;
-    padding: 0;
-  }
-
-  .studio-jump-trigger:not(.is-phone) > :is(span, kbd) {
-    display: none;
-  }
-}
-
-.studio-jump-trigger:hover,
 .studio-jump-close:hover {
   background: var(--color-raised);
   color: var(--color-foreground);
 }
 
-.studio-jump-trigger:focus-visible,
 .studio-jump-close:focus-visible {
   outline: 2px solid var(--color-action);
   outline-offset: 2px;

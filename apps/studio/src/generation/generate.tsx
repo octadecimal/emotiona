@@ -1,3 +1,4 @@
+import { createPortal } from "react-dom";
 import { SegmentedPanel } from "../stage-kit/segmented";
 import { GenerateHeader } from "./actions";
 import {
@@ -67,7 +68,11 @@ import {
 import type { GenerationReport } from "../runs/report";
 import { useGenerationSelection } from "../runs/selection";
 import type { SavedGenerationRun } from "../runs/selection";
-import { PoolImpactContent, RetainedWeightInspector } from "./weight-inspector";
+import {
+  PoolImpactContent,
+  RetainedWeightInspector,
+  useWeightInspectorPlacement,
+} from "./weight-inspector";
 import type {
   WeightInspectorSnapshot,
   WeightInspectorTarget,
@@ -130,6 +135,7 @@ function GenerateWorkspace({
   onPlaytest?: (() => void) | undefined;
 }) {
   const selection = useGenerationSelection();
+  const weights = useWeightInspectorPlacement();
   const tourHost = useTourHost();
   const savedGameId = useStudioSavedGameId();
   const storage = selection?.storage ?? "persistent";
@@ -197,7 +203,7 @@ function GenerateWorkspace({
     useState<WeightInspectorSnapshot | null>(null);
   const [refinedId, setRefinedId] = useState<string>();
   const targetToken = useRef(0);
-  const autoOpenedIdleRef = useRef(false);
+  const hasEnteredStage = useRef(false);
   const [busy, setBusy] = useState(false);
   const [issue, setIssue] = useState("");
   const [savedExtension, setSavedExtension] = useState(false);
@@ -217,17 +223,10 @@ function GenerateWorkspace({
 
   // Auto-open the right rail to Search console on idle desktop mount.
   useEffect(() => {
-    if (
-      !stageActive ||
-      autoOpenedIdleRef.current ||
-      live ||
-      window.matchMedia("(max-width: 640px)").matches
-    ) {
-      return;
-    }
-    autoOpenedIdleRef.current = true;
-    setRailMode("run");
-    openInspector();
+    if (!stageActive || hasEnteredStage.current) return;
+    hasEnteredStage.current = true;
+    if (!live && !window.matchMedia("(max-width: 640px)").matches)
+      openInspector();
   }, [live, openInspector, stageActive]);
 
   const handleSelectRailMode = useCallback((mode: RailMode) => {
@@ -687,14 +686,7 @@ function GenerateWorkspace({
                       />
                     </div>
                   </details>
-                  <RetainedWeightInspector
-                    active={railMode === "weights"}
-                    run={selection.current}
-                    owner={selection.owner}
-                    initialTarget={weightTarget}
-                    onInspectChange={setWeightSnapshot}
-                    onSaved={handleSavedWeights}
-                  />
+                  <div ref={weights.mount} />
                 </div>
               )
             ) : (
@@ -811,6 +803,12 @@ function GenerateWorkspace({
               hidden={railMode !== "weights"}
               inert={railMode !== "weights"}
             >
+              <div ref={weights.mount} />
+            </section>
+          )}
+          {canInspectWeights &&
+            selection?.current &&
+            createPortal(
               <RetainedWeightInspector
                 active={railMode === "weights"}
                 run={selection.current}
@@ -818,9 +816,9 @@ function GenerateWorkspace({
                 initialTarget={weightTarget}
                 onInspectChange={setWeightSnapshot}
                 onSaved={handleSavedWeights}
-              />
-            </section>
-          )}
+              />,
+              weights.target,
+            )}
         </>
       )}
     </div>

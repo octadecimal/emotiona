@@ -46,6 +46,16 @@ import type { ShellAccountActions, StudioShellHandle } from "./shell";
 
 const routeKey = "studio-preview";
 const historyKey = "emotionaStudioPreviewDraft";
+const routePositionKey = "emotionaStudioRoutePosition";
+let routePosition = 0;
+
+function readRoutePosition(state: unknown) {
+  const position =
+    state && typeof state === "object" && routePositionKey in state
+      ? state[routePositionKey]
+      : undefined;
+  return typeof position === "number" ? position : undefined;
+}
 
 const tourController = onDemand(
   async () => (await import("../tour/controller")).TourController,
@@ -186,13 +196,19 @@ function writeRoute(
   const previousId = historyKey in state ? state[historyKey] : undefined;
   if (stage) url.searchParams.set(routeKey, stage);
   else url.searchParams.delete(routeKey);
-  const next = { ...state, [historyKey]: draftId };
+  const position = readRoutePosition(state);
+  routePosition = (position ?? 0) + Number(method === "pushState");
   if (
     method === "pushState" ||
+    position === undefined ||
     url.href !== window.location.href ||
     previousId !== draftId
   )
-    window.history[method](next, "", url);
+    window.history[method](
+      { ...state, [historyKey]: draftId, [routePositionKey]: routePosition },
+      "",
+      url,
+    );
 }
 
 export function StudioHost<Draft>({
@@ -265,6 +281,7 @@ export function StudioHost<Draft>({
   const [pinToolbar, setPinToolbar] = useState(false);
   const sandboxRootRef = useRef<HTMLDivElement>(null);
   const tourShellRef = useRef<StudioShellHandle>(null);
+  const draftShellRef = useRef<StudioShellHandle>(null);
   const pendingRestoreRef = useRef<{
     readonly scrollY: number;
     readonly focus: HTMLElement | null;
@@ -609,8 +626,16 @@ export function StudioHost<Draft>({
       endTour();
       return;
     }
-    const url = new URL(window.location.href);
     const historyState: unknown = event.state;
+    const position = readRoutePosition(historyState);
+    if (draftShellRef.current?.holdsPendingSheet()) {
+      // Return to the current entry while leaving both history entries intact.
+      const delta = position === undefined ? 1 : routePosition - position;
+      if (delta) window.history.go(delta);
+      return;
+    }
+    routePosition = position ?? 0;
+    const url = new URL(window.location.href);
     const historyDraftId =
       typeof historyState === "object" &&
       historyState &&
@@ -750,6 +775,7 @@ export function StudioHost<Draft>({
             <PreviewViewer.Provider value={viewer}>
               <StudioSavedGameIdProvider gameId={savedId}>
                 <StudioShell
+                  ref={draftShellRef}
                   key={opened.id}
                   available={available}
                   draft={opened.draft}

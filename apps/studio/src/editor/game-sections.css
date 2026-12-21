@@ -907,7 +907,43 @@ button.studio-game-phone {
 
 .studio-inspector-sheet .studio-pending-rule-actions {
   justify-content: flex-start;
-  padding: 8px 16px 0;
+  padding: 8px 0 0;
+}
+
+:is(.studio-pending-rule-actions, .studio-rule-recovery-dock) > p {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--color-muted);
+}
+
+.studio-shell:has(
+    .studio-inspector-body:not([hidden])
+      [role="tabpanel"]:not([hidden])
+      .studio-win-more[open]
+      [data-win-field="priority"][aria-invalid="true"]
+  )
+  .studio-pending-rule-actions
+  > p,
+.studio-inline-rule-actions .studio-pending-rule-actions > p {
+  display: none;
+}
+
+.studio-rule-recovery-dock {
+  align-content: center;
+  flex-wrap: wrap;
+  height: auto;
+  min-height: var(--studio-dock-height);
+  padding-block: 8px;
+}
+
+.studio-rule-recovery-dock > .button {
+  min-height: var(--control-height-phone);
+}
+
+.studio-inspector-sheet:has(.studio-pending-rule-actions) > .button:disabled {
+  opacity: 1;
+  color: var(--color-muted);
+  background: var(--color-card);
 }
 
 .studio-inspector-sheet .studio-pending-rule-actions .button {

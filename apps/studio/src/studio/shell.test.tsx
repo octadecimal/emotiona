@@ -70,7 +70,7 @@ it("opens Jump to from the keyboard and dismisses it back to the trigger", async
   const trigger = screen.getByRole("button", { name: "Jump to" });
   trigger.focus();
   await user.keyboard("{Control>}k{/Control}");
-  const palette = screen.getByRole("dialog", { name: "Jump to" });
+  const palette = await screen.findByRole("dialog", { name: "Jump to" });
   expect(within(palette).getByRole("combobox")).toHaveFocus();
   await user.keyboard("{Escape}");
   await waitFor(() => expect(trigger).toHaveFocus());
@@ -197,7 +197,9 @@ it("blocks Jump to and shortcut help during tour loading and cardless transition
   }
   rerender(workspace(true, false, false));
   await user.click(screen.getByRole("button", { name: "Jump to" }));
-  expect(screen.getByRole("dialog", { name: "Jump to" })).toBeInTheDocument();
+  expect(
+    await screen.findByRole("dialog", { name: "Jump to" }),
+  ).toBeInTheDocument();
 });
 
 it("opens Playtest with bare P only when the normal control is eligible", async () => {
@@ -239,7 +241,7 @@ it("opens Playtest with bare P only when the normal control is eligible", async 
   expect(onOpenPlaytest).not.toHaveBeenCalled();
   await user.keyboard("?");
   expect(
-    screen.getByRole("dialog", { name: "Keyboard shortcuts" }),
+    await screen.findByRole("dialog", { name: "Keyboard shortcuts" }),
   ).toBeVisible();
   await user.keyboard("p{Escape}");
   act(() => draft.setPending(true, "game"));

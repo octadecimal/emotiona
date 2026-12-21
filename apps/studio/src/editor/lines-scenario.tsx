@@ -1017,6 +1017,7 @@ export function LinesScenario({
                       canRemove={settings.rules.length > 1}
                       committedMinimum={committedRule?.minimum}
                       recoveryActions={recoveryActions}
+                      pending={pendingRules !== undefined}
                     >
                       <div className="studio-win-result">
                         <span>On the test grid</span>

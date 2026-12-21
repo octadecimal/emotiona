@@ -10,6 +10,7 @@ import {
   openWinRule,
   expectUndoDisabled,
   isPhoneViewport,
+  openStage,
   openUtilityPanel,
   redoDraft,
   undoDraft,
@@ -504,19 +505,111 @@ test("pending Win rules block dismissal and keep both resolution actions reachab
       .click({ position: { x: 5, y: 5 } });
   }
   await expect(discard).toBeVisible();
-  await page
-    .getByRole("tablist", { name: "Utility panels" })
-    .getByRole("tab", { name: "Inspector", exact: true })
-    .click();
+  await expect(recovery.getByRole("status")).toContainText(
+    "Priority in Rule settings, under More settings",
+  );
+  const utilities = page.getByRole("tablist", { name: "Utility panels" });
+  const inspectorTab = utilities.getByRole("tab", {
+    name: "Inspector",
+    exact: true,
+  });
+  const previewTab = utilities.getByRole("tab", {
+    name: "Preview",
+    exact: true,
+  });
+  await inspectorTab.click();
   await expect(priority).toHaveValue("65536");
+  await previewTab.click();
   await discard.click();
+  await expect(previewTab).toBeFocused();
+  await inspectorTab.click();
   await expect(priority).toHaveValue("0");
   await expect(close).toBeEnabled();
   await priority.fill("4");
   await expect(apply).toBeEnabled();
   await apply.click();
+  await expect(priority).toBeFocused();
   await expect(priority).toHaveValue("4");
   await expect(close).toBeEnabled();
   await close.click();
   await expect(inspector).toBeHidden();
+});
+
+test("keeps phone dock recovery reachable for settings edited outside the sheet", async ({
+  page,
+}) => {
+  test.skip(!isPhoneViewport(page), "Phone dock");
+  await openPaths(page);
+  await page
+    .getByRole("button", { name: "Test in Win rules", exact: true })
+    .click();
+  const resolution = page.getByLabel("Award resolution");
+  const original = await resolution.inputValue();
+  const stack = page.getByLabel("Stack multipliers");
+  const originalStack = await stack.inputValue();
+  const choice = await stack
+    .locator("option:not(:checked)")
+    .first()
+    .getAttribute("value");
+  if (!choice) throw new Error("Expected another multiplier setting.");
+  await resolution.selectOption("highest");
+  await stack.selectOption(choice);
+  const actions = page.getByRole("group", { name: "Pending win rule actions" });
+  await actions.getByRole("button", { name: "Discard rule edits" }).click();
+  await expect(resolution).toHaveValue(original);
+  await expect(stack).toHaveValue(originalStack);
+  await expect(
+    page.getByRole("button", { name: "More", exact: true }),
+  ).toBeFocused();
+  await resolution.selectOption("highest");
+  await actions.getByRole("button", { name: "Apply win rules" }).click();
+  await expect(actions).toBeHidden();
+  await expect(resolution).toHaveValue("highest");
+});
+
+test("keeps pending phone Inspector edits and focus through Back and Forward", async ({
+  page,
+}) => {
+  test.skip(!isPhoneViewport(page), "Phone Inspector sheet");
+  await openPaths(page);
+  await openStage(page, "Targets");
+  const targetsUrl = page.url();
+  await openStage(page, "Game");
+  const gameUrl = page.url();
+  await page.getByRole("button", { name: "Win rules", exact: true }).click();
+  const inspector = await openWinRule(page, /Line wins/u);
+  const priority = inspector.getByLabel("Priority");
+  const discard = page.getByRole("button", { name: "Discard rule edits" });
+  await priority.fill("4");
+
+  async function pressHistory(direction: "back" | "forward") {
+    return page.evaluate(
+      (direction) =>
+        new Promise<void>((resolve) => {
+          window.addEventListener("popstate", () => resolve(), { once: true });
+          window.history[direction]();
+        }),
+      direction,
+    );
+  }
+
+  await pressHistory("back");
+  await expect(page).toHaveURL(gameUrl);
+  await expect(priority).toBeFocused();
+  await expect(priority).toHaveValue("4");
+  await discard.click();
+  await closePhonePanelSheet(page);
+  await openStage(page, "Targets");
+  await page.goBack();
+  await expect(page).toHaveURL(gameUrl);
+  await openWinRule(page, /Line wins/u);
+  await priority.fill("5");
+  await pressHistory("forward");
+  await expect(page).toHaveURL(gameUrl);
+  await expect(priority).toBeFocused();
+  await expect(priority).toHaveValue("5");
+  await discard.click();
+  await closePhonePanelSheet(page);
+  await page.goForward();
+  await expect(page).toHaveURL(targetsUrl);
 });

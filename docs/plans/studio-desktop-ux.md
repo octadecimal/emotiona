@@ -126,8 +126,8 @@ Changing stage returns an open Preview to Inspector. Pending Win rules edits kee
 Rules:
 
 - Reset Preview on an actual stage transition, including Back and Forward. Preserve same-stage utility choices and closed inspectors. Ordinary navigation focuses the stage heading and leaves the phone sheet closed. Explicit panel entry keeps its own focus.
-- Keep the pending Win rules editor mounted when switching utility tabs or rotating. Block Close, Done, Escape and backdrop dismissal until the edit is resolved.
-- Put recovery below the heading on desktop and after Priority inside the phone sheet when the field is visible. Keep recovery reachable inside the sheet while other tabs hide the field.
+- Keep the pending Win rules editor mounted when switching utility tabs or rotating. Block Close, Done, Escape and backdrop dismissal until the edit is resolved. Block Back and Forward while the phone sheet holds the edit.
+- Put recovery below the heading on desktop and after Priority inside the phone sheet when the field is visible. Keep recovery reachable inside the sheet while other tabs hide the field, or in the phone dock when the edit starts outside the sheet.
 
 ### Slice 4: Identify saved-game runs reliably
 

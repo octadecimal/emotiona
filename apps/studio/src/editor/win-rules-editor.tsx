@@ -432,6 +432,7 @@ function Whole({
   change,
   validate,
   commitOnBlur = false,
+  status,
 }: {
   label: string;
   field: string;
@@ -441,6 +442,7 @@ function Whole({
   change: (value: number) => void;
   validate?: (value: number) => string | undefined;
   commitOnBlur?: boolean;
+  status?: string | undefined;
 }) {
   const errorId = useId();
   const [text, setText] = useState<string>();
@@ -458,7 +460,7 @@ function Whole({
         type="number"
         aria-label={label}
         aria-invalid={error !== undefined}
-        aria-describedby={error ? errorId : undefined}
+        aria-describedby={error || status ? errorId : undefined}
         data-win-field={field}
         value={text ?? (Number.isFinite(value) ? value : "")}
         min={min}
@@ -475,7 +477,15 @@ function Whole({
           }
         }}
       />
-      <FieldError id={errorId}>{error}</FieldError>
+      {error ? (
+        <FieldError id={errorId}>{error}</FieldError>
+      ) : (
+        status && (
+          <small id={errorId} role="status">
+            {status}
+          </small>
+        )
+      )}
     </label>
   );
 }
@@ -587,6 +597,7 @@ export function RuleFields({
   canRemove,
   committedMinimum,
   recoveryActions,
+  pending,
 }: {
   rule: Rule;
   symbols: readonly LinesSymbol[];
@@ -600,6 +611,7 @@ export function RuleFields({
   canRemove: boolean;
   committedMinimum: number | undefined;
   recoveryActions?: ReactNode;
+  pending?: boolean;
 }) {
   const phone = usePhoneLayout();
   const minimumErrorId = useId();
@@ -772,6 +784,7 @@ export function RuleFields({
             min={0}
             max={65535}
             value={rule.priority}
+            status={pending ? "Unapplied win rule changes." : undefined}
             change={(priority) => change({ priority })}
           />
           {recoveryActions && (

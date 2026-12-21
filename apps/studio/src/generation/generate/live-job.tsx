@@ -1,3 +1,4 @@
+import { createPortal } from "react-dom";
 import { SegmentedPanel } from "../../stage-kit/segmented";
 import { GenerateHeader } from "../actions";
 import type { StudioDraft } from "../../model/draft";
@@ -34,6 +35,7 @@ import type { SavedGenerationRun } from "../../runs/selection";
 import {
   PoolImpactContent,
   RetainedWeightInspector,
+  useWeightInspectorPlacement,
 } from "../weight-inspector";
 import type {
   WeightInspectorSnapshot,
@@ -155,6 +157,7 @@ export function LiveJob({
   onPlaytest?: (() => void) | undefined;
 }) {
   const selection = useGenerationSelection();
+  const weights = useWeightInspectorPlacement();
   const { active: stageActive, openInspector } = useStageInspector();
   const run = useLiveGeneration(live, owner, (ref) => {
     selection?.remember(ref);
@@ -481,17 +484,7 @@ export function LiveJob({
                       />
                     </div>
                   </details>
-                  <RetainedWeightInspector
-                    active={railMode === "weights"}
-                    run={selection.current}
-                    owner={selection.owner}
-                    initialTarget={weightTarget}
-                    onInspectChange={onInspectChange}
-                    onSaved={(run, report) => {
-                      onSavedWeights(run, report);
-                      if (terminal) forget();
-                    }}
-                  />
+                  <div ref={weights.mount} />
                 </div>
               )
             ) : (
@@ -565,6 +558,12 @@ export function LiveJob({
           hidden={railMode !== "weights"}
           inert={railMode !== "weights"}
         >
+          <div ref={weights.mount} />
+        </section>
+      )}
+      {canInspectWeights &&
+        selection?.current &&
+        createPortal(
           <RetainedWeightInspector
             active={railMode === "weights"}
             run={selection.current}
@@ -575,9 +574,9 @@ export function LiveJob({
               onSavedWeights(run, report);
               if (terminal) forget();
             }}
-          />
-        </section>
-      )}
+          />,
+          weights.target,
+        )}
     </>
   );
 }

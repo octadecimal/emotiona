@@ -1,4 +1,4 @@
-import { applyWinRules, openRulesGrid, openWinRule } from "./studio-panels";
+import { applyWinRules, openWinRule } from "./studio-panels";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import {
@@ -109,14 +109,6 @@ test("co-evolves Ways Win Rules and Grid Effects refill + Collect coin weights c
   await page.goto("/");
   await page.getByRole("button", { name: "Start 5×3 Lines" }).click();
 
-  // Configure Ways win rule.
-  await page.getByRole("button", { name: "Win rules", exact: true }).click();
-  await openRulesGrid(page);
-  await page.getByRole("button", { name: "Enable custom layout" }).click();
-  await openWinRule(page, /Line wins/u);
-  await page.getByLabel("Match type").selectOption("ways");
-  await applyWinRules(page);
-
   // Enable Grid Effects and add a Collect coin action.
   await page.getByRole("button", { name: "Features", exact: true }).click();
   await page.getByRole("button", { name: "Enable Grid Effects" }).click();
@@ -136,6 +128,12 @@ test("co-evolves Ways Win Rules and Grid Effects refill + Collect coin weights c
   await expect(
     page.getByRole("group", { name: "2. Collect weighted coins" }),
   ).toBeVisible();
+
+  // Grid Effects makes topology rule types available in the base game.
+  await page.getByRole("button", { name: "Win rules", exact: true }).click();
+  const rule = await openWinRule(page, /Line wins/u);
+  await rule.getByLabel("Match type").selectOption("ways");
+  await applyWinRules(page);
 
   await openStage(page, "Optimize");
   await openOptimizeTuning(page);

@@ -6,6 +6,7 @@ import {
   isPhoneViewport,
   openAccountMenu,
   openDraftMenu,
+  openStage,
   playtestTrigger,
   utilityPanel,
 } from "./studio-panels";
@@ -50,6 +51,7 @@ test("focuses same-stage destinations after the palette closes", async ({
   await source?.dispose();
 
   if (!isPhoneViewport(page)) {
+    await openStage(page, "Targets");
     await page.getByRole("tab", { name: "Preview" }).click();
     await page.keyboard.press("Control+k");
     await search(page).fill("diamond");

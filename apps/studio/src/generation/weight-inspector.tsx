@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { multiplier } from "../model/live-mix-display";
 import {
   generationMessage,
@@ -258,6 +258,18 @@ export function PoolImpactContent({
       </div>
     </div>
   );
+}
+
+// Move the editor between its rail and tablet slot without dropping a draft.
+export function useWeightInspectorPlacement() {
+  const [target] = useState(() => document.createElement("div"));
+  const mount = useCallback(
+    (parent: HTMLDivElement | null) => {
+      if (parent && target.parentElement !== parent) parent.append(target);
+    },
+    [target],
+  );
+  return { target, mount };
 }
 
 type RetainedWeightInspectorProps = Parameters<typeof WeightInspector>[0] & {

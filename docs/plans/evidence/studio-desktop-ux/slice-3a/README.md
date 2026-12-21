@@ -1,6 +1,6 @@
 # Preview on stage change
 
-The paired screenshots use the approved Draft 1 and live Studio at 1280×720, 1440×900, 1920×1080 and 390×844.
+The pairs show Studio and the approved Draft 1 at 1280×720, 1440×900, 1920×1080 and 390×844. The mockup’s review toolbar is hidden. The editor scrolls to Priority for the pending and invalid states.
 
 | Width | State | Comparison |
 | --- | --- | --- |
@@ -24,10 +24,11 @@ The paired screenshots use the approved Draft 1 and live Studio at 1280×720, 14
 | 390 | Pending Priority | [Studio](390-rules-studio.png) · [Draft 1](390-rules-draft.png) |
 | 390 | Invalid Priority | [Studio](390-invalid-studio.png) · [Draft 1](390-invalid-draft.png) |
 | 390 | Pending actions from Preview | [Studio](390-recover-preview-studio.png) · [Draft 1](390-recover-preview-draft.png) |
+| 390 | Pending edit started outside the sheet | [Studio](390-pending-dock-studio.png) |
 
 ## Differences
 
-- Studio uses its existing shell, sample data, preview controls and Win rules form. Draft 1 uses a simulation, including its Math registry fixture and an illustrative Preview jump.
-- On phone, Studio puts the actions immediately after Priority when that field is visible. While Preview, Matches or closed More settings hide the editor actions, the sheet also provides a recovery row above Done. Draft 1 keeps the actions beside the input only.
-- Studio applies a valid rule and provides undo. Draft 1 simulates applying and discarding.
-Studio uses its existing sticky Done control in the scrolling sheet. The draft places Done outside the scrolling form. The phone Priority captures scroll the inline actions fully into view.
+- Studio uses its existing shell, data, Preview controls and Win rules form. Draft 1 also illustrates a Math registry entry and a Preview jump.
+- The phone sheet provides recovery above Done when Preview, Matches or collapsed More settings hides Priority. It names the Priority range and location when invalid input is hidden. When an edit starts outside the sheet, the phone dock keeps the same two actions reachable. Draft 1 illustrates recovery only beside Priority.
+- The phone keeps its sticky Done control with an opaque background when disabled. Draft 1 places Done outside its scrolling form.
+- Studio commits the valid rule with undo support. Draft 1 simulates applying and discarding.
