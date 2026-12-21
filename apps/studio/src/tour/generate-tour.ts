@@ -408,7 +408,7 @@ export const generateSteps: readonly TourStepDef[] = [
       const toggle = ctx.resolveTarget('[data-tour="generate-weights-toggle"]');
       if (
         !ctx.resolveTarget('[data-tour="generate-weight-inspector"]') &&
-        toggle?.getAttribute("aria-expanded") !== "true"
+        toggle?.getAttribute("aria-selected") !== "true"
       ) {
         toggle?.click();
       }

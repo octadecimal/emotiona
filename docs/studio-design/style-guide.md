@@ -254,6 +254,7 @@ Use a 3px mint line for step progress. The live tour puts the stage and step in 
 ### Segmented controls and section strip
 
 - **Segmented:** a well with a `--color-line` border and 2px padding. The chosen segment is raised, with a 2px mint inner edge at the bottom, including multiline choices. Use `SegmentedRadioGroup` for values and `SegmentedTabs` for panel switches such as Features’ Flow, Rules and Test. Connect each tab to its panel. Arrow keys select and focus the next enabled choice and wrap at the ends. Only draft edits enter undo history.
+- **Inspector sub-tabs:** flat, equal-width tabs on a continuous hairline. The selected label is bold with a 2px mint edge along its tab. Use `InspectorTabs` with linked panels, leaving hidden panels mounted and inert. Left and Right select and focus enabled tabs, and Home and End jump to the first and last enabled tab. Use 44px controls in the phone sheet. The shell's utility tabs keep their raised selection.
 - **Section strip (phone):** 36px pills on the panel tone. The chosen pill is raised, strong-outlined, with the same mint edge.
 
 ### Chips

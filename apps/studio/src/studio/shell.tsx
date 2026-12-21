@@ -219,6 +219,10 @@ export function StudioShell<Draft>({
       registry.capabilities.has(capability),
     ) ?? true;
   const registeredPanels = panelOrder.filter((id) => registry.panels[id]);
+  const canRecoverPending = useCallback(
+    () => hasStagePendingRecovery(registry, { draft, stage, available }),
+    [registry, draft, stage, available],
+  );
   const firstPanel = registeredPanels.find(panelAvailable);
   const {
     phone,
@@ -236,6 +240,7 @@ export function StudioShell<Draft>({
     draft,
     firstPanel,
     pending,
+    canRecoverPending,
     setDraftMenuOpen,
     setPreferencesOpen,
   });
@@ -361,10 +366,6 @@ export function StudioShell<Draft>({
     [draft, phone],
   );
 
-  const canRecoverPending = useCallback(
-    () => hasStagePendingRecovery(registry, { draft, stage, available }),
-    [registry, draft, stage, available],
-  );
   const {
     openInspector,
     closeInspector,

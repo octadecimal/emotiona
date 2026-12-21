@@ -1,5 +1,6 @@
+import { InspectorTabs, SegmentedPanel } from "../../stage-kit/segmented";
 import { Skeleton } from "../../stage-kit/skeleton";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import type { ReactNode } from "react";
 import { linesAuthoringJson } from "../../model/lines-draft";
 import type { LinesDraft } from "../../model/lines-draft";
@@ -40,7 +41,6 @@ import type {
 } from "./grouping";
 import {
   Bar,
-  BreakdownTabs,
   EmptyBreakdown,
   EventButtons,
   Exact,
@@ -113,6 +113,7 @@ export function BreakdownInspector({
   inspect?: Inspect;
   runDetails?: ReactNode;
 }) {
+  const tabsId = useId();
   const sel = state?.selection;
   const eventMatchesView =
     !sel?.inspectorView || sel.inspectorView === state?.view;
@@ -144,21 +145,59 @@ export function BreakdownInspector({
       className="breakdown-inspector"
       data-event={tab === "event" || undefined}
     >
-      <div className="breakdown-inspector-tabs">
-        <BreakdownTabs
-          label="Breakdown inspector views"
-          value={tab}
-          options={[
-            { id: "details", label: detailLabel },
-            { id: "event", label: "Event" },
-            ...(runDetails
-              ? [{ id: "run", label: "Run details" } as const]
-              : []),
-          ]}
-          select={onSelectTab}
-        />
-      </div>
-      {tab === "event" ? (
+      <InspectorTabs
+        ariaLabel="Breakdown inspector views"
+        tabsId={tabsId}
+        value={tab}
+        onChange={onSelectTab}
+        options={[
+          { value: "details", label: detailLabel },
+          { value: "event", label: "Event" },
+          ...(runDetails
+            ? [{ value: "run", label: "Run details" } as const]
+            : []),
+        ]}
+      />
+      <SegmentedPanel tabsId={tabsId} name="details" active={tab === "details"}>
+        {!state || !report ? (
+          <Skeleton label="Reading breakdown details" />
+        ) : state.view === "Symbols & Lines" ? (
+          <AttributionDetails
+            report={report}
+            draft={draft}
+            selection={state.selection}
+            inspect={inspect}
+            onDimensionChange={onDimensionChange}
+          />
+        ) : state.view === "Features" ? (
+          <FeatureDetails
+            report={report}
+            draft={draft}
+            selected={state.selection.selectedFeature}
+            inspect={inspect}
+            onOpenCompare={onOpenCompare}
+          />
+        ) : state.selection.poolView === "experiences" ? (
+          <ExperienceDetails
+            report={report}
+            fingerprint={state.selection.selectedExperience}
+            inspect={inspect}
+          />
+        ) : (
+          <RangeDetails
+            report={report}
+            analysis={analysis}
+            payout={state.payout}
+            selected={
+              state.payout && state.selection.poolView === "natural"
+                ? rangeIndexFor(BigInt(state.payout), analysis.wager)
+                : state.selection.selectedPoolRange
+            }
+            onInspectPayouts={onInspectPayouts}
+          />
+        )}
+      </SegmentedPanel>
+      <SegmentedPanel tabsId={tabsId} name="event" active={tab === "event"}>
         <>
           <button
             className="button breakdown-event-back"
@@ -167,7 +206,7 @@ export function BreakdownInspector({
           >
             ‹ Back to {detailLabel.toLowerCase()}
           </button>
-          {reference && report ? (
+          {tab === "event" && reference && report ? (
             <EventInspector
               key={reference.ordinal + "/" + reference.sequence}
               selection={selection}
@@ -184,44 +223,11 @@ export function BreakdownInspector({
             </EmptyBreakdown>
           )}
         </>
-      ) : tab === "run" ? (
-        runDetails
-      ) : !state || !report ? (
-        <Skeleton label="Reading breakdown details" />
-      ) : state.view === "Symbols & Lines" ? (
-        <AttributionDetails
-          report={report}
-          draft={draft}
-          selection={state.selection}
-          inspect={inspect}
-          onDimensionChange={onDimensionChange}
-        />
-      ) : state.view === "Features" ? (
-        <FeatureDetails
-          report={report}
-          draft={draft}
-          selected={state.selection.selectedFeature}
-          inspect={inspect}
-          onOpenCompare={onOpenCompare}
-        />
-      ) : state.selection.poolView === "experiences" ? (
-        <ExperienceDetails
-          report={report}
-          fingerprint={state.selection.selectedExperience}
-          inspect={inspect}
-        />
-      ) : (
-        <RangeDetails
-          report={report}
-          analysis={analysis}
-          payout={state.payout}
-          selected={
-            state.payout && state.selection.poolView === "natural"
-              ? rangeIndexFor(BigInt(state.payout), analysis.wager)
-              : state.selection.selectedPoolRange
-          }
-          onInspectPayouts={onInspectPayouts}
-        />
+      </SegmentedPanel>
+      {runDetails && (
+        <SegmentedPanel tabsId={tabsId} name="run" active={tab === "run"}>
+          {runDetails}
+        </SegmentedPanel>
       )}
     </div>
   );

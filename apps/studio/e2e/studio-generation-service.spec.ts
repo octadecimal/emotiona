@@ -494,9 +494,9 @@ function inspectArchive(
 async function openExportSettings(page: Page) {
   await openUtilityPanel(page, "Inspector");
   const settings = utilityPanel(page, "Export settings");
-  const tabs = settings.getByRole("group", { name: "Export inspector view" });
+  const tabs = settings.getByRole("tablist", { name: "Export inspector view" });
   if (await tabs.isVisible()) {
-    await tabs.getByRole("button", { name: "Package", exact: true }).click();
+    await tabs.getByRole("tab", { name: "Package", exact: true }).click();
   }
   return settings;
 }
@@ -977,8 +977,8 @@ test("refines a real 197-of-200 payout without moving its exact mass", async ({
   await page.getByRole("button", { name: /Quick start/u }).click();
   await openStage(page, "Generate");
   const weightsTab = page
-    .getByRole("group", { name: "Inspector views" })
-    .getByRole("button", { name: "Weights" });
+    .getByRole("tablist", { name: "Inspector views" })
+    .getByRole("tab", { name: "Weights" });
   if (!(await weightsTab.isVisible().catch(() => false))) {
     await page
       .getByRole("region", { name: "Live search" })
@@ -1102,8 +1102,8 @@ test("refines a real 197-of-200 payout without moving its exact mass", async ({
   await save.click();
   await expect(inspector.getByRole("alert")).toHaveText("Test response lost");
   await page
-    .getByRole("group", { name: "Inspector views" })
-    .getByRole("button", { name: "Bucket" })
+    .getByRole("tablist", { name: "Inspector views" })
+    .getByRole("tab", { name: "Bucket" })
     .click();
   await weightsTab.click();
   await inspector.getByLabel("Payout range").selectOption("900000000");
@@ -1127,7 +1127,9 @@ test("refines a real 197-of-200 payout without moving its exact mass", async ({
     }),
   ).toMatchObject({ status: 409 });
   await expect(
-    page.getByText("Saved a new result. Verify it before export."),
+    page
+      .getByRole("status")
+      .filter({ hasText: "Saved a new result. Verify it before export." }),
   ).toBeVisible();
   await expect(
     inspector
@@ -1210,7 +1212,7 @@ test("refines a real 197-of-200 payout without moving its exact mass", async ({
   ).toBeVisible();
   await openUtilityPanel(page, "Inspector");
   const rangeInspector = utilityPanel(page, "Range inspector");
-  await rangeInspector.getByRole("button", { name: "Run details" }).click();
+  await rangeInspector.getByRole("tab", { name: "Run details" }).click();
   await expect(rangeInspector.getByRole("code")).toHaveText([refined]);
   await closePhonePanelSheet(page);
   await openStage(page, "Export");
@@ -1288,8 +1290,8 @@ test("refines a real 197-of-200 payout without moving its exact mass", async ({
 
   await openStage(page, "Generate");
   const runTabAfter = page
-    .getByRole("group", { name: "Inspector views" })
-    .getByRole("button", { name: "Run" });
+    .getByRole("tablist", { name: "Inspector views" })
+    .getByRole("tab", { name: "Run" });
   if (!(await runTabAfter.isVisible().catch(() => false))) {
     await page
       .getByRole("region", { name: "Live search" })

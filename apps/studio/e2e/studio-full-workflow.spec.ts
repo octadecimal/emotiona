@@ -91,8 +91,8 @@ async function startAndPause(page: Page) {
     const savedRegion = page.getByRole("region", { name: "Saved results" });
     if (!(await savedRegion.isVisible().catch(() => false))) {
       const runTab = page
-        .getByRole("group", { name: "Inspector views" })
-        .getByRole("button", { name: "Run" });
+        .getByRole("tablist", { name: "Inspector views" })
+        .getByRole("tab", { name: "Run" });
       if (await runTab.isVisible().catch(() => false)) {
         await runTab.click();
       } else {

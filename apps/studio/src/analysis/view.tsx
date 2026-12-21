@@ -1,3 +1,4 @@
+import { InspectorTabs, SegmentedPanel } from "../stage-kit/segmented";
 import { useCallback, useId, useMemo, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
 import { useDisplayFormatters } from "../preferences/format";
@@ -1256,7 +1257,8 @@ function RangeInspectorBody({
   runId: string | undefined;
 }) {
   const payout = usePayoutText();
-  const [details, setDetails] = useState(false);
+  const tabsId = useId();
+  const [tab, setTab] = useState<"details" | "run">("details");
   const [replay, setReplay] = useState<number | null>(null);
   const { final } = analysis;
   const bounds = useMemo(() => rangesForWager(final.wager), [final.wager]);
@@ -1314,31 +1316,20 @@ function RangeInspectorBody({
   }
   return (
     <div className="analysis-inspector-body result-inspector">
-      <div
-        className="result-inspector-tabs"
-        role="group"
-        aria-label="Run inspector views"
-      >
-        <button
-          type="button"
-          className="button"
-          aria-pressed={!details}
-          onClick={() => setDetails(false)}
-        >
-          {selectedPayout === null ? "Range" : "Payout"}
-        </button>
-        <button
-          type="button"
-          className="button"
-          aria-pressed={details}
-          onClick={() => setDetails(true)}
-        >
-          Run details
-        </button>
-      </div>
-      {details ? (
-        <RunDetails analysis={analysis} runId={runId} />
-      ) : (
+      <InspectorTabs
+        ariaLabel="Run inspector views"
+        tabsId={tabsId}
+        value={tab}
+        onChange={setTab}
+        options={[
+          {
+            value: "details",
+            label: selectedPayout === null ? "Range" : "Payout",
+          },
+          { value: "run", label: "Run details" },
+        ]}
+      />
+      <SegmentedPanel tabsId={tabsId} name="details" active={tab === "details"}>
         <>
           <div className="result-inspector-title">
             <i
@@ -1520,7 +1511,10 @@ function RangeInspectorBody({
             {view === "Distribution" ? "Overview" : "All payouts →"}
           </button>
         </>
-      )}
+      </SegmentedPanel>
+      <SegmentedPanel tabsId={tabsId} name="run" active={tab === "run"}>
+        <RunDetails analysis={analysis} runId={runId} />
+      </SegmentedPanel>
     </div>
   );
 }
@@ -1538,33 +1532,29 @@ function SampleInspector({
   runId: string | undefined;
   children: ReactNode;
 }) {
-  const [details, setDetails] = useState(false);
+  const tabsId = useId();
+  const [tab, setTab] = useState<"details" | "run">("details");
   return (
     <div className="sample-inspector">
-      <div className="ui-segments" role="group" aria-label="Sample inspector">
-        <button
-          type="button"
-          aria-pressed={!details}
-          onClick={() => setDetails(false)}
-        >
-          {title}
-        </button>
-        <button
-          type="button"
-          aria-pressed={details}
-          onClick={() => setDetails(true)}
-        >
-          Run details
-        </button>
-      </div>
-      {details ? (
+      <InspectorTabs
+        ariaLabel="Sample inspector"
+        tabsId={tabsId}
+        value={tab}
+        onChange={setTab}
+        options={[
+          { value: "details", label: title },
+          { value: "run", label: "Run details" },
+        ]}
+      />
+      <SegmentedPanel tabsId={tabsId} name="details" active={tab === "details"}>
+        {children}
+      </SegmentedPanel>
+      <SegmentedPanel tabsId={tabsId} name="run" active={tab === "run"}>
         <div className="analysis-inspector-body">
           <SampleRunDetails state={state} />
           <RunDetails analysis={analysis} runId={runId} />
         </div>
-      ) : (
-        children
-      )}
+      </SegmentedPanel>
     </div>
   );
 }

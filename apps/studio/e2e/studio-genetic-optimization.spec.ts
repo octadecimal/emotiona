@@ -317,8 +317,8 @@ test("supports clean Lattice (BFS) mode coexistence alongside Genetic (GA)", asy
     await page.locator('[data-tour="optimize-priorities-trigger"]').click();
   } else {
     await page
-      .getByRole("group", { name: "Inspector views" })
-      .getByRole("button", { name: "Tuning", exact: true })
+      .getByRole("tablist", { name: "Inspector views" })
+      .getByRole("tab", { name: "Tuning", exact: true })
       .click();
   }
   await page.getByRole("button", { name: "Genetic (GA)", exact: true }).click();

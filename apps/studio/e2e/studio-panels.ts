@@ -249,8 +249,13 @@ export async function applyWinRules(page: Page): Promise<void> {
 
 export async function openRuleMatches(page: Page): Promise<Locator> {
   await closePhonePanelSheet(page);
-  await page.getByRole("button", { name: /^Matches/u }).click();
+  if (isPhoneViewport(page)) {
+    await page.getByRole("button", { name: /^Matches/u }).click();
+  }
   const panel = await openUtilityPanel(page, "Inspector");
+  if (!isPhoneViewport(page)) {
+    await panel.getByRole("tab", { name: "Matches", exact: true }).click();
+  }
   return panel.getByRole("region", { name: "Evaluation trace" });
 }
 

@@ -413,18 +413,14 @@ test("previews Draft and verified v8 Run PAR sheets, downloads formats, and trig
 
   // 4. Verify SHA-256 verified Markdown, CSV, and HTML downloads
   const runInspector = await openParSheetInspector(page);
-  await runInspector
-    .getByRole("button", { name: "Package settings", exact: true })
-    .click();
+  await runInspector.getByRole("tab", { name: "Package", exact: true }).click();
   const reportOption = runInspector.getByRole("checkbox", {
     name: "Math report",
   });
   await reportOption.uncheck();
   await expect(reportOption).not.toBeChecked();
   await reportOption.check();
-  await runInspector
-    .getByRole("button", { name: "PAR sheet settings" })
-    .click();
+  await runInspector.getByRole("tab", { name: "PAR sheet" }).click();
 
   const [mdDownload] = await Promise.all([
     page.waitForEvent("download"),

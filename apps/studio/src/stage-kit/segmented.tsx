@@ -24,7 +24,8 @@ function Segments<T extends string | number>({
   className,
   tourTarget,
   tabsId,
-}: SegmentsProps<T> & { tabsId?: string }) {
+  appearance = "ui-segmented",
+}: SegmentsProps<T> & { tabsId?: string; appearance?: string }) {
   const enabled = options.filter((option) => !option.disabled);
   const tabStop =
     enabled.find((option) => option.value === value) ?? enabled[0];
@@ -75,7 +76,7 @@ function Segments<T extends string | number>({
     <div
       role={tabsId ? "tablist" : "radiogroup"}
       aria-label={ariaLabel}
-      className={className ? `ui-segmented ${className}` : "ui-segmented"}
+      className={className ? `${appearance} ${className}` : appearance}
       data-tour={tourTarget}
     >
       {options.map((option) => {
@@ -116,6 +117,12 @@ export function SegmentedTabs<T extends string>(
   props: SegmentsProps<T> & { tabsId: string },
 ) {
   return <Segments {...props} />;
+}
+
+export function InspectorTabs<T extends string>(
+  props: SegmentsProps<T> & { tabsId: string },
+) {
+  return <Segments {...props} appearance="studio-inspector-subtabs" />;
 }
 
 export function SegmentedPanel({

@@ -370,8 +370,8 @@ test("replays Free Spins and a capped cascade from signed-in Studio downloads", 
   );
   if (!isPhoneViewport(page)) {
     await page
-      .getByRole("group", { name: "Export inspector view" })
-      .getByRole("button", { name: "Event", exact: true })
+      .getByRole("tablist", { name: "Export inspector view" })
+      .getByRole("tab", { name: "Event", exact: true })
       .click();
     await expect(page.getByText("No event selected")).toBeVisible();
   }

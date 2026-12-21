@@ -422,26 +422,6 @@
   gap: 14px;
   min-width: 0;
 }
-.breakdown-inspector-tabs {
-  margin-bottom: 2px;
-}
-.breakdown-inspector-tabs .breakdown-tabs {
-  border: 0;
-  border-bottom: 1px solid var(--color-line);
-  border-radius: 0;
-  padding: 0;
-  background: none;
-}
-.studio-preview .breakdown-inspector-tabs .breakdown-tabs button {
-  min-height: 36px;
-  border-radius: 0;
-}
-.studio-preview
-  .breakdown-inspector-tabs
-  .breakdown-tabs
-  button[aria-pressed="true"] {
-  background: none;
-}
 .breakdown-inspector-heading {
   display: flex;
   align-items: center;
@@ -681,9 +661,6 @@
 }
 
 @media (max-width: 899px) {
-  .breakdown-inspector[data-event] .breakdown-inspector-tabs {
-    display: none;
-  }
   .breakdown-inspector[data-event] .breakdown-event-back {
     display: inline-flex;
   }
@@ -821,9 +798,6 @@
   .breakdown-natural-rows .breakdown-row > :last-child {
     grid-column: 2;
     grid-row: 1;
-  }
-  .studio-preview .breakdown-inspector-tabs .breakdown-tabs button {
-    min-height: var(--control-height);
   }
   .breakdown-inspector-action {
     justify-self: stretch;

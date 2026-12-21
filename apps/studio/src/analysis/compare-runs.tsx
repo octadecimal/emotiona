@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { InspectorTabs, SegmentedPanel } from "../stage-kit/segmented";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useAnalyzeViewActions } from "../model/analyze-actions";
 import { bucketColor } from "../model/bucket-color";
 import type { StudioDraft } from "../model/draft";
@@ -146,43 +154,44 @@ export function CompareRunsInspector({
   state: CompareRunsInspectorState | null;
   onOpenSweep: () => void;
 }) {
-  const [provenance, setProvenance] = useState(false);
+  const tabsId = useId();
+  const [view, setView] = useState<"differences" | "provenance">("differences");
+  const tab = state ? view : "differences";
   const [other, setOther] = useState(false);
   const tabs = (
-    <div className="ui-segments" role="group" aria-label="Comparison inspector">
-      <button
-        type="button"
-        aria-pressed={!provenance}
-        onClick={() => setProvenance(false)}
-      >
-        Differences
-      </button>
-      <button
-        type="button"
-        aria-pressed={provenance}
-        disabled={!state}
-        onClick={() => setProvenance(true)}
-      >
-        Provenance
-      </button>
-    </div>
+    <InspectorTabs
+      ariaLabel="Comparison inspector"
+      tabsId={tabsId}
+      value={tab}
+      onChange={setView}
+      options={[
+        { value: "differences", label: "Differences" },
+        { value: "provenance", label: "Provenance", disabled: !state },
+      ]}
+    />
   );
   if (!state) {
     return (
       <div className="analysis-inspector-body">
         {tabs}
-        <h2>No comparison yet</h2>
-        <p>
-          Select another saved generation run and compare it against your
-          baseline to inspect configuration and RTP changes.
-        </p>
-        <button
-          type="button"
-          className="button button-secondary"
-          onClick={onOpenSweep}
-        >
-          Open Parameter sweep
-        </button>
+        <SegmentedPanel tabsId={tabsId} name="differences" active={true}>
+          {" "}
+          <h2>No comparison yet</h2>
+          <p>
+            Select another saved generation run and compare it against your
+            baseline to inspect configuration and RTP changes.
+          </p>
+          <button
+            type="button"
+            className="button button-secondary"
+            onClick={onOpenSweep}
+          >
+            Open Parameter sweep
+          </button>
+        </SegmentedPanel>
+        <SegmentedPanel tabsId={tabsId} name="provenance" active={false}>
+          {null}
+        </SegmentedPanel>{" "}
       </div>
     );
   }
@@ -196,30 +205,11 @@ export function CompareRunsInspector({
   return (
     <div className="analysis-inspector-body">
       {tabs}
-      {provenance ? (
-        <>
-          <div className="ui-segments" role="group" aria-label="Run provenance">
-            <button
-              type="button"
-              aria-pressed={!other}
-              onClick={() => setOther(false)}
-            >
-              Baseline
-            </button>
-            <button
-              type="button"
-              aria-pressed={other}
-              onClick={() => setOther(true)}
-            >
-              Other run
-            </button>
-          </div>
-          <RunDetails
-            label={other ? "Other run" : "Baseline"}
-            evidence={other ? compared : baseline}
-          />
-        </>
-      ) : (
+      <SegmentedPanel
+        tabsId={tabsId}
+        name="differences"
+        active={tab === "differences"}
+      >
         <>
           <h2>What differs</h2>
           <p>
@@ -274,12 +264,40 @@ export function CompareRunsInspector({
           <button
             type="button"
             className="button button-secondary sample-phone"
-            onClick={() => setProvenance(true)}
+            onClick={() => setView("provenance")}
           >
             Provenance of both runs
           </button>
         </>
-      )}
+      </SegmentedPanel>
+      <SegmentedPanel
+        tabsId={tabsId}
+        name="provenance"
+        active={tab === "provenance"}
+      >
+        <>
+          <div className="ui-segments" role="group" aria-label="Run provenance">
+            <button
+              type="button"
+              aria-pressed={!other}
+              onClick={() => setOther(false)}
+            >
+              Baseline
+            </button>
+            <button
+              type="button"
+              aria-pressed={other}
+              onClick={() => setOther(true)}
+            >
+              Other run
+            </button>
+          </div>
+          <RunDetails
+            label={other ? "Other run" : "Baseline"}
+            evidence={other ? compared : baseline}
+          />
+        </>
+      </SegmentedPanel>
     </div>
   );
 }

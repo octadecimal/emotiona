@@ -776,8 +776,8 @@ describe("Export single right-rail, Readiness split, Package cards, and SVG Roun
     expect(within(files).queryByText("visual-kit.json")).toBeNull();
     await user.click(
       within(
-        screen.getByRole("group", { name: "Export inspector view" }),
-      ).getByRole("button", { name: "Package" }),
+        screen.getByRole("tablist", { name: "Export inspector view" }),
+      ).getByRole("tab", { name: "Package" }),
     );
     await user.click(screen.getByRole("checkbox", { name: "Visual kit" }));
     expect(within(files).getByText("visual-kit.json")).toBeVisible();

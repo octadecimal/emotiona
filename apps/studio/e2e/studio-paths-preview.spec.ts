@@ -383,3 +383,66 @@ test("saves a disabled line, immediate rule direction and custom theme color tog
   await page.getByRole("button", { name: /^Accent #/u }).click();
   await expect(page.getByLabel("Accent hex")).toHaveValue("#2255a2");
 });
+
+test("Win rules sub-tabs retain pending priority through sheet rotation", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openPaths(page);
+  await page
+    .getByRole("button", { name: "Test in Win rules", exact: true })
+    .click();
+
+  const opener = page
+    .getByRole("group", { name: "Win rules", exact: true })
+    .getByRole("button", { name: /Line wins/u });
+  await opener.click();
+  const tabs = page.getByRole("tablist", { name: "Win rules inspector views" });
+  const settings = tabs.getByRole("tab", { name: "Rule settings" });
+  const matches = tabs.getByRole("tab", { name: "Matches" });
+  const matchPanel = page.getByRole("tabpanel", {
+    name: "Matches",
+    exact: true,
+  });
+  const priority = page
+    .getByRole("tabpanel", { name: "Rule settings" })
+    .getByLabel("Priority");
+  expect((await settings.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+
+  await page
+    .getByRole("tabpanel", { name: "Rule settings" })
+    .getByText("More settings", { exact: true })
+    .click();
+  await priority.fill("12");
+  await settings.press("End");
+  await expect(matches).toBeFocused();
+  await expect(matchPanel).toBeVisible();
+
+  await page.setViewportSize({ width: 844, height: 390 });
+  await openUtilityPanel(page, "Inspector");
+  await expect(matches).toHaveAttribute("aria-selected", "true");
+  await matches.press("Home");
+  await expect(settings).toBeFocused();
+  await expect(priority).toHaveValue("12");
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  const inspector = await openUtilityPanel(page, "Inspector");
+  await expect(
+    inspector.getByRole("tab", { name: "Rule settings" }),
+  ).toHaveAttribute("aria-selected", "true");
+  await expect(priority).toHaveValue("12");
+});
+
+test("Done returns focus to the Win rules sheet opener", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openPaths(page);
+  await page
+    .getByRole("button", { name: "Test in Win rules", exact: true })
+    .click();
+  const opener = page
+    .getByRole("group", { name: "Win rules", exact: true })
+    .getByRole("button", { name: /Line wins/u });
+  await opener.click();
+  await closePhonePanelSheet(page);
+  await expect(opener).toBeFocused();
+});

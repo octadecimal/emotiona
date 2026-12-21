@@ -9,12 +9,14 @@ export function usePanels<Draft>({
   draft,
   firstPanel,
   pending,
+  canRecoverPending,
   setDraftMenuOpen,
   setPreferencesOpen,
 }: {
   draft: StudioDraft<Draft>;
   firstPanel: Panel | undefined;
   pending: boolean;
+  canRecoverPending: () => boolean;
   setDraftMenuOpen: Dispatch<SetStateAction<boolean>>;
   setPreferencesOpen: Dispatch<SetStateAction<boolean>>;
 }) {
@@ -47,8 +49,11 @@ export function usePanels<Draft>({
     pendingStageFocus.current = focusedStage ?? null;
 
     const closingMountedPanel = nextPhone && panelRef.current !== null;
+    const keepPendingPanel =
+      closingMountedPanel && draft.pending.get() && canRecoverPending();
     if (
       closingMountedPanel &&
+      !keepPendingPanel &&
       draft.pending.get() &&
       pendingSourceRef.current !== "stage"
     ) {
@@ -60,8 +65,8 @@ export function usePanels<Draft>({
     setPreferencesOpen(false);
     if (nextPhone) {
       if (!draft.pending.get()) draft.finishEdit();
-      setPhoneSheetOpen(false);
-      setPanel(null);
+      setPhoneSheetOpen(keepPendingPanel);
+      if (!keepPendingPanel) setPanel(null);
     } else {
       setPhoneSheetOpen(false);
     }

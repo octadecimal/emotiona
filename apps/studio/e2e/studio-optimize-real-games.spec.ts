@@ -25,8 +25,8 @@ async function openOptimizeTuning(page: Page) {
     return;
   }
   const tuningTab = page
-    .getByRole("group", { name: "Inspector views" })
-    .getByRole("button", { name: "Tuning", exact: true });
+    .getByRole("tablist", { name: "Inspector views" })
+    .getByRole("tab", { name: "Tuning", exact: true });
   if (await tuningTab.isVisible()) {
     await tuningTab.click();
     return;

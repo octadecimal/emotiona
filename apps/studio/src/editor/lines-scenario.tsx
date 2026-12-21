@@ -1,4 +1,5 @@
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { InspectorTabs, SegmentedPanel } from "../stage-kit/segmented";
+import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import type { GridDimensions } from "../round-contract/composed";
 import { isActive } from "../round-contract/topology";
 import type { Layout } from "../round-contract/topology";
@@ -266,10 +267,18 @@ export function LinesScenario({
   const [evaluation, setEvaluation] = useState<Evaluation>();
   const [ruleError, setRuleError] = useState("");
   const [selectedSymbol, selectSymbol] = useState<string>();
-  const [pane, setPane] = useState<"rule" | "grid" | "symbols" | "matches">(
+  const [pane, setCurrentPane] = useState<
+    "rule" | "grid" | "symbols" | "matches"
+  >("rule");
+  const applyError = useStudioValue(winRulesError(draft));
+  const [settingsPane, setSettingsPane] = useState<"rule" | "grid" | "symbols">(
     "rule",
   );
-  const applyError = useStudioValue(winRulesError(draft));
+  function setPane(next: typeof pane) {
+    if (next !== "matches") setSettingsPane(next);
+    setCurrentPane(next);
+  }
+  const tabsId = useId();
   const inspectorRef = useRef<HTMLDivElement>(null);
 
   const revealApplyError = useEffectEvent(() => {
@@ -911,52 +920,157 @@ export function LinesScenario({
           ref={inspectorRef}
           className="studio-path-inspector studio-win-inspector"
         >
-          {!phone && (
-            <div
-              className="studio-preview-actions studio-win-inspector-tabs"
-              role="group"
-              aria-label="Win rules inspector views"
-            >
-              <button
-                type="button"
-                className="button button-secondary"
-                aria-pressed={pane !== "matches"}
-                onClick={() => setPane("rule")}
-              >
-                Rule settings
-              </button>
-              <button
-                type="button"
-                className="button button-secondary"
-                aria-pressed={pane === "matches"}
-                onClick={() => setPane("matches")}
-              >
-                Matches
-              </button>
-            </div>
-          )}
-          {pane === "grid" ? (
-            <>
-              <h2 className="ui-heading">Grid and layout</h2>
-              <RulesGridSettings
-                draft={draft}
-                value={value}
-                resolved={resolved}
-                settings={settings}
-              />
-            </>
-          ) : pane === "symbols" ? (
-            <fieldset disabled={modeLocked}>
-              <h2 className="ui-heading">Symbol behavior</h2>
-              <SymbolEffects
-                symbols={palette}
-                settings={settings}
-                change={changeSettings}
-                selected={selectedSymbol}
-                select={selectSymbol}
-              />
-            </fieldset>
-          ) : pane === "matches" ? (
+          <InspectorTabs
+            ariaLabel="Win rules inspector views"
+            tabsId={tabsId}
+            value={pane === "matches" ? "matches" : "rule"}
+            onChange={setPane}
+            options={[
+              { value: "rule", label: "Rule settings" },
+              { value: "matches", label: "Matches" },
+            ]}
+          />
+          <SegmentedPanel
+            tabsId={tabsId}
+            name="rule"
+            active={pane !== "matches"}
+          >
+            {" "}
+            {settingsPane === "grid" ? (
+              <>
+                <h2 className="ui-heading">Grid and layout</h2>
+                <RulesGridSettings
+                  draft={draft}
+                  value={value}
+                  resolved={resolved}
+                  settings={settings}
+                />
+              </>
+            ) : settingsPane === "symbols" ? (
+              <fieldset disabled={modeLocked}>
+                <h2 className="ui-heading">Symbol behavior</h2>
+                <SymbolEffects
+                  symbols={palette}
+                  settings={settings}
+                  change={changeSettings}
+                  selected={selectedSymbol}
+                  select={selectSymbol}
+                />
+              </fieldset>
+            ) : settingsPane === "rule" ? (
+              activeRule && (
+                <>
+                  <div className="studio-win-inspector-heading">
+                    {(() => {
+                      const glyph = ruleIconSymbol(
+                        activeRule,
+                        symbols,
+                        palette,
+                      );
+                      return glyph && <SymbolGlyph symbol={glyph} />;
+                    })()}
+                    <div>
+                      <h2 className="ui-heading">
+                        {ruleTitle(activeRule, symbols)}
+                      </h2>
+                      <small>
+                        {pendingRules &&
+                        !editableWinRules(value.winRules, undefined).rules.some(
+                          ({ id }) => id === activeRule.id,
+                        )
+                          ? "Not applied"
+                          : "Enabled"}{" "}
+                        · rule {settings.rules.indexOf(activeRule) + 1}
+                      </small>
+                    </div>
+                  </div>
+                  <p>{ruleDescription(activeRule, symbols)}</p>
+                  <fieldset className="studio-win-editor" disabled={modeLocked}>
+                    <RuleFields
+                      key={activeRule.id}
+                      rule={activeRule}
+                      symbols={palette}
+                      dimensions={dimensions}
+                      layout={settings.layout}
+                      allowTopologyRules={
+                        !isDefaultDimensions(dimensions) ||
+                        Boolean(
+                          value.freeSpins ||
+                          value.holdSpin ||
+                          value.gridEffects,
+                        )
+                      }
+                      change={(patch) =>
+                        changeSettings(nextRule(settings, patch))
+                      }
+                      immediate={immediate}
+                      onRemove={() =>
+                        changeSettings({
+                          ...settings,
+                          rules: settings.rules.filter(
+                            ({ id }) => id !== activeRule.id,
+                          ),
+                        })
+                      }
+                      canRemove={settings.rules.length > 1}
+                      committedMinimum={committedRule?.minimum}
+                    >
+                      <div className="studio-win-result">
+                        <span>On the test grid</span>
+                        <b>
+                          {activeRuleAward !== undefined
+                            ? formatAmount(activeRuleAward)
+                            : "—"}
+                        </b>
+                        <p>{ruleSummary(activeRule)}</p>
+                      </div>
+                      {activeRule.kind === "line" && (
+                        <button
+                          type="button"
+                          className="studio-game-detail-row"
+                          disabled={pendingRules !== undefined}
+                          onClick={() => {
+                            closeInspector();
+                            editLines();
+                          }}
+                        >
+                          <span>Active lines</span>
+                          <b>{activeLineCount}</b>
+                          <span aria-hidden="true">›</span>
+                        </button>
+                      )}
+                      {(activeRule.kind === "line" ||
+                        activeRule.kind === "ways") && (
+                        <button
+                          type="button"
+                          className="studio-game-detail-row"
+                          disabled={pendingRules !== undefined}
+                          onClick={() => {
+                            closeInspector();
+                            openPaytable();
+                          }}
+                        >
+                          <span>Awards</span>
+                          <b>Paytable</b>
+                          <span aria-hidden="true">›</span>
+                        </button>
+                      )}
+                    </RuleFields>
+                  </fieldset>
+                  {ruleError && (
+                    <p role="alert" className="studio-path-warning">
+                      {ruleError}
+                    </p>
+                  )}
+                </>
+              )
+            ) : null}
+          </SegmentedPanel>
+          <SegmentedPanel
+            tabsId={tabsId}
+            name="matches"
+            active={pane === "matches"}
+          >
             <section
               className="studio-scenario-trace"
               aria-label="Evaluation trace"
@@ -1041,108 +1155,7 @@ export function LinesScenario({
                 </div>
               ))}
             </section>
-          ) : (
-            activeRule && (
-              <>
-                <div className="studio-win-inspector-heading">
-                  {(() => {
-                    const glyph = ruleIconSymbol(activeRule, symbols, palette);
-                    return glyph && <SymbolGlyph symbol={glyph} />;
-                  })()}
-                  <div>
-                    <h2 className="ui-heading">
-                      {ruleTitle(activeRule, symbols)}
-                    </h2>
-                    <small>
-                      {pendingRules &&
-                      !editableWinRules(value.winRules, undefined).rules.some(
-                        ({ id }) => id === activeRule.id,
-                      )
-                        ? "Not applied"
-                        : "Enabled"}{" "}
-                      · rule {settings.rules.indexOf(activeRule) + 1}
-                    </small>
-                  </div>
-                </div>
-                <p>{ruleDescription(activeRule, symbols)}</p>
-                <fieldset className="studio-win-editor" disabled={modeLocked}>
-                  <RuleFields
-                    key={activeRule.id}
-                    rule={activeRule}
-                    symbols={palette}
-                    dimensions={dimensions}
-                    layout={settings.layout}
-                    allowTopologyRules={
-                      !isDefaultDimensions(dimensions) ||
-                      Boolean(
-                        value.freeSpins || value.holdSpin || value.gridEffects,
-                      )
-                    }
-                    change={(patch) =>
-                      changeSettings(nextRule(settings, patch))
-                    }
-                    immediate={immediate}
-                    onRemove={() =>
-                      changeSettings({
-                        ...settings,
-                        rules: settings.rules.filter(
-                          ({ id }) => id !== activeRule.id,
-                        ),
-                      })
-                    }
-                    canRemove={settings.rules.length > 1}
-                    committedMinimum={committedRule?.minimum}
-                  >
-                    <div className="studio-win-result">
-                      <span>On the test grid</span>
-                      <b>
-                        {activeRuleAward !== undefined
-                          ? formatAmount(activeRuleAward)
-                          : "—"}
-                      </b>
-                      <p>{ruleSummary(activeRule)}</p>
-                    </div>
-                    {activeRule.kind === "line" && (
-                      <button
-                        type="button"
-                        className="studio-game-detail-row"
-                        disabled={pendingRules !== undefined}
-                        onClick={() => {
-                          closeInspector();
-                          editLines();
-                        }}
-                      >
-                        <span>Active lines</span>
-                        <b>{activeLineCount}</b>
-                        <span aria-hidden="true">›</span>
-                      </button>
-                    )}
-                    {(activeRule.kind === "line" ||
-                      activeRule.kind === "ways") && (
-                      <button
-                        type="button"
-                        className="studio-game-detail-row"
-                        disabled={pendingRules !== undefined}
-                        onClick={() => {
-                          closeInspector();
-                          openPaytable();
-                        }}
-                      >
-                        <span>Awards</span>
-                        <b>Paytable</b>
-                        <span aria-hidden="true">›</span>
-                      </button>
-                    )}
-                  </RuleFields>
-                </fieldset>
-                {ruleError && (
-                  <p role="alert" className="studio-path-warning">
-                    {ruleError}
-                  </p>
-                )}
-              </>
-            )
-          )}
+          </SegmentedPanel>
         </div>
       </StageInspector>
     </>

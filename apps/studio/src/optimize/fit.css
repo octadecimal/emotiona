@@ -492,30 +492,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-.opt-rail-seg {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 3px;
-  padding: 3px;
-  border-radius: var(--radius-control);
-  background: var(--color-input);
-  border: 1px solid var(--color-line-strong);
-}
-
-.studio-preview .opt-rail-seg button {
-  padding: 4px 8px;
-  min-height: var(--control-height);
-  font-size: var(--text-label);
-  border-radius: var(--radius-menu-item);
-  color: var(--color-muted);
-}
-
-.studio-preview .opt-rail-seg button.on {
-  background: var(--color-action-soft);
-  color: var(--color-foreground);
-  font-weight: var(--font-weight-medium);
-}
-
 .opt-rail-body {
   align-content: start;
 }
@@ -1081,13 +1057,6 @@
   cursor: pointer;
   align-content: center;
 }
-.opt-rail .opt-rail-seg button.on {
-  color: var(--color-foreground);
-  background: var(--color-raised);
-}
-.opt-rail-seg button:nth-child(2) {
-  order: -1;
-}
 .opt-rail .opt-check-item label {
   min-height: var(--control-height);
 }
@@ -1173,7 +1142,7 @@
     font-size: var(--text-label);
   }
   .studio-preview .opt-metric-tabs button,
-  .studio-preview .opt-rail button,
+  .studio-preview .opt-rail button:not(.studio-inspector-subtabs > button),
   .opt-threshold-toggle,
   .opt-check-item label {
     min-height: 44px;

@@ -1,3 +1,4 @@
+import { InspectorTabs } from "../../stage-kit/segmented";
 import { useEffect, useState } from "react";
 import type { BudgetLimits, ExtensionSource } from "../recovery";
 
@@ -79,49 +80,43 @@ export function useIsPhoneViewport(): boolean {
   return phone;
 }
 
-export function RailSegmentedSwitcher({
+export function GenerateInspectorTabs({
+  tabsId,
   railMode,
   hasGap,
   onSelectMode,
 }: {
+  tabsId: string;
   railMode: RailMode;
   hasGap: boolean;
   onSelectMode: (mode: RailMode) => void;
 }) {
   return (
-    <div
-      className="generation-rail-seg"
-      role="group"
-      aria-label="Inspector views"
-    >
-      <button
-        type="button"
-        className={railMode === "bucket" ? "is-on" : undefined}
-        aria-pressed={railMode === "bucket"}
-        onClick={() => onSelectMode("bucket")}
-      >
-        Bucket
-      </button>
-      <button
-        type="button"
-        className={railMode === "run" ? "is-on" : undefined}
-        aria-pressed={railMode === "run"}
-        data-tour="generate-run-tab"
-        onClick={() => onSelectMode("run")}
-      >
-        Run
-        {hasGap && <span className="generation-r-dot" aria-hidden="true" />}
-      </button>
-      <button
-        type="button"
-        className={railMode === "weights" ? "is-on" : undefined}
-        aria-pressed={railMode === "weights"}
-        aria-expanded={railMode === "weights"}
-        data-tour="generate-weights-toggle"
-        onClick={() => onSelectMode("weights")}
-      >
-        Weights
-      </button>
-    </div>
+    <InspectorTabs
+      ariaLabel="Inspector views"
+      tabsId={tabsId}
+      value={railMode}
+      onChange={onSelectMode}
+      options={[
+        { value: "bucket", label: "Bucket" },
+        {
+          value: "run",
+          label: (
+            <>
+              Run
+              {hasGap && (
+                <span className="generation-r-dot" aria-hidden="true" />
+              )}
+            </>
+          ),
+          tourTarget: "generate-run-tab",
+        },
+        {
+          value: "weights",
+          label: "Weights",
+          tourTarget: "generate-weights-toggle",
+        },
+      ]}
+    />
   );
 }
