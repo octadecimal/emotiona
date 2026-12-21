@@ -1,6 +1,6 @@
 # Inspector sub-tab comparison
 
-Each image pairs Studio with the approved Draft 1 at the same viewport width. The unscaled crops isolate the tab strip and retain every local selection. Optimize includes the disabled Candidate state and the focused enabled tabs after a run.
+Each image pairs Studio with the approved Draft 1 at the same viewport width. The unscaled crops include the tab strip and the start of the active content so the spacing can be compared. Optimize includes the disabled Candidate state and the focused enabled tabs after a run.
 
 | Scene | 1280px | 1440px | 1920px | 390px |
 | --- | --- | --- | --- | --- |
@@ -18,6 +18,6 @@ Each image pairs Studio with the approved Draft 1 at the same viewport width. Th
 
 ## Differences
 
-- The Optimize before-run captures show Candidate disabled because Studio has no candidate yet. Draft 1 depicts a completed run. The after-run pairs show both enabled states with keyboard focus.
-- At 390px, some PNG crops differ by a pixel in height because their top edges fall on different fractional CSS pixels. Both sets use a 44px minimum control height and a 1px hairline.
-- Studio retains its existing sample data, shell actions and mobile breakdown Back button. Draft 1 simulates the pending Win rules action placement and dismissal owned by slice 3a. The tab strip crops omit those surrounding controls.
+- Studio keeps Candidate disabled before an optimization result exists. Draft 1 shows a completed run. The after-run pairs show both enabled selections and keyboard focus.
+- Studio and Draft 1 both measure 28px from the hairline to the panel. The phone controls use a 44px minimum height. Raster image edges can round by a pixel.
+- Studio uses live fixture data and its existing panel content. Draft 1 uses illustrative values and shell context.

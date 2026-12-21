@@ -1086,12 +1086,22 @@ test("refines a real 197-of-200 payout without moving its exact mass", async ({
   await expect(save).toBeDisabled();
   await inspector.getByLabel("Pattern 1 share (%)").fill("60");
   let committedId: string | undefined;
+  let releaseSave!: () => void;
+  let reportCommitted!: () => void;
+  const pendingSave = new Promise<void>((resolve) => {
+    releaseSave = resolve;
+  });
+  const committedSave = new Promise<void>((resolve) => {
+    reportCommitted = resolve;
+  });
   await page.route(
     `**${refine}`,
     async (route) => {
       const committed = await route.fetch();
       expect(committed.status(), await committed.text()).toBe(202);
       committedId = ((await committed.json()) as { id: string }).id;
+      reportCommitted();
+      await pendingSave;
       await route.fulfill({
         status: 503,
         json: { error: { message: "Test response lost" } },
@@ -1100,16 +1110,26 @@ test("refines a real 197-of-200 payout without moving its exact mass", async ({
     { times: 1 },
   );
   await save.click();
+  try {
+    await committedSave;
+    await page
+      .getByRole("tablist", { name: "Inspector views" })
+      .getByRole("tab", { name: "Bucket" })
+      .click();
+    await expect(inspector).toBeHidden();
+    await weightsTab.click();
+    await expect(inspector.getByLabel("Choose exact payout")).toHaveValue(
+      "900000000",
+    );
+    await expect(inspector.getByLabel("Pin pattern 1")).toBeChecked();
+    await expect(inspector.getByLabel("Pattern 1 share (%)")).toHaveValue("60");
+    await expect(
+      inspector.getByRole("button", { name: /Saving/u }),
+    ).toBeDisabled();
+  } finally {
+    releaseSave();
+  }
   await expect(inspector.getByRole("alert")).toHaveText("Test response lost");
-  await page
-    .getByRole("tablist", { name: "Inspector views" })
-    .getByRole("tab", { name: "Bucket" })
-    .click();
-  await weightsTab.click();
-  await inspector.getByLabel("Payout range").selectOption("900000000");
-  await inspector.getByRole("button", { name: "900× payout" }).click();
-  await inspector.getByLabel("Pin pattern 1").check();
-  await inspector.getByLabel("Pattern 1 share (%)").fill("60");
   const refinedResponse = page.waitForResponse(
     (res) => new URL(res.url()).pathname === refine,
   );
@@ -1306,8 +1326,13 @@ test("refines a real 197-of-200 payout without moving its exact mass", async ({
       .getByRole("button", { name: `Result ${refined.slice(0, 8)}` }),
   ).toHaveAttribute("aria-pressed", "true");
   await weightsTab.click();
-  await inspector.getByLabel("Payout range").selectOption("900000000");
-  await inspector.getByRole("button", { name: "900× payout" }).click();
+  const range = inspector.getByLabel("Payout range");
+  const payoutDetail = inspector.getByRole("heading", { name: "900× payout" });
+  await expect(range.or(payoutDetail)).toBeVisible();
+  if (await range.isVisible()) {
+    await range.selectOption("900000000");
+    await inspector.getByRole("button", { name: "900× payout" }).click();
+  }
   await expect(
     inspector.getByRole("heading", { name: "900× payout" }),
   ).toBeVisible();

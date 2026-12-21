@@ -247,7 +247,8 @@ export function LinesScenario({
   );
   const value = resolved.draft;
   const readOnly = resolved.isChild && resolved.inherited.winRules;
-  const { openInspector, closeInspector } = useStageInspector();
+  const { openInspector, closeInspector, recoveryActions } =
+    useStageInspector();
   const phone = usePhoneLayout();
   const views = scenarioView(draft);
   const buffer = winRulesBuffer(draft);
@@ -924,7 +925,9 @@ export function LinesScenario({
             ariaLabel="Win rules inspector views"
             tabsId={tabsId}
             value={pane === "matches" ? "matches" : "rule"}
-            onChange={setPane}
+            onChange={(tab) =>
+              setCurrentPane(tab === "matches" ? "matches" : settingsPane)
+            }
             options={[
               { value: "rule", label: "Rule settings" },
               { value: "matches", label: "Matches" },
@@ -935,7 +938,6 @@ export function LinesScenario({
             name="rule"
             active={pane !== "matches"}
           >
-            {" "}
             {settingsPane === "grid" ? (
               <>
                 <h2 className="ui-heading">Grid and layout</h2>
@@ -1014,6 +1016,7 @@ export function LinesScenario({
                       }
                       canRemove={settings.rules.length > 1}
                       committedMinimum={committedRule?.minimum}
+                      recoveryActions={recoveryActions}
                     >
                       <div className="studio-win-result">
                         <span>On the test grid</span>

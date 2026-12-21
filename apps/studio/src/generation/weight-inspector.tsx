@@ -260,6 +260,29 @@ export function PoolImpactContent({
   );
 }
 
+type RetainedWeightInspectorProps = Parameters<typeof WeightInspector>[0] & {
+  active: boolean;
+};
+
+export function RetainedWeightInspector(props: RetainedWeightInspectorProps) {
+  const { owner, run } = props;
+  return (
+    <VisitedWeightInspector
+      key={JSON.stringify([owner, run.id, run.inputDigest, run.resultDigest])}
+      {...props}
+    />
+  );
+}
+
+function VisitedWeightInspector({
+  active,
+  ...props
+}: RetainedWeightInspectorProps) {
+  const [visited, setVisited] = useState(active);
+  if (active && !visited) setVisited(true);
+  return active || visited ? <WeightInspector {...props} /> : null;
+}
+
 export function WeightInspector({
   run,
   owner,
@@ -291,19 +314,24 @@ export function WeightInspector({
   const restoreFocus = useRef(false);
   const payoutButton = useRef<HTMLButtonElement>(null);
 
+  const { id: runId, inputDigest, resultDigest } = run;
   useEffect(() => {
     const controller = new AbortController();
-    void verifyGenerationArtifacts(run, owner, controller.signal)
+    void verifyGenerationArtifacts(
+      { id: runId, inputDigest, resultDigest },
+      owner,
+      controller.signal,
+    )
       .then(({ report, input, result }) => {
         const groups = readDetails(report, input.data, result.data);
-        if (!controller.signal.aborted) setLoaded({ id: run.id, groups });
+        if (!controller.signal.aborted) setLoaded({ id: runId, groups });
       })
       .catch((error: unknown) => {
         if (!controller.signal.aborted)
-          setLoaded({ id: run.id, error: generationMessage(error) });
+          setLoaded({ id: runId, error: generationMessage(error) });
       });
     return () => controller.abort();
-  }, [run, owner]);
+  }, [runId, inputDigest, resultDigest, owner]);
 
   useEffect(() => {
     if (

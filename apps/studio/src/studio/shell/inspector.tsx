@@ -42,11 +42,18 @@ export function InspectorHost<Draft>({
   const tabs = useRef<Partial<Record<Panel, HTMLButtonElement | null>>>({});
   const enabled = registeredPanels.filter(panelAvailable);
   const previousPanel = useRef(panel);
+  const previousStage = useRef(activeStage);
   useLayoutEffect(() => {
     // A Preview control can select an Inspector item while this host stays open.
-    if (previousPanel.current !== panel) tabs.current[panel]?.focus();
+    if (
+      previousStage.current === activeStage &&
+      previousPanel.current !== panel
+    ) {
+      tabs.current[panel]?.focus();
+    }
     previousPanel.current = panel;
-  }, [panel]);
+    previousStage.current = activeStage;
+  }, [activeStage, panel]);
   return (
     <>
       <div className="studio-inspector-head">

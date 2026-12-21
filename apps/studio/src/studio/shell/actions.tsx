@@ -88,12 +88,14 @@ export function StageActionSlot<Draft>({
   phone,
   visible,
   playtest,
+  recover = false,
 }: {
   registry: StudioRegistry<Draft>;
   editorProps: EditorProps<Draft>;
   phone: boolean;
   visible: boolean;
   playtest: boolean;
+  recover?: boolean;
 }) {
   const { draft } = editorProps;
   useStudioValue(draft.mode);
@@ -105,13 +107,15 @@ export function StageActionSlot<Draft>({
     draft,
     playtest ? undefined : editorProps.stage,
   );
-  const actions = playtest
-    ? undefined
-    : resolveStageActions(registry, editorProps);
+  const recovery = hasStagePendingRecovery(registry, editorProps);
+  const actions =
+    playtest || recovery !== recover
+      ? undefined
+      : resolveStageActions(registry, editorProps);
   // Playtest renders its stateful Spin and Auto controls in the same dock.
   const docked = playtest || Boolean(actions);
   useLayoutEffect(() => {
-    if (!phone || !visible) return;
+    if (recover || !phone || !visible) return;
     const root = document.documentElement;
     if (playtest) root.style.setProperty("--studio-dock-height", "73px");
     root.style.setProperty(
@@ -122,13 +126,13 @@ export function StageActionSlot<Draft>({
       root.style.removeProperty("--studio-dock-offset");
       if (playtest) root.style.removeProperty("--studio-dock-height");
     };
-  }, [phone, visible, docked, playtest]);
+  }, [phone, visible, docked, playtest, recover]);
   return actions ? (
     <ActionSlot
       actions={actions}
-      phone={phone}
+      phone={phone && !recover}
       disabled={pending}
-      pendingRecovery={hasStagePendingRecovery(registry, editorProps)}
+      recover={recover}
     />
   ) : null;
 }
@@ -160,25 +164,34 @@ function ActionSlot({
   actions,
   phone,
   disabled,
-  pendingRecovery,
+  recover,
 }: {
   actions: StageActions;
   phone: boolean;
   disabled: boolean;
-  pendingRecovery: boolean;
+  recover: boolean;
 }) {
   const { primary, accessory, running } = actions;
   const secondary = actions.secondary?.filter((action): action is StageAction =>
     Boolean(action && (!phone || !action.desktopOnly)),
   );
-  const inline = phone && pendingRecovery;
   const buttons = secondary?.map((action) => (
-    <Secondary key={action.label} action={action} phone={phone && !inline} />
+    <Secondary key={action.label} action={action} phone={phone} />
   ));
   return (
-    <div className={phone ? "studio-shell-dock" : "studio-shell-actions"}>
+    <div
+      className={
+        recover
+          ? "studio-pending-rule-actions"
+          : phone
+            ? "studio-shell-dock"
+            : "studio-shell-actions"
+      }
+      role={recover ? "group" : undefined}
+      aria-label={recover ? "Pending win rule actions" : undefined}
+    >
       {accessory?.({ phone, disabled })}
-      {phone && secondary?.length && !inline ? (
+      {phone && secondary?.length ? (
         <Popover.Root>
           <Popover.Trigger
             className="button button-secondary button-icon"

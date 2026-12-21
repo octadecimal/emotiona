@@ -41,6 +41,7 @@ interface StageInspectorScopeValue {
   readonly active: boolean;
   readonly openInspector: () => void;
   readonly closeInspector: () => void;
+  readonly recoveryActions?: ReactNode;
 }
 
 const StageInspectorHostContext = createContext<StageInspectorHostStore | null>(
@@ -180,17 +181,19 @@ export function StageInspectorScopeProvider({
   active,
   openInspector,
   closeInspector = noop,
+  recoveryActions,
   children,
 }: {
   stageId: Stage;
   active: boolean;
   openInspector: () => void;
   closeInspector?: () => void;
+  recoveryActions?: ReactNode;
   children: ReactNode;
 }) {
   const value = useMemo<StageInspectorScopeValue>(
-    () => ({ stageId, active, openInspector, closeInspector }),
-    [stageId, active, openInspector, closeInspector],
+    () => ({ stageId, active, openInspector, closeInspector, recoveryActions }),
+    [stageId, active, openInspector, closeInspector, recoveryActions],
   );
   return (
     <StageInspectorScopeContext.Provider value={value}>

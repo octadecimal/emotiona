@@ -1620,7 +1620,11 @@ h2[tabindex="-1"]:focus {
   display: flex;
   min-width: 0;
   border-bottom: 1px solid var(--color-line);
-  margin-bottom: 16px;
+}
+
+.studio-preview :has(> .studio-inspector-subtabs[role="tablist"]) {
+  display: grid;
+  row-gap: 28px;
 }
 
 .studio-inspector-subtabs > button {
@@ -1659,12 +1663,9 @@ h2[tabindex="-1"]:focus {
   cursor: default;
 }
 
-.studio-inspector-sheet .studio-inspector-subtabs > button {
-  min-height: var(--control-height-phone);
-}
-
 .studio-inspector-subtabs ~ [role="tabpanel"]:not([hidden]) {
   display: grid;
-  gap: inherit;
+  column-gap: inherit;
+  row-gap: 8px;
   min-width: 0;
 }

@@ -407,6 +407,8 @@ export function FitView({
     !activePolicyKind &&
     !tourHost?.active,
   );
+  const activeInspectorMode = hasSelectedCandidate ? inspectorMode : "tuning";
+  const candidateTabActive = activeInspectorMode === "candidate";
   useOptimizeActions({
     openTuning,
     verified: showBadge,
@@ -427,7 +429,7 @@ export function FitView({
     stopping: geneticState.kind === "running" && Boolean(geneticState.stopping),
     isLattice,
     subtitle,
-    sheetApply,
+    sheetApply: sheetApply && candidateTabActive,
   });
   const jump = (generation: number) => {
     setPlaying(false);
@@ -618,7 +620,7 @@ export function FitView({
           <InspectorTabs
             ariaLabel="Inspector views"
             tabsId={tabsId}
-            value={hasSelectedCandidate ? inspectorMode : "tuning"}
+            value={activeInspectorMode}
             onChange={setInspectorMode}
             options={[
               {
@@ -632,9 +634,7 @@ export function FitView({
           <SegmentedPanel
             tabsId={tabsId}
             name="tuning"
-            active={
-              (hasSelectedCandidate ? inspectorMode : "tuning") === "tuning"
-            }
+            active={!candidateTabActive}
           >
             {" "}
             <div className="opt-rail-body">
@@ -681,13 +681,11 @@ export function FitView({
           <SegmentedPanel
             tabsId={tabsId}
             name="candidate"
-            active={
-              (hasSelectedCandidate ? inspectorMode : "tuning") === "candidate"
-            }
+            active={candidateTabActive}
           >
             {" "}
             <div className="opt-rail-body">
-              {phone && (
+              {phone && candidateTabActive && (
                 <button
                   type="button"
                   ref={mountApply}

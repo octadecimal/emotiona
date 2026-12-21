@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { useId, useState } from "react";
 import { FieldError } from "../stage-kit/field-error";
 import { usePhoneLayout } from "../stage-kit/sticky-chrome";
@@ -585,6 +586,7 @@ export function RuleFields({
   onRemove,
   canRemove,
   committedMinimum,
+  recoveryActions,
 }: {
   rule: Rule;
   symbols: readonly LinesSymbol[];
@@ -597,6 +599,7 @@ export function RuleFields({
   onRemove: () => void;
   canRemove: boolean;
   committedMinimum: number | undefined;
+  recoveryActions?: ReactNode;
 }) {
   const phone = usePhoneLayout();
   const minimumErrorId = useId();
@@ -771,6 +774,9 @@ export function RuleFields({
             value={rule.priority}
             change={(priority) => change({ priority })}
           />
+          {recoveryActions && (
+            <div className="studio-inline-rule-actions">{recoveryActions}</div>
+          )}
           <Mode
             label="Within this rule"
             options={withinModes}

@@ -265,6 +265,17 @@ export function StudioShell<Draft>({
     sandbox,
   });
 
+  const [panelStage, setPanelStage] = useState(stage);
+  if (panelStage !== stage) {
+    setPanelStage(stage);
+    if (phone && jumpFocus !== "inspector") {
+      setPhoneSheetOpen(false);
+      setPanel(null);
+    } else if (panel === "preview") {
+      setPanel("inspector");
+    }
+  }
+
   const mainRef = useRef<HTMLElement>(null);
   const focusPanel = useRef(false);
   useLayoutEffect(() => {
@@ -277,17 +288,6 @@ export function StudioShell<Draft>({
   }, [panel, inspectorRoot]);
   const heading = useRef<HTMLHeadingElement>(null);
   const playtestToggle = useRef<HTMLButtonElement>(null);
-  useLayoutEffect(() => {
-    if (!jumpFocus) return;
-    const target =
-      jumpFocus === "heading"
-        ? heading.current
-        : inspectorRoot.querySelector<HTMLButtonElement>(
-            '[role="tab"][tabindex="0"]',
-          );
-    target?.focus({ preventScroll: true });
-    setJumpFocus(null);
-  }, [inspectorRoot, jumpFocus]);
   const reopenButton = useRef<HTMLButtonElement>(null);
   const [focusReopen, setFocusReopen] = useState(false);
   useLayoutEffect(() => {
@@ -303,10 +303,12 @@ export function StudioShell<Draft>({
       draft.finishEdit();
       setDraftMenuOpen(false);
       setAccountMenuOpen(false);
-      setPhoneSheetOpen(false);
+      if (next !== stage) {
+        setPhoneSheetOpen(false);
+        if (phone) setPanel(null);
+      }
       setPreferencesOpen(false);
       setHelpOpen(false);
-      if (phone) setPanel(null);
       if (playtestOpen) {
         setPlaytestState((previous) => ({ ...previous, open: false }));
         if (next === stage) return;
@@ -438,6 +440,18 @@ export function StudioShell<Draft>({
     draft.finishEdit();
     heading.current?.focus();
   }, [draft, playtestOpen, stage, visible]);
+
+  useLayoutEffect(() => {
+    if (!jumpFocus) return;
+    const target =
+      jumpFocus === "heading"
+        ? heading.current
+        : inspectorRoot.querySelector<HTMLButtonElement>(
+            '[role="tab"][tabindex="0"]',
+          );
+    target?.focus({ preventScroll: true });
+    setJumpFocus(null);
+  }, [inspectorRoot, jumpFocus]);
 
   useLayoutEffect(() => {
     const stageToFocus = pendingStageFocus.current;
@@ -639,16 +653,16 @@ export function StudioShell<Draft>({
     if (phone) {
       returnFocus.current = trigger;
     }
-    setJumpFocus(phone ? null : "inspector");
+    setJumpFocus("inspector");
   }
 
   function toggleInspectorFromShortcut() {
-    if (draft.pending.get() || !firstPanel) return;
+    if ((draft.pending.get() && !canRecoverPending()) || !firstPanel) return;
     if (panel) {
       closePanel();
       return;
     }
-    draft.finishEdit();
+    if (!draft.pending.get()) draft.finishEdit();
     if (phone) {
       returnFocus.current =
         document.activeElement instanceof HTMLElement
@@ -733,6 +747,17 @@ export function StudioShell<Draft>({
       phone={phone}
       visible={visible}
       playtest={playtestOpen}
+    />
+  );
+
+  const recoveryActions = !playtestOpen && pending && (
+    <StageActionSlot
+      registry={registry}
+      editorProps={baseEditorProps}
+      phone={phone}
+      visible={visible}
+      playtest={false}
+      recover
     />
   );
 
@@ -864,10 +889,10 @@ export function StudioShell<Draft>({
                   className="button"
                   ref={reopenButton}
                   data-inspector-trigger=""
-                  disabled={pending}
+                  disabled={pending && !canRecoverPending()}
                   onClick={() => {
-                    if (draft.pending.get()) return;
-                    draft.finishEdit();
+                    if (draft.pending.get() && !canRecoverPending()) return;
+                    if (!draft.pending.get()) draft.finishEdit();
                     focusPanel.current = true;
                     setPanel(firstPanel);
                   }}
@@ -935,6 +960,7 @@ export function StudioShell<Draft>({
                 modes={modes}
               />
             )}
+            {!phone && recoveryActions}
             {!playtestOpen && WAGER_MODES_UI_ENABLED && (
               <WagerModeSwitcher draft={draft} />
             )}
@@ -1054,6 +1080,7 @@ export function StudioShell<Draft>({
                           active={active}
                           openInspector={openInspector}
                           closeInspector={closeInspector}
+                          recoveryActions={phone ? recoveryActions : undefined}
                         >
                           <section aria-label={stages[id]}>
                             <ViewSlot
@@ -1177,9 +1204,10 @@ export function StudioShell<Draft>({
           playtestOpen ? "Session" : firstPanel && panels[firstPanel]
         }
         issueCount={issueCount}
+        canRecoverPending={canRecoverPending()}
         onOpenInspector={() => {
-          if (draft.pending.get()) return;
-          draft.finishEdit();
+          if (draft.pending.get() && !canRecoverPending()) return;
+          if (!draft.pending.get()) draft.finishEdit();
           setPreferencesOpen(false);
           setHelpOpen(false);
           returnFocus.current = moreButtonRef.current;
@@ -1224,15 +1252,20 @@ export function StudioShell<Draft>({
           title={activePanelTitle}
           returnFocus={returnFocus}
           fallbackFocus={moreButtonRef}
-          pending={pending && !canRecoverPending()}
+          pending={pending}
           onClose={() => {
-            if (draft.pending.get() && !canRecoverPending()) return;
+            if (draft.pending.get()) return;
             draft.finishEdit();
             setPhoneSheetOpen(false);
             setPanel(null);
           }}
         >
           <div className="studio-preview-sheet-body" ref={mountInspector} />
+          {recoveryActions && (
+            <div className="studio-sheet-recovery-fallback">
+              {recoveryActions}
+            </div>
+          )}
           {visible && <ToastHost className="studio-inspector-toast" />}
         </InspectorSheet>
       )}

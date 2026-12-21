@@ -164,6 +164,7 @@ export function DraftMenu<Draft>({
   hasHelp,
   onOpenHelp,
   inspectorLabel,
+  canRecoverPending = false,
   issueCount,
   onOpenInspector,
   onExit,
@@ -197,6 +198,7 @@ export function DraftMenu<Draft>({
   hasHelp: boolean;
   onOpenHelp: () => void;
   inspectorLabel: string | undefined;
+  canRecoverPending?: boolean;
   issueCount: number;
   onOpenInspector: () => void;
   onExit?: (() => void) | undefined;
@@ -480,7 +482,7 @@ export function DraftMenu<Draft>({
                           ? `${inspectorLabel}, ${issueCount} ${issueCount === 1 ? "issue" : "issues"}`
                           : inspectorLabel
                       }
-                      disabled={pending}
+                      disabled={pending && !canRecoverPending}
                       onClick={() => {
                         onClose();
                         onOpenInspector();

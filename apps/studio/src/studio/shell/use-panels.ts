@@ -168,14 +168,14 @@ export function useInspectorPanels<Draft>({
     if (phone) setPhoneSheetOpen(true);
   }, [draft, canRecoverPending, phone, panel, clickTarget, returnFocus]);
   const closeInspector = useCallback(() => {
-    if (draft.pending.get() && !canRecoverPending()) return;
+    if (draft.pending.get()) return;
     if (phone) {
       setPhoneSheetOpen(false);
       setPanel(null);
     } else if (panel === "inspector") {
       setPanel(null);
     }
-  }, [draft, canRecoverPending, panel, phone]);
+  }, [draft, panel, phone]);
   const inspect = useCallback(
     (selected: StudioSelection) => {
       if (draft.pending.get()) return;
