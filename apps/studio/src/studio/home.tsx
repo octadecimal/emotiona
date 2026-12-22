@@ -30,7 +30,7 @@ export function HomeTourCard({
       <div className="studio-home-tour-actions">
         <button
           type="button"
-          className="button button-secondary"
+          className="button button-primary studio-home-live-tour"
           data-tour="welcome-live-tour"
           aria-busy={busy || undefined}
           aria-disabled={busy || undefined}
