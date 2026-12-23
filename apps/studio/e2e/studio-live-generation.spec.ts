@@ -228,8 +228,9 @@ test("opens and extends a real short result with independently verified artifact
 
   await page.reload();
   await expect(page.getByTestId("live-cursor")).toHaveText("512 / 512");
-  await openRunRail(page);
+  await saved.click();
   await expect(saved).toHaveAttribute("aria-pressed", "true");
+  await openRunRail(page);
   await expect(page.getByText("Retained / limit")).toBeVisible();
   await closePhonePanelSheet(page);
   await page.getByRole("button", { name: "Extend budget" }).click();

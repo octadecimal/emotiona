@@ -390,13 +390,21 @@ test("edits, saves, reconnects and verifies a real Lines package", async ({
   );
 
   await openStage(page, "Generate");
-  if (isPhoneViewport(page)) {
-    await page
-      .getByRole("region", { name: "Live search" })
-      .getByRole("button", { name: "Budget", exact: true })
-      .click();
+  const customBtn = button(page, "Custom");
+  if (!(await customBtn.isVisible().catch(() => false))) {
+    const runTab = page
+      .getByRole("tablist", { name: "Inspector views" })
+      .getByRole("tab", { name: "Run" });
+    if (await runTab.isVisible().catch(() => false)) {
+      await runTab.click();
+    } else {
+      await page
+        .getByRole("region", { name: "Live search" })
+        .getByRole("button", { name: "Budget", exact: true })
+        .click();
+    }
   }
-  await button(page, "Custom").click();
+  await customBtn.click();
   await page.getByLabel("Seed limit", { exact: true }).fill("10");
   await page.getByLabel("Retained seed limit").fill("10");
   await page.evaluate(() => {

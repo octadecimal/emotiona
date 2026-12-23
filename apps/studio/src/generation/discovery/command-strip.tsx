@@ -86,6 +86,7 @@ export function PlaybackControls({ vcr }: { vcr: CommandBarVcr }) {
       <button
         type="button"
         className="button button-secondary generation-play-btn"
+        aria-label={isPlaying ? "Pause playback" : undefined}
         disabled={!vcr.isLiveStreaming && !vcr.canPlayback}
         onClick={vcr.onTogglePlay}
       >
