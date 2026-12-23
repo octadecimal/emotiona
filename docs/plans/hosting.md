@@ -1,8 +1,8 @@
 # Hosting and deployment
 
-**Status:** active
+**Status:** complete
 
-This plan was proposed on 2026-12-14, after the Emotiona VPS and its Cloudflare Tunnel were provisioned. All 11 slices have merged: emotiona.app serves the signed-in Studio, green `main` releases pre-flight and deploy automatically with server-side monotonic ordering, and the accounts database is continuously backed up to R2 with non-destructive restore drills. Slices 12 onward were proposed on 2026-12-19. They add an Emotiona dev instance on the same VPS and a manual Promote from dev to production. None of them is authorized yet.
+This plan was proposed on 2026-12-14, after the Emotiona VPS and its Cloudflare Tunnel were provisioned, and expanded on 2026-12-19 with Slices 12 through 18 for the Emotiona dev instance and manual Promote workflow. All 18 slices have merged: emotiona.app and dev.emotiona.app serve the signed-in Studio on the shared VPS with separate R2 backups and non-destructive restore drills, green `main` releases pre-flight and deploy automatically to dev with server-side monotonic ordering, and the manual Promote workflow ships verified dev builds to production without a rebuild.
 
 [Planning index](../plans.md) · [Emotiona Studio](solar-ridge.md)
 
@@ -35,8 +35,8 @@ The pipeline adapts Folkstead's `production` and `deploy` jobs. Folkstead builds
 7. The deploy forced command is CI's only way onto the server. It accepts only `activate <40 lowercase hex>-<digits>` with a monotonic `order=<n>` key or an explicit `force` override (updated from bare `activate <id>` in slice 10, #316), and checks after a deploy read its result line, `activated <id> release=<sha> index-sha256=<hex>`, instead of adding SSH commands. New service variables go in the env file that `deploy/vps/install.sh` writes. From slice 3 (#36) and slice 10 (#316).
 8. Production deploy credentials live only in the GitHub `production` environment, which accepts `main` alone, and pull request jobs never reference them. From slice 4 (#41). Amended by decisions 12 and 16: dev's credentials live in their own `dev` environment, which also accepts `main` alone, and Promote is the only job that reads `production`.
 9. Signed-out visitors get only the sign-in page and its own files ("Hide the code too", the owner's decision of 2026-12-14). Every `/api` path except health and login needs a session, and a proxy in front of the service must forward the original `Host`. From slice 5 (#38).
-10. Re-run `deploy/vps/install.sh` from the pull request head just before merging any pull request that changes `deploy/vps/`. Until the server's manifest matches, deploys fail with exit 3. From slice 8 (#70). Slice 13 proposes extending this to the dev instance's own installer run.
-11. A deploy skips only for a newer runtime commit whose deploy job is already pending, or for a newer live release, and documentation-only commits never block one. The live release is defined by the `Record the activation` step, which must keep that name. From slice 8 (#70). Slices 16 to 18 propose how this carries over to the dev deploy and to Promote.
+10. Re-run `deploy/vps/install.sh` from the pull request head just before merging any pull request that changes `deploy/vps/`. Until the server's manifest matches, deploys fail with exit 3. From slice 8 (#70). Extended to the dev instance's own installer run in slice 13 (#477).
+11. A deploy skips only for a newer runtime commit whose deploy job is already pending, or for a newer live release, and documentation-only commits never block one. The live release is defined by the `Record the activation` step, which must keep that name. From slice 8 (#70). Carried over to the dev deploy and Promote in slices 16 to 18 (#484, #489, #504).
 12. A merge to `main` deploys dev automatically. A manual Promote ships the exact build already on dev to production, with no rebuild. Confirmed 2026-12-19.
 13. The existing OVHcloud VPS `emotiona` becomes the shared host for Emotiona production, Emotiona dev and Folkstead production. Virtue Crew may move there later as a separate phase, so leave room for it. Confirmed 2026-12-19.
 14. All web traffic keeps using the existing Cloudflare Tunnel, with no open ports. dev.emotiona.app runs on the same tunnel. Confirmed 2026-12-19.
@@ -234,13 +234,9 @@ Rules:
 
 ### Dev instance and Promote
 
-Slices 12 to 18 were proposed on 2026-12-19. Each is one pull request. Slice 12 comes first, because it owns the shared-server contract and changes the files the others build on. After Slice 12, Slices 13 and 15 can start together. Slice 14 follows Slice 13 and is independent of the rest. Slice 16 follows Slices 13 and 15, and Slices 16, 17 and 18 then run in order. Folkstead's plan (`folkstead/folkstead` docs/plans/deployment.md) also waits for Slice 12, for the swap file and the contract, and adds its tunnel hostnames through its own small pull request to `deploy/vps/cloudflared.yml`. That pull request and Slice 15 both edit the file, so whichever merges second rebases.
+Slices 12 to 18 (proposed on 2026-12-19) have all merged. Green `main` releases deploy automatically to dev, and production changes only through the manual Promote workflow.
 
-Until Slice 18 merges, every green `main` release still deploys to production as it does today.
-
-Decision 10 still applies to every slice that changes `deploy/vps/`: re-run production's `install.sh` from the pull request head just before merging. Before merging a change to any file in dev's manifest, also re-run `install.sh --instance dev` from the pull request head. Slice 14 also re-runs `install-backup.sh`, whose files the manifest does not cover, and Slice 15 applies the tunnel config with the runbook steps.
-
-Owner actions are never approved by merging this plan. Each one happens at build time, when the owner approves it: creating R2 buckets and tokens, adding DNS routes, creating GitHub environments, secrets, repository variables and Tailscale OAuth clients, creating the dev root account, and upgrading the VPS.
+Decision 10 applies to every pull request that changes `deploy/vps/`: re-run production's `install.sh` from the pull request head just before merging, and also re-run `install.sh --instance dev` before merging a change to any file in dev's manifest. Re-run `install-backup.sh` for backup script changes (which the manifest does not cover), and apply tunnel config changes with the runbook steps.
 
 #### Shared-server contract
 
@@ -288,7 +284,7 @@ Rules:
 
 On 2026-12-19 the server used about 610 MB, with 3.2 GB available. `emotiona.service` peaked at 71 MB and Litestream at 53 MB, and CPU pressure was low (PSI `some avg300` 0.05).
 
-The caps are ceilings, not reservations. Production 1 GB, dev 768 MB, Folkstead 512 MB, three Litestream services at 256 MB each and about 600 MB for the system add up to about 3.6 GB, nearly all of the server's 3.8 GB. Each deploy briefly runs a second copy of the app as its pre-flight. Until Slice 18, every `main` push runs production's and dev's deploys at the same time, so both pre-flights can overlap and add another 1 GB and 768 MB of ceiling, about 5.4 GB in all. That is more than the server has, and it is acceptable only because real use is about 1.1 GB and the swap file is the cushion. Dev's `MemorySwapMax` keeps dev from filling that swap. If real use grows toward the ceilings, lower dev's cap first, then consider the VPS upgrade in decision 17.
+The caps are ceilings, not reservations. Production 1 GB, dev 768 MB, Folkstead 512 MB, three Litestream services at 256 MB each and about 600 MB for the system add up to about 3.6 GB, nearly all of the server's 3.8 GB. Each deploy briefly runs a second copy of the app as its pre-flight. A dev deploy and a manual Promote can still overlap and briefly add another 1 GB and 768 MB of ceiling, about 5.4 GB in all. That is more than the server has, and it is acceptable only because real use is about 1.1 GB and the swap file is the cushion. Dev's `MemorySwapMax` keeps dev from filling that swap. If real use grows toward the ceilings, lower dev's cap first, then consider the VPS upgrade in decision 17.
 
 ### Slice 12: Shared-server baseline
 
@@ -391,6 +387,6 @@ Merge after the production queue drains and the latest main release is live on b
 - **A shared two-core server.** Emotiona production, Emotiona dev and Folkstead share 2 vCPUs. Dev's `CPUWeight=20` and one-core `CPUQuota` keep a heavy dev run from starving production, but production can still slow down while dev runs at its ceiling. A long run on dev can also hit dev's memory cap and restart dev.
 - **Memory ceilings above the RAM.** The caps add up to more than the server has during a deploy's pre-flight. Real use is about 1.1 GB, and the 2 GB swap file absorbs a spike. Watch `free -m` and the units' `MemoryPeak` after each new app moves in.
 - **One tunnel config for two repositories.** `/etc/cloudflared/config.yml` serves every app, and a restart drops all of them for a moment. A bad edit from either repository could take down both sites. Validate before every install, keep a backup and restart at a quiet time.
-- **Production data during the cutover.** Slices 13 to 17 run dev beside production without touching production's paths, and `main` keeps deploying production until Slice 18. Each slice that changes `deploy/vps/` re-runs production's installer first (decision 10), and its tests check that the dev helper never touches a production path. Dev never receives a copy of production data.
-- **Release artifacts are downloadable.** On a public repository any signed-in GitHub user can download a run's artifacts, including the Studio code in the release archive. That exposure already exists for today's 7-day artifacts. Slice 16's 90-day retention only makes it last longer. If it starts to matter, the fix is to keep archives on the server instead.
+- **Production data isolation.** Dev runs beside production without touching production's paths or data. Each change to `deploy/vps/` re-runs production's installer first (decision 10), and tests check that the dev helper never touches a production path. Dev never receives a copy of production data.
+- **Release artifacts are downloadable.** On a public repository any signed-in GitHub user can download a run's artifacts, including the Studio code in the release archive. Slice 16 extended artifact retention from 7 to 90 days so Promote can reuse verified dev builds. If that exposure starts to matter, the fix is to keep archives on the server instead.
 - **No alerting on production.** Nothing pages the owner when emotiona.app is down between deploys. This was already true and is out of scope here. A small uptime check could be a later slice.
