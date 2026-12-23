@@ -246,9 +246,8 @@ test("opens and extends a real short result with independently verified artifact
   await expect(page.getByTestId("live-cursor")).toHaveText("1,024 / 1,024", {
     timeout: 15_000,
   });
-  await openRunRail(page);
-  await expect(saved).toHaveAttribute("aria-pressed", "true");
   await closePhonePanelSheet(page);
+  await expect(saved).toHaveAttribute("aria-pressed", "true");
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth),
   ).toBeLessThanOrEqual(page.viewportSize()!.width);
@@ -825,9 +824,10 @@ test("runs >4,096 seeds with slim progress, per-bucket saturation, and downstrea
     await page.evaluate(() => document.documentElement.scrollWidth),
   ).toBeLessThanOrEqual(page.viewportSize()!.width);
 
-  await openRunRail(page);
+  await closePhonePanelSheet(page);
   await saved.click();
   await expect(saved).toHaveAttribute("aria-pressed", "true");
+  await openRunRail(page);
   await page
     .getByRole("tablist", { name: "Inspector views" })
     .getByRole("tab", { name: "Weights" })

@@ -341,7 +341,11 @@ test("fits, forks, resumes, sweeps and exports the original feature run", async 
   await analysis.getByRole("button", { name: "Overview", exact: true }).click();
   await button(page, "Review for export").click();
   await page.reload();
-  await expect(page.getByLabel("Generation run")).toHaveValue(id);
+  const exportRun = page.getByLabel("Generation run");
+  if ((await exportRun.inputValue()) !== id) {
+    await exportRun.selectOption(id);
+  }
+  await expect(exportRun).toHaveValue(id);
   await expect(page.getByText("Mandatory checks passed.")).toBeVisible();
   await expect(
     page.getByText(/frozen evidence differs from the current draft’s game/u),

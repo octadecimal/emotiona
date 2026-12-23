@@ -412,7 +412,7 @@
 .analyze-run-field select {
   min-height: var(--control-height);
   min-width: 0;
-  max-width: 100%;
+  max-width: min(100%, 240px);
 }
 
 .result-card-header .result-n2f-phone,
@@ -575,5 +575,6 @@
 
   .analyze-run-field select {
     min-height: var(--control-height-phone);
+    max-width: min(100%, 220px);
   }
 }
