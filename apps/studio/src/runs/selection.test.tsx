@@ -217,7 +217,7 @@ it("clears active selection when switching drafts and auto-recovers a matching s
 
   let scope = "draft-a";
   let savedId: string | undefined = gameA;
-  const resolve = vi.fn(() => Promise.resolve(matchingIdentity));
+  let resolve = vi.fn(() => Promise.resolve(matchingIdentity));
 
   const { result, rerender } = renderHook(() => useGenerationSelection(), {
     wrapper: ({ children }: { children: ReactNode }) => (
@@ -236,6 +236,14 @@ it("clears active selection when switching drafts and auto-recovers a matching s
   expect(result.current?.current?.id).toBe(run.id);
   expect(result.current?.linkedMatch).toBe(true);
   expect(result.current?.recoveryStatus).toBe("matched");
+
+  // Re-rendering the same draft scope (e.g. on autosave or stage switch) must not re-run recovery.
+  const callsAfterOpen = reads.requestHistory.mock.calls.length;
+  resolve = vi.fn(() => Promise.resolve(matchingIdentity));
+  act(() => {
+    rerender();
+  });
+  expect(reads.requestHistory.mock.calls.length).toBe(callsAfterOpen);
 
   // Switch to game B which has no associated runs: selection clears immediately and settles to none.
   scope = "draft-b";

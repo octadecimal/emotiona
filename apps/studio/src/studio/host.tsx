@@ -772,15 +772,15 @@ export function StudioHost<Draft>({
     ],
   );
 
+  const openedDraft = opened?.draft;
+  const runDraftIdentity = persistence?.runDraftIdentity;
   const resolveCurrentDraft = useMemo(() => {
-    const runDraftIdentity = persistence?.runDraftIdentity;
-    if (!opened || !runDraftIdentity) return undefined;
-    const draft = opened.draft;
+    if (!openedDraft || !runDraftIdentity) return undefined;
     return async (signal: AbortSignal): Promise<RunDraftIdentity | null> => {
-      const identity = await runDraftIdentity(draft.revision.get().value);
+      const identity = await runDraftIdentity(openedDraft.revision.get().value);
       return signal.aborted ? null : identity;
     };
-  }, [opened, persistence?.runDraftIdentity]);
+  }, [openedDraft, runDraftIdentity]);
 
   return (
     <TourHostContext.Provider value={tourHostValue}>

@@ -291,6 +291,9 @@ export function GenerationSelectionProvider({
   const [historyRuns, setHistoryRuns] = useState<readonly HistoryRun[]>([]);
   const [historyTick, setHistoryTick] = useState(0);
   const deliberateScopeRef = useRef<string | undefined>(undefined);
+  const resolveCurrentDraftRef = useRef(resolveCurrentDraft);
+  resolveCurrentDraftRef.current = resolveCurrentDraft;
+  const hasResolveCurrentDraft = Boolean(resolveCurrentDraft);
 
   // Synchronously clear active selection when switching drafts so B never renders A's pick.
   if (isDraftScoped && scopeMeta.scope !== draftScopeKey) {
@@ -327,11 +330,12 @@ export function GenerationSelectionProvider({
     isDraftScoped &&
     initialSavedGameId &&
     storage !== "memory" &&
-    resolveCurrentDraft,
+    hasResolveCurrentDraft,
   );
 
   useEffect(() => {
-    if (!shouldAutoRecover || !initialSavedGameId || !resolveCurrentDraft) {
+    const resolveDraft = resolveCurrentDraftRef.current;
+    if (!shouldAutoRecover || !initialSavedGameId || !resolveDraft) {
       return;
     }
     if (deliberateScopeRef.current === draftScopeKey) {
@@ -349,7 +353,7 @@ export function GenerationSelectionProvider({
         ]);
         const [history, currentIdentity] = await Promise.all([
           requestHistory(signal),
-          resolveCurrentDraft(signal),
+          resolveDraft(signal),
         ]);
         if (signal.aborted || deliberateScopeRef.current === draftScopeKey) {
           return;
@@ -484,14 +488,14 @@ export function GenerationSelectionProvider({
     initialSavedGameId,
     owner,
     recoveryAttempt,
-    resolveCurrentDraft,
     shouldAutoRecover,
   ]);
 
   // Load account history on demand (e.g. when Generate's Saved results mounts)
   // only when connected to persistence, so offline pages make zero network requests.
   useEffect(() => {
-    if (!isDraftScoped || storage === "memory" || !resolveCurrentDraft) return;
+    if (!isDraftScoped || storage === "memory" || !hasResolveCurrentDraft)
+      return;
     if (historyTick === 0) return;
     const request = new AbortController();
     void import("./history")
@@ -507,7 +511,7 @@ export function GenerationSelectionProvider({
         // History rows remain optional when offline or in unit tests.
       });
     return () => request.abort();
-  }, [historyTick, isDraftScoped, resolveCurrentDraft, storage]);
+  }, [hasResolveCurrentDraft, historyTick, isDraftScoped, storage]);
 
   // Verify a selected run's artifacts when selected without a preloaded report/frozen identity.
   useEffect(() => {
