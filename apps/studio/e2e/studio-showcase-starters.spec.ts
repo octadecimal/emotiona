@@ -2,6 +2,7 @@ import { openWinRule } from "./studio-panels";
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
 import { spawnSync } from "node:child_process";
 import { decodeGenerationReport } from "../src/runs/report";
+import { formatPreviewGenerationEvidence } from "./preview-evidence";
 import {
   closePhonePanelSheet,
   confirmCandidatePayoutWarning,
@@ -80,9 +81,18 @@ interface GenerationResultSummary {
   readonly searched: number;
 }
 
+const PRISM_CLUSTERS_SEED_PREFIX: readonly number[] =
+  Array<number>(24).fill(0x33);
+
+interface PreviewGenerationOptions {
+  readonly starterName: string;
+  readonly expectedFeatureMode?: string;
+  readonly seedPrefix?: readonly number[];
+}
+
 async function runPreviewGeneration(
   page: Page,
-  expectedFeatureMode?: string,
+  options: PreviewGenerationOptions,
 ): Promise<GenerationResultSummary> {
   await openStage(page, "Generate");
   await openGenerateRunRail(page);
@@ -91,25 +101,62 @@ async function runPreviewGeneration(
     .getByRole("button", { name: "Preview", exact: true })
     .click();
 
-  const jobStarted = page.waitForResponse(
-    (response) =>
-      new URL(response.url()).pathname === "/api/generation/jobs" &&
-      response.request().method() === "POST",
-  );
-  await button(page, "Start search").click();
-  const jobResponse = await jobStarted;
+  const routeHandler = options.seedPrefix
+    ? async (route: Parameters<Parameters<Page["route"]>[1]>[0]) => {
+        if (route.request().method() !== "POST") {
+          await route.continue();
+          return;
+        }
+        const payload = route.request().postDataJSON() as {
+          settings?: Record<string, unknown>;
+        };
+        await route.continue({
+          postData: JSON.stringify({
+            ...payload,
+            settings: {
+              ...payload.settings,
+              seedPrefix: [...options.seedPrefix!],
+            },
+          }),
+        });
+      }
+    : null;
+  if (routeHandler) {
+    await page.route("**/api/generation/jobs", routeHandler);
+  }
+
+  let jobResponse;
+  try {
+    const jobStarted = page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname === "/api/generation/jobs" &&
+        response.request().method() === "POST",
+    );
+    await button(page, "Start search").click();
+    jobResponse = await jobStarted;
+  } finally {
+    if (routeHandler) {
+      await page.unroute("**/api/generation/jobs", routeHandler);
+    }
+  }
   expect(jobResponse.status(), await jobResponse.text()).toBe(202);
   const postedPayload = jobResponse.request().postDataJSON() as {
     draft?: {
       evaluatorVersion?: number;
       features?: { modeId?: string }[];
     };
+    settings?: {
+      seedPrefix?: number[];
+      seedBudget?: number;
+      maxRetained?: number;
+      retentionPolicy?: string;
+    };
   };
   expect(postedPayload.draft?.evaluatorVersion).toBe(8);
-  if (expectedFeatureMode) {
+  if (options.expectedFeatureMode) {
     expect(
       postedPayload.draft?.features?.some(
-        (feature) => feature.modeId === expectedFeatureMode,
+        (feature) => feature.modeId === options.expectedFeatureMode,
       ),
     ).toBe(true);
   }
@@ -130,15 +177,30 @@ async function runPreviewGeneration(
   );
   expect(resultResponse.ok()).toBe(true);
   const report = decodeGenerationReport(await resultResponse.json());
-  expect(report.seedBudget).toBe(512);
-  expect(report.searched).toBeGreaterThan(0);
-  expect(report.searched).toBeLessThanOrEqual(512);
-  expect(report.missingProbability).toBe(0);
-  expect(report.assignedRtp).toBeCloseTo(96, 6);
-  expect(report.shortfalls).toHaveLength(0);
-  expect(report.groups.length).toBeGreaterThan(0);
+  const evidence = formatPreviewGenerationEvidence(
+    {
+      starterName: options.starterName,
+      jobId: createdJob.id,
+      evaluatorVersion: postedPayload.draft?.evaluatorVersion,
+      featureModes: postedPayload.draft?.features
+        ?.map((feature) => feature.modeId)
+        .filter((mode): mode is string => typeof mode === "string"),
+      seedPrefix: options.seedPrefix ?? postedPayload.settings?.seedPrefix,
+      seedBudget: postedPayload.settings?.seedBudget,
+      maxRetained: postedPayload.settings?.maxRetained,
+      retentionPolicy: postedPayload.settings?.retentionPolicy,
+    },
+    report,
+  );
+  expect(report.seedBudget, evidence).toBe(512);
+  expect(report.searched, evidence).toBeGreaterThan(0);
+  expect(report.searched, evidence).toBeLessThanOrEqual(512);
+  expect(report.missingProbability, evidence).toBe(0);
+  expect(report.assignedRtp, evidence).toBeCloseTo(96, 6);
+  expect(report.shortfalls, evidence).toHaveLength(0);
+  expect(report.groups.length, evidence).toBeGreaterThan(0);
   for (const group of report.groups) {
-    expect(group.covered).toBe(group.buckets.length);
+    expect(group.covered, evidence).toBe(group.buckets.length);
   }
 
   await openGenerateRunRail(page);
@@ -400,7 +462,10 @@ test("Solar 243 Ways: Game modes, undo/redo, Targets 96%, Optimize genes, 512-se
   await closePhonePanelSheet(page);
 
   // Generate (512-seed Preview) -> Playtest -> Analyze -> Export
-  const run = await runPreviewGeneration(page, "free-spins");
+  const run = await runPreviewGeneration(page, {
+    starterName: "Solar 243 Ways",
+    expectedFeatureMode: "free-spins",
+  });
   await runPlaytestSmoke(page);
 
   await openStage(page, "Analyze");
@@ -497,7 +562,10 @@ test("Cascade Temple: Base cascades, FS overrides & multiplier, live Quick GA, 5
   await runQuickGeneticOptimization(page);
 
   // Generate (512-seed Preview) -> Playtest -> Analyze -> Verified Export download
-  const run = await runPreviewGeneration(page, "free-spins");
+  const run = await runPreviewGeneration(page, {
+    starterName: "Cascade Temple",
+    expectedFeatureMode: "free-spins",
+  });
   await runPlaytestSmoke(page);
 
   await openStage(page, "Analyze");
@@ -589,7 +657,10 @@ test("Prism Clusters: Cluster Pays & Mystery/Collect/Refill/Cascade effects, Tar
   await closePhonePanelSheet(page);
 
   // Generate (512-seed Preview) -> Playtest -> Analyze -> Export
-  const run = await runPreviewGeneration(page);
+  const run = await runPreviewGeneration(page, {
+    starterName: "Prism Clusters",
+    seedPrefix: PRISM_CLUSTERS_SEED_PREFIX,
+  });
   await runPlaytestSmoke(page);
 
   await openStage(page, "Analyze");
@@ -678,7 +749,10 @@ test("Vault Hold & Spin: Mode overrides, independent reels & empty paytable, Loc
   await runQuickGeneticOptimization(page);
 
   // Generate (512-seed Preview) -> Playtest -> Analyze -> Verified Export download
-  const run = await runPreviewGeneration(page, "hold-spin");
+  const run = await runPreviewGeneration(page, {
+    starterName: "Vault Hold & Spin",
+    expectedFeatureMode: "hold-spin",
+  });
   await runPlaytestSmoke(page);
 
   await openStage(page, "Analyze");
@@ -795,4 +869,72 @@ test("keeps multi-mode Showcase Starters responsive at 390×844 phone width with
     .boundingBox();
   expect(spinBox).not.toBeNull();
   expect(spinBox!.height).toBeGreaterThanOrEqual(44);
+});
+
+test("reports reproducible seed and bucket evidence when a preview generation sample has shortfalls", () => {
+  const evidence = formatPreviewGenerationEvidence(
+    {
+      starterName: "Prism Clusters",
+      jobId: "0123456789abcdef0123456789abcdef",
+      evaluatorVersion: 8,
+      featureModes: [],
+      seedPrefix: PRISM_CLUSTERS_SEED_PREFIX,
+      seedBudget: 512,
+      maxRetained: 512,
+      retentionPolicy: "per-bucket",
+    },
+    {
+      seedBudget: 512,
+      searched: 512,
+      missingProbability: 0,
+      assignedRtp: 96,
+      shortfalls: [
+        {
+          scope: "exact",
+          lower: 8_000_000n,
+          upper: 8_000_000n,
+          required: { distinctSeeds: 6, grids: 0, patterns: 0, experiences: 0 },
+          actual: { distinctSeeds: 5, grids: 0, patterns: 0, experiences: 0 },
+        },
+      ],
+      groups: [
+        {
+          id: "4000000",
+          rangeSlot: 4,
+          name: "4× to 8×",
+          minimum: 6,
+          retained: 5,
+          covered: 1,
+          chance: 8.5,
+          retentionCap: 512,
+          saturatedCount: 0,
+          saturated: false,
+          buckets: [
+            {
+              payout: 8_000_000n,
+              probability: 8.5,
+              diversity: {
+                distinctSeeds: 5,
+                grids: 5,
+                patterns: 5,
+                experiences: 5,
+              },
+              retentionCap: 512,
+              saturated: false,
+            },
+          ],
+        },
+      ],
+    },
+  );
+  expect(evidence).toContain("starter=Prism Clusters");
+  expect(evidence).toContain("jobId=0123456789abcdef0123456789abcdef");
+  expect(evidence).toContain(`seedPrefix=${"33".repeat(24)}`);
+  expect(evidence).toContain("searched=512/512");
+  expect(evidence).toContain(
+    "shortfalls=exact[8000000..8000000] distinctSeeds=5/6",
+  );
+  expect(evidence).toContain(
+    "groups=4× to 8×(min=6,retained=5,covered=1/1,buckets=[8000000:5])",
+  );
 });

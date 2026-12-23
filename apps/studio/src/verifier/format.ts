@@ -39,6 +39,10 @@ export function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MiB`;
 }
 
+export function formatRoundCount(rounds: number): string {
+  return `${rounds.toLocaleString("en-US")} ${rounds === 1 ? "round" : "rounds"}`;
+}
+
 export function formatWagerMultiplier(amount: bigint, decimals = 2): string {
   const negative = amount < 0n;
   const abs = negative ? -amount : amount;

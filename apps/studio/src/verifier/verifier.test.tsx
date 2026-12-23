@@ -22,7 +22,7 @@ import {
   type VerifiedRunArchive,
 } from "@emotiona/consumer";
 import { buildCheckFacts, listChecks, summarizeChecks } from "./checks-model";
-import { MAX_VERIFY_ARCHIVE_BYTES } from "./format";
+import { formatRoundCount, MAX_VERIFY_ARCHIVE_BYTES } from "./format";
 import { ArchiveFilesPanel } from "./archive-files";
 import { OfflinePlaytest } from "./offline-playtest";
 import { PoolPanel } from "./pool";
@@ -1214,6 +1214,73 @@ describe("Offline Archive Verifier (/verify)", () => {
       }
     },
   );
+
+  it("formats zero, singular, and plural round counts in formatRoundCount and PoolPanel", () => {
+    expect(formatRoundCount(0)).toBe("0 rounds");
+    expect(formatRoundCount(1)).toBe("1 round");
+    expect(formatRoundCount(2)).toBe("2 rounds");
+    expect(formatRoundCount(1_250)).toBe("1,250 rounds");
+
+    const verified = verifyArchive(BUNDLED_SAMPLES[0]!.getBytes());
+    if (!verified.ok || verified.archive.kind !== "run-package") {
+      throw new Error("Expected verified v2 sample archive");
+    }
+    const baseStats = computePoolStats(verified.archive);
+    const stats = {
+      ...baseStats,
+      payoutBands: baseStats.payoutBands.map((band, index) => ({
+        ...band,
+        roundCount: index === 0 ? 1 : index === 1 ? 0 : 3,
+      })),
+      payoutTable: baseStats.payoutTable.map((entry, index) => ({
+        ...entry,
+        roundCount: index === 0 ? 1 : 4,
+      })),
+    };
+
+    for (const isPhone of [false, true]) {
+      const inspector = document.createElement("aside");
+      document.body.append(inspector);
+      const chrome = {
+        isPhone,
+        inspector,
+        dock: null,
+        openInspector: vi.fn(),
+        closeInspector: vi.fn(),
+      };
+      try {
+        const view = render(
+          <SectionChrome.Provider value={chrome}>
+            <PoolPanel
+              archive={verified.archive}
+              stats={stats}
+              onInspectRound={vi.fn()}
+            />
+          </SectionChrome.Provider>,
+        );
+        expect(within(view.container).getByText("1 round")).toBeVisible();
+        expect(within(view.container).getByText("0 rounds")).toBeVisible();
+        expect(
+          within(view.container).getAllByText("3 rounds").length,
+        ).toBeGreaterThan(0);
+        if (isPhone) {
+          const rows = within(view.container).getAllByRole("button");
+          expect(
+            rows.some((row) => row.textContent?.includes("1 round ·")),
+          ).toBe(true);
+          expect(
+            rows.some((row) => row.textContent?.includes("4 rounds ·")),
+          ).toBe(true);
+          expect(
+            rows.some((row) => row.textContent?.includes("1 rounds")),
+          ).toBe(false);
+        }
+        view.unmount();
+      } finally {
+        inspector.remove();
+      }
+    }
+  });
 
   it("scales OfflinePlaytest starting virtual bankroll to 100× archive wager on AlternateWager archives", async () => {
     const user = userEvent.setup();
