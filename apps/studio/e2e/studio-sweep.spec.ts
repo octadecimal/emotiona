@@ -664,9 +664,10 @@ test("sweeps Evaluator 8 families with CRN sensitivity metrics, boundary grids a
     testInfo.project.name === "desktop" ? "analysis-desktop" : "analysis-phone";
   await signIn(page, owner);
 
+  const fixtureTitle = `Evaluator 8 sweep fixture ${randomUUID().slice(0, 8)}`;
   const { gameId } = await operation(page, {
     type: "create",
-    title: "Evaluator 8 sweep fixture",
+    title: fixtureTitle,
     visibility: "private",
     operationId: randomUUID(),
   });
@@ -685,7 +686,7 @@ test("sweeps Evaluator 8 families with CRN sensitivity metrics, boundary grids a
   await page.reload();
   await page
     .getByRole("button", {
-      name: "Open Evaluator 8 sweep fixture",
+      name: `Open ${fixtureTitle}`,
       exact: true,
     })
     .click();

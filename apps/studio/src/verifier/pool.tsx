@@ -7,6 +7,7 @@ import {
   type VerifiedArchive,
 } from "@emotiona/consumer";
 import {
+  formatRoundCount,
   formatShareFraction,
   formatSharePercentExact,
   formatWagerMultiplier,
@@ -189,8 +190,8 @@ function StatsVitals({ stats }: { readonly stats: PoolStats }) {
     [
       "Largest payout",
       formatWagerMultiplier(stats.maxPayout),
-      count(stats.roundCount) +
-        " rounds · " +
+      formatRoundCount(stats.roundCount) +
+        " · " +
         count(stats.eventCount) +
         " events",
     ],
@@ -250,7 +251,9 @@ function PoolBands({ stats }: { readonly stats: PoolStats }) {
               {payoutBandLabel(band.id, stats.wager)}
             </span>
             <strong>{formatSharePercentExact(band.probability, 2)}</strong>
-            <span className="ui-label">{count(band.roundCount)} rounds</span>
+            <span className="ui-label">
+              {formatRoundCount(band.roundCount)}
+            </span>
           </div>
         ))}
       </div>
@@ -407,7 +410,7 @@ export function PoolPanel({
               <span className="verifier-detail-label">
                 <strong>{formatWagerMultiplier(entry.payout)}</strong>
                 <span className="ui-label">
-                  {count(entry.roundCount)} rounds ·{" "}
+                  {formatRoundCount(entry.roundCount)} ·{" "}
                   <code>{formatShareFraction(entry.probability)}</code>
                 </span>
               </span>

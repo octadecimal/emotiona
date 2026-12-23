@@ -1,10 +1,8 @@
 # CI performance
 
-**Status:** active
+**Status:** complete
 
-This plan covers task caching, browser test sharding, and skipping CI work that a change can't affect. Slices 1–4 and 6 merged. The replay for Slice 5 fell short of its threshold, so CI keeps running the full browser suite.
-
-The six-shard runs raised two test reliability questions. Slices 7 and 8 are proposals only.
+This plan covers task caching, browser test sharding, and skipping CI work that a change can't affect. Slices 1–4 and 6–8 merged. The replay for Slice 5 fell short of its threshold, so CI keeps running the full browser suite.
 
 [Planning index](../plans.md) · [Frontend and Rust build isolation](frontend-rust-isolation.md) · [CI and test reliability](ci-reliability.md) · [Retire Studio 0.x](retire-studio-0x.md)
 
@@ -133,25 +131,25 @@ Rules:
 
 ### Slice 7: Make the Prism Clusters browser journey reproducible
 
-- **Status:** proposed
+- **Status:** merged in #558
+- **Merge:** on green
 
-**Outcome** The Prism Clusters journey reliably exercises the required seed diversity or reports enough evidence to reproduce a shortfall.
+Pinned a deterministic 24-byte `seedPrefix` (`0x33` × 24) for the Prism Clusters 512-seed Preview journey in `apps/studio/e2e/studio-showcase-starters.spec.ts` so browser runs no longer depend on random `crypto.getRandomValues` prefixes, and added `apps/studio/e2e/preview-evidence.ts` to attach starter inputs, `seedPrefix`, job settings, shortfalls, and per-group bucket counts to every preview-generation assertion while keeping the six-seed requirement intact.
 
-During [#487](https://github.com/octadecimal/emotiona/pull/487), [one run](https://github.com/octadecimal/emotiona/actions/runs/50560979788) found five distinct seeds where the journey needed six. A retry passed. The cause is unknown.
+Rules:
 
-Record the starter inputs, seed selection and observed counts on failure. Use them to distinguish a fixture problem from a generation defect. Keep the six-seed requirement and report a generation defect separately if the evidence points there.
-
-**Verify** Repeat the journey on both browser projects alongside its shard neighbours. Check that a deliberately insufficient sample still fails with useful evidence.
+- Pin the Prism Clusters Preview journey's `seedPrefix` and attach `formatPreviewGenerationEvidence` to preview-generation assertions so any shortfall reports the exact inputs and observed counts.
 
 ### Slice 8: Isolate the Evaluator 8 sweep fixture on retry
 
-- **Status:** proposed
+- **Status:** merged in #558
+- **Merge:** on green
 
-**Outcome** A retry can open its own saved game even when the previous attempt stopped just after saving.
+Gave the Evaluator 8 parameter-sweep journey in `apps/studio/e2e/studio-sweep.spec.ts` a unique per-attempt title (`Evaluator 8 sweep fixture <uuid-prefix>`) and opened that exact game, matching the 5-point sweep journey so retries never collide with a game left behind by an earlier attempt.
 
-The duplicate game reported in [#487](https://github.com/octadecimal/emotiona/pull/487) involved the five-point sweep. [#520](https://github.com/octadecimal/emotiona/pull/520) gave that journey a unique title. The Evaluator 8 journey in the same spec still saves and opens a fixed title. Give each attempt its own title and open that exact game.
+Rules:
 
-**Verify** Leave a game from the first attempt in the account. Retry on desktop and phone, confirm the second game opens, and check that the first is untouched.
+- Generate a unique per-attempt game title in `studio-sweep.spec.ts` whenever a test creates and reopens a saved fixture.
 
 ## Considered and set aside
 
