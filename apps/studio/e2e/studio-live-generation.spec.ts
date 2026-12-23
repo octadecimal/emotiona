@@ -813,7 +813,7 @@ test("runs >4,096 seeds with slim progress, per-bucket saturation, and downstrea
   await expect(bucketInspector).toBeVisible();
   await expect(bucketInspector.getByText(/\/ [\d,]+ cap/u)).toBeVisible();
   await expect(
-    bucketInspector.locator(".generation-div-grid .generation-mini i").first(),
+    bucketInspector.locator(".generation-div-list .generation-mini i").first(),
   ).toBeVisible();
   await expect(
     bucketInspector.getByRole("button", { name: "View target →" }),

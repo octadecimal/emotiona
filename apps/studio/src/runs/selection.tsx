@@ -488,10 +488,11 @@ export function GenerationSelectionProvider({
     shouldAutoRecover,
   ]);
 
-  // Load account history passively for Generate's Saved results list when not already loaded by auto-recovery.
+  // Load account history on demand (e.g. when Generate's Saved results mounts)
+  // only when connected to persistence, so offline pages make zero network requests.
   useEffect(() => {
-    if (!isDraftScoped || storage === "memory") return;
-    if (shouldAutoRecover && historyTick === 0) return;
+    if (!isDraftScoped || storage === "memory" || !resolveCurrentDraft) return;
+    if (historyTick === 0) return;
     const request = new AbortController();
     void import("./history")
       .then(({ requestHistory }) => requestHistory(request.signal))
@@ -504,7 +505,7 @@ export function GenerationSelectionProvider({
         // History rows remain optional when offline or in unit tests.
       });
     return () => request.abort();
-  }, [historyTick, isDraftScoped, shouldAutoRecover, storage]);
+  }, [historyTick, isDraftScoped, resolveCurrentDraft, storage]);
 
   // Verify a selected run's artifacts when selected without a preloaded report/frozen identity.
   useEffect(() => {

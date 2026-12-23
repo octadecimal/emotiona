@@ -75,6 +75,10 @@ export function SavedResultsPanel({
   const [pending, setPending] = useState<string | null>(null);
   const request = useRef<AbortController | null>(null);
   useEffect(() => () => request.current?.abort(), []);
+  const refreshHistory = selection?.refreshHistory;
+  useEffect(() => {
+    if (selection?.storage !== "memory") refreshHistory?.();
+  }, [refreshHistory, selection?.storage]);
 
   const activeId = selection?.current?.id ?? null;
   const linkedMatch = Boolean(selection?.linkedMatch);
