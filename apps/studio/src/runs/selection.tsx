@@ -1,4 +1,12 @@
-import { createContext, useContext, useEffect, useState } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type { ReactNode } from "react";
 import {
   digestPattern,
@@ -15,7 +23,8 @@ import {
   readKeptSplits,
 } from "./report";
 import type { GenerationReport } from "./report";
-import { readRunDraft, type RunDraftIdentity } from "./draft-identity";
+import type { RunDraftIdentity } from "./draft-identity";
+import type { HistoryRun } from "./history";
 import type { GenerationStorageMode } from "./live-state";
 
 export interface SavedGenerationRun {
@@ -24,9 +33,30 @@ export interface SavedGenerationRun {
   inputDigest: string;
   /** SHA-256 of the artifact bytes from the strong /result ETag. */
   resultDigest: string;
+  /** Optional validated creation time (Unix seconds or ms) for recognizable labels. */
+  createdAt?: number | undefined;
+  /** Optional proven seed budget for recognizable labels. */
+  seedBudget?: number | undefined;
+  /** Optional actual retained rounds for recognizable labels. */
+  retained?: number | undefined;
+}
+
+export type RecoveryStatus = "idle" | "checking" | "matched" | "none" | "error";
+
+export interface SelectRunOptions {
+  /** True when the selection is a verified match associated with the open draft. */
+  readonly linkedMatch?: boolean | undefined;
+  /** Pre-verified frozen draft identity if already read. */
+  readonly frozen?: RunDraftIdentity | null | undefined;
 }
 
 type Stored = { runs: readonly SavedGenerationRun[]; selected: string | null };
+
+function optionalCount(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isInteger(value) && value >= 0
+    ? value
+    : undefined;
+}
 
 function isSavedRun(value: unknown): value is SavedGenerationRun {
   return (
@@ -44,6 +74,36 @@ function isSavedRun(value: unknown): value is SavedGenerationRun {
   );
 }
 
+function normalizeSavedRun(value: SavedGenerationRun): SavedGenerationRun {
+  const createdAt = optionalCount(value.createdAt);
+  const seedBudget = optionalCount(value.seedBudget);
+  const retained = optionalCount(value.retained);
+  return {
+    id: value.id,
+    inputDigest: value.inputDigest,
+    resultDigest: value.resultDigest,
+    ...(createdAt !== undefined ? { createdAt } : {}),
+    ...(seedBudget !== undefined ? { seedBudget } : {}),
+    ...(retained !== undefined ? { retained } : {}),
+  };
+}
+
+function mergeRunMetadata(
+  run: SavedGenerationRun,
+  report?: GenerationReport | null,
+  historyRun?: HistoryRun | null,
+): SavedGenerationRun {
+  const createdAt = run.createdAt ?? historyRun?.createdAt;
+  const seedBudget = run.seedBudget ?? report?.seedBudget ?? historyRun?.seeds;
+  const retained = run.retained ?? report?.retained;
+  return normalizeSavedRun({
+    ...run,
+    ...(createdAt !== undefined ? { createdAt } : {}),
+    ...(seedBudget !== undefined ? { seedBudget } : {}),
+    ...(retained !== undefined ? { retained } : {}),
+  });
+}
+
 function load(key: string): Stored {
   try {
     const stored: unknown = JSON.parse(localStorage.getItem(key) ?? "null");
@@ -55,7 +115,7 @@ function load(key: string): Stored {
     ) {
       const runs: unknown[] = stored.runs;
       return {
-        runs: runs.slice(0, 16).filter(isSavedRun),
+        runs: runs.slice(0, 16).filter(isSavedRun).map(normalizeSavedRun),
         selected:
           "selected" in stored && typeof stored.selected === "string"
             ? stored.selected
@@ -74,11 +134,23 @@ type Selection = {
   current: SavedGenerationRun | null;
   report: GenerationReport | null;
   frozen?: RunDraftIdentity | null | undefined;
-  /** False while a stored selection is still being verified on page open. */
+  /** False while a stored or saved-game selection is still being verified on open. */
   settled?: boolean | undefined;
+  /** Status of automatic saved-game result recovery. */
+  recoveryStatus?: RecoveryStatus | undefined;
+  /** True only when the selected run is linked & verified for the open saved game or generated in this session. */
+  linkedMatch?: boolean | undefined;
+  /** Account-wide generation history runs when loaded. */
+  historyRuns?: readonly HistoryRun[] | undefined;
   saved: readonly SavedGenerationRun[];
-  select: (run: SavedGenerationRun | null, report?: GenerationReport) => void;
+  select: (
+    run: SavedGenerationRun | null,
+    report?: GenerationReport,
+    options?: SelectRunOptions,
+  ) => void;
   remember: (run: SavedGenerationRun) => void;
+  retryRecovery?: (() => void) | undefined;
+  refreshHistory?: (() => void) | undefined;
 };
 
 const GenerationSelection = createContext<Selection | null>(null);
@@ -88,7 +160,17 @@ export function useGenerationSelection() {
 }
 
 function include(runs: readonly SavedGenerationRun[], run: SavedGenerationRun) {
-  return [run, ...runs.filter(({ id }) => id !== run.id)].slice(0, 16);
+  const existing = runs.find(({ id }) => id === run.id);
+  const merged = existing
+    ? normalizeSavedRun({
+        ...existing,
+        ...run,
+        createdAt: run.createdAt ?? existing.createdAt,
+        seedBudget: run.seedBudget ?? existing.seedBudget,
+        retained: run.retained ?? existing.retained,
+      })
+    : normalizeSavedRun(run);
+  return [merged, ...runs.filter(({ id }) => id !== run.id)].slice(0, 16);
 }
 
 export async function verifyGenerationSelection(
@@ -126,66 +208,392 @@ export async function verifyGenerationArtifacts(
   };
 }
 
+interface ActiveSelectionState {
+  readonly scope: string | undefined;
+  readonly run: SavedGenerationRun | null;
+  readonly report?: GenerationReport | undefined;
+  readonly frozen?: RunDraftIdentity | null | undefined;
+  readonly linkedMatch: boolean;
+  readonly deliberate: boolean;
+}
+
+const maxAutoRecoveryCandidates = 5;
+
+function draftIdentitiesMatch(
+  a: RunDraftIdentity | null | undefined,
+  b: RunDraftIdentity | null | undefined,
+): boolean {
+  return Boolean(
+    a &&
+    b &&
+    a.mathHash === b.mathHash &&
+    a.payoutPlan !== null &&
+    a.payoutPlan === b.payoutPlan,
+  );
+}
+
 export function GenerationSelectionProvider({
   owner,
   storage = "persistent",
+  draftScopeKey,
+  savedGameId,
+  resolveCurrentDraft,
   children,
 }: {
   owner: string;
   storage?: GenerationStorageMode;
+  /** Unique per open draft instance. Switching drafts clears the active selection immediately. */
+  draftScopeKey?: string | undefined;
+  /** Saved game UUID for the open draft, if it was opened from or saved to the library. */
+  savedGameId?: string | undefined;
+  /** Resolves the math + payout plan identity of the currently open draft. */
+  resolveCurrentDraft?:
+    ((signal: AbortSignal) => Promise<RunDraftIdentity | null>) | undefined;
   children: ReactNode;
 }) {
   const key = `emotiona:generation-results:${owner}`;
+  const isDraftScoped = draftScopeKey !== undefined;
   const [stored, setStored] = useState<Stored>(() =>
     storage === "memory" ? { runs: [], selected: null } : load(key),
   );
   const [restore] = useState(() =>
-    stored.runs.find(({ id }) => id === stored.selected),
+    isDraftScoped
+      ? undefined
+      : stored.runs.find(({ id }) => id === stored.selected),
   );
-  const [selection, setSelection] = useState<{
-    run: SavedGenerationRun | null;
-    report?: GenerationReport;
-    frozen?: RunDraftIdentity | null;
-  } | null>(null);
+
+  // Track which savedGameId was present when the current draft scope opened.
+  // If a new unsaved draft is saved for the first time, its draftScopeKey stays
+  // the same, so we preserve its explicit pick without triggering auto-recovery.
+  const [scopeMeta, setScopeMeta] = useState(() => ({
+    scope: draftScopeKey,
+    initialSavedGameId: savedGameId,
+  }));
+  const [selection, setSelection] = useState<ActiveSelectionState | null>(() =>
+    isDraftScoped
+      ? savedGameId && storage !== "memory" && resolveCurrentDraft
+        ? null
+        : {
+            scope: draftScopeKey,
+            run: null,
+            frozen: null,
+            linkedMatch: false,
+            deliberate: false,
+          }
+      : null,
+  );
+  const [recoveryStatus, setRecoveryStatus] = useState<RecoveryStatus>(() =>
+    isDraftScoped && savedGameId && storage !== "memory" && resolveCurrentDraft
+      ? "checking"
+      : "idle",
+  );
+  const [recoveryAttempt, setRecoveryAttempt] = useState(0);
+  const [historyRuns, setHistoryRuns] = useState<readonly HistoryRun[]>([]);
+  const [historyTick, setHistoryTick] = useState(0);
+  const deliberateScopeRef = useRef<string | undefined>(undefined);
+  const resolveCurrentDraftRef = useRef(resolveCurrentDraft);
+  resolveCurrentDraftRef.current = resolveCurrentDraft;
+  const hasResolveCurrentDraft = Boolean(resolveCurrentDraft);
+
+  // Synchronously clear active selection when switching drafts so B never renders A's pick.
+  if (isDraftScoped && scopeMeta.scope !== draftScopeKey) {
+    const shouldRecover = Boolean(
+      savedGameId && storage !== "memory" && resolveCurrentDraft,
+    );
+    setScopeMeta({ scope: draftScopeKey, initialSavedGameId: savedGameId });
+    setSelection(
+      shouldRecover
+        ? null
+        : {
+            scope: draftScopeKey,
+            run: null,
+            frozen: null,
+            linkedMatch: false,
+            deliberate: false,
+          },
+    );
+    setRecoveryStatus(shouldRecover ? "checking" : "idle");
+    deliberateScopeRef.current = undefined;
+  }
+
+  const effectiveSelection =
+    isDraftScoped && selection && selection.scope !== draftScopeKey
+      ? null
+      : selection;
+
+  // Automatic saved-game recovery when opening a saved game in a draft scope.
+  const initialSavedGameId =
+    scopeMeta.scope === draftScopeKey
+      ? scopeMeta.initialSavedGameId
+      : savedGameId;
+  const shouldAutoRecover = Boolean(
+    isDraftScoped &&
+    initialSavedGameId &&
+    storage !== "memory" &&
+    hasResolveCurrentDraft,
+  );
 
   useEffect(() => {
-    const run = selection === null ? restore : selection.run;
-    if (!run || (selection?.report && selection.frozen !== undefined)) return;
+    const resolveDraft = resolveCurrentDraftRef.current;
+    if (!shouldAutoRecover || !initialSavedGameId || !resolveDraft) {
+      return;
+    }
+    if (deliberateScopeRef.current === draftScopeKey) {
+      return;
+    }
     const request = new AbortController();
-    void verifyGenerationArtifacts(run, owner, request.signal)
-      .then(({ report, input }) => {
+    const { signal } = request;
+    setRecoveryStatus("checking");
+
+    void (async () => {
+      try {
+        const [{ requestHistory }, { readRunDraft }] = await Promise.all([
+          import("./history"),
+          import("./draft-identity"),
+        ]);
+        const [history, currentIdentity] = await Promise.all([
+          requestHistory(signal),
+          resolveDraft(signal),
+        ]);
+        if (signal.aborted || deliberateScopeRef.current === draftScopeKey) {
+          return;
+        }
+        setHistoryRuns(history.runs);
+
+        if (!currentIdentity) {
+          setRecoveryStatus("none");
+          setSelection((prev) =>
+            prev?.deliberate && prev.scope === draftScopeKey
+              ? prev
+              : {
+                  scope: draftScopeKey,
+                  run: null,
+                  frozen: null,
+                  linkedMatch: false,
+                  deliberate: false,
+                },
+          );
+          return;
+        }
+
+        const candidates = history.runs
+          .filter(
+            (run): run is HistoryRun & { input: string; result: string } =>
+              run.associatedGameId === initialSavedGameId &&
+              run.available &&
+              run.state === "succeeded" &&
+              run.input !== null &&
+              run.result !== null &&
+              run.math === currentIdentity.mathHash,
+          )
+          .sort((a, b) => b.createdAt - a.createdAt)
+          .slice(0, maxAutoRecoveryCandidates);
+
+        for (const candidate of candidates) {
+          if (signal.aborted || deliberateScopeRef.current === draftScopeKey) {
+            return;
+          }
+          try {
+            const candidateRun: SavedGenerationRun = {
+              id: candidate.id,
+              inputDigest: candidate.input,
+              resultDigest: candidate.result,
+              createdAt: candidate.createdAt,
+              seedBudget: candidate.seeds,
+            };
+            const verified = await verifyGenerationArtifacts(
+              candidateRun,
+              owner,
+              signal,
+            );
+            if (
+              signal.aborted ||
+              deliberateScopeRef.current === draftScopeKey
+            ) {
+              return;
+            }
+            const frozen = readRunDraft(verified.input.data);
+            const usable =
+              verified.report.missingKeys === 0 &&
+              verified.report.shortfalls.length === 0 &&
+              draftIdentitiesMatch(frozen, currentIdentity);
+            if (usable) {
+              const enriched = mergeRunMetadata(
+                candidateRun,
+                verified.report,
+                candidate,
+              );
+              setStored((previous) => ({
+                runs: include(previous.runs, enriched),
+                selected: previous.selected,
+              }));
+              setSelection((prev) =>
+                prev?.deliberate && prev.scope === draftScopeKey
+                  ? prev
+                  : {
+                      scope: draftScopeKey,
+                      run: enriched,
+                      report: verified.report,
+                      frozen,
+                      linkedMatch: true,
+                      deliberate: false,
+                    },
+              );
+              setRecoveryStatus("matched");
+              return;
+            }
+          } catch {
+            // Candidate expired or failed verification; try the next candidate.
+          }
+        }
+
+        if (signal.aborted || deliberateScopeRef.current === draftScopeKey) {
+          return;
+        }
+        setRecoveryStatus("none");
+        setSelection((prev) =>
+          prev?.deliberate && prev.scope === draftScopeKey
+            ? prev
+            : {
+                scope: draftScopeKey,
+                run: null,
+                frozen: null,
+                linkedMatch: false,
+                deliberate: false,
+              },
+        );
+      } catch {
+        if (signal.aborted || deliberateScopeRef.current === draftScopeKey) {
+          return;
+        }
+        // Fail closed on network/history errors.
+        setRecoveryStatus("error");
+        setSelection((prev) =>
+          prev?.deliberate && prev.scope === draftScopeKey
+            ? prev
+            : {
+                scope: draftScopeKey,
+                run: null,
+                frozen: null,
+                linkedMatch: false,
+                deliberate: false,
+              },
+        );
+      }
+    })();
+
+    return () => request.abort();
+  }, [
+    draftScopeKey,
+    initialSavedGameId,
+    owner,
+    recoveryAttempt,
+    shouldAutoRecover,
+  ]);
+
+  // Load account history on demand (e.g. when Generate's Saved results mounts)
+  // only when connected to persistence, so offline pages make zero network requests.
+  useEffect(() => {
+    if (!isDraftScoped || storage === "memory" || !hasResolveCurrentDraft)
+      return;
+    if (historyTick === 0) return;
+    const request = new AbortController();
+    void import("./history")
+      .then(({ requestHistory }) =>
+        requestHistory(request.signal, { quiet: true }),
+      )
+      .then((history) => {
+        if (!request.signal.aborted) {
+          setHistoryRuns(history.runs);
+        }
+      })
+      .catch(() => {
+        // History rows remain optional when offline or in unit tests.
+      });
+    return () => request.abort();
+  }, [hasResolveCurrentDraft, historyTick, isDraftScoped, storage]);
+
+  // Verify a selected run's artifacts when selected without a preloaded report/frozen identity.
+  useEffect(() => {
+    const run =
+      effectiveSelection === null
+        ? isDraftScoped
+          ? null
+          : restore
+        : effectiveSelection.run;
+    if (
+      !run ||
+      (effectiveSelection?.report && effectiveSelection.frozen !== undefined)
+    ) {
+      return;
+    }
+    const request = new AbortController();
+    void Promise.all([
+      verifyGenerationArtifacts(run, owner, request.signal),
+      import("./draft-identity"),
+    ])
+      .then(([{ report, input }, { readRunDraft }]) => {
         if (!request.signal.aborted) {
           const frozen = readRunDraft(input.data);
+          const historyRun = historyRuns.find(({ id }) => id === run.id);
+          const enriched = mergeRunMetadata(run, report, historyRun);
           setSelection((previous) =>
-            previous === selection ? { run, report, frozen } : previous,
+            previous === effectiveSelection
+              ? {
+                  scope: draftScopeKey,
+                  run: enriched,
+                  report,
+                  frozen,
+                  linkedMatch: previous?.linkedMatch ?? false,
+                  deliberate: previous?.deliberate ?? false,
+                }
+              : previous,
           );
         }
       })
       .catch(() => {
         // A disconnected or expired selection can be reopened from Saved results.
-        if (!request.signal.aborted && selection === null) {
+        if (!request.signal.aborted && effectiveSelection === null) {
           setSelection((previous) =>
-            previous === null ? { run: null, frozen: null } : previous,
+            previous === null
+              ? {
+                  scope: draftScopeKey,
+                  run: null,
+                  frozen: null,
+                  linkedMatch: false,
+                  deliberate: false,
+                }
+              : previous,
           );
         }
       });
     return () => request.abort();
-  }, [owner, restore, selection]);
+  }, [
+    draftScopeKey,
+    effectiveSelection,
+    historyRuns,
+    isDraftScoped,
+    owner,
+    restore,
+  ]);
 
   useEffect(() => {
-    if (!selection?.run || !selection.report) return;
-    const { run, report, frozen } = selection;
+    if (!effectiveSelection?.run || !effectiveSelection.report) return;
+    const { run, report, frozen, linkedMatch, deliberate } = effectiveSelection;
     if (!lacksKeptSplits(report)) return;
     const request = new AbortController();
     void readKeptSplits(report, run, request.signal)
       .then((nextReport) => {
         if (!request.signal.aborted)
           setSelection((previous) =>
-            previous === selection
+            previous === effectiveSelection
               ? {
+                  scope: draftScopeKey,
                   run,
                   report: nextReport,
                   ...(frozen !== undefined ? { frozen } : {}),
+                  linkedMatch,
+                  deliberate,
                 }
               : previous,
           );
@@ -194,7 +602,7 @@ export function GenerationSelectionProvider({
         // The result stands without its splits.
       });
     return () => request.abort();
-  }, [selection]);
+  }, [draftScopeKey, effectiveSelection]);
 
   useEffect(() => {
     if (storage === "memory") return;
@@ -205,35 +613,94 @@ export function GenerationSelectionProvider({
     }
   }, [key, storage, stored]);
 
-  const settled = selection !== null || !restore;
+  const settled = isDraftScoped
+    ? effectiveSelection !== null && recoveryStatus !== "checking"
+    : effectiveSelection !== null || !restore;
+
+  const historyById = useMemo(
+    () => new Map(historyRuns.map((run) => [run.id, run])),
+    [historyRuns],
+  );
+
+  const enrichedSaved = useMemo(
+    () =>
+      stored.runs.map((run) =>
+        mergeRunMetadata(run, undefined, historyById.get(run.id)),
+      ),
+    [historyById, stored.runs],
+  );
+
+  const remember = useCallback((run: SavedGenerationRun) => {
+    setStored((previous) => ({
+      ...previous,
+      runs: include(previous.runs, run),
+    }));
+  }, []);
+
+  const select = useCallback(
+    (
+      run: SavedGenerationRun | null,
+      report?: GenerationReport,
+      options?: SelectRunOptions,
+    ) => {
+      if (isDraftScoped) {
+        deliberateScopeRef.current = draftScopeKey;
+      }
+      const enriched = run
+        ? mergeRunMetadata(run, report, historyById.get(run.id))
+        : null;
+      setSelection({
+        scope: draftScopeKey,
+        run: enriched,
+        ...(report ? { report } : {}),
+        ...(enriched === null
+          ? { frozen: null }
+          : options?.frozen !== undefined
+            ? { frozen: options.frozen }
+            : {}),
+        linkedMatch: Boolean(enriched && options?.linkedMatch),
+        deliberate: true,
+      });
+      if (recoveryStatus === "checking") {
+        setRecoveryStatus(enriched ? "matched" : "idle");
+      }
+      setStored((previous) => ({
+        runs: enriched ? include(previous.runs, enriched) : previous.runs,
+        selected: enriched?.id ?? null,
+      }));
+    },
+    [draftScopeKey, historyById, isDraftScoped, recoveryStatus],
+  );
+
+  const retryRecovery = useCallback(() => {
+    if (!shouldAutoRecover) return;
+    deliberateScopeRef.current = undefined;
+    setSelection(null);
+    setRecoveryStatus("checking");
+    setRecoveryAttempt((count) => count + 1);
+  }, [shouldAutoRecover]);
+
+  const refreshHistory = useCallback(() => {
+    setHistoryTick((count) => count + 1);
+  }, []);
 
   return (
     <GenerationSelection.Provider
       value={{
         owner,
         storage,
-        current: selection?.run ?? null,
-        report: selection?.report ?? null,
-        frozen: selection?.frozen ?? null,
+        current: effectiveSelection?.run ?? null,
+        report: effectiveSelection?.report ?? null,
+        frozen: effectiveSelection?.frozen ?? null,
         settled,
-        saved: stored.runs,
-        remember: (run) =>
-          setStored((previous) =>
-            previous.runs.some(({ id }) => id === run.id)
-              ? previous
-              : { ...previous, runs: include(previous.runs, run) },
-          ),
-        select: (run, report) => {
-          setSelection({
-            run,
-            ...(report ? { report } : {}),
-            ...(run === null ? { frozen: null } : {}),
-          });
-          setStored((previous) => ({
-            runs: run ? include(previous.runs, run) : previous.runs,
-            selected: run?.id ?? null,
-          }));
-        },
+        recoveryStatus,
+        linkedMatch: effectiveSelection?.linkedMatch ?? false,
+        historyRuns,
+        saved: enrichedSaved,
+        remember,
+        select,
+        retryRecovery,
+        refreshHistory,
       }}
     >
       {children}

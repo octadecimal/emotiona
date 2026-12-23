@@ -489,6 +489,13 @@ test("defaults to Final Pool from Analyze with Expected markers, pool provenance
   );
   await page.reload();
   await page.getByRole("button", { name: "Start Orchard Free Spins" }).click();
+  await openStage(page, "Generate");
+  const completeButton = page
+    .getByRole("region", { name: "Saved results" })
+    .locator(`li[data-run-id="${completeRun.id}"] button`)
+    .first();
+  await completeButton.click();
+  await expect(completeButton).toHaveAttribute("aria-pressed", "true");
   await openStage(page, "Analyze");
   await expect(
     page
@@ -559,6 +566,12 @@ test("defaults to Final Pool from Analyze with Expected markers, pool provenance
   await page.goto("/");
   await page.getByRole("button", { name: "Start Orchard Free Spins" }).click();
   await openStage(page, "Generate");
+  const provisionalButton = page
+    .getByRole("region", { name: "Saved results" })
+    .locator(`li[data-run-id="${provisionalRun.id}"] button`)
+    .first();
+  await provisionalButton.click();
+  await expect(provisionalButton).toHaveAttribute("aria-pressed", "true");
   await playtestTrigger(page).click();
   await expect(playtest).toBeVisible();
 

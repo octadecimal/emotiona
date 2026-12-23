@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { requireGenerationOwner } from "../runs/client";
+import { formatRunLabel } from "../runs/run-label";
 import { useGenerationSelection } from "../runs/selection";
 import type { SavedGenerationRun } from "../runs/selection";
 import { useStudioValue } from "../model/draft";
@@ -854,7 +855,7 @@ function EvidencePanel({
       {applied && (
         <p>
           {selected
-            ? `Selected run ${selected.run.id.slice(0, 8)}. Replay up to ${maxAssistedSeeds} retained seeds across its payout buckets.`
+            ? `Selected run ${formatRunLabel(selected.run)}. Replay up to ${maxAssistedSeeds} retained seeds across its payout buckets.`
             : "Open a saved result in Generate to use its retained seeds."}
         </p>
       )}

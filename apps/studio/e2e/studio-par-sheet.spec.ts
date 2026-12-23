@@ -338,9 +338,8 @@ test("previews Draft and verified v8 Run PAR sheets, downloads formats, and trig
   await saveDraft(page);
   const menu = await openSavedHistory(page);
   const history = menu.getByRole("region", { name: "Run history" });
-  const label = `Account run · no saved game · ${v8RunId.slice(0, 8)}`;
-  const entry = history.locator("details", { hasText: label });
-  await entry.getByText(label).click();
+  const entry = history.locator("details", { hasText: v8RunId });
+  await entry.locator("summary").click();
   await entry.getByRole("button", { name: "Select verified run" }).click();
   await closeDraftMenu(page);
   await openStage(page, "Export");

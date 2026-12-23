@@ -255,17 +255,13 @@ test("replays an attainable editable Free Spins mix from a verified selected gen
   const submitted = await jobResponse;
   expect(submitted.status(), await submitted.text()).toBe(202);
   const { id } = (await submitted.json()) as { id: string };
-  const inspectorViews = page.getByRole("tablist", { name: "Inspector views" });
-  if (!(await inspectorViews.isVisible().catch(() => false))) {
-    await openUtilityPanel(page, "Inspector");
-  }
-  await inspectorViews.getByRole("tab", { name: "Run" }).click();
+  await closePhonePanelSheet(page);
   const saved = page
     .getByRole("region", { name: "Saved results" })
-    .getByRole("button", { name: "Result " + id.slice(0, 8) });
+    .locator(`li[data-run-id="${id}"] button`)
+    .first();
   await saved.click({ timeout: 30_000 });
   await expect(saved).toHaveAttribute("aria-pressed", "true");
-  await closePhonePanelSheet(page);
   await openStage(page, "Targets");
   await openFeatureContributions(page);
   await replaySeeds(page);

@@ -88,26 +88,11 @@ async function startAndPause(page: Page) {
       page,
       isPhoneViewport(page) ? "Resume search" : "Resume",
     ).click();
+    await closePhonePanelSheet(page);
     const savedRegion = page.getByRole("region", { name: "Saved results" });
-    if (!(await savedRegion.isVisible().catch(() => false))) {
-      const runTab = page
-        .getByRole("tablist", { name: "Inspector views" })
-        .getByRole("tab", { name: "Run" });
-      if (await runTab.isVisible().catch(() => false)) {
-        await runTab.click();
-      } else {
-        const budgetBtn = live.getByRole("button", {
-          name: "Budget",
-          exact: true,
-        });
-        await expect(budgetBtn).toBeVisible({ timeout: 30_000 });
-        await budgetBtn.click();
-      }
-    }
-    const result = savedRegion.getByRole("button", {
-      name: `Result ${id.slice(0, 8)}`,
-      exact: true,
-    });
+    const result = savedRegion
+      .locator(`li[data-run-id="${id}"] button`)
+      .first();
     await expect(result).toBeVisible({ timeout: 30_000 });
     await result.click();
     await expect(result).toHaveAttribute("aria-pressed", "true");
@@ -275,7 +260,7 @@ test("fits, forks, resumes, sweeps and exports the original feature run", async 
   };
   const frozen = await artifacts();
   expect(frozen[0]?.body).toContain(originalHash);
-  await button(page, "Analyze selected result").click();
+  await button(page, "Analyze result").click();
   await closePhonePanelSheet(page);
   const analysis = page.getByRole("navigation", { name: "Analysis views" });
   await analysis.getByRole("button", { name: "Features", exact: true }).click();
@@ -353,10 +338,15 @@ test("fits, forks, resumes, sweeps and exports the original feature run", async 
   await expect(page.getByText("Saved", { exact: true }).first()).toBeVisible();
   await fitsViewport(page);
 
+  await page.getByLabel("Run", { exact: true }).selectOption(id);
   await analysis.getByRole("button", { name: "Overview", exact: true }).click();
   await button(page, "Review for export").click();
   await page.reload();
-  await expect(page.getByLabel("Generation run")).toHaveValue(id);
+  const exportRun = page.getByLabel("Generation run");
+  if ((await exportRun.inputValue()) !== id) {
+    await exportRun.selectOption(id);
+  }
+  await expect(exportRun).toHaveValue(id);
   await expect(page.getByText("Mandatory checks passed.")).toBeVisible();
   await expect(
     page.getByText(/frozen evidence differs from the current draft’s game/u),

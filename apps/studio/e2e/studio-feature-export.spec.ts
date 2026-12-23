@@ -115,9 +115,8 @@ async function selectRun(page: Page, id: string, verdict = "Verified") {
   await closePhonePanelSheet(page);
   const menu = await openSavedHistory(page);
   const history = menu.getByRole("region", { name: "Run history" });
-  const label = `Account run · no saved game · ${id.slice(0, 8)}`;
-  const entry = history.locator("details", { hasText: label });
-  await entry.getByText(label).click();
+  const entry = history.locator("details", { hasText: id });
+  await entry.locator("summary").click();
   const select = entry.getByRole("button", { name: "Select verified run" });
   await select.click();
   await expect(select).toBeEnabled();
@@ -231,6 +230,13 @@ test("replays Free Spins and a capped cascade from signed-in Studio downloads", 
   await clickStudioHome(page);
 
   await button(page, "Start Pocket Lines").click();
+  await openStage(page, "Generate");
+  const freeRow = page
+    .getByRole("region", { name: "Saved results" })
+    .locator(`li[data-run-id="${free}"] button`)
+    .first();
+  await freeRow.click();
+  await expect(freeRow).toHaveAttribute("aria-pressed", "true");
   await openStage(page, "Export");
   await expect(page.getByRole("heading", { name: "Verified" })).toBeVisible();
   const checks = page.locator('[data-tour="export-checks"]');

@@ -276,14 +276,14 @@ async function configureStaggered5x5Layout(
 }
 
 async function openGenerateRunRail(page: Page): Promise<void> {
-  const saved = page.getByRole("region", { name: "Saved results" });
-  if (await saved.isVisible().catch(() => false)) return;
+  const presets = page.getByRole("group", { name: "Budget preset" });
+  if (await presets.isVisible().catch(() => false)) return;
   const runTab = page
     .getByRole("tablist", { name: "Inspector views" })
     .getByRole("tab", { name: "Run" });
   if (await runTab.isVisible().catch(() => false)) {
     await runTab.click();
-    await expect(saved).toBeVisible();
+    await expect(presets).toBeVisible();
     return;
   }
   const budgetBtn = page
@@ -291,7 +291,7 @@ async function openGenerateRunRail(page: Page): Promise<void> {
     .getByRole("button", { name: "Budget", exact: true });
   await expect(budgetBtn).toBeVisible({ timeout: 30_000 });
   await budgetBtn.click();
-  await expect(saved).toBeVisible();
+  await expect(presets).toBeVisible();
 }
 
 async function runPreviewGeneration(page: Page) {
@@ -310,14 +310,12 @@ async function runPreviewGeneration(page: Page) {
     draft?: Record<string, unknown>;
   };
 
-  await openGenerateRunRail(page);
-  const saved = page.getByRole("region", { name: "Saved results" });
-  const resultButton = saved.getByRole("button", {
-    name: `Result ${job.id.slice(0, 8)}`,
-    exact: true,
-  });
-  await expect(resultButton).toBeVisible({ timeout: 30_000 });
   await closePhonePanelSheet(page);
+  const saved = page.getByRole("region", { name: "Saved results" });
+  const resultButton = saved
+    .locator(`li[data-run-id="${job.id}"] button`)
+    .first();
+  await expect(resultButton).toBeVisible({ timeout: 30_000 });
   return { id: job.id, draft: requestPayload.draft };
 }
 
@@ -1039,6 +1037,13 @@ test("renders dynamic PaylineHeatmap and EventInspector in Analyze and reports e
   expect(savedGame.ok(), await savedGame.text()).toBe(true);
 
   await page.goto(`/?studio-preview=game&studio-draft=${gameId}`);
+  await openStage(page, "Generate");
+  const staggeredRun = page
+    .getByRole("region", { name: "Saved results" })
+    .locator(`li[data-run-id="${jobId}"] button`)
+    .first();
+  await staggeredRun.click();
+  await expect(staggeredRun).toHaveAttribute("aria-pressed", "true");
 
   // 1. Analyze: dynamic PaylineHeatmap & EventInspector (.analysis-event-grid)
   await openStage(page, "Analyze");

@@ -477,7 +477,7 @@ async function openGenerateRunRail(page: Page): Promise<void> {
       .click();
   }
   await expect(
-    page.getByRole("region", { name: "Saved results" }),
+    page.getByRole("group", { name: "Budget preset" }),
   ).toBeVisible();
 }
 
@@ -669,16 +669,16 @@ test("carries Buy Free Spins from Preview Generate through Analyze, Export, and 
   const response = await submitted;
   expect(response.status(), await response.text()).toBe(202);
   const { id } = (await response.json()) as { id: string };
-  await openGenerateRunRail(page);
+  await closePhonePanelSheet(page);
   const result = page
     .getByRole("region", { name: "Saved results" })
-    .getByRole("button", { name: `Result ${id.slice(0, 8)}`, exact: true });
+    .locator(`li[data-run-id="${id}"] button`)
+    .first();
   await expect(result).toBeVisible({ timeout: 60_000 });
   if ((await result.getAttribute("aria-pressed")) !== "true") {
     await result.click();
   }
   await expect(result).toHaveAttribute("aria-pressed", "true");
-  await closePhonePanelSheet(page);
   await expect(
     page
       .getByRole("region", { name: "Live search" })

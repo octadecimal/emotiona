@@ -1,4 +1,4 @@
-import type { ComponentType } from "react";
+import { Suspense, lazy, type ComponentType } from "react";
 import { GamesError, isSessionFailure } from "../games/client";
 import { createLibraryClient } from "../library/client";
 import type { PreviewPersistence } from "./host";
@@ -8,11 +8,22 @@ import {
   createRevisionClient,
   LegacyGame,
 } from "../games/revision-client";
-import { RunHistory } from "./run-history";
 import type { RunHistoryProps } from "./run-history";
 import { SavedHistory } from "./saved-history/history";
 import { SavedChooser } from "./saved-history/saved-chooser";
 import "./saved-history.css";
+
+const LazyRunHistory = lazy(async () => ({
+  default: (await import("./run-history")).RunHistory,
+}));
+
+function DefaultRunHistory(props: RunHistoryProps) {
+  return (
+    <Suspense fallback={null}>
+      <LazyRunHistory {...props} />
+    </Suspense>
+  );
+}
 
 export { adoptRevisionParts } from "./saved-history/compare";
 export {
@@ -22,7 +33,7 @@ export {
 
 export function createPreviewPersistence(
   owner: string,
-  RunHistoryView: ComponentType<RunHistoryProps> = RunHistory,
+  RunHistoryView: ComponentType<RunHistoryProps> = DefaultRunHistory,
 ): PreviewPersistence<LinesDraft> {
   const client = createRevisionClient(owner);
   const library = createLibraryClient(owner);
@@ -33,6 +44,10 @@ export function createPreviewPersistence(
       (error instanceof GamesError && error.status === 404),
     archived: (error) => (error instanceof ArchivedGame ? error.game : null),
     noDraft: (error) => error instanceof LegacyGame,
+    runDraftIdentity: async (draft) => {
+      const { currentRunDraft } = await import("../runs/draft-identity");
+      return currentRunDraft(draft);
+    },
     Chooser: ({
       onOpening,
       open,

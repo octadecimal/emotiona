@@ -135,14 +135,14 @@ async function deleteGameBestEffort(page: Page, gameId: string | null) {
 }
 
 async function openRunRail(page: Page) {
-  const saved = page.getByRole("region", { name: "Saved results" });
-  if (await saved.isVisible().catch(() => false)) return;
+  const presets = page.getByRole("group", { name: "Budget preset" });
+  if (await presets.isVisible().catch(() => false)) return;
   const runTab = page
     .getByRole("tablist", { name: "Inspector views" })
     .getByRole("tab", { name: "Run" });
   if (await runTab.isVisible().catch(() => false)) {
     await runTab.click();
-    await expect(saved).toBeVisible();
+    await expect(presets).toBeVisible();
     return;
   }
   const budgetBtn = page
@@ -150,7 +150,7 @@ async function openRunRail(page: Page) {
     .getByRole("button", { name: "Budget", exact: true });
   await expect(budgetBtn).toBeVisible({ timeout: 30_000 });
   await budgetBtn.click();
-  await expect(saved).toBeVisible();
+  await expect(presets).toBeVisible();
 }
 
 function assertNoSecretFieldsOrValues(

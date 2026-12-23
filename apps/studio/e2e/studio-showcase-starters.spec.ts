@@ -43,14 +43,14 @@ async function openOptimizeTuning(page: Page) {
 }
 
 async function openGenerateRunRail(page: Page) {
-  const saved = page.getByRole("region", { name: "Saved results" });
-  if (await saved.isVisible().catch(() => false)) return;
+  const presets = page.getByRole("group", { name: "Budget preset" });
+  if (await presets.isVisible().catch(() => false)) return;
   const runTab = page
     .getByRole("tablist", { name: "Inspector views" })
     .getByRole("tab", { name: "Run" });
   if (await runTab.isVisible().catch(() => false)) {
     await runTab.click();
-    await expect(saved).toBeVisible();
+    await expect(presets).toBeVisible();
     return;
   }
   const budgetBtn = page
@@ -58,7 +58,7 @@ async function openGenerateRunRail(page: Page) {
     .getByRole("button", { name: "Budget", exact: true });
   await expect(budgetBtn).toBeVisible({ timeout: 30_000 });
   await budgetBtn.click();
-  await expect(saved).toBeVisible();
+  await expect(presets).toBeVisible();
 }
 
 async function expectTargetRtp96(page: Page) {
@@ -203,18 +203,16 @@ async function runPreviewGeneration(
     expect(group.covered, evidence).toBe(group.buckets.length);
   }
 
-  await openGenerateRunRail(page);
+  await closePhonePanelSheet(page);
   const savedRun = page
     .getByRole("region", { name: "Saved results" })
-    .getByRole("button", {
-      name: `Result ${createdJob.id.slice(0, 8)}`,
-    });
+    .locator(`li[data-run-id="${createdJob.id}"] button`)
+    .first();
   await expect(savedRun).toBeVisible({ timeout: 15_000 });
   if ((await savedRun.getAttribute("aria-pressed")) !== "true") {
     await savedRun.click();
   }
   await expect(savedRun).toHaveAttribute("aria-pressed", "true");
-  await closePhonePanelSheet(page);
   await expect(page.getByText(/Impossible bucket/iu)).toHaveCount(0);
   return { id: createdJob.id, searched: report.searched };
 }

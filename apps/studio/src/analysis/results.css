@@ -397,6 +397,8 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .analyze-run-field label {
@@ -409,7 +411,8 @@
 
 .analyze-run-field select {
   min-height: var(--control-height);
-  font-family: var(--font-mono);
+  min-width: 0;
+  max-width: min(100%, 240px);
 }
 
 .result-card-header .result-n2f-phone,
@@ -572,5 +575,7 @@
 
   .analyze-run-field select {
     min-height: var(--control-height-phone);
+    max-width: min(100%, 180px);
+    width: 100%;
   }
 }

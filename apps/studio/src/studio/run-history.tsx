@@ -8,6 +8,7 @@ import { modeLabel } from "../model/mode-overrides";
 import { revisionDefinition } from "../games/revision-client";
 import { requestHistory } from "../runs/history";
 import type { GenerationHistory, HistoryRun } from "../runs/history";
+import { formatRunLabels } from "../runs/run-label";
 
 const bytes = new Intl.NumberFormat(undefined, { style: "unit", unit: "byte" });
 
@@ -198,131 +199,142 @@ export function RunHistory({
             <p>No generation runs for this draft yet.</p>
           )}
           <ul className="studio-run-history">
-            {runs.map((run) => (
-              <li key={run.id}>
-                <details>
-                  <summary>
-                    {run.revisionGameId === null
-                      ? "Account run · no saved game · "
-                      : ""}
-                    {run.id.slice(0, 8)} · {run.state} · {run.cursor}/
-                    {run.seeds} seeds
-                  </summary>
-                  <p>
-                    {!run.available
-                      ? "Evidence expired. The summary is available. Verified replay and export are unavailable."
-                      : run.result
-                        ? "Result available"
-                        : "Result pending or unavailable"}
-                  </p>
-                  <p>
-                    {!identity
-                      ? "Current draft identity unavailable"
-                      : identity.mathHash !== run.math
-                        ? "Stale · the mathematical snapshot or execution versions changed."
-                        : run.target === null
-                          ? "Math matches. This run has no saved target identity."
-                          : identity.targetHash !== run.target
-                            ? "Stale · the target identity differs."
-                            : "Math and target identities match."}
-                  </p>
-                  <p>
-                    {bytes.format(run.bytes)} retained
-                    {run.bookmarked
-                      ? " · bookmarked"
-                      : run.expires === null
-                        ? ""
-                        : ` · expires ${new Date(run.expires * 1000).toLocaleString()}`}
-                  </p>
-                  {run.result && run.available && (
-                    <button
-                      type="button"
-                      disabled={active !== undefined}
-                      onClick={() => void bookmark(run.id, !run.bookmarked)}
-                    >
-                      {run.bookmarked ? "Remove bookmark" : "Bookmark result"}
-                    </button>
-                  )}
-                  {onVerifiedRun &&
-                    run.input &&
-                    run.result &&
-                    run.available && (
+            {(() => {
+              const runLabels = formatRunLabels(
+                runs.map((run) => ({
+                  id: run.id,
+                  createdAt: run.createdAt,
+                  seedBudget: run.seeds,
+                  state: run.state,
+                  available: run.available,
+                })),
+              );
+              return runs.map((run) => (
+                <li key={run.id}>
+                  <details>
+                    <summary>
+                      {run.revisionGameId === null
+                        ? "Account run · no saved game · "
+                        : ""}
+                      {runLabels.get(run.id) ?? run.id.slice(0, 8)} ·{" "}
+                      {run.cursor}/{run.seeds} seeds
+                    </summary>
+                    <p>
+                      {!run.available
+                        ? "Evidence expired. The summary is available. Verified replay and export are unavailable."
+                        : run.result
+                          ? "Result available"
+                          : "Result pending or unavailable"}
+                    </p>
+                    <p>
+                      {!identity
+                        ? "Current draft identity unavailable"
+                        : identity.mathHash !== run.math
+                          ? "Stale · the mathematical snapshot or execution versions changed."
+                          : run.target === null
+                            ? "Math matches. This run has no saved target identity."
+                            : identity.targetHash !== run.target
+                              ? "Stale · the target identity differs."
+                              : "Math and target identities match."}
+                    </p>
+                    <p>
+                      {bytes.format(run.bytes)} retained
+                      {run.bookmarked
+                        ? " · bookmarked"
+                        : run.expires === null
+                          ? ""
+                          : ` · expires ${new Date(run.expires * 1000).toLocaleString()}`}
+                    </p>
+                    {run.result && run.available && (
                       <button
                         type="button"
                         disabled={active !== undefined}
-                        onClick={() => void select(run)}
+                        onClick={() => void bookmark(run.id, !run.bookmarked)}
                       >
-                        Select verified run
+                        {run.bookmarked ? "Remove bookmark" : "Bookmark result"}
                       </button>
                     )}
-                  <dl>
-                    <dt>Run ID</dt>
-                    <dd>{run.id}</dd>
-                    <dt>Snapshot</dt>
-                    <dd>{run.math}</dd>
-                    {run.revisionId && (
-                      <>
-                        <dt>Revision</dt>
-                        <dd>{run.revisionId}</dd>
-                      </>
-                    )}
-                    {run.plan && (
-                      <>
-                        <dt>Plan</dt>
-                        <dd>{run.plan}</dd>
-                      </>
-                    )}
-                    {run.target && (
-                      <>
-                        <dt>Target</dt>
-                        <dd>{run.target}</dd>
-                      </>
-                    )}
-                    {run.source && (
-                      <>
-                        <dt>Source run</dt>
-                        <dd>{run.source}</dd>
-                      </>
-                    )}
-                    {run.sweep && (
-                      <>
-                        <dt>Parameter sweep</dt>
-                        <dd>
-                          {run.sweep.id} · point {run.sweep.index + 1}/
-                          {run.sweep.pointCount}
-                        </dd>
-                        <dt>Parameter</dt>
-                        <dd>
-                          {run.sweep.parameterLabel}
-                          {run.sweep.modeId !== "game" &&
-                            ` · ${modeLabel(draft, run.sweep.modeId)}`}
-                          {" · "}
-                          {run.sweep.valueLabel}
-                        </dd>
-                        <dt>
-                          {run.sweep.index === run.sweep.centerPoint
-                            ? "Verified center snapshot"
-                            : "Client-reported source snapshot"}
-                        </dt>
-                        <dd>{run.sweep.math}</dd>
-                        {run.sweep.payoutOnly && (
-                          <>
-                            <dt>Study scope</dt>
-                            <dd>Payout targets only</dd>
-                          </>
-                        )}
-                      </>
-                    )}
-                    {run.failure && (
-                      <>
-                        <dt>Outcome</dt>
-                        <dd>{run.failure}</dd>
-                      </>
-                    )}
-                  </dl>
-                </details>
-              </li>
-            ))}
+                    {onVerifiedRun &&
+                      run.input &&
+                      run.result &&
+                      run.available && (
+                        <button
+                          type="button"
+                          disabled={active !== undefined}
+                          onClick={() => void select(run)}
+                        >
+                          Select verified run
+                        </button>
+                      )}
+                    <dl>
+                      <dt>Run ID</dt>
+                      <dd>{run.id}</dd>
+                      <dt>Snapshot</dt>
+                      <dd>{run.math}</dd>
+                      {run.revisionId && (
+                        <>
+                          <dt>Revision</dt>
+                          <dd>{run.revisionId}</dd>
+                        </>
+                      )}
+                      {run.plan && (
+                        <>
+                          <dt>Plan</dt>
+                          <dd>{run.plan}</dd>
+                        </>
+                      )}
+                      {run.target && (
+                        <>
+                          <dt>Target</dt>
+                          <dd>{run.target}</dd>
+                        </>
+                      )}
+                      {run.source && (
+                        <>
+                          <dt>Source run</dt>
+                          <dd>{run.source}</dd>
+                        </>
+                      )}
+                      {run.sweep && (
+                        <>
+                          <dt>Parameter sweep</dt>
+                          <dd>
+                            {run.sweep.id} · point {run.sweep.index + 1}/
+                            {run.sweep.pointCount}
+                          </dd>
+                          <dt>Parameter</dt>
+                          <dd>
+                            {run.sweep.parameterLabel}
+                            {run.sweep.modeId !== "game" &&
+                              ` · ${modeLabel(draft, run.sweep.modeId)}`}
+                            {" · "}
+                            {run.sweep.valueLabel}
+                          </dd>
+                          <dt>
+                            {run.sweep.index === run.sweep.centerPoint
+                              ? "Verified center snapshot"
+                              : "Client-reported source snapshot"}
+                          </dt>
+                          <dd>{run.sweep.math}</dd>
+                          {run.sweep.payoutOnly && (
+                            <>
+                              <dt>Study scope</dt>
+                              <dd>Payout targets only</dd>
+                            </>
+                          )}
+                        </>
+                      )}
+                      {run.failure && (
+                        <>
+                          <dt>Outcome</dt>
+                          <dd>{run.failure}</dd>
+                        </>
+                      )}
+                    </dl>
+                  </details>
+                </li>
+              ));
+            })()}
           </ul>
         </>
       )}

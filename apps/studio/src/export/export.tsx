@@ -17,6 +17,7 @@ import {
 } from "../runs/client";
 import { readRunDraft, type RunDraftIdentity } from "../runs/draft-identity";
 import { DraftNotice } from "../runs/draft-notice";
+import { formatRunLabel, formatRunLabels } from "../runs/run-label";
 import { useGenerationSelection } from "../runs/selection";
 import type { SavedGenerationRun } from "../runs/selection";
 import { useStudioValue } from "../model/draft";
@@ -124,11 +125,19 @@ function RunSelector({
       }}
     >
       <option value="">Select a retained run</option>
-      {selection?.saved.map(({ id }) => (
-        <option key={id} value={id}>
-          Run {id.slice(0, 8)}
-        </option>
-      ))}
+      {(() => {
+        const labels = formatRunLabels(
+          (selection?.saved ?? []).map((saved) => ({
+            ...saved,
+            source: "Run",
+          })),
+        );
+        return selection?.saved.map(({ id }) => (
+          <option key={id} value={id}>
+            {labels.get(id) ?? `Run ${id.slice(0, 8)}`}
+          </option>
+        ));
+      })()}
     </select>
   );
 }
@@ -402,7 +411,7 @@ function ReviewRun({
   return (
     <>
       <div className="studio-export-top">
-        <strong>Run {run.id.slice(0, 8)}</strong>
+        <strong>{formatRunLabel({ ...run, source: "Run" })}</strong>
         <div className="studio-preview-actions">
           {openPlaytest && (
             <button

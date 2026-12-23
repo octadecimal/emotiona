@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  Suspense,
+  lazy,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { createPortal } from "react-dom";
 import { usePhoneLayout } from "../stage-kit/sticky-chrome";
 import { AccountTopBar } from "./account-top-bar";
@@ -19,9 +27,12 @@ import { linesStudioPath, linkedGame } from "./entry";
 import { LazyBoundary, ViewFailure, ViewLoading } from "./lazy-boundary";
 import { onDemand } from "./on-demand";
 import { studioRegistry } from "./production";
-import { RunHistory } from "./run-history";
 import type { RunHistoryProps } from "./run-history";
 import { createPreviewPersistence } from "./saved-history";
+
+const LazyRunHistory = lazy(async () => ({
+  default: (await import("./run-history")).RunHistory,
+}));
 import { ReleaseUpdate } from "../release-history/release-update";
 import { ReleaseVersion } from "../release-history/release-version";
 import {
@@ -95,8 +106,15 @@ function openLinkedGameInStudio() {
 
 function PreviewRunHistory(props: RunHistoryProps) {
   const selection = useGenerationSelection();
-  if (selection?.owner !== props.owner) return <RunHistory {...props} />;
-  return <RunHistory {...props} onVerifiedRun={selection.select} />;
+  return (
+    <Suspense fallback={null}>
+      {selection?.owner !== props.owner ? (
+        <LazyRunHistory {...props} />
+      ) : (
+        <LazyRunHistory {...props} onVerifiedRun={selection.select} />
+      )}
+    </Suspense>
+  );
 }
 
 function AccountView({

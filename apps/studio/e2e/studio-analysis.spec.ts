@@ -174,18 +174,9 @@ test("keeps ordinary Natural and Final percentages on one line", async ({
   await page.getByRole("button", { name: "Quick start", exact: true }).click();
   await openStage(page, "Generate");
   const saved = page.getByRole("region", { name: "Saved results" });
-  if (!(await saved.isVisible())) {
-    await page
-      .getByRole("region", { name: "Live search" })
-      .getByRole("button", { name: "Budget", exact: true })
-      .click();
-  }
-  const result = saved.getByRole("button", {
-    name: `Result ${run.id.slice(0, 8)}`,
-  });
+  const result = saved.locator(`li[data-run-id="${run.id}"] button`).first();
   await result.click();
   await expect(result).toHaveAttribute("aria-pressed", "true");
-  await closePhonePanelSheet(page);
   await openStage(page, "Analyze");
   await page
     .getByRole("navigation", { name: "Analysis views" })
@@ -295,15 +286,9 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
   ).toBeEnabled();
   await openStage(page, "Generate");
   const savedRegion = page.getByRole("region", { name: "Saved results" });
-  if (!(await savedRegion.isVisible().catch(() => false))) {
-    await page
-      .getByRole("region", { name: "Live search" })
-      .getByRole("button", { name: "Budget", exact: true })
-      .click();
-  }
-  const saved = savedRegion.getByRole("button", {
-    name: `Result ${run.id.slice(0, 8)}`,
-  });
+  const saved = savedRegion
+    .locator(`li[data-run-id="${run.id}"] button`)
+    .first();
   await saved.click();
   await expect(saved).toHaveAttribute("aria-pressed", "true");
   const started = page.waitForResponse(
@@ -311,19 +296,31 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
       new URL(response.url()).pathname === "/api/generation/jobs" &&
       response.request().method() === "POST",
   );
-  await page.getByRole("button", { name: "Start search", exact: true }).click();
+  const startSearch = page.getByRole("button", {
+    name: "Start search",
+    exact: true,
+  });
+  if (!(await startSearch.isVisible().catch(() => false))) {
+    const runTab = page
+      .getByRole("tablist", { name: "Inspector views" })
+      .getByRole("tab", { name: "Run" });
+    if (await runTab.isVisible().catch(() => false)) {
+      await runTab.click();
+    } else {
+      await page
+        .getByRole("region", { name: "Live search" })
+        .getByRole("button", { name: "Budget", exact: true })
+        .click();
+    }
+  }
+  await startSearch.click();
   const submission = await started;
   expect(submission.status(), await submission.text()).toBe(202);
   const active: unknown = await submission.json();
   expect(active).toMatchObject({ id: expect.any(String), state: "queued" });
   expect(active).not.toMatchObject({ id: run.id });
-  const inspectorViews = page.getByRole("tablist", { name: "Inspector views" });
-  if (!(await inspectorViews.isVisible().catch(() => false))) {
-    await openUtilityPanel(page, "Inspector");
-  }
-  await inspectorViews.getByRole("tab", { name: "Run" }).click();
-  await expect(saved).toHaveAttribute("aria-pressed", "true");
   await closePhonePanelSheet(page);
+  await expect(saved).toHaveAttribute("aria-pressed", "true");
   await openStage(page, "Analyze");
 
   await expect(navigation).toHaveCount(1);

@@ -488,7 +488,7 @@ describe("Discovery", () => {
       expect(playBucketChime).not.toHaveBeenCalled();
 
       // Clicking Replay resets to t=0 silently, then timer ticks advance into t=200 and chime once.
-      fireEvent.click(screen.getByRole("button", { name: "↺ Replay" }));
+      fireEvent.click(screen.getByRole("button", { name: "Replay" }));
       expect(activateSuccessChime).toHaveBeenCalledTimes(1);
       expect(playBucketChime).not.toHaveBeenCalled();
 
@@ -1085,7 +1085,7 @@ describe("Discovery", () => {
       });
       fireEvent.click(speedButton); // 2×
       fireEvent.click(speedButton); // 4×
-      fireEvent.click(screen.getByRole("button", { name: "↺ Replay" }));
+      fireEvent.click(screen.getByRole("button", { name: "Replay" }));
 
       // Advance RAF frames through quota (draw 21) and saturation (draw 61)
       for (let step = 0; step < 80; step += 1) {

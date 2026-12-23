@@ -10,6 +10,7 @@ import {
 } from "react";
 import { readRunDraft, type RunDraftIdentity } from "../runs/draft-identity";
 import { useRunDraftStatus } from "../runs/draft-notice";
+import { formatRunLabels } from "../runs/run-label";
 import {
   useGenerationSelection,
   verifyGenerationSelection,
@@ -72,6 +73,14 @@ function RunPicker({ disabled = false }: { disabled?: boolean }) {
     current && !saved.some(({ id }) => id === current.id)
       ? [current, ...saved]
       : saved;
+  const labels = formatRunLabels(
+    options.map((run) => ({
+      id: run.id,
+      createdAt: run.createdAt,
+      seedBudget: run.seedBudget,
+      retained: run.retained,
+    })),
+  );
   return (
     <div className="analyze-run-field">
       <label htmlFor={label}>Run</label>
@@ -91,7 +100,7 @@ function RunPicker({ disabled = false }: { disabled?: boolean }) {
         )}
         {options.map(({ id }) => (
           <option key={id} value={id}>
-            {id.slice(0, 8)}
+            {labels.get(id) ?? id.slice(0, 8)}
           </option>
         ))}
       </select>

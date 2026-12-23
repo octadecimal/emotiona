@@ -566,6 +566,7 @@ test("stages look the same whichever order they are first visited in", async ({
 }) => {
   test.setTimeout(120_000);
   await openGame(page);
+  await saveDraft(page);
   await openStage(page, "Generate");
   await button(page, "Start search").click();
   await expect(
@@ -573,11 +574,9 @@ test("stages look the same whichever order they are first visited in", async ({
   ).toContainText("Search complete", { timeout: 60_000 });
   // Most of Analyze and Export shows only for an opened result.
   const saved = page.getByRole("region", { name: "Saved results" });
-  if (!(await saved.isVisible())) await button(page, "Budget").click();
-  const result = saved.getByRole("button", { name: /^Result /u });
+  const result = saved.locator("ul.generation-saved button").first();
   await result.click();
   await expect(result).toHaveAttribute("aria-pressed", "true");
-  await closePhonePanelSheet(page);
 
   const order = Object.keys(stageChunks) as LazyStage[];
   for (const visits of [order, [...order].reverse()]) {

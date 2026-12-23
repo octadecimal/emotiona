@@ -131,6 +131,12 @@ test("fits losing-grid diversity without moving payout mass", async ({
   await page.reload();
   await page.getByRole("button", { name: /Quick start/u }).click();
   await openStage(page, "Generate");
+  const sourceBtn = page
+    .getByRole("region", { name: "Saved results" })
+    .locator(`li[data-run-id="${source.id}"] button`)
+    .first();
+  await sourceBtn.click();
+  await expect(sourceBtn).toHaveAttribute("aria-pressed", "true");
   const weightsTab = page
     .getByRole("tablist", { name: "Inspector views" })
     .getByRole("tab", { name: "Weights" });

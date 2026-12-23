@@ -51,6 +51,8 @@ const accounts = [
   ["create-member", "mixed-reader-phone"],
   ["create-member", "export-desktop"],
   ["create-member", "export-phone"],
+  ["create-member", "refine-desktop"],
+  ["create-member", "refine-phone"],
   ["create-member", "feature-export-desktop"],
   ["create-member", "feature-export-phone"],
   ["create-member", "maximum-return-desktop"],

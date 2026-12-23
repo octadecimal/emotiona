@@ -155,14 +155,29 @@ export const Discovery = memo(function Discovery({
     displayReport.shortfalls.length === 0;
 
   const vesselCols = Math.max(1, Math.min(visibleGroups.length, 6));
-  const visualProgressPct =
-    commandBar?.cursor && commandBar.cursor.budget > 0
+  const isReplaying =
+    !isIdle && !liveRunning && (activeMotion || isPausedMidRun);
+  const latestReport = latest?.report;
+  const searchComplete =
+    commandBar?.beaconState === "done" ||
+    (!liveRunning &&
+      latestReport !== undefined &&
+      latestReport.groups.length > 0 &&
+      latestReport.missingKeys === 0 &&
+      latestReport.shortfalls.length === 0 &&
+      latestReport.groups.every((item) =>
+        item.minimum === 0
+          ? item.covered >= item.buckets.length
+          : item.retained >= item.minimum,
+      ));
+  const visualProgressPct = searchComplete
+    ? 100
+    : commandBar?.cursor && commandBar.cursor.budget > 0
       ? (commandBar.cursor.searched / commandBar.cursor.budget) * 100
       : isIdle
         ? 0
-        : timeline && timeline.searched > 0
-          ? ((activeTimelineDraw ?? timeline.searched) / timeline.searched) *
-            100
+        : latestReport && latestReport.seedBudget > 0
+          ? (latestReport.searched / latestReport.seedBudget) * 100
           : displayReport && displayReport.seedBudget > 0
             ? (displayReport.searched / displayReport.seedBudget) * 100
             : 0;
@@ -287,7 +302,10 @@ export const Discovery = memo(function Discovery({
           aria-label="Recorded discovery"
         >
           <div className="ui-panel-header">
-            <h2 className="ui-heading">Payout buckets</h2>
+            <div className="generation-panel-title-row">
+              <h2 className="ui-heading">Payout buckets</h2>
+              {isReplaying && <span className="ui-chip">Replaying</span>}
+            </div>
             <span className="studio-preview-sr-only">
               {allFilled
                 ? "Quotas filled"

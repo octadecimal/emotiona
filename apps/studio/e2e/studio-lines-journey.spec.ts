@@ -63,20 +63,11 @@ async function startSearch(page: Page) {
   const response = await submitted;
   expect(response.status(), await response.text()).toBe(202);
   const { id } = (await response.json()) as { id: string };
-  const runTab = page
-    .getByRole("tablist", { name: "Inspector views" })
-    .getByRole("tab", { name: "Run" });
-  if (await runTab.isVisible().catch(() => false)) {
-    await runTab.click();
-  } else {
-    await page
-      .getByRole("region", { name: "Live search" })
-      .getByRole("button", { name: "Budget", exact: true })
-      .click();
-  }
+  await closePhonePanelSheet(page);
   const result = page
     .getByRole("region", { name: "Saved results" })
-    .getByRole("button", { name: "Result " + id.slice(0, 8), exact: true });
+    .locator(`li[data-run-id="${id}"] button`)
+    .first();
   await expect(result).toBeVisible({ timeout: 30_000 });
   return { id, result, input: response.request().postDataJSON() as unknown };
 }
@@ -252,7 +243,7 @@ test("edits, saves, reconnects and verifies a real Lines package", async ({
   }
   await run.result.click();
   await expect(run.result).toHaveAttribute("aria-pressed", "true");
-  await button(page, "Analyze selected result").click();
+  await button(page, "Analyze result").click();
   await closePhonePanelSheet(page);
   const analyze = page.getByRole("region", { name: "Analyze", exact: true });
   await expect(
@@ -399,13 +390,21 @@ test("edits, saves, reconnects and verifies a real Lines package", async ({
   );
 
   await openStage(page, "Generate");
-  if (isPhoneViewport(page)) {
-    await page
-      .getByRole("region", { name: "Live search" })
-      .getByRole("button", { name: "Budget", exact: true })
-      .click();
+  const customBtn = button(page, "Custom");
+  if (!(await customBtn.isVisible().catch(() => false))) {
+    const runTab = page
+      .getByRole("tablist", { name: "Inspector views" })
+      .getByRole("tab", { name: "Run" });
+    if (await runTab.isVisible().catch(() => false)) {
+      await runTab.click();
+    } else {
+      await page
+        .getByRole("region", { name: "Live search" })
+        .getByRole("button", { name: "Budget", exact: true })
+        .click();
+    }
   }
-  await button(page, "Custom").click();
+  await customBtn.click();
   await page.getByLabel("Seed limit", { exact: true }).fill("10");
   await page.getByLabel("Retained seed limit").fill("10");
   await page.evaluate(() => {

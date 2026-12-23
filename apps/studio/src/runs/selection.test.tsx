@@ -1,4 +1,4 @@
-import { renderHook, waitFor } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { beforeEach, expect, it, vi } from "vitest";
 import {
@@ -12,11 +12,21 @@ const reads = vi.hoisted(() => ({
   readGenerationInput: vi.fn(),
   readGenerationResult: vi.fn(),
   readGenerationKeptSeeds: vi.fn(),
+  requestHistory: vi.fn(),
 }));
 
 vi.mock("./client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./client")>()),
-  ...reads,
+  requireGenerationOwner: reads.requireGenerationOwner,
+  readGenerationJob: reads.readGenerationJob,
+  readGenerationInput: reads.readGenerationInput,
+  readGenerationResult: reads.readGenerationResult,
+  readGenerationKeptSeeds: reads.readGenerationKeptSeeds,
+}));
+
+vi.mock("./history", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./history")>()),
+  requestHistory: reads.requestHistory,
 }));
 
 const run = {
@@ -124,7 +134,11 @@ it("reopens a saved result with the award split of its kept seeds", async () => 
       },
     ]),
   );
-  expect(result.current?.current).toEqual(run);
+  expect(result.current?.current).toMatchObject({
+    ...run,
+    seedBudget: 4,
+    retained: 1,
+  });
   expect(reads.readGenerationKeptSeeds).toHaveBeenCalledTimes(1);
 });
 
@@ -139,4 +153,106 @@ it("reopens a saved result whose splits cannot be read", async () => {
   expect(result.current?.report?.groups[0]?.buckets[0]?.latestKept).toEqual([
     { ordinal: 3, seedTag: "00000001", payout: 17_000_000n },
   ]);
+});
+
+it("clears active selection when switching drafts and auto-recovers a matching saved-game run", async () => {
+  const gameA = "aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa";
+  const gameB = "bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb";
+  const plan = {
+    cap: "0",
+    hitRate: one,
+    rtp: one,
+    exacts: [{ payout: "17000000", probability: one, minima: {} }],
+    ranges: [],
+  };
+  reads.readGenerationInput.mockResolvedValue({
+    digest: run.inputDigest,
+    data: { driver: "lines-generation-v1", ...hashes, seedBudget: 4, plan },
+  });
+  reads.readGenerationKeptSeeds.mockRejectedValue(new Error("unavailable"));
+  reads.requestHistory.mockResolvedValue({
+    runs: [
+      {
+        id: run.id,
+        createdAt: 1700000000,
+        available: true,
+        bookmarked: false,
+        state: "succeeded",
+        bytes: 100,
+        cursor: 4,
+        seeds: 4,
+        expires: 1900000000,
+        math: hashes.snapshotHash,
+        input: run.inputDigest,
+        result: run.resultDigest,
+        gameId: gameA,
+        revisionGameId: gameA,
+        revisionId: null,
+        associatedGameId: gameA,
+        associationConflict: false,
+        target: null,
+        plan: null,
+        source: null,
+        failure: null,
+        sweep: null,
+      },
+    ],
+    bytes: 100,
+    reserved: 0,
+    quota: 1000,
+    total: 10000,
+    hours: 24,
+  });
+
+  const matchingIdentity = {
+    mathHash: hashes.snapshotHash,
+    payoutPlan: JSON.stringify([
+      "0",
+      ["1", "1"],
+      ["1", "1"],
+      [JSON.stringify(["17000000", ["1", "1"], [0, 0, 0, 0]])],
+      [],
+    ]),
+  };
+
+  let scope = "draft-a";
+  let savedId: string | undefined = gameA;
+  let resolve = vi.fn(() => Promise.resolve(matchingIdentity));
+
+  const { result, rerender } = renderHook(() => useGenerationSelection(), {
+    wrapper: ({ children }: { children: ReactNode }) => (
+      <GenerationSelectionProvider
+        owner="reopening"
+        draftScopeKey={scope}
+        savedGameId={savedId}
+        resolveCurrentDraft={resolve}
+      >
+        {children}
+      </GenerationSelectionProvider>
+    ),
+  });
+
+  await waitFor(() => expect(result.current?.settled).toBe(true));
+  expect(result.current?.current?.id).toBe(run.id);
+  expect(result.current?.linkedMatch).toBe(true);
+  expect(result.current?.recoveryStatus).toBe("matched");
+
+  // Re-rendering the same draft scope (e.g. on autosave or stage switch) must not re-run recovery.
+  const callsAfterOpen = reads.requestHistory.mock.calls.length;
+  resolve = vi.fn(() => Promise.resolve(matchingIdentity));
+  act(() => {
+    rerender();
+  });
+  expect(reads.requestHistory.mock.calls.length).toBe(callsAfterOpen);
+
+  // Switch to game B which has no associated runs: selection clears immediately and settles to none.
+  scope = "draft-b";
+  savedId = gameB;
+  act(() => {
+    rerender();
+  });
+  expect(result.current?.current).toBeNull();
+  await waitFor(() => expect(result.current?.settled).toBe(true));
+  expect(result.current?.current).toBeNull();
+  expect(result.current?.recoveryStatus).toBe("none");
 });
