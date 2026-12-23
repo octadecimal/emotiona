@@ -88,26 +88,11 @@ async function startAndPause(page: Page) {
       page,
       isPhoneViewport(page) ? "Resume search" : "Resume",
     ).click();
+    await closePhonePanelSheet(page);
     const savedRegion = page.getByRole("region", { name: "Saved results" });
-    if (!(await savedRegion.isVisible().catch(() => false))) {
-      const runTab = page
-        .getByRole("tablist", { name: "Inspector views" })
-        .getByRole("tab", { name: "Run" });
-      if (await runTab.isVisible().catch(() => false)) {
-        await runTab.click();
-      } else {
-        const budgetBtn = live.getByRole("button", {
-          name: "Budget",
-          exact: true,
-        });
-        await expect(budgetBtn).toBeVisible({ timeout: 30_000 });
-        await budgetBtn.click();
-      }
-    }
-    const result = savedRegion.getByRole("button", {
-      name: `Result ${id.slice(0, 8)}`,
-      exact: true,
-    });
+    const result = savedRegion
+      .locator(`li[data-run-id="${id}"] button`)
+      .first();
     await expect(result).toBeVisible({ timeout: 30_000 });
     await result.click();
     await expect(result).toHaveAttribute("aria-pressed", "true");

@@ -144,36 +144,28 @@ Rules:
 
 ### Slice 5: Reopen on a usable result
 
-- **Status:** proposed
-- **Depends on:** Slice 4
-- **Gates:** Owner chooses saved-game or account-wide selection scope, resolves automatic versus deliberate picks, and approves the recovery and mismatch mockup.
+- **Status:** merged in #557
+- **Merge:** on green
 
-**Outcome** J1 ([45-generate-reopen](evidence/studio-desktop-ux/shots/45-generate-reopen.png), [45-generate-run-tab](evidence/studio-desktop-ux/shots/45-generate-run-tab.png), [46-generate-result-selected](evidence/studio-desktop-ux/shots/46-generate-result-selected.png)). Reopening a saved game with a matching retained result leads directly to analysis.
+Reopening a saved game automatically recovers its newest verified, linked matching result while keeping active selection scoped to the open draft. Saved results render as rows in Generate's main column with status badges and expandable details.
 
-**Changes for members** Move Saved results to rows in Generate’s main column. Propose newest matching usable result on open, with explicit selection during or after loading taking precedence. Keep stale, failed, expired or unrelated results distinct, preserving eligible manual review and recovery. Show Analyze result first and search again second for a usable selection. Otherwise explain checking, no match or retry and retain Start search where eligible.
+Rules:
 
-The [host](../../apps/studio/src/studio/host.tsx) keys [selection](../../apps/studio/src/runs/selection.tsx) by viewer. It restores an account pick once from up to 16 references. A carried pick can unlock sections in a different game. Propose keeping the account catalogue while scoping the active selection to the open draft. This changes the [manual selection rule](studio-redesign.md#stage-state) and requires 4’s server association.
-
-- On opening B, clear A’s active pick before rendering B, even if math matches. Treat stored references only as candidates. Keep result views pending until B settles, then unlock from B’s verified selection or show the existing no-result state. Start a new unsaved draft without an inherited selection. First save of the same open draft preserves its explicit pick without assigning prior jobs to it.
-- A deliberate verified choice in B wins over automatic recovery. Allow existing manual inspection of eligible account runs with provenance and mismatch warnings, retaining frozen-run download checks. Such a choice can open evidence sections for that session without proving B has a matching saved result. Clear it on switching drafts. Keep Compare’s other run independent.
-- Give 23 and 24 the same settled selection. Only linked matching evidence counts toward a reopened game’s Generate tick. A direct link waits for B’s answer before rendering or redirecting.
-
-For automatic recovery, verify owner, availability, input and result digests and frozen draft identity including applicable plan before selection. Never infer ownership from equal math. Bound verification work, fail closed on errors and ignore late replies after edits, game or account changes, navigation or a new choice. Keep live jobs intact and tours isolated.
-
-**Verify** In `saved-history`, `live-generation` and `full-workflow`, reopen after clearing local references, switch identical games and accounts, test A → B with and without B results, race a manual choice, expire the newest run and change the plan. Check a direct locked link during recovery and a deliberate account-run inspection afterward. Prove correct Analyze/Export access, matching frozen evidence and no unintended search or export.
+- Clear prior draft selections immediately on switching drafts; start unsaved drafts without an inherited selection and preserve explicit picks across first save.
+- Require owner verification, matching input/result digests, stored game association, and matching frozen math and payout plan for automatic recovery; let deliberate selections take precedence and fail closed with Retry on errors.
+- Show Analyze result primary and Search again secondary when a usable result is selected.
 
 ### Slice 6: Separate search completion from replay
 
-- **Status:** proposed
-- **Gates:** Owner approves the live, terminal, shortfall and replay mockup.
+- **Status:** merged in #557
+- **Merge:** on green
 
-**Outcome** J2, X2 budget cards, X11 Generate. A designer can tell when searching ended and skip the remaining animation.
+Generate separates live/final search completion from discovery replay, filling the completion bar on verified success with the actual searched count and early-completion reason while preserving shortfall and recovery paths.
 
-**Changes for members** In `generation/discovery`, distinguish the live cursor and budget from playback time. Fill the completion bar on verified success with the actual count and reason, including early completion. Only claim every bucket filled when evidence proves it. The [job](../../crates/emotiona-api/src/jobs/generation.rs) can stop at saturation with shortfalls. Preserve partial, failed, paused, cancelled, timed-out and development-only outcomes and next steps.
+Rules:
 
-Show replay elapsed/total at the actual speed, label replaying vessels and place Skip beside playback. Use named line icons for transport and chimes, 12px labels for Speed and Keep rate, two-line budget cards with a raised selection and mint bottom edge such as “100k seeds · keep 10k” with exact values accessible, and separate Seeds, Grids, Patterns and Experiences rows.
-
-**Verify** Compare [42-generate-running](evidence/studio-desktop-ux/shots/42-generate-running.png), [43-generate-done](evidence/studio-desktop-ux/shots/43-generate-done.png), [43-generate-done-scrolled](evidence/studio-desktop-ux/shots/43-generate-done-scrolled.png), [45-generate-run-tab](evidence/studio-desktop-ux/shots/45-generate-run-tab.png) and [44-generate-insp-bucket](evidence/studio-desktop-ux/shots/44-generate-insp-bucket.png). In `live-generation` exercise 6,653/10,000 as a fixture, full budget, saturated shortfall, reconnect, seek, speed, skip and reduced motion. Playback never changes job state or result eligibility.
+- Keep search progress independent of playback scrubbing; only claim all buckets filled when evidence proves it.
+- Label replaying vessels, place Skip beside playback, use named SVG line icons for transport and chimes, use 12px KPI labels, apply raised mint-edged two-line budget cards with exact values accessible, and display Seeds, Grids, Patterns, and Experiences as separate rows.
 
 ### Slice 7: Choose and name a new game
 
@@ -223,15 +215,15 @@ Apply the shared segmented treatment to strategy and priority, and the same sele
 
 ### Slice 11: Recognizable run names
 
-- **Status:** proposed
-- **Depends on:** Slice 4
-- **Gates:** Owner approves run labels, metadata fallback and Details mockup.
+- **Status:** merged in #557
+- **Merge:** on green
 
-**Outcome** X8 ([45-generate-run-tab](evidence/studio-desktop-ux/shots/45-generate-run-tab.png), [51-an-compare-runs](evidence/studio-desktop-ux/shots/51-an-compare-runs.png), [62-ex-par-sheet](evidence/studio-desktop-ux/shots/62-ex-par-sheet.png), [72-saved-history](evidence/studio-desktop-ux/shots/72-saved-history.png)). Designers can distinguish runs without memorizing hashes.
+Generate, Analyze, Compare, Export, Run history, and Targets share `runs/run-label` to display recognizable run names from local creation time, proven seed budget, and actual retained rounds.
 
-**Changes for members** Share a formatter in `runs` across Generate results, Analyze and Compare, Export, history, shell and selected-run references in Targets and Playtest. Use local creation time, proven budget and actual retained rounds where available. Use 4’s validated creation time and seed budget from the shared reader. Existing local references alone lack that metadata. Never infer a preset from seed count alone or substitute a cap for actual rounds. Use numeric budget, source or state and a short disambiguator when data is partial or labels collide. Put full identifiers and digests in Details, retaining provenance and copy access. Keep IDs as keys.
+Rules:
 
-**Verify** Test collisions, time zones, custom budgets, expired rows and offline metadata. In `analysis`, `saved-history` and `full-workflow`, select the same run across views, compare two and verify selection and artifact identity survive relabelling. Use 4’s contract fixtures for older and malformed responses.
+- Never infer a preset name from seed count alone or substitute a retention cap for actual retained rounds.
+- Disambiguate colliding labels with the short run ID, fall back cleanly when metadata is partial, and keep full IDs as keys and in expandable details.
 
 ### Slice 12: Home for new and returning designers
 

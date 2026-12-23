@@ -13,6 +13,7 @@ import {
   openStage,
   openUtilityPanel,
   redoDraft,
+  saveDraft,
   undoDraft,
   utilityPanel,
 } from "./studio-panels";
@@ -847,32 +848,33 @@ test("waits for a stored generation run to settle on a slow connection before lo
   ).toBeVisible();
 
   // Seed a stored run selection for the signed-in owner and delay /api/generation/jobs/* verification.
-  const owner = await page.evaluate(async () => {
-    const response = await fetch("/api/auth/me");
-    const body = (await response.json()) as { username: string };
-    return body.username;
-  });
-  const fakeRun = {
-    id: "a".repeat(32),
-    inputDigest: "b".repeat(64),
-    resultDigest: "c".repeat(64),
-  };
-  await page.evaluate(({ key, value }) => localStorage.setItem(key, value), {
-    key: `emotiona:generation-results:${owner}`,
-    value: JSON.stringify({ runs: [fakeRun], selected: fakeRun.id }),
-  });
+  await saveDraft(page);
+  const savedUrl = new URL(page.url());
+  const savedDraftId = savedUrl.searchParams.get("studio-draft");
+  expect(savedDraftId).toBeTruthy();
 
   let releaseVerify!: () => void;
   const verifyGate = new Promise<void>((resolve) => {
     releaseVerify = resolve;
   });
-  await page.route(`**/api/generation/jobs/${fakeRun.id}**`, async (route) => {
+  await page.route("**/api/generation/history", async (route) => {
     await verifyGate;
-    await route.fulfill({ status: 404 });
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        runs: [],
+        measuredBytes: 0,
+        reservedBytes: 0,
+        ownerQuotaBytes: 1,
+        installationQuotaBytes: 1,
+        retentionSeconds: 86400,
+      }),
+    });
   });
 
   // Direct link to Analyze on a slow connection does NOT show locked state while run selection is settling.
-  await page.goto("/?studio-preview=analyze");
+  await page.goto(`/?studio-draft=${savedDraftId}&studio-preview=analyze`);
   await expectStageLoaded(page);
   const analyzeNav = page.getByRole("navigation", { name: "Analysis views" });
   const overviewBtn = analyzeNav.getByRole("button", {
@@ -881,7 +883,7 @@ test("waits for a stored generation run to settle on a slow connection before lo
   });
   await expect(overviewBtn).not.toHaveAttribute("aria-disabled", "true");
 
-  // Once verification finishes (404), it settles to locked and redirects cleanly to Parameter sweep.
+  // Once verification finishes with no matching run, it settles to locked and redirects cleanly to Parameter sweep.
   releaseVerify();
   await expect(
     page.getByRole("heading", { name: "Parameter sweep", level: 1 }),

@@ -212,7 +212,7 @@ export const generateSteps: readonly TourStepDef[] = [
     kind: "explain",
     target: '[data-tour="generate-discovery"]',
     title: "Watch and replay the discovery simulation",
-    body: "Watch the simulation fill each payout vessel and stream seed decisions live. Use the playback bar to pause, change speed, scrub, or click ↺ Replay anytime.",
+    body: "Watch the simulation fill each payout vessel and stream seed decisions live. Use the playback bar to pause, change speed, scrub, or click Replay anytime.",
     allowTargetInteraction: true,
     preparingMessage: "Running 10,000-seed Standard search…",
     entry: { stage: "generate" },
@@ -297,14 +297,10 @@ export const generateSteps: readonly TourStepDef[] = [
     before: async (ctx, signal) => {
       await waitForSavedGeneration(ctx, signal);
       if (signal.aborted) return;
-      await openRunConsole(
-        ctx,
-        '[data-tour="generate-saved-results"] button',
-        signal,
-      );
+      ctx.resolveTarget('button[data-tour="inspector-done"]')?.click();
       await waitForSelector(
         ctx,
-        '[data-tour="generate-saved-results"] button',
+        '[data-tour="generate-saved-results"] ul.generation-saved button',
         signal,
       );
     },
@@ -352,7 +348,8 @@ export const generateSteps: readonly TourStepDef[] = [
       await waitForSavedGeneration(ctx, signal);
       if (signal.aborted) return;
       if (!ctx.generation?.()?.current) {
-        await openRunConsole(
+        ctx.resolveTarget('button[data-tour="inspector-done"]')?.click();
+        await waitForSelector(
           ctx,
           '[data-tour="generate-saved-results"] ul.generation-saved button',
           signal,

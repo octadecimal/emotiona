@@ -52,14 +52,14 @@ async function openGenerate(page: Page, owner?: string) {
 
 async function openRunRail(page: Page) {
   await expectStageLoaded(page);
-  const saved = page.getByRole("region", { name: "Saved results" });
-  if (await saved.isVisible().catch(() => false)) return;
+  const presets = page.getByRole("group", { name: "Budget preset" });
+  if (await presets.isVisible().catch(() => false)) return;
   const runTab = page
     .getByRole("tablist", { name: "Inspector views" })
     .getByRole("tab", { name: "Run" });
   if (await runTab.isVisible().catch(() => false)) {
     await runTab.click();
-    await expect(saved).toBeVisible();
+    await expect(presets).toBeVisible();
     return;
   }
   const budgetBtn = page
@@ -67,7 +67,7 @@ async function openRunRail(page: Page) {
     .getByRole("button", { name: "Budget", exact: true });
   await expect(budgetBtn).toBeVisible({ timeout: 30_000 });
   await budgetBtn.click();
-  await expect(saved).toBeVisible();
+  await expect(presets).toBeVisible();
 }
 
 async function start(page: Page) {
@@ -94,16 +94,16 @@ for (const entry of ["stage action", "Run tab"] as const) {
       exact: true,
     });
     await expect(analyze).toBeEnabled({ timeout: 30_000 });
-    await openRunRail(page);
-    const saved = page.getByRole("button", {
-      name: `Result ${job.id.slice(0, 8)}`,
-      exact: true,
-    });
+    await closePhonePanelSheet(page);
+    const saved = page
+      .getByRole("region", { name: "Saved results" })
+      .locator(`li[data-run-id="${job.id}"] button`)
+      .first();
     await expect(saved).toHaveAttribute("aria-pressed", "false");
     if (entry === "stage action") {
-      await closePhonePanelSheet(page);
       await analyze.click();
     } else {
+      await openRunRail(page);
       await page
         .getByRole("button", { name: "Analyze selected result" })
         .click();
@@ -125,11 +125,12 @@ test("reopens a verified terminal result from History for its owner", async ({
   const owner = generationOwner("history", info.project.name);
   await openGenerate(page, owner);
   const job = await start(page);
-  await openRunRail(page);
-  const library = page.getByRole("region", { name: "Saved results" });
-  const resultName = `Result ${job.id.slice(0, 8)}`;
-  await expect(library.getByRole("button", { name: resultName })).toBeVisible();
   await closePhonePanelSheet(page);
+  const library = page.getByRole("region", { name: "Saved results" });
+  const resultRow = library
+    .locator(`li[data-run-id="${job.id}"] button`)
+    .first();
+  await expect(resultRow).toBeVisible();
 
   await saveDraft(page);
   // Simulate a browser with no remembered generation results or live job.
@@ -138,17 +139,12 @@ test("reopens a verified terminal result from History for its owner", async ({
     sessionStorage.removeItem(`emotiona:generation-live:${owner}`);
   }, owner);
   await page.reload();
-  await openRunRail(page);
-  await expect(library.getByRole("button", { name: resultName })).toHaveCount(
-    0,
-  );
-  await closePhonePanelSheet(page);
+  await expect(resultRow).toHaveAttribute("aria-pressed", "false");
   const draftMenu = await openSavedHistory(page);
   const history = draftMenu.getByRole("region", { name: "Run history" });
   await history
-    .getByText(`Account run · no saved game · ${job.id.slice(0, 8)}`, {
-      exact: false,
-    })
+    .locator("details", { hasText: job.id })
+    .locator("summary")
     .click();
   const select = history.getByRole("button", { name: "Select verified run" });
   await expect(select).toBeVisible();
@@ -168,10 +164,8 @@ test("reopens a verified terminal result from History for its owner", async ({
   );
   await select.click();
   await closeDraftMenu(page);
+  await expect(resultRow).toHaveAttribute("aria-pressed", "true");
   await openRunRail(page);
-  await expect(
-    library.getByRole("button", { name: resultName }),
-  ).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByText("Retained / limit")).toBeVisible();
   await closePhonePanelSheet(page);
   await openStage(page, "Analyze");
@@ -191,11 +185,8 @@ test("reopens a verified terminal result from History for its owner", async ({
   await signIn(page, "studio-guest");
   expect((await page.request.get(resultPath)).status()).toBe(404);
   await openGenerate(page);
-  await openRunRail(page);
   await expect(library).toContainText("Completed and short searches");
-  await expect(library.getByRole("button", { name: resultName })).toHaveCount(
-    0,
-  );
+  await expect(resultRow).toHaveCount(0);
 });
 
 test("opens and extends a real short result with independently verified artifact identities", async ({
@@ -211,11 +202,9 @@ test("opens and extends a real short result with independently verified artifact
     .getByRole("button", { name: "Preview", exact: true })
     .click();
   const job = await start(page);
-  await openRunRail(page);
+  await closePhonePanelSheet(page);
   const library = page.getByRole("region", { name: "Saved results" });
-  const saved = library.getByRole("button", {
-    name: `Result ${job.id.slice(0, 8)}`,
-  });
+  const saved = library.locator(`li[data-run-id="${job.id}"] button`).first();
   await saved.click();
   await expect(saved).toHaveAttribute("aria-pressed", "true");
   const [input, result] = await Promise.all([
@@ -539,13 +528,13 @@ test("keeps the owner reconnect pointer on foreign-session 404 and stops on inva
     (key) => sessionStorage.getItem(key),
     slot,
   );
-  await openRunRail(page);
+  await closePhonePanelSheet(page);
   await expect(
     page
       .getByRole("region", { name: "Saved results" })
-      .getByRole("button", { name: `Result ${job.id.slice(0, 8)}` }),
+      .locator(`li[data-run-id="${job.id}"] button`)
+      .first(),
   ).toBeVisible({ timeout: 15_000 });
-  await closePhonePanelSheet(page);
   await openStage(page, "Targets");
 
   await page.route(
@@ -675,12 +664,10 @@ test("runs >4,096 seeds with slim progress, per-bucket saturation, and downstrea
   await expect(page.getByTestId("live-cursor")).toHaveText("10,000 / 10,000", {
     timeout: 30_000,
   });
-  await openRunRail(page);
   const library = page.getByRole("region", { name: "Saved results" });
-  const saved = library.getByRole("button", {
-    name: `Result ${job.id.slice(0, 8)}`,
-  });
+  const saved = library.locator(`li[data-run-id="${job.id}"] button`).first();
   await expect(saved).toBeVisible({ timeout: 30_000 });
+  await openRunRail(page);
   await expect(page.getByText("Retained / limit")).toBeVisible();
   await expect(
     page

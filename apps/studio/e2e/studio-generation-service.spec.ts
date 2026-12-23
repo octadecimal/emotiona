@@ -229,6 +229,13 @@ test("reviews live runs, replays a round and downloads eligible packages", async
   );
   await page.getByRole("button", { name: /Quick start/u }).click();
   await saveDraft(page);
+  await openStage(page, "Generate");
+  const extendedBtn = page
+    .getByRole("region", { name: "Saved results" })
+    .locator(`li[data-run-id="${extended}"] button`)
+    .first();
+  await extendedBtn.click();
+  await expect(extendedBtn).toHaveAttribute("aria-pressed", "true");
   await openStage(page, "Export");
   await expect(page.getByRole("heading", { name: "Verified" })).toBeVisible();
   await expect(page.getByText("Mandatory checks passed.")).toBeVisible();
@@ -670,15 +677,18 @@ test("keeps excluded natural observations out of generation and package weights"
   await page.getByRole("button", { name: "Continue to Generate" }).click();
   await expectStageLoaded(page);
   const saved = page.getByRole("region", { name: "Saved results" });
-  if (!(await saved.isVisible().catch(() => false))) {
+  await saved.locator(`li[data-run-id="${full.id}"] button`).first().click();
+  const runTab = page
+    .getByRole("tablist", { name: "Inspector views" })
+    .getByRole("tab", { name: "Run" });
+  if (await runTab.isVisible().catch(() => false)) {
+    await runTab.click();
+  } else {
     await page
       .getByRole("region", { name: "Live search" })
       .getByRole("button", { name: "Budget", exact: true })
       .click();
   }
-  await saved
-    .getByRole("button", { name: `Result ${full.id.slice(0, 8)}` })
-    .click();
   const runPanel = utilityPanel(page, "Run & budget");
   await runPanel
     .getByText("Maximum return & pool details", { exact: true })
@@ -976,6 +986,12 @@ test("refines a real 197-of-200 payout without moving its exact mass", async ({
   await page.reload();
   await page.getByRole("button", { name: /Quick start/u }).click();
   await openStage(page, "Generate");
+  const sourceBtn = page
+    .getByRole("region", { name: "Saved results" })
+    .locator(`li[data-run-id="${source.id}"] button`)
+    .first();
+  await sourceBtn.click();
+  await expect(sourceBtn).toHaveAttribute("aria-pressed", "true");
   const weightsTab = page
     .getByRole("tablist", { name: "Inspector views" })
     .getByRole("tab", { name: "Weights" });
@@ -1350,22 +1366,19 @@ test("refines a real 197-of-200 payout without moving its exact mass", async ({
   expect([pinnedCount, automaticCount]).toEqual([94, 103]);
 
   await openStage(page, "Generate");
-  const runTabAfter = page
-    .getByRole("tablist", { name: "Inspector views" })
-    .getByRole("tab", { name: "Run" });
-  if (!(await runTabAfter.isVisible().catch(() => false))) {
+  await closePhonePanelSheet(page);
+  await expect(
+    page
+      .getByRole("region", { name: "Saved results" })
+      .locator(`li[data-run-id="${refined}"] button`)
+      .first(),
+  ).toHaveAttribute("aria-pressed", "true");
+  if (isPhoneViewport(page)) {
     await page
       .getByRole("region", { name: "Live search" })
       .getByRole("button", { name: "Budget", exact: true })
       .click();
-  } else {
-    await runTabAfter.click();
   }
-  await expect(
-    page
-      .getByRole("region", { name: "Saved results" })
-      .getByRole("button", { name: `Result ${refined.slice(0, 8)}` }),
-  ).toHaveAttribute("aria-pressed", "true");
   await weightsTab.click();
   const range = inspector.getByLabel("Payout range");
   const payoutDetail = inspector.getByRole("heading", { name: "900× payout" });

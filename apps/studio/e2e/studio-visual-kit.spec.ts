@@ -288,8 +288,9 @@ async function expectThemedGame(
 async function runPreview(page: Page) {
   await openStage(page, "Generate");
   const saved = page.getByRole("region", { name: "Saved results" });
+  const presets = page.getByRole("group", { name: "Budget preset" });
   const openRunRail = async () => {
-    if (await saved.isVisible()) return;
+    if (await presets.isVisible()) return;
     const budget = button(
       page.getByRole("region", { name: "Live search" }),
       "Budget",
@@ -299,7 +300,7 @@ async function runPreview(page: Page) {
       .getByRole("tab", { name: "Run" });
     await expect(budget.or(runTab).first()).toBeVisible({ timeout: 30_000 });
     await ((await runTab.isVisible()) ? runTab : budget).click();
-    await expect(saved).toBeVisible();
+    await expect(presets).toBeVisible();
   };
   await openRunRail();
   await button(
@@ -326,15 +327,12 @@ async function runPreview(page: Page) {
       { timeout: 45_000 },
     )
     .toBe(200);
-  await openRunRail();
-  const result = saved.getByRole("button", {
-    name: `Result ${id.slice(0, 8)}`,
-  });
+  await closePhonePanelSheet(page);
+  const result = saved.locator(`li[data-run-id="${id}"] button`).first();
   await expect(result).toBeVisible({ timeout: 15_000 });
   if ((await result.getAttribute("aria-pressed")) !== "true")
     await result.click();
   await expect(result).toHaveAttribute("aria-pressed", "true");
-  await closePhonePanelSheet(page);
   return id;
 }
 

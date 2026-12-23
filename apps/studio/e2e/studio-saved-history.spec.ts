@@ -211,12 +211,9 @@ test("keeps exact saved-game links in account history through expiration", async
     await openStage(page, "Game");
     const menu = await openSavedHistory(page);
     const section = menu.getByRole("region", { name: "Run history" });
-    const accountRun = section.getByText(
-      `Account run · no saved game · ${firstRun.slice(0, 8)}`,
-      {
-        exact: false,
-      },
-    );
+    const accountRun = section
+      .locator("details", { hasText: firstRun })
+      .locator("summary");
     await accountRun.click();
     await expect(
       section.getByRole("button", { name: "Select verified run" }),

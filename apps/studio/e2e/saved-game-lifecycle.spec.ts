@@ -91,14 +91,14 @@ async function assertDialogControls(dialog: Locator) {
 }
 
 async function openRunRail(page: Page) {
-  const saved = page.getByRole("region", { name: "Saved results" });
-  if (await saved.isVisible().catch(() => false)) return;
+  const presets = page.getByRole("group", { name: "Budget preset" });
+  if (await presets.isVisible().catch(() => false)) return;
   const runTab = page
     .getByRole("tablist", { name: "Inspector views" })
     .getByRole("tab", { name: "Run" });
   if (await runTab.isVisible().catch(() => false)) {
     await runTab.click();
-    await expect(saved).toBeVisible();
+    await expect(presets).toBeVisible();
     return;
   }
   const budgetBtn = page
@@ -106,7 +106,7 @@ async function openRunRail(page: Page) {
     .getByRole("button", { name: "Budget", exact: true });
   await expect(budgetBtn).toBeVisible({ timeout: 30_000 });
   await budgetBtn.click();
-  await expect(saved).toBeVisible();
+  await expect(presets).toBeVisible();
 }
 
 async function deleteGameBestEffort(page: Page, gameId: string | null) {
@@ -263,13 +263,13 @@ test("completes full Studio 1.x saved-game lifecycle with bookmark reclamation a
       await expect(page.getByTestId("live-cursor")).toHaveText("512 / 512", {
         timeout: 30_000,
       });
-      await openRunRail(page);
+      await closePhonePanelSheet(page);
       await expect(
         page
           .getByRole("region", { name: "Saved results" })
-          .getByRole("button", { name: `Result ${job.id.slice(0, 8)}` }),
+          .locator(`li[data-run-id="${job.id}"] button`)
+          .first(),
       ).toBeVisible({ timeout: 30_000 });
-      await closePhonePanelSheet(page);
 
       const savedMenu = await openSavedHistory(page);
       const runHistory = savedMenu.getByRole("region", { name: "Run history" });

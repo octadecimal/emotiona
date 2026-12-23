@@ -63,20 +63,11 @@ async function startSearch(page: Page) {
   const response = await submitted;
   expect(response.status(), await response.text()).toBe(202);
   const { id } = (await response.json()) as { id: string };
-  const runTab = page
-    .getByRole("tablist", { name: "Inspector views" })
-    .getByRole("tab", { name: "Run" });
-  if (await runTab.isVisible().catch(() => false)) {
-    await runTab.click();
-  } else {
-    await page
-      .getByRole("region", { name: "Live search" })
-      .getByRole("button", { name: "Budget", exact: true })
-      .click();
-  }
+  await closePhonePanelSheet(page);
   const result = page
     .getByRole("region", { name: "Saved results" })
-    .getByRole("button", { name: "Result " + id.slice(0, 8), exact: true });
+    .locator(`li[data-run-id="${id}"] button`)
+    .first();
   await expect(result).toBeVisible({ timeout: 30_000 });
   return { id, result, input: response.request().postDataJSON() as unknown };
 }

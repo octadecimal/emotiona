@@ -683,8 +683,8 @@ test("composes Free Spins + Cascades + overridden Free Spins strips/paytable acr
 
   // 6. Generate -> Analyze -> Export on the composed v8 game.
   const openRunRail = async () => {
-    const saved = page.getByRole("region", { name: "Saved results" });
-    if (await saved.isVisible().catch(() => false)) return;
+    const presets = page.getByRole("group", { name: "Budget preset" });
+    if (await presets.isVisible().catch(() => false)) return;
     const runTab = page
       .getByRole("tablist", { name: "Inspector views" })
       .getByRole("tab", { name: "Run" });
@@ -696,7 +696,7 @@ test("composes Free Spins + Cascades + overridden Free Spins strips/paytable acr
         .getByRole("button", { name: "Budget", exact: true })
         .click();
     }
-    await expect(saved).toBeVisible();
+    await expect(presets).toBeVisible();
   };
 
   await openStage(page, "Generate");
@@ -727,18 +727,16 @@ test("composes Free Spins + Cascades + overridden Free Spins strips/paytable acr
       { timeout: 30_000 },
     )
     .toBe(200);
-  await openRunRail();
+  await closePhonePanelSheet(page);
   const savedRun = page
     .getByRole("region", { name: "Saved results" })
-    .getByRole("button", {
-      name: `Result ${createdJob.id.slice(0, 8)}`,
-    });
+    .locator(`li[data-run-id="${createdJob.id}"] button`)
+    .first();
   await expect(savedRun).toBeVisible({ timeout: 15_000 });
   if ((await savedRun.getAttribute("aria-pressed")) !== "true") {
     await savedRun.click();
   }
   await expect(savedRun).toHaveAttribute("aria-pressed", "true");
-  await closePhonePanelSheet(page);
 
   await openStage(page, "Analyze");
   const analyzeRegion = page.getByRole("region", {
@@ -961,8 +959,8 @@ test("authors Hold & Spin alongside Free Spins with priority ordering, forced/se
 
   // 5. Generate -> Analyze Hold & Spin attribution -> Verified Export readiness.
   const openRunRail = async () => {
-    const saved = page.getByRole("region", { name: "Saved results" });
-    if (await saved.isVisible().catch(() => false)) return;
+    const presets = page.getByRole("group", { name: "Budget preset" });
+    if (await presets.isVisible().catch(() => false)) return;
     const runTab = page
       .getByRole("tablist", { name: "Inspector views" })
       .getByRole("tab", { name: "Run" });
@@ -974,7 +972,7 @@ test("authors Hold & Spin alongside Free Spins with priority ordering, forced/se
         .getByRole("button", { name: "Budget", exact: true })
         .click();
     }
-    await expect(saved).toBeVisible();
+    await expect(presets).toBeVisible();
   };
 
   await openStage(page, "Generate");
@@ -1008,18 +1006,16 @@ test("authors Hold & Spin alongside Free Spins with priority ordering, forced/se
       { timeout: 30_000 },
     )
     .toBe(200);
-  await openRunRail();
+  await closePhonePanelSheet(page);
   const savedRun = page
     .getByRole("region", { name: "Saved results" })
-    .getByRole("button", {
-      name: `Result ${createdJob.id.slice(0, 8)}`,
-    });
+    .locator(`li[data-run-id="${createdJob.id}"] button`)
+    .first();
   await expect(savedRun).toBeVisible({ timeout: 15_000 });
   if ((await savedRun.getAttribute("aria-pressed")) !== "true") {
     await savedRun.click();
   }
   await expect(savedRun).toHaveAttribute("aria-pressed", "true");
-  await closePhonePanelSheet(page);
 
   await openStage(page, "Analyze");
   const analyzeRegion = page.getByRole("region", {

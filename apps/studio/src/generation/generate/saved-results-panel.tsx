@@ -233,7 +233,7 @@ export function SavedResultsPanel({
           </div>
         )}
         {rows.length > 0 ? (
-          <ul className="generation-saved-rows" role="list">
+          <ul className="generation-saved generation-saved-rows" role="list">
             {rows.map((row) => {
               const isSelected = row.id === activeId;
               const isPending = pending === row.id;
@@ -242,6 +242,7 @@ export function SavedResultsPanel({
               return (
                 <li
                   key={row.id}
+                  data-run-id={row.id}
                   className={`generation-saved-row${isSelected ? " is-selected" : ""}`}
                 >
                   <button
