@@ -1,8 +1,8 @@
 # Studio redesign
 
-**Status:** active
+**Status:** complete
 
-Proposed on Dec 19, 2026, from the approved design study `studio-redesign@4`. All 29 authorized slices through Slice 28 merged. Slice 29 is a separate proposal.
+Proposed on Dec 19, 2026, from the approved design study `studio-redesign@4`. All 30 slices (Slices 1–29 and 13a) merged.
 
 [Planning index](../plans.md) · [Studio design](../studio-design/README.md) · [Retire Studio 0.x](retire-studio-0x.md) · [Visual fidelity](studio-visual-fidelity.md) · [Guided tour](studio-tour.md)
 
@@ -608,13 +608,14 @@ Rules:
 
 ### Slice 29: Use the singular for one round in the verifier
 
-- **Status:** proposed
+- **Status:** merged in #558
+- **Merge:** on green
 
-**Outcome** The signed-out verifier shows “1 round” for a single round in a Pool band or entry. Zero and larger counts still use “rounds”.
+Added `formatRoundCount` in `apps/studio/src/verifier/format.ts` and used it in `apps/studio/src/verifier/pool.tsx` so a single round renders as `"1 round"` while zero and multi-round counts render as `"rounds"` in Pool bands, vitals, and phone entries, keeping number formatting, archive contents, and replay behavior unchanged.
 
-The Pool view delivered in [#517](https://github.com/octadecimal/emotiona/pull/517) follows the drawing's fixed plural label, so a band with one round reads “1 rounds”. Choose the noun from the underlying count in both places. Keep number formatting, archive contents and replay behaviour unchanged.
+Rules:
 
-**Verify** Open a verified archive with single-round and multi-round bands on desktop and phone. Check both the band and its entries, including their accessible text. Cover zero in a formatter test if the list omits empty bands.
+- Format verifier round counts with `formatRoundCount` so `1` uses `"round"` and `0` or larger counts use `"rounds"`.
 
 ## Considered and set aside
 
