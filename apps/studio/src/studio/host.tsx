@@ -10,6 +10,7 @@ import {
 import type { ComponentType, ReactNode } from "react";
 import { Brand } from "../brand";
 import { clearMemoryGenerationState } from "../runs/live-state";
+import type { RunDraftIdentity } from "../runs/draft-identity";
 import { GenerationSelectionProvider } from "../runs/selection";
 import { useSyncMotionAttribute } from "../preferences";
 import type { TourController } from "../tour/controller";
@@ -111,6 +112,7 @@ export interface PreviewPersistence<Draft> {
   accessDenied: (error: unknown) => boolean;
   archived?: (error: unknown) => ArchivedDraftInfo | null;
   noDraft?: (error: unknown) => boolean;
+  runDraftIdentity?: (draft: Draft) => Promise<RunDraftIdentity | null>;
   Chooser: ComponentType<{
     /** The member chose a game to open. Runs before the game is requested. */
     onOpening: () => void;
@@ -770,6 +772,16 @@ export function StudioHost<Draft>({
     ],
   );
 
+  const resolveCurrentDraft = useMemo(() => {
+    const runDraftIdentity = persistence?.runDraftIdentity;
+    if (!opened || !runDraftIdentity) return undefined;
+    const draft = opened.draft;
+    return async (signal: AbortSignal): Promise<RunDraftIdentity | null> => {
+      const identity = await runDraftIdentity(draft.revision.get().value);
+      return signal.aborted ? null : identity;
+    };
+  }, [opened, persistence?.runDraftIdentity]);
+
   return (
     <TourHostContext.Provider value={tourHostValue}>
       {renderReleaseUpdate?.(previewRefreshSafe)}
@@ -781,7 +793,13 @@ export function StudioHost<Draft>({
       )}
       {opened && (
         <div hidden={!showDraft} inert={!showDraft}>
-          <GenerationSelectionProvider key={viewer} owner={viewer}>
+          <GenerationSelectionProvider
+            key={viewer}
+            owner={viewer}
+            draftScopeKey={opened.id}
+            savedGameId={savedId}
+            resolveCurrentDraft={resolveCurrentDraft}
+          >
             <PreviewViewer.Provider value={viewer}>
               <StudioSavedGameIdProvider gameId={savedId}>
                 <StudioShell

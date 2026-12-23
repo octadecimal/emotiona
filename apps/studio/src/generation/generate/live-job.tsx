@@ -46,6 +46,7 @@ import type { Budget, Extension, PresetName, RailMode } from "./presets";
 import type { BudgetDraftState } from "./rail";
 import { buildRecoveryModel } from "./recovery-model";
 import { RunConsoleContent } from "./run-console";
+import { SavedResultsPanel } from "./saved-results-panel";
 
 const stateLabels: Record<GenerationJob["state"], string> = {
   queued: "Queued",
@@ -310,8 +311,16 @@ export function LiveJob({
     onViewTarget,
   });
 
+  const liveCompletionReason =
+    job?.state === "succeeded" && activeReport && !statusInfo.hasGap
+      ? job.cursor < job.seedCount
+        ? "All payout buckets filled early"
+        : "All payout buckets filled"
+      : undefined;
+
   const commandBar: Omit<CommandStripProps, "progressPct"> = {
     statusText,
+    completionReason: liveCompletionReason,
     elapsedMs: last?.time,
     beaconState,
     cursor:
@@ -352,7 +361,7 @@ export function LiveJob({
               return;
             }
             analyzeAfterSelection.current = saved.id;
-            selection.select(saved, activeReport);
+            selection.select(saved, activeReport, { linkedMatch: true });
           }
         : undefined,
     onOpenBudget: () => openRunRail(false),
@@ -442,7 +451,7 @@ export function LiveJob({
               extend={extend}
               roundTargetsRevision={roundTargetsRevision}
               retainedFloor={retainedFloor}
-              showSavedResults={run.ownerVerified}
+              showSavedResults={false}
               onSelected={(selected) => {
                 if (terminal && selected.id !== live.id) forget();
               }}
@@ -549,6 +558,14 @@ export function LiveJob({
           })}
           <CommandStrip {...commandBar} progressPct={progressPct} />
         </>
+      )}
+      {run.ownerVerified && (
+        <SavedResultsPanel
+          refinedId={refinedId}
+          onSelected={(selected) => {
+            if (terminal && selected.id !== live.id) forget();
+          }}
+        />
       )}
 
       {isTablet && canInspectWeights && selection?.current && (

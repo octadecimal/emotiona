@@ -44,6 +44,7 @@ export function GenerateHeader({
   const pause = Boolean(command.onPauseJob);
   const resume = Boolean(command.onResumeJob);
   const start = Boolean(command.onStartDefault);
+  const searchAgain = Boolean(command.onSearchAgain);
   const analyze = Boolean(command.onAnalyze);
   const budget = Boolean(command.onOpenBudget);
   const disabled = Boolean(command.jobActionsDisabled);
@@ -112,6 +113,11 @@ export function GenerateHeader({
         </svg>
       ),
     };
+    const again = {
+      label: "Search again",
+      disabled: blocked,
+      onClick: () => callbacks.current.onSearchAgain?.(),
+    };
     const actions: StageActions =
       pause || resume
         ? phone
@@ -127,7 +133,13 @@ export function GenerateHeader({
                     onClick: () => callbacks.current.onStartDefault?.(),
                   }
                 : next,
-              ...(!phone && budget ? { secondary: [settings] as const } : {}),
+              ...(!phone && analyze && searchAgain && budget
+                ? { secondary: [again, settings] as const }
+                : !phone && analyze && searchAgain
+                  ? { secondary: [again] as const }
+                  : !phone && budget
+                    ? { secondary: [settings] as const }
+                    : {}),
             }
           : phone && reviewPayoutOnly && budget
             ? {
@@ -146,6 +158,7 @@ export function GenerateHeader({
     pause,
     resume,
     start,
+    searchAgain,
     analyze,
     budget,
     disabled,

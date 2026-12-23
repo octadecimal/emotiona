@@ -23,6 +23,7 @@ export type CommandRecoveryAction = {
 
 export type CommandStripProps = {
   statusText: string;
+  completionReason?: string | undefined;
   beaconState: "idle" | "live" | "warn" | "done";
   cursor: { searched: number; budget: number } | null;
   elapsedMs?: number | undefined;
@@ -34,6 +35,7 @@ export type CommandStripProps = {
   onReviewShortfall?: (() => void) | undefined;
 
   onStartDefault?: (() => void) | undefined;
+  onSearchAgain?: (() => void) | undefined;
   startDisabled?: boolean | undefined;
   onPauseJob?: (() => void) | undefined;
   onResumeJob?: (() => void) | undefined;
@@ -53,12 +55,10 @@ export type CommandStripProps = {
 };
 
 export function PlaybackControls({ vcr }: { vcr: CommandBarVcr }) {
-  const playLabel =
-    vcr.playing || (vcr.isLiveStreaming && !vcr.isScrubbedBack)
-      ? "⏸ Pause"
-      : vcr.atEnd && !vcr.isLiveStreaming
-        ? "↺ Replay"
-        : "▶ Play";
+  const isPlaying = vcr.playing || (vcr.isLiveStreaming && !vcr.isScrubbedBack);
+  const isReplay = !isPlaying && vcr.atEnd && !vcr.isLiveStreaming;
+  const playLabel = isPlaying ? "Pause" : isReplay ? "Replay" : "Play";
+  const canSkip = !vcr.atEnd && !vcr.isLiveStreaming && vcr.canPlayback;
   return (
     <div className="generation-vcr" role="group" aria-label="Playback controls">
       <button
@@ -68,7 +68,20 @@ export function PlaybackControls({ vcr }: { vcr: CommandBarVcr }) {
         disabled={!vcr.canPlayback}
         onClick={vcr.onRewind}
       >
-        ⏮
+        <svg
+          aria-hidden="true"
+          width="14"
+          height="14"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
+          <path d="M19 20 9 12l10-8v16Z" />
+          <path d="M5 19V5" />
+        </svg>
       </button>
       <button
         type="button"
@@ -76,7 +89,32 @@ export function PlaybackControls({ vcr }: { vcr: CommandBarVcr }) {
         disabled={!vcr.isLiveStreaming && !vcr.canPlayback}
         onClick={vcr.onTogglePlay}
       >
-        {playLabel}
+        <svg
+          aria-hidden="true"
+          width="14"
+          height="14"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
+          {isPlaying ? (
+            <>
+              <path d="M8 5v14" />
+              <path d="M16 5v14" />
+            </>
+          ) : isReplay ? (
+            <>
+              <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+              <path d="M3 3v5h5" />
+            </>
+          ) : (
+            <path d="M7 4v16l13-8Z" />
+          )}
+        </svg>
+        <span>{playLabel}</span>
       </button>
       <button
         type="button"
@@ -103,8 +141,30 @@ export function PlaybackControls({ vcr }: { vcr: CommandBarVcr }) {
         disabled={!vcr.canPlayback && !vcr.isScrubbedBack}
         onClick={vcr.onJumpEnd}
       >
-        ⏭
+        <svg
+          aria-hidden="true"
+          width="14"
+          height="14"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
+          <path d="m5 4 10 8-10 8V4Z" />
+          <path d="M19 5v14" />
+        </svg>
       </button>
+      {canSkip && (
+        <button
+          type="button"
+          className="button button-secondary generation-skip-btn"
+          onClick={vcr.onJumpEnd}
+        >
+          Skip
+        </button>
+      )}
       <button
         type="button"
         className={vcr.sound ? "studio-preview-soft" : undefined}
@@ -113,7 +173,21 @@ export function PlaybackControls({ vcr }: { vcr: CommandBarVcr }) {
         title="Milestone chimes"
         onClick={vcr.onToggleChimes}
       >
-        🔔
+        <svg
+          aria-hidden="true"
+          width="14"
+          height="14"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
+          <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
+          <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
+          {!vcr.sound && <path d="m2 2 20 20" />}
+        </svg>
       </button>
     </div>
   );
@@ -126,6 +200,7 @@ function duration(seconds: number) {
 
 export function CommandStrip({
   statusText,
+  completionReason,
   beaconState,
   cursor,
   elapsedMs,
@@ -149,7 +224,8 @@ export function CommandStrip({
   const hasSubRow = Boolean(
     failureMessage || issue || canReconnect || recoveryActions?.length,
   );
-  const clampedPct = Math.max(0, Math.min(100, progressPct));
+  const clampedPct =
+    beaconState === "done" ? 100 : Math.max(0, Math.min(100, progressPct));
   const rate =
     roundsPerSecond && Number.isFinite(roundsPerSecond) && roundsPerSecond > 0
       ? roundsPerSecond
@@ -203,6 +279,9 @@ export function CommandStrip({
             role="status"
           >
             {statusText}
+            {completionReason && beaconState === "done"
+              ? ` · ${completionReason}`
+              : ""}
           </span>
           {jobIdShort && (
             <code className="studio-preview-sr-only">{jobIdShort}</code>

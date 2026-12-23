@@ -95,6 +95,7 @@ import { validBudget } from "./generate/rail";
 import type { BudgetDraftState } from "./generate/rail";
 import { buildRecoveryModel } from "./generate/recovery-model";
 import { RunConsoleContent } from "./generate/run-console";
+import { SavedResultsPanel } from "./generate/saved-results-panel";
 import "./generation.css";
 
 export function retainedOutcomesFloor(
@@ -251,7 +252,9 @@ function GenerateWorkspace({
 
   const handleSavedWeights = useCallback(
     (run: SavedGenerationRun, report: GenerationReport) => {
-      selection?.select(run, report);
+      selection?.select(run, report, {
+        linkedMatch: Boolean(selection.linkedMatch),
+      });
       setRefinedId(run.id);
       if (weightSnapshot?.activePayout) {
         targetToken.current += 1;
@@ -519,12 +522,20 @@ function GenerateWorkspace({
     savedReport && savedStatus.hasGap ? shortfallCount(savedReport) : 0;
   const isWorkspaceIdle = !live && !savedReport;
 
+  const idleCompletionReason =
+    savedReport && !savedStatus.hasGap
+      ? savedReport.searched < savedReport.seedBudget
+        ? "All payout buckets filled early"
+        : "All payout buckets filled"
+      : undefined;
+
   const idleCommandBar: Omit<CommandStripProps, "progressPct"> = {
     statusText: savedReport
       ? savedStatus.hasGap
         ? "Budget reached"
-        : "Quotas filled"
+        : "Search complete"
       : "Ready to discover",
+    completionReason: idleCompletionReason,
     beaconState: savedReport ? (savedStatus.hasGap ? "warn" : "done") : "idle",
     cursor: {
       searched: savedReport?.searched ?? 0,
@@ -551,6 +562,13 @@ function GenerateWorkspace({
       : undefined,
     onStartDefault:
       !savedReport && roundTargetsRevision === undefined
+        ? () => {
+            if (isCategoryAudible("generation")) unlockAudio();
+            start(activePresetBudget);
+          }
+        : undefined,
+    onSearchAgain:
+      savedReport && roundTargetsRevision === undefined
         ? () => {
             if (isCategoryAudible("generation")) unlockAudio();
             start(activePresetBudget);
@@ -647,7 +665,7 @@ function GenerateWorkspace({
               extend={extend}
               roundTargetsRevision={roundTargetsRevision}
               retainedFloor={retainedFloor}
-              showSavedResults={true}
+              showSavedResults={false}
               refinedId={refinedId}
               onAnalyze={savedReport && onAnalyze ? onAnalyze : undefined}
               onPlaytest={savedReport && onPlaytest ? onPlaytest : undefined}
@@ -796,6 +814,7 @@ function GenerateWorkspace({
             renderInspector={renderIdleRail}
             wager={wager}
           />
+          <SavedResultsPanel refinedId={refinedId} />
           {isTablet && canInspectWeights && selection?.current && (
             <section
               className="studio-preview-card generation-card generation-tablet-weights"

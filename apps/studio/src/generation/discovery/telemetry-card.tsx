@@ -224,7 +224,7 @@ export function TelemetryBentoCard({
     >
       <div className="generation-kpi-strip">
         <div className="generation-kpi is-mint">
-          <small>{isIdle ? "Target RTP" : "Speed"}</small>
+          <span className="ui-label">{isIdle ? "Target RTP" : "Speed"}</span>
           <strong>
             {isIdle
               ? kpiPercent(targetRtp)
@@ -234,17 +234,17 @@ export function TelemetryBentoCard({
           </strong>
         </div>
         <div className="generation-kpi">
-          <small>{isIdle ? "Hit rate" : "Keep rate"}</small>
+          <span className="ui-label">{isIdle ? "Hit rate" : "Keep rate"}</span>
           <strong>{isIdle ? kpiPercent(hitRate) : kpiPercent(keepRate)}</strong>
         </div>
         <div className="generation-kpi">
-          <small>{isIdle ? "Min floor" : "Grids"}</small>
+          <span className="ui-label">{isIdle ? "Min floor" : "Grids"}</span>
           <strong>
             {isIdle ? minFloor.toLocaleString() : totalGrids.toLocaleString()}
           </strong>
         </div>
         <div className="generation-kpi">
-          <small>{isIdle ? "Max target" : "Best hit"}</small>
+          <span className="ui-label">{isIdle ? "Max target" : "Best hit"}</span>
           <strong>{isIdle ? maxTargetLabel : bestHitLabel}</strong>
         </div>
       </div>

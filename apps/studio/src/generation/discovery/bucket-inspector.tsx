@@ -152,39 +152,39 @@ export function BucketInspectorContent({
           </>
         )}
       </div>
-      <div className="generation-div-grid" aria-label="Bucket diversity">
+      <div className="generation-div-list" aria-label="Bucket diversity">
         <div className="generation-div-item">
-          <small>
-            <span>Seeds</span>
+          <div className="generation-div-row">
+            <span className="ui-label">Seeds</span>
             <b>{group.retained.toLocaleString()}</b>
-          </small>
+          </div>
           <div className="generation-mini" aria-hidden="true">
             <i style={{ width: `${satPct}%`, background: shade }} />
           </div>
         </div>
         <div className="generation-div-item">
-          <small>
-            <span>Grids</span>
+          <div className="generation-div-row">
+            <span className="ui-label">Grids</span>
             <b>{totalGrids.toLocaleString()}</b>
-          </small>
+          </div>
           <div className="generation-mini" aria-hidden="true">
             <i style={{ width: `${gridsPct}%`, background: shade }} />
           </div>
         </div>
         <div className="generation-div-item">
-          <small>
-            <span>Patterns</span>
+          <div className="generation-div-row">
+            <span className="ui-label">Patterns</span>
             <b>{totalPatterns.toLocaleString()}</b>
-          </small>
+          </div>
           <div className="generation-mini" aria-hidden="true">
             <i style={{ width: `${patternsPct}%`, background: shade }} />
           </div>
         </div>
         <div className="generation-div-item">
-          <small>
-            <span>Experiences</span>
+          <div className="generation-div-row">
+            <span className="ui-label">Experiences</span>
             <b>{totalExperiences.toLocaleString()}</b>
-          </small>
+          </div>
           <div className="generation-mini" aria-hidden="true">
             <i style={{ width: `${expPct}%`, background: shade }} />
           </div>

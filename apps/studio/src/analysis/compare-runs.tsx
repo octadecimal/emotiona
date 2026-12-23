@@ -16,6 +16,7 @@ import { usePhoneLayout } from "../stage-kit/sticky-chrome";
 import { Skeleton } from "../stage-kit/skeleton";
 import { useStageInspector } from "../stage-kit/inspector-slot";
 import { generationMessage } from "../runs/client";
+import { formatRunLabel, formatRunLabels } from "../runs/run-label";
 import {
   useGenerationSelection,
   type SavedGenerationRun,
@@ -713,7 +714,11 @@ export function CompareRuns({
           }}
         >
           <span className="ui-label">Compare</span>
-          <strong>{baseline?.id.slice(0, 8) ?? "No baseline"}</strong>
+          <strong>
+            {baseline
+              ? formatRunLabel(baseline, { disambiguate: false })
+              : "No baseline"}
+          </strong>
           <label htmlFor="analyze-other-run" className="ui-label">
             with
           </label>
@@ -731,11 +736,14 @@ export function CompareRuns({
             }}
           >
             <option value="">Choose a saved result</option>
-            {choices.map(({ id }) => (
-              <option key={id} value={id}>
-                {id.slice(0, 8)}
-              </option>
-            ))}
+            {(() => {
+              const choiceLabels = formatRunLabels(choices);
+              return choices.map(({ id }) => (
+                <option key={id} value={id}>
+                  {choiceLabels.get(id) ?? id.slice(0, 8)}
+                </option>
+              ));
+            })()}
           </select>
           {result || !draft ? (
             <button

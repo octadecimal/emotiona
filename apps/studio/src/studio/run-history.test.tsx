@@ -142,7 +142,9 @@ it.each([
         onVerifiedRun={onVerifiedRun}
       />,
     );
-    await user.click(await screen.findByText(/aaaaaaaa · succeeded/));
+    await user.click(
+      await screen.findByText(/1\/1 seeds/, { selector: "summary" }),
+    );
     expect(onVerifiedRun).not.toHaveBeenCalled();
     await user.click(
       screen.getByRole("button", { name: "Select verified run" }),
@@ -274,7 +276,9 @@ it("renders valid generalized sweep provenance across base, feature, and game mo
 
   render(<RunHistory owner="owner" draft={orchardLines} gameId={gameId} />);
 
-  await user.click(await screen.findByText(/11111111 · succeeded/));
+  await user.click(
+    await screen.findByText(/11111111/, { selector: "summary" }),
+  );
   expect(screen.getByText(`${studyId} · point 3/5`)).toBeVisible();
   expect(
     screen.getByText("Cherry · 4 matches · Base game · 0.5×"),
@@ -282,7 +286,7 @@ it("renders valid generalized sweep provenance across base, feature, and game mo
   expect(screen.getByText("Verified center snapshot")).toBeVisible();
   expect(screen.getByText("Payout targets only")).toBeVisible();
 
-  await user.click(screen.getByText(/22222222 · succeeded/));
+  await user.click(screen.getByText(/22222222/, { selector: "summary" }));
   expect(screen.getByText(`${studyId} · point 1/7`)).toBeVisible();
   // modeId === "game" omits any redundant mode suffix.
   expect(
@@ -292,7 +296,7 @@ it("renders valid generalized sweep provenance across base, feature, and game mo
     2,
   );
 
-  await user.click(screen.getByText(/33333333 · succeeded/));
+  await user.click(screen.getByText(/33333333/, { selector: "summary" }));
   expect(screen.getByText(`${studyId} · point 2/4`)).toBeVisible();
   expect(
     screen.getByText("Wild · cell weight · Free Spins · 12"),
@@ -324,7 +328,7 @@ it("degrades pre-generalization legacy sweep rows lacking parameterKind to sweep
   ]);
 
   render(<RunHistory owner="owner" draft={orchardLines} gameId={gameId} />);
-  await user.click(await screen.findByText(/44444444 · succeeded/));
+  await user.click(await screen.findByText(/64\/64 seeds/));
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   expect(screen.queryByText("Parameter sweep")).not.toBeInTheDocument();
 });

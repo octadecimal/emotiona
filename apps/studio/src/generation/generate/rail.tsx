@@ -10,6 +10,7 @@ import {
   missingGeneration,
 } from "../../runs/client";
 import { defaultExtensionBudget, legacyMaxRetainedSeeds } from "../recovery";
+import { formatCompactSeedCount, formatRunLabels } from "../../runs/run-label";
 import {
   useGenerationSelection,
   verifyGenerationSelection,
@@ -168,6 +169,8 @@ export function RailBudgetForm({
           {presetOrder.map((option) => {
             const p = presets[option];
             const active = preset === option;
+            const summary = `${formatCompactSeedCount(p.seedBudget)} seeds · keep ${formatCompactSeedCount(p.maxRetained)}`;
+            const fullTitle = `${option}: ${p.seedBudget.toLocaleString()} seeds, keep ${p.maxRetained.toLocaleString()}`;
             return (
               <button
                 key={option}
@@ -175,16 +178,18 @@ export function RailBudgetForm({
                 className={`generation-p-card${active ? " is-on" : ""}`}
                 aria-pressed={active}
                 aria-label={option}
+                title={fullTitle}
                 onClick={() => {
                   setCustomMode(false);
                   onSelectPreset(option);
                 }}
               >
                 <b>{option}</b>
-                <small aria-hidden="true">
-                  {p.seedBudget.toLocaleString()} ·{" "}
-                  {p.maxRetained.toLocaleString()} cap
-                </small>
+                <small aria-hidden="true">{summary}</small>
+                <span className="studio-preview-sr-only">
+                  {p.seedBudget.toLocaleString()} seeds, keep{" "}
+                  {p.maxRetained.toLocaleString()}
+                </span>
               </button>
             );
           })}
@@ -367,6 +372,14 @@ export function RailSavedResults({
   }
 
   const active = selection?.current;
+  const labels = formatRunLabels(
+    (selection?.saved ?? []).map((run) => ({
+      id: run.id,
+      createdAt: run.createdAt,
+      seedBudget: run.seedBudget,
+      retained: run.retained,
+    })),
+  );
   return (
     <section
       className="generation-rail-saved"
@@ -379,19 +392,22 @@ export function RailSavedResults({
       </div>
       {selection?.saved.length ? (
         <ul className="generation-saved generation-saved-chips">
-          {selection.saved.map((run) => (
-            <li key={run.id}>
-              <button
-                type="button"
-                className={run.id === active?.id ? "is-on" : undefined}
-                aria-pressed={run.id === active?.id}
-                disabled={pending === run.id}
-                onClick={() => void select(run)}
-              >
-                {pending === run.id ? "Opening" : "Result"} {run.id.slice(0, 8)}
-              </button>
-            </li>
-          ))}
+          {selection.saved.map((run) => {
+            const label = labels.get(run.id) ?? `Result ${run.id.slice(0, 8)}`;
+            return (
+              <li key={run.id}>
+                <button
+                  type="button"
+                  className={run.id === active?.id ? "is-on" : undefined}
+                  aria-pressed={run.id === active?.id}
+                  disabled={pending === run.id}
+                  onClick={() => void select(run)}
+                >
+                  {pending === run.id ? `Opening ${label}…` : label}
+                </button>
+              </li>
+            );
+          })}
         </ul>
       ) : (
         <p className="generation-rail-empty">
