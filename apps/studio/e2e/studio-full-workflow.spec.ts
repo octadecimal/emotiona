@@ -338,6 +338,7 @@ test("fits, forks, resumes, sweeps and exports the original feature run", async 
   await expect(page.getByText("Saved", { exact: true }).first()).toBeVisible();
   await fitsViewport(page);
 
+  await page.getByLabel("Run", { exact: true }).selectOption(id);
   await analysis.getByRole("button", { name: "Overview", exact: true }).click();
   await button(page, "Review for export").click();
   await page.reload();

@@ -886,7 +886,7 @@ test("refines a real 197-of-200 payout without moving its exact mass", async ({
 }, info) => {
   test.setTimeout(60_000);
   const owner =
-    info.project.name === "desktop" ? "export-desktop" : "export-phone";
+    info.project.name === "desktop" ? "refine-desktop" : "refine-phone";
   const id = randomBytes(16).toString("hex");
   const maximumReturnPolicy = { version: 1, kind: "capped-continuation" };
   await page.goto("/");
