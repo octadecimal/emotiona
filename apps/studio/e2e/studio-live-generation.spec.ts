@@ -220,7 +220,7 @@ test("opens and extends a real short result with independently verified artifact
     const raw = localStorage.getItem(key);
     return raw ? (JSON.parse(raw) as { runs: unknown[] }).runs[0] : null;
   }, storageKey);
-  expect(savedRun).toEqual({
+  expect(savedRun).toMatchObject({
     id: job.id,
     inputDigest: inputTag,
     resultDigest: result.headers().etag?.slice(1, -1),

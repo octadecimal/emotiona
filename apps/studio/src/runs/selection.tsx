@@ -495,7 +495,9 @@ export function GenerationSelectionProvider({
     if (historyTick === 0) return;
     const request = new AbortController();
     void import("./history")
-      .then(({ requestHistory }) => requestHistory(request.signal))
+      .then(({ requestHistory }) =>
+        requestHistory(request.signal, { quiet: true }),
+      )
       .then((history) => {
         if (!request.signal.aborted) {
           setHistoryRuns(history.runs);

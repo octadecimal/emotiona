@@ -190,12 +190,15 @@ export function readHistory(data: unknown) {
 
 export type GenerationHistory = ReturnType<typeof readHistory>;
 
-export async function requestHistory(signal: AbortSignal) {
+export async function requestHistory(
+  signal: AbortSignal,
+  options?: { readonly quiet?: boolean },
+) {
   const response = await fetch("/api/generation/history", {
     signal,
     cache: "no-store",
   });
-  if (response.status === 401) reportUnauthenticated();
+  if (response.status === 401 && !options?.quiet) reportUnauthenticated();
   if (!response.ok) throw new Error("Run history is unavailable.");
   const data: unknown = await response.json();
   return readHistory(data);

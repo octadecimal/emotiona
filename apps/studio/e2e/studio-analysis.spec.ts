@@ -301,10 +301,17 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
     exact: true,
   });
   if (!(await startSearch.isVisible().catch(() => false))) {
-    await page
-      .getByRole("region", { name: "Live search" })
-      .getByRole("button", { name: "Budget", exact: true })
-      .click();
+    const runTab = page
+      .getByRole("tablist", { name: "Inspector views" })
+      .getByRole("tab", { name: "Run" });
+    if (await runTab.isVisible().catch(() => false)) {
+      await runTab.click();
+    } else {
+      await page
+        .getByRole("region", { name: "Live search" })
+        .getByRole("button", { name: "Budget", exact: true })
+        .click();
+    }
   }
   await startSearch.click();
   const submission = await started;
@@ -312,13 +319,8 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
   const active: unknown = await submission.json();
   expect(active).toMatchObject({ id: expect.any(String), state: "queued" });
   expect(active).not.toMatchObject({ id: run.id });
-  const inspectorViews = page.getByRole("tablist", { name: "Inspector views" });
-  if (!(await inspectorViews.isVisible().catch(() => false))) {
-    await openUtilityPanel(page, "Inspector");
-  }
-  await inspectorViews.getByRole("tab", { name: "Run" }).click();
-  await expect(saved).toHaveAttribute("aria-pressed", "true");
   await closePhonePanelSheet(page);
+  await expect(saved).toHaveAttribute("aria-pressed", "true");
   await openStage(page, "Analyze");
 
   await expect(navigation).toHaveCount(1);

@@ -230,6 +230,13 @@ test("replays Free Spins and a capped cascade from signed-in Studio downloads", 
   await clickStudioHome(page);
 
   await button(page, "Start Pocket Lines").click();
+  await openStage(page, "Generate");
+  const freeRow = page
+    .getByRole("region", { name: "Saved results" })
+    .locator(`li[data-run-id="${free}"] button`)
+    .first();
+  await freeRow.click();
+  await expect(freeRow).toHaveAttribute("aria-pressed", "true");
   await openStage(page, "Export");
   await expect(page.getByRole("heading", { name: "Verified" })).toBeVisible();
   const checks = page.locator('[data-tour="export-checks"]');

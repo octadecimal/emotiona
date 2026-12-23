@@ -260,7 +260,7 @@ test("fits, forks, resumes, sweeps and exports the original feature run", async 
   };
   const frozen = await artifacts();
   expect(frozen[0]?.body).toContain(originalHash);
-  await button(page, "Analyze selected result").click();
+  await button(page, "Analyze result").click();
   await closePhonePanelSheet(page);
   const analysis = page.getByRole("navigation", { name: "Analysis views" });
   await analysis.getByRole("button", { name: "Features", exact: true }).click();

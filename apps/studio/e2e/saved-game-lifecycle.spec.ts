@@ -277,8 +277,8 @@ test("completes full Studio 1.x saved-game lifecycle with bookmark reclamation a
         .getByRole("button", { name: "Refresh run history" })
         .click();
       await runHistory
-        .getByText(job.id.slice(0, 8), { exact: false })
-        .first()
+        .locator("details", { hasText: job.id })
+        .locator("summary")
         .click();
       await runHistory.getByRole("button", { name: "Bookmark result" }).click();
       await expect(

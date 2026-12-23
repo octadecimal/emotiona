@@ -63,7 +63,6 @@ function rowBadge(
 }
 
 export function SavedResultsPanel({
-  refinedId,
   onSelected,
 }: {
   refinedId?: string | undefined;
@@ -305,11 +304,6 @@ export function SavedResultsPanel({
               hours.
             </p>
           )
-        )}
-        {refinedId && activeId === refinedId && (
-          <p role="status" className="generation-rail-note">
-            Saved a new result. Verify it before export.
-          </p>
         )}
         {issue && (
           <p role="alert" className="generation-rail-alert">
