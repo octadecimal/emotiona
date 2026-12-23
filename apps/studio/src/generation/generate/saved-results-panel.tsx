@@ -93,19 +93,21 @@ export function SavedResultsPanel({
     }
     for (const hRun of selection?.historyRuns ?? []) {
       const existing = byId.get(hRun.id);
-      const fromHistory: SavedGenerationRun | null =
-        hRun.available && hRun.input && hRun.result
+      const fromHistory: SavedGenerationRun | null = existing?.savedRun
+        ? {
+            ...existing.savedRun,
+            createdAt: existing.savedRun.createdAt ?? hRun.createdAt,
+            seedBudget: existing.savedRun.seedBudget ?? hRun.seeds,
+          }
+        : hRun.available && hRun.input && hRun.result
           ? {
               id: hRun.id,
               inputDigest: hRun.input,
               resultDigest: hRun.result,
               createdAt: hRun.createdAt,
               seedBudget: hRun.seeds,
-              ...(existing?.savedRun?.retained !== undefined
-                ? { retained: existing.savedRun.retained }
-                : {}),
             }
-          : (existing?.savedRun ?? null);
+          : null;
       byId.set(hRun.id, { savedRun: fromHistory, historyRun: hRun });
     }
 

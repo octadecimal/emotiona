@@ -274,7 +274,7 @@ test("opens and extends a real short result with independently verified artifact
     { ...job, key: storageKey },
   );
   await page.reload();
-  await openRunRail(page);
+  await closePhonePanelSheet(page);
   await expect(saved).toHaveAttribute("aria-pressed", "false");
   await saved.click();
   await expect(library.getByRole("alert")).toHaveText(

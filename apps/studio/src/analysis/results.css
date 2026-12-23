@@ -575,6 +575,7 @@
 
   .analyze-run-field select {
     min-height: var(--control-height-phone);
-    max-width: min(100%, 220px);
+    max-width: min(100%, 180px);
+    width: 100%;
   }
 }
