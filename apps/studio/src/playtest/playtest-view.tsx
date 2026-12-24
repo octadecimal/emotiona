@@ -1182,7 +1182,9 @@ export function PlaytestView({
         event.code !== "Space" ||
         event.ctrlKey ||
         event.altKey ||
-        event.metaKey
+        event.metaKey ||
+        event.shiftKey ||
+        event.isComposing
       ) {
         return;
       }
@@ -1190,7 +1192,8 @@ export function PlaytestView({
       const active = document.activeElement;
       if (
         active?.closest(
-          'button, input, select, textarea, summary, [role="button"]',
+          // playtest.css hides Spin's key hint for this same list.
+          'button, input, select, textarea, summary, a[href], [role="button"], [role="tab"]',
         ) ||
         (active instanceof HTMLElement && active.isContentEditable)
       )
