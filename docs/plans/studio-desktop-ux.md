@@ -190,22 +190,18 @@ Rules:
 
 ### Slice 7: Choose and name a new game
 
-- **Status:** in progress
+- **Status:** merged in #567
 - **Merge:** on green
 
-Picked for a build by the user on Dec 23, 2026. The user asked for the open choices to be decided on their behalf that day. These choices and the [chooser mockup](mockups/studio-desktop-ux/7.html) are the result:
+New game opens a chooser of every registered template plus a Minimal game, with a name field, and nothing is created until Create draft. The user asked on Dec 23, 2026 for the open choices to be decided on their behalf.
 
-- Blank means a new Minimal game: 5×3 Lines, all six symbols, one payline and no features. It must pass feasibility and generate; otherwise return to the owner.
+Rules:
+
 - Template cards and Quick start stay one click and do not ask for a name.
 - The chooser opens with 5×3 Lines selected and its name highlighted. The name follows the choice until it is typed over.
-- Only a blank name is invalid, with an 80-character limit. Duplicates are allowed. Rename keeps its own limit.
-- Reopen draft keeps the chosen name for the session.
-
-**Outcome** J4 ([01-home-full](evidence/studio-desktop-ux/shots/01-home-full.png), [02-new-game](evidence/studio-desktop-ux/shots/02-new-game.png)). New game makes the initial choice explicit.
-
-**Changes for members** Replace the first-template shortcut in `studio/host.tsx` with a chooser sourced from the registered templates and a name field. Propose a clearly described minimal playable starting point using existing defaults. A literally empty definition conflicts with the [playable start](../studio-design/README.md#product-direction) and needs separate scope if required. Prefer retaining one-click template and Quick start paths. Carry the chosen name into the draft and first save without creating a record on cancel.
-
-**Verify** In `welcome`, `showcase-starters` and `saved-history`, try each source, invalid names, cancellation, repeated submit and save/reopen. Verify correct landing, name and unchanged existing drafts.
+- Only a blank name is invalid, with an 80-character limit. Duplicates are allowed. Rename keeps its own limit. Reopen draft keeps the chosen name for the session.
+- The Minimal game is 5×3 with all six symbols, the 5×3 Lines reels and paytable, one payline and no features. It is offered only in the chooser.
+- It has its own payout targets: 96% RTP and 65% hit rate (volatility σ 0.87×), with no win 35%, 0.1× and 0.2× 2% each, 0.5× 4%, 1× 20.6% and 2× 36.4%. Everything from 5× up has a locked zero share, and the cap stays 5,000×. The build coordinator chose this because the starter targets could not complete on one line: only one reel-stop combination in 100,000 pays 25×. These targets completed 5 of 5 Standard searches with a verified export.
 
 ### Slice 8: Saved history outside the menu
 

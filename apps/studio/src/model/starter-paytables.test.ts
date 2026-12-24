@@ -5,6 +5,7 @@ import { orchardFreeSpins } from "./orchard-free-spins";
 import { editPay, payRowIssues } from "./paytable-model";
 
 const starters = [
+  ...(studioRegistry.blankSource ? [studioRegistry.blankSource] : []),
   ...studioRegistry.sources,
   ...(studioRegistry.tourSource ? [studioRegistry.tourSource] : []),
 ];

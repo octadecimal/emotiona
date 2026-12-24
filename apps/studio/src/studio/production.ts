@@ -31,7 +31,11 @@ import {
   winRulesBuffer,
 } from "../editor/win-rules-editor";
 import { canResetTheme, resetTheme } from "../editor/theme-kit-panel";
-import { orchardLines, orchardQuick } from "../model/lines-starter";
+import {
+  minimalLines,
+  orchardLines,
+  orchardQuick,
+} from "../model/lines-starter";
 import {
   effectiveModeId,
   enabledModes,
@@ -359,6 +363,14 @@ export const studioRegistry: StudioRegistry<LinesDraft> = {
       "Walk through Orchard Free Spins in an isolated interactive tour sandbox.",
     kind: "template",
     input: () => orchardFreeSpins,
+  },
+  blankSource: {
+    id: "minimal",
+    name: "Untitled game",
+    label: "Start Minimal game",
+    description: "5×3 Lines with six symbols, one payline and no features.",
+    kind: "template",
+    input: () => minimalLines,
   },
   sources: [
     {

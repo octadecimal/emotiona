@@ -191,6 +191,8 @@ export interface StudioRegistry<Draft> {
   readonly sources: readonly StudioSource[];
   /** Dedicated sandbox-only source used by the interactive guided tour (absent from `sources`). */
   readonly tourSource?: StudioSource;
+  /** Offered only in the New game chooser (absent from `sources`). */
+  readonly blankSource?: StudioSource;
   readonly contextualHelp?: boolean;
   readonly editors: Readonly<Partial<Record<Stage, StudioEditor<Draft>>>>;
   readonly panels: Readonly<

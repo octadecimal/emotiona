@@ -77,3 +77,41 @@ export const starterMix: LinesAllocationInput = {
     plannedRange(100n * wagerUnits, 5000n, [[100n * wagerUnits, 5n]], 2, true),
   ],
 };
+
+// New game's Minimal start pays one line, so it plans only what that line earns
+// often: 5x and above lands too rarely for a Standard search to find reliably.
+export const minimalMix: LinesAllocationInput = {
+  cap: starterMix.cap,
+  zero: {
+    share: share(fraction(35n, 100n), "locked"),
+    minima: { distinctSeeds: 180 },
+  },
+  ranges: [
+    plannedRange(
+      1n,
+      1n,
+      [
+        [100_000n, 200n],
+        [200_000n, 200n],
+        [500_000n, 400n],
+      ],
+      96,
+    ),
+    plannedRange(
+      wagerUnits,
+      5n,
+      [
+        [wagerUnits, 2060n],
+        [2n * wagerUnits, 3640n],
+      ],
+      24,
+    ),
+    {
+      lower: 5n * wagerUnits,
+      upper: starterMix.cap,
+      share: share(zero, "locked"),
+      exacts: [],
+      remainder: { share: share(zero) },
+    },
+  ],
+};

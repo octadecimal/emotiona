@@ -1,0 +1,112 @@
+.studio-new-game {
+  width: min(560px, calc(100% - 28px));
+}
+.studio-new-game > form {
+  grid-template-rows: auto minmax(136px, 1fr) auto;
+  min-height: 0;
+}
+.studio-new-game-name {
+  display: grid;
+  gap: 6px;
+}
+.studio-new-game-sources {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.studio-new-game-sources legend {
+  margin-bottom: 6px;
+  padding: 0;
+  color: var(--color-secondary);
+  font-size: var(--text-label);
+  font-weight: var(--font-weight-medium);
+}
+.studio-new-game-list {
+  min-height: 0;
+  overflow: hidden auto;
+  border: 1px solid var(--color-line-strong);
+  border-radius: var(--radius-control);
+  background: var(--color-input);
+}
+.studio-new-game-source {
+  position: relative;
+  display: grid;
+  grid-template-columns: 136px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0 var(--space-12);
+  min-height: var(--row-height);
+  padding: 0 var(--space-12);
+  font-size: var(--text-body);
+  line-height: 20px;
+  cursor: pointer;
+}
+.studio-new-game-source + .studio-new-game-source {
+  border-top: 1px solid var(--color-line);
+}
+.studio-new-game-source:hover {
+  background: var(--color-row-hover);
+}
+.studio-new-game-source:has(:checked) {
+  background: var(--color-raised);
+  box-shadow: inset 2px 0 var(--color-action);
+}
+.studio-new-game-source:has(:focus-visible) {
+  outline: 2px solid var(--color-action);
+  outline-offset: -2px;
+  border-radius: var(--radius-menu-item);
+}
+.studio-new-game-source input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.studio-new-game-title {
+  color: var(--color-foreground);
+  font-weight: var(--font-weight-medium);
+}
+.studio-new-game-description {
+  color: var(--color-secondary);
+}
+.studio-new-game-kind {
+  color: var(--color-muted);
+  font-size: var(--text-label);
+  text-align: right;
+}
+@media (max-width: 640px) {
+  .studio-new-game {
+    width: 100%;
+  }
+  .studio-new-game > .ui-dialog-description {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .studio-new-game > form {
+    margin-top: 0;
+  }
+  .studio-new-game-source {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-content: center;
+  }
+  .studio-new-game-source:has(:checked) {
+    box-shadow: inset 3px 0 var(--color-action);
+  }
+  .studio-new-game-description {
+    grid-row: 2;
+    font-size: var(--text-label);
+    line-height: 16px;
+  }
+  .studio-new-game-kind {
+    grid-area: 1 / 2 / span 2;
+  }
+}

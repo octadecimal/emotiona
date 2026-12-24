@@ -42,6 +42,7 @@ import { PreviewViewer } from "../stage-kit/viewer";
 import { onDemand, preloadWhenIdle } from "./on-demand";
 import type { AccountGameContext } from "./account-top-bar";
 import { HomeTourCard, HomeTemplates } from "./home";
+import { NewGameDialog } from "./new-game";
 import { StudioShell } from "./shell";
 import type { ShellAccountActions, StudioShellHandle } from "./shell";
 
@@ -245,9 +246,19 @@ export function StudioHost<Draft>({
   useSyncMotionAttribute();
   const key = `emotiona:studio-preview:${viewer}`;
   const sourceKey = `${key}:source`;
+  const nameKey = `${key}:name`;
   const available = availableStages(registry);
   const canEnter = available.length > 0 && registry.sources.length > 0;
   const stageKey = (source: StudioSource) => `${key}:stage:${source.id}`;
+  /** The session's last start, under the name it was given. */
+  function recentSource(): StudioSource | undefined {
+    const id = preference(sourceKey);
+    const source = [...registry.sources, registry.blankSource].find(
+      (candidate) => candidate?.id === id,
+    );
+    const name = preference(nameKey);
+    return source && name ? { ...source, name } : source;
+  }
   const [opened, setOpened] = useState<OpenDraft<Draft> | null>(() => {
     const search = new URLSearchParams(window.location.search);
     if (
@@ -257,9 +268,7 @@ export function StudioHost<Draft>({
     )
       return null;
     if (persistence && search.has(savedKey)) return null;
-    const source = registry.sources.find(
-      ({ id }) => id === preference(sourceKey),
-    );
+    const source = recentSource();
     if (!source) return null;
     const requested = landingStage(
       available,
@@ -292,6 +301,8 @@ export function StudioHost<Draft>({
     readonly focus: HTMLElement | null;
   } | null>(null);
   const [confirmExit, setConfirmExit] = useState(false);
+  // The button that opened the New game chooser, while it is open.
+  const [newGame, setNewGame] = useState<HTMLButtonElement | null>(null);
   const exitTrigger = useRef<HTMLButtonElement | null>(null);
   const [sourceError, setSourceError] = useState("");
   const [archivedLink, setArchivedLink] = useState<ArchivedDraftInfo | null>(
@@ -348,6 +359,7 @@ export function StudioHost<Draft>({
     routeSaved(saved.id);
     writeRoute(requested, next.id);
     setOpened({ ...next, saved });
+    setNewGame(null);
     setSourceError("");
     setArchivedLink(null);
     setSurface("draft");
@@ -650,6 +662,7 @@ export function StudioHost<Draft>({
         : undefined;
     const requested = readStage(url.searchParams.get(routeKey));
     setConfirmExit(false);
+    setNewGame(null);
     opened?.draft.finishEdit();
     if (opened && requested && historyDraftId === opened.id) {
       setOpened({ ...opened, requested });
@@ -686,6 +699,7 @@ export function StudioHost<Draft>({
     try {
       const next = openDraft(registry, source, requested);
       remember(sourceKey, source.id);
+      remember(nameKey, source.name);
       routeSaved(undefined);
       writeRoute(requested, next.id, "pushState", directPath);
       setSourceError("");
@@ -715,14 +729,16 @@ export function StudioHost<Draft>({
     } else exit();
   }
 
-  const recentId = surface === "chooser" ? preference(sourceKey) : null;
-  const recent = registry.sources.find(({ id }) => id === recentId);
+  const recent = surface === "chooser" ? recentSource() : undefined;
   const quickStart = registry.tourSource
     ? registry.sources.find((source) => source.kind === "quick")
     : undefined;
   const startingSources = registry.sources.filter(
     (source) => source !== quickStart,
   );
+  const newGameChoices = registry.blankSource
+    ? [...startingSources, registry.blankSource]
+    : startingSources;
   const newGameSource =
     startingSources.find((source) => source.kind === "template") ??
     startingSources[0];
@@ -1045,14 +1061,19 @@ export function StudioHost<Draft>({
                 <button
                   className="button button-primary"
                   type="button"
-                  onClick={() => start(newGameSource)}
+                  onClick={(event) => {
+                    if (newGameChoices.length === 1) {
+                      start(newGameSource);
+                      return;
+                    }
+                    cancelTourRequest();
+                    setNewGame(event.currentTarget);
+                  }}
                 >
                   <StrokeIcon size={16}>
                     <path d="M12 5v14m-7-7h14" />
                   </StrokeIcon>
-                  {startingSources.length > 1
-                    ? "New game"
-                    : newGameSource.label}
+                  {newGameChoices.length > 1 ? "New game" : newGameSource.label}
                 </button>
               )}
             </div>
@@ -1198,6 +1219,18 @@ export function StudioHost<Draft>({
             </footer>
           </main>
           {!showTour && <ToastHost />}
+          {newGame && newGameSource && surface === "chooser" && !covered && (
+            <NewGameDialog
+              sources={newGameChoices}
+              initial={newGameSource}
+              opener={newGame}
+              onCancel={() => setNewGame(null)}
+              onCreate={(source, name) => {
+                setNewGame(null);
+                start({ ...source, name });
+              }}
+            />
+          )}
         </div>
       )}
     </TourHostContext.Provider>
