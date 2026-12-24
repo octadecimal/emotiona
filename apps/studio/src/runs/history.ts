@@ -200,6 +200,28 @@ export async function requestHistory(
   });
   if (response.status === 401 && !options?.quiet) reportUnauthenticated();
   if (!response.ok) throw new Error("Run history is unavailable.");
+  const received = Date.now();
+  const server = Date.parse(response.headers.get("date") ?? "");
   const data: unknown = await response.json();
-  return readHistory(data);
+  return {
+    ...readHistory(data),
+    /** Server time minus browser time, or null without a usable header. */
+    clockOffset: Number.isNaN(server) ? null : server - received,
+  };
+}
+
+export class RunKeepError extends Error {
+  constructor(readonly status: number) {
+    super("This result could not be updated.");
+  }
+}
+
+export async function setRunKept(owner: string, id: string, keep: boolean) {
+  const response = await fetch(`/api/generation/history/${id}/bookmark`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ owner, keep }),
+  });
+  if (response.status === 401) reportUnauthenticated();
+  if (!response.ok) throw new RunKeepError(response.status);
 }

@@ -26,6 +26,7 @@ import type { GenerationReport } from "./report";
 import type { RunDraftIdentity } from "./draft-identity";
 import { useLinkedRuns } from "./draft-runs";
 import type { HistoryRun } from "./history";
+import type { KeepRun } from "./run-keep";
 import type { GenerationStorageMode } from "./live-state";
 
 export interface SavedGenerationRun {
@@ -149,6 +150,12 @@ type Selection = {
   remember: (run: SavedGenerationRun) => void;
   retryRecovery?: (() => void) | undefined;
   refreshHistory?: (() => void) | undefined;
+  /** Server time minus browser time, from the latest history response. */
+  clockOffset?: number | null | undefined;
+  /** Keeps or releases a result. Absent when results stay in memory. */
+  keepRun?: KeepRun | undefined;
+  /** Rises after each keep or release, so other lists reload. */
+  keepCount?: number | undefined;
 };
 
 const GenerationSelection = createContext<Selection | null>(null);
@@ -286,7 +293,11 @@ export function GenerationSelectionProvider({
       : "idle",
   );
   const [recoveryAttempt, setRecoveryAttempt] = useState(0);
-  const [historyRuns, setHistoryRuns] = useState<readonly HistoryRun[]>([]);
+  const [{ runs: historyRuns, clockOffset }, setHistory] = useState<{
+    readonly runs: readonly HistoryRun[];
+    readonly clockOffset: number | null;
+  }>({ runs: [], clockOffset: null });
+  const [keepCount, setKeepCount] = useState(0);
   const [historyTick, setHistoryTick] = useState(0);
   const linkedRuns = useLinkedRuns();
   const deliberateScopeRef = useRef<string | undefined>(undefined);
@@ -365,7 +376,7 @@ export function GenerationSelectionProvider({
         if (signal.aborted || deliberateScopeRef.current === draftScopeKey) {
           return;
         }
-        setHistoryRuns(history.runs);
+        setHistory(history);
 
         if (!currentIdentity) {
           setRecoveryStatus("none");
@@ -515,7 +526,7 @@ export function GenerationSelectionProvider({
       )
       .then((history) => {
         if (!request.signal.aborted) {
-          setHistoryRuns(history.runs);
+          setHistory(history);
         }
       })
       .catch(() => {
@@ -695,6 +706,22 @@ export function GenerationSelectionProvider({
     setHistoryTick((count) => count + 1);
   }, []);
 
+  const keepRun = useCallback<KeepRun>(
+    async (id, keep) => {
+      const { setRunKept } = await import("./history");
+      await setRunKept(owner, id, keep);
+      setHistory((history) => ({
+        ...history,
+        runs: history.runs.map((run) =>
+          run.id === id ? { ...run, bookmarked: keep } : run,
+        ),
+      }));
+      setKeepCount((count) => count + 1);
+      refreshHistory();
+    },
+    [owner, refreshHistory],
+  );
+
   return (
     <GenerationSelection.Provider
       value={{
@@ -712,6 +739,9 @@ export function GenerationSelectionProvider({
         select,
         retryRecovery,
         refreshHistory,
+        clockOffset,
+        keepRun: storage === "memory" ? undefined : keepRun,
+        keepCount,
       }}
     >
       {children}
