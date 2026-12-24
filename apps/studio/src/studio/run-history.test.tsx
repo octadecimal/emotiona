@@ -143,9 +143,7 @@ it.each([
         onVerifiedRun={onVerifiedRun}
       />,
     );
-    await user.click(
-      await screen.findByText(/1\/1 seeds/, { selector: "summary" }),
-    );
+    await user.click(await screen.findByText("This game"));
     expect(onVerifiedRun).not.toHaveBeenCalled();
     await user.click(
       screen.getByRole("button", { name: "Select verified run" }),
@@ -277,9 +275,7 @@ it("renders valid generalized sweep provenance across base, feature, and game mo
 
   render(<RunHistory owner="owner" draft={orchardLines} gameId={gameId} />);
 
-  await user.click(
-    await screen.findByText(/11111111/, { selector: "summary" }),
-  );
+  await user.click(await screen.findByText(/11111111/, { selector: "span" }));
   expect(screen.getByText(`${studyId} · point 3/5`)).toBeVisible();
   expect(
     screen.getByText("Cherry · 4 matches · Base game · 0.5×"),
@@ -287,7 +283,7 @@ it("renders valid generalized sweep provenance across base, feature, and game mo
   expect(screen.getByText("Verified center snapshot")).toBeVisible();
   expect(screen.getByText("Payout targets only")).toBeVisible();
 
-  await user.click(screen.getByText(/22222222/, { selector: "summary" }));
+  await user.click(screen.getByText(/22222222/, { selector: "span" }));
   expect(screen.getByText(`${studyId} · point 1/7`)).toBeVisible();
   // modeId === "game" omits any redundant mode suffix.
   expect(
@@ -297,7 +293,7 @@ it("renders valid generalized sweep provenance across base, feature, and game mo
     2,
   );
 
-  await user.click(screen.getByText(/33333333/, { selector: "summary" }));
+  await user.click(screen.getByText(/33333333/, { selector: "span" }));
   expect(screen.getByText(`${studyId} · point 2/4`)).toBeVisible();
   expect(
     screen.getByText("Wild · cell weight · Free Spins · 12"),
@@ -329,7 +325,7 @@ it("degrades pre-generalization legacy sweep rows lacking parameterKind to sweep
   ]);
 
   render(<RunHistory owner="owner" draft={orchardLines} gameId={gameId} />);
-  await user.click(await screen.findByText(/64\/64 seeds/));
+  await user.click(await screen.findByText("Expired"));
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   expect(screen.queryByText("Parameter sweep")).not.toBeInTheDocument();
 });
@@ -448,15 +444,12 @@ it("names runs by their stored link and leaves out other games' runs", async () 
 
   render(<RunHistory owner="owner" draft={orchardLines} gameId={gameId} />);
 
-  expect(
-    await screen.findByText(/^This game · .*11111111/, { selector: "summary" }),
-  ).toBeVisible();
+  const row = async (id: string) =>
+    (await screen.findByText(new RegExp(id, "u"), { selector: "span" }))
+      .parentElement;
+  expect(await row("11111111")).toHaveTextContent("This game");
   for (const id of ["22222222", "33333333"])
-    expect(
-      screen.getByText(new RegExp(`^Account run · .*${id}`, "u"), {
-        selector: "summary",
-      }),
-    ).toBeVisible();
+    expect(await row(id)).toHaveTextContent("Account run");
   for (const id of [/44444444/, /55555555/, /66666666/])
     expect(screen.queryByText(id)).not.toBeInTheDocument();
   expect(screen.queryByText(emptyHistory)).not.toBeInTheDocument();
@@ -468,7 +461,7 @@ it("says the draft has no runs while none is linked", async () => {
   ]);
   render(<RunHistory owner="owner" draft={orchardLines} gameId={gameId} />);
   expect(await screen.findByText(emptyHistory)).toBeVisible();
-  expect(screen.getByText(/^Account run · /)).toBeVisible();
+  expect(screen.getByText("Account run")).toBeVisible();
 });
 
 it("refreshes in place once a run is linked and keeps the open row", async () => {
@@ -481,7 +474,7 @@ it("refreshes in place once a run is linked and keeps the open row", async () =>
       <RunHistory owner="owner" draft={orchardLines} gameId={gameId} />
     </DraftRunsProvider>,
   );
-  await user.click(await screen.findByText(/^Account run · /));
+  await user.click(await screen.findByText("Account run"));
 
   mockHistoryResponse([baseHistoryRun({ gameId })]);
   act(() => {
@@ -490,7 +483,77 @@ it("refreshes in place once a run is linked and keeps the open row", async () =>
     );
   });
 
-  expect(await screen.findByText(/^This game · /)).toBeVisible();
+  expect(await screen.findByText("This game")).toBeVisible();
   expect(screen.getByText("Run ID")).toBeVisible();
   expect(screen.queryByText(emptyHistory)).not.toBeInTheDocument();
+});
+
+it("reads a changed snapshot beside the run's seeds", async () => {
+  mockHistoryResponse([
+    baseHistoryRun({ gameId, snapshotHash: otherMathHash }),
+  ]);
+  render(<RunHistory owner="owner" draft={orchardLines} gameId={gameId} />);
+  expect(await screen.findByText("64/64 seeds · Math changed")).toBeVisible();
+});
+
+it("says an expired run cannot be replayed", async () => {
+  mockHistoryResponse([
+    baseHistoryRun({
+      gameId,
+      available: false,
+      inputDigest: null,
+      resultDigest: null,
+    }),
+  ]);
+  render(<RunHistory owner="owner" draft={orchardLines} gameId={gameId} />);
+  expect(
+    await screen.findByText("64/64 seeds · Replay and export are unavailable"),
+  ).toBeVisible();
+  expect(screen.getByText("Expired")).toBeVisible();
+});
+
+it("keeps storage collapsed with exact bytes behind rounded sizes", async () => {
+  const user = userEvent.setup();
+  vi.stubGlobal("crypto", webcrypto);
+  vi.stubGlobal("fetch", () =>
+    Promise.resolve(
+      Response.json({
+        measuredBytes: 12_373_196,
+        reservedBytes: 13_736_346,
+        ownerQuotaBytes: 67_108_864,
+        installationQuotaBytes: 536_870_912,
+        retentionSeconds: 86400,
+        runs: [],
+      }),
+    ),
+  );
+  render(<RunHistory owner="owner" draft={orchardLines} gameId={gameId} />);
+  const summary = await screen.findByText("Storage details", { exact: false });
+  expect(summary).toHaveTextContent("13.1 of 64 MiB reserved");
+  await user.click(summary);
+  for (const text of [
+    "13.1 MiB",
+    "11.8 MiB",
+    "512 MiB",
+    "13,736,346 bytes. Counts toward your limit and includes space held for running searches.",
+    "12,373,196 bytes",
+    "67,108,864 bytes",
+    "536,870,912 bytes",
+  ])
+    expect(screen.getByText(text)).toBeVisible();
+});
+
+it("keeps loaded rows when a refresh fails", async () => {
+  const user = userEvent.setup();
+  mockHistoryResponse([baseHistoryRun({ gameId })]);
+  render(<RunHistory owner="owner" draft={orchardLines} gameId={gameId} />);
+  await screen.findByText("This game");
+  vi.stubGlobal("fetch", () =>
+    Promise.resolve(new Response(null, { status: 500 })),
+  );
+  await user.click(screen.getByRole("button", { name: "Refresh run history" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "Run history could not be loaded. Check your connection, then refresh.",
+  );
+  expect(screen.getByText("This game")).toBeVisible();
 });

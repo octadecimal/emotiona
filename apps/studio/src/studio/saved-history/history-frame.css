@@ -1,0 +1,45 @@
+/* Saved history and Personal library. One height, so tabs never move it. */
+.studio-history-dialog {
+  display: flex;
+  flex-direction: column;
+  width: min(640px, calc(100% - 32px));
+  height: min(640px, calc(100dvh - 48px));
+  max-height: none;
+  padding: 0;
+  gap: 0;
+  overflow: hidden;
+  color: var(--color-foreground);
+  font-size: var(--text-body);
+  line-height: 20px;
+}
+
+.studio-history-dialog > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px 12px 8px 16px;
+}
+
+.studio-history-state {
+  padding: 16px;
+}
+
+@media (max-width: 640px) {
+  .studio-history-dialog {
+    top: auto;
+    bottom: 0;
+    left: 0;
+    width: 100%;
+    height: calc(100dvh - 24px);
+    padding: var(--space-8) 0 env(safe-area-inset-bottom, 0px);
+    transform: none;
+    border-radius: 20px 20px 0 0;
+    font-size: 14px;
+  }
+
+  .studio-history-dialog header button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}

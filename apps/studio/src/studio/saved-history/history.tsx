@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ComponentType } from "react";
 import { createPortal } from "react-dom";
 import {
@@ -6,27 +6,21 @@ import {
   isGameArchivedError,
   isGameNotFoundError,
 } from "../../games/client";
-import { encodeEditor, operationId } from "../../games/revision-client";
 import type { LibraryClient } from "../../library/client";
-import { PersonalLibrary } from "../../library/library";
 import { useStudioValue } from "../../model/draft";
 import type { LinesDraft } from "../../model/lines-draft";
 import type { DraftSaveOutcome } from "../../model/registry";
 import { FieldError } from "../../stage-kit/field-error";
+import { DraftIcon } from "../../stage-kit/icons";
 import type { PreviewHistoryProps } from "../host";
 import type { RunHistoryProps } from "../run-history";
+import { useDraftMenuLayout, useReportDraftConflict } from "../shell";
 import {
-  DraftHistorySlot,
-  useDraftMenuLayout,
-  useDraftMenuOpen,
-  useReportDraftConflict,
-} from "../shell";
-import {
+  ShellDownIcon,
   ShellHistoryIcon,
   ShellRightIcon,
   ShellShareIcon,
 } from "../shell/icons";
-import { adopt, groups, parts } from "./compare";
 import type { Group } from "./compare";
 import {
   ArchiveConfirmDialog,
@@ -35,7 +29,6 @@ import {
 } from "./dialogs";
 import {
   clearSavedDraftStorage,
-  message,
   remember,
   revisionPreference,
 } from "./helpers";
@@ -44,6 +37,16 @@ import type { ShareBlock } from "./share-dialog";
 import { ShareDialogOnDemand, usePreloadShareDialog } from "./share-on-demand";
 import { useShare } from "./use-share";
 import { useDraftSaves } from "./use-draft-saves";
+import { ShareFrame } from "./share-frame";
+import { ErrorState } from "../../stage-kit/error-state";
+import { Skeleton } from "../../stage-kit/skeleton";
+import { LazyBoundary } from "../lazy-boundary";
+import { onDemand, preloadWhenIdle } from "../on-demand";
+import "./history-frame.css";
+
+export const historyDialogBody = onDemand(
+  async () => (await import("./history-dialog")).HistoryDialogBody,
+);
 
 export function SavedHistory({
   owner,
@@ -66,8 +69,18 @@ export function SavedHistory({
   const [revisionName, setRevisionName] = useState("");
   const [forkTitle, setForkTitle] = useState("");
   const [choices, setChoices] = useState<Group[]>([]);
-  const [show, setShow] = useState(false);
+  const [dialog, setDialog] = useState<"history" | "library" | null>(null);
+  const [tab, setTab] = useState<"steps" | "revisions" | "runs">("steps");
+  const [runsOpened, setRunsOpened] = useState(false);
+  const [runsBusy, setRunsBusy] = useState(false);
+  const [libraryBusy, setLibraryBusy] = useState(false);
+  const [manageOpen, setManageOpen] = useState(false);
+  const dialogContent = useRef<HTMLDivElement>(null);
+  const opener = useRef<HTMLElement | null>(null);
+  const historyRow = useRef<HTMLButtonElement>(null);
+  const tabGame = useRef<string | undefined>(undefined);
   usePreloadShareDialog();
+  useEffect(() => preloadWhenIdle([historyDialogBody]), []);
   const {
     phone,
     headerSaveSlot,
@@ -75,7 +88,6 @@ export function SavedHistory({
     draftSaveRequest,
     share: shell,
   } = useDraftMenuLayout();
-  const menuOpen = useDraftMenuOpen();
   const dirty = useStudioValue(draft.dirty);
   // A share names the version it has just saved, before React renders it.
   const latestVersion = useRef(saved?.version ?? 0);
@@ -95,12 +107,23 @@ export function SavedHistory({
     revision: string;
     key: string;
   } | null>(null);
+  const drafts = useDraftSaves({
+    owner,
+    client,
+    draft,
+    saved,
+    name,
+    attach,
+    close,
+    dirty,
+    pending,
+    history,
+    show: dialog === "history",
+  });
   const {
     title,
     setTitle,
-    revisions,
     setRevisions,
-    selected,
     setSelected,
     comparison,
     setComparison,
@@ -136,24 +159,25 @@ export function SavedHistory({
     confirmArchive,
     confirmRename,
     confirmDelete,
-  } = useDraftSaves({
-    owner,
-    client,
-    draft,
-    saved,
-    name,
-    attach,
-    close,
-    dirty,
-    pending,
-    history,
-    show: show && menuOpen,
-  });
-  const active = revisions.find(({ id }) => id === selected);
+  } = drafts;
+  function openDialog(
+    next: "history" | "library",
+    from: HTMLElement | null,
+    onTab?: typeof tab,
+  ) {
+    // A different game starts on its draft steps; a first save keeps the tab.
+    const changed = tabGame.current && tabGame.current !== gameId;
+    tabGame.current = gameId;
+    const target = onTab ?? (changed ? "steps" : tab);
+    setTab(target);
+    setRunsOpened(target === "runs");
+    opener.current = from;
+    setDialog(next);
+  }
 
   function select(value: string) {
     setSelected(value);
-    setComparison(undefined);
+    if (comparison?.id !== gameId) setComparison(undefined);
     setChoices([]);
     if (gameId) remember(revisionPreference(owner, gameId), value);
   }
@@ -164,8 +188,6 @@ export function SavedHistory({
     recoveryMode ?? undefined,
   );
 
-  const currentParts = comparison ? parts(current) : null;
-  const compared = comparison ? parts(comparison.value) : null;
   const saveDisabled =
     busy ||
     pending ||
@@ -308,6 +330,27 @@ export function SavedHistory({
           : status || "Draft saved"
     : "";
 
+  const rowClass = phone
+    ? "ui-menu-item studio-shell-more-row"
+    : "ui-menu-item studio-shell-menu-btn";
+  const manageClass = phone ? `${rowClass} studio-saved-nested` : rowClass;
+
+  function rename() {
+    setDialogError("");
+    setRenameOpen(true);
+  }
+
+  const unsavedManage = !saved && (
+    <>
+      <button type="button" className={manageClass} onClick={rename}>
+        Rename
+      </button>
+      <button type="button" className={manageClass} disabled>
+        Duplicate as new draft
+      </button>
+    </>
+  );
+
   const manageSection = gameId && saved && recoveryMode === null && (
     <div
       className="studio-saved-manage-list"
@@ -316,18 +359,15 @@ export function SavedHistory({
     >
       <button
         type="button"
-        className="ui-menu-item studio-shell-menu-btn"
+        className={manageClass}
         disabled={busy}
-        onClick={() => {
-          setDialogError("");
-          setRenameOpen(true);
-        }}
+        onClick={rename}
       >
         Rename
       </button>
       <button
         type="button"
-        className="ui-menu-item studio-shell-menu-btn"
+        className={manageClass}
         disabled={busy || dirty || pending || conflict}
         onClick={() =>
           void doWork(async () => {
@@ -349,7 +389,7 @@ export function SavedHistory({
       )}
       <button
         type="button"
-        className="ui-menu-item studio-shell-menu-btn"
+        className={manageClass}
         disabled={busy || pending}
         onClick={() => void beginArchiveFlow()}
       >
@@ -357,7 +397,7 @@ export function SavedHistory({
       </button>
       <button
         type="button"
-        className="ui-menu-item studio-shell-menu-btn studio-saved-danger-row"
+        className={`${manageClass} studio-saved-danger-row`}
         disabled={busy}
         onClick={() => {
           setDialogError("");
@@ -367,6 +407,17 @@ export function SavedHistory({
         Delete permanently
       </button>
     </div>
+  );
+
+  const saveButton = (
+    <button
+      type="button"
+      className="button button-secondary"
+      disabled={saveDisabled}
+      onClick={requestSave}
+    >
+      {saveLabel}
+    </button>
   );
 
   return (
@@ -488,7 +539,8 @@ export function SavedHistory({
             type="button"
             className="studio-preview-soft studio-preview-full"
             disabled={busy || pending}
-            onClick={() =>
+            onClick={(event) => {
+              const from = event.currentTarget;
               void doWork(async () => {
                 const latest = await client.load(gameId);
                 draft.markSaved(latest.value);
@@ -499,18 +551,18 @@ export function SavedHistory({
                   value: latest.value,
                 });
                 setChoices([]);
-                setShow(true);
                 setManual(true);
                 setConflict(false);
                 setStatus("Review the comparison before saving");
-              })
-            }
+                openDialog("history", from, "revisions");
+              });
+            }}
           >
             Compare with latest saved draft
           </button>
         </div>
       )}
-      <FieldError>{error}</FieldError>
+      {!dialog && <FieldError>{error}</FieldError>}
       {phone && shell && (
         <button
           type="button"
@@ -538,309 +590,129 @@ export function SavedHistory({
         />
       )}
       <button
+        ref={historyRow}
         type="button"
-        className={
-          phone
-            ? "ui-menu-item studio-shell-more-row"
-            : "ui-menu-item studio-shell-menu-btn"
-        }
-        aria-expanded={show}
-        onClick={() => setShow((prev) => !prev)}
+        className={rowClass}
+        aria-haspopup="dialog"
+        onClick={(event) => openDialog("history", event.currentTarget)}
       >
         {phone && <ShellHistoryIcon size={18} />}
         <span>Saved history</span>
-        {phone && (
-          <>
-            <span className="studio-shell-sp" />
-            <ShellRightIcon size={14} />
-          </>
-        )}
+        <span className="studio-shell-sp" />
+        <ShellRightIcon size={14} />
       </button>
-      {!phone && !saved && (
-        <>
-          <button
-            type="button"
-            className="ui-menu-item studio-shell-menu-btn"
-            onClick={() => {
-              setDialogError("");
-              setRenameOpen(true);
-            }}
-          >
-            Rename
-          </button>
-          <button
-            type="button"
-            className="ui-menu-item studio-shell-menu-btn"
-            disabled
-          >
-            Duplicate as new draft
-          </button>
-        </>
-      )}
-      {!phone && manageSection}
-
-      {show && (
-        <div className="studio-saved-history studio-saved-history-drawer">
-          {!saved && (
-            <label className="studio-saved-draft-name">
-              Draft name
-              <input
-                maxLength={80}
-                value={title}
-                onChange={(event) => setTitle(event.target.value)}
-              />
-            </label>
-          )}
-          <DraftHistorySlot />
-          {gameId && (
+      <button
+        type="button"
+        className={rowClass}
+        aria-haspopup="dialog"
+        onClick={(event) => openDialog("library", event.currentTarget)}
+      >
+        {phone && <DraftIcon />}
+        <span>Personal library</span>
+        <span className="studio-shell-sp" />
+        <ShellRightIcon size={14} />
+      </button>
+      {phone ? (
+        (unsavedManage || manageSection) && (
+          <>
             <button
               type="button"
-              className="studio-preview-outline"
-              disabled={busy || pending || dirty}
-              onClick={close}
+              className={rowClass}
+              aria-expanded={manageOpen}
+              onClick={() => setManageOpen((open) => !open)}
             >
-              Open another Lines draft
+              <span>Manage game</span>
+              <span className="studio-shell-sp" />
+              {manageOpen ? (
+                <ShellDownIcon size={14} />
+              ) : (
+                <ShellRightIcon size={14} />
+              )}
             </button>
+            {manageOpen && (unsavedManage || manageSection)}
+          </>
+        )
+      ) : (
+        <>
+          {(unsavedManage || manageSection) && (
+            <div className="ui-menu-divider" />
           )}
-          {phone && manageSection}
-          <PersonalLibrary
-            client={library}
-            draft={draft}
-            name={name}
-            {...(saved &&
-              recoveryMode !== "deleted" && {
-                sourceGameId: saved.id,
-                onSourceGameMissing: () => {
-                  saveRetry.current = null;
-                  setConflict(false);
-                  setRecoveryMode("deleted");
-                },
-              })}
-            onOpening={onOpening}
-            open={async (id) => {
-              const copy = await client.load(id);
-              draft.finishEdit();
-              if (draft.dirty.get() || draft.pending.get())
-                throw new Error(
-                  "Your copy was created. Save your changes, then open the copy.",
-                );
-              open(copy);
-            }}
-          />
-          {gameId && saved && recoveryMode !== "deleted" && (
-            <>
-              <h2>Named revisions</h2>
-              <form
-                className="studio-saved-controls"
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  if (draft.dirty.get() || draft.pending.get()) return;
-                  void doWork(async () => {
-                    if (namedRetry.current?.name !== revisionName)
-                      namedRetry.current = {
-                        name: revisionName,
-                        key: operationId(),
-                      };
-                    select(
-                      await client
-                        .name(
-                          gameId,
-                          saved.version,
-                          revisionName,
-                          namedRetry.current.key,
-                        )
-                        .catch((err: unknown) => {
-                          if (
-                            err instanceof GamesError &&
-                            err.code === "game_revision_conflict"
-                          ) {
-                            namedRetry.current = null;
-                            setConflict(true);
-                          }
-                          throw err;
-                        }),
-                    );
-                    namedRetry.current = null;
-                    setRevisionName("");
-                    setRevisions(await client.list(gameId));
-                  });
-                }}
-              >
-                <label>
-                  Revision name
-                  <input
-                    maxLength={80}
-                    value={revisionName}
-                    onChange={(event) => setRevisionName(event.target.value)}
-                  />
-                </label>
-                <button
-                  type="submit"
-                  disabled={
-                    busy ||
-                    dirty ||
-                    pending ||
-                    conflict ||
-                    recoveryMode !== null ||
-                    !revisionName.trim()
-                  }
-                >
-                  Name revision
-                </button>
-              </form>
-              {revisions.length > 0 && (
-                <label>
-                  Revision
-                  <select
-                    value={selected}
-                    onChange={(event) => select(event.target.value)}
-                  >
-                    <option value="">Choose a revision</option>
-                    {revisions.map(({ id, name }) => (
-                      <option key={id} value={id}>
-                        {name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              )}
-              {active && (
-                <div className="studio-saved-controls">
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() =>
-                      void doWork(async () => {
-                        setComparison(undefined);
-                        setChoices([]);
-                        setComparison(await client.revision(gameId, active.id));
-                      })
-                    }
-                  >
-                    Compare with current draft
-                  </button>
-                  <label>
-                    Fork name
-                    <input
-                      maxLength={80}
-                      placeholder={`${active.name} copy`}
-                      value={forkTitle}
-                      onChange={(event) => setForkTitle(event.target.value)}
-                    />
-                  </label>
-                  <button
-                    type="button"
-                    disabled={busy || dirty || pending}
-                    onClick={() =>
-                      void doWork(async () => {
-                        onOpening();
-                        const name =
-                          forkTitle.trim() ||
-                          `${active.name.slice(0, 74)} copy`;
-                        if (
-                          forkRetry.current?.revision !== active.id ||
-                          forkRetry.current.name !== name
-                        )
-                          forkRetry.current = {
-                            name,
-                            revision: active.id,
-                            key: operationId(),
-                          };
-                        const id = await client.copy(
-                          gameId,
-                          active.id,
-                          name,
-                          forkRetry.current.key,
-                        );
-                        open(await client.load(id));
-                      })
-                    }
-                  >
-                    Fork revision
-                  </button>
-                </div>
-              )}
-              {comparison && compared && currentParts && (
-                <fieldset>
-                  <legend>Compare {comparison.name} with current draft</legend>
-                  {groups.map(({ label, key }) => {
-                    const changed =
-                      encodeEditor(currentParts[key]) !==
-                        encodeEditor(compared[key]) ||
-                      (key === "features" &&
-                        (currentParts.payouts.autoFreeSpinsWinRules !==
-                          compared.payouts.autoFreeSpinsWinRules ||
-                          currentParts.payouts.autoHoldSpinWinRules !==
-                            compared.payouts.autoHoldSpinWinRules ||
-                          currentParts.payouts.autoGridEffectsWinRules !==
-                            compared.payouts.autoGridEffectsWinRules));
-                    const name =
-                      key === "features" &&
-                      (currentParts.features.holdSpin ||
-                        compared.features.holdSpin ||
-                        currentParts.features.gridEffects ||
-                        compared.features.gridEffects ||
-                        currentParts.features.wagerModes?.length ||
-                        compared.features.wagerModes?.length)
-                        ? currentParts.features.freeSpins ||
-                          compared.features.freeSpins ||
-                          currentParts.features.holdSpin ||
-                          compared.features.holdSpin ||
-                          currentParts.features.wagerModes?.length ||
-                          compared.features.wagerModes?.length
-                          ? "Features"
-                          : "Grid Effects"
-                        : label;
-                    return (
-                      <label key={key}>
-                        <input
-                          type="checkbox"
-                          disabled={!changed}
-                          checked={changed && choices.includes(key)}
-                          onChange={(event) =>
-                            setChoices(
-                              event.target.checked
-                                ? [...choices, key]
-                                : choices.filter((item) => item !== key),
-                            )
-                          }
-                        />
-                        {name} · {changed ? "Changed" : "Same"}
-                      </label>
-                    );
-                  })}
-                  {choices.includes("presentation") && (
-                    <p>Includes custom artwork and the visual theme.</p>
-                  )}
-                  {choices.includes("targets") && (
-                    <p>
-                      The adopted threshold uses this draft’s maximum return
-                      policy.
-                    </p>
-                  )}
-                  <button
-                    type="button"
-                    disabled={pending || busy || !choices.length}
-                    onClick={() => {
-                      setError("");
-                      try {
-                        draft.edit(`Adopt from ${comparison.name}`, (value) =>
-                          adopt(value, comparison.value, choices),
-                        );
-                        setChoices([]);
-                      } catch (err) {
-                        setError(message(err));
-                      }
-                    }}
-                  >
-                    Adopt selected changes
-                  </button>
-                </fieldset>
-              )}
-              <RunHistoryView owner={owner} draft={current} gameId={gameId} />
-            </>
-          )}
-        </div>
+          {unsavedManage}
+          {manageSection}
+        </>
+      )}
+
+      {dialog && (
+        <ShareFrame
+          content={dialogContent}
+          heading={dialog === "history" ? "Saved history" : "Personal library"}
+          className="studio-history-dialog"
+          close
+          locked={busy || runsBusy || libraryBusy}
+          onClose={() => setDialog(null)}
+          restoreFocus={() =>
+            (opener.current?.isConnected
+              ? opener.current
+              : historyRow.current
+            )?.focus()
+          }
+        >
+          <LazyBoundary
+            view={historyDialogBody}
+            loading={
+              <div className="studio-history-state">
+                <Skeleton rows={4} label="Loading" />
+              </div>
+            }
+            failure={(retry) => (
+              <div className="studio-history-state">
+                <ErrorState
+                  title="This couldn’t load. Check your connection, then try again."
+                  onRetry={() => {
+                    dialogContent.current?.focus();
+                    retry();
+                  }}
+                />
+              </div>
+            )}
+          >
+            {(Body) => (
+              <Body
+                view={dialog}
+                tab={tab}
+                setTab={setTab}
+                runsOpened={runsOpened}
+                setRunsOpened={setRunsOpened}
+                setRunsBusy={setRunsBusy}
+                setLibraryBusy={setLibraryBusy}
+                onClose={() => setDialog(null)}
+                saveButton={saveButton}
+                owner={owner}
+                client={client}
+                library={library}
+                draft={draft}
+                saved={saved}
+                name={name}
+                current={current}
+                dirty={dirty}
+                pending={pending}
+                drafts={drafts}
+                revisionName={revisionName}
+                setRevisionName={setRevisionName}
+                forkTitle={forkTitle}
+                setForkTitle={setForkTitle}
+                choices={choices}
+                setChoices={setChoices}
+                select={select}
+                namedRetry={namedRetry}
+                forkRetry={forkRetry}
+                onOpening={onOpening}
+                open={open}
+                RunHistoryView={RunHistoryView}
+              />
+            )}
+          </LazyBoundary>
+        </ShareFrame>
       )}
 
       <RenameDialog

@@ -754,6 +754,8 @@ test("locks Analyze and Export result-only sections without a result, keeps Para
         await expect(saveBtn).toBeVisible();
         await expect(yourAccount).toBeVisible();
         await expect(signOut).toBeVisible();
+        // The sheet scrolls once its rows outgrow a short screen.
+        await signOut.scrollIntoViewIfNeeded();
 
         const saveBox = await saveBtn.boundingBox();
         const accountBox = await yourAccount.boundingBox();

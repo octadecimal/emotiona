@@ -1,4 +1,8 @@
-import { Suspense, lazy, type ComponentType } from "react";
+import type { ComponentType } from "react";
+import { ErrorState } from "../stage-kit/error-state";
+import { Skeleton } from "../stage-kit/skeleton";
+import { LazyBoundary } from "./lazy-boundary";
+import { onDemand } from "./on-demand";
 import {
   GamesError,
   isGameArchivedError,
@@ -19,15 +23,31 @@ import { SavedHistory } from "./saved-history/history";
 import { SavedChooser } from "./saved-history/saved-chooser";
 import "./saved-history.css";
 
-const LazyRunHistory = lazy(async () => ({
-  default: (await import("./run-history")).RunHistory,
-}));
+const runHistory = onDemand(
+  async () => (await import("./run-history")).RunHistory,
+);
 
-function DefaultRunHistory(props: RunHistoryProps) {
+/** Run history loads by itself, so its failure leaves the other tabs working. */
+export function DefaultRunHistory(props: RunHistoryProps) {
   return (
-    <Suspense fallback={null}>
-      <LazyRunHistory {...props} />
-    </Suspense>
+    <LazyBoundary
+      view={runHistory}
+      loading={<Skeleton rows={3} label="Loading run history" />}
+      failure={(retry) => (
+        <ErrorState
+          title="Run history couldn’t load. Check your connection, then try again."
+          onRetry={() => {
+            // The button leaves with the failure; keep focus in the dialog.
+            document
+              .querySelector<HTMLElement>(".studio-history-dialog")
+              ?.focus();
+            retry();
+          }}
+        />
+      )}
+    >
+      {(View) => <View {...props} />}
+    </LazyBoundary>
   );
 }
 

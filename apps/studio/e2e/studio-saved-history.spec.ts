@@ -14,6 +14,10 @@ import {
   saveDraft,
   undoDraft,
   utilityPanel,
+  clickStudioHome,
+  closeHistoryDialog,
+  gameMenuDialog,
+  openRevision,
 } from "./studio-panels";
 
 async function operation(page: Page, operation: object) {
@@ -211,11 +215,11 @@ test("keeps exact saved-game links in account history through expiration", async
       .toBe(200);
     // Each game lists its own run and leaves out the other's.
     await openStage(page, "Game");
-    const otherMenu = await openSavedHistory(page);
+    const otherMenu = await openSavedHistory(page, "Runs");
     const otherRuns = otherMenu.getByRole("region", { name: "Run history" });
     await expect(
       otherRuns.locator("details", { hasText: secondRun }).locator("summary"),
-    ).toHaveText(/^This game · /u);
+    ).toContainText("This game");
     await expect(
       otherRuns.locator("details", { hasText: firstRun }),
     ).toHaveCount(0);
@@ -223,12 +227,12 @@ test("keeps exact saved-game links in account history through expiration", async
 
     await page.goto(firstUrl.href);
     await openStage(page, "Game");
-    const menu = await openSavedHistory(page);
+    const menu = await openSavedHistory(page, "Runs");
     const section = menu.getByRole("region", { name: "Run history" });
     const gameRun = section
       .locator("details", { hasText: firstRun })
       .locator("summary");
-    await expect(gameRun).toHaveText(/^This game · /u);
+    await expect(gameRun).toContainText("This game");
     await gameRun.click();
     await expect(
       section.getByRole("button", { name: "Select verified run" }),
@@ -274,7 +278,7 @@ test("keeps exact saved-game links in account history through expiration", async
         inputDigest: null,
         resultDigest: null,
       });
-    const refreshed = await openSavedHistory(page);
+    const refreshed = await openSavedHistory(page, "Runs");
     await refreshed
       .getByRole("button", { name: "Refresh run history" })
       .click();
@@ -303,7 +307,7 @@ test("reopens private Lines, reconciles a stale save, adopts with undo and copie
   const original = new URL(draftLink).searchParams.get("studio-draft");
   expect(original).toBeTruthy();
 
-  const historyMenu = await openSavedHistory(page);
+  const historyMenu = await openSavedHistory(page, "Revisions");
   await historyMenu.getByLabel("Revision name").fill("Baseline");
   await historyMenu.getByRole("button", { name: "Name revision" }).click();
   await expect(
@@ -345,22 +349,26 @@ test("reopens private Lines, reconciles a stale save, adopts with undo and copie
   expect(newer.status).toBe(200);
   await rename(page, "Local Sapphire", "Conflict Sapphire");
   await expect(page.getByRole("alert")).toContainText("A newer draft");
-  const conflictMenu = await openDraftMenu(page);
-  await conflictMenu
+  const draftMenu = await openDraftMenu(page);
+  await draftMenu
     .getByRole("button", { name: "Compare with latest saved draft" })
     .click();
+  const conflictMenu = page.getByRole("dialog", { name: "Saved history" });
   await expect(
     conflictMenu.getByRole("group", {
       name: "Compare latest saved draft with current draft",
     }),
   ).toBeVisible();
-  await conflictMenu
+  await closeHistoryDialog(page);
+  await draftMenu
     .getByRole("button", { name: "Save draft", exact: true })
     .click();
   await expect(
-    conflictMenu.getByText(/^(Draft saved|Saved)$/u).first(),
+    draftMenu.getByText(/^(Draft saved|Saved)$/u).first(),
   ).toBeVisible();
 
+  await openSavedHistory(page, "Revisions");
+  await openRevision(conflictMenu, "Baseline");
   await conflictMenu
     .getByRole("button", { name: "Compare with current draft" })
     .click();
@@ -395,10 +403,11 @@ test("reopens private Lines, reconciles a stale save, adopts with undo and copie
     visibility: "public",
   });
   expect(visibility.status).toBe(200);
-  const menu = await openSavedHistory(page);
+  const menu = await openSavedHistory(page, "Runs");
   await expect(menu.getByLabel("Run history", { exact: true })).toContainText(
-    "Quotas",
+    "Storage details",
   );
+  await menu.getByRole("tab", { name: "Revisions", exact: true }).click();
 
   const latest = await operation(page, {
     type: "versionedDraft",
@@ -419,7 +428,8 @@ test("reopens private Lines, reconciles a stale save, adopts with undo and copie
   await menu.getByLabel("Revision name").fill("Stale name");
   await menu.getByRole("button", { name: "Name revision" }).click();
   await expect(menu.getByRole("alert")).toContainText("A newer draft");
-  await menu
+  await closeHistoryDialog(page);
+  await gameMenuDialog(page)
     .getByRole("button", { name: "Compare with latest saved draft" })
     .click();
   await expect(
@@ -427,8 +437,13 @@ test("reopens private Lines, reconciles a stale save, adopts with undo and copie
       name: "Compare latest saved draft with current draft",
     }),
   ).toBeVisible();
-  await menu.getByRole("button", { name: "Save draft", exact: true }).click();
-  await expect(menu.getByText("Draft saved", { exact: true })).toBeVisible();
+  await closeHistoryDialog(page);
+  await draftMenu
+    .getByRole("button", { name: "Save draft", exact: true })
+    .click();
+  await expect(
+    draftMenu.getByText("Draft saved", { exact: true }),
+  ).toBeVisible();
 
   await closeDraftMenu(page);
   // The save above made a newer version, so share the revision named earlier.
@@ -441,7 +456,8 @@ test("reopens private Lines, reconciles a stale save, adopts with undo and copie
     .inputValue();
   await page.getByRole("button", { name: "Done" }).click();
 
-  await openSavedHistory(page);
+  await openSavedHistory(page, "Revisions");
+  await openRevision(menu, "Baseline");
   await menu.getByLabel("Fork name").fill(`${name} fork`);
   await menu.getByRole("button", { name: "Fork revision" }).click();
   await expect(page.getByText(`${name} fork`, { exact: true })).toBeVisible();
@@ -450,10 +466,7 @@ test("reopens private Lines, reconciles a stale save, adopts with undo and copie
   );
   await rename(page, "Diamond", "Fork Diamond");
   await expect(page.getByText("Saved", { exact: true }).first()).toBeVisible();
-  const switchMenu = await openSavedHistory(page);
-  await switchMenu
-    .getByRole("button", { name: "Open another Lines draft" })
-    .click();
+  await clickStudioHome(page);
   await page.getByRole("button", { name: `Open ${name}`, exact: true }).click();
   await page
     .getByRole("group", { name: "Game views" })

@@ -72,13 +72,26 @@ interface LibraryPanelProps {
   name?: string;
   sourceGameId?: string;
   onSourceGameMissing?: () => void;
+  /** Reports a change that a closing view would abandon. */
+  onBusyChange?: (busy: boolean) => void;
+}
+
+/** The library without its disclosure, for a view of its own. */
+export function LibraryControls({
+  draft,
+  ...panel
+}: LibraryPanelProps & { draft?: StudioDraft<LinesDraft> }) {
+  return draft ? (
+    <DraftLibrary {...panel} draft={draft} />
+  ) : (
+    <LibraryPanel {...panel} />
+  );
 }
 
 export function PersonalLibrary(
   props: LibraryPanelProps & { draft?: StudioDraft<LinesDraft> },
 ) {
   const [expanded, setExpanded] = useState(false);
-  const { draft, ...panel } = props;
   return (
     <details
       className="studio-library"
@@ -86,12 +99,7 @@ export function PersonalLibrary(
       onToggle={(event) => setExpanded(event.currentTarget.open)}
     >
       <summary>Personal library</summary>
-      {expanded &&
-        (draft ? (
-          <DraftLibrary {...panel} draft={draft} />
-        ) : (
-          <LibraryPanel {...panel} />
-        ))}
+      {expanded && <LibraryControls {...props} />}
     </details>
   );
 }
@@ -104,6 +112,7 @@ function LibraryPanel({
   name,
   sourceGameId,
   onSourceGameMissing,
+  onBusyChange,
   current,
   pending,
   dirty,
@@ -134,6 +143,12 @@ function LibraryPanel({
   const [status, setStatus] = useState("");
   const busyRef = useRef(false);
   const retry = useRef<{ key: string; id: string } | undefined>(undefined);
+  const reportBusy = useRef(onBusyChange);
+  reportBusy.current = onBusyChange;
+  useEffect(() => {
+    reportBusy.current?.(busy);
+    return () => reportBusy.current?.(false);
+  }, [busy]);
   const symbolMappings =
     preview && current
       ? librarySymbolMappings(current, preview.value, parts)

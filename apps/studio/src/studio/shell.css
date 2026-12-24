@@ -1051,13 +1051,6 @@ button.studio-shell-ptop-mark:hover {
   padding: var(--space-4);
 }
 
-.studio-preview.studio-shell-game-menu:has(
-    .studio-saved-history,
-    .studio-library[open]
-  ) {
-  width: min(460px, calc(100vw - 24px));
-}
-
 .studio-shell-menu-saved {
   padding: 0;
 }
@@ -1095,20 +1088,6 @@ button.studio-shell-ptop-mark:hover {
   color: var(--color-danger);
 }
 
-.studio-saved-history-drawer {
-  display: grid;
-  gap: 10px;
-  padding: 10px 8px;
-  border-top: 1px solid var(--color-line);
-}
-
-.studio-saved-draft-name {
-  display: grid;
-  gap: 4px;
-  color: var(--color-secondary);
-  font-size: var(--text-label);
-}
-
 .studio-shell-more-save-slot {
   display: flex;
   flex: none;
@@ -1129,6 +1108,10 @@ button.studio-shell-ptop-mark:hover {
 .studio-shell-sandbox-note {
   margin: 0;
   padding: 8px 10px;
+}
+
+.studio-shell-more-row.studio-saved-nested {
+  padding-left: 28px;
 }
 
 .studio-shell-menu-btn {

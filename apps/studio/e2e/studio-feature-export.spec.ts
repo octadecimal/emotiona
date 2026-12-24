@@ -113,7 +113,7 @@ async function retain(
 
 async function selectRun(page: Page, id: string, verdict = "Verified") {
   await closePhonePanelSheet(page);
-  const menu = await openSavedHistory(page);
+  const menu = await openSavedHistory(page, "Runs");
   const history = menu.getByRole("region", { name: "Run history" });
   const entry = history.locator("details", { hasText: id });
   await entry.locator("summary").click();

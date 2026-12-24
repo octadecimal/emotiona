@@ -20,7 +20,6 @@ import {
 import {
   closePhonePanelSheet,
   isPhoneViewport,
-  openSavedHistory,
   openStage,
   playtestTrigger,
   redoDraft,
@@ -28,6 +27,7 @@ import {
   undoDraft,
   utilityPanel,
   openUtilityPanel,
+  clickStudioHome,
 } from "./studio-panels";
 
 test.use({
@@ -536,8 +536,7 @@ test("carries uploaded artwork and a custom theme from Studio to a signed-out /v
 
   const welcome = page.getByRole("region", { name: "Saved Lines drafts" });
   const returnToWelcome = async () => {
-    const menu = await openSavedHistory(page);
-    await button(menu, "Open another Lines draft").click();
+    await clickStudioHome(page);
     await welcome.getByLabel("Search saved games").fill(title);
   };
   await test.step("save and reopen", async () => {

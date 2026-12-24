@@ -85,9 +85,54 @@ it("clears the load error once a refresh succeeds", async () => {
   );
   const result = render(view("owner"));
   await settle();
-  screen.getByText("Run history could not be loaded.");
+  screen.getByText(
+    "Run history could not be loaded. Check your connection, then refresh.",
+  );
   status = 200;
   result.rerender(view("second"));
   await settle();
-  expect(screen.queryByText("Run history could not be loaded.")).toBeNull();
+  expect(
+    screen.queryByText(
+      "Run history could not be loaded. Check your connection, then refresh.",
+    ),
+  ).toBeNull();
+});
+
+it("reports busy while a result is being kept", async () => {
+  selection.value = null;
+  const onBusyChange = vi.fn();
+  let finish = () => {};
+  vi.stubGlobal("fetch", (url: string) =>
+    url.endsWith("/bookmark")
+      ? new Promise<Response>((done) => {
+          finish = () => done(new Response(null, { status: 204 }));
+        })
+      : Promise.resolve(Response.json(body)),
+  );
+  render(
+    <RunHistory
+      owner="owner"
+      draft={orchardLines}
+      gameId="aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa"
+      onBusyChange={onBusyChange}
+    />,
+  );
+  await settle();
+  fireEvent.click(screen.getByRole("button", { name: /^Keep / }));
+  await settle();
+  expect(onBusyChange).toHaveBeenLastCalledWith(true);
+  finish();
+  await settle();
+  expect(onBusyChange).toHaveBeenLastCalledWith(false);
+});
+
+it("draws no list when there are no runs", async () => {
+  selection.value = null;
+  vi.stubGlobal("fetch", () =>
+    Promise.resolve(Response.json({ ...body, runs: [] })),
+  );
+  render(view("owner"));
+  await settle();
+  screen.getByText("No generation runs for this draft yet.");
+  expect(screen.queryByRole("list")).toBeNull();
 });

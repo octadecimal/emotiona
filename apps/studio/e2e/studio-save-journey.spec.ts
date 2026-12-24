@@ -9,6 +9,9 @@ import {
   openUtilityPanel,
   saveDraft,
   utilityPanel,
+  nameUnsavedDraft,
+  expandManageGame,
+  isPhoneViewport,
 } from "./studio-panels";
 
 const jobs = "/api/generation/jobs";
@@ -110,12 +113,12 @@ async function expectAnalyzed(page: Page) {
 }
 
 async function expectThisGameInHistory(page: Page, ...ids: string[]) {
-  const menu = await openSavedHistory(page);
+  const menu = await openSavedHistory(page, "Runs");
   const history = menu.getByLabel("Run history", { exact: true });
   for (const id of ids)
     await expect(
       history.locator("li").filter({ hasText: id }).locator("summary"),
-    ).toHaveText(/^This game · /u);
+    ).toContainText("This game");
   await expect(
     history.getByText("No generation runs for this draft yet."),
   ).toHaveCount(0);
@@ -240,8 +243,8 @@ test("keeps trying after failed saves and links, then deletes the runs with the 
       ? route.abort()
       : route.fallback(),
   );
-  const menu = await openSavedHistory(page);
-  await menu.getByLabel("Draft name").fill(title);
+  await nameUnsavedDraft(page, title);
+  const menu = await openDraftMenu(page);
   await menu.getByRole("button", { name: "Save draft", exact: true }).click();
   await expect(menu.getByRole("alert").first()).toBeVisible();
   await closeDraftMenu(page);
@@ -336,6 +339,7 @@ test("keeps trying after failed saves and links, then deletes the runs with the 
   expect((await owned()).map((run) => run.gameId)).toEqual([gameId, gameId]);
 
   const actions = await openDraftMenu(reopened);
+  if (isPhoneViewport(reopened)) await expandManageGame(actions);
   await actions
     .getByRole("button", { name: "Delete permanently", exact: true })
     .first()

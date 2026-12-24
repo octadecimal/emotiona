@@ -1,4 +1,4 @@
-import { applyWinRules, openRulesGrid } from "./studio-panels";
+import { applyWinRules, openRulesGrid, openRevision } from "./studio-panels";
 import { expect, test } from "@playwright/test";
 import { readSeededLedger } from "../src/round-contract/seeded";
 import {
@@ -326,23 +326,18 @@ test("adopts feature and payout revisions without losing Win Rules ownership", a
     await expect(
       page.getByText("Saved", { exact: true }).first(),
     ).toBeVisible();
-    const menu = await openSavedHistory(page);
+    const menu = await openSavedHistory(page, "Revisions");
     await menu.getByLabel("Revision name").fill(name);
     await menu.getByRole("button", { name: "Name revision" }).click();
     await expect(
-      menu
-        .getByRole("combobox", { name: "Revision", exact: true })
-        .locator("option")
-        .filter({ hasText: name }),
+      menu.getByRole("button", { name: new RegExp(`^${name} ?Version`, "u") }),
     ).toBeAttached();
     await closeDraftMenu(page);
   }
 
   async function compare(name: string) {
-    const menu = await openSavedHistory(page);
-    await menu
-      .getByRole("combobox", { name: "Revision", exact: true })
-      .selectOption({ label: name });
+    const menu = await openSavedHistory(page, "Revisions");
+    await openRevision(menu, name);
     await menu
       .getByRole("button", { name: "Compare with current draft" })
       .click();
