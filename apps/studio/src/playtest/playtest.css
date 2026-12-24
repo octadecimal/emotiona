@@ -92,6 +92,37 @@
   gap: 14px;
   padding: 0 16px 10px;
 }
+.pt-cabinet:focus-visible {
+  outline: 2px solid var(--color-action);
+  outline-offset: -2px;
+}
+/* The key shows only while Space would reach Spin. The control list matches
+   the one playtest-view.tsx yields to. */
+.pt-spin-primary:disabled .pt-kbd,
+body:has([data-tour-card]) .pt-spin-primary .pt-kbd,
+body:has(
+    :is(
+      dialog,
+      [role="dialog"],
+      [role="alertdialog"],
+      [role="menu"],
+      :is(
+        button,
+        input,
+        select,
+        textarea,
+        summary,
+        a[href],
+        [role="button"],
+        [role="tab"],
+        [contenteditable]:not([contenteditable="false"])
+      ):not(.pt-spin-primary)
+    ):focus-within
+  )
+  .pt-spin-primary
+  .pt-kbd {
+  visibility: hidden;
+}
 .pt-cabinet-hud {
   height: 48px;
   margin-bottom: -14px;

@@ -1,4 +1,12 @@
-import { applyWinRules, openRulesGrid, openRevision } from "./studio-panels";
+import {
+  applyWinRules,
+  openRulesGrid,
+  openRevision,
+  modePicker,
+  expectMode,
+  pickMode,
+  expectSingleMode,
+} from "./studio-panels";
 import { expect, test } from "@playwright/test";
 import { readSeededLedger } from "../src/round-contract/seeded";
 import {
@@ -430,14 +438,12 @@ test("switches game modes with reactive ModeSelector, overrides per-mode section
     .first()
     .click();
 
-  const modeSelect = page.getByRole("combobox", {
-    name: "Game mode",
-    exact: true,
-  });
-  await expect(modeSelect).toBeEnabled();
-  await expect(modeSelect).toHaveValue("base");
-  await modeSelect.selectOption("free-spins");
-  await expect(modeSelect).toHaveValue("free-spins");
+  await expectMode(page, "Base game");
+  // A 1280px header has room for two short segments from the first paint.
+  if (!isPhoneViewport(page))
+    await expect(modePicker(page).segments).toBeVisible();
+  await pickMode(page, "Free Spins");
+  await expectMode(page, "Free Spins");
 
   // Overview shows the compact inheritance bar without horizontal overflow.
   const inheritance = page.getByRole("region", {
@@ -497,8 +503,7 @@ test("switches game modes with reactive ModeSelector, overrides per-mode section
   await page
     .getByRole("button", { name: "Disable Free Spins", exact: true })
     .click();
-  await expect(modeSelect).toHaveValue("base");
-  await expect(modeSelect).toBeDisabled();
+  await expectSingleMode(page);
 });
 
 test("composes Free Spins + Cascades + overridden Free Spins strips/paytable across Features, Test, Playtest, Generate, Analyze, and Export", async ({
@@ -585,11 +590,7 @@ test("composes Free Spins + Cascades + overridden Free Spins strips/paytable acr
     .click();
   await closePhonePanelSheet(page);
 
-  const modeSelect = page.getByRole("combobox", {
-    name: "Game mode",
-    exact: true,
-  });
-  await expect(modeSelect).toHaveValue("free-spins");
+  await expectMode(page, "Free Spins");
   const inheritance = page.getByRole("region", {
     name: "Free Spins inheritance",
   });
@@ -607,7 +608,7 @@ test("composes Free Spins + Cascades + overridden Free Spins strips/paytable acr
 
   // Override Free Spins cyclic strips as well.
   await page.getByRole("button", { name: "Reels", exact: true }).click();
-  await expect(modeSelect).toHaveValue("free-spins");
+  await expectMode(page, "Free Spins");
   await inheritance
     .getByRole("button", { name: "Override", exact: true })
     .click();
@@ -773,12 +774,12 @@ test("authors Hold & Spin alongside Free Spins with priority ordering, forced/se
 
   // 1. Enable Hold & Spin: verify default Lock action, Mode Selector entry, and lock removal guard.
   await page.getByRole("button", { name: "Enable Hold & Spin" }).click();
-  const modeSelect = page.getByRole("combobox", {
-    name: "Game mode",
-    exact: true,
-  });
   await expect(
-    modeSelect.getByRole("option", { name: "Hold & Spin" }),
+    modePicker(page)
+      .select.getByRole("option", { name: "Hold & Spin" })
+      .or(
+        modePicker(page).segments.getByRole("radio", { name: "Hold & Spin" }),
+      ),
   ).toHaveCount(1);
 
   const gridCard = page.getByRole("region", { name: "Per-mode Grid Effects" });
@@ -838,7 +839,7 @@ test("authors Hold & Spin alongside Free Spins with priority ordering, forced/se
     .getByRole("button", { name: "Edit Paytable ↗", exact: true })
     .click();
   await closePhonePanelSheet(page);
-  await expect(modeSelect).toHaveValue("hold-spin");
+  await expectMode(page, "Hold & Spin");
   await expect(
     page.getByRole("region", { name: "Hold & Spin inheritance" }),
   ).toBeVisible();

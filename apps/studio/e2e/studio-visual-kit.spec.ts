@@ -485,6 +485,18 @@ test("carries uploaded artwork and a custom theme from Studio to a signed-out /v
     await expect(
       page.getByRole("img", { name: "Obsidian Gold theme preview" }),
     ).toBeVisible();
+    const sample = await page
+      .locator(".studio-theme-colors .studio-theme-swatch")
+      .first()
+      .boundingBox();
+    expect([sample?.width, sample?.height]).toEqual([24, 14]);
+    const reelCell = await page
+      .locator(".studio-theme-cell")
+      .first()
+      .boundingBox();
+    if (!phone)
+      expect(reelCell!.width / reelCell!.height).toBeCloseTo(30 / 19, 1);
+    else expect(reelCell!.height).toBe(42);
     await button(page, /^Accent #/u).click();
     const accentInput = page.getByLabel("Accent hex", { exact: true });
     await accentInput.fill(accent);

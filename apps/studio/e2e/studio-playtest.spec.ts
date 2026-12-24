@@ -782,3 +782,46 @@ test("keeps cabinet and telemetry geometry rock-solid across idle, spinning, Fre
     expect(metrics.scrollWidth).toBeLessThanOrEqual(1280);
   }
 });
+
+test("focuses the reels on every entry, so Space spins and the key follows focus", async ({
+  page,
+}) => {
+  const phone = isPhoneViewport(page);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await signIn(page, phone ? "playtest-phone" : "playtest-desktop");
+  await page.getByRole("button", { name: "Start Orchard Free Spins" }).click();
+  const playtest = page.getByRole("region", {
+    name: "Emotiona Studio Interactive Playtest",
+  });
+  const reels = playtest.getByRole("group", { name: "Playtest reels" });
+  const key = playtest.locator(".pt-spin-primary .pt-kbd");
+
+  await playtestTrigger(page).click();
+  await expect(reels).toBeFocused();
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+  await page.keyboard.press("Space");
+  await expect(playtest.getByText(/Spin #1 settled/u)).toBeVisible();
+
+  if (!phone) {
+    await expect(key).toBeVisible();
+    const spin = playtest.locator(".pt-spin-primary");
+    const width = (await spin.boundingBox())?.width;
+    await playtest.getByRole("button", { name: "2×", exact: true }).focus();
+    await expect(key).toBeHidden();
+    expect((await spin.boundingBox())?.width).toBe(width);
+    await spin.focus();
+    await expect(key).toBeVisible();
+  }
+
+  // Closing and entering again, by the toggle and by P.
+  await playtestTrigger(page).click();
+  await expect(playtest).toBeHidden();
+  await playtestTrigger(page).click();
+  await expect(reels).toBeFocused();
+  await playtestTrigger(page).click();
+  await expect(playtest).toBeHidden();
+  await page.keyboard.press("p");
+  await expect(reels).toBeFocused();
+  await page.keyboard.press("Space");
+  await expect(playtest.getByText(/Spin #2 settled/u)).toBeVisible();
+});

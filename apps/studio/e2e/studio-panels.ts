@@ -351,3 +351,37 @@ export async function selectSweepSetting(
     .getByRole("combobox", { name, exact: true })
     .selectOption(value);
 }
+
+/** The mode picker is a select, or segments where the stage header is wide. */
+export function modePicker(page: Page) {
+  const select = page.getByRole("combobox", { name: "Game mode", exact: true });
+  const segments = page.getByRole("radiogroup", {
+    name: "Game mode",
+    exact: true,
+  });
+  return { select, segments, control: select.or(segments) };
+}
+
+export async function expectMode(page: Page, label: string): Promise<void> {
+  const { select, segments } = modePicker(page);
+  await expect(
+    select
+      .locator("option:checked")
+      .or(segments.getByRole("radio", { checked: true })),
+  ).toHaveText(label);
+}
+
+export async function pickMode(page: Page, label: string): Promise<void> {
+  const { select, segments, control } = modePicker(page);
+  await expect(control).toBeVisible();
+  if (await select.isVisible()) await select.selectOption({ label });
+  else await segments.getByRole("radio", { name: label, exact: true }).click();
+  await expectMode(page, label);
+}
+
+/** One mode: no desktop picker, and a disabled select on phones. */
+export async function expectSingleMode(page: Page): Promise<void> {
+  const { select, control } = modePicker(page);
+  if (isPhoneViewport(page)) await expect(select).toBeDisabled();
+  else await expect(control).toHaveCount(0);
+}

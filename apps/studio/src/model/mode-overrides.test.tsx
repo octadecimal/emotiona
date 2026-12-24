@@ -562,16 +562,15 @@ describe("Reactive ModeSelector, ModeInheritanceBar, and per-mode Game tabs", ()
     const user = userEvent.setup();
     const { draft } = renderGameShell(orchardLines);
 
-    // Base-only game shows only Base game in ModeSelector.
-    const modeSelect = screen.getByLabelText("Game mode");
-    expect(modeSelect).toHaveValue("base");
-    expect(within(modeSelect).getAllByRole("option")).toHaveLength(1);
+    // A base-only game has no picker on desktop.
+    expect(screen.queryByLabelText("Game mode")).toBeNull();
 
     // Enable Free Spins -> ModeSelector reactively gains Free Spins.
     await user.click(screen.getByRole("button", { name: "Features" }));
     await user.click(
       await screen.findByRole("button", { name: "Enable Free Spins" }),
     );
+    const modeSelect = screen.getByLabelText("Game mode");
     expect(within(modeSelect).getAllByRole("option")).toHaveLength(2);
 
     // Switch to Free Spins mode and open Paytable.
@@ -696,8 +695,7 @@ describe("Reactive ModeSelector, ModeInheritanceBar, and per-mode Game tabs", ()
     await user.click(
       screen.getByRole("button", { name: "Disable Free Spins" }),
     );
-    expect(modeSelect).toHaveValue("base");
-    expect(within(modeSelect).getAllByRole("option")).toHaveLength(1);
+    expect(screen.queryByLabelText("Game mode")).toBeNull();
     gameView(draft).set("Paytable");
     expect(
       screen.queryByRole("region", { name: "Free Spins inheritance" }),

@@ -626,6 +626,52 @@ button.studio-game-phone {
   border-top: 1px solid var(--color-line);
 }
 
+/* Rule 4 exception: a wide, strongly outlined sample never reads as a checkbox. */
+.studio-theme-panel .studio-theme-colors .studio-theme-swatch {
+  flex: none;
+  width: 24px;
+  height: 14px;
+  border-color: var(--color-muted);
+  border-radius: var(--radius-swatch);
+}
+
+@media (min-width: 641px) {
+  .studio-theme-panel .studio-theme-preview {
+    justify-content: flex-start;
+  }
+
+  .studio-theme-panel .studio-theme-reels {
+    flex: none;
+    width: min(62%, calc(var(--grid-reels) * 109px + 9px));
+    max-width: none;
+  }
+
+  .studio-theme-panel .studio-theme-cell {
+    height: auto;
+    aspect-ratio: 30 / 19;
+  }
+
+  .studio-theme-panel .studio-theme-cell .studio-symbol-glyph {
+    width: 43%;
+    max-width: none;
+    height: auto;
+  }
+
+  .studio-theme-panel .studio-theme-preview-meta {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .studio-theme-panel .studio-theme-choice {
+    justify-content: flex-start;
+    gap: 16px;
+  }
+
+  .studio-theme-panel .studio-theme-choice > span {
+    flex: 0 0 128px;
+  }
+}
+
 .studio-theme-panel .studio-theme-logo-row button {
   min-height: 38px;
   padding-inline: 16px;
@@ -649,6 +695,7 @@ button.studio-game-phone {
 .studio-theme-inspector .studio-theme-inspector-heading .studio-theme-swatch {
   width: 48px;
   height: 48px;
+  border-color: var(--color-muted);
   border-radius: var(--radius-control);
 }
 

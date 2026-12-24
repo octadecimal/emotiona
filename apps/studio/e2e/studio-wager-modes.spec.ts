@@ -16,6 +16,8 @@ import {
   redoDraft,
   saveDraft,
   undoDraft,
+  expectMode,
+  pickMode,
 } from "./studio-panels";
 import { openTargetShape } from "./targets-controls";
 
@@ -86,8 +88,6 @@ const wagerPanel = (page: Page) =>
   page.getByRole("region", { name: "Wager Modes", exact: true });
 const wagerSwitcher = (page: Page) =>
   page.getByRole("group", { name: "Active wager mode" });
-const modeSelector = (page: Page) =>
-  page.getByRole("combobox", { name: "Game mode", exact: true });
 const mathHash = (page: Page) => page.getByLabel("Math hash");
 
 async function readMathHash(page: Page): Promise<string> {
@@ -172,7 +172,7 @@ test("authors Ante Bet and Buy Bonus, isolates Ante Bet reels, undoes and redoes
 
   const baseHash = await readMathHash(page);
   await openGameTab(page, "reels");
-  await expect(modeSelector(page)).toHaveValue("base");
+  await expectMode(page, "Base game");
   const baseCounts = await readStopCounts(page);
   await expect(reelStop(page, 1, "Cherry")).toBeVisible();
   await expect(reelStop(page, 2, "Lemon")).toBeVisible();
@@ -188,7 +188,7 @@ test("authors Ante Bet and Buy Bonus, isolates Ante Bet reels, undoes and redoes
   const boostedHash = await readMathHash(page);
 
   await panel.getByRole("button", { name: "Edit Ante Reels ↗" }).click();
-  await expect(modeSelector(page)).toHaveValue("ante-bet");
+  await expectMode(page, "Ante Bet");
   await expect(
     page.getByRole("region", { name: "Ante Bet inheritance" }),
   ).toContainText("Overridden in Ante Bet");
@@ -205,7 +205,7 @@ test("authors Ante Bet and Buy Bonus, isolates Ante Bet reels, undoes and redoes
   await closePhonePanelSheet(page);
   await expect(reelStop(page, 1, "Lemon")).toBeVisible();
   await expect(reelStop(page, 2, "Cherry")).toBeVisible();
-  await modeSelector(page).selectOption("base");
+  await pickMode(page, "Base game");
   await expect(reelStop(page, 1, "Cherry")).toBeVisible();
   await expect(reelStop(page, 2, "Lemon")).toBeVisible();
   expect(await readStopCounts(page)).toEqual(baseCounts);

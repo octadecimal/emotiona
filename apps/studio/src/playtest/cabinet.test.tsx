@@ -1006,7 +1006,8 @@ describe("Live Math Cabinet playback, Auto-Spin, choreography, and reduced motio
       );
       const press = (repeat = false) =>
         fireEvent.keyDown(window, { code: "Space", repeat, cancelable: true });
-      expect(press(true)).toBe(true);
+      // A held key on the reels neither scrolls the page nor spins again.
+      expect(press(true)).toBe(false);
       if (role === "summary") {
         screen.getByText("Session details").focus();
         expect(press()).toBe(true);
@@ -1025,6 +1026,80 @@ describe("Live Math Cabinet playback, Auto-Spin, choreography, and reduced motio
         overlay.unmount();
       }
       expect(screen.queryByText(/Spinning #/u)).toBeNull();
+    },
+  );
+
+  it("takes focus on entry, and Space spins or snaps once from the cabinet or Spin", async () => {
+    mockReducedMotion(false);
+    const draft = createStudioDraft(
+      makeDraft(),
+      decodeLinesDraft,
+      linesMode.id,
+    );
+    render(
+      <PlaytestView
+        draft={draft}
+        source={orchardSource}
+        returnStage="game"
+        launchOptions={null}
+        onClose={vi.fn()}
+        openStage={vi.fn()}
+      />,
+    );
+    const cabinet = screen.getByRole("group", { name: "Playtest reels" });
+    expect(document.activeElement).toBe(cabinet);
+    const spin = screen.getByRole("button", { name: /^Spin ·/u });
+    expect(spin).toHaveAttribute("aria-keyshortcuts", "Space");
+    expect(spin.querySelector(".pt-kbd")).toHaveAttribute(
+      "aria-hidden",
+      "true",
+    );
+
+    for (const ignored of [{ shiftKey: true }, { isComposing: true }]) {
+      expect(fireEvent.keyDown(cabinet, { code: "Space", ...ignored })).toBe(
+        true,
+      );
+    }
+    // Native activation owns Space on a focused button, so nothing doubles it.
+    spin.focus();
+    expect(fireEvent.keyDown(spin, { code: "Space" })).toBe(true);
+    const link = document.body.appendChild(document.createElement("a"));
+    link.href = "#reels";
+    link.focus();
+    expect(fireEvent.keyDown(link, { code: "Space" })).toBe(true);
+    link.remove();
+    expect(screen.queryByText(/Spinning #/u)).toBeNull();
+
+    cabinet.focus();
+    expect(fireEvent.keyDown(cabinet, { code: "Space" })).toBe(false);
+    expect(await screen.findByText("Spinning #1…")).toBeInTheDocument();
+  });
+
+  it.each(["dialog", "menu"])(
+    "leaves focus in an open %s when Playtest appears",
+    (role) => {
+      render(
+        <div role={role}>
+          <button type="button">Inside</button>
+        </div>,
+      );
+      screen.getByText("Inside").focus();
+      const draft = createStudioDraft(
+        makeDraft(),
+        decodeLinesDraft,
+        linesMode.id,
+      );
+      render(
+        <PlaytestView
+          draft={draft}
+          source={orchardSource}
+          returnStage="game"
+          launchOptions={null}
+          onClose={vi.fn()}
+          openStage={vi.fn()}
+        />,
+      );
+      expect(document.activeElement).toBe(screen.getByText("Inside"));
     },
   );
 

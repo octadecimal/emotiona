@@ -986,12 +986,30 @@ button.studio-shell-ptop-mark:hover {
 
 .studio-shell-mode {
   display: flex;
-  flex: none;
+  flex: 0 1 auto;
   align-items: center;
+  gap: var(--space-8);
+  min-width: 0;
+}
+
+.studio-shell-mode-label {
+  flex: none;
+  color: var(--color-muted);
+  font-size: var(--text-label);
 }
 
 .studio-shell-mode-select {
   min-width: 0;
+}
+
+.studio-shell.is-desktop .studio-shell-mode-select {
+  min-width: 96px;
+  max-width: 160px;
+  text-overflow: ellipsis;
+}
+
+.studio-shell-mode .ui-segmented > button {
+  white-space: nowrap;
 }
 
 .studio-shell-locked-notice {

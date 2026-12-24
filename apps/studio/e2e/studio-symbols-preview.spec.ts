@@ -8,6 +8,7 @@ import {
   openUtilityPanel,
   undoDraft,
   utilityPanel,
+  expectSingleMode,
 } from "./studio-panels";
 
 async function openSymbols(page: Page) {
@@ -70,7 +71,8 @@ test("opens Symbols, follows Diamond's references and undoes inspector changes",
   await expect(
     page.getByRole("button", { name: "Diamond, 5 matches, 25×, Auto" }),
   ).toHaveAttribute("aria-pressed", "true");
-  await expect(page.getByLabel("Game mode")).toHaveValue("base");
+  await expectSingleMode(page);
+  if (phone) await expect(page.getByLabel("Game mode")).toHaveValue("base");
 
   await page.getByRole("button", { name: "Symbols", exact: true }).click();
   if (phone) await openUtilityPanel(page, "Inspector");

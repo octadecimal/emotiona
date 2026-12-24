@@ -1,5 +1,5 @@
 import * as Popover from "@radix-ui/react-popover";
-import { memo, useMemo, type ReactNode } from "react";
+import { memo, useEffect, useMemo, useRef, type ReactNode } from "react";
 import type { CSSProperties } from "react";
 import {
   cellKey,
@@ -376,6 +376,17 @@ export const LiveMathCabinet = memo(function LiveMathCabinet({
   onInspectLatest,
 }: LiveMathCabinetProps) {
   const { formatPayout } = useDisplayFormatters();
+  const cabinetRef = useRef<HTMLDivElement>(null);
+  // Runs on every entry, since the shell's Activity replays effects.
+  useEffect(() => {
+    if (
+      document.activeElement?.closest(
+        'dialog[open], [role="dialog"], [role="alertdialog"], [role="menu"], [data-tour-card]',
+      )
+    )
+      return;
+    cabinetRef.current?.focus({ preventScroll: true });
+  }, []);
   const symbolById = useMemo(
     () => new Map(symbols.map((symbol) => [symbol.id, symbol])),
     [symbols],
@@ -471,6 +482,10 @@ export const LiveMathCabinet = memo(function LiveMathCabinet({
   return (
     <>
       <div
+        ref={cabinetRef}
+        role="group"
+        aria-label="Playtest reels"
+        tabIndex={-1}
         className={cabinetClass}
         data-cabinet-mode={frame.mode}
         data-tour="playtest-cabinet"
@@ -643,10 +658,15 @@ export const LiveMathCabinet = memo(function LiveMathCabinet({
             className="button button-primary pt-spin-primary"
             data-tour="playtest-spin"
             disabled={spinDisabled}
+            aria-keyshortcuts="Space"
             onClick={onSpin}
           >
             {spinning ? "Snap" : "Spin"} · {cost}
-            {!phone && <span className="pt-kbd ui-key">Space</span>}
+            {!phone && (
+              <span className="pt-kbd ui-key" aria-hidden="true">
+                Space
+              </span>
+            )}
           </button>
           {!phone && (
             <>

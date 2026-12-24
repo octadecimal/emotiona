@@ -56,6 +56,8 @@ The check's name and value stay in neutral text, so a column of results reads as
 
 Payout buckets use one fixed cool-to-warm ramp (slate, blue, violet, pink, amber) everywhere: bars, vessels, swatches, seed cells. Symbols use their art colours. Amber text means "changed or needs attention". No data series is mint.
 
+One exception to the Swatch size, for Theme only: each sample in its color list is 24×14px at every width with a 1px `--color-muted` outline, so a dark color never reads as an empty checkbox. The 48px sample in the Theme inspector keeps its size and takes the same outline.
+
 - **Both:** A bucket is the same colour on every stage and width.
 - **Phone:** Swatches grow from 10px to 12px, so colour still reads next to larger text.
 
@@ -84,6 +86,8 @@ The shell reserves `--studio-dock-height` only when the dock is present. The pho
 ### Rule 5a: Playtest's one mint button is Spin
 
 Playtest has no next step, so nothing is filled in its header. Spin is the only mint on the screen. Toggles that are on are white, and a win is a white outline with the rest of the grid dimmed. Playtest is a rail tool, not a seventh stage.
+
+Every entry to Playtest focuses the cabinet, which shows a 2px action ring on `:focus-visible` only, so Space spins on arrival. Another focused control keeps its native Space. Spin's `Space` key is a visual hint (`aria-keyshortcuts` carries the meaning) and hides, without resizing Spin, whenever Space would not reach it.
 
 - **Desktop:** Spin sits under the reels, 48px tall, with Space as its key.
 - **Phone:** Spin is in the dock, 52px tall, where every other stage keeps its main action.
@@ -323,7 +327,8 @@ A stage name under a phone bar icon is 11px at 550.
 
 ### Data marks
 
-- **Swatch:** 10px (phone 12px), radius 3.
+- **Swatch:** 10px (phone 12px), radius 3. Theme color samples are the Rule 4 exception.
+- **Mode picker:** Desktop Game headers show nothing for one mode. With more, a muted “Mode” label sits 8px before the control. Two or three modes with labels of 14 characters or fewer use segments when the stage header is at least 720px or 840px wide; otherwise a 96–160px select. Phones keep the plain select.
 - **Stacked bar:** 14px tall, radius 4, 2px gaps on a well.
 - **Progress bar:** 6px tall, radius 3, mint fill on a well. Generate uses 8px for its headline. Keep the live count and estimate independent of playback.
 - **Payout vessels:** 176px tall on desktop and 150px on the phone. Fill from the bottom in the bucket colour, mark the minimum with a dashed line and the cap at the top. Outline the selected vessel with `--color-secondary`. Stop the drops and fill transitions under reduced motion.

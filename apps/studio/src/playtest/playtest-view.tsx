@@ -1182,15 +1182,18 @@ export function PlaytestView({
         event.code !== "Space" ||
         event.ctrlKey ||
         event.altKey ||
-        event.metaKey
+        event.metaKey ||
+        event.shiftKey ||
+        event.isComposing
       ) {
         return;
       }
-      if (event.defaultPrevented || event.repeat) return;
+      if (event.defaultPrevented) return;
       const active = document.activeElement;
       if (
         active?.closest(
-          'button, input, select, textarea, summary, [role="button"]',
+          // playtest.css hides Spin's key hint for this same list.
+          'button, input, select, textarea, summary, a[href], [role="button"], [role="tab"]',
         ) ||
         (active instanceof HTMLElement && active.isContentEditable)
       )
@@ -1206,6 +1209,7 @@ export function PlaytestView({
           return;
       }
       event.preventDefault();
+      if (event.repeat) return;
       void executeSpinRef.current();
     }
     window.addEventListener("keydown", handleKeyDown);

@@ -1,4 +1,4 @@
-import { applyWinRules, openWinRule } from "./studio-panels";
+import { applyWinRules, openWinRule, pickMode } from "./studio-panels";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import {
@@ -237,9 +237,7 @@ test("co-evolves Hold & Spin and overridden Free Spins per-mode genes, shows per
   await page.getByRole("button", { name: "Enable Hold & Spin" }).click();
   await page.getByRole("button", { name: "Enable Free Spins" }).click();
   await page.getByRole("button", { name: "Paytable", exact: true }).click();
-  await page
-    .getByRole("combobox", { name: "Game mode" })
-    .selectOption("free-spins");
+  await pickMode(page, "Free Spins");
   await page
     .getByRole("region", { name: "Free Spins inheritance" })
     .getByRole("button", { name: "Override", exact: true })
