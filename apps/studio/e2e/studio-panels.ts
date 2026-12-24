@@ -293,8 +293,14 @@ export async function openWinRule(page: Page, name: RegExp): Promise<Locator> {
   const panel = await openUtilityPanel(page, "Inspector");
   const more = panel.locator("details.studio-win-more");
   if ((await more.getAttribute("open")) === null)
-    await more.getByText("More settings").click();
+    await more.getByText("Advanced").click();
   return panel;
+}
+
+export async function openPayAdvanced(inspector: Locator) {
+  const advanced = inspector.locator("details.studio-pay-disclosure").first();
+  if ((await advanced.getAttribute("open")) === null)
+    await advanced.locator("summary").click();
 }
 
 export async function openRulesGrid(page: Page): Promise<Locator> {

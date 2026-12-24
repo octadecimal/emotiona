@@ -124,7 +124,9 @@ test("resolves, rejects, rotates and undoes pending edits across stages at deskt
     .getByRole("button", { name: "Set increment" })
     .click();
   const activeInspector = utilityPanel(page, "Inspector");
-  await expect(activeInspector.getByLabel("Default increment (×)")).toBeFocused();
+  await expect(
+    activeInspector.getByLabel("Default increment (×)"),
+  ).toBeFocused();
   await expect(activeInspector.getByRole("alert")).toBeVisible();
   if (phone) {
     await activeInspector

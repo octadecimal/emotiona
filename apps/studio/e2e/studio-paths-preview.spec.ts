@@ -409,7 +409,7 @@ test("Win rules sub-tabs retain pending priority through sheet rotation", async 
 
   await page
     .getByRole("tabpanel", { name: "Rule settings" })
-    .getByText("More settings", { exact: true })
+    .getByText("Advanced", { exact: true })
     .click();
   await priority.fill("12");
   await settings.press("End");

@@ -16,6 +16,7 @@ import {
   saveDraft,
   undoDraft,
   utilityPanel,
+  openPayAdvanced,
 } from "./studio-panels";
 
 const jobs = "/api/generation/jobs";
@@ -108,6 +109,7 @@ test("edits, saves, reconnects and verifies a real Lines package", async ({
 
   await button(page, "Paytable").click();
   await page.getByRole("button", { name: /^Cherry, 5 matches, 3×/u }).click();
+  await openPayAdvanced(inspector(page));
   await inspector(page).getByLabel("Optimizer control").selectOption("Locked");
   await inspector(page).getByLabel("Award ×").fill("4");
   await inspector(page)

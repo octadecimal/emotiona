@@ -9,6 +9,7 @@ import {
   undoDraft,
   utilityPanel,
   expectSingleMode,
+  openPayAdvanced,
 } from "./studio-panels";
 
 async function openSymbols(page: Page) {
@@ -235,6 +236,7 @@ test("previews constrained pay rows and applies or undoes one revision", async (
   } else {
     await expect(undo).toBeDisabled();
   }
+  await openPayAdvanced(inspector);
   await inspector.getByLabel("Cell increment (×)").fill("0.01");
   await inspector.getByRole("button", { name: "Apply & lock" }).click();
   await closePhonePanelSheet(page);
@@ -243,6 +245,7 @@ test("previews constrained pay rows and applies or undoes one revision", async (
   );
 
   await diamond4.click();
+  await openPayAdvanced(inspector);
   await inspector.getByLabel("Optimizer control").selectOption("Bounded");
   await inspector.getByLabel("Minimum ×").fill("4");
   await inspector.getByLabel("Maximum ×").fill("8");
@@ -290,6 +293,7 @@ test("previews constrained pay rows and applies or undoes one revision", async (
   await expect(cherry5).toHaveAccessibleName("Cherry, 5 matches, 1×, Auto");
 
   await cherry4.click();
+  await openPayAdvanced(inspector);
   await inspector.getByLabel("Optimizer control").selectOption("Disabled");
   await inspector.getByRole("button", { name: "Disable award" }).click();
   await closePhonePanelSheet(page);
@@ -335,6 +339,7 @@ test("keeps the selected symbol, reel locks and award rules across editors and u
   await diamondAward.click();
   await inspector.getByRole("switch", { name: "Lock" }).click();
   await inspector.getByLabel("Award ×").fill("5.05");
+  await openPayAdvanced(inspector);
   await inspector.getByLabel("Cell increment (×)").fill("0.05");
   await inspector.getByRole("button", { name: "Apply & lock" }).click();
   await closePhonePanelSheet(page);
@@ -424,6 +429,7 @@ test("shares undo between Targets and Paytable, including a disabled award", asy
   await game.click();
   await expect(award).toHaveAccessibleName("Diamond, 4 matches, 5.1×, Locked");
   await award.click();
+  await openPayAdvanced(inspector);
   await inspector.getByLabel("Optimizer control").selectOption("Disabled");
   await inspector.getByRole("button", { name: "Disable award" }).click();
   await closePhonePanelSheet(page);
@@ -547,6 +553,7 @@ test("reviews exact bounds and can undo opting out of an existing award tie", as
   await expect(page.getByText(/equal awards are kept tied/i)).toBeVisible();
   await page.getByRole("button", { name: "Cancel preview" }).press("Enter");
   await expect(steep).toBeFocused();
+  await openPayAdvanced(inspector);
   const ties = inspector.getByRole("checkbox", {
     name: "Keep equal awards tied",
   });
@@ -575,6 +582,7 @@ test("reviews exact bounds and can undo opting out of an existing award tie", as
   const diamond5 = table.getByRole("button", { name: /^Diamond, 5 matches/ });
   await diamond5.click();
   await policy.selectOption("Bounded");
+  await openPayAdvanced(inspector);
   await inspector.getByLabel("Cell increment (×)").fill("0.05");
   await inspector.getByLabel("Maximum ×").fill("27");
   await inspector.getByLabel("Minimum ×").fill("26.01");
