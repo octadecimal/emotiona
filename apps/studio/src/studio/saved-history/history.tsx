@@ -6,7 +6,6 @@ import {
   isGameArchivedError,
   isGameNotFoundError,
 } from "../../games/client";
-import { encodeEditor, operationId } from "../../games/revision-client";
 import type { LibraryClient } from "../../library/client";
 import { useStudioValue } from "../../model/draft";
 import type { LinesDraft } from "../../model/lines-draft";
@@ -30,7 +29,6 @@ import {
 } from "./dialogs";
 import {
   clearSavedDraftStorage,
-  message,
   remember,
   revisionPreference,
 } from "./helpers";
@@ -125,9 +123,7 @@ export function SavedHistory({
   const {
     title,
     setTitle,
-    revisions,
     setRevisions,
-    selected,
     setSelected,
     comparison,
     setComparison,

@@ -48,6 +48,14 @@ export function ShareFrame({
             event.preventDefault();
             content.current?.focus();
           }}
+          onEscapeKeyDown={(event) => {
+            // An open release confirmation cancels only itself.
+            if (
+              event.target instanceof Element &&
+              event.target.closest("[data-run-release]")
+            )
+              event.preventDefault();
+          }}
           onCloseAutoFocus={(event) => {
             event.preventDefault();
             // An edit or conflict opened from here may already hold the focus.

@@ -20,7 +20,6 @@ import {
 import {
   closePhonePanelSheet,
   isPhoneViewport,
-  openSavedHistory,
   openStage,
   playtestTrigger,
   redoDraft,

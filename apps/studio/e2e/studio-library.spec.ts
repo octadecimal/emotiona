@@ -7,7 +7,6 @@ import { orchardLines } from "../src/model/lines-starter";
 import { decodeEditorJson } from "../src/games/revision-client";
 import {
   closeDraftMenu,
-  openSavedHistory,
   redoDraft,
   undoDraft,
   openPersonalLibrary,
@@ -203,9 +202,11 @@ test("previews imports and forks authorized templates as independent private dra
     modes: [{ strips: mixed }],
   });
 
-  const draftMenu = await openPersonalLibrary(page);
+  await openPersonalLibrary(page);
   await library.getByRole("button", { name: "Save draft as template" }).click();
   await expect(library.getByRole("status")).toHaveText("Template saved");
+  const template = library.getByLabel("Saved template");
+  const savedTemplate = await template.inputValue();
   await library.getByRole("button", { name: "Preview template" }).click();
   await library
     .getByRole("checkbox", { name: "Reel sources, weights and constraints" })
@@ -250,7 +251,7 @@ test("previews imports and forks authorized templates as independent private dra
   await redoDraft(page);
   await expect.poll(definition).toBe(adopted.definition);
 
-  await openPersonalLibrary(page);
+  const importMenu = await openPersonalLibrary(page);
   await importMenu
     .getByText("Import definition or table", { exact: true })
     .click();
@@ -283,6 +284,8 @@ test("previews imports and forks authorized templates as independent private dra
   const edited = await read(page, original);
 
   await openPersonalLibrary(page);
+  // A reopened library starts with no template chosen.
+  await template.selectOption(savedTemplate);
   await library.getByRole("button", { name: "Preview template" }).click();
   await library.getByLabel("New draft name").fill(`${title} fork`);
   await library.getByRole("button", { name: "Fork template" }).click();

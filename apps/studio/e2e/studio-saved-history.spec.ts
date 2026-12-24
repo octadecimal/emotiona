@@ -349,22 +349,26 @@ test("reopens private Lines, reconciles a stale save, adopts with undo and copie
   expect(newer.status).toBe(200);
   await rename(page, "Local Sapphire", "Conflict Sapphire");
   await expect(page.getByRole("alert")).toContainText("A newer draft");
-  const conflictMenu = await openDraftMenu(page);
-  await conflictMenu
+  const draftMenu = await openDraftMenu(page);
+  await draftMenu
     .getByRole("button", { name: "Compare with latest saved draft" })
     .click();
+  const conflictMenu = page.getByRole("dialog", { name: "Saved history" });
   await expect(
     conflictMenu.getByRole("group", {
       name: "Compare latest saved draft with current draft",
     }),
   ).toBeVisible();
-  await conflictMenu
+  await closeHistoryDialog(page);
+  await draftMenu
     .getByRole("button", { name: "Save draft", exact: true })
     .click();
   await expect(
-    conflictMenu.getByText(/^(Draft saved|Saved)$/u).first(),
+    draftMenu.getByText(/^(Draft saved|Saved)$/u).first(),
   ).toBeVisible();
 
+  await openSavedHistory(page, "Revisions");
+  await openRevision(conflictMenu, "Baseline");
   await conflictMenu
     .getByRole("button", { name: "Compare with current draft" })
     .click();
@@ -434,7 +438,6 @@ test("reopens private Lines, reconciles a stale save, adopts with undo and copie
     }),
   ).toBeVisible();
   await closeHistoryDialog(page);
-  const draftMenu = gameMenuDialog(page);
   await draftMenu
     .getByRole("button", { name: "Save draft", exact: true })
     .click();

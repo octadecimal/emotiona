@@ -10,6 +10,8 @@ import {
   saveDraft,
   utilityPanel,
   nameUnsavedDraft,
+  expandManageGame,
+  isPhoneViewport,
 } from "./studio-panels";
 
 const jobs = "/api/generation/jobs";
@@ -337,6 +339,7 @@ test("keeps trying after failed saves and links, then deletes the runs with the 
   expect((await owned()).map((run) => run.gameId)).toEqual([gameId, gameId]);
 
   const actions = await openDraftMenu(reopened);
+  if (isPhoneViewport(reopened)) await expandManageGame(actions);
   await actions
     .getByRole("button", { name: "Delete permanently", exact: true })
     .first()

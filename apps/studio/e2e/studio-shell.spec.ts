@@ -16,7 +16,6 @@ import {
   saveDraft,
   undoDraft,
   utilityPanel,
-  openSavedHistory,
 } from "./studio-panels";
 
 test("opts in, opens contextual stages and restores a reopened editor", async ({
@@ -133,7 +132,7 @@ test("restores panel focus and keeps selection while undoing one grouped edit", 
   if (phone) await openUtilityPanel(page, "Inspector");
   await expect(inspector.getByRole("heading", { name: "Amber" })).toBeVisible();
   await closePhonePanelSheet(page);
-  const draftMenu = await openSavedHistory(page, "Draft steps");
+  const draftMenu = await openDraftMenu(page);
   await expect(
     draftMenu
       .getByRole("list", { name: "Draft revisions" })
@@ -755,6 +754,8 @@ test("locks Analyze and Export result-only sections without a result, keeps Para
         await expect(saveBtn).toBeVisible();
         await expect(yourAccount).toBeVisible();
         await expect(signOut).toBeVisible();
+        // The sheet scrolls once its rows outgrow a short screen.
+        await signOut.scrollIntoViewIfNeeded();
 
         const saveBox = await saveBtn.boundingBox();
         const accountBox = await yourAccount.boundingBox();

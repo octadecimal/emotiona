@@ -87,6 +87,7 @@
   padding: 0;
   border: 0;
   background: none;
+  color: var(--color-foreground);
   text-align: left;
 }
 
@@ -228,4 +229,10 @@
   .studio-history-body .studio-run-history summary {
     min-height: 44px;
   }
+}
+
+.studio-history-body .studio-preview-history {
+  margin: 0;
+  padding: 0;
+  border: 0;
 }

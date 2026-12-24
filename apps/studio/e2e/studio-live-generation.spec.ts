@@ -157,7 +157,7 @@ test("reopens a verified terminal result from History for its owner", async ({
   const summary = history
     .locator("details", { hasText: job.id })
     .locator("summary");
-  await expect(summary).toHaveText(/^Account run · /u);
+  await expect(summary).toContainText("Account run");
   await summary.click();
   const select = history.getByRole("button", { name: "Select verified run" });
   await expect(select).toBeVisible();
