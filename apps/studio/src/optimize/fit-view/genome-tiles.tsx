@@ -54,6 +54,7 @@ export function buildGenomeTiles(
   readonly reelCount: number;
   readonly weightCount: number;
   readonly weightLabel: string;
+  readonly hasFeatureWeights: boolean;
 } {
   const support = geneticGeneSupport(draft);
   const activeWager = activeWagerMode(draft);
@@ -244,16 +245,16 @@ export function buildGenomeTiles(
   const useFreeSpinsRules =
     Boolean(scope.freeSpinsRules) && support.freeSpinsRules;
   const weightLabel = useFeatureWeights
-    ? "FS Wt"
+    ? "Free Spins weights"
     : useBaseWeights
-      ? "Base Wt"
+      ? "Base weights"
       : useGridRefill
         ? "Refill"
         : useGridCollect
           ? "Coins"
           : useFreeSpinsRules
-            ? "FS Rules"
-            : "Base Wt";
+            ? "Free Spins rules"
+            : "Base weights";
   if (useFeatureWeights) {
     const rows = featureIndependentWeights(draft) ?? [];
     for (const [id, baseVal] of rows) {
@@ -270,8 +271,8 @@ export function buildGenomeTiles(
       weightTiles.push({
         key: flashKey,
         kind: "wt",
-        kindLabel: "FS Wt",
-        name: `FS ${sym.name}`,
+        kindLabel: "Free Spins",
+        name: `Free Spins · ${sym.name}`,
         baseVal,
         currentVal,
         minVal,
@@ -297,8 +298,8 @@ export function buildGenomeTiles(
       weightTiles.push({
         key: flashKey,
         kind: "wt",
-        kindLabel: "Base Wt",
-        name: `Base ${sym.name}`,
+        kindLabel: "Base",
+        name: `Base · ${sym.name}`,
         baseVal,
         currentVal,
         minVal,
@@ -427,7 +428,7 @@ export function buildGenomeTiles(
       weightTiles.push({
         key: f.key,
         kind: "wt",
-        kindLabel: "FS Rule",
+        kindLabel: "Free Spins rule",
         name: f.name,
         baseVal: f.baseVal,
         currentVal: f.currentVal,
@@ -480,9 +481,9 @@ export function buildGenomeTiles(
     const modeEdits = edits.modes?.[modeId];
     const tag =
       modeId === "free-spins"
-        ? "FS"
+        ? "Free Spins"
         : modeId === "hold-spin"
-          ? "H&S"
+          ? "Hold & Spin"
           : modeLabel(draft, modeId);
     const isTopFs = topFsModeId === modeId;
 
@@ -516,7 +517,7 @@ export function buildGenomeTiles(
         awardTiles.push({
           key: flashKey,
           kind: "aw",
-          kindLabel: `${tag} Aw`,
+          kindLabel: `${tag} Award`,
           name: `${tag} ${symbolName(draft, award.symbolId)} ${award.count}×`,
           baseVal,
           currentVal,
@@ -564,7 +565,7 @@ export function buildGenomeTiles(
           reelTiles.push({
             key: flashKey,
             kind: "rl",
-            kindLabel: `${tag} Rl`,
+            kindLabel: `${tag} Reel`,
             name: `${tag} R${reel + 1} ${sym.name}`,
             baseVal,
             currentVal,
@@ -586,7 +587,7 @@ export function buildGenomeTiles(
         reelTiles.push({
           key: flashKey,
           kind: "rl",
-          kindLabel: `${tag} St`,
+          kindLabel: `${tag} Strip`,
           name: `${tag} R${reel + 1} strip`,
           baseVal: baseLen,
           currentVal: patch?.length ?? baseLen,
@@ -624,7 +625,7 @@ export function buildGenomeTiles(
         weightTiles.push({
           key: flashKey,
           kind: "wt",
-          kindLabel: `${tag} Wt`,
+          kindLabel: `${tag} Weight`,
           name: `${tag} ${sym.name}`,
           baseVal,
           currentVal,
@@ -650,7 +651,7 @@ export function buildGenomeTiles(
         weightTiles.push({
           key: flashKey,
           kind: "wt",
-          kindLabel: `${tag} Ref`,
+          kindLabel: `${tag} Refill`,
           name: `${tag} Refill ${sym?.name ?? id}`,
           baseVal,
           currentVal,
@@ -835,6 +836,7 @@ export function buildGenomeTiles(
     reelCount: reelTiles.length,
     weightCount: weightTiles.length,
     weightLabel,
+    hasFeatureWeights: useFeatureWeights,
   };
 }
 

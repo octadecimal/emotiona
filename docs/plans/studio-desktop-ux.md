@@ -228,23 +228,16 @@ Rules:
 
 ### Slice 10: Optimize before and after a run
 
-- **Status:** in progress
+- **Status:** merged in #571
 - **Merge:** on green
 
-Picked for a build by the user on Dec 23, 2026. The user delegated the open choices that day. The [Optimize mockup](mockups/studio-desktop-ux/10.html) is the result; its figures are sample data.
+Optimize shows one "Before you run" panel until a run starts, then run progress, figures, charts, candidates and adjusted values. The heading carries the run state, and the candidate hero leads the inspector with the canonical hash under Details.
 
-- Before a run, one "Before you run" panel replaces the empty views. The header action stays the only primary button.
-- The heading carries Ready, Evolving, Verified or Scope blocked. Priority and verification sit in panel footers, playback in the Fitness footer.
-- The candidate hero leads the inspector and the canonical hash moves into Details.
-- Terms: Evolve (genetic), Step search, Run optimization, Adjusted values, Search budget, Custom tuning, Kept leaders, Selection pool, Verification rounds, Base weights and Free Spins weights, with precise terms on hover and focus.
+Rules:
 
-**Outcome** J9, X2 tuning, X7, X8, X11 Optimize. Before a run the designer sees what may change, cost and Run. Afterward they can inspect a candidate and its verification.
-
-**Changes for members** In `optimize/fit-view`, hide empty stats, charts, table, disabled playback and genome until a run starts. Keep scope, settings and warnings available. Put readiness in the heading, priority and verification conditions with their panels, and playback beside the Fitness scrubber. Keep Champion A and its verification legible with the hash in Details.
-
-Apply the shared segmented treatment to strategy and priority, and the same selected edge to budget options. Use consistent eyebrows and plain names for Genetic/GA, Lattice/BFS, genes, population × generations, round counts, FS Wt, mutually exclusive count options, custom tuning and holdout requirements. Retain precise terms on hover and focus. Separate presentation from logic that currently compares labels such as `FS Wt`.
-
-**Verify** Compare [30-optimize](evidence/studio-desktop-ux/shots/30-optimize.png), [32-optimize-running](evidence/studio-desktop-ux/shots/32-optimize-running.png), [33-optimize-done](evidence/studio-desktop-ux/shots/33-optimize-done.png), [34-optimize-candidate](evidence/studio-desktop-ux/shots/34-optimize-candidate.png). Run `optimize-preview` and `genetic-optimization` through both strategies, Until target, stop and verify, failed verification, Apply, Undo and Skip. Preserve Decisions 10–11 and ranking.
+- The header action is the only primary button. Playback, priority and verification stay with the panels they describe.
+- Use Evolve (genetic), Step search, Run optimization, Adjusted values, Search budget, Base weights and Free Spins weights. Keep precise terms on hover and focus.
+- Group candidate edits by their own field, never by display labels.
 
 ### Slice 11: Recognizable run names
 
@@ -544,32 +537,18 @@ Save and download needs a save that reports saved, failed or needs review, since
 
 ### Slice 30: A way out of every pending edit
 
-- **Status:** in progress
+- **Status:** merged in #572
 - **Merge:** after testing
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/565 (f25f7f4a70acb887b472a1fe0e5cbb35959ce196) on Dec 23, 2026.
+Every unapplied edit in Studio can be applied or discarded from its own stage header, phone sheet or dock, and from the pending-edit notice on other stages.
 
-**Outcome** Every unapplied edit can be finished or dropped from where it blocks. Observed: one nudge of a paytable award disables Continue, Playtest and every Targets control. The notice says “Return to Game to finish the unapplied edit.” and offers nothing to press.
+Rules:
 
-**Changes for members** The notice on other stages gains Apply and Discard, and the edit’s own stage shows the same pair by its header (Decision 7). Both places exist, so this needs no new mockup. On other stages, the notice card already holds a Discard button when the edit’s stage is unavailable. Put the pair there, in the group Win rules uses. At 390px it sits under the text, left-aligned, 44px high, and wraps. On its own stage, use slice 3a’s places: below the desktop heading, inside the phone sheet, or in the phone dock when the sheet is closed.
-
-**Proposed** treatment for each kind of pending edit, covering every owner in Studio today:
-
-| Pending edit | Actions |
-| --- | --- |
-| Paytable award | Apply with the label its policy already gives, such as “Apply & lock” · Discard |
-| Paytable default increment, reel frequencies, independent weights and symbol settings | Apply with the label already on the form · Discard |
-| Win rules | Keep its actions and add them to the notice on other stages |
-| Invalid value in the Targets mix | Discard only, restoring the last valid value. Valid values already apply at once |
-
-The slice covers:
-
-- Each editor registers apply, discard and its typed input with the pending edit. The input must not depend on a mounted form. The [shell](../../apps/studio/src/studio/shell.tsx) calls them and never duplicates validation.
-- Rotating, resizing, closing a panel or changing stage never drops a pending edit. Today, switching to the phone layout from another stage discards it, because recovery looks at the open stage. Look at the edit’s own stage instead.
-- **Proposed:** extend Decision 4 to these edits, so dismissing their Inspector also waits for Apply or Discard.
-- A successful Apply is one undo step, keeps the current stage and clears the notice. A rejected Apply returns where the problem is. Studio opens that stage, section, Inspector or phone sheet, and any closed disclosure, then focuses the field with its error in the page. Validate the typed input, not a hidden form, so no browser bubble is needed. Discard restores the last applied value without an undo step. Name the edit in the notice, accessible label and help text, which now mention only Win rules and Priority. Point the “before starting a tour” message at the same actions.
-
-**Verify** In `lines-journey`, `reels-preview`, `symbols-preview`, `targets-preview`, `paths-preview` and `shell`, apply and discard each kind from its own stage and from another, at 1440×900 and 390px. Reject an Apply from another stage for each kind, including one inside a closed disclosure. Rotate both ways on both stages. Cover a mode change, undo, Back, Save and a tour start. Update the notice text in `paytable.test.tsx`. Keep `paytable-apply` and other tour targets working in `tour`.
+- Register each pending edit's typed input, Apply and Discard actions, and reveal handler on the draft so the shell calls them without duplicating validation or relying on a mounted form.
+- Show the policy or form Apply label with Discard for Paytable awards, default increment, reel frequencies, independent weights, symbol settings and Win rules, and Discard only for invalid Targets mix values.
+- Keep pending edits alive across stage switches, rotation, resize and panel changes by checking recovery on the edit's own stage; require Apply or Discard before dismissing the Inspector.
+- Apply in one undo step while staying on the current stage; on rejection, return to the edit's stage, section, Inspector or phone sheet and open any closed disclosure to focus the invalid field with its error. Discard restores the last applied value without an undo step.
+- Name the pending edit and its actions in the notice, accessible group label, help text and tour-blocked message.
 
 ### Slice 31: Share a game and send its evidence
 
@@ -593,22 +572,13 @@ In Export, explain how to send evidence: download the archive, send the file, an
 
 ### Slice 32: One name and an honest promise for the live tour
 
-- **Status:** in progress
+- **Status:** merged in #569
 - **Merge:** after testing
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/565 (f25f7f4a70acb887b472a1fe0e5cbb35959ce196) on Dec 23, 2026.
+Home’s tour card now says “Watch a finished game play, then see how it was made”, matching a tour that opens on Playtest and ends with Game (Decision 9). Steps, order, timing and targets are unchanged.
 
-**Outcome** The tour has one name, and its card describes what it shows (Decision 9). Observed: Home promises “See a game go from reels to export”, but the tour opens on Playtest and ends with Game. The tour is also called Quick tour and Guided tour. Home is also called Welcome.
+Rules:
 
-**Changes for members** The tour itself does not change. Its order stays Playtest, Targets, Optimize, Generate, Analyze, Export, then Game, with the same 21 steps, timing, targets and closing actions. Section tours and the full tour keep their order too.
-
-**Proposed** names and wording:
-
-- On Home’s tour card, replace “See a game go from reels to export” with “Watch a finished game play, then see how it was made”. Keep the line below it, since the tour does visit all six stages.
-- “Live tour” everywhere for this tour, including the closing card, status label and errors. Section tours are called by their section, and the longer walk is the “Full tour”. Rename no internal IDs.
-- “Studio home” for the place, replacing “Welcome” in the tour, the deleted-game recovery in saved history and the update notice. The unsaved-changes prompt already says it. Keep “Your games” as the page heading.
-- Replace jargon such as “holdout-verified champions” and “pool diversity fitting” with what the viewer sees, in the steps and the closing summary. Change the sign-in carousel’s “Genetic” label to “Optimize”. Replace the empty list’s offer to “let the tour build one while you watch”, since the tour keeps nothing. Say “Start from a template below, or watch the live tour.”
-
-This changes wording only, so no mockup is needed. Update the names in the [tour guide](../studio-design/guided-tour.md) and the [Studio design guide](../studio-design/README.md). Slice 7’s mockup shows the old Home heading as context only.
-
-**Verify** Run `tour` through all 21 steps at 1440×900 and 390px, checking that the longest new text fits each card and stays readable within its step’s time. Update names and copy in `catalog.test.ts`, `controller.test.tsx` and `studio-tour.spec.ts`, and in the Home, sign-in, saved history and release update tests. The step order assertions must pass unchanged. Check that nothing visible still says Quick tour, Guided tour or Welcome for these.
+- Call the hands-free walk “Live tour”, the longer walk “Full tour” and a section tour by its section. Internal IDs are unchanged.
+- Call the place “Studio home” and keep “Your games” as its page heading.
+- Describe what the viewer sees in the live tour’s steps and closing card, without verification jargon.

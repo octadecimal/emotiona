@@ -46,6 +46,7 @@ import type { AccountGameContext } from "./account-top-bar";
 import { HomeTourCard, HomeTemplates } from "./home";
 import { NewGameDialog } from "./new-game";
 import { StudioShell } from "./shell";
+import { pendingTourBlockedMessage } from "./shell/actions";
 import type { ShellAccountActions, StudioShellHandle } from "./shell";
 
 const routeKey = "studio-preview";
@@ -545,9 +546,7 @@ export function StudioHost<Draft>({
 
   function tourBlocked() {
     if (surface !== "draft" || !opened?.draft.pending.get()) return false;
-    setSourceError(
-      "Apply or discard your pending inspector edit before starting a tour.",
-    );
+    setSourceError(pendingTourBlockedMessage(opened.draft.pendingEdit.get()));
     return true;
   }
 
@@ -586,7 +585,7 @@ export function StudioHost<Draft>({
       });
       setSurface("tour");
     } catch {
-      setSourceError("The guided tour sandbox could not be initialized.");
+      setSourceError("The tour sandbox could not be initialized.");
     }
   }
 

@@ -5,6 +5,7 @@ export interface SegmentOption<T extends string | number> {
   readonly label: ReactNode;
   readonly disabled?: boolean;
   readonly tourTarget?: string | undefined;
+  readonly title?: string | undefined;
 }
 
 interface SegmentsProps<T extends string | number> {
@@ -86,6 +87,7 @@ function Segments<T extends string | number>({
             key={option.value}
             type="button"
             data-tour={option.tourTarget}
+            title={option.title}
             {...(tabsId
               ? {
                   role: "tab",

@@ -215,9 +215,7 @@ test("authors, tests and reopens a Free Spins definition", async ({ page }) => {
   if (isPhoneViewport(page)) {
     await page.locator('[data-tour="optimize-priorities-trigger"]').click();
   }
-  await page
-    .getByRole("button", { name: "Lattice (BFS)", exact: true })
-    .click();
+  await page.getByRole("radio", { name: "Step search", exact: true }).click();
   await closePhonePanelSheet(page);
   await expect(
     page.getByText(/Optimization is unavailable with Free Spins/),
@@ -291,9 +289,7 @@ test("disabling Free Spins preserves explicitly authored classic Win Rules", asy
   if (isPhoneViewport(page)) {
     await page.locator('[data-tour="optimize-priorities-trigger"]').click();
   }
-  await page
-    .getByRole("button", { name: "Lattice (BFS)", exact: true })
-    .click();
+  await page.getByRole("radio", { name: "Step search", exact: true }).click();
   await closePhonePanelSheet(page);
   await expect(fit).toBeEnabled();
 

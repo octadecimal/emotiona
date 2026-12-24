@@ -2,6 +2,17 @@
 
 Future design accompanying [Studio Shell Slice 5](../plans/studio-shell.md#slice-5-guidance-and-full-workflow).
 
+## Names
+
+These names apply to the tours in Studio today:
+
+- **Live tour** is the hands-free walk started from Studio home or Help. It opens on Playtest and ends with Game.
+- **Full tour** is the longer interactive walk through all six stages.
+- A section tour is called by its section, such as **Reels tour**.
+- **Studio home** is the page with **Your games**.
+
+## Practice tour
+
 Offer an optional, restartable practice tour using an isolated synthetic Pocket Free Spins draft and its own runs and revisions. Start each practice session from the same example. Keep member saves and live run selection outside the practice session, including when the learner restarts or exits. The Studio 0.x tour remains available through its existing entry points.
 
 1. **Game** · Inspect the Free Spins trigger, play a practice round and undo a draft edit. In Reels, the outline marks the visible window. Each strip loops from its last numbered stop back to stop 1.

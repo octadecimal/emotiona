@@ -3,6 +3,7 @@ import type {
   EditorProps,
   StageAction,
   StageActions,
+  StageHeading,
 } from "../../model/registry";
 import type { LinesDraft } from "../../model/lines-draft";
 import { optimizeActionState } from "../../fit/optimize-action-state";
@@ -27,7 +28,7 @@ export function useOptimizeActions({
   subtitle,
   sheetApply,
   openTuning,
-  verified,
+  badge,
 }: Pick<EditorProps<LinesDraft>, "draft" | "available" | "openStage"> & {
   actions: FitSession;
   startRun: () => void;
@@ -43,7 +44,7 @@ export function useOptimizeActions({
   subtitle: string;
   sheetApply: boolean;
   openTuning: () => void;
-  verified: boolean;
+  badge: Pick<StageHeading, "badge" | "badgeTone" | "badgeLive" | "badgeTitle">;
 }) {
   const generate = available.includes("generate");
   useLayoutEffect(() => {
@@ -54,8 +55,8 @@ export function useOptimizeActions({
         candidate || applied
           ? "Run again"
           : isLattice
-            ? "Run comparison"
-            : "Run evolution",
+            ? "Run step search"
+            : "Run optimization",
       quiet: canSkipCandidate,
       ...(canSkipCandidate && {
         iconPosition: "start",
@@ -104,7 +105,7 @@ export function useOptimizeActions({
       actions: slot,
       subtitle,
       heading: {
-        ...(verified && { badge: "✓ Holdout verified", badgeTone: "good" }),
+        ...badge,
         inspectorAction: {
           label: "Tuning",
           tourId: "optimize-priorities-trigger",
@@ -131,6 +132,6 @@ export function useOptimizeActions({
     subtitle,
     sheetApply,
     openTuning,
-    verified,
+    badge,
   ]);
 }

@@ -292,7 +292,12 @@ it("keeps edits and undo when a partial Orchard preview gains new stages", async
   const name = screen.getByRole("textbox", { name: "Name" });
   await user.clear(name);
   await user.type(name, "Sapphire");
-  await user.click(screen.getByRole("button", { name: "Apply changes" }));
+  await user.click(
+    within(screen.getByRole("complementary", { name: "Inspector" })).getByRole(
+      "button",
+      { name: "Apply changes" },
+    ),
+  );
   expect(screen.getByRole("button", { name: /Export/u })).toBeDisabled();
 
   rerender(host(studioRegistry));
@@ -330,7 +335,12 @@ it("opens Game overview with a 5×3 grid and Symbols editor through the producti
   const name = screen.getByRole("textbox", { name: "Name" });
   await user.clear(name);
   await user.type(name, "Diamond ");
-  await user.click(screen.getByRole("button", { name: "Apply changes" }));
+  await user.click(
+    within(screen.getByRole("complementary", { name: "Inspector" })).getByRole(
+      "button",
+      { name: "Apply changes" },
+    ),
+  );
   expect(screen.getByRole("button", { name: "Undo" })).toBeDisabled();
   expect(name).toHaveValue("Diamond");
 });
@@ -379,7 +389,12 @@ it("holds unapplied input and exact selection when capability is withdrawn", asy
       rerender(host(true));
     });
   });
-  await user.click(screen.getByRole("button", { name: "Apply changes" }));
+  await user.click(
+    within(screen.getByRole("complementary", { name: "Inspector" })).getByRole(
+      "button",
+      { name: "Apply changes" },
+    ),
+  );
   expect(screen.getByRole("heading", { name: "Unapplied" })).toBeVisible();
   expect(screen.getByRole("combobox", { name: "Game mode" })).toHaveValue(
     "base",
@@ -407,7 +422,12 @@ it("discards unapplied symbol text while Game is unavailable and preserves appli
   const name = screen.getByRole("textbox", { name: "Name" });
   await user.clear(name);
   await user.type(name, "Sapphire");
-  await user.click(screen.getByRole("button", { name: "Apply changes" }));
+  await user.click(
+    within(screen.getByRole("complementary", { name: "Inspector" })).getByRole(
+      "button",
+      { name: "Apply changes" },
+    ),
+  );
   const appliedName = screen.getByRole("textbox", { name: "Name" });
   await user.clear(appliedName);
   await user.type(appliedName, "Unapplied");

@@ -602,7 +602,11 @@ describe("Reactive ModeSelector, ModeInheritanceBar, and per-mode Game tabs", ()
     const amountInput = screen.getByLabelText("Award ×");
     await user.clear(amountInput);
     await user.type(amountInput, "7");
-    await user.click(screen.getByRole("button", { name: "Apply & lock" }));
+    await user.click(
+      within(
+        screen.getByRole("complementary", { name: "Inspector" }),
+      ).getByRole("button", { name: "Apply & lock" }),
+    );
 
     expect(
       draft.revision

@@ -247,7 +247,7 @@ export function LinesScenario({
   );
   const value = resolved.draft;
   const readOnly = resolved.isChild && resolved.inherited.winRules;
-  const { openInspector, closeInspector, recoveryActions } =
+  const { active, openInspector, closeInspector, recoveryActions } =
     useStageInspector();
   const phone = usePhoneLayout();
   const views = scenarioView(draft);
@@ -311,7 +311,7 @@ export function LinesScenario({
     frame = requestAnimationFrame(focusError);
     return () => cancelAnimationFrame(frame);
   });
-  useEffect(() => revealApplyError(), [applyError]);
+  useEffect(() => revealApplyError(), [applyError, active]);
   const palette = value.symbols.filter(({ enabled }) => enabled);
   const fallback = palette[0]?.id ?? "";
   const symbols = new Map(palette.map((symbol) => [symbol.id, symbol]));

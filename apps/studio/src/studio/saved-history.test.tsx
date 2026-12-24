@@ -2778,7 +2778,7 @@ describe("SavedHistory in-draft lifecycle and cross-tab recovery", () => {
     });
     await user.click(
       within(banner).getByRole("button", {
-        name: "Discard and return to Welcome",
+        name: "Discard and return to Studio home",
       }),
     );
     expect(close).toHaveBeenCalledTimes(1);
@@ -3230,7 +3230,7 @@ describe("component-level useStudioSavedGameId() propagation across Generate, Sw
     );
 
     const runButtons = await screen.findAllByRole("button", {
-      name: /Run evolution/i,
+      name: /Run optimization/i,
     });
     await user.click(runButtons[0]!);
     await waitFor(() =>

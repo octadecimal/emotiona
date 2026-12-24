@@ -298,7 +298,7 @@ test("renders the sign-in form and carousel across widths without clipping or ov
   const targetsTab = carousel.getByRole("tab", { name: /Targets/i });
   await targetsTab.focus();
   await page.keyboard.press("ArrowRight");
-  await expect(carousel.getByRole("tab", { name: /Genetic/i })).toBeFocused();
+  await expect(carousel.getByRole("tab", { name: /Optimize/i })).toBeFocused();
   await expect(panel).toContainText("Genetic math search");
 
   // Reduced motion rests on slide 1 with nothing moving and disables Play with a reason.
@@ -411,7 +411,7 @@ test.describe("release server", () => {
       "Opens a new draft. Save it to keep your changes.",
       "Paytable and win rules",
       "Paytable progression issues",
-      "Welcome to the Studio guided tour",
+      "The full tour",
       "Orchard Free Spins",
       "/api/generation",
     ];

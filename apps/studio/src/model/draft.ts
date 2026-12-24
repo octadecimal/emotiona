@@ -41,6 +41,28 @@ export interface StudioSelection {
   readonly id: string;
 }
 
+export interface PendingEditApply {
+  readonly label: string;
+  readonly disabled?: boolean | undefined;
+  readonly reason?: string | undefined;
+  readonly run: () => boolean;
+}
+
+export interface PendingEditRegistration {
+  readonly stage: Stage;
+  readonly name: string;
+  readonly apply?: PendingEditApply | undefined;
+  readonly discard: {
+    readonly label: string;
+    readonly run: () => void;
+  };
+  readonly section?: string | undefined;
+  readonly inInspector?: boolean | undefined;
+  readonly reveal?: (() => void) | undefined;
+  readonly focusOnResolve?:
+    ((inspectorRoot: HTMLElement) => HTMLElement | null) | undefined;
+}
+
 interface Revision<Draft> {
   readonly id: number;
   readonly label: string;
@@ -69,6 +91,7 @@ export function createStudioDraft<Draft>(
   });
   const dirty = signal(false);
   const pending = signal(false);
+  const pendingEdit = signal<PendingEditRegistration | undefined>(undefined);
   let pendingEditor: Stage | undefined;
   let discardInput: (() => void) | undefined;
   const estimatesStale = signal(false);
@@ -96,7 +119,19 @@ export function createStudioDraft<Draft>(
   function setPending(value: boolean, editor?: Stage, discard?: () => void) {
     pendingEditor = value ? editor : undefined;
     discardInput = value ? discard : undefined;
+    pendingEdit.set(undefined);
     pending.set(value);
+  }
+
+  function setPendingEdit(registration: PendingEditRegistration | undefined) {
+    if (!registration) {
+      setPending(false);
+      return;
+    }
+    pendingEditor = registration.stage;
+    discardInput = registration.discard.run;
+    pendingEdit.set(registration);
+    pending.set(true);
   }
 
   function beginEdit(label: string) {
@@ -144,9 +179,11 @@ export function createStudioDraft<Draft>(
     history: history as Signal<ReturnType<typeof history.get>>,
     dirty: dirty as Signal<boolean>,
     pending: pending as Signal<boolean>,
+    pendingEdit: pendingEdit as Signal<PendingEditRegistration | undefined>,
     pendingEditor: () => pendingEditor,
     ownsPending: (discard: () => void) => discardInput === discard,
     setPending,
+    setPendingEdit,
     discardPending() {
       finishEdit?.();
       discardInput?.();
@@ -197,3 +234,28 @@ export function createStudioDraft<Draft>(
 }
 
 export type StudioDraft<Draft> = ReturnType<typeof createStudioDraft<Draft>>;
+
+export function createPendingBuffer<Draft, State>() {
+  const stores = new WeakMap<
+    StudioDraft<Draft>,
+    {
+      readonly state: ReturnType<typeof signal<State | undefined>>;
+      readonly discard: () => void;
+    }
+  >();
+  return (draft: StudioDraft<Draft>) => {
+    const existing = stores.get(draft);
+    if (existing) return existing;
+    const state = signal<State | undefined>(undefined);
+    function discard() {
+      state.set(undefined);
+    }
+    draft.revision.subscribe(() => {
+      discard();
+      if (draft.ownsPending(discard)) draft.setPending(false);
+    });
+    const entry = { state, discard };
+    stores.set(draft, entry);
+    return entry;
+  };
+}

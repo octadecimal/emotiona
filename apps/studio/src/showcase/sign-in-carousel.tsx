@@ -52,8 +52,8 @@ export const SIGN_IN_CAROUSEL_SLIDES: readonly SignInCarouselSlide[] = [
   {
     index: 2,
     number: "03",
-    tabLabel: "Genetic",
-    eyebrow: "03 · Genetic",
+    tabLabel: "Optimize",
+    eyebrow: "03 · Optimize",
     chip: "Gen 32 · Δ 0.04%",
     title: "Genetic math search",
     description: "Evolve unlocked parameters while locks stay fixed.",

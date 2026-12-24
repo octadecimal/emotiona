@@ -260,7 +260,7 @@ it("waits for the open draft even when an account page hid it", async () => {
   const back = screen.getByRole("button", { name: "Back to Studio" });
   await finishPending(pending, incoming);
   await user.click(back);
-  expect(screen.getByText(/after returning to Welcome/)).toBeVisible();
+  expect(screen.getByText(/after returning to Studio home/)).toBeVisible();
   expect(screen.queryByRole("alertdialog")).toBeNull();
   act(() => window.history.forward());
   await user.click(await screen.findByRole("button", { name: "Starter" }));
@@ -421,7 +421,7 @@ it("defers a 1.x update while in a draft or viewing Changelog and prompts on Wel
   feed = incoming;
   await event("online");
   expect(screen.queryByRole("alertdialog")).toBeNull();
-  expect(screen.getByText(/after returning to Welcome/)).toBeVisible();
+  expect(screen.getByText(/after returning to Studio home/)).toBeVisible();
 
   await user.keyboard("{Escape}");
   expect(
@@ -444,7 +444,7 @@ it("defers a 1.x update while in a draft or viewing Changelog and prompts on Wel
   feed = incoming;
   await event("online");
   expect(screen.queryByRole("alertdialog")).toBeNull();
-  expect(screen.getByText(/after returning to Welcome/)).toBeVisible();
+  expect(screen.getByText(/after returning to Studio home/)).toBeVisible();
 
   await user.click(screen.getByRole("button", { name: "Starter" }));
   await user.click(screen.getByRole("button", { name: "Studio home" }));

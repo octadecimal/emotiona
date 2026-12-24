@@ -1,6 +1,12 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef } from "react";
 import type { FormEvent, ReactNode, RefObject } from "react";
-import { useStudioSelector, useStudioValue } from "../model/draft";
+import {
+  createPendingBuffer,
+  useStudioSelector,
+  useStudioValue,
+} from "../model/draft";
+import type { StudioDraft } from "../model/draft";
+import { useRevealField } from "../stage-kit/pending-reveal";
 import { fitSession } from "../fit/fit-session";
 import { geneticGeneSupport } from "../fit/fit-settings";
 import { draftDimensions } from "../model/lines-draft";
@@ -16,6 +22,7 @@ import type { ResolvedModeDraft } from "../model/mode-overrides";
 import {
   defaultIncrement,
   editPay,
+  payKey,
   payPolicies,
   readPayCell,
   paysPerLine,
@@ -45,9 +52,181 @@ const actions: Record<PayPolicy, string> = {
 
 const presets = ["0.1", "0.2", "0.5", "1", "2", "5", "10", "25", "50", "100"];
 
-function field(form: FormData, key: string) {
-  const value = form.get(key);
-  return typeof value === "string" ? value : "";
+interface DefaultIncrementPending {
+  readonly modeId: string;
+  readonly input: string;
+  readonly error: string;
+  readonly revealNonce: number;
+}
+
+const defaultIncrementState = createPendingBuffer<
+  LinesDraft,
+  DefaultIncrementPending
+>();
+
+function applyPendingDefaultIncrement(draft: StudioDraft<LinesDraft>): boolean {
+  const store = defaultIncrementState(draft);
+  const current = store.state.get();
+  if (!current) return true;
+  const resolved = resolveModeDraft(draft.revision.get().value, current.modeId);
+  if (resolved.isChild && resolved.inherited.paytable) return false;
+  try {
+    draft.edit(
+      modeEditLabel(
+        draft.revision.get().value,
+        current.modeId,
+        "Set default pay increment",
+      ),
+      (value) =>
+        editModeSection(value, current.modeId, "paytable", (modeDraft) =>
+          setDefaultIncrement(modeDraft, current.input),
+        ),
+    );
+    store.discard();
+    draft.setPending(false);
+    return true;
+  } catch (error) {
+    if (!(error instanceof Error)) throw error;
+    store.state.set({
+      ...current,
+      error: error.message,
+      revealNonce: current.revealNonce + 1,
+    });
+    return false;
+  }
+}
+
+function stageDefaultIncrement(
+  draft: StudioDraft<LinesDraft>,
+  modeId: string,
+  input: string,
+) {
+  const store = defaultIncrementState(draft);
+  if (draft.pending.get() && !draft.ownsPending(store.discard)) return;
+  store.state.set({
+    modeId,
+    input,
+    error: "",
+    revealNonce: store.state.get()?.revealNonce ?? 0,
+  });
+  draft.setPendingEdit({
+    stage: "game",
+    section: "Paytable",
+    inInspector: true,
+    name: "default pay increment",
+    apply: {
+      label: "Set increment",
+      run: () => applyPendingDefaultIncrement(draft),
+    },
+    discard: {
+      label: "Discard",
+      run: store.discard,
+    },
+    reveal: () => gameView(draft).set("Paytable"),
+  });
+}
+
+type PayAwardErrorField = "amount" | "min" | "max" | "increment";
+
+interface PayAwardPending {
+  readonly modeId: string;
+  readonly symbolId: string;
+  readonly symbolName: string;
+  readonly count: number;
+  readonly policy: PayPolicy;
+  readonly preference: "amount" | "ratio";
+  readonly amount: string;
+  readonly increment: string;
+  readonly min: string;
+  readonly max: string;
+  readonly independent: boolean;
+  readonly error: string;
+  readonly errorField?: PayAwardErrorField | undefined;
+  readonly revealNonce: number;
+}
+
+const payAwardState = createPendingBuffer<LinesDraft, PayAwardPending>();
+
+function inferPayAwardErrorField(
+  policy: PayPolicy,
+  message: string,
+): PayAwardErrorField {
+  if (/increment/i.test(message) || policy === "Auto" || policy === "Disabled")
+    return "increment";
+  if (policy === "Bounded") return /max/i.test(message) ? "max" : "min";
+  return "amount";
+}
+
+function applyPendingPayAward(draft: StudioDraft<LinesDraft>): boolean {
+  const store = payAwardState(draft);
+  const current = store.state.get();
+  if (!current) return true;
+  const resolved = resolveModeDraft(draft.revision.get().value, current.modeId);
+  if (resolved.isChild && resolved.inherited.paytable) return false;
+  try {
+    draft.edit(
+      modeEditLabel(
+        draft.revision.get().value,
+        current.modeId,
+        `Edit ${current.symbolName} · ${current.count} matches`,
+      ),
+      (currentDraft) =>
+        editModeSection(currentDraft, current.modeId, "paytable", (modeDraft) =>
+          editPay(
+            modeDraft,
+            { symbolId: current.symbolId, count: current.count },
+            {
+              policy: current.policy,
+              increment: current.increment,
+              min: current.min,
+              max: current.max,
+              preference: current.preference,
+              independent: current.independent,
+              amount: current.amount,
+            },
+          ),
+        ),
+    );
+    store.discard();
+    draft.setPending(false);
+    return true;
+  } catch (error) {
+    if (!(error instanceof Error)) throw error;
+    store.state.set({
+      ...current,
+      error: error.message,
+      errorField: inferPayAwardErrorField(current.policy, error.message),
+      revealNonce: current.revealNonce + 1,
+    });
+    return false;
+  }
+}
+
+function stagePayAward(draft: StudioDraft<LinesDraft>, next: PayAwardPending) {
+  const store = payAwardState(draft);
+  if (draft.pending.get() && !draft.ownsPending(store.discard)) return;
+  store.state.set(next);
+  draft.setPendingEdit({
+    stage: "game",
+    section: "Paytable",
+    inInspector: true,
+    name: "paytable award",
+    apply: {
+      label: actions[next.policy],
+      run: () => applyPendingPayAward(draft),
+    },
+    discard: {
+      label: "Discard",
+      run: store.discard,
+    },
+    reveal: () => {
+      gameView(draft).set("Paytable");
+      draft.select({
+        kind: "paytable",
+        id: payKey({ symbolId: next.symbolId, count: next.count }),
+      });
+    },
+  });
 }
 
 function DefaultIncrement({
@@ -64,58 +243,48 @@ function DefaultIncrement({
   restoreFocus: RefObject<boolean>;
 }) {
   const pending = useStudioValue(draft.pending);
-  const [input, setInput] = useState(initial);
-  const [editing, setEditing] = useState(false);
-  const [error, setError] = useState("");
-  function resetInput() {
-    setInput(initial);
-    setEditing(false);
-    setError("");
-  }
+  const store = defaultIncrementState(draft);
+  const stored = useStudioValue(store.state);
+  const editing = stored !== undefined && stored.modeId === modeId;
+  const input = editing ? stored.input : initial;
+  const error = editing ? stored.error : "";
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  useRevealField(editing, stored?.revealNonce, () => inputRef.current);
+
   function reset() {
     restoreFocus.current = true;
-    resetInput();
-    draft.setPending(false);
+    draft.discardPending();
   }
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (readOnly) return;
-    try {
-      draft.edit(
-        modeEditLabel(
-          draft.revision.get().value,
-          modeId,
-          "Set default pay increment",
-        ),
-        (value) =>
-          editModeSection(value, modeId, "paytable", (modeDraft) =>
-            setDefaultIncrement(modeDraft, input),
-          ),
-      );
-      reset();
-    } catch (error) {
-      if (!(error instanceof Error)) throw error;
-      setError(error.message);
+    if (applyPendingDefaultIncrement(draft)) {
+      restoreFocus.current = true;
     }
   }
   return (
-    <form className="studio-pay-default studio-symbol-form" onSubmit={submit}>
+    <form
+      className="studio-pay-default studio-symbol-form"
+      noValidate
+      onSubmit={submit}
+    >
       <label>
         Default increment ×
         <input
           ref={(element) => {
+            inputRef.current = element;
             if (element && restoreFocus.current) {
               element.focus();
               restoreFocus.current = false;
             }
           }}
           inputMode="decimal"
+          aria-invalid={error ? true : undefined}
           value={input}
           disabled={readOnly || (pending && !editing)}
           onChange={(event) => {
-            setInput(event.currentTarget.value);
-            setEditing(true);
-            draft.setPending(true, "game", resetInput);
+            stageDefaultIncrement(draft, modeId, event.currentTarget.value);
           }}
         />
       </label>
@@ -170,18 +339,19 @@ function PayFields({
   const cell = { symbolId: symbol.id, count };
   const current = readPayCell(value, cell);
   const basis = current.amount ?? current.rule?.previous ?? current.increment;
-  const [policy, setPolicy] = useState<PayPolicy>(current.policy);
-  const [preference, setPreference] = useState<"amount" | "ratio">(
-    current.rule?.ratio ? "ratio" : "amount",
-  );
-  const [editing, setEditing] = useState(false);
-  const [error, setError] = useState("");
-  const [resetKey, setResetKey] = useState(0);
+  const store = payAwardState(draft);
+  const stored = useStudioValue(store.state);
+  const editing =
+    stored !== undefined &&
+    stored.modeId === resolved.modeId &&
+    stored.symbolId === symbol.id &&
+    stored.count === count;
   const pending = useStudioValue(draft.pending);
   const fit = fitSession(draft);
   const searching =
     useStudioSelector(fit.state, (state) => state.kind === "running") ||
     useStudioSelector(fit.geneticState, (state) => state.kind === "running");
+  const formRef = useRef<HTMLFormElement>(null);
   const amountInput = useRef<HTMLInputElement>(null);
   const focusAmountOnMount = useRef(false);
   const focusMinimum = useRef(false);
@@ -194,10 +364,32 @@ function PayFields({
     (inherited === current.increment ? "" : current.increment);
   const initialMin = current.rule?.min ?? basis;
   const initialMax = current.rule?.max ?? basis;
-  const [increment, setIncrement] = useState(initialOverride);
-  const [min, setMin] = useState(initialMin);
-  const [max, setMax] = useState(initialMax);
-  const [selectedAward, setSelectedAward] = useState(basis);
+  const initialPreference: "amount" | "ratio" = current.rule?.ratio
+    ? "ratio"
+    : "amount";
+  const initialIndependent = current.rule?.independent === true;
+  function defaultAmountFor(
+    nextPolicy: PayPolicy,
+    nextPreference: "amount" | "ratio",
+  ) {
+    if (nextPolicy === "Preferred") {
+      return nextPreference === "ratio"
+        ? (current.rule?.ratio ?? "2")
+        : (current.rule?.target ?? basis);
+    }
+    return basis;
+  }
+  const policy = editing ? stored.policy : current.policy;
+  const preference = editing ? stored.preference : initialPreference;
+  const increment = editing ? stored.increment : initialOverride;
+  const min = editing ? stored.min : initialMin;
+  const max = editing ? stored.max : initialMax;
+  const selectedAward = editing
+    ? stored.amount
+    : defaultAmountFor(current.policy, initialPreference);
+  const independent = editing ? stored.independent : initialIndependent;
+  const error = editing ? stored.error : "";
+  const errorField = editing ? stored.errorField : undefined;
   const effectiveStep = increment.trim() || inherited;
   const stepSize = Number(effectiveStep);
   const numericBasis = Number(basis);
@@ -210,9 +402,6 @@ function PayFields({
     sliderSteps,
     Math.max(1, Math.round(Number(selectedAward || basis) / stepSize) || 1),
   );
-  const [independent, setIndependent] = useState(
-    current.rule?.independent === true,
-  );
   const input = { policy, increment, min, max, preference, independent };
   let boundsError = "";
   let movedAward: string | undefined;
@@ -221,11 +410,17 @@ function PayFields({
       const next = editPay(value, cell, { ...input, amount: "" });
       const { amount } = readPayCell(next, cell);
       if (amount !== current.amount) movedAward = amount;
-    } catch (error) {
-      if (!(error instanceof Error)) throw error;
-      boundsError = error.message;
+    } catch (cause) {
+      if (!(cause instanceof Error)) throw cause;
+      boundsError = cause.message;
     }
   }
+
+  useRevealField(editing, stored?.revealNonce, () =>
+    formRef.current?.querySelector<HTMLElement>(
+      `[data-pay-field="${stored?.errorField ?? "amount"}"]`,
+    ),
+  );
 
   const support = geneticGeneSupport(draft.revision.get().value);
   const fitBlocked = support.blockedReason;
@@ -235,60 +430,52 @@ function PayFields({
     Boolean(available?.includes("optimize")) &&
     support.awards;
 
-  function resetState() {
-    policyBeforeLock.current = null;
-    setPolicy(current.policy);
-    setIncrement(initialOverride);
-    setMin(initialMin);
-    setMax(initialMax);
-    setSelectedAward(basis);
-    setIndependent(current.rule?.independent === true);
-    setPreference(current.rule?.ratio ? "ratio" : "amount");
-    setEditing(false);
-    setError("");
-    setResetKey((previous) => previous + 1);
-  }
-
-  function touch() {
+  function patchPending(
+    patch: Partial<
+      Pick<
+        PayAwardPending,
+        | "policy"
+        | "preference"
+        | "amount"
+        | "increment"
+        | "min"
+        | "max"
+        | "independent"
+      >
+    >,
+  ) {
     if (readOnly) return;
-    setEditing(true);
-    draft.setPending(true, "game", resetState);
-    setError("");
+    const next: PayAwardPending = {
+      modeId: resolved.modeId,
+      symbolId: symbol.id,
+      symbolName: symbol.name,
+      count,
+      policy: patch.policy ?? policy,
+      preference: patch.preference ?? preference,
+      amount: patch.amount ?? selectedAward,
+      increment: patch.increment ?? increment,
+      min: patch.min ?? min,
+      max: patch.max ?? max,
+      independent: patch.independent ?? independent,
+      error: "",
+      errorField: undefined,
+      revealNonce: stored?.revealNonce ?? 0,
+    };
+    stagePayAward(draft, next);
   }
 
   function reset() {
+    policyBeforeLock.current = null;
     restoreFocus.current = true;
-    resetState();
-    draft.setPending(false);
+    draft.discardPending();
   }
 
   function apply(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (readOnly) return;
-    const form = new FormData(event.currentTarget);
-    try {
-      draft.edit(
-        modeEditLabel(
-          draft.revision.get().value,
-          resolved.modeId,
-          `Edit ${symbol.name} · ${count} matches`,
-        ),
-        (currentDraft) =>
-          editModeSection(
-            currentDraft,
-            resolved.modeId,
-            "paytable",
-            (modeDraft) =>
-              editPay(modeDraft, cell, {
-                ...input,
-                amount: field(form, "amount"),
-              }),
-          ),
-      );
-      reset();
-    } catch (error) {
-      if (!(error instanceof Error)) throw error;
-      setError(error.message);
+    if (applyPendingPayAward(draft)) {
+      policyBeforeLock.current = null;
+      restoreFocus.current = true;
     }
   }
 
@@ -314,17 +501,18 @@ function PayFields({
               }),
           ),
       );
-    } catch (error) {
-      if (!(error instanceof Error)) throw error;
-      setError(error.message);
+    } catch (cause) {
+      if (!(cause instanceof Error)) throw cause;
     }
   }
 
   function lock() {
     policyBeforeLock.current = policy;
     focusAmountOnMount.current = true;
-    setPolicy("Locked");
-    touch();
+    patchPending({
+      policy: "Locked",
+      amount: policy === "Locked" ? selectedAward : basis,
+    });
   }
 
   function toggleLock() {
@@ -338,20 +526,22 @@ function PayFields({
     }
     const restored = policyBeforeLock.current ?? "Auto";
     policyBeforeLock.current = null;
-    setPolicy(restored);
-    setError("");
     if (
       restored === current.policy &&
       increment === initialOverride &&
       min === initialMin &&
       max === initialMax &&
-      independent === (current.rule?.independent === true) &&
-      preference === (current.rule?.ratio ? "ratio" : "amount")
+      independent === initialIndependent &&
+      preference === initialPreference
     ) {
       // Keep the switch mounted and focused when reversing only the lock.
-      setSelectedAward(basis);
-      setEditing(false);
+      store.discard();
       draft.setPending(false);
+    } else {
+      patchPending({
+        policy: restored,
+        amount: defaultAmountFor(restored, preference),
+      });
     }
   }
 
@@ -416,9 +606,9 @@ function PayFields({
         </div>
       )}
       <form
+        ref={formRef}
         className="studio-symbol-form studio-pay-form"
-        key={resetKey}
-        onChange={touch}
+        noValidate
         onSubmit={apply}
       >
         <fieldset disabled={!editable}>
@@ -438,12 +628,14 @@ function PayFields({
                       }}
                       className="studio-pay-multiplier"
                       data-tour="paytable-amount-input"
+                      data-pay-field="amount"
                       data-inspector-entry=""
+                      aria-invalid={errorField === "amount" ? true : undefined}
                       name="amount"
                       inputMode="decimal"
                       value={selectedAward}
                       onChange={(event) =>
-                        setSelectedAward(event.currentTarget.value)
+                        patchPending({ amount: event.currentTarget.value })
                       }
                     />
                   </label>
@@ -466,18 +658,16 @@ function PayFields({
                     aria-valuetext={`${Number((sliderIndex * stepSize).toFixed(6))}×`}
                     data-inspector-entry=""
                     onChange={(event) => {
-                      setSelectedAward(
-                        String(
-                          Number(
-                            (
-                              event.currentTarget.valueAsNumber * stepSize
-                            ).toFixed(6),
-                          ),
+                      const nextAmount = String(
+                        Number(
+                          (
+                            event.currentTarget.valueAsNumber * stepSize
+                          ).toFixed(6),
                         ),
                       );
                       if (policy !== "Locked")
                         policyBeforeLock.current = policy;
-                      setPolicy("Locked");
+                      patchPending({ policy: "Locked", amount: nextAmount });
                     }}
                   />
                 )}
@@ -503,8 +693,7 @@ function PayFields({
                     className="button button-secondary"
                     onClick={() => {
                       focusMinimum.current = true;
-                      setPolicy("Bounded");
-                      touch();
+                      patchPending({ policy: "Bounded" });
                     }}
                   >
                     Set bounds
@@ -529,10 +718,18 @@ function PayFields({
                     }
                   }}
                   data-inspector-entry=""
+                  data-pay-field="min"
+                  aria-invalid={
+                    errorField === "min" || Boolean(boundsError)
+                      ? true
+                      : undefined
+                  }
                   name="min"
                   inputMode="decimal"
                   value={min}
-                  onChange={(event) => setMin(event.currentTarget.value)}
+                  onChange={(event) =>
+                    patchPending({ min: event.currentTarget.value })
+                  }
                 />
               </label>
               {showFooter && <span aria-hidden="true">to</span>}
@@ -542,10 +739,18 @@ function PayFields({
                 </span>
                 <input
                   className="studio-pay-multiplier"
+                  data-pay-field="max"
+                  aria-invalid={
+                    errorField === "max" || Boolean(boundsError)
+                      ? true
+                      : undefined
+                  }
                   name="max"
                   inputMode="decimal"
                   value={max}
-                  onChange={(event) => setMax(event.currentTarget.value)}
+                  onChange={(event) =>
+                    patchPending({ max: event.currentTarget.value })
+                  }
                 />
               </label>
             </div>
@@ -565,8 +770,7 @@ function PayFields({
                     className="button"
                     aria-pressed={effectiveStep === step}
                     onClick={() => {
-                      setIncrement(step);
-                      touch();
+                      patchPending({ increment: step });
                     }}
                   >
                     {step}×
@@ -592,7 +796,12 @@ function PayFields({
                 const selected = payPolicies.find(
                   (option) => option === event.currentTarget.value,
                 );
-                if (selected) setPolicy(selected);
+                if (selected) {
+                  patchPending({
+                    policy: selected,
+                    amount: defaultAmountFor(selected, preference),
+                  });
+                }
               }}
             >
               {payPolicies.map((option) => (
@@ -608,11 +817,14 @@ function PayFields({
               Preference
               <select
                 value={preference}
-                onChange={(event) =>
-                  setPreference(
-                    event.currentTarget.value === "ratio" ? "ratio" : "amount",
-                  )
-                }
+                onChange={(event) => {
+                  const nextPref =
+                    event.currentTarget.value === "ratio" ? "ratio" : "amount";
+                  patchPending({
+                    preference: nextPref,
+                    amount: defaultAmountFor("Preferred", nextPref),
+                  });
+                }}
               >
                 <option value="amount">Award</option>
                 <option value="ratio">Ratio to previous award</option>
@@ -627,7 +839,6 @@ function PayFields({
                   ? "Preferred ratio"
                   : "Preferred award ×"}
               <input
-                key={`${policy}:${preference}`}
                 ref={(element) => {
                   amountInput.current = element;
                   if (element && focusAmountOnMount.current) {
@@ -637,14 +848,13 @@ function PayFields({
                 }}
                 className="studio-pay-multiplier"
                 data-tour="paytable-amount-input"
+                data-pay-field="amount"
+                aria-invalid={errorField === "amount" ? true : undefined}
                 name="amount"
                 inputMode="decimal"
-                defaultValue={
-                  policy === "Locked"
-                    ? basis
-                    : preference === "ratio"
-                      ? (current.rule?.ratio ?? "2")
-                      : (current.rule?.target ?? basis)
+                value={selectedAward}
+                onChange={(event) =>
+                  patchPending({ amount: event.currentTarget.value })
                 }
               />
             </label>
@@ -662,11 +872,7 @@ function PayFields({
                     key={amount}
                     type="button"
                     onClick={() => {
-                      if (showFooter && policy === "Locked")
-                        setSelectedAward(amount);
-                      else if (amountInput.current)
-                        amountInput.current.value = amount;
-                      touch();
+                      patchPending({ amount });
                     }}
                   >
                     {amount}×
@@ -708,10 +914,14 @@ function PayFields({
               Cell increment ×
               <input
                 name="increment"
+                data-pay-field="increment"
+                aria-invalid={errorField === "increment" ? true : undefined}
                 inputMode="decimal"
                 placeholder={inherited}
                 value={increment}
-                onChange={(event) => setIncrement(event.currentTarget.value)}
+                onChange={(event) =>
+                  patchPending({ increment: event.currentTarget.value })
+                }
               />
             </label>
             <small>Leave empty to use the default increment.</small>
@@ -721,7 +931,7 @@ function PayFields({
                   type="checkbox"
                   checked={!independent}
                   onChange={(event) =>
-                    setIndependent(!event.currentTarget.checked)
+                    patchPending({ independent: !event.currentTarget.checked })
                   }
                 />
                 Keep equal awards tied

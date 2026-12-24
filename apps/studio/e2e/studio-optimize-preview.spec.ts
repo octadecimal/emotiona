@@ -11,8 +11,8 @@ import {
 } from "./studio-panels";
 
 async function openOptimizeTuning(page: Page) {
-  const strategy = page.getByRole("button", {
-    name: "Lattice (BFS)",
+  const strategy = page.getByRole("radio", {
+    name: "Step search",
     exact: true,
   });
   if (await strategy.isVisible()) return;
@@ -37,11 +37,11 @@ async function openOptimizeTuning(page: Page) {
 
 async function ensureLatticeScope(page: Page) {
   await openOptimizeTuning(page);
-  const latticeBtn = page.getByRole("button", {
-    name: "Lattice (BFS)",
+  const latticeBtn = page.getByRole("radio", {
+    name: "Step search",
     exact: true,
   });
-  if ((await latticeBtn.getAttribute("aria-pressed")) !== "true") {
+  if ((await latticeBtn.getAttribute("aria-checked")) !== "true") {
     await latticeBtn.click();
   }
 }
@@ -106,7 +106,7 @@ test("fits a short locked reel within its length and stack constraints", async (
   await openUtilityPanel(page, "Inspector");
   await button("Fit arrangement").click();
   await ensureLatticeScope(page);
-  await page.getByLabel("Lattice scope").selectOption("arrangement");
+  await page.getByLabel("Step search scope").selectOption("arrangement");
   await page.getByLabel("Required exact payout").selectOption("0");
   await closePhonePanelSheet(page);
   await page.locator('[data-tour="optimize-run"]').click();
@@ -123,7 +123,7 @@ test("fits a short locked reel within its length and stack constraints", async (
   await openOptimizeTuning(page);
   await page
     .locator('[data-tour="optimize-priority"]')
-    .getByRole("button", { name: "Prioritize hit rate" })
+    .getByRole("radio", { name: "Hit rate" })
     .click();
   await closePhonePanelSheet(page);
   await expect(cand1).toHaveAttribute("aria-pressed", "true");
@@ -163,7 +163,9 @@ test("gives advice for an unavailable feature scope and fits an explicit Free Sp
     .getByRole("button", { name: /^Free Spins/ });
   await openStage(page, "Optimize");
   await ensureLatticeScope(page);
-  await page.getByLabel("Lattice scope").selectOption("feature-distribution");
+  await page
+    .getByLabel("Step search scope")
+    .selectOption("feature-distribution");
   await closePhonePanelSheet(page);
   await expect(
     page.getByText(/override its source with cell weights in Features/u),
@@ -274,7 +276,7 @@ test("reranks real eligible fits without another job or draft edit", async ({
   await openOptimizeTuning(page);
   await page
     .locator('[data-tour="optimize-priority"]')
-    .getByRole("button", { name: "Prioritize fewer edits" })
+    .getByRole("radio", { name: "Fewer edits" })
     .click();
   await closePhonePanelSheet(page);
   await expect.poll(candidateOrder).toEqual(["Candidate 7", "Candidate 49"]);
@@ -284,7 +286,7 @@ test("reranks real eligible fits without another job or draft edit", async ({
   await openOptimizeTuning(page);
   await page
     .locator('[data-tour="optimize-priority"]')
-    .getByRole("button", { name: "Prioritize RTP" })
+    .getByRole("radio", { name: "Prioritize RTP" })
     .click();
   await closePhonePanelSheet(page);
   await expect.poll(candidateOrder).toEqual(["Candidate 49", "Candidate 7"]);
@@ -340,7 +342,7 @@ test("checks a real reel fit and restores the original strip with one undo", asy
   await openUtilityPanel(page, "Inspector");
   await page.getByRole("button", { name: "Fit this reel" }).click();
   await ensureLatticeScope(page);
-  await page.getByLabel("Lattice scope").selectOption("reel");
+  await page.getByLabel("Step search scope").selectOption("reel");
   await closePhonePanelSheet(page);
   await page.locator('[data-tour="optimize-run"]').click();
   await expect(
@@ -430,7 +432,7 @@ test("scopes a comparison to the paytable row and can return to the same targets
     .getByRole("button", { name: "Fit this paytable row" })
     .click();
   await ensureLatticeScope(page);
-  await page.getByLabel("Lattice scope").selectOption("paytable");
+  await page.getByLabel("Step search scope").selectOption("paytable");
   await closePhonePanelSheet(page);
   await page.locator('[data-tour="optimize-run"]').click();
   await expect(
@@ -499,7 +501,7 @@ test("protects applied reel limits and explains the cyclic source requirement", 
     page.getByText(/arrangement limits exclude reel 1 from count changes/u),
   ).toBeVisible();
   await ensureLatticeScope(page);
-  await page.getByLabel("Lattice scope").selectOption("reels");
+  await page.getByLabel("Step search scope").selectOption("reels");
   const reels = page.getByRole("combobox", { name: "Reels", exact: true });
   await expect(reels.getByRole("option", { name: "Reel 1" })).toBeDisabled();
   await expect(reels.getByRole("option", { name: "Reel 2" })).toBeEnabled();
@@ -617,11 +619,15 @@ test("discards an active search when win rules are applied and restores fitting 
       await reelsPanel.getByText("Draw source", { exact: true }).click();
     await source.selectOption("independent");
     await closePhonePanelSheet(page);
-    const weight = page
-      .getByRole("group", { name: "Independent weights" })
-      .getByLabel("Diamond weight");
+    const independentWeights = page.getByRole("group", {
+      name: "Independent weights",
+      exact: true,
+    });
+    const weight = independentWeights.getByLabel("Diamond weight");
     await weight.fill("17");
-    await button("Apply weights").click();
+    await independentWeights
+      .getByRole("button", { name: "Apply weights", exact: true })
+      .click();
     await button("Paytable").click();
     const independentPaytablePanel = await openUtilityPanel(page, "Inspector");
     await expect(

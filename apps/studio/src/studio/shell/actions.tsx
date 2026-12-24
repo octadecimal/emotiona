@@ -1,7 +1,7 @@
 import * as Popover from "@radix-ui/react-popover";
 import { useLayoutEffect } from "react";
 import { signal, useStudioValue } from "../../model/draft";
-import type { StudioDraft } from "../../model/draft";
+import type { PendingEditRegistration, StudioDraft } from "../../model/draft";
 import type {
   EditorProps,
   Stage,
@@ -10,6 +10,30 @@ import type {
   StageActions,
 } from "../../model/registry";
 import { ShellArrowIcon, ShellMoreIcon } from "./icons";
+
+export function pendingTourBlockedMessage(
+  pendingEdit: PendingEditRegistration | undefined,
+): string {
+  if (!pendingEdit) {
+    return "Apply or discard your pending inspector edit before starting a tour.";
+  }
+  return pendingEdit.apply
+    ? `Use ${pendingEdit.apply.label} or ${pendingEdit.discard.label} for your pending ${pendingEdit.name} edit before starting a tour.`
+    : `Use ${pendingEdit.discard.label} for your pending ${pendingEdit.name} edit before starting a tour.`;
+}
+
+export function hasPendingEditRecovery<Draft>(
+  registry: StudioRegistry<Draft>,
+  { draft, available }: Pick<EditorProps<Draft>, "draft" | "available">,
+): boolean {
+  if (!draft.pending.get()) return false;
+  const pendingStage = draft.pendingEditor();
+  if (!pendingStage || !available.includes(pendingStage)) return false;
+  return (
+    draft.pendingEdit.get()?.stage === pendingStage ||
+    registry.editors[pendingStage]?.ownsPendingEdit?.(draft) === true
+  );
+}
 
 export function hasStagePendingRecovery<Draft>(
   registry: StudioRegistry<Draft>,
@@ -20,11 +44,65 @@ export function hasStagePendingRecovery<Draft>(
   }: Pick<EditorProps<Draft>, "draft" | "stage" | "available">,
 ): boolean {
   return (
-    draft.pending.get() &&
     stage !== undefined &&
-    available.includes(stage) &&
     draft.pendingEditor() === stage &&
-    registry.editors[stage]?.ownsPendingEdit?.(draft) === true
+    hasPendingEditRecovery(registry, { draft, available })
+  );
+}
+
+export function PendingEditActions<Draft>({
+  draft,
+  pendingEdit,
+  dockRecovery = false,
+  onResolve,
+  onReject,
+}: {
+  draft: StudioDraft<Draft>;
+  pendingEdit: PendingEditRegistration;
+  dockRecovery?: boolean;
+  onResolve?: () => void;
+  onReject?: (pendingEdit: PendingEditRegistration) => void;
+}) {
+  const { apply, discard, name } = pendingEdit;
+  return (
+    <div
+      className={
+        dockRecovery
+          ? "studio-shell-dock studio-rule-recovery-dock"
+          : "studio-pending-rule-actions"
+      }
+      role="group"
+      aria-label={`Pending ${name} actions`}
+    >
+      {apply?.disabled && apply.reason && <p role="status">{apply.reason}</p>}
+      <button
+        type="button"
+        className="button button-secondary"
+        onClick={() => {
+          draft.discardPending();
+          if (!draft.pending.get()) onResolve?.();
+        }}
+      >
+        {discard.label}
+      </button>
+      {apply && (
+        <button
+          type="button"
+          className="button button-primary"
+          disabled={apply.disabled}
+          onClick={() => {
+            const applied = apply.run();
+            if (applied && !draft.pending.get()) {
+              onResolve?.();
+            } else if (!applied) {
+              onReject?.(pendingEdit);
+            }
+          }}
+        >
+          {apply.label}
+        </button>
+      )}
+    </div>
   );
 }
 
@@ -91,6 +169,7 @@ export function StageActionSlot<Draft>({
   recover = false,
   dockRecovery = false,
   onResolve,
+  onReject,
 }: {
   registry: StudioRegistry<Draft>;
   editorProps: EditorProps<Draft>;
@@ -100,11 +179,13 @@ export function StageActionSlot<Draft>({
   recover?: boolean;
   dockRecovery?: boolean;
   onResolve?: () => void;
+  onReject?: (pendingEdit: PendingEditRegistration) => void;
 }) {
   const { draft } = editorProps;
   useStudioValue(draft.mode);
   useStudioValue(draft.selection);
   const pending = useStudioValue(draft.pending);
+  const pendingEdit = useStudioValue(draft.pendingEdit);
   useStudioValue(draft.revision);
   useStageActionState(
     registry,
@@ -112,12 +193,19 @@ export function StageActionSlot<Draft>({
     playtest ? undefined : editorProps.stage,
   );
   const recovery = hasStagePendingRecovery(registry, editorProps);
+  const registeredRecovery =
+    recover &&
+    recovery &&
+    pendingEdit !== undefined &&
+    pendingEdit.stage === editorProps.stage
+      ? pendingEdit
+      : undefined;
   const actions =
-    playtest || recovery !== recover
+    playtest || recovery !== recover || registeredRecovery
       ? undefined
       : resolveStageActions(registry, editorProps);
   // Playtest renders its stateful Spin and Auto controls in the same dock.
-  const docked = playtest || Boolean(actions);
+  const docked = playtest || Boolean(actions) || Boolean(registeredRecovery);
   useLayoutEffect(() => {
     if ((recover && !dockRecovery) || !phone || !visible) return;
     const root = document.documentElement;
@@ -131,6 +219,17 @@ export function StageActionSlot<Draft>({
       if (playtest) root.style.removeProperty("--studio-dock-height");
     };
   }, [phone, visible, docked, playtest, recover, dockRecovery]);
+  if (registeredRecovery) {
+    return (
+      <PendingEditActions
+        draft={draft}
+        pendingEdit={registeredRecovery}
+        dockRecovery={dockRecovery}
+        {...(onResolve ? { onResolve } : {})}
+        {...(onReject ? { onReject } : {})}
+      />
+    );
+  }
   return actions ? (
     <ActionSlot
       actions={actions}

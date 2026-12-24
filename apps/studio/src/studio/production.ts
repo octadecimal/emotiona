@@ -25,11 +25,6 @@ import { LinesInspector } from "./lines-inspector";
 import { onDemand } from "./on-demand";
 import { ReelScrollMode } from "../editor/reel-scroll-mode";
 import { ShellArrowIcon } from "./shell/icons";
-import {
-  applyPendingWinRules,
-  ownsPendingWinRules,
-  winRulesBuffer,
-} from "../editor/win-rules-editor";
 import { canResetTheme, resetTheme } from "../editor/theme-kit-panel";
 import {
   minimalLines,
@@ -73,36 +68,8 @@ const symbolsEditor = {
     await import("../editor/game-sections.css");
     return SymbolsLibrary;
   }),
-  actionState: winRulesBuffer,
-  ownsPendingEdit: (draft) =>
-    gameView(draft).get() === "Win Rules" && ownsPendingWinRules(draft),
   actions: ({ draft, available, openStage }) => {
     const view = gameView(draft).get();
-    if (view === "Win Rules" && ownsPendingWinRules(draft)) {
-      return {
-        primary: {
-          label: "Apply win rules",
-          disabled:
-            winRulesBuffer(draft)
-              .get()
-              ?.rules.some(
-                ({ priority }) =>
-                  !Number.isInteger(priority) ||
-                  priority < 0 ||
-                  priority > 65535,
-              ) ?? false,
-          onClick: () => applyPendingWinRules(draft),
-        },
-        secondary: [
-          {
-            label: "Discard rule edits",
-            onClick: () => {
-              if (ownsPendingWinRules(draft)) draft.discardPending();
-            },
-          },
-        ],
-      };
-    }
     if (!available.includes("targets")) return;
     let secondary: StageAction | undefined;
     if (view === "Paylines") {

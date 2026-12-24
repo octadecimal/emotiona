@@ -208,7 +208,9 @@ test("syncs master sound, volume, and stage bells with Playtest, Generate, and O
     .getByRole("navigation", { name: "Studio stages" })
     .getByRole("button", { name: "Optimize", exact: true })
     .click();
-  const optimizeBell = page.getByRole("button", { name: "Toggle chimes" });
+  const optimizeBell = page.getByRole("button", { name: /^Chimes /u });
+  // The playback bar, and its bell, appear once a search is running.
+  await page.locator('[data-tour="optimize-run"]').click();
   await expect(optimizeBell).toHaveAttribute("aria-pressed", "false");
   dialog = await openPreferences(page);
   const optimizeSwitch = dialog.getByRole("switch", {
