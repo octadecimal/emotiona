@@ -63,7 +63,7 @@ Only `Depends on` expresses a required prior merge. Each slice owns its named be
 | --- | --- |
 | Actions and status | 1 owns the shared treatment and its listed call sites. 8 owns Refresh, 12 owns the Open cue, 16 owns Features actions and 17 owns feasibility status. |
 | Choice controls | 2 owns the common selection treatment and its listed sites. 6 owns Generate budget cards, 10 owns Optimize tuning choices and 20 owns the mode picker. Use the guide’s existing classes until the common control is available. 3 owns sub-tabs, 3a the shell reset. |
-| History | 4 owns the response, reader, shared types and data adapter. 8 owns the history surface, 5 selection and Generate rows, 11 display names. Recheck all against the same contract fixtures. 27 owns linking and which game each run is said to belong to. 28 owns the match status and actions in Generate, and 28a expiry and Keep on its rows. 8 moves the results of 27 unchanged. |
+| History | 4 owns the response, reader, shared types and data adapter. 8 owns the history surface, 5 selection and Generate rows, 11 display names. Recheck all against the same contract fixtures. 27 owns linking and which game each run is said to belong to. 28 owns the match status and actions in Generate but not the rail’s tick, and 28a expiry and Keep on its rows. 8 moves the results of 27 unchanged. |
 | Rail | 13 owns the Targets percentage in `stageMetas` and figure placement. 23 owns completion evidence and marks in `stage-state.ts`. 24 owns navigation history. |
 | Export | 29 owns the Readiness verdict, the save row, the download action and where a mismatch appears. 31 owns the instructions for sending an archive. 22 owns the PAR sheet, replay and remaining notes. |
 | Pending edits | 30 owns the notice, header and phone actions for every pending edit. 14 and 15 own the fields inside each inspector. |
@@ -471,61 +471,61 @@ Decision 41 aligns Spin and Skip with the [offline verifier’s separate handler
 
 **Proposed: which runs qualify**
 
-- Studio keeps, in memory for each open draft, the ID of every search and sweep point that draft submits while it has no saved game. A run derived from a listed run joins the list: more seeds, reclassified buckets, refined weights or diversity.
-- Leave out Optimize jobs, tour runs, runs only picked from Saved results, and a live search resumed from another draft. Never infer a link from matching math.
-- The server links a listed run only if it belongs to the caller, is not a tour run, is queued, running, paused or still available, and has neither a stored link nor a saved revision. It skips anything else without failing the save, and never moves a run from one game to another.
+- Studio keeps a list of run IDs for the open draft, held above the stages so that leaving a panel or a pending sweep cannot lose it. An ID joins when the draft submits a search or sweep point without a game, including between a failed first save and its retry. A run derived from a listed run joins too: more seeds, reclassified buckets, refined weights or diversity.
+- Leave out tour runs, runs only picked from Saved results, and a live search resumed from another draft. Never infer a link from matching math.
+- The server accepts only the caller’s own Lines generation runs that live [run history](../../crates/emotiona-api/src/jobs/history.sql) would list: driver `lines-generation-v1`, a `generation_runs` row, not a tour run, not purged and not expired. Each must have no saved revision and no link to another game. Optimize jobs share the table, so test that they are refused. No run ever moves between games.
 
 **Proposed: how the link is made**
 
-- The first draft write carries the list as an optional `saveVersionedDraft` field, accepted only at draft version 0 and capped at the 64 jobs an account can retain. Omit it when empty, because the [protocol](../../crates/emotiona-api/src/games/revision_protocol.rs) rejects unknown fields and ordinary saves should keep their shape.
-- Link the runs in the same transaction as the draft, under the same operation ID, and return the linked IDs. Creating the game and writing its draft stay two calls. If the second fails, nothing is linked until the retry.
-- A retry resends its original list, because the receipt covers the whole request. A later attempt with changed edits is a new operation with a fresh list.
-- A run already queued or running at save is linked and finishes in the game. If its submission is still in flight, send its ID in a second owner-only link action, with the same checks, once the server accepts it.
-- A resent search repeats its original request, including whether it named a game. In `enqueue_run_for_game` in the [job store](../../crates/emotiona-api/src/jobs/store.rs), a request that names no game must return its existing run even if a save has since linked it. Today that is a conflict. Naming a different game stays a conflict.
-- Later runs derived from a linked run inherit its game, as they do now.
+- Saving is unchanged. After the first draft write succeeds, Studio calls a new owner-only action that links listed runs to one active game. It is the only way an existing run gains a link. It handles up to 64 IDs, the most jobs an account retains, and reports each as linked, refused or not found.
+- Repeating it is safe: a run already linked to that game counts as linked. Each attempt sends every outstanding ID under a new operation ID. Drop linked and refused IDs. Keep one that is not found only while its submission is unsettled, and send again when it settles.
+- On failure, retry with increasing delays while the game is open. Keep the outstanding IDs in this browser with the game, so opening it here again resumes. Stop when the list is empty or the game is archived or deleted. After three failures, Studio’s existing alert says “Saved, but some results are not attached to this game yet. Studio will keep trying.”
+- A resent search repeats its original request, including whether it named a game. In `enqueue_run_for_game` in the [job store](../../crates/emotiona-api/src/jobs/store.rs), a request that names no game must return its existing run even if it has since been linked. Today that is a conflict. Naming a different game stays one.
+- The API serves Studio’s files, so both ship and roll back together. Only an open tab can differ. An older tab saves as before without linking. A newer tab after a rollback still saves, and treats the unknown action as a failed attempt. No schema change is needed.
 
 **Limits to keep and state**
 
-- Linking changes no quota, reservation, expiry or bookmark. Runs stay owner-only, including when the game is public. Closing or reloading the tab before saving loses the list. Those runs stay account runs until they expire. Do not backfill older runs.
-- An archived or deleted game accepts no links, and duplicates, forks, copies of a shared revision and “save as new game” start with no runs and claim none.
-- Change the delete dialog, which promises that “Pre-save runs” stay intact, to say that runs made before the first save are deleted with the game.
+- Linking changes no quota, reservation, expiry or bookmark. Runs stay owner-only, including when the game is public. Runs derived later from a linked run inherit its game, as now.
+- The list ends if the draft closes before its first save. Reopen draft starts a fresh draft that keeps its chosen name (slice 7) but not the list. Those runs stay account runs until they expire. Do not backfill older runs.
+- Duplicates, forks, copies of a shared revision and “save as new game” start with no runs and claim none. The delete dialog promises that “Pre-save runs” stay intact. Say that runs made before the first save are deleted with the game.
 
-**Saved history** [Run history](../../apps/studio/src/studio/run-history.tsx) reads the revision’s game, so it calls every run without one “Account run · no saved game”, including runs linked to this game. Use the stored link and Generate’s labels: This game, Other game and Account run. Show “No generation runs for this draft yet” only when none is linked. This amends slice 4’s rule that kept revision provenance for the filter and label. Keep revision-only runs available for manual review. After the save, refresh history and Export readiness in place, keeping the current selection.
+**Saved history** [Run history](../../apps/studio/src/studio/run-history.tsx) decides from the revision’s game, so it calls this game’s linked runs “Account run · no saved game”. Use the stored link: list runs linked to this game as “This game” and unlinked ones as “Account run”, including runs that only name one of this game’s revisions. Leave out runs of other games, which their own history lists. Show “No generation runs for this draft yet” only when none is linked. This amends slice 4’s rule for the filter and label. After linking, refresh history and Export readiness in place and keep the selection.
 
-**Verify** Add `studio-save-journey.spec.ts`, since no spec covers this path. At 1440×900 and 390px, run Quick start, search, Analyze, Export and Save, then reopen in a new browser context. Expect Generated on Home, an unlocked Analyze and Export, an available visual kit, and “This game” in both lists. Test the server for another owner’s, already linked, revision-linked, tour, expired and unknown IDs, an over-long list, a replayed save, a failed draft write, and a save during a running, paused or in-flight search. Test extension after save, the resend conflict, and deletion with bookmarks and packages. Update the delete-dialog assertion in `saved-history.test.tsx` and the labels in the run history tests.
+**Verify** Add `studio-save-journey.spec.ts`, since no spec covers this path. At 1440×900 and 390px, run Quick start, search, Analyze, Export and Save, then reopen in a new browser context. Expect Generated on Home, unlocked Analyze and Export, an available visual kit, and “This game” in both lists. Repeat once from a named Minimal game. Test the action with Optimize, tour, purged, expired, linked, revision-linked, unknown and other owners’ IDs, 65 IDs, and an archived game. Test a failed save followed by another search, a save during a running, paused or unsettled search or sweep, a lost link response, a closed tab, an older server, the resend, and deletion with bookmarks and packages. Update the dialog assertion in `saved-history.test.tsx` and the run history tests.
 
 ### Slice 28: Generate says whether its result is current
 
 - **Status:** proposed
 
-**Outcome** Generate’s badge, header and rows describe the draft as it is now. Observed: changing a Targets preset after a run leaves “Matching result” and offers only Budget and Analyze result. The rail’s Generate tick clears correctly. A finished run’s row says “Running” until the panel reopens. Finished vessels read “Filling” under “Quotas filled”.
+**Outcome** Generate’s badge and header describe the draft as it is now. Observed: changing a Targets preset after a run leaves “Matching result” and offers only Budget and Analyze result. A finished run’s row says “Running” until the panel reopens. Finished vessels read “Filling” under “Quotas filled”.
 
 **Changes for members** After an edit that changes the math or payout plan, the result is marked as earlier and Search again becomes the main action. Undoing the edit restores the match.
 
 The slice covers:
 
-- Compare the selected run with the draft on every committed edit, using the check in [stage state](../../apps/studio/src/studio/shell/stage-state.ts) that already drives the rail. Selection sets `linkedMatch` once and never rechecks it. While checking, show neither a match nor a mismatch.
-- **Proposed** status for a mismatch: “Earlier version”, with “This result is from an earlier version of this game. Search again to update it.” Keep the selection and its evidence.
-- **Proposed** actions: when the result does not match, Search again is primary and Analyze result secondary. When it matches, keep slice 5’s order. This narrows slice 5’s rule to matching results. The header after a run in the same session lacks Search again altogether, although the saved-result header has it. Add it in the existing slot. Phones show only the primary action, so a mismatch must make that Search again. Analyze stays reachable from the stage bar.
+- One rule for the badge and header, reusing the comparison in the [run draft notice](../../apps/studio/src/runs/draft-notice.tsx): matches, changed, or unconfirmed when either payout plan is unknown. Apply it on every committed edit to the run Generate shows. That is the finished search on screen, even though Studio has not selected it yet, or else the selected run. Replace the `linkedMatch` flag, which is set at selection and never rechecked, for these two uses.
+- **Proposed** badge, for a run linked to this game: “Matching result” when it matches, “Earlier version” when it changed, otherwise “This game”. Other runs keep “Other game”, “Account run” or no badge, whatever they match. Add no explanatory sentence.
+- **Proposed** actions, whichever game the run came from: when it is changed or unconfirmed, Search again is primary and Analyze result secondary. While checking, keep the current order. When it matches, keep slice 5’s order, or the shortfall recovery actions. This narrows slice 5’s rule. The header after a run in the same session lacks Search again altogether, so add it in the slot the saved-result header uses. Phones show only the primary action. Analyze stays reachable from the stage bar.
+- With complete-round targets, Studio withholds Search again because searches cover payout targets only. There, make the existing “Review payout-only launch” primary instead, at every width. It opens the search settings and their confirmation.
 - Refresh history when a search finishes, fails, pauses or stops, so its row changes in place.
 - **Proposed** wording: use “Filling” only while a search or its replay runs. Afterward say “Full”, “Minimum met” or “Below minimum”, in vessels, phone rows, the bucket inspector and screen-reader text. Remove “~15s choreographed demo” from the idle page.
 
-This changes wording and button order within existing slots, so it needs no mockup under Decision 10. Slice 23 still owns stage marks.
+This changes wording and button order within existing slots, so it needs no mockup under Decision 10. It leaves the rail alone. The rail’s Generate tick uses a looser comparison and can differ until slice 23.
 
-**Verify** In `generation-service`, `live-generation` and `full-workflow`, finish a run, change a preset, undo, redo and search again, at 1440×900 and 390px. Cover a locked award, an edit during a search, a wager change, a result from another game, shortfall, pause and Stop. The badge, header and rail must agree after each step. Update expectations that Analyze stays primary after an edit, and any that read “Filling” on a finished run.
+**Verify** In `generation-service`, `live-generation` and `full-workflow`, at 1440×900 and 390px, finish a run and, before opening Analyze, change a preset, undo, redo and search again. Repeat with a reopened result. Cover an edit during a search, a wager change, an unknown plan, complete-round targets, results from another game and no game, shortfall, pause and Stop. The badge and header must agree after each step.
 
 ### Slice 28a: See and stop a result expiring
 
 - **Status:** proposed
-- **Gates:** Owner approves the Saved results mockup, including the Keep action, the expiry wording and what Home says once every result has expired.
+- **Gates:** Owner approves the Saved results mockup, including the Keep action and expiry wording.
 
-**Outcome** Nobody loses a result to a deadline they never saw. Generate’s rows show no deadline of their own, only “24h retention” above the list. The bookmark that prevents expiry exists only in Saved history. Read in the code, not observed: once a game’s unbookmarked results expire, Home returns it to Draft.
+**Outcome** Nobody loses a result to a deadline they never saw. Generate’s rows show no deadline of their own, only “24h retention” above the list. The bookmark that prevents expiry exists only in Saved history.
 
-**Changes for members** Propose an expiry such as “Expires in 5 hours” on each unbookmarked row, and a Keep action that sets the same bookmark as Saved history. A kept row says so and can be released. Explain that bookmarks still count toward storage. On Home, propose telling an expired result apart from a game that never had one. Change no retention period or quota.
+**Changes for members** Propose an expiry such as “Expires in 5 hours” on each unbookmarked row, and a Keep action that sets the same bookmark as Saved history. A kept row says so and can be released. Explain that bookmarks still count toward storage. Change no retention period or quota. Slice 8 keeps the bookmark in Saved history.
 
-This is separate from 28 because it adds controls to the rows. Slice 8 keeps the bookmark in Saved history, and slice 12 the Home table layout.
+Home still returns a game to Draft once its results expire. Saying “expired” there would need a new stored marker, because expired history keeps only 256 rows per account, so it is out of scope.
 
-**Verify** In `generation-service`, `saved-history` and `welcome`, keep and release a result from either place, let an unkept one expire, and hit the storage limit. Check failure and retry, a row that expires while open, the Home state afterward, and 390px touch targets.
+**Verify** In `generation-service` and `saved-history`, keep and release a result from either place, let an unkept one expire, and hit the storage limit. Check failure and retry, a row that expires while open, and 390px touch targets.
 
 ### Slice 29: An Export verdict that agrees with its button
 
@@ -534,20 +534,18 @@ This is separate from 28 because it adds controls to the rows. Slice 8 keeps the
 
 **Outcome** The verdict, its cause and the button tell one story. Observed: an unsaved draft shows “Verified · Mandatory checks passed” beside a disabled “Verify and download”. The cause is the sixth row. After the payout plan changes, the headline stays “Verified” and the notice is last on the page.
 
-**Changes for members** Keep the evidence result, add whether it can be downloaded and whether it matches the draft, and put the reason beside the button. The [verdict](../../apps/studio/src/export/readiness.tsx) reads only the run’s own checks. The mockup should propose these states:
+**Changes for members** Build the [verdict](../../apps/studio/src/export/readiness.tsx) from three independent facts, in this order. First come the run’s own checks: Verified, Incomplete or Invalid, as now. Next comes its match with the draft, unsaved edits included. Propose “for an earlier plan” when only the payout plan changed, “for an earlier version” when the math changed, and a plain note when Studio cannot confirm. Offer Generate beside it. A mismatch never blocks downloading the earlier result. Last comes what the draft still needs, as “Save to download”. The button shows the first that applies, with its reason beside it:
 
-| State | Proposed verdict | Proposed action |
-| --- | --- | --- |
-| Saved and matching | Verified | Verify and download |
-| Never saved, or unsaved edits | Verified · Save to download | Save and download |
-| Payout plan changed since the run | Verified for an earlier plan | Download the earlier result, or go to Generate |
-| Math changed since the run | Verified for an earlier version | Download the earlier result, or go to Generate |
-| Save conflict or pending edit | Verified, with the blocker | Resolve that blocker first |
-| Checks missing or failed | Incomplete or Invalid, as now | Go to Generate |
+| Condition | Proposed action |
+| --- | --- |
+| Pending edit or save conflict | Resolve it |
+| Checks block the chosen package | Go to Generate. An Incomplete run can still download its Development package |
+| Never saved, or unsaved edits | Save and download |
+| Otherwise | Verify and download |
 
-Save and download runs the normal save, then the existing server check and download. If the save fails, do not download. If the check fails, keep the save and offer Retry. The rule that a download needs a saved draft stays, as do all [checks before download](../studio-design/math.md#required-checks-before-download). Move the mismatch notice beside the verdict. Never say a mismatched result verifies the current draft.
+Save and download needs a save that reports saved, failed or needs review, since today’s Export save returns nothing. Fix the run, package type and options when it is pressed. Download only after saved, and do not let the refresh after saving or linking cancel it. If the save fails, stop. If the check fails, keep the save and offer Retry. A download still needs a saved draft, and the [checks before download](../studio-design/math.md#required-checks-before-download) stay.
 
-**Verify** In `feature-export`, `generation-service` and `showcase-starters`, take each state through desktop and the phone dock. Test a failed save, a conflict, a repeated click and undo back to a match. `feature-export` expects “Verified” with “Draft not saved” and a disabled download until Save. Replace that with the combined action. Reopen the downloaded package. With 27, a first save made here must also link the run.
+**Verify** In `feature-export`, `generation-service` and `showcase-starters`, cover each action and their combinations on desktop and the phone dock, above all unsaved with a changed plan, and unsaved with Development only. Test a failed save, a conflict, a repeated click, an edit during the save, and undo back to a match. `feature-export` expects a disabled download until Save. Replace that with the combined action. Reopen the package. With 27, a first save made here must also link the run.
 
 ### Slice 30: A way out of every pending edit
 
@@ -555,7 +553,7 @@ Save and download runs the normal save, then the existing server check and downl
 
 **Outcome** Every unapplied edit can be finished or dropped from where it blocks. Observed: one nudge of a paytable award disables Continue, Playtest and every Targets control. The notice says “Return to Game to finish the unapplied edit.” and offers nothing to press.
 
-**Changes for members** The notice shown on other stages gains Apply and Discard, and the header of the edit’s own stage shows the same pair (Decision 7). This reuses the Win rules treatment that slice 3a shipped, so it needs no new mockup.
+**Changes for members** The notice on other stages gains Apply and Discard, and the edit’s own stage shows the same pair by its header (Decision 7). Both places exist, so this needs no new mockup. On other stages, the notice card already holds a Discard button when the edit’s stage is unavailable. Put the pair there, in the group Win rules uses. At 390px it sits under the text, left-aligned, 44px high, and wraps. On its own stage, use slice 3a’s places: below the desktop heading, inside the phone sheet, or in the phone dock when the sheet is closed.
 
 **Proposed** treatment for each kind of pending edit, covering every owner in Studio today:
 
@@ -568,13 +566,12 @@ Save and download runs the normal save, then the existing server check and downl
 
 The slice covers:
 
-- Each editor registers its own apply and discard alongside `setPending`. The [shell](../../apps/studio/src/studio/shell.tsx) calls them and never duplicates validation. Today only Win rules offers both, and the Targets mix registers no discard.
-- A successful Apply is one undo step, keeps the current stage and clears the notice. A rejected one opens the field with its error, focuses it and keeps the edit. Discard restores the last applied value without an undo step.
-- Give the other editors the protection Win rules has: the inspector stays mounted, dismissal waits for a choice, and rotating keeps the edit. This extends Decision 4 beyond Win rules.
-- On phones, use the existing places: below the field inside the sheet, or in the dock when the sheet is closed. Keep 44px targets.
-- Name the edit in the notice, accessible label and help text, which now mention only Win rules and Priority. Point the “before starting a tour” message at the same actions.
+- Each editor registers apply, discard and its typed input with the pending edit. The input must not depend on a mounted form. The [shell](../../apps/studio/src/studio/shell.tsx) calls them and never duplicates validation.
+- Rotating, resizing, closing a panel or changing stage never drops a pending edit. Today, switching to the phone layout from another stage discards it, because recovery looks at the open stage. Look at the edit’s own stage instead.
+- **Proposed:** extend Decision 4 to these edits, so dismissing their Inspector also waits for Apply or Discard.
+- A successful Apply is one undo step, keeps the current stage and clears the notice. A rejected Apply returns where the problem is. Studio opens that stage, section, Inspector or phone sheet, and any closed disclosure, then focuses the field with its error in the page. Validate the typed input, not a hidden form, so no browser bubble is needed. Discard restores the last applied value without an undo step. Name the edit in the notice, accessible label and help text, which now mention only Win rules and Priority. Point the “before starting a tour” message at the same actions.
 
-**Verify** In `lines-journey`, `reels-preview`, `symbols-preview`, `targets-preview`, `paths-preview` and `shell`, apply and discard each kind from its own stage and from another, at 1440×900 and 390px. Cover out-of-range input, a mode change, undo, Back, rotation, Save and a tour start. Update the notice text in `paytable.test.tsx`. Keep `paytable-apply` and other tour targets working in `tour`.
+**Verify** In `lines-journey`, `reels-preview`, `symbols-preview`, `targets-preview`, `paths-preview` and `shell`, apply and discard each kind from its own stage and from another, at 1440×900 and 390px. Reject an Apply from another stage for each kind, including one inside a closed disclosure. Rotate both ways on both stages. Cover a mode change, undo, Back, Save and a tour start. Update the notice text in `paytable.test.tsx`. Keep `paytable-apply` and other tour targets working in `tour`.
 
 ### Slice 31: Share a game and send its evidence
 
@@ -585,15 +582,16 @@ The slice covers:
 
 **Changes for members** Propose a Share action for saved games that opens a dialog:
 
-- Name and share the current version in one step, or pick an existing revision. Unsaved, pending and archived games explain what to do first.
-- Say who can open the link, and that it holds the design and artwork, not results (Decision 8). Keep the confirmation before a game becomes public, including its notice about original Studio results.
+- Name and share the current version, or pick an existing revision. If the current saved version already has a revision, offer that one first. Never-saved, pending and archived games explain what to do first.
+- Before anything is written, say who can open the link, that it holds the design and artwork, not results (Decision 8), and that it shows the game’s name, later renames and the owner’s username. Keep the notice about original Studio results. Canceling here changes nothing.
+- Confirming saves unsaved edits, names the revision, makes the game public, then shares it. These are separate requests. Stop at the first failure, say what is already done, and resume there with the same operation and revision. A retry never names a second revision.
 - Show the link with Copy link and its feedback, and a selectable link if copying is blocked. Keep Stop sharing and Make private, and their effects.
 
-For the recipient, show the game’s name, revision and owner before they copy, with a sentence that results are not included. Propose showing the owner’s username. The [public games list](../../crates/emotiona-api/src/games/store/read.rs) already returns title and username to signed-in members, but a shared revision returns neither, so its response must add them. Return them only while the revision is shared, and never an email. Title the copy after the game and keep the revision name as its origin.
+For the recipient, show the game’s name, revision and owner before they copy, with a sentence that results are not included. Propose showing the owner’s username. The [public games list](../../crates/emotiona-api/src/games/store/read.rs) already returns title and username to signed-in members, but a shared revision returns neither. Add them to its response only while that revision is shared, also when the owner reads it, and never an email. Title the copy after the game and keep the revision name as its origin.
 
 In Export, explain how to send evidence: download the archive, send the file, and send the `/verify` link. Name the three identities to compare in both places: math, payout plan and run hash. Use one set of names, since Export says “Frozen payout plan” where the verifier says `planHash`. Any verifier wording change is part of this review. Do not build a combined link or upload archives.
 
-**Verify** In `saved-history`, `saved-game-lifecycle.spec.ts` and `consumer-verifier.spec.ts`, use two accounts to share, copy, revoke, reopen a revoked link and make the game private. Cover a lost response, blocked clipboard, long names, a rename after sharing and an archived game. Confirm a recipient never receives runs or an email. Check that the copy has the game’s name and no runs. Follow the Export instructions with a real archive and match all three identities. Repeat at 390px.
+**Verify** In `saved-history`, `saved-game-lifecycle.spec.ts` and `consumer-verifier.spec.ts`, use two accounts to share, copy, revoke, reopen a revoked link and make the game private. Share with unsaved edits and check the recipient gets them. Fail each step, lose its response, and close and reopen the dialog, expecting one revision. Cover a blocked clipboard, long names, a rename after sharing and an archived game. Confirm a recipient never receives runs or an email, and an unshared revision returns no title or username. Check the copy’s name and that it has no runs. Follow the Export instructions with a real archive and match all three identities. Repeat at 390px.
 
 ### Slice 32: A live tour that starts where it says
 
@@ -603,19 +601,18 @@ In Export, explain how to send evidence: download the archive, send the file, an
 
 **Changes for members** **Proposed** order, moving only the five Game steps: Playtest (1 step), Game (5), Targets (2), Optimize (3), Generate (3), Analyze (5), Export (2), then the closing card. The opening on Playtest, the 21 steps and the length of about two minutes stay as decided on Dec 18, 2026.
 
-The move has these consequences in the [tour steps](../../apps/studio/src/tour/quick-tour.ts):
+In the [tour steps](../../apps/studio/src/tour/quick-tour.ts):
 
-- Playtest exits to Game, the last Game step to Targets, and the last Export step to the closing card. Recompute each step’s `remainingSeconds` as the time from that step to the end.
+- Playtest exits to Game. The last Game step now exits to Targets, so on phones it must pin the stage bar and close the sheet first. The last Export step no longer leaves its stage, so drop its exit and pin. Recompute each step’s `remainingSeconds` as the time from that step to the end.
 - Reset the sandbox draft when Targets opens, so Game’s demo edits do not change later steps. Optimize already replaces the draft, and Generate resets it. Returning to Game with Back must still work. The first step’s recovery button becomes “Skip to Game”.
-- Explore sandbox takes its landing from the last step, so it would open Export · Package. **Proposed:** open Game · Overview instead, because exploring starts with editing. Playtest this pool still plays the verified pool, and Analyze and Export still use the search made in Generate.
+- The closing card stays over Export · Package, its new last step. **Proposed:** choosing Explore sandbox moves to Game · Overview, because exploring starts with editing. Make that move in the tour controller, which already sets stages and sections, just before it hands over. The other closing actions do not move. Playtest this pool still plays the verified pool.
 
 **Proposed** names and wording:
 
 - “Live tour” everywhere for this tour, including the closing card, status label and errors. Section tours are called by their section, and the longer walk is the “Full tour”. Rename no internal IDs.
-- “Studio home” for the place, replacing “Welcome” in the tour, the unsaved-changes prompt and the update notice. Keep “Your games” as the page heading.
-- Replace jargon such as “holdout-verified champions” and “pool diversity fitting” with what the viewer sees, and rewrite the closing summary in the new order.
-- Change the sign-in carousel’s “Genetic” label to “Optimize”. Replace the empty list’s offer to “let the tour build one while you watch”, since the tour keeps nothing. Say “Start from a template below, or watch the live tour.”
+- “Studio home” for the place, replacing “Welcome” in the tour, the deleted-game recovery in saved history and the update notice. The unsaved-changes prompt already says it. Keep “Your games” as the page heading.
+- Replace jargon such as “holdout-verified champions” and “pool diversity fitting” with what the viewer sees, and rewrite the closing summary in the new order. Change the sign-in carousel’s “Genetic” label to “Optimize”. Replace the empty list’s offer to “let the tour build one while you watch”, since the tour keeps nothing. Say “Start from a template below, or watch the live tour.”
 
 No layout changes, so no mockup is needed. Update the [tour guide](../studio-design/guided-tour.md) and the tour line in the [Studio design guide](../studio-design/README.md).
 
-**Verify** Run `tour` through all 21 steps with autoplay, Next, Back and reduced motion, at 1440×900 and 390px, including a failed first run, a pending edit and each closing action. Update the step order, numbers, targets and names in `catalog.test.ts`, `controller.test.tsx` and `studio-tour.spec.ts`, and names in the Home, sign-in and release update tests. Check that nothing visible still says Quick tour, Guided tour or Welcome for these. Confirm that the tour leaves the member’s drafts and runs untouched.
+**Verify** Run `tour` through all 21 steps with autoplay, Next, Back and reduced motion, at 1440×900 and 390px, including the phone move from Game to Targets, a failed first run, a pending edit and each closing action. Update the step order, numbers, targets and names in `catalog.test.ts`, `controller.test.tsx` and `studio-tour.spec.ts`, and names in the Home, sign-in, saved history and release update tests. Check that nothing visible still says Quick tour, Guided tour or Welcome for these. Confirm that the tour leaves the member’s drafts and runs untouched.
