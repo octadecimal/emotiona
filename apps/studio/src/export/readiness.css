@@ -469,9 +469,14 @@
   justify-content: center;
 }
 
+/* The shell clears the page by this height, so the taller dock raises it. */
+:root:has(.studio-shell-dock .studio-export-action-reason) {
+  --studio-dock-height: 90px;
+}
+
 .studio-shell-dock:has(.studio-export-action-reason) {
   flex-wrap: wrap;
-  height: auto;
+  align-content: center;
   row-gap: 6px;
   padding-block: 8px 10px;
 }

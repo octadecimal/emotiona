@@ -244,6 +244,17 @@ test("replays Free Spins and a capped cascade from signed-in Studio downloads", 
   const saveAndDownload = button(page, "Save and download");
   await expect(verdict.getByText("Save to download")).toBeVisible();
   await expect(saveAndDownload).toHaveAccessibleDescription("Never saved");
+  if (isPhoneViewport(page)) {
+    // The reason makes the dock taller, so the page must clear all of it.
+    const covered = await page.evaluate(() => {
+      const work = document.querySelector(".studio-preview-work");
+      const dock = document.querySelector(".studio-shell-dock");
+      if (!work || !dock) throw new Error("Expected the Export dock");
+      const clear = Number.parseFloat(getComputedStyle(work).paddingBottom);
+      return dock.getBoundingClientRect().height + 64 - clear;
+    });
+    expect(covered).toBeLessThanOrEqual(0);
+  }
   await button(page, "Package").click();
   await expect(
     page.getByRole("heading", { name: "Save to download" }),
