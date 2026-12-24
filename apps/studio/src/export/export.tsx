@@ -624,6 +624,10 @@ function RunEvidence({
     const controller = new AbortController();
     request.current = controller;
     if (viewSignal.get() === "Package") setInspectorTab("Package");
+    // Set once the check starts, so a later edit is not reported as saved.
+    let checked: typeof value | undefined;
+    const edited = () =>
+      draft.pending.get() || draft.revision.get().value !== checked;
     try {
       if (draftSave) {
         setFlow("saving");
@@ -633,12 +637,18 @@ function RunEvidence({
           setFlow(outcome === "failed" ? "save-failed" : "idle");
           return;
         }
+        // An edit or undo during the save leaves the draft unsaved again.
+        if (draft.dirty.get() || draft.pending.get()) {
+          setFlow("idle");
+          return;
+        }
       }
+      checked = draft.revision.get().value;
       setFlow("checking");
       await downloadPackage(run, owner, kind, options, controller.signal);
       if (controller.signal.aborted) return;
       setVerified(true);
-      setFlow("done");
+      setFlow(edited() ? "idle" : "done");
     } catch (error) {
       if (controller.signal.aborted) return;
       if (
@@ -648,7 +658,7 @@ function RunEvidence({
           [401, 403, 404, 409, 422].includes(error.status))
       )
         invalidate(generationMessage(error));
-      else setFlow("check-failed");
+      else setFlow(edited() ? "idle" : "check-failed");
     } finally {
       if (request.current === controller) request.current = null;
     }
