@@ -169,8 +169,16 @@ Rules:
 
 ### Slice 7: Choose and name a new game
 
-- **Status:** proposed
-- **Gates:** Owner approves the chooser mockup, what blank means and whether direct template starts also ask for a name.
+- **Status:** in progress
+- **Merge:** on green
+
+Picked for a build by the user on Dec 23, 2026. The user asked for the open choices to be decided on their behalf that day. These choices and the [chooser mockup](mockups/studio-desktop-ux/7.html) are the result:
+
+- Blank means a new Minimal game: 5×3 Lines, all six symbols, one payline and no features. It must pass feasibility and generate; otherwise return to the owner.
+- Template cards and Quick start stay one click and do not ask for a name.
+- The chooser opens with 5×3 Lines selected and its name highlighted. The name follows the choice until it is typed over.
+- Only a blank name is invalid, with an 80-character limit. Duplicates are allowed. Rename keeps its own limit.
+- Reopen draft keeps the chosen name for the session.
 
 **Outcome** J4 ([01-home-full](evidence/studio-desktop-ux/shots/01-home-full.png), [02-new-game](evidence/studio-desktop-ux/shots/02-new-game.png)). New game makes the initial choice explicit.
 
