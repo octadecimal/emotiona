@@ -81,7 +81,11 @@ export function tourName(launchId: TourLaunchId): string {
   if (launchId === "quick") return "Live tour";
   if (launchId === "full") return "Full tour";
   const section = tourMenu
-    .flatMap((stage) => [stage, ...stage.children])
+    .flatMap((stage) => [
+      stage,
+      ...(stage.directLeaf ? [stage.directLeaf] : []),
+      ...stage.children,
+    ])
     .find((node) => node.id === launchId);
   return section ? `${section.label} tour` : "Tour";
 }

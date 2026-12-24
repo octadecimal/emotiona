@@ -950,7 +950,7 @@ function TourSession<Draft>({
     status: "preparing",
     visitKey,
     message: current?.step.entry?.requiresRun
-      ? "Preparing verified tour run…"
+      ? "Preparing the tour game…"
       : current?.step.preparingMessage,
   });
 
@@ -1095,7 +1095,7 @@ function TourSession<Draft>({
           setPrepState({
             status: "preparing",
             visitKey: targetVisitKey,
-            message: "Preparing verified tour run…",
+            message: "Preparing the tour game…",
           });
           try {
             await ensureTourSandboxRun(
@@ -1171,7 +1171,7 @@ function TourSession<Draft>({
       status: "preparing",
       visitKey,
       message: current.step.entry?.requiresRun
-        ? "Preparing verified tour run…"
+        ? "Preparing the tour game…"
         : current.step.preparingMessage,
     });
     queueMicrotask(() => {
@@ -1748,7 +1748,7 @@ function TourSession<Draft>({
         ? prepState.message
         : undefined) ??
       (current.step.entry?.requiresRun
-        ? "Preparing verified tour run…"
+        ? "Preparing the tour game…"
         : current.step.preparingMessage) ??
       "Preparing tour step…";
     const loadingCard = (

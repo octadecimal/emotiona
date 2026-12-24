@@ -953,4 +953,7 @@ it("names each tour by what it walks", () => {
   expect(tourName("full")).toBe("Full tour");
   expect(tourName("game")).toBe("Game tour");
   expect(tourName("game:reels")).toBe("Reels tour");
+  expect(tourName("targets:overview")).toBe("Targets tour");
+  expect(tourName("optimize:overview")).toBe("Optimize tour");
+  expect(tourName("generate:overview")).toBe("Generate tour");
 });
