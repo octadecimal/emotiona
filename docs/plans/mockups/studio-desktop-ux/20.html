@@ -1,0 +1,359 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Slice 20: Labelled Game mode</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      :root {
+        --canvas: #0b0f16;
+        --card: #131923;
+        --input: #0c111a;
+        --raised: #1a2230;
+        --hover: #232d3d;
+        --line: #252d39;
+        --strong: #364557;
+        --fg: #f1f5fc;
+        --secondary: #bcc7d8;
+        --muted: #a5b6cc;
+        --action: #68e5ca;
+        --ink: #092622;
+      }
+      body {
+        margin: 0;
+        padding: 24px;
+        background: #05070b;
+        color: var(--fg);
+        font:
+          13px/1.45 "Inter Variable",
+          Inter,
+          system-ui,
+          sans-serif;
+      }
+      .note {
+        color: var(--muted);
+        font-size: 12px;
+        margin: 0 0 8px;
+      }
+      .case {
+        margin: 0 0 28px;
+      }
+      h1 {
+        font-size: 20px;
+        line-height: 26px;
+        letter-spacing: -0.3px;
+        margin: 0;
+      }
+      h2 {
+        font-size: 15px;
+        margin: 0 0 4px;
+      }
+      .frame {
+        background: var(--canvas);
+        border: 1px solid var(--line);
+        overflow: hidden;
+      }
+      .phone {
+        width: 390px;
+      }
+      .phone * {
+        font-size: 14px;
+      }
+      button,
+      select {
+        font-family: inherit;
+        font-size: 13px;
+        line-height: 16px;
+        color: var(--fg);
+      }
+      :focus-visible {
+        outline: 2px solid var(--action);
+        outline-offset: 2px;
+      }
+      .button {
+        height: 32px;
+        padding: 0 12px;
+        border: 1px solid var(--strong);
+        border-radius: 8px;
+        background: var(--raised);
+        font-weight: 550;
+        white-space: nowrap;
+        flex: none;
+      }
+      .primary {
+        background: var(--action);
+        border-color: var(--action);
+        color: var(--ink);
+      }
+      button:disabled,
+      select:disabled {
+        opacity: 0.42;
+      }
+      .ui-segmented {
+        display: inline-flex;
+        gap: 2px;
+        padding: 2px;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: var(--input);
+      }
+      .ui-segmented > button {
+        min-height: 26px;
+        padding: 4px 10px;
+        border: 0;
+        border-radius: 6px;
+        background: transparent;
+        color: var(--muted);
+        font-size: 12px;
+        font-weight: 550;
+        white-space: nowrap;
+      }
+      .ui-segmented > button[aria-checked="true"] {
+        background: var(--raised);
+        color: var(--fg);
+        box-shadow: inset 0 -2px var(--action);
+      }
+      .shead {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 18px 24px 14px;
+      }
+      .title {
+        flex: 1 1 0;
+        min-width: 0;
+      }
+      .sub {
+        margin-top: 2px;
+        color: var(--muted);
+        font-size: 12px;
+        line-height: 16px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .mode {
+        display: flex;
+        flex: 0 1 auto;
+        align-items: center;
+        gap: 8px;
+        min-width: 0;
+      }
+      .label {
+        flex: none;
+        color: var(--muted);
+        font-size: 12px;
+      }
+      select {
+        height: 32px;
+        max-width: 160px;
+        min-width: 96px;
+        padding: 0 10px;
+        border: 1px solid var(--strong);
+        border-radius: 8px;
+        background: var(--input);
+        font-weight: 550;
+        text-overflow: ellipsis;
+      }
+      .phone.shead {
+        padding: 14px;
+      }
+      .phone select {
+        height: 44px;
+        min-width: 0;
+        max-width: none;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Slice 20: Labelled Game mode</h1>
+    <p class="note">
+      Stage header only. Titles, modes and widths are sample data.
+    </p>
+    <section class="case">
+      <h2>One mode</h2>
+      <p class="note">No picker on desktop.</p>
+      <div class="frame shead" style="width: 744px">
+        <div class="title">
+          <h1>Theme</h1>
+          <div class="sub">Orchard Free Spins · 5×3 with Star Free Spins</div>
+        </div>
+        <button type="button" class="button" disabled>
+          Reset to Studio Slate</button
+        ><button type="button" class="button primary">
+          Continue to Targets →
+        </button>
+      </div>
+    </section>
+    <section class="case">
+      <h2>Two short modes</h2>
+      <p class="note">Segments. Header 744px: 1280 wide, both rails open.</p>
+      <div class="frame shead" style="width: 744px">
+        <div class="title">
+          <h1>Theme</h1>
+          <div class="sub">Orchard Free Spins · 5×3 with Star Free Spins</div>
+        </div>
+        <div class="mode">
+          <span class="label" aria-hidden="true">Mode</span>
+          <div class="ui-segmented" role="radiogroup" aria-label="Game mode">
+            <button type="button" role="radio" aria-checked="true">
+              Base game</button
+            ><button type="button" role="radio" aria-checked="false">
+              Free Spins
+            </button>
+          </div>
+        </div>
+        <button type="button" class="button" disabled>
+          Reset to Studio Slate</button
+        ><button type="button" class="button primary">
+          Continue to Targets →
+        </button>
+      </div>
+    </section>
+    <section class="case">
+      <h2>Three short modes</h2>
+      <p class="note">
+        Segments from an 840px header. Below that, the labelled select.
+      </p>
+      <div class="frame shead" style="width: 904px">
+        <div class="title">
+          <h1>Theme</h1>
+          <div class="sub">Orchard Free Spins · 5×3 with Star Free Spins</div>
+        </div>
+        <div class="mode">
+          <span class="label" aria-hidden="true">Mode</span>
+          <div class="ui-segmented" role="radiogroup" aria-label="Game mode">
+            <button type="button" role="radio" aria-checked="true">
+              Base game</button
+            ><button type="button" role="radio" aria-checked="false">
+              Free Spins</button
+            ><button type="button" role="radio" aria-checked="false">
+              Ante Bet
+            </button>
+          </div>
+        </div>
+        <button type="button" class="button" disabled>
+          Reset to Studio Slate</button
+        ><button type="button" class="button primary">
+          Continue to Targets →
+        </button>
+      </div>
+      <br />
+      <div class="frame shead" style="width: 744px">
+        <div class="title">
+          <h1>Theme</h1>
+          <div class="sub">Orchard Free Spins · 5×3 with Star Free Spins</div>
+        </div>
+        <label class="mode"
+          ><span class="label" aria-hidden="true">Mode</span
+          ><select aria-label="Game mode">
+            <option>Base game</option>
+            <option>Free Spins</option>
+            <option>Ante Bet</option>
+          </select></label
+        ><button type="button" class="button" disabled>
+          Reset to Studio Slate</button
+        ><button type="button" class="button primary">
+          Continue to Targets →
+        </button>
+      </div>
+    </section>
+    <section class="case">
+      <h2>Long labels, or four or more modes</h2>
+      <p class="note">Labelled select, capped at 160px.</p>
+      <div class="frame shead" style="width: 744px">
+        <div class="title">
+          <h1>Theme</h1>
+          <div class="sub">Orchard Free Spins · 5×3 with Star Free Spins</div>
+        </div>
+        <label class="mode"
+          ><span class="label" aria-hidden="true">Mode</span
+          ><select aria-label="Game mode">
+            <option>Ante Bet Double Chance</option>
+            <option>Orchard Moonlight Free Spins</option>
+            <option>Base game</option>
+          </select></label
+        ><button type="button" class="button" disabled>
+          Reset to Studio Slate</button
+        ><button type="button" class="button primary">
+          Continue to Targets →
+        </button>
+      </div>
+    </section>
+    <section class="case">
+      <h2>Narrow header</h2>
+      <p class="note">Two modes below 720px use the select.</p>
+      <div class="frame shead" style="width: 684px">
+        <div class="title">
+          <h1>Theme</h1>
+          <div class="sub">Orchard Free Spins · 5×3 with Star Free Spins</div>
+        </div>
+        <label class="mode"
+          ><span class="label" aria-hidden="true">Mode</span
+          ><select aria-label="Game mode">
+            <option>Base game</option>
+            <option>Free Spins</option>
+          </select></label
+        ><button type="button" class="button" disabled>
+          Reset to Studio Slate</button
+        ><button type="button" class="button primary">
+          Continue to Targets →
+        </button>
+      </div>
+    </section>
+    <section class="case">
+      <h2>Pending edit</h2>
+      <p class="note">Picker only: it is disabled, as today.</p>
+      <div class="frame shead" style="width: 744px">
+        <div class="title">
+          <h1>Paytable</h1>
+          <div class="sub">Orchard Free Spins · 5×3 with Star Free Spins</div>
+        </div>
+        <div class="mode">
+          <span class="label" aria-hidden="true">Mode</span>
+          <div class="ui-segmented" role="radiogroup" aria-label="Game mode">
+            <button type="button" role="radio" aria-checked="true" disabled>
+              Base game</button
+            ><button type="button" role="radio" aria-checked="false" disabled>
+              Free Spins
+            </button>
+          </div>
+        </div>
+        <button type="button" class="button primary">
+          Continue to Targets →
+        </button>
+      </div>
+    </section>
+    <section class="case">
+      <h2>390px</h2>
+      <p class="note">
+        Unchanged: a select with no visible label, shown even for one mode.
+      </p>
+      <div class="frame shead phone">
+        <div class="title">
+          <h1>Theme</h1>
+          <div class="sub">Orchard Free Spins · 5×3</div>
+        </div>
+        <select aria-label="Game mode">
+          <option>Base game</option>
+          <option>Free Spins</option>
+        </select>
+      </div>
+    </section>
+
+    <script>
+      document.querySelectorAll("[role=radiogroup]").forEach((g) =>
+        g.addEventListener("click", (e) => {
+          const b = e.target.closest("button");
+          if (!b) return;
+          g.querySelectorAll("button").forEach((x) =>
+            x.setAttribute("aria-checked", String(x === b)),
+          );
+        }),
+      );
+    </script>
+  </body>
+</html>
