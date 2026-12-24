@@ -249,8 +249,7 @@
   font-size: var(--text-label);
 }
 
-.studio-preview .studio-saved-controls label,
-.studio-preview .studio-saved-history > label {
+.studio-preview .studio-saved-controls label {
   display: grid;
   gap: 0.25rem;
   min-width: 0;
@@ -290,34 +289,6 @@
 .studio-preview .studio-saved-controls .ui-field-error,
 .studio-preview .studio-saved-controls .ui-error {
   margin-top: 8px;
-}
-
-.studio-preview .studio-saved-history {
-  display: grid;
-  gap: 0.75rem;
-  flex-basis: 100%;
-  min-width: 0;
-  max-width: 100%;
-  margin-top: 10px;
-  padding-top: 0.75rem;
-  border-top: 1px solid var(--color-line);
-}
-
-.studio-preview .studio-saved-history fieldset {
-  min-width: 0;
-}
-
-.studio-preview .studio-saved-history fieldset label {
-  display: flex;
-  align-items: baseline;
-  flex-direction: row;
-  gap: 0.5rem;
-  color: var(--color-foreground);
-  font-size: var(--text-body);
-}
-
-.studio-preview .studio-run-history {
-  padding-inline-start: 1.25rem;
 }
 
 .studio-preview .studio-run-history dd {

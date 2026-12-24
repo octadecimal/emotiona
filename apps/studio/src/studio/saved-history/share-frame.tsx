@@ -1,14 +1,17 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import type { ReactNode, RefObject } from "react";
+import { CloseIcon } from "../../stage-kit/icons";
 import "./share.css";
 
-/** The Share dialog's window, also shown while its contents load. */
+/** A Studio dialog's window: Share, also while its contents load, and history. */
 export function ShareFrame({
   content,
   heading,
   locked = false,
   onClose,
   restoreFocus,
+  className = "studio-share-dialog",
+  close = false,
   children,
 }: {
   content: RefObject<HTMLDivElement | null>;
@@ -17,6 +20,10 @@ export function ShareFrame({
   locked?: boolean;
   onClose: () => void;
   restoreFocus: () => void;
+  /** Replaces the Share dialog's own look. */
+  className?: string;
+  /** Adds a Close button beside the heading. */
+  close?: boolean;
   children: ReactNode;
 }) {
   return (
@@ -33,7 +40,7 @@ export function ShareFrame({
         />
         <Dialog.Content
           ref={content}
-          className="ui-dialog ui-dialog-sheet studio-share-dialog"
+          className={`ui-dialog ui-dialog-sheet ${className}`}
           data-studio-dialog=""
           aria-describedby={undefined}
           tabIndex={-1}
@@ -49,9 +56,27 @@ export function ShareFrame({
               restoreFocus();
           }}
         >
-          <Dialog.Title className="ui-heading ui-dialog-title">
-            {heading}
-          </Dialog.Title>
+          {close ? (
+            <header>
+              <Dialog.Title className="ui-heading ui-dialog-title">
+                {heading}
+              </Dialog.Title>
+              <button
+                type="button"
+                className="button button-icon"
+                aria-label="Close"
+                title="Close"
+                disabled={locked}
+                onClick={onClose}
+              >
+                <CloseIcon />
+              </button>
+            </header>
+          ) : (
+            <Dialog.Title className="ui-heading ui-dialog-title">
+              {heading}
+            </Dialog.Title>
+          )}
           {children}
         </Dialog.Content>
       </Dialog.Portal>

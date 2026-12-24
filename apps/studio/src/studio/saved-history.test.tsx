@@ -1447,10 +1447,6 @@ describe("a tour that is still loading when a saved game opens", () => {
     return screen.findByRole("button", { name });
   };
   const importDraft = async (user: User) => {
-    const historyBtn = screen.queryByRole("button", { name: "Saved history" });
-    if (historyBtn?.getAttribute("aria-expanded") === "false") {
-      await user.click(historyBtn);
-    }
     await user.click(screen.getByText("Personal library"));
     await user.click(screen.getByText("Import definition or table"));
     fireEvent.change(screen.getByLabelText("Import text"), {
@@ -1504,9 +1500,9 @@ describe("a tour that is still loading when a saved game opens", () => {
       async (user) => {
         await draftMenu(user);
         await click(user, "Saved history");
-        await user.selectOptions(
-          await screen.findByRole("combobox", { name: "Revision" }),
-          REVISION,
+        await user.click(screen.getByRole("tab", { name: "Revisions" }));
+        await user.click(
+          await screen.findByRole("button", { name: /Version/u }),
         );
         return screen.findByRole("button", { name: "Fork revision" });
       },
@@ -2622,10 +2618,6 @@ describe("SavedHistory in-draft lifecycle and cross-tab recovery", () => {
     expect(banner).toHaveTextContent(/deleted in another tab/i);
 
     // PersonalLibrary must omit the dead sourceGameId when saving a template
-    const historyToggle = screen.getByRole("button", { name: "Saved history" });
-    if (historyToggle.getAttribute("aria-expanded") === "false") {
-      await user.click(historyToggle);
-    }
     await user.click(screen.getByText("Personal library"));
     await user.click(
       await screen.findByRole("button", { name: "Save draft as template" }),
@@ -2639,6 +2631,7 @@ describe("SavedHistory in-draft lifecycle and cross-tab recovery", () => {
       (op) => op.type === "saveStudioTemplate",
     );
     expect(templateOp).not.toHaveProperty("sourceGameId");
+    await user.click(screen.getByRole("button", { name: "Close" }));
 
     // Edit draft and choose "Save as new game"
     draft.edit("Surviving edit", (value) => ({
@@ -2659,6 +2652,45 @@ describe("SavedHistory in-draft lifecycle and cross-tab recovery", () => {
       ),
     );
     expect(server.games.get(GAME_NEW)?.editor).toContain("Recovered Gem");
+  });
+
+  it("opens history in a dialog that returns focus, and names why a revision cannot be named", async () => {
+    const user = userEvent.setup();
+    createMockGamesServer([makeGame(GAME_1, "My Slot")]);
+    const { draft } = renderHistory();
+    const row = screen.getByRole("button", { name: "Saved history" });
+    await user.click(row);
+    const dialog = screen.getByRole("dialog", { name: "Saved history" });
+    expect(
+      within(dialog).getByRole("tab", { name: "Draft steps" }),
+    ).toHaveAttribute("aria-selected", "true");
+    await user.click(within(dialog).getByRole("tab", { name: "Revisions" }));
+    const name = within(dialog).getByLabelText("Revision name");
+    expect(name).toHaveAccessibleDescription(
+      "Names version 1, the last saved draft.",
+    );
+    act(() => {
+      draft.edit("Unsaved", (value) => ({
+        ...value,
+        symbols: value.symbols.map((symbol, i) =>
+          i === 0 ? { ...symbol, name: "Dirty Gem" } : symbol,
+        ),
+      }));
+    });
+    expect(name).toHaveAccessibleDescription("Save your changes first.");
+    expect(
+      within(dialog).getByRole("button", { name: "Save draft" }),
+    ).toBeEnabled();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(row).toHaveFocus();
+    await user.click(row);
+    expect(screen.getByRole("tab", { name: "Revisions" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    expect(screen.queryByLabelText("Draft name")).toBeNull();
+    expect(screen.queryByText("Open another Lines draft")).toBeNull();
   });
 
   describe("artwork when saving edits as a new game", () => {
@@ -2951,10 +2983,6 @@ describe("SavedHistory in-draft lifecycle and cross-tab recovery", () => {
         true,
       ),
     );
-    const historyToggle = screen.getByRole("button", { name: "Saved history" });
-    if (historyToggle.getAttribute("aria-expanded") === "false") {
-      await user.click(historyToggle);
-    }
     server.games.delete(GAME_1);
 
     await user.click(screen.getByText("Personal library"));
@@ -2967,9 +2995,14 @@ describe("SavedHistory in-draft lifecycle and cross-tab recovery", () => {
       await screen.findByRole("region", { name: "Deleted draft recovery" }),
     ).toBeVisible();
 
-    // Retrying "Save draft as template" now omits sourceGameId and succeeds
+    // The library closed, so the recovery choices show. Retrying from a
+    // reopened library omits sourceGameId and succeeds.
+    expect(
+      screen.queryByRole("dialog", { name: "Personal library" }),
+    ).toBeNull();
+    await user.click(screen.getByText("Personal library"));
     await user.click(
-      screen.getByRole("button", { name: "Save draft as template" }),
+      await screen.findByRole("button", { name: "Save draft as template" }),
     );
     await waitFor(() => {
       const templateOps = server.operations.filter(

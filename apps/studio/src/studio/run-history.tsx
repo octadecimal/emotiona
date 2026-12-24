@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { fetchAccount, reportUnauthenticated } from "../auth/client";
 import { maxArtifactBytes } from "../runs/client";
 import { readRecord } from "../games/client";
@@ -19,8 +19,23 @@ import {
 import { useGenerationSelection } from "../runs/selection";
 import { useLinkedRuns } from "../runs/draft-runs";
 import { formatRunLabels } from "../runs/run-label";
+import { Skeleton } from "../stage-kit/skeleton";
 
-const bytes = new Intl.NumberFormat(undefined, { style: "unit", unit: "byte" });
+const count = new Intl.NumberFormat("en-US");
+const tenths = new Intl.NumberFormat("en-US", { maximumFractionDigits: 1 });
+
+/** A size in KiB or MiB to one decimal, as [figure, unit]. */
+function size(bytes: number): [string, string] {
+  return bytes < 1024 * 1024
+    ? [tenths.format(bytes / 1024), "KiB"]
+    : [tenths.format(bytes / (1024 * 1024)), "MiB"];
+}
+
+function reservedSummary(reserved: number, quota: number) {
+  const [used, usedUnit] = size(reserved);
+  const [limit, unit] = size(quota);
+  return `${used}${usedUnit === unit ? "" : ` ${usedUnit}`} of ${limit} ${unit} reserved`;
+}
 
 export interface HistoryRunSelection {
   id: string;
@@ -33,7 +48,12 @@ export interface RunHistoryProps {
   draft: LinesDraft;
   gameId: string;
   onVerifiedRun?: (run: HistoryRunSelection) => void;
+  /** Reports a request that a closing view would abandon. */
+  onBusyChange?: ((busy: boolean) => void) | undefined;
 }
+
+const loadFailure =
+  "Run history could not be loaded. Check your connection, then refresh.";
 
 async function verifyArtifact(
   run: HistoryRun,
@@ -72,6 +92,7 @@ export function RunHistory({
   draft,
   gameId,
   onVerifiedRun,
+  onBusyChange,
 }: RunHistoryProps) {
   const [history, setHistory] =
     useState<Awaited<ReturnType<typeof requestHistory>>>();
@@ -93,22 +114,39 @@ export function RunHistory({
     await setRunKept(owner, id, keep);
     reload();
   };
-  const keep =
+  const [keeping, setKeeping] = useState(0);
+  const keepRequest =
     selection?.storage === "memory" ? undefined : (shared?.keepRun ?? keepHere);
+  const keep: KeepRun | undefined =
+    keepRequest &&
+    (async (id, kept) => {
+      setKeeping((value) => value + 1);
+      try {
+        await keepRequest(id, kept);
+      } finally {
+        setKeeping((value) => value - 1);
+      }
+    });
   const [error, setError] = useState("");
   const [active, setActive] = useState<string>();
   const [selectionRequest, setSelectionRequest] = useState<AbortController>();
   useEffect(() => () => selectionRequest?.abort(), [selectionRequest, owner]);
+  const busy = keeping > 0 || active !== undefined;
+  const reportBusy = useRef(onBusyChange);
+  reportBusy.current = onBusyChange;
+  useEffect(() => {
+    reportBusy.current?.(busy);
+    return () => reportBusy.current?.(false);
+  }, [busy]);
   useEffect(() => {
     const abort = new AbortController();
-    const failure = "Run history could not be loaded.";
     void requestHistory(abort.signal).then(
       (next) => {
         setHistory(next);
-        setError((error) => (error === failure ? "" : error));
+        setError((error) => (error === loadFailure ? "" : error));
       },
       () => {
-        if (!abort.signal.aborted) setError(failure);
+        if (!abort.signal.aborted) setError(loadFailure);
       },
     );
     return () => abort.abort();
@@ -189,56 +227,75 @@ export function RunHistory({
         (run.associatedGameId === null &&
           (run.revisionGameId === null || run.revisionGameId === gameId)),
     ) ?? [];
+  const match = (run: HistoryRun) =>
+    !run.available
+      ? "Replay and export are unavailable"
+      : !identity
+        ? "Draft match unknown"
+        : identity.mathHash !== run.math
+          ? "Math changed"
+          : run.target === null
+            ? "Math matches, no saved targets"
+            : identity.targetHash !== run.target
+              ? "Targets changed"
+              : "Matches this draft";
+  const runLabels = formatRunLabels(
+    runs.map((run) => ({
+      id: run.id,
+      createdAt: run.createdAt,
+      seedBudget: run.seeds,
+      state: run.state,
+      available: run.available,
+    })),
+  );
   return (
-    <section aria-label="Run history">
-      <h2>Run history</h2>
-      <button
-        type="button"
-        onClick={() => {
-          setError("");
-          setRefresh((value) => value + 1);
-        }}
-      >
-        Refresh run history
-      </button>
-      {error && <p role="alert">{error}</p>}
+    <section aria-label="Run history" className="studio-runs">
+      <div className="studio-runs-head">
+        <p className="ui-label">
+          {history &&
+            `Results expire ${history.hours} hours after a search ends unless you keep them.`}
+        </p>
+        <button
+          type="button"
+          className="button button-secondary"
+          aria-label="Refresh run history"
+          disabled={!history && !error}
+          onClick={() => {
+            setError("");
+            setRefresh((value) => value + 1);
+          }}
+        >
+          Refresh
+        </button>
+      </div>
+      {error && (
+        <p role="alert" className="studio-runs-error">
+          {error}
+        </p>
+      )}
+      {!history && !error && (
+        <Skeleton rows={3} label="Loading run history" showIcon={false} />
+      )}
       {history && (
         <>
-          <p>
-            {bytes.format(history.bytes)} measured ·{" "}
-            {bytes.format(history.reserved)} reserved
-          </p>
-          <p>
-            Quotas · {bytes.format(history.quota)} per account ·{" "}
-            {bytes.format(history.total)} installation
-          </p>
-          <p>
-            Results expire {history.hours} hours after a search ends unless you
-            keep them.
-          </p>
-          <p>History keeps the latest 256 expired summaries per account.</p>
           {!runs.some(isLinked) && (
-            <p>No generation runs for this draft yet.</p>
+            <p className="ui-label">No generation runs for this draft yet.</p>
           )}
           <ul className="studio-run-history">
-            {(() => {
-              const runLabels = formatRunLabels(
-                runs.map((run) => ({
-                  id: run.id,
-                  createdAt: run.createdAt,
-                  seedBudget: run.seeds,
-                  state: run.state,
-                  available: run.available,
-                })),
-              );
-              return runs.map((run) => (
-                <li key={run.id}>
-                  <details>
-                    <summary>
-                      {isLinked(run) ? "This game · " : "Account run · "}
-                      {runLabels.get(run.id) ?? run.id.slice(0, 8)} ·{" "}
-                      {run.cursor}/{run.seeds} seeds
-                    </summary>
+            {runs.map((run) => (
+              <li key={run.id}>
+                <details>
+                  <summary>
+                    <span>{runLabels.get(run.id) ?? run.id.slice(0, 8)}</span>
+                    <span className="ui-chip">
+                      {!run.available
+                        ? "Expired"
+                        : isLinked(run)
+                          ? "This game"
+                          : "Account run"}
+                    </span>
+                  </summary>
+                  <div className="studio-run-details">
                     <p>
                       {!run.available
                         ? "Evidence expired. The summary is available. Verified replay and export are unavailable."
@@ -257,13 +314,14 @@ export function RunHistory({
                               ? "Stale · the target identity differs."
                               : "Math and target identities match."}
                     </p>
-                    <p>{bytes.format(run.bytes)} retained</p>
+                    <p>{count.format(run.bytes)} bytes retained</p>
                     {onVerifiedRun &&
                       run.input &&
                       run.result &&
                       run.available && (
                         <button
                           type="button"
+                          className="button button-secondary"
                           disabled={active !== undefined}
                           onClick={() => void select(run)}
                         >
@@ -342,23 +400,61 @@ export function RunHistory({
                         </>
                       )}
                     </dl>
-                  </details>
-                  <RunKeep
-                    run={run}
-                    label={runLabels.get(run.id) ?? run.id.slice(0, 8)}
-                    clock={clock}
-                    clockOffset={history.clockOffset}
-                    keep={keep}
-                    onGone={() => {
-                      reload();
-                      shared?.refreshHistory?.();
-                    }}
-                    load={history.load}
-                  />
-                </li>
-              ));
-            })()}
+                  </div>
+                </details>
+                <p className="ui-label studio-run-meta">
+                  {count.format(run.cursor)}/{count.format(run.seeds)} seeds ·{" "}
+                  {match(run)}
+                </p>
+                <RunKeep
+                  run={run}
+                  label={runLabels.get(run.id) ?? run.id.slice(0, 8)}
+                  clock={clock}
+                  clockOffset={history.clockOffset}
+                  keep={keep}
+                  onGone={() => {
+                    reload();
+                    shared?.refreshHistory?.();
+                  }}
+                  load={history.load}
+                />
+              </li>
+            ))}
           </ul>
+          <details className="studio-runs-storage">
+            <summary>
+              Storage details{" "}
+              <span className="ui-label">
+                · {reservedSummary(history.reserved, history.quota)}
+              </span>
+            </summary>
+            <dl>
+              {(
+                [
+                  [
+                    "Reserved",
+                    history.reserved,
+                    ". Counts toward your limit and includes space held for running searches.",
+                  ],
+                  ["Stored", history.bytes, ""],
+                  ["Your limit", history.quota, ""],
+                  ["Limit for everyone here", history.total, ""],
+                ] as const
+              ).map(([term, value, note]) => (
+                <div key={term}>
+                  <dt>{term}</dt>
+                  <dd>{size(value).join(" ")}</dd>
+                  <p className="ui-label">
+                    {count.format(value)} bytes{note}
+                  </p>
+                </div>
+              ))}
+            </dl>
+            <p className="ui-label">
+              Kept results still count. Release one to free its space when it
+              expires. History keeps the latest 256 expired summaries.
+            </p>
+          </details>
         </>
       )}
     </section>

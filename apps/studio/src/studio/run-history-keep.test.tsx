@@ -85,9 +85,15 @@ it("clears the load error once a refresh succeeds", async () => {
   );
   const result = render(view("owner"));
   await settle();
-  screen.getByText("Run history could not be loaded.");
+  screen.getByText(
+    "Run history could not be loaded. Check your connection, then refresh.",
+  );
   status = 200;
   result.rerender(view("second"));
   await settle();
-  expect(screen.queryByText("Run history could not be loaded.")).toBeNull();
+  expect(
+    screen.queryByText(
+      "Run history could not be loaded. Check your connection, then refresh.",
+    ),
+  ).toBeNull();
 });
