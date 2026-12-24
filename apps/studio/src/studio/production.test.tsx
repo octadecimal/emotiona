@@ -203,11 +203,14 @@ it("renders all eight templates with hidden badges, exact accessible names, and 
     expect(
       screen.getByRole("heading", { name: "Game overview" }),
     ).toBeVisible();
-    const modeSelect = screen.getByRole("combobox", { name: "Game mode" });
-    const optionValues = Array.from(modeSelect.querySelectorAll("option")).map(
-      (option) => option.value,
+    const modeSelect = screen.queryByRole("combobox", { name: "Game mode" });
+    const optionValues = Array.from(
+      modeSelect?.querySelectorAll("option") ?? [],
+    ).map((option) => option.value);
+    // A single-mode game has no desktop picker.
+    expect(optionValues).toEqual(
+      starter.modes.length > 1 ? [...starter.modes] : [],
     );
-    expect(optionValues).toEqual([...starter.modes]);
     rendered.unmount();
   }
 });
@@ -396,9 +399,7 @@ it("holds unapplied input and exact selection when capability is withdrawn", asy
     ),
   );
   expect(screen.getByRole("heading", { name: "Unapplied" })).toBeVisible();
-  expect(screen.getByRole("combobox", { name: "Game mode" })).toHaveValue(
-    "base",
-  );
+  expect(screen.queryByRole("combobox", { name: "Game mode" })).toBeNull();
 });
 
 it("discards unapplied symbol text while Game is unavailable and preserves applied edits", async () => {

@@ -1,4 +1,10 @@
-import { openWinRule } from "./studio-panels";
+import {
+  openWinRule,
+  expectMode,
+  modePicker,
+  pickMode,
+  expectSingleMode,
+} from "./studio-panels";
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
 import { spawnSync } from "node:child_process";
 import { decodeGenerationReport } from "../src/runs/report";
@@ -400,14 +406,9 @@ test("Solar 243 Ways: Game modes, undo/redo, Targets 96%, Optimize genes, 512-se
 
   await closePhonePanelSheet(page);
   // ModeSelector switching Base <-> Free Spins with overridden Reels & sticky Grid Effects + undo/redo safety
-  const modeSelect = page.getByRole("combobox", {
-    name: "Game mode",
-    exact: true,
-  });
-  await expect(modeSelect).toBeEnabled();
-  await expect(modeSelect).toHaveValue("base");
-  await modeSelect.selectOption("free-spins");
-  await expect(modeSelect).toHaveValue("free-spins");
+  await expectMode(page, "Base game");
+  await pickMode(page, "Free Spins");
+  await expectMode(page, "Free Spins");
 
   const inheritance = page.getByRole("region", {
     name: "Free Spins inheritance",
@@ -511,17 +512,13 @@ test("Cascade Temple: Base cascades, FS overrides & multiplier, live Quick GA, 5
   await closePhonePanelSheet(page);
 
   // ModeSelector Base -> Free Spins: both Reels AND Paytable are overridden
-  const modeSelect = page.getByRole("combobox", {
-    name: "Game mode",
-    exact: true,
-  });
-  await expect(modeSelect).toHaveValue("base");
+  await expectMode(page, "Base game");
   await button(page, "Paytable").click();
   await expect(
     page.getByRole("button", { name: /Jade Leaf, 3 matches/u }),
   ).toContainText("0.5×");
 
-  await modeSelect.selectOption("free-spins");
+  await pickMode(page, "Free Spins");
   const inheritance = page.getByRole("region", {
     name: "Free Spins inheritance",
   });
@@ -601,12 +598,7 @@ test("Prism Clusters: Cluster Pays & Mystery/Collect/Refill/Cascade effects, Tar
   ).toBeVisible();
 
   // Single-mode Base game
-  const modeSelect = page.getByRole("combobox", {
-    name: "Game mode",
-    exact: true,
-  });
-  await expect(modeSelect).toHaveValue("base");
-  await expect(modeSelect).toBeDisabled();
+  await expectSingleMode(page);
 
   // Win Rules: orthogonal Cluster Pays rules
   await button(page, "Win rules").click();
@@ -692,19 +684,14 @@ test("Vault Hold & Spin: Mode overrides, independent reels & empty paytable, Loc
   ).toBeVisible();
 
   // Base paytable has Vault Key awards; Hold & Spin overrides to empty awards
-  const modeSelect = page.getByRole("combobox", {
-    name: "Game mode",
-    exact: true,
-  });
-  await expect(modeSelect).toBeEnabled();
-  await expect(modeSelect).toHaveValue("base");
+  await expectMode(page, "Base game");
   await button(page, "Paytable").click();
   await expect(
     page.getByRole("button", { name: /Vault Key, 3 matches/u }),
   ).toContainText("0.5×");
 
-  await modeSelect.selectOption("hold-spin");
-  await expect(modeSelect).toHaveValue("hold-spin");
+  await pickMode(page, "Hold & Spin");
+  await expectMode(page, "Hold & Spin");
   const inheritance = page.getByRole("region", {
     name: "Hold & Spin inheritance",
   });
@@ -817,16 +804,12 @@ test("keeps multi-mode Showcase Starters responsive at 390×844 phone width with
     expect(height).toBeGreaterThanOrEqual(44);
   }
 
-  const modeSelect = page.getByRole("combobox", {
-    name: "Game mode",
-    exact: true,
-  });
-  const modeBox = await modeSelect.boundingBox();
+  const modeBox = await modePicker(page).select.boundingBox();
   expect(modeBox).not.toBeNull();
   expect(modeBox!.height).toBeGreaterThanOrEqual(44);
 
-  await modeSelect.selectOption("hold-spin");
-  await expect(modeSelect).toHaveValue("hold-spin");
+  await pickMode(page, "Hold & Spin");
+  await expectMode(page, "Hold & Spin");
   await expectFits390();
 
   // Check mode inheritance bar buttons meet >=44px touch targets on Paytable & Reels

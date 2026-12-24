@@ -1,10 +1,11 @@
-import { useMemo } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { Dispatch, ReactNode, RefObject, SetStateAction } from "react";
 import { useGenerationSelection } from "../../runs/selection";
 import { defaultDimensions } from "../../round-contract/composed";
 import { activeCells, isFullLayout } from "../../round-contract/topology";
 import { useStudioSelector, useStudioValue } from "../../model/draft";
 import type { StudioDraft } from "../../model/draft";
+import { SegmentedRadioGroup } from "../../stage-kit/segmented";
 import type { DraftDimensionShape } from "../../model/grid-dimensions";
 import type {
   PlaytestLaunchOptions,
@@ -62,14 +63,24 @@ export function PlaytestGameTag<Draft>({
   );
 }
 
-function ModeSelector<Draft>({
+/** Narrowest stage header that fits two or three mode segments. */
+const segmentHeaderWidths: Partial<Record<number, number>> = {
+  2: 720,
+  3: 840,
+};
+
+export function ModeSelector<Draft>({
   draft,
   registry,
   fallbackModes,
+  headerRef,
+  phone,
 }: {
   draft: StudioDraft<Draft>;
   registry: StudioRegistry<Draft>;
   fallbackModes?: readonly { id: string; label: string }[];
+  headerRef: RefObject<HTMLDivElement | null>;
+  phone: boolean;
 }) {
   const draftValue = useStudioSelector(draft.revision, ({ value }) => value);
   const liveModes = useMemo(
@@ -79,22 +90,71 @@ function ModeSelector<Draft>({
   const modes = liveModes.length > 0 ? liveModes : (fallbackModes ?? []);
   const storedMode = useStudioValue(draft.mode);
   const pending = useStudioValue(draft.pending);
-  if (modes.length === 0) return null;
+  const segmentWidth =
+    !phone && modes.every(({ label }) => label.length <= 14)
+      ? segmentHeaderWidths[modes.length]
+      : undefined;
+  // Only the answer is stored, so resizing re-renders when it changes.
+  const [fits, setFits] = useState(false);
+  useEffect(() => {
+    const header = headerRef.current;
+    if (
+      !header ||
+      segmentWidth === undefined ||
+      typeof ResizeObserver === "undefined"
+    )
+      return;
+    const measure = () =>
+      setFits(header.getBoundingClientRect().width >= segmentWidth);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(header);
+    return () => observer.disconnect();
+  }, [headerRef, segmentWidth]);
+  if (modes.length === 0 || (!phone && modes.length === 1)) return null;
   const effectiveMode = modes.some(({ id }) => id === storedMode)
     ? storedMode
     : (modes[0]?.id ?? storedMode);
+  const changeMode = (next: string) => {
+    if (draft.pending.get()) return;
+    draft.finishEdit();
+    draft.setMode(next);
+  };
+  const visibleLabel = !phone && (
+    <span className="studio-shell-mode-label" aria-hidden="true">
+      Mode
+    </span>
+  );
+  if (segmentWidth !== undefined && fits) {
+    return (
+      <div className="studio-shell-mode">
+        {visibleLabel}
+        <SegmentedRadioGroup
+          ariaLabel="Game mode"
+          value={effectiveMode}
+          options={modes.map(({ id, label }) => ({
+            value: id,
+            label,
+            disabled: pending,
+          }))}
+          onChange={changeMode}
+        />
+      </div>
+    );
+  }
   return (
     <label className="studio-shell-mode">
-      <span className="studio-preview-sr-only">Game mode</span>
+      {phone ? (
+        <span className="studio-preview-sr-only">Game mode</span>
+      ) : (
+        visibleLabel
+      )}
       <select
         className="ui-field studio-shell-mode-select"
+        aria-label="Game mode"
         value={effectiveMode}
         disabled={pending || modes.length <= 1}
-        onChange={(event) => {
-          if (draft.pending.get()) return;
-          draft.finishEdit();
-          draft.setMode(event.currentTarget.value);
-        }}
+        onChange={(event) => changeMode(event.currentTarget.value)}
       >
         {modes.map(({ id, label }) => (
           <option key={id} value={id}>
@@ -314,6 +374,7 @@ export function StageHeader<Draft>({
   stage: Stage | undefined;
   modes: readonly { id: string; label: string }[] | undefined;
 }) {
+  const headerRef = useRef<HTMLDivElement>(null);
   useStudioValue(draft.revision);
   useStudioValue(draft.mode);
   const selection = useGenerationSelection();
@@ -337,7 +398,7 @@ export function StageHeader<Draft>({
       : "";
 
   return (
-    <div className="studio-shell-shead" data-badged={goodBadge}>
+    <div ref={headerRef} className="studio-shell-shead" data-badged={goodBadge}>
       <div className="studio-shell-shead-title">
         <div className="studio-shell-shead-row">
           <h1 ref={heading} tabIndex={-1} className="ui-title">
@@ -390,6 +451,8 @@ export function StageHeader<Draft>({
         <ModeSelector
           draft={draft}
           registry={registry}
+          headerRef={headerRef}
+          phone={phone}
           {...(modes !== undefined && { fallbackModes: modes })}
         />
       )}
