@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useLayoutEffect, useMemo, useState } from "react";
 import type { Dispatch, ReactNode, RefObject, SetStateAction } from "react";
 import { useGenerationSelection } from "../../runs/selection";
 import { defaultDimensions } from "../../round-contract/composed";
@@ -73,13 +73,13 @@ export function ModeSelector<Draft>({
   draft,
   registry,
   fallbackModes,
-  headerRef,
+  header,
   phone,
 }: {
   draft: StudioDraft<Draft>;
   registry: StudioRegistry<Draft>;
   fallbackModes?: readonly { id: string; label: string }[];
-  headerRef: RefObject<HTMLDivElement | null>;
+  header: HTMLDivElement | null;
   phone: boolean;
 }) {
   const draftValue = useStudioSelector(draft.revision, ({ value }) => value);
@@ -96,8 +96,8 @@ export function ModeSelector<Draft>({
       : undefined;
   // Only the answer is stored, so resizing re-renders when it changes.
   const [fits, setFits] = useState(false);
-  useEffect(() => {
-    const header = headerRef.current;
+  // Measured before paint, so the select never flashes ahead of the segments.
+  useLayoutEffect(() => {
     if (
       !header ||
       segmentWidth === undefined ||
@@ -110,7 +110,7 @@ export function ModeSelector<Draft>({
     const observer = new ResizeObserver(measure);
     observer.observe(header);
     return () => observer.disconnect();
-  }, [headerRef, segmentWidth]);
+  }, [header, segmentWidth]);
   if (modes.length === 0 || (!phone && modes.length === 1)) return null;
   const effectiveMode = modes.some(({ id }) => id === storedMode)
     ? storedMode
@@ -374,7 +374,8 @@ export function StageHeader<Draft>({
   stage: Stage | undefined;
   modes: readonly { id: string; label: string }[] | undefined;
 }) {
-  const headerRef = useRef<HTMLDivElement>(null);
+  // State, not a ref, so the picker can measure it during the first commit.
+  const [header, setHeader] = useState<HTMLDivElement | null>(null);
   useStudioValue(draft.revision);
   useStudioValue(draft.mode);
   const selection = useGenerationSelection();
@@ -398,7 +399,7 @@ export function StageHeader<Draft>({
       : "";
 
   return (
-    <div ref={headerRef} className="studio-shell-shead" data-badged={goodBadge}>
+    <div ref={setHeader} className="studio-shell-shead" data-badged={goodBadge}>
       <div className="studio-shell-shead-title">
         <div className="studio-shell-shead-row">
           <h1 ref={heading} tabIndex={-1} className="ui-title">
@@ -451,7 +452,7 @@ export function StageHeader<Draft>({
         <ModeSelector
           draft={draft}
           registry={registry}
-          headerRef={headerRef}
+          header={header}
           phone={phone}
           {...(modes !== undefined && { fallbackModes: modes })}
         />

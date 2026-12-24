@@ -1188,7 +1188,7 @@ export function PlaytestView({
       ) {
         return;
       }
-      if (event.defaultPrevented || event.repeat) return;
+      if (event.defaultPrevented) return;
       const active = document.activeElement;
       if (
         active?.closest(
@@ -1209,6 +1209,7 @@ export function PlaytestView({
           return;
       }
       event.preventDefault();
+      if (event.repeat) return;
       void executeSpinRef.current();
     }
     window.addEventListener("keydown", handleKeyDown);

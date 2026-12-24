@@ -24,7 +24,7 @@ function show(labels: readonly string[], width: number, phone = false) {
     <ModeSelector
       draft={draft}
       registry={{ modes: () => modes } as unknown as StudioRegistry<object>}
-      headerRef={{ current: header }}
+      header={header}
       phone={phone}
     />,
   );

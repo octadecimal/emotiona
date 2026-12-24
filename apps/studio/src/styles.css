@@ -373,6 +373,11 @@
   opacity: 0.42;
 }
 
+/* A blocked mode switch dims the whole picker, selection included. */
+.studio-preview .studio-shell-mode .ui-segmented > button:disabled {
+  opacity: 0.42;
+}
+
 .studio-preview .ui-segmented > button:focus-visible {
   position: relative;
   z-index: 1;

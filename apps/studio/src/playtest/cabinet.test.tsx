@@ -1006,7 +1006,8 @@ describe("Live Math Cabinet playback, Auto-Spin, choreography, and reduced motio
       );
       const press = (repeat = false) =>
         fireEvent.keyDown(window, { code: "Space", repeat, cancelable: true });
-      expect(press(true)).toBe(true);
+      // A held key on the reels neither scrolls the page nor spins again.
+      expect(press(true)).toBe(false);
       if (role === "summary") {
         screen.getByText("Session details").focus();
         expect(press()).toBe(true);

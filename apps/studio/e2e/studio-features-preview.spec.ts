@@ -439,6 +439,9 @@ test("switches game modes with reactive ModeSelector, overrides per-mode section
     .click();
 
   await expectMode(page, "Base game");
+  // A 1280px header has room for two short segments from the first paint.
+  if (!isPhoneViewport(page))
+    await expect(modePicker(page).segments).toBeVisible();
   await pickMode(page, "Free Spins");
   await expectMode(page, "Free Spins");
 
