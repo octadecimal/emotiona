@@ -1156,4 +1156,5 @@
 }
 .studio-preview .ui-segmented.opt-preset-grid > button small {
   font-weight: var(--font-weight-regular);
+  font-variant-numeric: normal;
 }
