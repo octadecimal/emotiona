@@ -1361,7 +1361,7 @@ button.studio-shell-ptop-mark:hover {
 .studio-preview.studio-shell-more-sheet {
   z-index: 41;
   min-height: 0;
-  max-height: 86dvh;
+  max-height: calc(100dvh - 48px);
   overflow-y: auto;
   overscroll-behavior: contain;
   gap: 4px;
