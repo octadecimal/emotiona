@@ -116,7 +116,7 @@ it("recovers or discards the default increment across stage switch and capabilit
   );
   await user.click(inspector.getByText("Paytable settings"));
   const increment = () =>
-    inspector.getByRole("textbox", { name: "Default increment ×" });
+    inspector.getByRole("textbox", { name: "Default increment (×)" });
   const undo = screen.getByRole("button", { name: "Undo" });
   const incrementInput = increment();
   await user.clear(incrementInput);
@@ -187,6 +187,7 @@ it("discloses ties and restores focus when applying or canceling a progression o
   const policy = () => screen.getByLabelText("Optimizer control");
   const tie = () =>
     screen.getByRole("checkbox", { name: "Keep equal awards tied" });
+  await user.click(screen.getByText("Advanced"));
   await user.click(tie());
   await user.click(screen.getByRole("button", { name: "Cancel edit" }));
   expect(policy()).toHaveFocus();
@@ -229,7 +230,7 @@ it("previews an exact moved bound, rejects tier conflicts and identifies an unse
     inspector.getByLabelText("Optimizer control"),
     "Bounded",
   );
-  await fill("Cell increment ×", "0.05");
+  await fill("Cell increment (×)", "0.05");
   await fill("Maximum ×", "27");
   await fill("Minimum ×", "26.01");
   expect(inspector.getByText(/25×.*26.05×/)).toBeVisible();
@@ -277,7 +278,7 @@ it("portals the paytable inspector without duplicating labels and supports unloc
     game.queryByRole("button", { name: "Fit this paytable row" }),
   ).toBeNull();
   expect(
-    game.queryByRole("textbox", { name: "Default increment ×" }),
+    game.queryByRole("textbox", { name: "Default increment (×)" }),
   ).toBeNull();
 
   const inspector = within(
@@ -458,7 +459,7 @@ it.each(["0.5", "0.05"])(
     const inspector = within(
       screen.getByRole("complementary", { name: "Inspector" }),
     );
-    const increment = () => inspector.getByLabelText("Cell increment ×");
+    const increment = () => inspector.getByLabelText("Cell increment (×)");
     await user.type(increment(), override);
     await user.click(inspector.getByRole("button", { name: "Set automatic" }));
     await user.click(inspector.getByRole("switch", { name: "Lock" }));
@@ -479,6 +480,48 @@ it.each(["0.5", "0.05"])(
     expect(slider).toHaveAttribute("aria-valuetext", "25×");
     await user.click(inspector.getByRole("button", { name: "Set automatic" }));
     expect(increment()).toHaveValue("");
-    expect(screen.getByText("Increment · 0.1×")).toBeVisible();
+    expect(
+      inspector.getByText("Advanced").closest("summary"),
+    ).toHaveTextContent("Auto · 0.1×");
   },
 );
+
+it("keeps Advanced closed until asked, marks unapplied settings and returns focus", async () => {
+  const user = userEvent.setup();
+  render(<StudioHost registry={studioRegistry} viewer="paytable-advanced" />);
+  await user.click(screen.getByRole("button", { name: "Start 5×3 Lines" }));
+  await user.click(screen.getByRole("button", { name: "Paytable" }));
+  const inspector = within(
+    screen.getByRole("complementary", { name: "Inspector" }),
+  );
+  const summary = () => {
+    const found = inspector.getByText("Advanced").closest("summary");
+    if (!found) throw new Error("no Advanced summary");
+    return found;
+  };
+  const details = () => summary().closest("details");
+  expect(details()).not.toHaveAttribute("open");
+  expect(summary()).toHaveTextContent("Auto · 0.1×");
+  expect(summary()).not.toHaveTextContent("Not applied");
+  expect(
+    inspector.getByRole("button", { name: "Apply to row" }),
+  ).toHaveAccessibleDescription(
+    "Choose a shape above to preview it first. Locked cells stay as they are.",
+  );
+
+  await user.click(inspector.getByRole("switch", { name: "Lock" }));
+  expect(
+    inspector.getByRole("button", { name: "Apply to row" }),
+  ).toHaveAccessibleDescription("Apply or cancel this edit first.");
+  await user.click(inspector.getByRole("button", { name: "Cancel edit" }));
+  expect(inspector.getByRole("switch", { name: "Lock" })).toHaveFocus();
+
+  await user.click(summary());
+  await user.click(inspector.getByRole("button", { name: "0.5×" }));
+  expect(summary()).toHaveTextContent("Not appliedAuto · 0.5×");
+  await user.click(inspector.getByRole("button", { name: "Set automatic" }));
+  expect(details()).toHaveAttribute("open");
+  expect(inspector.getByLabelText("Optimizer control")).toHaveFocus();
+  await user.click(screen.getByRole("button", { name: /^Cherry, 3 matches/ }));
+  expect(details()).toHaveAttribute("open");
+});

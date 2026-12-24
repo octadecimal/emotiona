@@ -235,7 +235,7 @@ test("previews constrained pay rows and applies or undoes one revision", async (
   } else {
     await expect(undo).toBeDisabled();
   }
-  await inspector.getByLabel("Cell increment ×").fill("0.01");
+  await inspector.getByLabel("Cell increment (×)").fill("0.01");
   await inspector.getByRole("button", { name: "Apply & lock" }).click();
   await closePhonePanelSheet(page);
   await expect(diamond5).toHaveAccessibleName(
@@ -335,7 +335,7 @@ test("keeps the selected symbol, reel locks and award rules across editors and u
   await diamondAward.click();
   await inspector.getByRole("switch", { name: "Lock" }).click();
   await inspector.getByLabel("Award ×").fill("5.05");
-  await inspector.getByLabel("Cell increment ×").fill("0.05");
+  await inspector.getByLabel("Cell increment (×)").fill("0.05");
   await inspector.getByRole("button", { name: "Apply & lock" }).click();
   await closePhonePanelSheet(page);
   await expect(diamondAward).toHaveAccessibleName(
@@ -575,7 +575,7 @@ test("reviews exact bounds and can undo opting out of an existing award tie", as
   const diamond5 = table.getByRole("button", { name: /^Diamond, 5 matches/ });
   await diamond5.click();
   await policy.selectOption("Bounded");
-  await inspector.getByLabel("Cell increment ×").fill("0.05");
+  await inspector.getByLabel("Cell increment (×)").fill("0.05");
   await inspector.getByLabel("Maximum ×").fill("27");
   await inspector.getByLabel("Minimum ×").fill("26.01");
   await expect(
@@ -640,13 +640,13 @@ test("portals paytable settings, unlock toggle, and reel navigation while keepin
     game.getByRole("button", { name: "Fit this paytable row" }),
   ).toHaveCount(0);
   await expect(
-    game.getByRole("textbox", { name: "Default increment ×" }),
+    game.getByRole("textbox", { name: "Default increment (×)" }),
   ).toHaveCount(0);
 
   const inspector = await openUtilityPanel(page, "Inspector");
   await inspector.getByText("Paytable settings", { exact: true }).click();
   await expect(
-    inspector.getByRole("textbox", { name: "Default increment ×" }),
+    inspector.getByRole("textbox", { name: "Default increment (×)" }),
   ).toHaveValue("0.1");
 
   await closePhonePanelSheet(page);

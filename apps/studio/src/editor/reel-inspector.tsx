@@ -77,8 +77,8 @@ function RebuildReelForm({
         submit();
       }}
     >
-      <label className="studio-reel-inspector-field">
-        Strip length
+      <label className="studio-reel-stop-field">
+        <span>Strip length</span>
         <input
           ref={inputRef}
           type="number"
@@ -366,6 +366,7 @@ function ReelSymbolSummary({
   position,
   symbol,
   stopControls = false,
+  headed = false,
 }: {
   draft: EditorProps<LinesDraft>["draft"];
   inspect: EditorProps<LinesDraft>["inspect"];
@@ -378,6 +379,7 @@ function ReelSymbolSummary({
   position: ReelStop | undefined;
   symbol: LinesSymbol;
   stopControls?: boolean;
+  headed?: boolean;
 }) {
   const value = resolved.draft;
   const readOnly = resolved.isChild && resolved.inherited.reels;
@@ -417,9 +419,10 @@ function ReelSymbolSummary({
     view.tool.set({ action, from: position, revision: revisionId });
   }
 
-  return (
+  const line = headed ? undefined : "studio-preview-line";
+  const identity = (
     <>
-      <div className="studio-preview-line">
+      <div className={line}>
         <div className="studio-reel-key">
           <SymbolGlyph symbol={symbol} />
           <div>
@@ -433,7 +436,7 @@ function ReelSymbolSummary({
           </div>
         </div>
       </div>
-      <div className="studio-preview-line">
+      <div className={line}>
         <dl
           className="studio-reel-stats"
           aria-label={`${symbol.name} stops per reel`}
@@ -458,6 +461,19 @@ function ReelSymbolSummary({
           Each stop represents {eachStopShare}%.
         </p>
       </div>
+    </>
+  );
+
+  return (
+    <>
+      {headed ? (
+        <div className="studio-reel-symbol-part">
+          <p className="ui-eyebrow">Selected symbol</p>
+          {identity}
+        </div>
+      ) : (
+        identity
+      )}
       <div className="studio-reel-primary-actions">
         {hasSymbolOnBank && (
           <button
@@ -786,6 +802,7 @@ export function ReelsStageInspector(
       )}
       {symbol && (
         <ReelSymbolSummary
+          headed
           draft={draft}
           inspect={inspect}
           openStage={openStage}

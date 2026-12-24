@@ -378,6 +378,38 @@
   font-size: var(--text-label);
 }
 
+.studio-pay-advanced {
+  display: grid;
+  gap: 8px;
+  padding-top: 8px;
+}
+
+.studio-pay-now {
+  float: right;
+  color: var(--color-muted);
+}
+
+.studio-pay-now .ui-chip {
+  margin-inline-end: 6px;
+}
+
+.studio-pay-quick-row :is(select, .studio-pay-advanced input) {
+  flex: 1;
+  width: 0;
+  min-width: 0;
+}
+
+.studio-pay-advanced .studio-pay-quick-row > span,
+.studio-pay-default .studio-pay-quick-row > span {
+  width: 104px;
+}
+
+.studio-pay-default .studio-pay-quick-row input {
+  flex: 1;
+  width: 0;
+  min-width: 0;
+}
+
 .studio-pay-default {
   display: grid;
   gap: 8px;
