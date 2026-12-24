@@ -1150,7 +1150,7 @@ const view = document.body.dataset.view;
 const sets = {
   studio: {
     closed: "Export and the Share action",
-    form: "New version", unsaved: "New version, unsaved edits", existing: "Current version already named", legacy: "Has original Studio results",
+    form: "New version", unsaved: "New version, unsaved edits", existing: "Current version already named", public: "Already public, earlier revision shared", legacy: "Has original Studio results",
     never: "Never saved", pending: "Pending edit", archived: "Archived",
     working: "Working", failed: "A step failed", resumed: "Reopened after a failure",
     link: "Link ready", copied: "Link copied", blocked: "Clipboard blocked", private: "Make private",
@@ -1163,23 +1163,24 @@ window.stateNames = Object.fromEntries(Object.entries(sets[view]).map(([k, v]) =
 let state = "", revision = "v2", timer = 0;
 
 const steps = [["Save your edits", "Edits saved"], ["Name the revision", "Revision named"], ["Make the game public", "Game made public"], ["Share the link", "Link shared"]];
-const stepList = (done, failedAt = -1) => `<ol class="studio-share-steps">${steps.map(([todo, did], i) =>
+let first = 0;
+const stepList = (done, failedAt = -1) => `<ol class="studio-share-steps">${steps.map(([todo, did], i) => i < first ? "" :
   `<li ${i > done ? "data-waiting" : ""}>${status(i < done ? "passed" : i === failedAt ? "failed" : "skipped", "", i < done ? "Done" : i === failedAt ? "Failed" : "Waiting")}<span>${i < done ? (i === 1 ? `Revision “${revision}” named` : did) : todo + (i === done && failedAt < 0 ? "…" : "")}</span></li>`).join("")}</ol>`;
 const actions = (...buttons) => `<div class="ui-dialog-actions">${buttons.join("")}</div>`;
 const btn = (label, to, kind = "button-secondary", more = "") => `<button type="button" class="button ${kind}" data-to="${to}" ${more}>${label}</button>`;
 const facts = () => `<ul class="studio-share-facts" aria-label="What the link gives">
-  <li><span class="ui-label">Who can open it</span><span>Any signed-in member with the link. Sharing makes the game public.</span></li>
+  <li><span class="ui-label">Who can open it</span><span>Any signed-in member with the link. ${state === "public" ? "This game is already public." : "Sharing makes the game public."}</span></li>
   <li><span class="ui-label">What it holds</span><span>This version’s design and artwork, to view and copy. Not your results, draft or other revisions.</span></li>
   <li><span class="ui-label">What it shows</span><span>The game’s name, later renames, and your username, studio-member.</span></li>${state === "legacy" ? "<li><span class=\"ui-label\">Original results</span><span>This game has results from the original Studio. While it is public, other members can find the game and read and copy those results through the API, even without the link.</span></li>" : ""}</ul>`;
 
 function form(existing, unsaved) {
   const earlier = `<label class="studio-share-version"><input type="radio" name="version" value="earlier"><span><strong>An earlier revision</strong></span>
-    <select class="ui-field" aria-label="Earlier revision" hidden><option>${existing ? "v2 · Dec 22" : "v1 · Dec 21"}</option>${existing ? "<option>v1 · Dec 21</option>" : ""}</select></label>`;
+    <select class="ui-field" aria-label="Earlier revision" hidden><option>${existing ? "v2 · Dec 22" : `v1 · Dec 21${state === "public" ? " · Shared" : ""}`}</option>${existing ? "<option>v1 · Dec 21</option>" : ""}</select></label>`;
   const current = existing
     ? `<label class="studio-share-version"><input type="radio" name="version" value="current" checked><span><strong>v3</strong><span class="ui-label">Same as your current version</span></span></label>`
     : `<label class="studio-share-version"><input type="radio" name="version" value="current" checked><span><strong>Current version</strong><span class="ui-label">${unsaved ? "Your unsaved edits are saved first." : "Saved as a named revision."}</span></span>
       <span class="studio-share-name"><span class="ui-label">Revision name</span><input class="ui-field" maxlength="80" value="v2" aria-label="Revision name" data-name></span></label>`;
-  return `<div class="studio-share-body"><fieldset class="studio-share-versions"><legend class="studio-preview-sr-only">Version to share</legend>${current}${earlier}</fieldset>${facts()}</div>
+  return `<div class="studio-share-body"><fieldset class="studio-share-versions"><legend class="studio-preview-sr-only">Version to share</legend>${current}${earlier}</fieldset>${facts()}${state === "public" ? `<div class="studio-share-manage"><div><p>This game is public<br><span class="ui-label">Make it private to stop every shared link.</span></p>${btn("Make private", "private")}</div></div>` : ""}</div>
     ${actions(btn("Cancel", "closed"), btn(unsaved ? "Save and share" : "Share", "run", "button-primary", "data-submit"))}`;
 }
 const linkBody = (mode) => `<div class="studio-share-body"><div><div class="studio-share-link"><input class="ui-field" readonly aria-label="Share link" value="${link}">${btn(mode === "copied" ? "Copied" : "Copy link", "copied", "button-primary")}</div>
@@ -1188,19 +1189,20 @@ const linkBody = (mode) => `<div class="studio-share-body"><div><div class="stud
     <div><p>Share another version<br><span class="ui-label">This link keeps working.</span></p>${btn("Choose version", "existing")}</div>
     <div><p>Stop sharing “${revision}”<br><span class="ui-label">This link stops working. Copies stay with their owners.</span></p>${btn("Stop sharing", "form")}</div>
     <div><p>Make the game private<br><span class="ui-label">Every shared link stops working.</span></p>${btn("Make private", "private")}</div></div></div>${actions(btn("Done", "closed"))}`;
-const block = (text, label) => `<div class="studio-share-body"><p>${text}</p></div>${actions(btn("Cancel", "closed"), btn(label, label === "Save game" ? "form" : "closed", "button-primary"))}`;
+const block = (text, label) => `<div class="studio-share-body"><p>${text}</p></div>${actions(btn("Cancel", "closed"), btn(label, label === "Review edit" ? "closed" : "form", "button-primary"))}`;
 
 const dialogs = {
   form: () => [`Share “${game}”`, form(false, false)],
   unsaved: () => [`Share “${game}”`, form(false, true)],
   existing: () => [`Share “${game}”`, form(true, false)],
+  public: () => [`Share “${game}”`, form(false, false)],
   legacy: () => [`Share “${game}”`, form(false, false)],
   never: () => ["Save this game to share it", block("A link opens a saved version, and this game has never been saved.", "Save game")],
   pending: () => ["Finish your edit to share", block("Paytable has an unapplied award. Apply or discard it, then share.", "Review edit")],
   archived: () => ["Restore this game to share it", block("Archived games can’t be shared. Restoring keeps the game private until you share it.", "Restore game")],
   working: () => [`Sharing “${revision}”`, `<div class="studio-share-body" role="status">${stepList(2)}</div>${actions(btn("Cancel", "closed", "button-secondary", "disabled"))}`],
-  failed: () => [`“${revision}” isn’t shared yet`, `<div class="studio-share-body">${stepList(3, 3)}<p class="studio-share-error" role="alert">Studio could not confirm the link. The game is already public.</p></div>${actions(btn("Close", "closed"), btn("Try again", "link", "button-primary"))}`],
-  resumed: () => [`“${revision}” isn’t shared yet`, `<div class="studio-share-body">${stepList(3, 3)}<p>Sharing stopped before the last step. The game is already public. Try again to finish with “${revision}”.</p></div>${actions(btn("Make private", "private"), btn("Try again", "link", "button-primary"))}`],
+  failed: () => [`“${revision}” isn’t shared yet`, `<div class="studio-share-body">${stepList(3, 3)}<p class="studio-share-error" role="alert">Studio could not confirm the link. The game is already public.</p></div>${actions(btn("Make private", "private"), btn("Close", "closed"), btn("Try again", "link", "button-primary"))}`],
+  resumed: () => [`“${revision}” isn’t shared yet`, `<div class="studio-share-body">${stepList(3, 3)}<p>Sharing stopped before the last step. The game is already public. Try again to finish with “${revision}”.</p></div>${actions(btn("Make private", "private"), btn("Close", "closed"), btn("Try again", "link", "button-primary"))}`],
   link: () => [`“${revision}” is shared`, linkBody("link")],
   copied: () => [`“${revision}” is shared`, linkBody("copied")],
   blocked: () => [`“${revision}” is shared`, linkBody("blocked")],
@@ -1218,6 +1220,7 @@ function studio() {
     $("[data-overlay]").innerHTML = $("#more-sheet").innerHTML;
     return;
   }
+  first = 0;
   const dialog = dialogs[state];
   if (!dialog) return;
   const [title, body] = dialog();
@@ -1248,6 +1251,7 @@ document.addEventListener("click", (e) => {
   if (to !== "run") return window.setState(to);
   let done = state === "unsaved" ? 0 : 1;
   if (state === "existing") { revision = "v3"; done = 2; }
+  first = done;
   const tick = () => {
     if (done > 3) return window.setState("link");
     $("[data-overlay] .ui-dialog").innerHTML = `<h2 id="share-title" class="ui-heading ui-dialog-title">Sharing “${revision}”</h2><div class="studio-share-body" role="status">${stepList(done)}</div>`;

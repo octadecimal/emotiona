@@ -538,9 +538,12 @@ Picked for a build by the user on Dec 24, 2026. The user delegated the open choi
 - One verdict card holds the story: the run’s checks as its heading, a row for a mismatch, and a row for what the draft still needs. The “Saved revision” check row and the notice at the end of the page go away.
 - The heading adds “for an earlier plan” or “for an earlier version”, and a passing run then shows the attention mark instead of the green tick. A match reads “Matches your draft.” in the subtitle. An unconfirmed match keeps the heading and mark and adds a neutral row.
 - The mismatch row offers Go to Generate unless that is already the main action. When unsaved edits meet a mismatch, the save row says the archive holds this run, not the newer edits.
-- The main action has a short reason to its left on desktop and above it in the phone dock. Review save conflict opens the game menu, and Review edit opens the pending edit.
-- A press shows Saving…, then Verifying package…. A failed save keeps Save and download. A failed check keeps the save and offers Retry download. Both report in the save row.
-- Package, PAR sheet and Round replay show the same mismatch row at the top of the view instead of last. The Package status panel uses the same action and reason.
+- The main action has a short reason to its left on desktop and above it in the phone dock. Review save conflict opens the game menu, and Review edit opens the pending edit. An archived or deleted game reads “This game is archived” or “This game was deleted” instead of a conflict.
+- The shell passes Export one typed blocker (conflict, archived, deleted or pending) with its reason and a callback: open the game menu, or reveal the edit as slice 30’s rejected Apply does. `resolveStageActions` disables every primary while an edit is pending, so an action must opt in to stay enabled, and only Review edit does. Slice 30’s pending notice and the shell’s conflict notice stay.
+- While the match is being checked, the heading and mark follow the checks alone and a neutral row says so. Invalid runs never say “to download”.
+- A press shows Saving…, then Verifying package…. A failed save keeps Save and download. A check that fails on the network or a server error keeps the save and offers Retry download. A verification failure still [blocks the package](../studio-design/math.md#required-checks-before-download), as today, and offers no retry. Both report in the save row, and any edit clears them.
+- Package, PAR sheet and Round replay show the same mismatch row at the top of the view, alone in a `ui-panel`, instead of the notice at the end. A match shows nothing. The Package status panel reports the same state and reason without a second primary action.
+- Keep Review missing seeds, “Both package types are blocked”, the wager mode badge and every `data-tour` target. The mockup omits the badge and targets.
 
 **Outcome** The verdict, its cause and the button tell one story. Observed: an unsaved draft shows “Verified · Mandatory checks passed” beside a disabled “Verify and download”. The cause is the sixth row. After the payout plan changes, the headline stays “Verified” and the notice is last on the page.
 
@@ -576,19 +579,27 @@ Rules:
 ### Slice 31: Share a game and send its evidence
 
 - **Status:** in progress
+- **Depends on:** Slice 29
 - **Merge:** on green
 
 Picked for a build by the user on Dec 24, 2026. The user delegated the open choices that day. The [sharing mockup](mockups/studio-desktop-ux/31.html) is the result; its names, links and hashes are sample data.
 
-- Share is a button beside Playtest in the desktop top bar and a row above Saved history in the phone More sheet. The tour sandbox does not show it. The sharing controls leave Saved history; naming, comparing and forking revisions stay there.
-- The dialog opens on the current version with a suggested, editable name such as “v2”, or on the revision that already matches it. An earlier revision is the second choice. If the matching revision is already shared, the dialog opens on its link.
-- The button reads Share, or Save and share with unsaved edits. Progress lists the steps, and a failure keeps the finished ones and offers Try again. Reopening the dialog returns to that point.
-- Never-saved, pending and archived games get one sentence and one action: Save game, Review edit or Restore game.
-- A recipient sees the owner’s username. A “Shared with you” card on Studio home replaces the banner and offers Copy to your games. A link that stopped working says so there.
-- Export gets a “Send this result” panel at the end of Readiness when a package can be downloaded. It has four steps, Copy link for the verifier, and the three identities with Copy all.
-- The names are Math, Payout plan and Run hash in Export and the verifier. The verifier also shows Checkpoint, and keeps each raw field name such as `planHash` in the label’s tooltip. Archive files keep their keys.
+- Share is a button beside Playtest in the desktop top bar and a row above Saved history in the phone More sheet. Below 1100px the button shows only its icon, with “Share” as its label. The tour sandbox does not show it. The sharing controls leave Saved history; naming, comparing and forking revisions stay there.
+- The dialog opens on the current version with a suggested, editable name such as “v2”, or on the revision that already matches it. An earlier revision is the second choice, absent when there is none, and marks the ones already shared. If the matching revision is already shared, the dialog opens on its link.
+- The button reads Share, or Save and share with unsaved edits. Progress lists only the steps this share needs, and a failure keeps the finished ones and offers Try again. Reopening the dialog returns to that point.
+- Stopping a share leaves the game public. So whenever the game is public, the dialog says so and offers Make private, including before a share, after a failure and on resume.
+- Opening shows a skeleton, then an error with Try again if the game or its revisions cannot be read. A conflict reloads both and asks the member to check again. A definite rejection shows its reason and returns to the form without Try again. A deleted game says so and only closes.
+- Never-saved, pending and archived games get one sentence and one action: Save game, Review edit or Restore game. Save game and Restore game then open the form.
+- A recipient sees the owner’s username. A “Shared with you” card on Studio home replaces the banner and offers Copy to your games. It shows a skeleton while loading. A 404 or a revision that is not shared, including the owner’s own, says the link no longer works. Network and server errors offer Try again. Dismiss removes the card and the link’s query parameters.
+- Export gets a “Send this result” panel at the end of Readiness when a package can be downloaded. It has four steps, Copy link for the verifier, and the three identities with Copy all. Copy all writes one “Name: full hash” line each for Math, Payout plan and Run hash. If copying is blocked, show the text selected in a read-only field.
+- The names are Math, Payout plan and Run hash in Export and the verifier. Rename them in the Export header, the manifest summary, the PAR sheet digests and subtitle, and the verifier’s identities, copy labels and check messages. The verifier also shows Distribution and Checkpoint, and keeps each raw field name such as `planHash` in the label’s tooltip. Older illustrative archives and archive files keep their keys.
 
-The only server change adds the title and owner username to a shared revision’s response. Copies already record the revision name as their origin.
+Server work is limited to the `revision` response and the share record:
+
+- While the revision is currently shared, the response adds `gameTitle` and `ownerUsername`, for the owner too. Otherwise both fields are absent. This is a new disclosure: the public list never names games that only have Studio runs.
+- `setRevisionSharing` takes an optional `showOwner`, and a new column on the share record stores it, off by default. Only the new dialog sends it, after showing the summary. Without it, both fields stay absent, so earlier shares and older open tabs disclose nothing new.
+- For an earlier share, the recipient card shows the revision name alone. The owner’s dialog offers “Show the game’s name and your username”, which shares the same link again with `showOwner`.
+- Update [revisions](../studio-design/revisions.md) with the fields, the option and who sees them. Copies already record the revision name as their origin.
 
 **Outcome** Sharing is one visible action that ends with a copied link, and the recipient knows what they received and from whom. Observed: the designer must name a revision, choose it, share it and confirm, then gets a link with no copy button. The recipient sees “Shared revision · v1”, and the copy is a game titled “v1”.
 
@@ -599,11 +610,11 @@ The only server change adds the title and owner username to a shared revision’
 - Confirming saves unsaved edits, names the revision, makes the game public, then shares it. These are separate requests. Stop at the first failure, say what is already done, and resume there with the same operation and revision. A retry never names a second revision.
 - Show the link with Copy link and its feedback, and a selectable link if copying is blocked. Keep Stop sharing and Make private, and their effects.
 
-For the recipient, show the game’s name, revision and owner before they copy, with a sentence that results are not included. The [public games list](../../crates/emotiona-api/src/games/store/read.rs) already returns title and username to signed-in members, but a shared revision returns neither. Add them to its response only while that revision is shared, also when the owner reads it, and never an email. Title the copy after the game and keep the revision name as its origin.
+For the recipient, show the game’s name, revision and owner before they copy, with a sentence that results are not included. Never return an email. Title the copy after the game and keep the revision name as its origin.
 
 In Export, explain how to send evidence: download the archive, send the file, and send the `/verify` link. Name the three identities to compare in both places: math, payout plan and run hash. Use one set of names, since Export says “Frozen payout plan” where the verifier says `planHash`. Do not build a combined link or upload archives.
 
-**Verify** In `saved-history`, `saved-game-lifecycle.spec.ts` and `consumer-verifier.spec.ts`, use two accounts to share, copy, revoke, reopen a revoked link and make the game private. Share with unsaved edits and check the recipient gets them. Fail each step, lose its response, and close and reopen the dialog, expecting one revision. Cover a blocked clipboard, long names, a rename after sharing and an archived game. Confirm a recipient never receives runs or an email, and an unshared revision returns no title or username. Check the copy’s name and that it has no runs. Follow the Export instructions with a real archive and match all three identities. Repeat at 390px.
+**Verify** In `saved-history`, `saved-game-lifecycle.spec.ts` and `consumer-verifier.spec.ts`, use two accounts to share, copy, revoke, reopen a revoked link and make the game private. Share with unsaved edits and check the recipient gets them. Fail each step, lose its response, and close and reopen the dialog, expecting one revision. Cover a blocked clipboard, long names, a rename after sharing and an archived game. Share before this change and confirm its link discloses neither name. Confirm a recipient never receives runs or an email, and an unshared revision returns no title or username. Check the copy’s name and that it has no runs. Follow the Export instructions with a real archive and match all three identities. Repeat at 390px.
 
 ### Slice 32: One name and an honest promise for the live tour
 
