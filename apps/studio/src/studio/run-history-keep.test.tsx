@@ -10,7 +10,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { orchardLines } from "../model/lines-starter";
 import { RunHistory } from "./run-history";
 
-const selection = vi.hoisted(() => ({ value: null }));
+const selection = vi.hoisted((): { value: unknown } => ({ value: null }));
 vi.mock("../runs/selection", () => ({
   useGenerationSelection: () => selection.value,
 }));
