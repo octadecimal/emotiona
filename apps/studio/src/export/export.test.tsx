@@ -11,6 +11,8 @@ import type { LinesDraft } from "../model/lines-draft";
 import { orchardLines } from "../model/lines-starter";
 import type { Stage, StudioRegistry, StudioSource } from "../model/registry";
 import { StudioShell, useDraftMenuLayout } from "../studio/shell";
+import { useReportDraftConflict } from "../studio/shell/draft-menu";
+import { currentRunDraft, readRunDraft } from "../runs/draft-identity";
 import { phoneMediaQuery } from "../stage-kit/sticky-chrome";
 import { themePresets, withThemeKit } from "../model/theme-kit";
 import type { TourStepContext } from "../stage-kit/signals";
@@ -100,6 +102,29 @@ function setPhoneViewport(phone: boolean) {
       dispatchEvent: () => true,
     }),
   });
+}
+
+vi.mock("../runs/draft-identity", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("../runs/draft-identity")>();
+  return {
+    currentRunDraft: vi.fn(actual.currentRunDraft),
+    readRunDraft: vi.fn(actual.readRunDraft),
+  };
+});
+
+/** A game menu that answers Save and download with `save`. */
+function FakeSave({ save }: { save: () => Promise<"saved" | "failed"> }) {
+  const { draftSaveRequest } = useDraftMenuLayout();
+  useLayoutEffect(() => {
+    if (draftSaveRequest) draftSaveRequest.current = save;
+  });
+  return null;
+}
+
+function FakeConflict() {
+  useReportDraftConflict(true, "Saved elsewhere.");
+  return null;
 }
 
 function makeReadiness(overrides: Partial<Readiness> = {}): Readiness {
@@ -1124,5 +1149,146 @@ describe("Export single right-rail, Readiness split, Package cards, and SVG Roun
     expect(runLink).toHaveAttribute("href", "/verify");
     expect(runLink).toHaveAttribute("target", "_blank");
     expect(runLink).toHaveAttribute("rel", "noopener noreferrer");
+  });
+
+  const press = (user: ReturnType<typeof userEvent.setup>, name: string) =>
+    user.click(screen.getByRole("button", { name }));
+  const edit = (draft: ReturnType<typeof renderExportShell>["draft"]) =>
+    act(() => {
+      draft.edit("Edit", (value) => ({ ...value }));
+    });
+
+  it("does not download when the draft is edited during the save", async () => {
+    let finish: (outcome: "saved") => void = () => {};
+    const save = () =>
+      new Promise<"saved">((resolve) => {
+        finish = resolve;
+      });
+    const user = userEvent.setup();
+    const { draft } = renderExportShell(
+      vi.fn(),
+      undefined,
+      Fragment,
+      <FakeSave save={save} />,
+    );
+    await screen.findByText("Save to download");
+    await press(user, "Save and download");
+    edit(draft);
+    await act(async () => {
+      finish("saved");
+      await Promise.resolve();
+    });
+    expect(mocks.downloadPackage).not.toHaveBeenCalled();
+    expect(
+      screen.getByRole("button", { name: "Save and download" }),
+    ).toBeEnabled();
+  });
+
+  it("does not claim a save after an edit during a failed check", async () => {
+    let fail: (error: Error) => void = () => {};
+    mocks.downloadPackage.mockReturnValueOnce(
+      new Promise<void>((_, reject) => {
+        fail = reject;
+      }),
+    );
+    const user = userEvent.setup();
+    const { draft } = renderExportShell();
+    await screen.findByRole("heading", { name: "Verified" });
+    await press(user, "Verify and download");
+    edit(draft);
+    await act(async () => {
+      fail(new Error("offline"));
+      await Promise.resolve();
+    });
+    expect(screen.queryByText("The package did not download")).toBeNull();
+  });
+
+  it("forgets the reopened archive when the package changes", async () => {
+    const user = userEvent.setup();
+    renderExportShell();
+    await screen.findByRole("heading", { name: "Verified" });
+    await press(user, "Verify and download");
+    expect(screen.getByText("Archive reopened")).toBeVisible();
+    await user.click(screen.getByRole("checkbox", { name: "Math report" }));
+    expect(screen.getByText("Checked on download")).toBeVisible();
+    await press(user, "Verify and download");
+    mocks.downloadPackage.mockRejectedValueOnce(new Error("offline"));
+    await press(user, "Verify and download");
+    expect(screen.getByText("Checked on download")).toBeVisible();
+  });
+
+  it("reviews a pending edit without saved history", async () => {
+    const { draft } = renderExportShell();
+    await screen.findByRole("heading", { name: "Verified" });
+    act(() => {
+      draft.setPendingEdit({
+        stage: "generate",
+        name: "setting",
+        inInspector: false,
+        discard: { label: "Discard", run: () => {} },
+      });
+    });
+    expect(screen.getByRole("button", { name: "Review edit" })).toBeEnabled();
+  });
+
+  it("disables the phone run selector while checking", async () => {
+    setPhoneViewport(true);
+    mocks.downloadPackage.mockReturnValueOnce(new Promise<void>(() => {}));
+    const user = userEvent.setup();
+    renderExportShell();
+    await screen.findByRole("heading", { name: "Verified" });
+    await press(user, "Verify and download");
+    for (const select of screen.getAllByRole("combobox", {
+      name: "Generation run",
+    }))
+      expect(select).toBeDisabled();
+  });
+
+  it("offers the save conflict before anything else", async () => {
+    renderExportShell(vi.fn(), undefined, Fragment, <FakeConflict />);
+    expect(
+      await screen.findByRole("button", { name: "Review save conflict" }),
+    ).toBeEnabled();
+  });
+
+  it("matches the run again when an edit is undone", async () => {
+    const frozen = { mathHash: "a".repeat(64), payoutPlan: "plan" };
+    const draft = createStudioDraft(
+      decodeLinesDraft(orchardLines),
+      decodeLinesDraft,
+      "base",
+    );
+    const initial = draft.revision.get().value;
+    const actual = vi.mocked(currentRunDraft).getMockImplementation()!;
+    const read = vi.mocked(readRunDraft).getMockImplementation()!;
+    vi.mocked(readRunDraft).mockReturnValue(frozen);
+    vi.mocked(currentRunDraft).mockImplementation((value) =>
+      Promise.resolve(
+        value === initial ? frozen : { ...frozen, payoutPlan: "other" },
+      ),
+    );
+    mocks.readGenerationInput.mockResolvedValue({
+      digest: sampleRun.inputDigest,
+      data: {},
+    });
+    mocks.reviewRun.mockResolvedValue(
+      makeReadiness({ mathHash: frozen.mathHash }),
+    );
+    try {
+      renderExportShell(vi.fn(), draft);
+      await screen.findByRole("heading", { name: "Verified" });
+      await screen.findByText(/Matches your draft/u);
+      edit(draft);
+      await screen.findByRole("heading", {
+        name: "Verified for an earlier plan",
+      });
+      act(() => {
+        draft.undo();
+      });
+      await screen.findByText(/Matches your draft/u);
+    } finally {
+      vi.mocked(currentRunDraft).mockImplementation(actual);
+      vi.mocked(readRunDraft).mockImplementation(read);
+    }
   });
 });

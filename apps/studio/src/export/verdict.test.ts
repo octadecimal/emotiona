@@ -127,4 +127,8 @@ describe("exportVerdict", () => {
     expect(result.action.label).toBe(label);
     expect(result.save?.title).toBe(title);
   });
+
+  it("drops a failed save once the draft is saved another way", () => {
+    expect(verdict({ flow: "save-failed" }).save).toBeUndefined();
+  });
 });
