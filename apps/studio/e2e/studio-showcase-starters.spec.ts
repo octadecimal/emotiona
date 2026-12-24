@@ -348,7 +348,9 @@ async function runQuickGeneticOptimization(page: Page) {
     .locator('[data-tour="optimize-candidates"] button.studio-fit-row-trigger')
     .first();
   await expect(champA).toBeVisible({ timeout: 60_000 });
-  await expect(page.getByText("✓ Verified", { exact: true })).toBeVisible({
+  await expect(
+    page.getByText("✓ Verified", { exact: true }).first(),
+  ).toBeVisible({
     timeout: 60_000,
   });
 
@@ -455,7 +457,7 @@ test("Solar 243 Ways: Game modes, undo/redo, Targets 96%, Optimize genes, 512-se
     page.getByRole("checkbox", { name: /Base reel counts/u }),
   ).toBeChecked();
   await expect(
-    page.getByRole("checkbox", { name: /FS reel counts/u }),
+    page.getByRole("checkbox", { name: /Free Spins reel counts/u }),
   ).toBeChecked();
   await closePhonePanelSheet(page);
 
@@ -549,10 +551,10 @@ test("Cascade Temple: Base cascades, FS overrides & multiplier, live Quick GA, 5
     page.getByRole("checkbox", { name: /Grid refill weights/u }),
   ).toBeChecked();
   await expect(
-    page.getByRole("checkbox", { name: /FS paytable awards/u }),
+    page.getByRole("checkbox", { name: /Free Spins paytable awards/u }),
   ).toBeChecked();
   await expect(
-    page.getByRole("checkbox", { name: /FS reel counts/u }),
+    page.getByRole("checkbox", { name: /Free Spins reel counts/u }),
   ).toBeChecked();
   await expect(
     page.getByRole("checkbox", { name: /Free Spins rules/u }),
@@ -736,7 +738,7 @@ test("Vault Hold & Spin: Mode overrides, independent reels & empty paytable, Loc
   await expect(page.getByText(/Optimization is unavailable/u)).toHaveCount(0);
   await openOptimizeTuning(page);
   await expect(
-    page.getByRole("checkbox", { name: /Hold & Spin cell weights/u }),
+    page.getByRole("checkbox", { name: /Hold & Spin weights/u }),
   ).toBeChecked();
   await expect(
     page.getByRole("checkbox", { name: /Hold & Spin coin weights/u }),

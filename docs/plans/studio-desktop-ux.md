@@ -232,23 +232,16 @@ Rules:
 
 ### Slice 10: Optimize before and after a run
 
-- **Status:** in progress
+- **Status:** merged in #571
 - **Merge:** on green
 
-Picked for a build by the user on Dec 23, 2026. The user delegated the open choices that day. The [Optimize mockup](mockups/studio-desktop-ux/10.html) is the result; its figures are sample data.
+Optimize shows one "Before you run" panel until a run starts, then run progress, figures, charts, candidates and adjusted values. The heading carries the run state, and the candidate hero leads the inspector with the canonical hash under Details.
 
-- Before a run, one "Before you run" panel replaces the empty views. The header action stays the only primary button.
-- The heading carries Ready, Evolving, Verified or Scope blocked. Priority and verification sit in panel footers, playback in the Fitness footer.
-- The candidate hero leads the inspector and the canonical hash moves into Details.
-- Terms: Evolve (genetic), Step search, Run optimization, Adjusted values, Search budget, Custom tuning, Kept leaders, Selection pool, Verification rounds, Base weights and Free Spins weights, with precise terms on hover and focus.
+Rules:
 
-**Outcome** J9, X2 tuning, X7, X8, X11 Optimize. Before a run the designer sees what may change, cost and Run. Afterward they can inspect a candidate and its verification.
-
-**Changes for members** In `optimize/fit-view`, hide empty stats, charts, table, disabled playback and genome until a run starts. Keep scope, settings and warnings available. Put readiness in the heading, priority and verification conditions with their panels, and playback beside the Fitness scrubber. Keep Champion A and its verification legible with the hash in Details.
-
-Apply the shared segmented treatment to strategy and priority, and the same selected edge to budget options. Use consistent eyebrows and plain names for Genetic/GA, Lattice/BFS, genes, population × generations, round counts, FS Wt, mutually exclusive count options, custom tuning and holdout requirements. Retain precise terms on hover and focus. Separate presentation from logic that currently compares labels such as `FS Wt`.
-
-**Verify** Compare [30-optimize](evidence/studio-desktop-ux/shots/30-optimize.png), [32-optimize-running](evidence/studio-desktop-ux/shots/32-optimize-running.png), [33-optimize-done](evidence/studio-desktop-ux/shots/33-optimize-done.png), [34-optimize-candidate](evidence/studio-desktop-ux/shots/34-optimize-candidate.png). Run `optimize-preview` and `genetic-optimization` through both strategies, Until target, stop and verify, failed verification, Apply, Undo and Skip. Preserve Decisions 10–11 and ranking.
+- The header action is the only primary button. Playback, priority and verification stay with the panels they describe.
+- Use Evolve (genetic), Step search, Run optimization, Adjusted values, Search budget, Base weights and Free Spins weights. Keep precise terms on hover and focus.
+- Group candidate edits by their own field, never by display labels.
 
 ### Slice 11: Recognizable run names
 

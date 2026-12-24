@@ -1,5 +1,6 @@
 .studio-fit,
 .opt-rail {
+  position: relative; /* contains visually hidden labels in the scroller */
   min-width: 0;
   overflow-wrap: anywhere;
   font-size: var(--text-body);
@@ -824,6 +825,7 @@
 }
 .opt-cand-stat b {
   display: block;
+  white-space: nowrap;
   margin-top: 2px;
   color: var(--color-foreground);
   font-size: var(--text-label);
@@ -1148,4 +1150,10 @@
   .opt-gene-bar i {
     transition: none;
   }
+}
+.studio-preview .studio-fit button.opt-champ-row[aria-pressed="true"] {
+  color: var(--color-foreground);
+}
+.studio-preview .ui-segmented.opt-preset-grid > button small {
+  font-weight: var(--font-weight-regular);
 }

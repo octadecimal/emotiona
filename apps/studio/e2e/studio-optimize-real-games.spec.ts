@@ -81,7 +81,9 @@ test("optimizes Free Spins under Pool exclusion via inspector shortcut, verifies
     .locator('[data-tour="optimize-candidates"] button.studio-fit-row-trigger')
     .first();
   await expect(champA).toBeVisible({ timeout: 60_000 });
-  await expect(page.getByText("✓ Verified", { exact: true })).toBeVisible({
+  await expect(
+    page.getByText("✓ Verified", { exact: true }).first(),
+  ).toBeVisible({
     timeout: 60_000,
   });
 
@@ -249,11 +251,13 @@ test("co-evolves Hold & Spin and overridden Free Spins per-mode genes, shows per
 
   // Conditional per-mode toggles appear for overridden FS Paytable + Hold & Spin coins/rules,
   // while inherited FS Reel counts remain hidden.
-  const fsPayBox = page.getByRole("checkbox", { name: /FS paytable awards/u });
+  const fsPayBox = page.getByRole("checkbox", {
+    name: /Free Spins paytable awards/u,
+  });
   await expect(fsPayBox).toBeVisible();
   await expect(fsPayBox).toBeChecked();
   await expect(
-    page.getByRole("checkbox", { name: /FS reel counts/u }),
+    page.getByRole("checkbox", { name: /Free Spins reel counts/u }),
   ).toHaveCount(0);
 
   const hsCoinBox = page.getByRole("checkbox", {
@@ -322,7 +326,9 @@ test("co-evolves Hold & Spin and overridden Free Spins per-mode genes, shows per
     .locator('[data-tour="optimize-candidates"] button.studio-fit-row-trigger')
     .first();
   await expect(champA).toBeVisible({ timeout: 60_000 });
-  await expect(page.getByText("✓ Verified", { exact: true })).toBeVisible({
+  await expect(
+    page.getByText("✓ Verified", { exact: true }).first(),
+  ).toBeVisible({
     timeout: 60_000,
   });
 
