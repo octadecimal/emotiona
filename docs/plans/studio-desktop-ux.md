@@ -606,7 +606,7 @@ In Export, explain how to send evidence: download the archive, send the file, an
 
 ### Slice 32: One name and an honest promise for the live tour
 
-- **Status:** merged in #NNN
+- **Status:** merged in #569
 - **Merge:** after testing
 
 Home’s tour card now says “Watch a finished game play, then see how it was made”, matching a tour that opens on Playtest and ends with Game (Decision 9). Steps, order, timing and targets are unchanged.
