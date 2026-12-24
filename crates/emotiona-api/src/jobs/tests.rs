@@ -5110,21 +5110,34 @@ async fn job_submissions_and_followups_enforce_game_id_ownership_and_archived_gu
     assert_eq!(status, 202, "{pre_mig_rev}");
     assert_eq!(pre_mig_rev["id"], rev_job);
 
-    // Explicit draft gameId mismatch on an existing job (including pre-migration NULL) still returns 409 job_conflict.
+    // A resent request that names no game returns its job, which a first save can have linked
+    // since. Naming a different game is still a conflict.
+    let mut resent = json!({
+        "version": 1,
+        "driver": "lines-generation-v1",
+        "id": draft_job,
+        "owner": "a",
+        "draft": draft_json,
+        "plan": plan,
+        "settings": gen_settings
+    });
+    let (status, unnamed) = api_call(
+        &router,
+        &cookie,
+        "POST",
+        "/api/generation/jobs",
+        Some(resent.clone()),
+    )
+    .await;
+    assert_eq!(status, 202, "{unnamed}");
+    assert_eq!(unnamed["id"], draft_job);
+    resent["gameId"] = json!(unknown_game);
     let (status, mismatch_body) = api_call(
         &router,
         &cookie,
         "POST",
         "/api/generation/jobs",
-        Some(json!({
-            "version": 1,
-            "driver": "lines-generation-v1",
-            "id": draft_job,
-            "owner": "a",
-            "draft": draft_json,
-            "plan": plan,
-            "settings": gen_settings
-        })),
+        Some(resent),
     )
     .await;
     assert_eq!(status, 409, "{mismatch_body}");
