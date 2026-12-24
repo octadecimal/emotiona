@@ -305,7 +305,6 @@ export function TelemetryBentoCard({
               {groups.length === 1 ? "bucket" : "buckets"} · per-bucket
               retention caps
             </span>
-            <span>~15s choreographed demo</span>
           </div>
         </div>
       ) : (

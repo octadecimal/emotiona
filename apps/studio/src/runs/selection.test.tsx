@@ -328,7 +328,6 @@ it("clears active selection when switching drafts and auto-recovers a matching s
 
   await waitFor(() => expect(result.current?.settled).toBe(true));
   expect(result.current?.current?.id).toBe(run.id);
-  expect(result.current?.linkedMatch).toBe(true);
   expect(result.current?.recoveryStatus).toBe("matched");
 
   // Re-rendering the same draft scope (e.g. on autosave or stage switch) must not re-run recovery.

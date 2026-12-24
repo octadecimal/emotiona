@@ -770,7 +770,7 @@ test("runs >4,096 seeds with slim progress, per-bucket saturation, and downstrea
   expect(new Set(vesselTops).size).toBe(1);
 
   await expect(
-    discovery.getByRole("button", { name: /No win.*Saturated/u }),
+    discovery.getByRole("button", { name: /No win.*Full/u }),
   ).toBeVisible();
   if (!isPhoneViewport(page)) {
     const cmdBox = await page

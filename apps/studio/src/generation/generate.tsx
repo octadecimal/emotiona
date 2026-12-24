@@ -13,6 +13,7 @@ import { baseWager } from "../round-contract/composed";
 import { resolveLines } from "../round-contract/resolution";
 import { isCategoryAudible, unlockAudio } from "../preferences/sound-engine";
 import { useStudioSelector } from "../model/draft";
+import { useRunMatch } from "../runs/draft-notice";
 import { useStudioSavedGameId } from "../stage-kit/saved-game-id";
 import { StageInspector, useStageInspector } from "../stage-kit/inspector-slot";
 import { linesAuthoringJson } from "../model/lines-draft";
@@ -254,9 +255,7 @@ function GenerateWorkspace({
 
   const handleSavedWeights = useCallback(
     (run: SavedGenerationRun, report: GenerationReport) => {
-      selection?.select(run, report, {
-        linkedMatch: Boolean(selection.linkedMatch),
-      });
+      selection?.select(run, report);
       setRefinedId(run.id);
       if (weightSnapshot?.activePayout) {
         targetToken.current += 1;
@@ -533,6 +532,10 @@ function GenerateWorkspace({
   );
   const savedGapCount =
     savedReport && savedStatus.hasGap ? shortfallCount(savedReport) : 0;
+  const savedMatch = useRunMatch(
+    revisionValue,
+    savedReport ? selection?.frozen : null,
+  );
   const isWorkspaceIdle = !live && !savedReport;
 
   const idleCompletionReason =
@@ -611,6 +614,7 @@ function GenerateWorkspace({
     group,
     shade,
     isIdle,
+    filling,
     displayReport,
   }: DiscoveryInspectorContext) {
     if (!stageActive) return null;
@@ -634,6 +638,7 @@ function GenerateWorkspace({
               group={group}
               shade={shade}
               isIdle={isIdle}
+              filling={filling}
               weightedPayouts={weightSnapshot?.weightedPayouts}
               dirtyPayout={weightSnapshot?.dirtyPayout}
               onInspectPayout={
@@ -760,6 +765,7 @@ function GenerateWorkspace({
       {live ? (
         <LiveJob
           draft={draft}
+          draftValue={revisionValue}
           isPhone={isPhone}
           key={live.id}
           live={live}
@@ -803,6 +809,8 @@ function GenerateWorkspace({
               !savedReport && roundTargetsRevision !== undefined
             }
             phone={isPhone}
+            stale={savedMatch === "changed" || savedMatch === "unconfirmed"}
+            payoutOnly={roundTargetsRevision !== undefined}
             preset={
               savedReport
                 ? budgetName(savedReport.seedBudget, savedReport.maxRetained)
@@ -827,7 +835,14 @@ function GenerateWorkspace({
             renderInspector={renderIdleRail}
             wager={wager}
           />
-          <SavedResultsPanel refinedId={refinedId} />
+          <SavedResultsPanel
+            refinedId={refinedId}
+            shown={
+              selection?.current
+                ? { id: selection.current.id, match: savedMatch }
+                : undefined
+            }
+          />
           {isTablet && canInspectWeights && selection?.current && (
             <section
               className="studio-preview-card generation-card generation-tablet-weights"

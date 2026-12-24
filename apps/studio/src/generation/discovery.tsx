@@ -39,12 +39,20 @@ export {
 } from "./discovery/shortfall-inspector";
 export { playbackSpeeds } from "./discovery/use-discovery-playback";
 
+function bucketStatus(full: boolean, met: boolean, filling: boolean) {
+  if (full) return "Full";
+  if (filling) return "Filling";
+  return met ? "Minimum met" : "Below minimum";
+}
+
 const particleIndices = [0, 1, 2, 3, 4, 5, 6] as const;
 
 export type DiscoveryInspectorContext = {
   group: GenerationReport["groups"][number] | undefined;
   shade: string;
   isIdle: boolean;
+  /** A search or its replay is running, so buckets are still filling. */
+  filling: boolean;
   displayReport: GenerationReport | undefined;
 };
 
@@ -108,6 +116,7 @@ export const Discovery = memo(function Discovery({
     setTimelineDraw,
     setFrameCursor,
   } = useDiscoveryPlayback({ frames, runId, autoPlay, liveRunning });
+  const filling = liveRunning || activeMotion;
   const [selection, setSelection] = useState<string>();
   const [page, setPage] = useState(0);
   const [scrubReset, setScrubReset] = useState(0);
@@ -266,6 +275,7 @@ export const Discovery = memo(function Discovery({
           group,
           shade: groupShade,
           isIdle,
+          filling,
           displayReport,
         })
       ) : (
@@ -280,6 +290,7 @@ export const Discovery = memo(function Discovery({
               shade={groupShade}
               isIdle={isIdle}
               liveRunning={liveRunning}
+              filling={filling}
               weightedPayouts={weightedPayouts}
               dirtyPayout={dirtyPayout}
               onInspectPayout={onInspectPayout}
@@ -365,6 +376,7 @@ export const Discovery = memo(function Discovery({
                       ),
                     )
                   : null;
+              const status = bucketStatus(isSaturated, isQuotaMet, filling);
               const color = vesselShade(item);
               const label = shortVesselLabel(
                 item.name,
@@ -390,8 +402,7 @@ export const Discovery = memo(function Discovery({
                   </span>
                   <span className="studio-preview-sr-only">
                     {item.name} · {pctLabel} · {item.retained} retained ·
-                    minimum {item.minimum} ·{" "}
-                    {isSaturated ? "Saturated" : "Filling"}
+                    minimum {item.minimum} · {status}
                   </span>
                   <span
                     className={`generation-vessel${isQuotaMet ? " generation-vessel-done" : ""}${isSaturated ? " generation-vessel-saturated" : ""}${isStreak ? " generation-vessel-streak" : ""}`}
@@ -435,7 +446,7 @@ export const Discovery = memo(function Discovery({
                     aria-hidden="true"
                     className={"ui-chip" + (isSaturated ? " ui-chip-good" : "")}
                   >
-                    {isIdle ? "Ready" : isSaturated ? "Full" : "Filling"}
+                    {isIdle ? "Ready" : status}
                   </span>
                 </button>
               );
@@ -466,10 +477,15 @@ export const Discovery = memo(function Discovery({
               <span>
                 {item.name}
                 <small className="ui-label">
+                  {!isIdle &&
+                    bucketStatus(
+                      item.retentionCap
+                        ? item.saturated
+                        : item.minimum > 0 && item.retained >= item.minimum,
+                      item.retained >= item.minimum,
+                      filling,
+                    ) + " · "}
                   minimum {item.minimum.toLocaleString()}
-                  {item.minimum > 0 && item.retained >= item.minimum
-                    ? " met"
-                    : ""}
                   {item.retentionCap !== undefined &&
                     " · cap " + item.retentionCap.toLocaleString()}
                 </small>

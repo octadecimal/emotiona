@@ -67,6 +67,36 @@ export function useRunDraftStatus(
       };
 }
 
+export type RunMatch = "checking" | "matches" | "changed" | "unconfirmed";
+
+/**
+ * How a run's frozen draft compares with every committed edit since. While a
+ * new edit resolves, the previous one stands, so controls do not flicker.
+ */
+export function useRunMatch(
+  value: LinesDraft | null | undefined,
+  frozen: RunDraftIdentity | null | undefined,
+): RunMatch {
+  const [current, setCurrent] = useState<{
+    identity: RunDraftIdentity | null;
+  }>();
+  const wanted = frozen ? value : undefined;
+  useEffect(() => {
+    if (!wanted) return;
+    let active = true;
+    function finish(identity: RunDraftIdentity | null) {
+      if (active) setCurrent({ identity });
+    }
+    void currentRunDraft(wanted).then(finish, () => finish(null));
+    return () => {
+      active = false;
+    };
+  }, [wanted]);
+  if (!frozen || !current) return "checking";
+  const { changed, matches } = comparison(current.identity, frozen);
+  return changed ? "changed" : matches ? "matches" : "unconfirmed";
+}
+
 export function DraftNotice({
   draft,
   frozen,

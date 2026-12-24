@@ -11,6 +11,7 @@ export function BucketInspectorContent({
   shade = vesselShade(group),
   isIdle = false,
   liveRunning = false,
+  filling = liveRunning,
   weightedPayouts,
   dirtyPayout,
   onInspectPayout,
@@ -23,6 +24,7 @@ export function BucketInspectorContent({
   shade?: string | undefined;
   isIdle?: boolean | undefined;
   liveRunning?: boolean | undefined;
+  filling?: boolean | undefined;
   weightedPayouts?: ReadonlySet<string> | undefined;
   dirtyPayout?: string | null | undefined;
   onInspectPayout?: ((groupId: string, payout: bigint) => void) | undefined;
@@ -49,13 +51,15 @@ export function BucketInspectorContent({
       : group.retained >= group.minimum);
   const statusSub = group.saturated
     ? "Full"
-    : quotaMet
-      ? "Filling · minimum met"
-      : isIdle
-        ? liveRunning
-          ? "Starting discovery"
-          : "Waiting for launch"
-        : "Filling · below minimum";
+    : isIdle
+      ? liveRunning
+        ? "Starting discovery"
+        : "Waiting for launch"
+      : filling
+        ? `Filling · ${quotaMet ? "minimum met" : "below minimum"}`
+        : quotaMet
+          ? "Minimum met"
+          : "Below minimum";
   const denom = Math.max(
     1,
     group.retentionCap ?? Math.max(group.minimum, group.retained),
