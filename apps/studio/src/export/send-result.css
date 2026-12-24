@@ -37,6 +37,9 @@
 
 .studio-export-send-blocked textarea {
   width: 100%;
+  height: auto;
+  padding-block: 6px;
+  white-space: pre;
   font-family: var(--font-mono, ui-monospace, monospace);
   font-size: var(--text-label);
   resize: none;

@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type { Revision } from "../../games/revision-client";
 import { Skeleton } from "../../stage-kit/skeleton";
@@ -117,52 +117,55 @@ function ShareForm({
         )}
         <fieldset className="studio-share-versions">
           <legend className="studio-preview-sr-only">Version to share</legend>
-          <label className="studio-share-version">
-            <input
-              type="radio"
-              name={group}
-              aria-labelledby={`${group}-current`}
-              checked={choice === "current"}
-              onChange={() => setChoice("current")}
-            />
-            <span>
-              <strong id={`${group}-current`}>
-                {matching ? matching.name : "Current version"}
-              </strong>
-              <span className="ui-label">
-                {matching
-                  ? "Same as your current version"
-                  : unsaved
-                    ? "Your unsaved edits are saved first."
-                    : "Saved as a named revision."}
+          <div className="studio-share-version">
+            <label>
+              <input
+                type="radio"
+                name={group}
+                aria-labelledby={`${group}-current`}
+                checked={choice === "current"}
+                onChange={() => setChoice("current")}
+              />
+              <span>
+                <strong id={`${group}-current`}>
+                  {matching ? matching.name : "Current version"}
+                </strong>
+                <span className="ui-label">
+                  {matching
+                    ? "Same as your current version"
+                    : unsaved
+                      ? "Your unsaved edits are saved first."
+                      : "Saved as a named revision."}
+                </span>
               </span>
-            </span>
+            </label>
             {!matching && (
-              <span className="studio-share-name">
+              <label className="studio-share-name">
                 <span className="ui-label">Revision name</span>
                 <input
                   className="ui-field"
-                  aria-label="Revision name"
                   maxLength={80}
                   value={name}
                   onFocus={() => setChoice("current")}
                   onChange={(event) => setName(event.target.value)}
                 />
-              </span>
+              </label>
             )}
-          </label>
+          </div>
           {earlier.length > 0 && (
-            <label className="studio-share-version">
-              <input
-                type="radio"
-                name={group}
-                aria-labelledby={`${group}-earlier`}
-                checked={choice === "earlier"}
-                onChange={() => setChoice("earlier")}
-              />
-              <span>
-                <strong id={`${group}-earlier`}>An earlier revision</strong>
-              </span>
+            <div className="studio-share-version">
+              <label>
+                <input
+                  type="radio"
+                  name={group}
+                  aria-labelledby={`${group}-earlier`}
+                  checked={choice === "earlier"}
+                  onChange={() => setChoice("earlier")}
+                />
+                <span>
+                  <strong id={`${group}-earlier`}>An earlier revision</strong>
+                </span>
+              </label>
               {choice === "earlier" && (
                 <select
                   className="ui-field"
@@ -183,7 +186,7 @@ function ShareForm({
                   ))}
                 </select>
               )}
-            </label>
+            </div>
           )}
         </fieldset>
         <ul className="studio-share-facts" aria-label="What the link gives">
@@ -268,14 +271,8 @@ function ShareLink({
   revision: Revision;
   onDone: () => void;
 }) {
-  const { state, copy } = useCopy();
-  const field = useRef<HTMLInputElement>(null);
+  const { state, copy, field } = useCopy();
   const link = sharedLink(gameId, revision.id);
-  useLayoutEffect(() => {
-    if (state !== "blocked") return;
-    field.current?.focus();
-    field.current?.select();
-  }, [state]);
   return (
     <>
       <div className="studio-share-body">

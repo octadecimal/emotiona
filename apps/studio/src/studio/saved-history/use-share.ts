@@ -123,7 +123,10 @@ export function useShare({
     name: string;
   }>();
   const attempt = useRef<Attempt | null>(null);
-  const beforePrivate = useRef<ShareView>("form");
+  const beforePrivate = useRef<{ view: ShareView; error: string }>({
+    view: "form",
+    error: "",
+  });
   // Repeating a lost request keeps its ID until the state it applies to moves on.
   const writes = useRef(new Map<string, string>());
   const lifetime = useRef(new AbortController());
@@ -260,11 +263,9 @@ export function useShare({
   useEffect(() => {
     if (!open || blocked || !gameId) return;
     const controller = new AbortController();
-    const stop = () => controller.abort();
-    lifetime.current.signal.addEventListener("abort", stop);
     onOpen(controller.signal);
     return () => {
-      stop();
+      controller.abort();
       setView("loading");
     };
   }, [open, blocked, gameId]);
@@ -427,24 +428,24 @@ export function useShare({
 
   /** Runs one change from the finished dialog, then shows what is true now. */
   async function change(
-    key: string,
-    work: (id: string, operation: string) => Promise<unknown>,
+    work: (id: string, write: (key: string) => string) => Promise<unknown>,
     after: (signal: AbortSignal) => Promise<void> | void,
     failure: string,
   ) {
     if (!gameId || busy) return;
     const { signal } = lifetime.current;
+    let sent = "";
     setBusy(true);
     setError("");
     try {
-      await work(gameId, writeId(key));
+      await work(gameId, (key) => writeId((sent = key)));
       signal.throwIfAborted();
-      writes.current.delete(key);
+      writes.current.delete(sent);
       await after(signal);
     } catch (err) {
       if (signal.aborted || lost(err)) return;
       if (conflict(err) || definiteRejection(err)) {
-        writes.current.delete(key);
+        writes.current.delete(sent);
         attempt.current = null;
         await load(signal, { notice: conflict(err) ? changed : message(err) });
       } else setError(failure);
@@ -456,14 +457,15 @@ export function useShare({
   function reshare(revision: Revision, shared: boolean) {
     if (!game) return;
     void change(
-      `${shared ? "show" : "stop"}:${revision.id}:${revision.shareVersion}`,
-      (id, operation) =>
+      (id, write) =>
         client.share(
           id,
           revision,
           game.visibilityRevision,
           shared ? { shared, showOwner: true } : { shared },
-          operation,
+          write(
+            `${shared ? "show" : "stop"}:${revision.id}:${revision.shareVersion}`,
+          ),
         ),
       (signal) => load(signal, shared ? { link: revision.id } : {}),
       shared
@@ -474,12 +476,20 @@ export function useShare({
 
   function makePrivate() {
     void change(
-      `private:${game?.visibilityRevision ?? "unknown"}`,
-      async (id, operation) => {
-        const current =
-          game ?? (await client.audience(id, lifetime.current.signal));
+      async (id, write) => {
+        const { signal } = lifetime.current;
+        const current = game ?? (await client.audience(id, signal));
         if (current.visibility === "private") return;
-        await client.setVisibility(current, "private", operation);
+        await client.setVisibility(
+          current,
+          "private",
+          write(`private:${current.visibilityRevision}`),
+        );
+        // A repeated request returns its first receipt, which another tab may
+        // have overtaken, so only what the server says now confirms this.
+        const now = await client.audience(id, signal);
+        if (now.visibility !== "private")
+          throw new GamesError("game_audience_changed", changed, 409);
       },
       () => {
         attempt.current = null;
@@ -510,13 +520,13 @@ export function useShare({
     stopSharing: (revision: Revision) => reshare(revision, false),
     showNames: (revision: Revision) => reshare(revision, true),
     askPrivate: () => {
-      beforePrivate.current = view;
+      beforePrivate.current = { view, error };
       setError("");
       setView("private");
     },
     cancelPrivate: () => {
-      setError("");
-      setView(beforePrivate.current);
+      setError(beforePrivate.current.error);
+      setView(beforePrivate.current.view);
     },
     makePrivate,
   };

@@ -1,4 +1,3 @@
-import { useLayoutEffect, useRef } from "react";
 import { useCopy } from "../stage-kit/use-copy";
 import type { Readiness } from "./client";
 import "./send-result.css";
@@ -12,13 +11,7 @@ function Copy({
   label: string;
   fieldLabel: string;
 }) {
-  const { state, copy } = useCopy();
-  const field = useRef<HTMLTextAreaElement>(null);
-  useLayoutEffect(() => {
-    if (state !== "blocked") return;
-    field.current?.focus();
-    field.current?.select();
-  }, [state]);
+  const { state, copy, field } = useCopy<HTMLTextAreaElement>();
   return (
     <>
       <button

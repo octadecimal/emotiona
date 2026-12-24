@@ -2315,6 +2315,97 @@ describe("SavedHistory in-draft lifecycle and cross-tab recovery", () => {
       expect(game().visibility).toBe("private");
     });
 
+    it("does not call a game private when a repeated request is out of date", async () => {
+      const { open, click, lose, restore, requests, titled, game } = setup({
+        visibility: "public",
+      });
+      await open();
+      await click("Make private");
+      const confirm = await titled("Make “My Slot” private?");
+      lose("setVisibility");
+      await click("Make private");
+      expect(await within(confirm).findByRole("alert")).toHaveTextContent(
+        /could not confirm that the game is private/u,
+      );
+      expect(game().visibility).toBe("private");
+      // Another tab makes it public again before the lost request is repeated.
+      game().visibility = "public";
+      game().visibilityRevision++;
+      restore();
+      await click("Make private");
+      const form = await titled("Share “My Slot”");
+      expect(await within(form).findByRole("alert")).toHaveTextContent(
+        /changed in another tab/u,
+      );
+      expect(within(form).getByText("This game is public")).toBeVisible();
+      await click("Make private");
+      await titled("Make “My Slot” private?");
+      await click("Make private");
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      expect(game().visibility).toBe("private");
+      const [first, second, third] = requests("setVisibility");
+      expect(second).toEqual(first);
+      expect(third!.operationId).not.toBe(first!.operationId);
+    });
+
+    it("uses a new request when who can open the game was unknown and changed", async () => {
+      const { open, click, server, respond, requests, titled, game } = setup();
+      let reads = true;
+      let land = true;
+      server.setIntercept((op) => {
+        if (op.type === "setVisibility") {
+          if (land) respond(op);
+          throw new TypeError("Lost response");
+        }
+        if (op.type === "runs" && !reads) throw new TypeError("Offline");
+        return respond(op);
+      });
+      await open();
+      await screen.findByLabelText("Revision name");
+      reads = false;
+      await click("Share");
+      const failed = await titled("“v1” isn’t shared yet");
+      expect(failed).toHaveTextContent(/may already be public/u);
+      reads = true;
+      land = false;
+      await click("Make private");
+      await titled("Make “My Slot” private?");
+      await click("Make private");
+      await waitFor(() => expect(requests("setVisibility")).toHaveLength(2));
+      await within(await titled("Make “My Slot” private?")).findByRole("alert");
+      game().visibilityRevision += 2;
+      server.setIntercept(respond);
+      await click("Make private");
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      expect(game().visibility).toBe("private");
+      const [, second, third] = requests("setVisibility");
+      expect(third!.operationId).not.toBe(second!.operationId);
+    });
+
+    it("keeps the reason a share stopped after Make private is cancelled", async () => {
+      const { open, click, lose, titled } = setup();
+      lose("setRevisionSharing", false);
+      await open();
+      await click("Share");
+      await titled("“v1” isn’t shared yet");
+      await click("Make private");
+      await titled("Make “My Slot” private?");
+      await click("Cancel");
+      expect(
+        within(await titled("“v1” isn’t shared yet")).getByRole("alert"),
+      ).toHaveTextContent(/^Studio could not confirm the link\./u);
+    });
+
+    it("gives each choice and its field a label of their own", async () => {
+      const { open } = setup({ rows: [{ name: "Old", draftVersion: 0 }] });
+      const dialog = await open();
+      await within(dialog).findByLabelText("Revision name");
+      await userEvent.click(within(dialog).getByText("An earlier revision"));
+      expect(within(dialog).getByLabelText("Earlier revision")).toBeVisible();
+      for (const label of dialog.querySelectorAll("label"))
+        expect(label.querySelectorAll("input, select")).toHaveLength(1);
+    });
+
     it("selects the link when copying is blocked", async () => {
       const { open, click, user } = setup({
         visibility: "public",
@@ -2322,6 +2413,7 @@ describe("SavedHistory in-draft lifecycle and cross-tab recovery", () => {
       });
       const writeText = vi
         .spyOn(navigator.clipboard, "writeText")
+        .mockRejectedValueOnce(new Error("blocked"))
         .mockRejectedValueOnce(new Error("blocked"));
       const dialog = await open();
       await click("Copy link");
@@ -2331,6 +2423,10 @@ describe("SavedHistory in-draft lifecycle and cross-tab recovery", () => {
       const link =
         within(dialog).getByLabelText<HTMLInputElement>("Share link");
       expect(link).toHaveFocus();
+      expect(link.selectionEnd).toBe(link.value.length);
+      link.setSelectionRange(0, 0);
+      await click("Copy link");
+      await waitFor(() => expect(link).toHaveFocus());
       expect(link.selectionEnd).toBe(link.value.length);
       writeText.mockResolvedValueOnce(undefined);
       await user.click(

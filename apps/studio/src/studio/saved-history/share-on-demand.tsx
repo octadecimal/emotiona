@@ -18,30 +18,20 @@ export function usePreloadShareDialog() {
 /** The Share dialog, whose code stays out of Studio's first load. */
 export function ShareDialogOnDemand(props: ComponentProps<typeof ShareDialog>) {
   const content = useRef<HTMLDivElement>(null);
-  const closed = useRef(false);
   function frame(body: ReactNode, retry?: () => void) {
     return (
       <ShareFrame
         content={content}
         heading={`Share “${props.title}”`}
-        onClose={() => {
-          closed.current = true;
-          props.onClose();
-        }}
-        restoreFocus={() => {
-          // The loaded dialog takes focus when it replaces this one.
-          if (closed.current) props.restoreFocus();
-        }}
+        onClose={props.onClose}
+        restoreFocus={props.restoreFocus}
       >
         <div className="studio-share-body">{body}</div>
         <div className="ui-dialog-actions">
           <button
             type="button"
             className="button button-secondary"
-            onClick={() => {
-              closed.current = true;
-              props.onClose();
-            }}
+            onClick={props.onClose}
           >
             Cancel
           </button>

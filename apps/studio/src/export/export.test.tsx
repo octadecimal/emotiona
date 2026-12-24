@@ -1202,6 +1202,12 @@ describe("Export single right-rail, Readiness split, Package cards, and SVG Roun
     expect(field).toHaveValue(identities);
     expect(field).toHaveAttribute("readonly");
     expect(field.selectionEnd - field.selectionStart).toBe(identities.length);
+    field.setSelectionRange(0, 0);
+    await user.click(
+      within(send.getAllByRole("listitem")[3]!).getByRole("button"),
+    );
+    await waitFor(() => expect(field).toHaveFocus());
+    expect(field.selectionEnd - field.selectionStart).toBe(identities.length);
   });
 
   it("leaves out sending when no package can be downloaded", async () => {

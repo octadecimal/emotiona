@@ -43,7 +43,10 @@ export function ShareFrame({
           }}
           onCloseAutoFocus={(event) => {
             event.preventDefault();
-            restoreFocus();
+            // An edit or conflict opened from here may already hold the focus.
+            const { activeElement } = document;
+            if (!activeElement || activeElement === document.body)
+              restoreFocus();
           }}
         >
           <Dialog.Title className="ui-heading ui-dialog-title">

@@ -169,6 +169,18 @@ async function download(
   expect(result.stdout).toContain(`Mean gross return ${rtp}/1 times wager`);
   if (verifyOffline) {
     const send = page.getByRole("region", { name: "Send this result" });
+    // A blocked clipboard shows every line of the text to copy by hand.
+    await page.evaluate(() => {
+      navigator.clipboard.writeText = () =>
+        Promise.reject(new Error("blocked"));
+    });
+    await send.getByRole("button", { name: "Copy all" }).click();
+    const manual = send.getByRole("textbox", { name: "Identities to copy" });
+    await expect(manual).toBeFocused();
+    expect(
+      await manual.evaluate((el) => el.clientHeight - el.scrollHeight),
+    ).toBeGreaterThanOrEqual(0);
+    expect(await manual.inputValue()).toContain("\nRun hash: ");
     const identities = new Map<string, string>();
     for (const name of ["Math", "Payout plan", "Run hash"])
       identities.set(
