@@ -465,7 +465,10 @@ Decision 41 aligns Spin and Skip with the [offline verifier’s separate handler
 
 ### Slice 27: The first save keeps its runs
 
-- **Status:** proposed
+- **Status:** in progress
+- **Merge:** after testing
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/565 (f25f7f4a70acb887b472a1fe0e5cbb35959ce196) on Dec 23, 2026.
 
 **Outcome** A run made before the first save belongs to the saved game, in every browser (Decision 6). Observed: Quick start, search, Analyze, Export, then Save stores the run with no game. A clean browser then locks Analyze and Export, and Generate says no saved result matches while listing the matching row as “Account run”.
 
@@ -497,7 +500,10 @@ Decision 41 aligns Spin and Skip with the [offline verifier’s separate handler
 
 ### Slice 28: Generate says whether its result is current
 
-- **Status:** proposed
+- **Status:** in progress
+- **Merge:** after testing
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/565 (f25f7f4a70acb887b472a1fe0e5cbb35959ce196) on Dec 23, 2026.
 
 **Outcome** Generate’s badge and header describe the draft as it is now. Observed: changing a Targets preset after a run leaves “Matching result” and offers only Budget and Analyze result. A finished run’s row says “Running” until the panel reopens. Finished vessels read “Filling” under “Quotas filled”.
 
@@ -551,7 +557,10 @@ Save and download needs a save that reports saved, failed or needs review, since
 
 ### Slice 30: A way out of every pending edit
 
-- **Status:** proposed
+- **Status:** in progress
+- **Merge:** after testing
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/565 (f25f7f4a70acb887b472a1fe0e5cbb35959ce196) on Dec 23, 2026.
 
 **Outcome** Every unapplied edit can be finished or dropped from where it blocks. Observed: one nudge of a paytable award disables Continue, Playtest and every Targets control. The notice says “Return to Game to finish the unapplied edit.” and offers nothing to press.
 
@@ -597,7 +606,10 @@ In Export, explain how to send evidence: download the archive, send the file, an
 
 ### Slice 32: One name and an honest promise for the live tour
 
-- **Status:** proposed
+- **Status:** in progress
+- **Merge:** after testing
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/565 (f25f7f4a70acb887b472a1fe0e5cbb35959ce196) on Dec 23, 2026.
 
 **Outcome** The tour has one name, and its card describes what it shows (Decision 9). Observed: Home promises “See a game go from reels to export”, but the tour opens on Playtest and ends with Game. The tour is also called Quick tour and Guided tour. Home is also called Welcome.
 
