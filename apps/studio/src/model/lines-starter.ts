@@ -1,5 +1,5 @@
 import { autoSetting, clusteringRange, weightRange } from "./lines-draft";
-import { starterMix } from "./live-mix-starter";
+import { minimalMix, starterMix } from "./live-mix-starter";
 import type { LinesDraft } from "./lines-draft";
 
 const palette = [
@@ -162,6 +162,13 @@ export const orchardLines: LinesDraft = {
       multiplier,
     })),
   ),
+};
+
+// New game's blank start: the same symbols and reels on one payline.
+export const minimalLines: LinesDraft = {
+  ...orchardLines,
+  targets: minimalMix,
+  lines: orchardLines.lines.filter(({ id }) => id === "middle"),
 };
 
 export const orchardQuick: LinesDraft = {

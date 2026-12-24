@@ -287,6 +287,7 @@ Panel fill, strong outline, radius 10, 4px padding, shadow. Items are `--control
 
 - **Sheet (phone):** from the bottom, panel fill, top corners 20px, a strong line on top, a 36×4px grab handle, 16px side padding, scrim behind. Used for the inspector and confirms.
 - **Dialog (desktop):** panel fill, strong outline, radius 12, 16px padding, shadow, scrim behind.
+- **Chooser:** New game is a name field over a radio list of rows in one well. The chosen row is raised with a mint left edge (2px, phone 3px), and only the list scrolls on a short screen.
 
 ### Jump to
 

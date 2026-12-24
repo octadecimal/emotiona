@@ -1,6 +1,7 @@
 import { SkylineArt } from "../skyline-art";
 import type { StudioSource } from "../model/registry";
 import { StrokeIcon } from "../stage-kit/icons";
+import { startingPointCopy } from "./starting-point-copy";
 import "./home.css";
 
 export function HomeTourCard({
@@ -57,39 +58,6 @@ export function HomeTourCard({
   );
 }
 
-const templateCopy: Readonly<
-  Record<string, readonly [string, string, string]>
-> = {
-  "orchard-lines": ["5×3 Lines", "Lines", "Six symbols and five paylines."],
-  "orchard-free-spins": [
-    "Orchard Free Spins",
-    "Free Spins",
-    "Star Free Spins with retriggers.",
-  ],
-  "pocket-lines": ["Pocket Lines", "Exact", "Two symbols, exact payouts."],
-  "pocket-free-spins": [
-    "Pocket Free Spins",
-    "Exact",
-    "Compact round, generation to export.",
-  ],
-  "solar-ways": ["243 Ways", "Ways", "2× wilds and Sticky-Wild Free Spins."],
-  "cascade-temple": [
-    "Cascade Free Spins",
-    "Cascades",
-    "Tumbles with an escalating multiplier.",
-  ],
-  "prism-clusters": [
-    "Cluster & Effects",
-    "Clusters",
-    "Mystery, Coin Collect and cascades.",
-  ],
-  "vault-hold-spin": [
-    "Hold & Spin",
-    "Hold & Spin",
-    "Carried coins and 3-spin resets.",
-  ],
-};
-
 export function HomeTemplates({
   sources,
   onStart,
@@ -116,11 +84,7 @@ export function HomeTemplates({
       </div>
       <div className="studio-home-template-list">
         {sources.map((source) => {
-          const [title, badge, description] = templateCopy[source.id] ?? [
-            source.label,
-            source.badge,
-            source.description,
-          ];
+          const [title, badge, description] = startingPointCopy(source);
           return (
             <button
               key={source.id}
