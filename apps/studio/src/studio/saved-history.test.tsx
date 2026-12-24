@@ -57,6 +57,7 @@ import {
   createPreviewPersistence,
   dedupeOwnedGames,
 } from "./saved-history";
+import { shareDialog } from "./saved-history/share-on-demand";
 import { DraftHistorySlot, StudioShell } from "./shell";
 import { extractDraftAssetIds, themePresets } from "../model/theme-kit";
 
@@ -1841,6 +1842,10 @@ describe("SavedHistory in-draft lifecycle and cross-tab recovery", () => {
   });
 
   describe("the Share dialog", () => {
+    beforeAll(async () => {
+      await shareDialog.load();
+    }, 60_000);
+
     const changed =
       "This game changed in another tab. Check the version and who can open it, then try again.";
 

@@ -40,8 +40,8 @@ import {
   revisionPreference,
 } from "./helpers";
 import type { Client } from "./helpers";
-import { ShareDialog } from "./share-dialog";
 import type { ShareBlock } from "./share-dialog";
+import { ShareDialogOnDemand, usePreloadShareDialog } from "./share-on-demand";
 import { useShare } from "./use-share";
 import { useDraftSaves } from "./use-draft-saves";
 
@@ -67,6 +67,7 @@ export function SavedHistory({
   const [forkTitle, setForkTitle] = useState("");
   const [choices, setChoices] = useState<Group[]>([]);
   const [show, setShow] = useState(false);
+  usePreloadShareDialog();
   const {
     phone,
     headerSaveSlot,
@@ -523,7 +524,7 @@ export function SavedHistory({
         </button>
       )}
       {shareOpen && (
-        <ShareDialog
+        <ShareDialogOnDemand
           share={share}
           block={shareBlock}
           title={share.game?.title ?? saved?.title ?? name}

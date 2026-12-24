@@ -1,12 +1,12 @@
-import * as Dialog from "@radix-ui/react-dialog";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type { Revision } from "../../games/revision-client";
 import { Skeleton } from "../../stage-kit/skeleton";
 import { useCopy } from "../../stage-kit/use-copy";
 import { formatTimestamp, sharedLink } from "./helpers";
+import { ShareFrame } from "./share-frame";
 import type { Share, ShareStep } from "./use-share";
-import "./share.css";
+import "./share-dialog.css";
 
 export type ShareBlock =
   | { readonly kind: "never" | "archived" | "deleted" }
@@ -121,11 +121,14 @@ function ShareForm({
             <input
               type="radio"
               name={group}
+              aria-labelledby={`${group}-current`}
               checked={choice === "current"}
               onChange={() => setChoice("current")}
             />
             <span>
-              <strong>{matching ? matching.name : "Current version"}</strong>
+              <strong id={`${group}-current`}>
+                {matching ? matching.name : "Current version"}
+              </strong>
               <span className="ui-label">
                 {matching
                   ? "Same as your current version"
@@ -153,11 +156,12 @@ function ShareForm({
               <input
                 type="radio"
                 name={group}
+                aria-labelledby={`${group}-earlier`}
                 checked={choice === "earlier"}
                 onChange={() => setChoice("earlier")}
               />
               <span>
-                <strong>An earlier revision</strong>
+                <strong id={`${group}-earlier`}>An earlier revision</strong>
               </span>
               {choice === "earlier" && (
                 <select
@@ -599,38 +603,14 @@ export function ShareDialog({
   }
 
   return (
-    <Dialog.Root
-      open
-      onOpenChange={(open) => {
-        if (!open && !working) onClose();
-      }}
+    <ShareFrame
+      content={content}
+      heading={heading}
+      locked={working}
+      onClose={onClose}
+      restoreFocus={restoreFocus}
     >
-      <Dialog.Portal>
-        <Dialog.Overlay
-          className="ui-scrim ui-confirm-scrim"
-          data-studio-dialog=""
-        />
-        <Dialog.Content
-          ref={content}
-          className="ui-dialog ui-dialog-sheet studio-share-dialog"
-          data-studio-dialog=""
-          aria-describedby={undefined}
-          tabIndex={-1}
-          onOpenAutoFocus={(event) => {
-            event.preventDefault();
-            content.current?.focus();
-          }}
-          onCloseAutoFocus={(event) => {
-            event.preventDefault();
-            restoreFocus();
-          }}
-        >
-          <Dialog.Title className="ui-heading ui-dialog-title">
-            {heading}
-          </Dialog.Title>
-          {body}
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
+      {body}
+    </ShareFrame>
   );
 }

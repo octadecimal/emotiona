@@ -11,6 +11,7 @@ import {
   openSavedHistory,
   openStage,
   saveDraft,
+  utilityPanel,
 } from "./studio-panels";
 
 test.use({
@@ -77,7 +78,12 @@ async function assertNoHorizontalOverflow(page: Page) {
 async function assertDialogControls(dialog: Locator) {
   const phone = isPhoneViewport(dialog.page());
   const heights = await dialog
-    .locator(phone ? "button:visible, input:visible" : "button:visible")
+    // A radio's whole card is its target.
+    .locator(
+      phone
+        ? "button:visible, input:not([type=radio]):visible"
+        : "button:visible",
+    )
     .evaluateAll((elements) =>
       elements.map((element) => element.getBoundingClientRect().height),
     );
@@ -724,12 +730,13 @@ test("shares a game with unsaved edits, and recipients learn only what the owner
       .getByRole("button", { name: "Symbols", exact: true })
       .click();
     await page
-      .getByRole("region", { name: "Symbol library" })
+      .getByRole("group", { name: "Symbol library" })
       .getByRole("button", { name: "Diamond", exact: true })
       .click();
-    const symbolName = page.getByLabel("Symbol name", { exact: true });
-    await symbolName.fill("Shared Diamond");
-    await symbolName.blur();
+    const inspector = utilityPanel(page, "Inspector");
+    await inspector.getByText("Symbol settings").click();
+    await inspector.getByLabel("Name", { exact: true }).fill("Shared Diamond");
+    await inspector.getByRole("button", { name: "Apply changes" }).click();
     await closePhonePanelSheet(page);
 
     // Lose the share's response. Reopening finds it done, with one revision.
