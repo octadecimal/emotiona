@@ -287,7 +287,9 @@ test("completes full Studio 1.x saved-game lifecycle with bookmark reclamation a
       await historyRun.getByRole("button", { name: /^Keep / }).click();
       await expect(historyRun).toContainText("Kept until you release it");
       const target = await release.boundingBox();
-      expect(target?.height).toBe(testInfo.project.name === "desktop" ? 28 : 44);
+      expect(target?.height).toBe(
+        testInfo.project.name === "desktop" ? 28 : 44,
+      );
 
       // Without the server's clock, releasing asks, and Escape ends only that.
       await page.route("**/api/generation/history", async (route) => {
