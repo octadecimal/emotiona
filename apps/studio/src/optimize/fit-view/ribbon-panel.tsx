@@ -1,4 +1,7 @@
 import { useMemo } from "react";
+import type { ReactNode } from "react";
+import { StrokeIcon } from "../../stage-kit/icons";
+import { SegmentedRadioGroup } from "../../stage-kit/segmented";
 import { metricsToHitPct, metricsToRtpPct } from "../evolution-timeline";
 import type { EvolutionFrame, EvolutionTimeline } from "../evolution-timeline";
 import type { FitReport } from "../../fit/fit-service";
@@ -17,6 +20,10 @@ export function RibbonPanel({
   onScrub,
   playing,
   onPlay,
+  speedLabel,
+  onCycleSpeed,
+  chimes,
+  onToggleChimes,
   targetRtpPct,
   targetHitPct,
   latticeReport,
@@ -33,6 +40,10 @@ export function RibbonPanel({
   openEnded: boolean;
   playing: boolean;
   onPlay: () => void;
+  speedLabel: string;
+  onCycleSpeed: () => void;
+  chimes: boolean;
+  onToggleChimes: () => void;
   onScrub: (gen: number) => void;
   targetRtpPct: number | null;
   targetHitPct: number;
@@ -127,25 +138,16 @@ export function RibbonPanel({
                 : "best candidate"}
           </small>
         </h2>
-        <div className="opt-metric-tabs" role="group" aria-label="Chart metric">
-          {(
-            [
-              ["loss", "Loss"],
-              ["rtp", "RTP"],
-              ["hit", "Hit"],
-            ] as const
-          ).map(([key, label]) => (
-            <button
-              key={key}
-              type="button"
-              className={metric === key ? "on" : undefined}
-              aria-pressed={metric === key}
-              onClick={() => onMetric(key)}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
+        <SegmentedRadioGroup
+          ariaLabel="Chart metric"
+          value={metric}
+          onChange={onMetric}
+          options={[
+            { value: "loss", label: "Loss" },
+            { value: "rtp", label: "RTP" },
+            { value: "hit", label: "Hit" },
+          ]}
+        />
       </div>
 
       <div
@@ -219,17 +221,35 @@ export function RibbonPanel({
         ))}
       </div>
       {!isLattice && (
-        <div className="opt-scrubber">
-          <button
-            type="button"
-            className="button button-secondary button-icon"
-            aria-label={playing ? "Pause" : "Play"}
-            aria-pressed={playing}
-            disabled={!maxScrubGen}
-            onClick={onPlay}
-          >
-            {playing ? "Ⅱ" : "▶"}
-          </button>
+        <div
+          className="opt-playback"
+          role="group"
+          aria-label="Playback controls"
+        >
+          <div className="opt-playback-transport">
+            <PlaybackButton
+              label="Jump to baseline"
+              title="Jump to baseline"
+              disabled={!maxScrubGen}
+              onClick={() => onScrub(0)}
+              path={<path d="M19 20 9 12l10-8v16ZM5 19V5" />}
+            />
+            <PlaybackButton
+              label={playing ? "Pause" : "Play"}
+              title="Play or pause generation replay"
+              pressed={playing}
+              disabled={!maxScrubGen}
+              onClick={onPlay}
+              path={<path d={playing ? "M8 5v14M16 5v14" : "M7 4v16l13-8Z"} />}
+            />
+            <PlaybackButton
+              label="Jump to end"
+              title="Jump to latest generation"
+              disabled={!maxScrubGen}
+              onClick={() => onScrub(maxScrubGen)}
+              path={<path d="m5 4 10 8-10 8V4ZM19 5v14" />}
+            />
+          </div>
           <input
             type="range"
             aria-label="Scrub generation"
@@ -239,11 +259,72 @@ export function RibbonPanel({
             onChange={(event) => onScrub(event.currentTarget.valueAsNumber)}
           />
           <span className="opt-cmd-cursor ui-label">
-            Generation {activeFrame?.generation ?? playCursor}
-            {!openEnded && " of " + end}
+            Gen {activeFrame?.generation ?? playCursor}
+            {!openEnded && " / " + end}
           </span>
+          <div className="opt-playback-util">
+            <button
+              type="button"
+              className="button button-secondary opt-speed-btn"
+              aria-label={"Playback speed " + speedLabel}
+              title="Playback speed"
+              onClick={onCycleSpeed}
+            >
+              {speedLabel}
+            </button>
+            <PlaybackButton
+              label={chimes ? "Chimes on" : "Chimes off"}
+              title="Milestone chimes"
+              pressed={chimes}
+              className="opt-chime-btn"
+              onClick={onToggleChimes}
+              path={
+                <path
+                  d={
+                    "M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.94 1.94 0 0 0 3.4 0" +
+                    (chimes ? "" : "M2 2l20 20")
+                  }
+                />
+              }
+            />
+          </div>
         </div>
       )}
     </section>
+  );
+}
+
+function PlaybackButton({
+  label,
+  title,
+  pressed,
+  disabled,
+  className,
+  onClick,
+  path,
+}: {
+  label: string;
+  title: string;
+  pressed?: boolean;
+  disabled?: boolean;
+  className?: string;
+  onClick: () => void;
+  path: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      className={
+        "button button-secondary button-icon" +
+        (className ? " " + className : "")
+      }
+      aria-label={label}
+      aria-pressed={pressed}
+      title={title}
+      disabled={disabled}
+      onClick={onClick}
+    >
+      <StrokeIcon>{path}</StrokeIcon>
+    </button>
   );
 }

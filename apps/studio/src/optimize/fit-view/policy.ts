@@ -1,7 +1,6 @@
 import { fraction } from "../../round-contract/allocation-fraction";
 import { decimalText } from "../../model/live-mix-display";
 import type { GeneticCandidateEdits } from "../../fit/fit-candidate";
-import { modeLabel } from "../../model/mode-overrides";
 import { fitGoals } from "../../fit/fit-ranking";
 import type {
   FitMetrics,
@@ -9,8 +8,7 @@ import type {
 } from "../../fit/fit-service";
 import { fitSession } from "../../fit/fit-session";
 import type { GeneticState } from "../../fit/fit-session";
-import { geneticGeneSupport } from "../../fit/fit-settings";
-import type { FitScope, GeneticScope } from "../../fit/fit-settings";
+import type { FitScope } from "../../fit/fit-settings";
 import type { LinesDraft } from "../../model/lines-draft";
 import { maxReelLength } from "../../model/reel-constraints";
 import { reelHeightFor } from "../../model/grid-dimensions";
@@ -199,7 +197,7 @@ export function protectedValues(draft: LinesDraft): readonly string[] {
 
   if (draft.freeSpins) {
     items.push(
-      `${symbolName(draft, draft.freeSpins.symbolId)} (FS scatter) exempt from cross-tier order`,
+      `${symbolName(draft, draft.freeSpins.symbolId)} (Free Spins scatter) exempt from cross-tier order`,
     );
   }
 
@@ -281,50 +279,10 @@ export function protectedValues(draft: LinesDraft): readonly string[] {
   return items;
 }
 
-export function scopeSummaryLabel(draft: LinesDraft, scope: GeneticScope) {
-  const support = geneticGeneSupport(draft);
-  const parts: string[] = [];
-  if (scope.awards && support.awards) parts.push("Awards");
-  if (scope.ruleAwards && support.ruleAwards) parts.push("Rule Awards");
-  if (scope.reelCounts && support.reelCounts && !scope.stripArrangement)
-    parts.push("Reels");
-  if (scope.stripArrangement && support.stripArrangement) parts.push("Strips");
-  if (scope.baseWeights && support.baseWeights) parts.push("Base Wt");
-  if (scope.featureWeights && support.featureWeights) parts.push("FS Wt");
-  if (scope.gridRefillWeights && support.gridRefillWeights)
-    parts.push("Refill Wt");
-  if (scope.gridCollectWeights && support.gridCollectWeights)
-    parts.push("Coin Wt");
-  if (scope.freeSpinsRules && support.freeSpinsRules) parts.push("FS Rules");
-  const topFsModeId = draft.freeSpins?.modeId;
-  for (const [modeId, ms] of Object.entries(support.modes)) {
-    const sc = scope.modeScopes?.[modeId];
-    if (!sc) continue;
-    const tag =
-      modeId === "free-spins"
-        ? "FS"
-        : modeId === "hold-spin"
-          ? "H&S"
-          : modeLabel(draft, modeId);
-    const isTopFs = topFsModeId === modeId;
-    if (sc.awards && ms.awards) parts.push(`${tag} Awards`);
-    if (sc.reelCounts && ms.reelCounts && !sc.stripArrangement)
-      parts.push(`${tag} Reels`);
-    if (sc.stripArrangement && ms.stripArrangement) parts.push(`${tag} Strips`);
-    if (sc.weights && ms.weights && !(isTopFs && scope.featureWeights))
-      parts.push(`${tag} Wt`);
-    if (sc.gridRefillWeights && ms.gridRefillWeights)
-      parts.push(`${tag} Refill`);
-    if (sc.gridCoinWeights && ms.gridCoinWeights) parts.push(`${tag} Coins`);
-    if (sc.holdSpinRules && ms.holdSpinRules) parts.push("H&S Rules");
-  }
-  return parts.length > 0 ? parts.join(" + ") : "No genes selected";
-}
-
 export function latticeScopeSummary(draft: LinesDraft, scope: FitScope) {
   if (scope.kind === "arrangement") return `Reel ${scope.reel + 1} arrangement`;
   if (scope.kind === "distribution")
-    return `${scope.feature ? "FS" : "Base"} ${scope.symbolId ? symbolName(draft, scope.symbolId) : "weights"}`;
+    return `${scope.feature ? "Free Spins" : "Base"} ${scope.symbolId ? symbolName(draft, scope.symbolId) : "weights"}`;
   if (scope.kind === "reel") return `Reel ${scope.reel + 1} counts`;
   if (scope.kind === "paytable")
     return `${symbolName(draft, scope.symbolId)} awards`;

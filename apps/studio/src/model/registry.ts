@@ -146,7 +146,9 @@ export interface StageActions {
 
 export interface StageHeading {
   readonly badge?: string;
-  readonly badgeTone?: "good";
+  readonly badgeTone?: "good" | "attention";
+  readonly badgeLive?: boolean;
+  readonly badgeTitle?: string;
   readonly inspectorAction?: StageAction;
 }
 

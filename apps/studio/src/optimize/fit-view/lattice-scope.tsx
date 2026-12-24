@@ -90,9 +90,9 @@ export function LatticeScopeControls({
   return (
     <div className="opt-check-list">
       <label className="opt-mini-field">
-        <span>Lattice scope</span>
+        <span>Step search scope</span>
         <select
-          aria-label="Lattice scope"
+          aria-label="Step search scope"
           disabled={disabled}
           value={modeKey}
           onChange={(event) => handleModeChange(event.currentTarget.value)}
@@ -103,8 +103,8 @@ export function LatticeScopeControls({
           <option value="paytable">One paytable row</option>
           <option value="reel">One reel’s counts</option>
           <option value="arrangement">One reel’s arrangement</option>
-          <option value="base-distribution">Base cell weights</option>
-          <option value="feature-distribution">Free Spins cell weights</option>
+          <option value="base-distribution">Base weights</option>
+          <option value="feature-distribution">Free Spins weights</option>
         </select>
       </label>
 

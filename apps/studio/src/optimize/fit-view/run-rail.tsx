@@ -1,11 +1,14 @@
 import { fitGoals, fitPresets } from "../../fit/fit-ranking";
 import type { FitPreset } from "../../fit/fit-ranking";
+import { SegmentedRadioGroup } from "../../stage-kit/segmented";
+import { count } from "./copy";
 import {
   DEFAULT_CONFIRM_ROUNDS,
   DEFAULT_HIT_TOLERANCE_PPM,
   DEFAULT_RTP_TOLERANCE_PPM,
   DEFAULT_UNTIL_TARGET_MAX_SECONDS,
   fitTargets,
+  geneticPresets,
   scopeCanChangeHitRate,
 } from "../../fit/fit-settings";
 import type { GeneticConfigInput, GeneticScope } from "../../fit/fit-settings";
@@ -13,6 +16,46 @@ import type { LinesDraft } from "../../model/lines-draft";
 import { goalPalette } from "./policy";
 import type { FitSession, FitSessionValue } from "./policy";
 import type { ScopeActions } from "./use-scope-actions";
+
+function budgetCard(
+  key: "quick" | "standard" | "deep" | "until-target",
+  name: string,
+) {
+  const config = geneticPresets[key];
+  const stop = config.targetStop;
+  const tolerance = `±${((stop?.rtpTolerancePpm ?? DEFAULT_RTP_TOLERANCE_PPM) / 10_000).toFixed(2)}pp`;
+  const confirm = stop?.confirmRounds ?? DEFAULT_CONFIRM_ROUNDS;
+  return {
+    value: key,
+    title: stop
+      ? `Runs until within ${tolerance} of target, confirmed on ${count(confirm)} independent rounds`
+      : `${config.populationSize} population × ${config.generations} generations, ${count(config.trainingRounds)} training rounds, ${count(config.holdoutRounds)} verification rounds`,
+    label: (
+      <>
+        <b>{name}</b>
+        <small>
+          {stop
+            ? `${tolerance} · ${confirm / 1000}k`
+            : `${config.generations} gens · ${config.trainingRounds >= 1024 ? `${Math.round(config.trainingRounds / 1024)}k` : config.trainingRounds} rounds`}
+        </small>
+      </>
+    ),
+  };
+}
+
+const budgetOptions = [
+  budgetCard("quick", "Quick"),
+  budgetCard("standard", "Standard"),
+  budgetCard("deep", "Deep"),
+  budgetCard("until-target", "Until target"),
+];
+
+const priorityOptions: readonly { value: FitPreset; label: string }[] = [
+  { value: "rtp", label: fitPresets.rtp.label },
+  { value: "edits", label: "Fewer edits" },
+  { value: "hit", label: "Hit rate" },
+  { value: "diversity", label: "Diversity" },
+];
 
 export function RunRail({
   actions,
@@ -59,33 +102,24 @@ export function RunRail({
     <>
       {!isLattice && (
         <div className="opt-rail-sec">
-          <h3>Evolution + holdout budget</h3>
-          <div
-            className="opt-preset-grid"
-            role="group"
-            aria-label="GA budget presets"
+          <h3
+            className="ui-eyebrow"
+            title="Evolution and holdout verification budget"
           >
-            {(
-              [
-                ["quick", "Quick", "16×16 · 256r"],
-                ["standard", "Standard", "24×24 · 512r"],
-                ["deep", "Deep", "40×32 · 1024r"],
-                ["until-target", "Until target", "±0.20pp · 256k✓"],
-              ] as const
-            ).map(([key, label, sub]) => (
-              <button
-                key={key}
-                type="button"
-                className={`opt-preset-card${geneticConfig.preset === key ? " on" : ""}`}
-                aria-pressed={geneticConfig.preset === key}
-                disabled={activeRunning || applying}
-                onClick={() => handlePresetPick(key)}
-              >
-                <b>{label}</b>
-                <small>{sub}</small>
-              </button>
-            ))}
-          </div>
+            Search budget
+          </h3>
+          <SegmentedRadioGroup
+            ariaLabel="Search budget"
+            className="opt-preset-grid"
+            value={geneticConfig.preset}
+            onChange={(next) => {
+              if (next !== "custom") handlePresetPick(next);
+            }}
+            options={budgetOptions.map((option) => ({
+              ...option,
+              disabled: activeRunning || applying,
+            }))}
+          />
           {geneticConfig.targetStop && (
             <div
               className="opt-threshold-box"
@@ -183,7 +217,9 @@ export function RunRail({
             </div>
           )}
           <details className="opt-knobs-details">
-            <summary>Custom GA &amp; holdout knobs</summary>
+            <summary title="Custom genetic algorithm (GA) and holdout verification settings">
+              Custom tuning
+            </summary>
             <div className="opt-knobs-grid">
               <label className="opt-knob">
                 <span>
@@ -230,7 +266,7 @@ export function RunRail({
                     />
                   </label>
                   <label className="opt-knob">
-                    <span>Deep confirm</span>
+                    <span>Confirm rounds</span>
                     <input
                       type="number"
                       min={32000}
@@ -266,8 +302,11 @@ export function RunRail({
                   }
                 />
               </label>
-              <label className="opt-knob">
-                <span>Elites</span>
+              <label
+                className="opt-knob"
+                title="Elitism count — top candidates carried unchanged"
+              >
+                <span>Kept leaders</span>
                 <input
                   type="number"
                   min={1}
@@ -284,8 +323,11 @@ export function RunRail({
                   }
                 />
               </label>
-              <label className="opt-knob">
-                <span>Tournament k</span>
+              <label
+                className="opt-knob"
+                title="Tournament selection pool size (k)"
+              >
+                <span>Selection pool</span>
                 <input
                   type="number"
                   min={2}
@@ -361,8 +403,11 @@ export function RunRail({
                   }
                 />
               </label>
-              <label className="opt-knob">
-                <span>Holdout rounds</span>
+              <label
+                className="opt-knob"
+                title="Independent holdout rounds for finalist verification"
+              >
+                <span>Verification rounds</span>
                 <input
                   type="number"
                   min={4096}
@@ -392,32 +437,21 @@ export function RunRail({
       >
         <legend className="studio-preview-sr-only">Priorities</legend>
         <div className="opt-rail-sec">
-          <h3>
-            Priority goal
-            {!isLattice && activeRunning ? " (frozen)" : ""}
-          </h3>
-          <div
-            className="opt-prio-pills"
-            role="group"
-            aria-label="Priority presets"
-          >
-            {(
-              Object.entries(fitPresets) as [
-                Exclude<FitPreset, "custom">,
-                (typeof fitPresets)[Exclude<FitPreset, "custom">],
-              ][]
-            ).map(([key, entry]) => (
-              <button
-                key={key}
-                type="button"
-                className={priority.preset === key ? "on" : undefined}
-                aria-pressed={priority.preset === key}
-                onClick={() => actions.setPreset(key)}
-              >
-                {entry.label}
-              </button>
-            ))}
+          <div className="opt-rail-sec-head">
+            <h3 className="ui-eyebrow">Priority goal</h3>
+            {!isLattice && activeRunning && (
+              <span className="ui-label">frozen during run</span>
+            )}
           </div>
+          <SegmentedRadioGroup
+            ariaLabel="Priority goal"
+            className="opt-prio-seg"
+            value={priority.preset}
+            onChange={(next) => {
+              if (next !== "custom") actions.setPreset(next);
+            }}
+            options={priorityOptions}
+          />
           <details
             className="opt-knobs-details"
             open={priority.mode === "advanced"}
@@ -486,11 +520,11 @@ export function RunRail({
       <button
         type="button"
         className="button button-secondary opt-run-from-tuning"
-        style={{ width: "100%", minHeight: "34px" }}
+        style={{ width: "100%" }}
         disabled={!canStart}
         onClick={startRun}
       >
-        {isLattice ? "Run comparison" : "Run evolution"}
+        {isLattice ? "Run step search" : "Run optimization"}
       </button>
     </>
   );

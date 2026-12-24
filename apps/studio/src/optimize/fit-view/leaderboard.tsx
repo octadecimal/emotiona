@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { emitTourEvent } from "../../stage-kit/signals";
 import { metricsToHitPct, metricsToRtpPct } from "../evolution-timeline";
 import type { EvolutionFrame } from "../evolution-timeline";
@@ -40,7 +41,9 @@ export function Leaderboard({
   leaderboardBaseline,
   latticeBaselineLoss,
   geneticBaselineLoss,
+  children,
 }: {
+  children: ReactNode;
   actions: FitSession;
   openInspector: () => void;
   setInspectorMode: (mode: InspectorMode) => void;
@@ -125,7 +128,7 @@ export function Leaderboard({
     [
       "Edits",
       selected?.edits ?? (live ? countGeneticEdits(live.bestEdits) : "—"),
-      isLattice ? "in scope" : "of " + unlocked + " unlocked",
+      isLattice ? "in scope" : "of " + unlocked + " adjustable",
     ],
   ] as const;
   return (
@@ -144,6 +147,7 @@ export function Leaderboard({
           </div>
         ))}
       </div>
+      {children}
       <section
         className="opt-candidates"
         aria-label={isLattice ? "Ranked trials" : "Top champions"}
@@ -235,92 +239,98 @@ export function Leaderboard({
               Run a search to compare candidates with the current draft.
             </p>
           )}
-        </div>
-        <div className="opt-lb-foot ui-label">
-          <span>{activePresetLabel}</span>
-          {isLattice ? (
-            <>
-              <span>Breadth-first lattice · local 1–2 step neighborhood</span>
-              <span className="opt-muted">
-                {activeReport
-                  ? `${activeReport.comparison.report.iterationsEvaluated} / ${activeReport.comparison.report.pointsInBudget} trials`
-                  : "64 trials max"}
-              </span>
-            </>
-          ) : isVerifiedGenetic && selectedGeneticRow ? (
-            (() => {
-              const selectedMetrics = geneticCandidateMetrics(
-                selectedGeneticRow.candidate,
-              );
-              const rtpCi = holdoutRtpCi(
-                selectedGeneticRow.candidate.holdoutConfidence,
-              );
-              const hitCi = holdoutHitCi(
-                selectedGeneticRow.candidate.holdoutConfidence,
-                selectedMetrics,
-              );
-              const diag = policyDiagnostics(selectedMetrics);
-              const eligibleNote =
-                selectedMetrics.eligibleRounds !== undefined &&
-                selectedMetrics.eligibleRounds < selectedMetrics.rounds
-                  ? `${selectedMetrics.eligibleRounds.toLocaleString("en-US")}/${selectedMetrics.rounds.toLocaleString("en-US")} eligible`
-                  : undefined;
-              return (
-                <>
-                  <span className="opt-green">
-                    ✓ Ranked on{" "}
-                    {(
-                      activeGeneticReport?.comparison.report.holdoutRounds ??
-                      geneticConfig.holdoutRounds
-                    ).toLocaleString("en-US")}{" "}
-                    fresh holdout rounds
-                    {eligibleNote ? ` (${eligibleNote})` : ""}
-                  </span>
-                  <span className="opt-muted">
-                    {diag.length > 0
-                      ? `${diag.map((p) => p.label).join(" · ")} · `
-                      : ""}
-                    {rtpCi ? `±${rtpCi.halfPp.toFixed(1)}pp RTP · ` : ""}±
-                    {hitCi.halfPp.toFixed(1)}pp Hit
-                  </span>
-                </>
-              );
-            })()
-          ) : activeGeneticReport &&
-            activeGeneticReport.ranking.length === 0 ? (
-            (() => {
-              const holdoutBase =
-                activeGeneticReport.comparison.report.baselineHoldout ??
-                activeGeneticReport.comparison.report.baseline;
-              const diag = policyDiagnostics(holdoutBase);
-              return (
-                <>
-                  <span className="opt-gold">
-                    {holdoutBase?.unclassified
-                      ? `Unclassified ${holdoutBase.unclassified.toLocaleString("en-US")} · incomplete natural evidence`
-                      : holdoutBase?.excluded &&
-                          holdoutBase.eligibleRounds === 0
-                        ? `Excluded ${holdoutBase.excluded.toLocaleString("en-US")} · no pool-eligible rounds`
-                        : "No candidates verified on holdout"}
-                  </span>
-                  <span className="opt-muted">
-                    {diag.length > 0
-                      ? diag.map((p) => p.label).join(" · ")
-                      : "Adjust scope or targets"}
-                  </span>
-                </>
-              );
-            })()
-          ) : (
-            <>
-              <span>
-                Top {geneticConfig.holdoutTopK} finalists verify on{" "}
-                {geneticConfig.holdoutRounds.toLocaleString("en-US")} holdout
-                rounds
-              </span>
-              <span className="opt-muted">Apply gated on holdout</span>
-            </>
-          )}
+          <div className="opt-panel-foot">
+            <span>{activePresetLabel}</span>
+            {isLattice ? (
+              <>
+                <span>Breadth-first neighborhood · local 1–2 step changes</span>
+                <span className="opt-muted">
+                  {activeReport
+                    ? `${activeReport.comparison.report.iterationsEvaluated} / ${activeReport.comparison.report.pointsInBudget} trials`
+                    : "64 trials max"}
+                </span>
+              </>
+            ) : isVerifiedGenetic && selectedGeneticRow ? (
+              (() => {
+                const selectedMetrics = geneticCandidateMetrics(
+                  selectedGeneticRow.candidate,
+                );
+                const rtpCi = holdoutRtpCi(
+                  selectedGeneticRow.candidate.holdoutConfidence,
+                );
+                const hitCi = holdoutHitCi(
+                  selectedGeneticRow.candidate.holdoutConfidence,
+                  selectedMetrics,
+                );
+                const diag = policyDiagnostics(selectedMetrics);
+                const eligibleNote =
+                  selectedMetrics.eligibleRounds !== undefined &&
+                  selectedMetrics.eligibleRounds < selectedMetrics.rounds
+                    ? `${selectedMetrics.eligibleRounds.toLocaleString("en-US")}/${selectedMetrics.rounds.toLocaleString("en-US")} eligible`
+                    : undefined;
+                return (
+                  <>
+                    <span
+                      className="opt-foot-good"
+                      title="Holdout verification on independent rounds"
+                    >
+                      ✓ Verified on{" "}
+                      {(
+                        activeGeneticReport?.comparison.report.holdoutRounds ??
+                        geneticConfig.holdoutRounds
+                      ).toLocaleString("en-US")}{" "}
+                      independent rounds
+                      {eligibleNote ? ` (${eligibleNote})` : ""}
+                    </span>
+                    <span className="opt-muted">
+                      {diag.length > 0
+                        ? `${diag.map((p) => p.label).join(" · ")} · `
+                        : ""}
+                      {rtpCi ? `±${rtpCi.halfPp.toFixed(1)}pp RTP · ` : ""}±
+                      {hitCi.halfPp.toFixed(1)}pp hit
+                    </span>
+                  </>
+                );
+              })()
+            ) : activeGeneticReport &&
+              activeGeneticReport.ranking.length === 0 ? (
+              (() => {
+                const holdoutBase =
+                  activeGeneticReport.comparison.report.baselineHoldout ??
+                  activeGeneticReport.comparison.report.baseline;
+                const diag = policyDiagnostics(holdoutBase);
+                return (
+                  <>
+                    <span className="opt-gold">
+                      {holdoutBase?.unclassified
+                        ? `Unclassified ${holdoutBase.unclassified.toLocaleString("en-US")} · incomplete natural evidence`
+                        : holdoutBase?.excluded &&
+                            holdoutBase.eligibleRounds === 0
+                          ? `Excluded ${holdoutBase.excluded.toLocaleString("en-US")} · no pool-eligible rounds`
+                          : "No candidates passed verification"}
+                    </span>
+                    <span className="opt-muted">
+                      {diag.length > 0
+                        ? diag.map((p) => p.label).join(" · ")
+                        : "Adjust scope or targets"}
+                    </span>
+                  </>
+                );
+              })()
+            ) : (
+              <>
+                <span>
+                  Top {geneticConfig.holdoutTopK} finalists will verify on{" "}
+                  {(
+                    geneticConfig.targetStop?.confirmRounds ??
+                    geneticConfig.holdoutRounds
+                  ).toLocaleString("en-US")}{" "}
+                  independent rounds before Apply
+                </span>
+                <span className="opt-muted">Training preview</span>
+              </>
+            )}
+          </div>
         </div>
       </section>
     </>

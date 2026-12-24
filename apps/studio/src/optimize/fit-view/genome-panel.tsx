@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import type { GeneticCandidateEdits } from "../../fit/fit-candidate";
 import type { GeneticScope } from "../../fit/fit-settings";
 import type { LinesDraft } from "../../model/lines-draft";
-import { shortHash } from "./policy";
+import { SegmentedRadioGroup } from "../../stage-kit/segmented";
 import {
   buildGenomeTiles,
   formatGeneValue,
@@ -16,7 +16,6 @@ export function GenomePanel({
   scope,
   edits,
   flashedGenes,
-  snapshotHash,
   isLattice,
   protectedCount,
 }: {
@@ -24,7 +23,6 @@ export function GenomePanel({
   scope: GeneticScope;
   edits: GeneticCandidateEdits;
   flashedGenes?: ReadonlyMap<string, "c" | "m"> | undefined;
-  snapshotHash: string | undefined;
   isLattice: boolean;
   protectedCount: number;
 }) {
@@ -50,37 +48,34 @@ export function GenomePanel({
 
   return (
     <section
-      className="opt-panel-card"
-      aria-label="Champion genome"
+      className="opt-panel-card ui-panel"
+      aria-label="Adjusted values"
       data-tour="optimize-genome"
     >
       <div className="opt-panel-head">
-        <h2>
-          Champion genome{" "}
+        <h2 title="Champion genome — unlocked genetic algorithm (GA) parameters">
+          Adjusted values{" "}
           <small>
-            {model.totalUnlocked} genes · {model.totalEvolved} evolved
+            {model.totalEvolved} of {model.totalUnlocked} changed
           </small>
         </h2>
-        <div className="opt-metric-tabs" role="group" aria-label="Filter genes">
-          {(
-            [
-              ["all", "All"],
-              ["aw", "Awards"],
-              ["rl", "Reels"],
-              ["wt", model.weightLabel],
-            ] as const
-          ).map(([key, label]) => (
-            <button
-              key={key}
-              type="button"
-              className={filter === key ? "on" : undefined}
-              aria-pressed={filter === key}
-              onClick={() => setFilter(key)}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
+        <SegmentedRadioGroup
+          ariaLabel="Filter adjustable values"
+          value={filter}
+          onChange={setFilter}
+          options={[
+            { value: "all", label: "All" },
+            { value: "aw", label: "Awards" },
+            { value: "rl", label: "Reels" },
+            {
+              value: "wt",
+              label: model.weightLabel,
+              ...(model.weightLabel === "Free Spins weights" && {
+                title: "Free Spins independent cell weights (FS Wt)",
+              }),
+            },
+          ]}
+        />
       </div>
 
       <div className="opt-genome-grid">
@@ -142,7 +137,7 @@ export function GenomePanel({
           })
         ) : (
           <p className="opt-fine" style={{ gridColumn: "1 / -1" }}>
-            No unlocked genes match this filter. Enable parameter groups in
+            No adjustable values match this filter. Enable parameter groups in
             Tuning.
           </p>
         )}
@@ -153,7 +148,7 @@ export function GenomePanel({
           Tied awards synced · {protectedCount}{" "}
           {protectedCount === 1 ? "locked rule" : "locked rules"} preserved
         </span>
-        <code>sha256: {shortHash(snapshotHash)} ✓</code>
+        <span>Canonical hash available in Candidate › Details</span>
       </div>
     </section>
   );
