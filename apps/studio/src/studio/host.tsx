@@ -11,6 +11,8 @@ import type { ComponentType, ReactNode } from "react";
 import { Brand } from "../brand";
 import { clearMemoryGenerationState } from "../runs/live-state";
 import type { RunDraftIdentity } from "../runs/draft-identity";
+import { createDraftRuns, DraftRunsProvider } from "../runs/draft-runs";
+import type { DraftRuns, LinkRuns } from "../runs/draft-runs";
 import { GenerationSelectionProvider } from "../runs/selection";
 import { useSyncMotionAttribute } from "../preferences";
 import type { TourController } from "../tour/controller";
@@ -21,7 +23,7 @@ import { ErrorState } from "../stage-kit/error-state";
 import { TourHostContext } from "../stage-kit/signals";
 import type { TourHostContextValue, TourLaunchId } from "../stage-kit/signals";
 import { ToastHost } from "../stage-kit/toast";
-import { createStudioDraft } from "../model/draft";
+import { createStudioDraft, useStudioValue } from "../model/draft";
 import type { StudioDraft, StudioSelection } from "../model/draft";
 import { ReturnIcon, StrokeIcon } from "../stage-kit/icons";
 import {
@@ -81,6 +83,8 @@ interface OpenDraft<Draft> {
   source: StudioSource;
   draft: StudioDraft<Draft>;
   requested: Stage;
+  /** Runs this draft made without a game, for its first save to link. */
+  runs: DraftRuns;
   saved?: SavedDraft<Draft>;
 }
 
@@ -114,6 +118,7 @@ export interface PreviewPersistence<Draft> {
   archived?: (error: unknown) => ArchivedDraftInfo | null;
   noDraft?: (error: unknown) => boolean;
   runDraftIdentity?: (draft: Draft) => Promise<RunDraftIdentity | null>;
+  linkRuns?: LinkRuns;
   Chooser: ComponentType<{
     /** The member chose a game to open. Runs before the game is requested. */
     onOpening: () => void;
@@ -137,6 +142,9 @@ export interface PreviewHistoryProps<Draft> {
 }
 
 const savedKey = "studio-draft";
+const noRuns = createDraftRuns();
+const unlinkedAlert =
+  "Saved, but some results are not attached to this game yet. Studio will keep trying.";
 
 function openDraft<Draft>(
   registry: StudioRegistry<Draft>,
@@ -150,6 +158,7 @@ function openDraft<Draft>(
     source,
     draft: createStudioDraft(initial, registry.decode, modes[0]?.id ?? ""),
     requested,
+    runs: createDraftRuns(),
   };
 }
 
@@ -317,6 +326,16 @@ export function StudioHost<Draft>({
   const draftId = opened?.id;
   const lastStageKey = opened && stageKey(opened.source);
   const savedId = opened?.saved?.id;
+  const savedVersion = opened?.saved?.version;
+  const draftRuns = opened?.runs ?? noRuns;
+  const linkingStuck = useStudioValue(draftRuns.stuck);
+  const linkRuns = persistence?.linkRuns;
+  useEffect(() => {
+    if (savedId && linkRuns) return draftRuns.claim(viewer, savedId, linkRuns);
+  }, [draftRuns, linkRuns, savedId, viewer]);
+  useEffect(() => {
+    if (savedVersion !== undefined) draftRuns.resume();
+  }, [draftRuns, savedVersion]);
 
   // The ref changes at once, so a load that ends before React renders again
   // can't start a tour that was just canceled.
@@ -809,81 +828,88 @@ export function StudioHost<Draft>({
       )}
       {opened && (
         <div hidden={!showDraft} inert={!showDraft}>
-          <GenerationSelectionProvider
-            key={viewer}
-            owner={viewer}
-            draftScopeKey={opened.id}
-            savedGameId={savedId}
-            resolveCurrentDraft={resolveCurrentDraft}
-          >
-            <PreviewViewer.Provider value={viewer}>
-              <StudioSavedGameIdProvider gameId={savedId}>
-                <StudioShell
-                  ref={draftShellRef}
-                  key={opened.id}
-                  available={available}
-                  draft={opened.draft}
-                  registry={registry}
-                  source={opened.source}
-                  stage={stage}
-                  visible={showDraft && !covered}
-                  {...(renderCovered && {
-                    renderCovered: (game) =>
-                      renderCovered(game, requestWelcomeFromAccount),
-                  })}
-                  onOpenPlaytest={cancelTourRequest}
-                  onStage={(requested) => {
-                    if (requested === stage) return;
-                    writeRoute(requested, opened.id, "pushState");
-                    setOpened({ ...opened, requested });
-                  }}
-                  savedHistory={
-                    SavedHistory &&
-                    showDraft && (
-                      <SavedHistory
-                        draft={opened.draft}
-                        name={opened.source.name}
-                        saved={opened.saved}
-                        attach={(saved) => {
-                          routeSaved(saved.id);
-                          setOpened((current) =>
-                            current?.id === opened.id
-                              ? {
-                                  ...current,
-                                  saved,
-                                  source: {
-                                    ...current.source,
-                                    id: saved.id,
-                                    name: saved.title,
-                                    label: saved.title,
-                                  },
-                                }
-                              : current,
-                          );
-                        }}
-                        onOpening={cancelTourRequest}
-                        open={openSaved}
-                        close={() => {
-                          requestTour(null);
-                          routeSaved(undefined);
-                          writeRoute();
-                          setOpened(null);
-                          setSurface("chooser");
-                        }}
-                      />
-                    )
-                  }
-                  onExit={requestExit}
-                  exitLabel="Studio home"
-                  {...(shellAccount !== undefined && { account: shellAccount })}
-                  {...(releaseVersion !== undefined && { releaseVersion })}
-                  saved={savedId !== undefined}
-                  alert={sourceError}
-                  onDismissAlert={() => setSourceError("")}
-                />
-              </StudioSavedGameIdProvider>
-            </PreviewViewer.Provider>
-          </GenerationSelectionProvider>
+          <DraftRunsProvider value={draftRuns}>
+            <GenerationSelectionProvider
+              key={viewer}
+              owner={viewer}
+              draftScopeKey={opened.id}
+              savedGameId={savedId}
+              resolveCurrentDraft={resolveCurrentDraft}
+            >
+              <PreviewViewer.Provider value={viewer}>
+                <StudioSavedGameIdProvider gameId={savedId}>
+                  <StudioShell
+                    ref={draftShellRef}
+                    key={opened.id}
+                    available={available}
+                    draft={opened.draft}
+                    registry={registry}
+                    source={opened.source}
+                    stage={stage}
+                    visible={showDraft && !covered}
+                    {...(renderCovered && {
+                      renderCovered: (game) =>
+                        renderCovered(game, requestWelcomeFromAccount),
+                    })}
+                    onOpenPlaytest={cancelTourRequest}
+                    onStage={(requested) => {
+                      if (requested === stage) return;
+                      writeRoute(requested, opened.id, "pushState");
+                      setOpened({ ...opened, requested });
+                    }}
+                    savedHistory={
+                      SavedHistory &&
+                      showDraft && (
+                        <SavedHistory
+                          draft={opened.draft}
+                          name={opened.source.name}
+                          saved={opened.saved}
+                          attach={(saved) => {
+                            routeSaved(saved.id);
+                            setOpened((current) =>
+                              current?.id === opened.id
+                                ? {
+                                    ...current,
+                                    saved,
+                                    source: {
+                                      ...current.source,
+                                      id: saved.id,
+                                      name: saved.title,
+                                      label: saved.title,
+                                    },
+                                  }
+                                : current,
+                            );
+                          }}
+                          onOpening={cancelTourRequest}
+                          open={openSaved}
+                          close={() => {
+                            requestTour(null);
+                            routeSaved(undefined);
+                            writeRoute();
+                            setOpened(null);
+                            setSurface("chooser");
+                          }}
+                        />
+                      )
+                    }
+                    onExit={requestExit}
+                    exitLabel="Studio home"
+                    {...(shellAccount !== undefined && {
+                      account: shellAccount,
+                    })}
+                    {...(releaseVersion !== undefined && { releaseVersion })}
+                    saved={savedId !== undefined}
+                    alert={sourceError || (linkingStuck ? unlinkedAlert : "")}
+                    onDismissAlert={() => {
+                      if (sourceError) setSourceError("");
+                      else draftRuns.dismiss();
+                    }}
+                  />
+                </StudioSavedGameIdProvider>
+              </PreviewViewer.Provider>
+            </GenerationSelectionProvider>
+          </DraftRunsProvider>
           <ConfirmDialog
             open={showDraft && confirmExit}
             title={

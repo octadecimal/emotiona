@@ -4,8 +4,11 @@ import {
   GenerationEvidenceError,
   readGenerationInput,
   reclassifyGenerationJob,
+  refineGenerationWeights,
+  saveGenerationDiversity,
   submitGeneration,
 } from "./client";
+import type { TrackRun } from "./draft-runs";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -130,4 +133,33 @@ it("posts reclassify requests to the job reclassify endpoint", async () => {
     mathHash: hash,
     plan: { cap: "5000000000" },
   });
+});
+
+it("lists refined weights and diversity as runs derived from their source", async () => {
+  const source = "a".repeat(32);
+  const input = {
+    owner: "owner",
+    inputDigest: "b".repeat(64),
+    resultDigest: "c".repeat(64),
+    payout: "5",
+  };
+  const listed: (string | undefined)[][] = [];
+  // Stops before the request, which has its own tests.
+  const track: TrackRun = (id, _work, from) => {
+    listed.push([id, from]);
+    return Promise.reject(new Error("listed"));
+  };
+  vi.stubGlobal("crypto", webcrypto);
+  const { signal } = new AbortController();
+  await expect(
+    refineGenerationWeights(source, { ...input, pins: {} }, signal, track),
+  ).rejects.toThrow("listed");
+  await expect(
+    saveGenerationDiversity(source, input, null, signal, track),
+  ).rejects.toThrow("listed");
+  const id = expect.stringMatching(/^[0-9a-f]{32}$/u) as string;
+  expect(listed).toEqual([
+    [id, source],
+    [id, source],
+  ]);
 });

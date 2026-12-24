@@ -322,6 +322,47 @@ describe("saved-game lifecycle receipts", () => {
   });
 });
 
+describe("linking runs", () => {
+  const first = "1".repeat(32);
+  const second = "2".repeat(32);
+  const link = { operationId: "link-1", gameId: A, runIds: [first, second] };
+  const receipt = {
+    gameId: A,
+    runs: [
+      { runId: first, result: "linked" },
+      { runId: second, result: "notFound" },
+    ],
+  };
+
+  it("reports each run", async () => {
+    const h = harness();
+    h.reply(receipt);
+    await expect(h.client.linkRuns(CONTEXT, link)).resolves.toEqual(
+      new Map([
+        [first, "linked"],
+        [second, "notFound"],
+      ]),
+    );
+    expect(h.requests.at(-1)).toEqual({ type: "linkRuns", ...link });
+  });
+
+  it.each([
+    ["another game", { ...receipt, gameId: B }],
+    ["a missing run", { ...receipt, runs: receipt.runs.slice(1) }],
+    ["runs out of order", { ...receipt, runs: [...receipt.runs].reverse() }],
+    [
+      "an unknown result",
+      { ...receipt, runs: [receipt.runs[0], { runId: second, result: "ok" }] },
+    ],
+  ])("rejects an answer with %s", async (_, value) => {
+    const h = harness();
+    h.reply(value);
+    await expect(h.client.linkRuns(CONTEXT, link)).rejects.toMatchObject(
+      invalidResponse,
+    );
+  });
+});
+
 describe("saved-game responses", () => {
   const page = { games: [], next: null, counts };
 

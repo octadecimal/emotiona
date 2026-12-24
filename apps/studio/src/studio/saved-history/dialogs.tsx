@@ -110,7 +110,7 @@ export function DeleteConfirmDialog({
     <ConfirmDialog
       open={target !== null}
       title={target ? `Delete “${target.title}” permanently?` : "Delete game?"}
-      description="This permanently removes the saved draft, its named revisions, and generation runs or exports linked to this saved game (active downloads finish first). Pre-save runs, independent copies, and personal templates stay intact. This cannot be undone."
+      description="This permanently removes the saved draft, its named revisions, and generation runs or exports linked to this saved game (active downloads finish first), including runs made before its first save. Independent copies and personal templates stay intact. This cannot be undone."
       confirmLabel={pending ? "Deleting…" : "Delete permanently"}
       confirmTone="danger"
       pending={pending}

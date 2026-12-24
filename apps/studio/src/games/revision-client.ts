@@ -267,6 +267,21 @@ export function createRevisionClient(owner: string) {
       const context = await games.connect(owner, signal);
       return games.deleteGame(context, { gameId, operationId: id }, signal);
     },
+    /** Links the owner's existing runs to one of their active games. */
+    async linkRuns(
+      gameId: string,
+      runIds: readonly string[],
+      id: string,
+      signal?: AbortSignal,
+    ) {
+      requireId(gameId);
+      const context = await games.connect(owner, signal);
+      return games.linkRuns(
+        context,
+        { operationId: id, gameId, runIds },
+        signal,
+      );
+    },
     async game(gameId: string, signal?: AbortSignal) {
       const context = await games.connect(owner, signal);
       return games.detail(context, gameId, signal);

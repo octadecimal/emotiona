@@ -1,6 +1,7 @@
 import { GamesError } from "../../games/client";
 import type { OwnedEntry } from "../../games/client";
 import type { createRevisionClient } from "../../games/revision-client";
+import { unlinkedRunsKey } from "../../runs/draft-runs";
 
 export type Client = ReturnType<typeof createRevisionClient>;
 export type PreviewOpen = (saved: Awaited<ReturnType<Client["load"]>>) => void;
@@ -44,6 +45,7 @@ export function clearSavedDraftStorage(owner: string, gameId: string) {
     localStorage.removeItem(revisionPreference(owner, gameId));
     localStorage.removeItem(`${previewKey}:stage:${gameId}`);
     localStorage.removeItem(`${previewKey}:selection:${gameId}`);
+    localStorage.removeItem(unlinkedRunsKey(owner, gameId));
   } catch {
     /* Ignore blocked browser storage. */
   }

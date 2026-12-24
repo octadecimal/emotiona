@@ -17,6 +17,7 @@ import {
 } from "../runs/client";
 import { readRunDraft, type RunDraftIdentity } from "../runs/draft-identity";
 import { DraftNotice } from "../runs/draft-notice";
+import { useLinkedRuns } from "../runs/draft-runs";
 import { formatRunLabel, formatRunLabels } from "../runs/run-label";
 import { useGenerationSelection } from "../runs/selection";
 import type { SavedGenerationRun } from "../runs/selection";
@@ -362,6 +363,8 @@ function ReviewRun({
   >(null);
   const [attempt, setAttempt] = useState(0);
   const [input, setInput] = useState<RunDraftIdentity | null>();
+  // The visual kit becomes available once this run has its game.
+  const linkedRuns = useLinkedRuns();
 
   useEffect(() => {
     const controller = new AbortController();
@@ -381,11 +384,15 @@ function ReviewRun({
       },
       (error: unknown) => {
         if (!controller.signal.aborted)
-          setState({ error: generationMessage(error) });
+          setState((previous) =>
+            previous && "data" in previous
+              ? previous
+              : { error: generationMessage(error) },
+          );
       },
     );
     return () => controller.abort();
-  }, [run, owner, attempt]);
+  }, [run, owner, attempt, linkedRuns]);
 
   const invalidate = useCallback((error: string) => setState({ error }), []);
 

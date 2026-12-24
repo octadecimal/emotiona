@@ -13,6 +13,8 @@ import {
   submitGeneration,
   type GenerationJob,
 } from "../runs/client";
+import { untracked } from "../runs/draft-runs";
+import type { TrackRun } from "../runs/draft-runs";
 import { generationRunHash, jobReport } from "../runs/report";
 import { resolveLines } from "../round-contract/resolution";
 import { fraction } from "../round-contract/allocation-fraction";
@@ -168,6 +170,7 @@ export async function runSweepPoint({
   naturalSeed,
   naturalSampleRounds = sweepNaturalSampleRounds,
   gameId,
+  track = untracked,
   signal,
   publish,
 }: {
@@ -180,6 +183,8 @@ export async function runSweepPoint({
   naturalSeed?: string;
   naturalSampleRounds?: number;
   gameId?: string;
+  /** Lists a point submitted without a game as the open draft's run. */
+  track?: TrackRun;
   signal: AbortSignal;
   publish: (result: PointResult) => void;
 }): Promise<PointResult> {
@@ -213,28 +218,35 @@ export async function runSweepPoint({
       },
       timeout(),
     );
+  async function admit() {
+    try {
+      return await submit();
+    } catch (error) {
+      if (
+        error instanceof GenerationEvidenceError ||
+        (error instanceof GenerationRequestError && error.status < 500)
+      )
+        throw error;
+      try {
+        await requireGenerationOwner(owner, timeout());
+        return await readGenerationJob(id, timeout());
+      } catch (recovery) {
+        if (!missingGeneration(recovery) || signal.aborted) throw recovery;
+        return await submit();
+      }
+    }
+  }
   publish({ value, valueLabel, status: "submitting", id });
   let job;
   try {
-    job = await submit();
+    job = await (gameId === undefined ? track(id, admit) : admit());
   } catch (error) {
     if (
       error instanceof GenerationRequestError &&
       error.code === "infeasible_generation"
     )
       return { value, valueLabel, status: "rejected", issue: error.message };
-    if (
-      error instanceof GenerationEvidenceError ||
-      (error instanceof GenerationRequestError && error.status < 500)
-    )
-      throw error;
-    try {
-      await requireGenerationOwner(owner, timeout());
-      job = await readGenerationJob(id, timeout());
-    } catch (recovery) {
-      if (!missingGeneration(recovery) || signal.aborted) throw recovery;
-      job = await submit();
-    }
+    throw error;
   }
   const bound = job;
   const deadline = performance.now() + 120_000;

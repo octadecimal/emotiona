@@ -14,6 +14,7 @@ import { bucketColor } from "../model/bucket-color";
 import { DiversityPanel } from "./diversity-panel";
 import { readDiversityFits, verifyFittedMix } from "../runs/diversity";
 import type { FitPreferences } from "../runs/diversity";
+import { useTrackRun } from "../runs/draft-runs";
 import { generationRunHash, jobReport } from "../runs/report";
 import type { GenerationReport } from "../runs/report";
 import { verifyGenerationArtifacts } from "../runs/selection";
@@ -661,6 +662,7 @@ function PayoutWeights({
   }) => void;
   back: () => void;
 }) {
+  const track = useTrackRun();
   const [draft, setDraft] = useState<Pins>(bucket.pins);
   const [page, setPage] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -733,8 +735,15 @@ function PayoutWeights({
               run.id,
               { ...source, pins: draft },
               signal,
+              track,
             )
-          : await saveGenerationDiversity(run.id, source, preferences, signal);
+          : await saveGenerationDiversity(
+              run.id,
+              source,
+              preferences,
+              signal,
+              track,
+            );
       const { id } = job;
       const [input, result] = await Promise.all([
         readGenerationInput(id, signal),
