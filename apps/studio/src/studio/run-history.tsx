@@ -101,11 +101,18 @@ export function RunHistory({
   useEffect(() => () => selectionRequest?.abort(), [selectionRequest, owner]);
   useEffect(() => {
     const abort = new AbortController();
-    void requestHistory(abort.signal).then(setHistory, () => {
-      if (!abort.signal.aborted) setError("Run history could not be loaded.");
-    });
+    const failure = "Run history could not be loaded.";
+    void requestHistory(abort.signal).then(
+      (next) => {
+        setHistory(next);
+        setError((error) => (error === failure ? "" : error));
+      },
+      () => {
+        if (!abort.signal.aborted) setError(failure);
+      },
+    );
     return () => abort.abort();
-  }, [refresh, linkedRuns, keepCount]);
+  }, [owner, refresh, linkedRuns, keepCount]);
 
   useEffect(() => {
     let active = true;
@@ -344,8 +351,9 @@ export function RunHistory({
                     keep={keep}
                     onGone={() => {
                       reload();
-                      selection?.refreshHistory?.();
+                      shared?.refreshHistory?.();
                     }}
+                    load={history.load}
                   />
                 </li>
               ));

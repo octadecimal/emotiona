@@ -1698,6 +1698,7 @@ h2[tabindex="-1"]:focus {
   font-weight: var(--font-weight-medium);
 }
 .run-keep .button {
+  flex: none;
   height: 28px;
   min-height: 28px;
   min-width: 72px;

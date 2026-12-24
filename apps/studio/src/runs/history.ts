@@ -190,6 +190,8 @@ export function readHistory(data: unknown) {
 
 export type GenerationHistory = ReturnType<typeof readHistory>;
 
+let loads = 0;
+
 export async function requestHistory(
   signal: AbortSignal,
   options?: { readonly quiet?: boolean },
@@ -207,6 +209,8 @@ export async function requestHistory(
     ...readHistory(data),
     /** Server time minus browser time, or null without a usable header. */
     clockOffset: Number.isNaN(server) ? null : server - received,
+    /** Changes with every server response, not with local updates. */
+    load: ++loads,
   };
 }
 

@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { readFileSync } from "node:fs";
 import {
   act,
   cleanup,
@@ -37,7 +38,7 @@ function view(
   keep: KeepRun = vi.fn(() => Promise.resolve()),
   onGone = vi.fn(),
 ) {
-  const element = (next: KeepableRun | null) => (
+  const element = (next: KeepableRun | null, load = 1) => (
     <ul>
       <li>
         <RunKeep
@@ -47,6 +48,7 @@ function view(
           clockOffset={offset}
           keep={keep}
           onGone={onGone}
+          load={load}
         />
         <details>
           <summary>Details</summary>
@@ -58,7 +60,8 @@ function view(
   return {
     keep,
     onGone,
-    update: (next: KeepableRun) => result.rerender(element(next)),
+    update: (next: KeepableRun, load?: number) =>
+      result.rerender(element(next, load)),
   };
 }
 
@@ -265,4 +268,85 @@ it("reads the server clock from the Date header and reports failures", async () 
     "/api/generation/history/a/bookmark",
     expect.objectContaining({ body: '{"owner":"test","keep":true}' }),
   );
+});
+
+it("does not overflow the timer for a far deadline", () => {
+  const refresh = vi.fn();
+  const runs = [run(3_000_000)];
+  function List() {
+    useExpiryRefresh(runs, 0, refresh);
+    return null;
+  }
+  render(<List />);
+  act(() => {
+    vi.advanceTimersByTime(120_000);
+  });
+  expect(refresh).not.toHaveBeenCalled();
+});
+
+describe("until the reload arrives", () => {
+  const summary = () => screen.getByText("Details");
+
+  it("offers nothing on a deleted result and keeps focus on its row", async () => {
+    const { update } = view(run(-1, { bookmarked: true }));
+    await press("Release 100 seeds");
+    await press("Delete result");
+    // The list marks it unkept before the server's answer is loaded.
+    update(run(-1));
+    expect(screen.queryByRole("button")).toBeNull();
+    expect(document.activeElement).toBe(summary());
+    update(run(30), 2);
+    screen.getByRole("button", { name: "Keep 100 seeds" });
+  });
+
+  it("offers nothing after a 404 on Keep", async () => {
+    view(run(30), 0, () => Promise.reject(new RunKeepError(404)));
+    await press("Keep 100 seeds");
+    expect(screen.queryByRole("button")).toBeNull();
+    expect(document.activeElement).toBe(summary());
+  });
+});
+
+it("closes the confirmation once the run is no longer kept", async () => {
+  const { update } = view(run(-1, { bookmarked: true }));
+  await press("Release 100 seeds");
+  update(run(3600));
+  expect(screen.queryByRole("group", { name: "Release 100 seeds" })).toBeNull();
+  update(run(-1, { bookmarked: true }));
+  expect(screen.queryByRole("group", { name: "Release 100 seeds" })).toBeNull();
+});
+
+it.each([
+  ["kept", { bookmarked: true }],
+  ["expired", { available: false }],
+])("clears a failed Keep once the run is %s", async (_, extra) => {
+  const { update } = view(run(3600), 0, () =>
+    Promise.reject(new RunKeepError(500)),
+  );
+  await press("Keep 100 seeds");
+  screen.getByRole("alert");
+  update(run(3600, extra));
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+it("ignores a second press before the first renders", () => {
+  const keep = vi.fn(() => new Promise<void>(() => {}));
+  view(run(3600), 0, keep);
+  const button = screen.getByRole("button", { name: "Keep 100 seeds" });
+  act(() => {
+    button.click();
+    button.click();
+  });
+  expect(keep).toHaveBeenCalledTimes(1);
+});
+
+it("is not restyled by the saved history alerts", () => {
+  const css = readFileSync("src/studio/saved-history.css", "utf8");
+  const selectors = [...css.matchAll(/([^{}]*\[role="alert"\][^{}]*)\{/gu)];
+  expect(selectors.length).toBeGreaterThan(0);
+  document.body.innerHTML =
+    '<div class="studio-preview"><div class="studio-saved-controls"><p role="alert" class="run-keep-issue"></p></div></div>';
+  const alert = document.querySelector("p")!;
+  for (const [, selector] of selectors)
+    expect(alert.matches(selector!.replace(/\/\*.*?\*\//gsu, ""))).toBe(false);
 });

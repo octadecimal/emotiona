@@ -62,7 +62,8 @@ export function useExpiryRefresh(
         latest.current();
         repeat = setInterval(() => latest.current(), 60_000);
       },
-      left > 0 ? left : 60_000,
+      // Longer delays overflow and fire at once.
+      Math.min(left > 0 ? left : 60_000, 2 ** 31 - 1),
     );
     return () => {
       clearTimeout(first);
@@ -134,6 +135,7 @@ export function RunKeep({
   clockOffset,
   keep,
   onGone,
+  load,
 }: {
   run: KeepableRun | null;
   label: string;
@@ -143,15 +145,26 @@ export function RunKeep({
   keep: KeepRun | undefined;
   /** Reloads the list after the server reports the result gone. */
   onGone: () => void;
+  /** Identifies the server response the run came from. */
+  load?: number | undefined;
 }) {
   const [busy, setBusy] = useState<"Keeping…" | "Releasing…">();
-  const [issue, setIssue] = useState("");
+  const [issue, setIssue] = useState<{
+    text: string;
+    failed: "keep" | "release" | "gone";
+  }>();
+  // The load during which the server deleted this result.
+  const [goneDuring, setGoneDuring] = useState<{ load: typeof load }>();
+  const sending = useRef(false);
+  const latestLoad = useRef(load);
+  latestLoad.current = load;
+  const stale = goneDuring !== undefined && goneDuring.load === load;
   const [warning, setWarning] = useState("");
   const root = useRef<HTMLDivElement>(null);
   const action = useRef<HTMLButtonElement>(null);
   const cancel = useRef<HTMLButtonElement>(null);
   const restoreFocus = useRef(false);
-  const shown = keep && keepable(run) ? run : null;
+  const shown = keep && !stale && keepable(run) ? run : null;
   const expires = shown?.expires ?? null;
   const time = useSyncExternalStore(clock, () => {
     if (expires === null) return "";
@@ -166,6 +179,22 @@ export function RunKeep({
   useLayoutEffect(() => {
     if (warning) cancel.current?.focus();
   }, [warning]);
+  const kept = shown?.bookmarked === true;
+  const available = run?.available === true;
+  useLayoutEffect(() => {
+    if (kept || !warning) return;
+    restoreFocus.current = true;
+    setWarning("");
+  }, [kept, warning]);
+  useLayoutEffect(() => {
+    setIssue((issue) =>
+      !issue ||
+      issue.failed === "gone" ||
+      (available && kept === (issue.failed === "release"))
+        ? issue
+        : undefined,
+    );
+  }, [available, kept]);
   // The pressed button was disabled or removed, which drops focus.
   useLayoutEffect(() => {
     if (!restoreFocus.current || busy || warning) return;
@@ -177,24 +206,31 @@ export function RunKeep({
     )?.focus();
   });
 
-  async function send(kept: boolean) {
-    if (!keep || !run) return;
+  async function send(kept: boolean, deletes = false) {
+    if (!keep || !run || sending.current) return;
+    sending.current = true;
+    const before = latestLoad.current;
     restoreFocus.current = true;
     setWarning("");
-    setIssue("");
+    setIssue(undefined);
     setBusy(kept ? "Keeping…" : "Releasing…");
     try {
       await keep(run.id, kept);
+      if (deletes) setGoneDuring({ load: before });
     } catch (error) {
       if (kept && error instanceof RunKeepError && error.status === 404) {
-        setIssue("This result has already expired.");
+        setGoneDuring({ load: before });
+        setIssue({ text: "This result has already expired.", failed: "gone" });
         onGone();
       } else {
-        setIssue(
-          `Could not ${kept ? "keep" : "release"} this result. Try again.`,
-        );
+        const action = kept ? "keep" : "release";
+        setIssue({
+          text: `Could not ${action} this result. Try again.`,
+          failed: action,
+        });
       }
     } finally {
+      sending.current = false;
       setBusy(undefined);
     }
   }
@@ -204,7 +240,7 @@ export function RunKeep({
     if (!shown.bookmarked) return void send(true);
     const left = timeLeft(shown.expires, clockOffset);
     if (left !== null && left >= 60_000) return void send(false);
-    setIssue("");
+    setIssue(undefined);
     setWarning(
       left === null
         ? "Studio cannot check this result’s deadline. Releasing it may delete it now."
@@ -249,7 +285,7 @@ export function RunKeep({
             <button
               type="button"
               className="button button-danger"
-              onClick={() => void send(false)}
+              onClick={() => void send(false, true)}
             >
               Delete result
             </button>
@@ -285,7 +321,7 @@ export function RunKeep({
       ) : null}
       {issue && (
         <p className="run-keep-issue" role="alert">
-          {issue}
+          {issue.text}
         </p>
       )}
     </div>

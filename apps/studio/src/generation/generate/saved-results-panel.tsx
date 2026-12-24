@@ -301,6 +301,7 @@ export function SavedResultsPanel({
                     clockOffset={clockOffset}
                     keep={selection?.keepRun}
                     onGone={() => refreshHistory?.()}
+                    load={selection?.historyLoad}
                   />
                   <details className="generation-saved-row-details">
                     <summary>Details</summary>

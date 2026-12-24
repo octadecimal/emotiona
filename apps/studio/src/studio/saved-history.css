@@ -276,7 +276,12 @@
 
 .studio-preview
   .studio-saved-controls
-  [role="alert"]:not(.ui-field-error, .ui-error-title, .ui-error-copy) {
+  [role="alert"]:not(
+    .ui-field-error,
+    .ui-error-title,
+    .ui-error-copy,
+    .run-keep-issue
+  ) {
   margin: 8px 0 0;
   color: var(--color-warning);
   font-size: var(--text-label);

@@ -152,6 +152,8 @@ type Selection = {
   refreshHistory?: (() => void) | undefined;
   /** Server time minus browser time, from the latest history response. */
   clockOffset?: number | null | undefined;
+  /** Identifies the latest history response. */
+  historyLoad?: number | undefined;
   /** Keeps or releases a result. Absent when results stay in memory. */
   keepRun?: KeepRun | undefined;
   /** Rises after each keep or release, so other lists reload. */
@@ -293,10 +295,12 @@ export function GenerationSelectionProvider({
       : "idle",
   );
   const [recoveryAttempt, setRecoveryAttempt] = useState(0);
-  const [{ runs: historyRuns, clockOffset }, setHistory] = useState<{
-    readonly runs: readonly HistoryRun[];
-    readonly clockOffset: number | null;
-  }>({ runs: [], clockOffset: null });
+  const [{ runs: historyRuns, clockOffset, load: historyLoad }, setHistory] =
+    useState<{
+      readonly runs: readonly HistoryRun[];
+      readonly clockOffset: number | null;
+      readonly load?: number;
+    }>({ runs: [], clockOffset: null });
   const [keepCount, setKeepCount] = useState(0);
   const [historyTick, setHistoryTick] = useState(0);
   const linkedRuns = useLinkedRuns();
@@ -740,6 +744,7 @@ export function GenerationSelectionProvider({
         retryRecovery,
         refreshHistory,
         clockOffset,
+        historyLoad,
         keepRun: storage === "memory" ? undefined : keepRun,
         keepCount,
       }}
