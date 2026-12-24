@@ -191,16 +191,15 @@ Rules:
 
 ### Slice 9: Clean starter paytables
 
-- **Status:** in progress
+- **Status:** merged in #563
 - **Merge:** on green
 
-Picked for a build by the user on Dec 23, 2026. The user approved the demonstrated starter-only fix and the [Paytable mockup](mockups/studio-desktop-ux/9.html) that day. The fix sets Orchard Free Spins' Star and Cascade Temple's Relic Orb to the Medium tier, so Cascade Temple is in scope too. Saved games keep their stored tier.
+Unmodified templates and Quick starts open without paytable progression warnings. Orchard Free Spins' Star and Cascade Temple's Relic Orb use the Medium tier, with awards and math identity unchanged.
 
-**Outcome** J3 ([11-paytable](evidence/studio-desktop-ux/shots/11-paytable.png)). Unmodified starters open without spurious progression warnings. Real conflicts still explain how to fix them.
+Rules:
 
-**Changes for members** Reproduce the two five-match conflicts in [Orchard Free Spins](../../apps/studio/src/model/orchard-free-spins.ts) through [peer constraints](../../apps/studio/src/model/paytable-model.ts). Bell at 3× ties Diamond above Star at 2×, which ties Lemon below Bell. Explicit bounds are absent. Check tier and tie defaults before proposing a starter metadata correction. Do not suppress validation or silently change awards, optimizer constraints, saved games or the tour fixture. Return to the owner if no behavior-preserving fix exists.
-
-**Verify** Audit every template and Quick start, including overrides. Exercise a deliberately impossible row, Show, correction and Undo. Compare original and revised effective awards, math identity and known replay/generation fixtures in `showcase-starters`, `lines-journey` and `tour`.
+- Fix starter conflicts in starter metadata; keep validation so a genuinely impossible row still warns until corrected.
+- Keep the stored tier in saved games without migration.
 
 ### Slice 10: Optimize before and after a run
 
