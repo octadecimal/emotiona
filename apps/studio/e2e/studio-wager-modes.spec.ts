@@ -599,7 +599,7 @@ test("scales Targets to each wager cost and applies a discovered Buy Free Spins 
   const minimum = page.getByLabel("Wager cost min");
   await minimum.fill("2");
   await minimum.blur();
-  await page.getByRole("button", { name: /Quick/u }).click();
+  await page.getByRole("radio", { name: /Quick/u }).click();
   await closePhonePanelSheet(page);
   await page.locator('[data-tour="optimize-run"]').click();
   await expect(page.locator(".opt-cmd-phase")).toHaveText(

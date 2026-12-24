@@ -197,7 +197,9 @@ export async function expectStageLoaded(page: Page): Promise<void> {
 
 export async function confirmCandidatePayoutWarning(
   page: Page,
-  applied = page.getByText(/Draft updated in one undoable revision/u),
+  applied = page.getByText(
+    /Draft updated in one undoable revision · canonical/u,
+  ),
 ) {
   const warning = page.getByRole("alertdialog", {
     name: "Planned payouts at risk",

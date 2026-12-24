@@ -38,7 +38,7 @@ test("verifies Evolution Cockpit live GA + Holdout Verification, Apply + Undo, a
     await page.locator('[data-tour="optimize-priorities-trigger"]').click();
     const sheet = page.getByRole("dialog", { name: "Optimize tuning" });
     await expect(sheet).toBeVisible();
-    await sheet.getByRole("button", { name: /Quick/i }).click();
+    await sheet.getByRole("radio", { name: /Quick/i }).click();
     await closePhonePanelSheet(page);
 
     // Run GA evolution and verify idle launch bar hides while active/reported
@@ -58,7 +58,7 @@ test("verifies Evolution Cockpit live GA + Holdout Verification, Apply + Undo, a
     // Every visible interactive control inside the cockpit meets >= 44px touch target height
     const phoneAudit = await page.evaluate(() => {
       const controls = Array.from(
-        document.querySelectorAll(".studio-fit button, .opt-scrubber input"),
+        document.querySelectorAll(".studio-fit button, .opt-playback input"),
       ).filter((el) => {
         const rect = el.getBoundingClientRect();
         return rect.width > 0 && rect.height > 0;
@@ -96,11 +96,11 @@ test("verifies Evolution Cockpit live GA + Holdout Verification, Apply + Undo, a
     await candSheet.locator('[data-tour="optimize-apply"]').click();
     await confirmCandidatePayoutWarning(
       page,
-      page.getByText(/Draft updated in one undoable revision/u),
+      page.getByText(/Draft updated in one undoable revision · canonical/u),
     );
     await closePhonePanelSheet(page);
     await expect(
-      page.getByText(/Draft updated in one undoable revision/u),
+      page.getByText(/Draft updated in one undoable revision · canonical/u),
     ).toBeVisible();
     await page.getByRole("button", { name: "Undo fit", exact: true }).click();
     await expectUndoDisabled(page);
@@ -134,17 +134,9 @@ test("verifies Evolution Cockpit live GA + Holdout Verification, Apply + Undo, a
     "optimize-scope",
     "optimize-priority",
     "optimize-run",
-    "optimize-swarm",
-    "optimize-ribbon",
-    "optimize-genome",
-    "optimize-candidates",
   ]) {
     await expect(page.locator(`[data-tour="${anchor}"]`)).toBeVisible();
   }
-
-  // Chime toggle starts off (opt-in)
-  const chimeBtn = page.getByRole("button", { name: "Toggle chimes" });
-  await expect(chimeBtn).toHaveAttribute("aria-pressed", "false");
 
   // Composable scope defaults to Awards + Base Reel Counts + Free Spins Weights on Orchard Free Spins
   const rail = page.getByRole("complementary", { name: "Optimize tuning" });
@@ -159,7 +151,7 @@ test("verifies Evolution Cockpit live GA + Holdout Verification, Apply + Undo, a
   ).toBeChecked();
 
   // 2. Run real Rust lines-optimizer-v2 GA (Quick preset for crisp CI runtime)
-  await rail.getByRole("button", { name: /Quick/i }).click();
+  await rail.getByRole("radio", { name: /Quick/i }).click();
   const gaRequest = page.waitForRequest(
     (req) =>
       req.method() === "POST" &&
@@ -173,6 +165,19 @@ test("verifies Evolution Cockpit live GA + Holdout Verification, Apply + Undo, a
   await expect(page.locator(".opt-cmd-phase")).toHaveText(
     /Verified|Best in scope/u,
     { timeout: 60_000 },
+  );
+  for (const anchor of [
+    "optimize-swarm",
+    "optimize-ribbon",
+    "optimize-genome",
+    "optimize-candidates",
+  ]) {
+    await expect(page.locator(`[data-tour="${anchor}"]`)).toBeVisible();
+  }
+  // Chime toggle starts off (opt-in)
+  await expect(page.getByRole("button", { name: /^Chimes /u })).toHaveAttribute(
+    "aria-pressed",
+    "false",
   );
   await page.getByRole("button", { name: "Jump to end" }).click();
 
@@ -199,7 +204,7 @@ test("verifies Evolution Cockpit live GA + Holdout Verification, Apply + Undo, a
   const scrubber = page.getByRole("slider", { name: "Scrub generation" });
   await expect(scrubber).toBeVisible();
   await scrubber.fill("0");
-  await expect(page.locator(".opt-cmd-cursor")).toContainText("Generation 0");
+  await expect(page.locator(".opt-cmd-cursor")).toContainText("Gen 0");
   await page.getByRole("button", { name: "Jump to end" }).click();
 
   // 4. Inspect holdout-verified Champion A + check 1280×800 & 1440×900 zero scroll
@@ -209,9 +214,10 @@ test("verifies Evolution Cockpit live GA + Holdout Verification, Apply + Undo, a
     .click();
   const candRail = page.getByRole("complementary", { name: "Candidate A" });
   await expect(
-    candRail.getByText(/Champion A · Holdout verified/u),
+    candRail.getByRole("heading", { name: "Champion A" }),
   ).toBeVisible();
-  await expect(candRail.getByText(/Holdout RTP \(95% CI\)/u)).toBeVisible();
+  await expect(candRail.getByText("✓ Verified")).toBeVisible();
+  await expect(candRail.getByText("Verified RTP")).toBeVisible();
   await expect(page.locator('[data-tour="optimize-apply"]')).toBeEnabled();
 
   const inspect1280 = await page.evaluate(
@@ -237,13 +243,11 @@ test("verifies Evolution Cockpit live GA + Holdout Verification, Apply + Undo, a
   await page.locator('[data-tour="optimize-apply"]').click();
   await confirmCandidatePayoutWarning(
     page,
-    page.getByText(/Draft updated in one undoable revision/u),
+    page.getByText(/Draft updated in one undoable revision · canonical/u),
   );
   await page.getByRole("button", { name: "Undo fit", exact: true }).click();
   await expectUndoDisabled(page);
-  await expect(page.locator(".opt-cmd-cursor")).toHaveText(
-    "Generation 16 of 16",
-  );
+  await expect(page.locator(".opt-cmd-cursor")).toHaveText("Gen 16 / 16");
   await expect(page.locator(".opt-leader-label")).toHaveText("A");
   await page
     .locator('[data-tour="optimize-candidates"] [data-rank="2"]')
@@ -251,7 +255,7 @@ test("verifies Evolution Cockpit live GA + Holdout Verification, Apply + Undo, a
   await page.getByRole("button", { name: "Apply Champion B" }).click();
   await confirmCandidatePayoutWarning(
     page,
-    page.getByText(/Draft updated in one undoable revision/u),
+    page.getByText(/Draft updated in one undoable revision · canonical/u),
   );
   await expect(page.locator(".opt-cmd-phase")).toHaveText("Applied Champion B");
   await page.getByRole("button", { name: "Undo fit" }).click();
@@ -290,17 +294,11 @@ test("supports clean Lattice (BFS) mode coexistence alongside Genetic (GA)", asy
   if (isPhoneViewport(page)) {
     await page.locator('[data-tour="optimize-priorities-trigger"]').click();
   }
-  await page
-    .getByRole("button", { name: "Lattice (BFS)", exact: true })
-    .click();
+  await page.getByRole("radio", { name: "Step search", exact: true }).click();
   await closePhonePanelSheet(page);
 
-  await expect(page.getByRole("region", { name: "Trial space" })).toBeVisible();
   await expect(
-    page.getByRole("region", { name: "Lattice convergence" }),
-  ).toBeVisible();
-  await expect(
-    page.getByRole("region", { name: "Ranked trials" }),
+    page.getByRole("region", { name: "Optimization summary" }),
   ).toBeVisible();
 
   await page.locator('[data-tour="optimize-run"]').click();
@@ -311,6 +309,9 @@ test("supports clean Lattice (BFS) mode coexistence alongside Genetic (GA)", asy
       )
       .first(),
   ).toBeVisible({ timeout: 30_000 });
+  for (const name of ["Trial space", "Lattice convergence", "Ranked trials"]) {
+    await expect(page.getByRole("region", { name })).toBeVisible();
+  }
 
   // Switch cleanly back to Genetic (GA)
   if (isPhoneViewport(page)) {
@@ -321,10 +322,12 @@ test("supports clean Lattice (BFS) mode coexistence alongside Genetic (GA)", asy
       .getByRole("tab", { name: "Tuning", exact: true })
       .click();
   }
-  await page.getByRole("button", { name: "Genetic (GA)", exact: true }).click();
+  await page
+    .getByRole("radio", { name: "Evolve (genetic)", exact: true })
+    .click();
   await closePhonePanelSheet(page);
   await expect(
-    page.getByRole("region", { name: "Population swarm" }),
+    page.getByRole("region", { name: "Optimization summary" }),
   ).toBeVisible();
 });
 
@@ -341,7 +344,7 @@ test("supports Until target mode with editable tolerances, Swarm target zone, an
   const rail = isPhoneViewport(page)
     ? page.getByRole("dialog", { name: "Optimize tuning" })
     : page.getByRole("complementary", { name: "Optimize tuning" });
-  await rail.getByRole("button", { name: /Until target/u }).click();
+  await rail.getByRole("radio", { name: /Until target/u }).click();
 
   const rtpTol = rail.getByLabel("RTP tolerance in percentage points");
   const hitTol = rail.getByLabel("Hit rate tolerance in percentage points");
@@ -361,6 +364,7 @@ test("supports Until target mode with editable tolerances, Swarm target zone, an
   }
 
   await closePhonePanelSheet(page);
+  await page.locator('[data-tour="optimize-run"]').click();
   await expect(page.locator(".opt-target-zone")).toBeVisible();
 
   if (!isPhoneViewport(page)) {

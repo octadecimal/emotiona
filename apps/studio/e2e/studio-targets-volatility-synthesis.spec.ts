@@ -433,7 +433,7 @@ test("hands off from Targets to Playtest game (natural-draft live spin) and Opti
     ? page.getByRole("dialog", { name: "Optimize tuning" })
     : page.getByRole("complementary", { name: "Optimize tuning" });
   await expect(
-    rail.getByRole("button", { name: /Until target/u }),
+    rail.getByRole("radio", { name: /Until target/u }),
   ).toHaveAttribute("aria-pressed", "true");
   await closePhonePanelSheet(page);
 

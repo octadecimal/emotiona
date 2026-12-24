@@ -18,8 +18,8 @@ const button = (page: Page, name: string) =>
   page.getByRole("button", { name, exact: true });
 
 async function openOptimizeTuning(page: Page) {
-  const genetic = page.getByRole("button", {
-    name: "Genetic (GA)",
+  const genetic = page.getByRole("radio", {
+    name: "Evolve (genetic)",
     exact: true,
   });
   if (await genetic.isVisible().catch(() => false)) return;
@@ -340,7 +340,7 @@ async function verifyExportReadiness(
 }
 
 async function runQuickGeneticOptimization(page: Page) {
-  await page.getByRole("button", { name: /Quick/u }).click();
+  await page.getByRole("radio", { name: /Quick/u }).click();
   await closePhonePanelSheet(page);
   await page.locator('[data-tour="optimize-run"]').click();
 
@@ -348,9 +348,9 @@ async function runQuickGeneticOptimization(page: Page) {
     .locator('[data-tour="optimize-candidates"] button.studio-fit-row-trigger')
     .first();
   await expect(champA).toBeVisible({ timeout: 60_000 });
-  await expect(
-    page.getByText("✓ Holdout verified", { exact: true }),
-  ).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByText("✓ Verified", { exact: true })).toBeVisible({
+    timeout: 60_000,
+  });
 
   await champA.click();
   await expect(page.locator('[data-tour="optimize-apply"]')).toBeEnabled({
@@ -361,7 +361,7 @@ async function runQuickGeneticOptimization(page: Page) {
   await closePhonePanelSheet(page);
   await button(page, "Undo fit").click();
   await expect(
-    page.getByText(/Draft updated in one undoable revision/u),
+    page.getByText(/Draft updated in one undoable revision · canonical/u),
   ).toHaveCount(0);
 }
 
