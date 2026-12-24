@@ -239,8 +239,11 @@
         display: grid;
         gap: 12px;
       }
+      .phone .preview {
+        justify-items: center;
+      }
       .phone .reels {
-        width: 100%;
+        width: min(100%, calc(var(--grid-reels) * 61px + 9px));
       }
       .phone .cell {
         height: 42px;
@@ -252,6 +255,11 @@
         background: none;
         border: 0;
         border-radius: 0;
+      }
+      .phone .settings > div:last-child {
+        display: grid;
+        gap: 14px;
+        padding: 14px;
       }
       .phone .settings > div {
         border: 1px solid var(--line);
@@ -271,7 +279,7 @@
         align-items: stretch;
         gap: 8px;
         border: 0;
-        padding: 7px 14px;
+        padding: 0;
       }
       .phone .choice > span {
         flex: none;
@@ -514,7 +522,10 @@
     </section>
     <section class="case">
       <h2>390px</h2>
-      <p class="note">Only the colour samples change.</p>
+      <p class="note">
+        Only the colour samples change. Presets, the Colors heading and Game
+        logo are left out.
+      </p>
       <div class="frame theme phone">
         <div class="preview">
           <div class="reels">
