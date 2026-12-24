@@ -189,6 +189,14 @@ export async function openSavedHistory(page: Page): Promise<Locator> {
   return menu;
 }
 
+export async function openShareDialog(page: Page): Promise<Locator> {
+  if (isPhoneViewport(page)) await openDraftMenu(page);
+  await page.getByRole("button", { name: "Share", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toHaveClass(/studio-share-dialog/u);
+  return dialog;
+}
+
 /** Waits for a stage to show its view, since most stages load on demand. */
 export async function expectStageLoaded(page: Page): Promise<void> {
   await expect(page.locator(".studio-preview-work")).toBeVisible();

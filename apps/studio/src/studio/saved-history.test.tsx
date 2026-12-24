@@ -1539,6 +1539,7 @@ describe("a tour that is still loading when a saved game opens", () => {
           gameId: op.gameId,
           revisionId: REVISION,
           name: "Shared",
+          shared: true,
           definition: linesAuthoringJson(orchardLines),
           editor: encodeEditor(orchardLines),
         });
@@ -1860,11 +1861,17 @@ describe("SavedHistory in-draft lifecycle and cross-tab recovery", () => {
     };
 
     function setup({
-      visibility = "private" as GameRecord["visibility"],
-      rows = [] as Partial<Row>[],
+      visibility = "private",
+      rows = [],
       legacy = false,
       saved: startSaved = true,
       archived = false,
+    }: {
+      visibility?: GameRecord["visibility"];
+      rows?: Partial<Row>[];
+      legacy?: boolean;
+      saved?: boolean;
+      archived?: boolean;
     } = {}) {
       const user = userEvent.setup();
       const server = createMockGamesServer(
@@ -2328,6 +2335,22 @@ describe("SavedHistory in-draft lifecycle and cross-tab recovery", () => {
       expect(
         within(dialog).getByRole("button", { name: "Copied" }),
       ).toBeVisible();
+    });
+
+    it("reports an ended session and keeps the share to finish", async () => {
+      const { open, click, server, respond, titled } = setup();
+      const expired = vi.fn();
+      const stop = onUnauthenticated(expired);
+      server.setIntercept((op) =>
+        op.type === "setRevisionSharing"
+          ? failure("unauthenticated", 401)
+          : respond(op),
+      );
+      await open();
+      await click("Share");
+      await titled("“v1” isn’t shared yet");
+      expect(expired).toHaveBeenCalled();
+      stop();
     });
 
     it("offers a retry when the game can't be read", async () => {

@@ -168,6 +168,17 @@ async function download(
   expect(result.stdout).toContain("Total probability 1/1");
   expect(result.stdout).toContain(`Mean gross return ${rtp}/1 times wager`);
   if (verifyOffline) {
+    const send = page.getByRole("region", { name: "Send this result" });
+    const identities = new Map<string, string>();
+    for (const name of ["Math", "Payout plan", "Run hash"])
+      identities.set(
+        name,
+        (await send
+          .locator("dl > div")
+          .filter({ hasText: name })
+          .locator("code")
+          .getAttribute("title")) ?? "",
+      );
     if (isPhoneViewport(page)) await button(page, "Package settings").click();
     const verifier = utilityPanel(page, "Export settings").getByRole("link", {
       name: "Open Offline Verifier",
@@ -184,6 +195,16 @@ async function download(
       await expect(
         offline.getByRole("heading", { name: "Every offline check passed" }),
       ).toBeVisible();
+      for (const [name, value] of identities) {
+        expect(value).toMatch(/^[0-9a-f]{64}$/u);
+        await expect(
+          offline
+            .getByLabel("Cryptographic identities")
+            .locator(".verifier-hash-row")
+            .filter({ hasText: name })
+            .locator("code"),
+        ).toHaveAttribute("title", value);
+      }
     } finally {
       await offline.close();
       await closePhonePanelSheet(page);

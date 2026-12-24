@@ -7,6 +7,7 @@ import {
   closePhonePanelSheet,
   isPhoneViewport,
   openDraftMenu,
+  openShareDialog,
   openSavedHistory,
   openStage,
   saveDraft,
@@ -151,29 +152,24 @@ test("completes full Studio 1.x saved-game lifecycle with bookmark reclamation a
       historyMenu.getByRole("button", { name: "Compare with current draft" }),
     ).toBeVisible();
 
-    const shareRevision = historyMenu.getByRole("button", {
-      name: "Share revision",
-      exact: true,
-    });
-    const shareDialog = page.getByRole("alertdialog");
+    await closeDraftMenu(page);
+    const shareDialog = page.getByRole("dialog");
+    const sharedLink = shareDialog.getByLabel("Share link");
     async function publish(name: string) {
-      await shareRevision.click();
-      await expect(shareDialog).toHaveAccessibleName(`Share “${name}”?`);
-      await assertDialogControls(shareDialog);
+      const dialog = await openShareDialog(page);
+      await expect(dialog).toHaveAccessibleName(`Share “${initialName}”`);
+      await expect(
+        dialog.getByText("Same as your current version"),
+      ).toBeVisible();
+      await assertDialogControls(dialog);
       await assertNoHorizontalOverflow(page);
-      await shareDialog
-        .getByRole("button", { name: "Make public and share" })
-        .click();
-      await expect(sharedLink).toBeFocused();
+      await dialog.getByRole("button", { name: "Share", exact: true }).click();
+      await expect(shareDialog).toHaveAccessibleName(`“${name}” is shared`);
+      await assertDialogControls(shareDialog);
+      return new URL(await sharedLink.inputValue());
     }
-    const sharedLink = historyMenu.getByRole("link", {
-      name: "Shared revision link",
-    });
-    await publish("Baseline");
-    await expect(sharedLink).toBeVisible();
-    const sharedHref = await sharedLink.getAttribute("href");
-    expect(sharedHref).toBeTruthy();
-    let sharedRevisionId = new URL(sharedHref!).searchParams.get("revision");
+    const sharedHref = (await publish("Baseline")).href;
+    let sharedRevisionId = new URL(sharedHref).searchParams.get("revision");
     expect(sharedRevisionId).toBeTruthy();
 
     // Verify guest can read the shared revision before archiving
@@ -189,48 +185,49 @@ test("completes full Studio 1.x saved-game lifecycle with bookmark reclamation a
         gameId: originalId,
         revisionId: sharedRevisionId,
       };
-      await guestPage.goto(sharedHref!);
-      await guestPage
-        .getByRole("button", { name: "Copy shared revision" })
-        .click();
+      await guestPage.goto(sharedHref);
+      const card = guestPage.getByRole("region", { name: initialName });
+      await expect(card).toContainText(`Revision “Baseline” · from ${owner}`);
+      await expect(card).toContainText("Results are not included.");
+      await assertNoHorizontalOverflow(guestPage);
+      await card.getByRole("button", { name: "Copy to your games" }).click();
       await expect(
         guestPage.getByRole("heading", { name: "Game overview" }),
       ).toBeVisible();
       const copyUrl = guestPage.url();
       const guestCopy = new URL(copyUrl).searchParams.get("studio-draft");
       expect(guestCopy).toBeTruthy();
+      expect(
+        (await gamesOp(guestPage, { type: "detail", gameId: guestCopy })).data,
+      ).toMatchObject({ title: initialName, owner: guestName });
       try {
-        await historyMenu.getByRole("button", { name: "Make private" }).click();
+        await shareDialog.getByRole("button", { name: "Make private" }).click();
         await expect(shareDialog).toHaveAccessibleName(
           `Make “${initialName}” private?`,
         );
         await assertDialogControls(shareDialog);
         await assertNoHorizontalOverflow(page);
         await shareDialog.getByRole("button", { name: "Make private" }).click();
-        await expect(
-          historyMenu.getByText("Private. Only you can open this game."),
-        ).toBeFocused();
-        await expect(sharedLink).toHaveCount(0);
-        await expect(shareRevision).toBeVisible();
+        await expect(shareDialog).toHaveCount(0);
         expect((await gamesOp(guestPage, first)).status).toBe(404);
         await guestPage.reload();
         await expect(
           guestPage.getByRole("heading", { name: "Game overview" }),
         ).toBeVisible();
         await expect(guestPage).toHaveURL(copyUrl);
-        await historyMenu.getByLabel("Revision name").fill("Follow-up");
-        await historyMenu
-          .getByRole("button", { name: "Name revision" })
-          .click();
+        const followUp = await openSavedHistory(page);
+        await followUp.getByLabel("Revision name").fill("Follow-up");
+        await followUp.getByRole("button", { name: "Name revision" }).click();
         await expect(
-          historyMenu
+          followUp
             .getByRole("combobox", { name: "Revision", exact: true })
             .locator("option:checked"),
         ).toHaveText("Follow-up");
-        await publish("Follow-up");
-        sharedRevisionId = new URL(
-          (await sharedLink.getAttribute("href"))!,
-        ).searchParams.get("revision");
+        await closeDraftMenu(page);
+        sharedRevisionId = (await publish("Follow-up")).searchParams.get(
+          "revision",
+        );
+        await shareDialog.getByRole("button", { name: "Done" }).click();
         expect(sharedRevisionId).not.toBe(first.revisionId);
         expect((await gamesOp(guestPage, first)).status).toBe(404);
         expect(
@@ -240,7 +237,6 @@ test("completes full Studio 1.x saved-game lifecycle with bookmark reclamation a
       } finally {
         await deleteGameBestEffort(guestPage, guestCopy);
       }
-      await closeDraftMenu(page);
 
       // 3. Generate a Preview run for the saved game and bookmark it
       await openStage(page, "Generate");
@@ -660,5 +656,206 @@ test("manages a game without a Studio draft from Welcome across desktop and phon
     for (const id of createdIds) {
       await deleteGameBestEffort(page, id);
     }
+  }
+});
+
+test("shares a game with unsaved edits, and recipients learn only what the owner chose", async ({
+  page,
+  browser,
+  context,
+}, testInfo) => {
+  test.setTimeout(120_000);
+  const viewport = viewportForProject(testInfo.project.name);
+  await page.setViewportSize(viewport);
+  const desktop = testInfo.project.name === "desktop";
+  const owner = desktop ? "saved-desktop" : "saved-phone";
+  const suffix = randomUUID().slice(0, 8);
+  const longName = `Orchard with Sticky Wilds, Winter Festival Edition and Double Harvest ${suffix}`;
+  const dialog = page.getByRole("dialog");
+  const created = new Set<string>();
+  const guest = await browser.newContext({
+    viewport,
+    storageState: { cookies: [], origins: [] },
+  });
+  const reader = await guest.newPage();
+  const gone = reader.getByText("This shared link no longer works");
+
+  try {
+    await signInUi(reader, desktop ? "reader-desktop" : "reader-phone");
+    await signInUi(page, owner);
+    await page.getByRole("button", { name: "Start 5×3 Lines" }).click();
+
+    // A never-saved game says what to do first, then opens the form.
+    await openShareDialog(page);
+    await expect(dialog).toHaveAccessibleName("Save this game to share it");
+    await assertDialogControls(dialog);
+    await dialog.getByRole("button", { name: "Save game" }).click();
+    await expect(dialog.getByLabel("Revision name")).toHaveValue("v1");
+    await assertDialogControls(dialog);
+    await assertNoHorizontalOverflow(page);
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    const gameId = new URL(page.url()).searchParams.get("studio-draft")!;
+    created.add(gameId);
+    const audience = async () =>
+      (await gamesOp(page, { type: "detail", gameId })).data;
+    expect(await audience()).toMatchObject({ visibility: "private" });
+    expect(
+      (
+        await gamesOp(page, {
+          type: "renameGame",
+          gameId,
+          operationId: randomUUID(),
+          title: longName.slice(0, 80),
+        })
+      ).status,
+    ).toBe(200);
+
+    // The save waits, so the dialog has to send the edit itself.
+    await context.route("**/api/games", async (route) => {
+      const body = route.request().postData() ?? "";
+      if (body.includes('"saveVersionedDraft"')) {
+        await new Promise((resolve) => setTimeout(resolve, 400));
+      }
+      await route.continue();
+    });
+    await openStage(page, "Game");
+    await page
+      .getByRole("group", { name: "Game views" })
+      .getByRole("button", { name: "Symbols", exact: true })
+      .click();
+    await page
+      .getByRole("region", { name: "Symbol library" })
+      .getByRole("button", { name: "Diamond", exact: true })
+      .click();
+    const symbolName = page.getByLabel("Symbol name", { exact: true });
+    await symbolName.fill("Shared Diamond");
+    await symbolName.blur();
+    await closePhonePanelSheet(page);
+
+    // Lose the share's response. Reopening finds it done, with one revision.
+    let lost = 0;
+    await page.route("**/api/games", async (route) => {
+      const body = route.request().postData() ?? "";
+      if (!lost && body.includes('"setRevisionSharing"')) {
+        lost++;
+        await route.fetch();
+        await route.abort();
+        return;
+      }
+      await route.fallback();
+    });
+    await openShareDialog(page);
+    await dialog.getByLabel("Revision name").fill("Winter");
+    await dialog
+      .getByRole("button", { name: /^(Save and share|Share)$/u })
+      .click();
+    await expect(dialog).toHaveAccessibleName("“Winter” isn’t shared yet");
+    await expect(dialog).toContainText("The game is already public.");
+    await assertDialogControls(dialog);
+    await dialog.getByRole("button", { name: "Close" }).click();
+    await openShareDialog(page);
+    await expect(dialog).toHaveAccessibleName("“Winter” is shared");
+    const revisions = async () =>
+      (await gamesOp(page, { type: "revisions", gameId })).data
+        .revisions as Array<Record<string, unknown>>;
+    expect(await revisions()).toHaveLength(1);
+
+    // A blocked clipboard leaves the link selected in its field.
+    await page.evaluate(() => {
+      navigator.clipboard.writeText = () => Promise.reject(new Error("no"));
+    });
+    await dialog.getByRole("button", { name: "Copy link" }).click();
+    await expect(dialog.getByRole("status")).toContainText("blocked copying");
+    const link = dialog.getByLabel("Share link");
+    await expect(link).toBeFocused();
+    const url = await link.inputValue();
+    const revisionId = new URL(url).searchParams.get("revision")!;
+    await dialog.getByRole("button", { name: "Done" }).click();
+
+    // The recipient sees the renamed game and gets the edits, not runs.
+    const title = longName.slice(0, 80);
+    await reader.goto(url);
+    await expect(reader.getByRole("region", { name: title })).toContainText(
+      `Revision “Winter” · from ${owner}`,
+    );
+    await assertNoHorizontalOverflow(reader);
+    const seen = await gamesOp(reader, {
+      type: "revision",
+      gameId,
+      revisionId,
+    });
+    expect(seen.data.editor).toContain("Shared Diamond");
+    expect(JSON.stringify(seen.data)).not.toMatch(/email|"runs?"/u);
+    await reader.getByRole("button", { name: "Copy to your games" }).click();
+    await expect(
+      reader.getByRole("heading", { name: "Game overview" }),
+    ).toBeVisible();
+    const copyId = new URL(reader.url()).searchParams.get("studio-draft")!;
+    try {
+      expect(
+        (await gamesOp(reader, { type: "detail", gameId: copyId })).data,
+      ).toMatchObject({ title, visibility: "private" });
+      const { data: copy } = await gamesOp(reader, {
+        type: "versionedDraft",
+        gameId: copyId,
+      });
+      expect(JSON.stringify(copy.origin)).toContain("Winter");
+    } finally {
+      await deleteGameBestEffort(reader, copyId);
+    }
+
+    // The previous release omits the option, which withdraws both names.
+    const [row] = await revisions();
+    const plain = await gamesOp(page, {
+      type: "setRevisionSharing",
+      gameId,
+      revisionId,
+      operationId: randomUUID(),
+      expectedVisibilityRevision: (await audience()).visibilityRevision,
+      expectedShareVersion: row!.shareVersion,
+      shared: true,
+    });
+    expect(plain.data).toMatchObject({ shared: true, showOwner: false });
+    await reader.goto(url);
+    const unnamed = reader.getByRole("region", { name: "Revision “Winter”" });
+    await expect(unnamed).toBeVisible();
+    await expect(unnamed).not.toContainText(owner);
+    await expect(unnamed).not.toContainText("Orchard");
+
+    // The owner can add the names to the same link, then stop sharing it.
+    await openShareDialog(page);
+    await dialog.getByRole("button", { name: "Show names" }).click();
+    await expect(
+      dialog.getByRole("button", { name: "Show names" }),
+    ).toHaveCount(0);
+    await reader.reload();
+    await expect(reader.getByRole("region", { name: title })).toBeVisible();
+    await dialog.getByRole("button", { name: "Stop sharing" }).click();
+    await expect(dialog.getByText("This game is public")).toBeVisible();
+    await reader.goto(url);
+    await expect(gone).toBeVisible();
+    await assertNoHorizontalOverflow(reader);
+    await reader.getByRole("button", { name: "Dismiss" }).click();
+    await expect(gone).toHaveCount(0);
+    await expect(reader).not.toHaveURL(/studio-share/u);
+
+    // An archived game offers to come back first, and stays private.
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await gamesOp(page, {
+      type: "setArchived",
+      gameId,
+      operationId: randomUUID(),
+      archived: true,
+    });
+    await openShareDialog(page);
+    await expect(dialog).toHaveAccessibleName("Restore this game to share it");
+    await dialog.getByRole("button", { name: "Restore game" }).click();
+    await expect(
+      dialog.getByText("Same as your current version"),
+    ).toBeVisible();
+    expect(await audience()).toMatchObject({ visibility: "private" });
+  } finally {
+    for (const id of created) await deleteGameBestEffort(page, id);
+    await guest.close();
   }
 });
