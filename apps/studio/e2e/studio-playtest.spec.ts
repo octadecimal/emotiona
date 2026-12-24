@@ -785,10 +785,10 @@ test("keeps cabinet and telemetry geometry rock-solid across idle, spinning, Fre
 
 test("focuses the reels on every entry, so Space spins and the key follows focus", async ({
   page,
-}, testInfo) => {
+}) => {
   const phone = isPhoneViewport(page);
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await signIn(page, `playtest-${testInfo.project.name}`.slice(0, 30));
+  await signIn(page, phone ? "playtest-phone" : "playtest-desktop");
   await page.getByRole("button", { name: "Start Orchard Free Spins" }).click();
   const playtest = page.getByRole("region", {
     name: "Emotiona Studio Interactive Playtest",
