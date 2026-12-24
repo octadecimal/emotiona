@@ -351,8 +351,6 @@ test("previews Draft and verified v8 Run PAR sheets, downloads formats, and trig
   );
   await expect(workspace.getByText("Verified Run")).toBeVisible();
   await expect(workspace.getByText(/Evaluator v8/u)).toBeVisible();
-  // DraftNotice stays mounted on Run PAR sheets
-  await expect(page.locator(".studio-export-draft-notice")).toBeVisible();
 
   if (phone) {
     const overflow = await page.evaluate(

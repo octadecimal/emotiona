@@ -1228,6 +1228,14 @@
   }
 }
 
+@media (width > 640px) {
+  .studio-export-flow[data-run] .studio-par-body {
+    max-block-size: max(240px, calc(100dvh - 336px));
+    overflow-y: auto;
+    scrollbar-gutter: stable;
+  }
+}
+
 @media (width <= 640px) {
   .studio-export-phone-only {
     display: revert;

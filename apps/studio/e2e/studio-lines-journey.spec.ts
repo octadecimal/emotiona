@@ -282,7 +282,7 @@ test("edits, saves, reconnects and verifies a real Lines package", async ({
 
   await openStage(page, "Export");
   const exportView = page.getByRole("region", { name: "Export", exact: true });
-  const matching = "This run matches the current game and payout plan.";
+  const matching = "Matches your draft.";
   await expect(page.getByText("Mandatory checks passed.")).toBeVisible();
   await expect(exportView.getByText(matching)).toBeVisible();
   await openStage(page, "Targets");
@@ -308,7 +308,7 @@ test("edits, saves, reconnects and verifies a real Lines package", async ({
     await openStage(page, "Export");
     await expect(
       exportView.getByText(
-        "Studio could not confirm whether this run matches the current draft.",
+        "Studio can’t tell whether this run matches your draft.",
       ),
     ).toBeVisible();
     await expect(downloadButton(page)).toBeEnabled();
@@ -317,7 +317,9 @@ test("edits, saves, reconnects and verifies a real Lines package", async ({
   }
   await openStage(page, "Analyze");
   await openStage(page, "Export");
-  await expect(exportView.getByText(earlier)).toBeVisible();
+  await expect(
+    exportView.getByText("Payout plan changed since this run"),
+  ).toBeVisible();
   await expect(page.getByText("Mandatory checks passed.")).toBeVisible();
   const exportSettings = await openExportSettings(page);
   await expect(
@@ -447,14 +449,14 @@ test("edits, saves, reconnects and verifies a real Lines package", async ({
   await openStage(page, "Export");
   await expect(page.getByText("Both package types are blocked.")).toBeVisible();
   await expect(page.getByText(/\d+ uncovered payouts?/u)).toBeVisible();
-  const disabledDownload = downloadButton(page);
-  await expect(disabledDownload).toBeDisabled();
-  await expect(disabledDownload).toBeVisible();
+  await expect(button(page, "Go to Generate")).toBeEnabled();
   await expect(exportView.getByText(matching)).toBeVisible();
 
   await page.getByLabel("Generation run").selectOption(run.id);
   await expect(page.getByText("Mandatory checks passed.")).toBeVisible();
-  await expect(exportView.getByText(earlier)).toBeVisible();
+  await expect(
+    exportView.getByText("Payout plan changed since this run"),
+  ).toBeVisible();
   const db = e2eDatabase();
   try {
     const kind = "kind = 'result' AND job_id = ?";

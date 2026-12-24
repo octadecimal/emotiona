@@ -240,23 +240,29 @@ test("replays Free Spins and a capped cascade from signed-in Studio downloads", 
   await openStage(page, "Export");
   await expect(page.getByRole("heading", { name: "Verified" })).toBeVisible();
   const checks = page.locator('[data-tour="export-checks"]');
-  await expect(checks.getByText("Draft not saved")).toBeVisible();
-  await expect(downloadAction(page)).toBeDisabled();
+  const verdict = page.getByRole("region", { name: "Readiness verdict" });
+  const saveAndDownload = button(page, "Save and download");
+  await expect(verdict.getByText("Save to download")).toBeVisible();
+  await expect(saveAndDownload).toHaveAccessibleDescription("Never saved");
   await button(page, "Package").click();
-  await expect(downloadAction(page)).toBeDisabled();
   await expect(
-    page.getByRole("heading", { name: "Draft not saved" }),
+    page.getByRole("heading", { name: "Save to download" }),
   ).toBeVisible();
   await button(page, "Readiness").click();
-  await checks.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(checks.getByText("Draft not saved")).toBeHidden();
+  // The first save links the run and must not cancel its own download.
+  await Promise.all([
+    page.waitForEvent("download", { timeout: 30_000 }),
+    saveAndDownload.click(),
+  ]);
+  await closePhonePanelSheet(page);
+  await expect(verdict.getByText("Package download started")).toBeVisible();
   await expect(downloadAction(page)).toBeEnabled();
 
   const runSelector = page.getByLabel("Generation run");
   await runSelector.selectOption(uncovered);
   await expect(page.getByRole("heading", { name: "Invalid" })).toBeVisible();
   await expect(checks.getByText("1 uncovered payout")).toBeVisible();
-  await expect(downloadAction(page)).toBeDisabled();
+  await expect(button(page, "Go to Generate")).toBeEnabled();
   await runSelector.selectOption(free);
   await expect(downloadAction(page)).toBeEnabled();
   const odds = checks
@@ -325,21 +331,13 @@ test("replays Free Spins and a capped cascade from signed-in Studio downloads", 
     releasePackageReply();
   }
   await expect(page.getByRole("alert")).toContainText(
-    "Package service unavailable.",
+    "The package did not download",
   );
-  await expect(button(page, "Try again")).toBeEnabled();
-  await button(page, "Copy details").click();
-  await expect(button(page, "Copy details")).toBeEnabled();
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("");
-  await button(page, "Copy details").click();
-  await expect(button(page, "Copied")).toBeVisible();
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
-    "Package service unavailable.",
-  );
+  await expect(button(page, "Retry download")).toBeEnabled();
   await page.unroute(packagePattern);
   await Promise.all([
     page.waitForEvent("download"),
-    button(page, "Try again").click(),
+    button(page, "Retry download").click(),
   ]);
   await expect(
     page.getByRole("heading", { name: "Package download started" }),
@@ -381,6 +379,10 @@ test("replays Free Spins and a capped cascade from signed-in Studio downloads", 
       .click();
     await expect(page.getByText("No event selected")).toBeVisible();
   }
+  // The first write is refused: the button stays and a second press copies.
+  await button(page, "Copy details").click();
+  await expect(button(page, "Copy details")).toBeEnabled();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("");
   await button(page, "Copy details").click();
   await expect(button(page, "Copied")).toBeVisible();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(

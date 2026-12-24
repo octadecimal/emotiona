@@ -188,7 +188,7 @@ export function Export({
   if (stage !== "export") return null;
   if (selection && run) {
     return (
-      <div className="studio-export-flow">
+      <div className="studio-export-flow" data-run>
         <ReviewRun
           key={runKey ?? run.id}
           run={run}
