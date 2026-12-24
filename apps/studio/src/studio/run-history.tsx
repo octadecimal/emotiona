@@ -168,12 +168,12 @@ export function RunHistory({
     }
   }
 
-  const isLinked = (run: HistoryRun) => run.gameId === gameId;
+  const isLinked = (run: HistoryRun) => run.associatedGameId === gameId;
   const runs =
     history?.runs.filter(
       (run) =>
         isLinked(run) ||
-        (run.gameId == null &&
+        (run.associatedGameId === null &&
           (run.revisionGameId === null || run.revisionGameId === gameId)),
     ) ?? [];
   return (

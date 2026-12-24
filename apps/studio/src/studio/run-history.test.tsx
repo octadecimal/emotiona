@@ -439,6 +439,11 @@ it("names runs by their stored link and leaves out other games' runs", async () 
       { id: "5".repeat(32), gameId: null },
       { revision: { gameId: otherGameId, revisionId } },
     ),
+    // A link that contradicts the revision proves nothing.
+    baseHistoryRun(
+      { id: "6".repeat(32), gameId },
+      { revision: { gameId: otherGameId, revisionId } },
+    ),
   ]);
 
   render(<RunHistory owner="owner" draft={orchardLines} gameId={gameId} />);
@@ -452,8 +457,8 @@ it("names runs by their stored link and leaves out other games' runs", async () 
         selector: "summary",
       }),
     ).toBeVisible();
-  expect(screen.queryByText(/44444444/)).not.toBeInTheDocument();
-  expect(screen.queryByText(/55555555/)).not.toBeInTheDocument();
+  for (const id of [/44444444/, /55555555/, /66666666/])
+    expect(screen.queryByText(id)).not.toBeInTheDocument();
   expect(screen.queryByText(emptyHistory)).not.toBeInTheDocument();
 });
 

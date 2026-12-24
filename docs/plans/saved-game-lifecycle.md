@@ -52,7 +52,7 @@ Reopened on Dec 19, 2026 to propose Slice 4, making a saved game public or priva
   - Non-owners receive `404 game_not_found` for any archived game or revision (`accessible_game`, `accessible_revision`, `Scope::Public`, `Recent`).
   - Restoring clears `archived_at = NULL`, bumps `saved_at = now`, and leaves `visibility = 'private'` so old games are never silently re-published.
   - **Blocked on archived games (`409 Conflict`, error code `game_archived`):**
-    - Game mutations: `saveDraft`, `setSelection`, `saveVersionedDraft`, `nameRevision`, `appendRun`, `replaceSwaps`, `setVisibility`, `setRevisionSharing`, `renameGame`.
+    - Game mutations: `saveDraft`, `setSelection`, `saveVersionedDraft`, `nameRevision`, `appendRun`, `replaceSwaps`, `setVisibility`, `setRevisionSharing`, `renameGame`, `linkRuns`.
     - Job submissions (`crates/emotiona-api/src/jobs/`): new draft/optimizer jobs targeting an archived `gameId`, new named-revision jobs (`revision_material`), and follow-up `source` runs (`enqueue_run`) whose source job belongs to an archived game. Add `Error::GameArchived` in `crates/emotiona-api/src/jobs/mod.rs` mapped to HTTP `409` with code `"game_archived"`; missing/unowned games continue to return `404`.
   - **Allowed for the owner on archived games:**
     - Read-only inspection: `detail`, `open`, `runs`, `run`, `versionedDraft`, `revisions`, `revision`.
@@ -93,6 +93,7 @@ Reopened on Dec 19, 2026 to propose Slice 4, making a saved game public or priva
 | `setArchived` | Request: `{ type: "setArchived", operationId, gameId, archived }`. Owner-only, idempotent. Archiving sets `archived_at = now`, flips `public` → `private` (bumping `visibility_revision`), and clears non-owner recents. Restoring clears `archived_at`, bumps `saved_at`, and leaves visibility `private`. Response (`LifecycleReceipt`): `{ gameId, title, visibility, visibilityRevision, contentRevision, savedAt, archivedAt }`. |
 | `duplicateGame` | Request: `{ type: "duplicateGame", operationId, gameId, title?, visibility? }`. Owner-only (works on active or archived games), enforces `MAX_GAMES`. Default visibility `"private"`, default title `<title> (Copy)` truncated safely on a UTF-8 char boundary to `MAX_TITLE_BYTES`. Copies latest Studio 1.x versioned draft + editor (with `origin: { kind: "duplicate", gameId, title }`) and/or legacy 0.x `workspace_drafts` + `workspace_working` (`view = 'targets'`, `selected_run_id = null`, aligned history floor). Response (`DuplicateReceipt`): `{ gameId, title, visibility, visibilityRevision, contentRevision, savedAt, archivedAt: null, hasStudioDraft }`. |
 | `deleteGame` | Request: `{ type: "deleteGame", operationId, gameId }`. Owner-only (works on active or archived games). Permanently deletes the game and runs `reclaim_for_game`. Response (`DeleteReceipt`): `{ gameId, deleted: true, reclaimedJobs, deferredJobs, reclaimedExports, deferredExports }`. |
+| `linkRuns` | Request: `{ type: "linkRuns", operationId, gameId, runIds }` with 1 to 64 distinct run IDs. Owner-only, rejects archived games (`409 game_archived`). Links runs made before the first save under the rules of [Studio desktop UX slice 27](studio-desktop-ux.md#slice-27-the-first-save-keeps-its-runs). Response: `{ gameId, runs: [{ runId, result: "linked" \| "refused" \| "notFound" }] }`, in the order asked. |
 
 ### Parallel-work boundary
 

@@ -468,38 +468,22 @@ Decision 41 aligns Spin and Skip with the [offline verifier’s separate handler
 
 ### Slice 27: The first save keeps its runs
 
-- **Status:** in progress
+- **Status:** merged in #570
 - **Merge:** after testing
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/565 (f25f7f4a70acb887b472a1fe0e5cbb35959ce196) on Dec 23, 2026.
+A run made before the first save belongs to the saved game, in every browser (Decision 6). After the first save, Home shows the game as Generated, a clean browser opens on its result, and Export can include the visual kit. Deleting the game also deletes those runs, their bookmarks and their packages (Decision 11), and the delete dialog says so.
 
-**Outcome** A run made before the first save belongs to the saved game, in every browser (Decision 6). Observed: Quick start, search, Analyze, Export, then Save stores the run with no game. A clean browser then locks Analyze and Export, and Generate says no saved result matches while listing the matching row as “Account run”.
+Rules:
 
-**Changes for members** After the first save, Home shows the game as Generated, a clean browser opens on its result, and Export can include the visual kit. Deleting the game now also deletes those runs, their bookmarks and their packages (Decision 11).
-
-**Proposed: which runs qualify**
-
-- Studio keeps a list of run IDs for the open draft, held above the stages so that leaving a panel or a pending sweep cannot lose it. An ID joins when the draft submits a search or sweep point without a game, including between a failed first save and its retry. A run derived from a listed run joins too: more seeds, reclassified buckets, refined weights or diversity.
-- Leave out tour runs, runs only picked from Saved results, and a live search resumed from another draft. Never infer a link from matching math.
-- The server accepts only the caller’s own Lines generation runs that live [run history](../../crates/emotiona-api/src/jobs/history.sql) would list: driver `lines-generation-v1`, a `generation_runs` row, not a tour run, not purged and not expired. Each must have no saved revision and no link to another game. Optimize jobs share the table, so test that they are refused. No run ever moves between games.
-
-**Proposed: how the link is made**
-
-- Saving is unchanged. After the first draft write succeeds, Studio calls a new owner-only action that links listed runs to one active game. It is the only way an existing run gains a link. It handles up to 64 IDs, the most jobs an account retains, and reports each as linked, refused or not found.
-- Repeating it is safe: a run already linked to that game counts as linked. Each attempt sends every outstanding ID under a new operation ID. Drop linked and refused IDs. Keep one that is not found only while its submission is unsettled, and send again when it settles.
-- On failure, retry with increasing delays while the game is open. Keep the outstanding IDs in this browser with the game, so opening it here again resumes. Stop when the list is empty or the game is archived or deleted. After three failures, Studio’s existing alert says “Saved, but some results are not attached to this game yet. Studio will keep trying.”
-- A resent search repeats its original request, including whether it named a game. In `enqueue_run_for_game` in the [job store](../../crates/emotiona-api/src/jobs/store.rs), a request that names no game must return its existing run even if it has since been linked. Today that is a conflict. Naming a different game stays one.
-- The API serves Studio’s files, so both ship and roll back together. Only an open tab can differ. An older tab saves as before without linking. A newer tab after a rollback still saves, and treats the unknown action as a failed attempt. No schema change is needed.
-
-**Limits to keep and state**
-
-- Linking changes no quota, reservation, expiry or bookmark. Runs stay owner-only, including when the game is public. Runs derived later from a linked run inherit its game, as now.
-- The list ends if the draft closes before its first save (Decision 12). Reopen draft starts a fresh draft that keeps its chosen name (slice 7) but not the list. Those runs stay account runs until they expire. Do not backfill older runs.
-- Duplicates, forks, copies of a shared revision and “save as new game” start with no runs and claim none. The delete dialog promises that “Pre-save runs” stay intact. Say that runs made before the first save are deleted with the game.
-
-**Saved history** [Run history](../../apps/studio/src/studio/run-history.tsx) decides from the revision’s game, so it calls this game’s linked runs “Account run · no saved game”. Use the stored link: list runs linked to this game as “This game” and unlinked ones as “Account run”, including runs that only name one of this game’s revisions. Leave out runs of other games, which their own history lists. Show “No generation runs for this draft yet” only when none is linked. This amends slice 4’s rule for the filter and label. After linking, refresh history and Export readiness in place and keep the selection.
-
-**Verify** Add `studio-save-journey.spec.ts`, since no spec covers this path. At 1440×900 and 390px, run Quick start, search, Analyze, Export and Save, then reopen in a new browser context. Expect Generated on Home, unlocked Analyze and Export, an available visual kit, and “This game” in both lists. Repeat once from a named Minimal game. Test the action with Optimize, tour, purged, expired, linked, revision-linked, unknown and other owners’ IDs, 65 IDs, and an archived game. Test a failed save followed by another search, a save during a running, paused or unsettled search or sweep, a lost link response, a closed tab, an older server, the resend, and deletion with bookmarks and packages. Update the dialog assertion in `saved-history.test.tsx` and the run history tests.
+- Studio lists the open draft’s run IDs above the stages. An ID joins when the draft submits a search or sweep point without a game, including between a failed first save and its retry, or when a run is derived from a listed one. Tour runs, runs only picked from Saved results and a live search resumed from another draft stay out. Matching math never creates a link.
+- The owner-only `linkRuns` action is the only way an existing run gains a link. It takes up to 64 IDs and one active game, and reports each as linked, refused or not found. It accepts only the caller’s own Lines generation runs that live run history lists and that have no saved revision and no other game. Repeating it is safe, and no run moves between games.
+- Saving is unchanged. Studio links after the first draft write succeeds, sending every outstanding ID each time. It drops linked and refused IDs, and keeps one that is not found only until its submission settles. A submission that ends in an error settles after 30 seconds.
+- Failures retry while the game is open, after 2 seconds, then 4, up to a minute. The third shows “Saved, but some results are not attached to this game yet. Studio will keep trying.” Outstanding IDs stay in this browser with the game, so opening it here again resumes. An archived game stops attempts until it is restored and then saved or reopened. A deleted game clears the list.
+- A resent request that names no game returns its run even if it has since been linked. Naming a different game is a conflict.
+- Linking changes no quota, reservation, expiry or bookmark. Runs stay owner-only, including when the game is public.
+- The list ends if the draft closes before its first save (Decision 12). Those runs stay account runs until they expire. Reopen draft keeps only the chosen name. Older runs are not backfilled.
+- Duplicates, forks, copies of a shared revision and “save as new game” start with no runs and claim none.
+- Saved history uses the stored link: “This game” for linked runs and “Account run” for unlinked ones, including runs that only name one of this game’s revisions. It leaves out runs of other games. This amends slice 4’s rule for the filter and label. Linking refreshes history and Export readiness in place and keeps the selection.
 
 ### Slice 28: Generate says whether its result is current
 
