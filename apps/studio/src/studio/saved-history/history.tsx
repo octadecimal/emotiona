@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ComponentType } from "react";
 import { createPortal } from "react-dom";
 import {
@@ -8,27 +8,20 @@ import {
 } from "../../games/client";
 import { encodeEditor, operationId } from "../../games/revision-client";
 import type { LibraryClient } from "../../library/client";
-import { LibraryControls } from "../../library/library";
 import { useStudioValue } from "../../model/draft";
 import type { LinesDraft } from "../../model/lines-draft";
 import type { DraftSaveOutcome } from "../../model/registry";
 import { FieldError } from "../../stage-kit/field-error";
 import { DraftIcon } from "../../stage-kit/icons";
-import { InspectorTabs, SegmentedPanel } from "../../stage-kit/segmented";
 import type { PreviewHistoryProps } from "../host";
 import type { RunHistoryProps } from "../run-history";
-import {
-  DraftHistorySlot,
-  useDraftMenuLayout,
-  useReportDraftConflict,
-} from "../shell";
+import { useDraftMenuLayout, useReportDraftConflict } from "../shell";
 import {
   ShellDownIcon,
   ShellHistoryIcon,
   ShellRightIcon,
   ShellShareIcon,
 } from "../shell/icons";
-import { adopt } from "./compare";
 import type { Group } from "./compare";
 import {
   ArchiveConfirmDialog,
@@ -46,9 +39,16 @@ import type { ShareBlock } from "./share-dialog";
 import { ShareDialogOnDemand, usePreloadShareDialog } from "./share-on-demand";
 import { useShare } from "./use-share";
 import { useDraftSaves } from "./use-draft-saves";
-import { RevisionCompare, RevisionList } from "./revisions-panel";
 import { ShareFrame } from "./share-frame";
-import "./history-dialog.css";
+import { ErrorState } from "../../stage-kit/error-state";
+import { Skeleton } from "../../stage-kit/skeleton";
+import { LazyBoundary } from "../lazy-boundary";
+import { onDemand, preloadWhenIdle } from "../on-demand";
+import "./history-frame.css";
+
+export const historyDialogBody = onDemand(
+  async () => (await import("./history-dialog")).HistoryDialogBody,
+);
 
 export function SavedHistory({
   owner,
@@ -81,12 +81,8 @@ export function SavedHistory({
   const opener = useRef<HTMLElement | null>(null);
   const historyRow = useRef<HTMLButtonElement>(null);
   const tabGame = useRef<string | undefined>(undefined);
-  const showCurrentStep = useCallback((node: HTMLDivElement | null) => {
-    node
-      ?.querySelector('[aria-current="step"]')
-      ?.scrollIntoView?.({ block: "nearest" });
-  }, []);
   usePreloadShareDialog();
+  useEffect(() => preloadWhenIdle([historyDialogBody]), []);
   const {
     phone,
     headerSaveSlot,
@@ -113,6 +109,19 @@ export function SavedHistory({
     revision: string;
     key: string;
   } | null>(null);
+  const drafts = useDraftSaves({
+    owner,
+    client,
+    draft,
+    saved,
+    name,
+    attach,
+    close,
+    dirty,
+    pending,
+    history,
+    show: dialog === "history",
+  });
   const {
     title,
     setTitle,
@@ -154,19 +163,7 @@ export function SavedHistory({
     confirmArchive,
     confirmRename,
     confirmDelete,
-  } = useDraftSaves({
-    owner,
-    client,
-    draft,
-    saved,
-    name,
-    attach,
-    close,
-    dirty,
-    pending,
-    history,
-    show: dialog === "history",
-  });
+  } = drafts;
   function openDialog(
     next: "history" | "library",
     from: HTMLElement | null,
@@ -427,158 +424,6 @@ export function SavedHistory({
     </button>
   );
 
-  const unsaved = (text: string) => (
-    <div className="studio-history-empty">
-      <p>{text}</p>
-      {saveButton}
-    </div>
-  );
-
-  const nameBlock =
-    recoveryMode === "archived"
-      ? "Restore this game to name a revision."
-      : conflict
-        ? "Resolve the save conflict first."
-        : pending
-          ? "Apply or discard the pending edit first."
-          : dirty
-            ? "Save your changes first."
-            : "";
-
-  const compareView = comparison && (
-    <RevisionCompare
-      comparison={comparison}
-      current={current}
-      choices={choices}
-      onChoices={setChoices}
-      disabled={pending || busy}
-      onAdopt={() => {
-        setError("");
-        try {
-          draft.edit(`Adopt from ${comparison.name}`, (value) =>
-            adopt(value, comparison.value, choices),
-          );
-          setChoices([]);
-        } catch (err) {
-          setError(message(err));
-        }
-      }}
-    />
-  );
-
-  function revisionsPanel() {
-    if (recoveryMode === "deleted")
-      return <p>This game was deleted elsewhere.</p>;
-    if (!gameId || !saved) return unsaved("Save this game to name a revision.");
-    const game = gameId;
-    const version = saved.version;
-    return (
-      <div className="studio-history-revisions">
-        {comparison?.id === game && compareView}
-        <form
-          className="studio-history-name"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (draft.dirty.get() || draft.pending.get()) return;
-            void doWork(async () => {
-              if (namedRetry.current?.name !== revisionName)
-                namedRetry.current = {
-                  name: revisionName,
-                  key: operationId(),
-                };
-              select(
-                await client
-                  .name(game, version, revisionName, namedRetry.current.key)
-                  .catch((err: unknown) => {
-                    if (
-                      err instanceof GamesError &&
-                      err.code === "game_revision_conflict"
-                    ) {
-                      namedRetry.current = null;
-                      setConflict(true);
-                    }
-                    throw err;
-                  }),
-              );
-              namedRetry.current = null;
-              setRevisionName("");
-              setRevisions(await client.list(game));
-            });
-          }}
-        >
-          <label htmlFor="studio-revision-name">Revision name</label>
-          <input
-            id="studio-revision-name"
-            maxLength={80}
-            value={revisionName}
-            aria-describedby="studio-revision-reason"
-            onChange={(event) => setRevisionName(event.target.value)}
-          />
-          <button
-            type="submit"
-            className="button button-secondary"
-            aria-describedby="studio-revision-reason"
-            disabled={busy || nameBlock !== "" || !revisionName.trim()}
-          >
-            Name revision
-          </button>
-          <div
-            className={
-              nameBlock ? "studio-history-reason" : "studio-history-hint"
-            }
-          >
-            <p id="studio-revision-reason">
-              {nameBlock || `Names version ${version}, the last saved draft.`}
-            </p>
-            {nameBlock === "Save your changes first." && saveButton}
-          </div>
-        </form>
-        <RevisionList
-          revisions={revisions}
-          open={selected}
-          onToggle={select}
-          busy={busy}
-          forkDisabled={busy || dirty || pending}
-          forkName={forkTitle}
-          onForkName={setForkTitle}
-          comparison={comparison?.id === selected ? compareView : null}
-          onCompare={(id) =>
-            void doWork(async () => {
-              setComparison(undefined);
-              setChoices([]);
-              setComparison(await client.revision(game, id));
-            })
-          }
-          onFork={(active) =>
-            void doWork(async () => {
-              onOpening();
-              const name =
-                forkTitle.trim() || `${active.name.slice(0, 74)} copy`;
-              if (
-                forkRetry.current?.revision !== active.id ||
-                forkRetry.current.name !== name
-              )
-                forkRetry.current = {
-                  name,
-                  revision: active.id,
-                  key: operationId(),
-                };
-              const id = await client.copy(
-                game,
-                active.id,
-                name,
-                forkRetry.current.key,
-              );
-              const copy = await client.load(id);
-              setDialog(null);
-              open(copy);
-            })
-          }
-        />
-      </div>
-    );
-  }
-
   return (
     <section
       className="studio-saved-controls studio-draft-saved-section"
@@ -816,96 +661,52 @@ export function SavedHistory({
             )?.focus()
           }
         >
-          {dialog === "library" ? (
-            <div className="studio-preview studio-history-body">
-              <FieldError>{error}</FieldError>
-              <LibraryControls
-                client={library}
+          <LazyBoundary
+            view={historyDialogBody}
+            loading={<Skeleton rows={4} label="Loading" />}
+            failure={(retry) => (
+              <ErrorState
+                title="This couldn’t load. Check your connection, then try again."
+                onRetry={retry}
+              />
+            )}
+          >
+            {(Body) => (
+              <Body
+                view={dialog}
+                tab={tab}
+                setTab={setTab}
+                runsOpened={runsOpened}
+                setRunsOpened={setRunsOpened}
+                setRunsBusy={setRunsBusy}
+                setLibraryBusy={setLibraryBusy}
+                onClose={() => setDialog(null)}
+                saveButton={saveButton}
+                owner={owner}
+                client={client}
+                library={library}
                 draft={draft}
+                saved={saved}
                 name={name}
-                onBusyChange={setLibraryBusy}
-                {...(saved &&
-                  recoveryMode !== "deleted" && {
-                    sourceGameId: saved.id,
-                    onSourceGameMissing: () => {
-                      saveRetry.current = null;
-                      setConflict(false);
-                      setRecoveryMode("deleted");
-                      setDialog(null);
-                    },
-                  })}
+                current={current}
+                dirty={dirty}
+                pending={pending}
+                drafts={drafts}
+                revisionName={revisionName}
+                setRevisionName={setRevisionName}
+                forkTitle={forkTitle}
+                setForkTitle={setForkTitle}
+                choices={choices}
+                setChoices={setChoices}
+                select={select}
+                namedRetry={namedRetry}
+                forkRetry={forkRetry}
                 onOpening={onOpening}
-                open={async (id) => {
-                  const copy = await client.load(id);
-                  draft.finishEdit();
-                  if (draft.dirty.get() || draft.pending.get())
-                    throw new Error(
-                      "Your copy was created. Save your changes, then open the copy.",
-                    );
-                  setDialog(null);
-                  open(copy);
-                }}
+                open={open}
+                RunHistoryView={RunHistoryView}
               />
-            </div>
-          ) : (
-            <>
-              <InspectorTabs
-                ariaLabel="Saved history"
-                tabsId="studio-history"
-                value={tab}
-                onChange={(next) => {
-                  setTab(next);
-                  if (next === "runs") setRunsOpened(true);
-                }}
-                options={[
-                  { value: "steps", label: "Draft steps" },
-                  { value: "revisions", label: "Revisions" },
-                  { value: "runs", label: "Runs" },
-                ]}
-              />
-              <div className="studio-preview studio-history-body">
-                <FieldError>{error}</FieldError>
-                <SegmentedPanel
-                  tabsId="studio-history"
-                  name="steps"
-                  active={tab === "steps"}
-                >
-                  {tab === "steps" && (
-                    <div ref={showCurrentStep}>
-                      <DraftHistorySlot />
-                    </div>
-                  )}
-                </SegmentedPanel>
-                <SegmentedPanel
-                  tabsId="studio-history"
-                  name="revisions"
-                  active={tab === "revisions"}
-                >
-                  {tab === "revisions" && revisionsPanel()}
-                </SegmentedPanel>
-                <SegmentedPanel
-                  tabsId="studio-history"
-                  name="runs"
-                  active={tab === "runs"}
-                >
-                  {recoveryMode === "deleted" ? (
-                    <p>This game was deleted elsewhere.</p>
-                  ) : !gameId ? (
-                    unsaved("Save this game to see its runs here.")
-                  ) : (
-                    runsOpened && (
-                      <RunHistoryView
-                        owner={owner}
-                        draft={current}
-                        gameId={gameId}
-                        onBusyChange={setRunsBusy}
-                      />
-                    )
-                  )}
-                </SegmentedPanel>
-              </div>
-            </>
-          )}
+            )}
+          </LazyBoundary>
         </ShareFrame>
       )}
 

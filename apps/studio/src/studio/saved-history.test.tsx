@@ -1500,7 +1500,7 @@ describe("a tour that is still loading when a saved game opens", () => {
       async (user) => {
         await draftMenu(user);
         await click(user, "Saved history");
-        await user.click(screen.getByRole("tab", { name: "Revisions" }));
+        await user.click(await screen.findByRole("tab", { name: "Revisions" }));
         await user.click(
           await screen.findByRole("button", { name: /Version/u }),
         );
