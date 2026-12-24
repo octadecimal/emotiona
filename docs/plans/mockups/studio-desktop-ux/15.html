@@ -1,0 +1,866 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Slice 15: Paylines and Win rules</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      :root {
+        --canvas: #0b0f16;
+        --card: #131923;
+        --input: #0c111a;
+        --raised: #1a2230;
+        --line: #252d39;
+        --strong: #364557;
+        --fg: #f1f5fc;
+        --secondary: #bcc7d8;
+        --muted: #a5b6cc;
+        --action: #68e5ca;
+        --danger: #ff8f9c;
+        --warning: #ffc384;
+        --h: 32px;
+        --body: 13px;
+      }
+      body {
+        margin: 0;
+        padding: 24px;
+        background: #05070b;
+        color: var(--fg);
+        font:
+          13px/1.45 "Inter Variable",
+          Inter,
+          system-ui,
+          sans-serif;
+      }
+      h1 {
+        font-size: 20px;
+        margin: 0;
+      }
+      h2 {
+        font-size: 15px;
+        margin: 0;
+      }
+      h3,
+      p {
+        margin: 0;
+      }
+      .note,
+      .muted {
+        color: var(--muted);
+        font-size: 12px;
+      }
+      .note {
+        margin: 4px 0 12px;
+        max-width: 900px;
+      }
+      .row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 24px;
+        align-items: flex-start;
+        margin-bottom: 28px;
+      }
+      .frame {
+        background: var(--canvas);
+        border: 1px solid var(--line);
+        font-size: var(--body);
+      }
+      .insp {
+        width: 320px;
+        padding: 16px;
+        display: grid;
+        gap: 8px;
+        align-content: start;
+      }
+      .phone {
+        --h: 44px;
+        --body: 14px;
+        width: 390px;
+      }
+      .phone .desk {
+        display: none;
+      }
+      .only-phone {
+        display: none !important;
+      }
+      .phone .only-phone {
+        display: flex !important;
+      }
+      button,
+      input,
+      select {
+        font: 550 var(--body)/16px inherit;
+        font-family: inherit;
+        color: var(--fg);
+      }
+      :focus-visible {
+        outline: 2px solid var(--action);
+        outline-offset: 2px;
+      }
+      .b {
+        min-height: var(--h);
+        padding: 0 12px;
+        border: 1px solid var(--strong);
+        border-radius: 8px;
+        background: var(--raised);
+        font-weight: 550;
+      }
+      .b.full {
+        width: 100%;
+      }
+      .b.primary {
+        background: var(--action);
+        border-color: var(--action);
+        color: #092622;
+      }
+      .b.danger {
+        background: none;
+        border-color: var(--danger);
+        color: var(--danger);
+        font-weight: 700;
+      }
+      :disabled {
+        opacity: 0.42;
+      }
+      .f {
+        display: grid;
+        grid-template-columns: 104px minmax(0, 1fr);
+        align-items: center;
+        gap: 10px;
+        min-height: var(--h);
+        color: var(--muted);
+        font-size: 12px;
+      }
+      .f > .t {
+        justify-self: end;
+      }
+      input:not([type="checkbox"], [type="range"]),
+      select {
+        width: 100%;
+        min-width: 0;
+        height: var(--h);
+        padding: 0 10px;
+        border: 1px solid var(--strong);
+        border-radius: 8px;
+        background: var(--input);
+      }
+      input[type="checkbox"] {
+        width: 16px;
+        height: 16px;
+        margin: 0;
+        flex: none;
+      }
+      .check {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-height: 24px;
+        font-size: 12px;
+      }
+      .phone .check {
+        min-height: 44px;
+      }
+      .t {
+        position: relative;
+        flex: none;
+        width: 36px;
+        height: 20px;
+        padding: 0;
+        border: 0;
+        border-radius: 999px;
+        background: var(--strong);
+      }
+      .t:before {
+        content: "";
+        position: absolute;
+        inset: 2px auto 2px 2px;
+        aspect-ratio: 1;
+        border-radius: 50%;
+        background: var(--muted);
+      }
+      .t[aria-checked="true"] {
+        background: var(--secondary);
+      }
+      .t[aria-checked="true"]:before {
+        left: auto;
+        right: 2px;
+        background: var(--canvas);
+      }
+      .phone .t {
+        width: 44px;
+        height: 26px;
+      }
+      .phone .t:after {
+        content: "";
+        position: absolute;
+        inset: -9px 0;
+      }
+      .line {
+        border-top: 1px solid var(--line);
+        padding-top: 12px;
+        margin-top: 4px;
+        display: grid;
+        gap: 8px;
+      }
+      .eye {
+        color: var(--muted);
+        font-size: 11px;
+        font-weight: 550;
+        line-height: 16px;
+        letter-spacing: 0.07em;
+        text-transform: uppercase;
+      }
+      .acts {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        align-items: center;
+      }
+      .sp {
+        flex: 1;
+      }
+      .chip {
+        display: inline-flex;
+        align-items: center;
+        height: 20px;
+        padding: 0 7px;
+        border-radius: 4px;
+        background: var(--raised);
+        color: var(--secondary);
+        font-size: 11px;
+        font-weight: 550;
+      }
+      summary {
+        cursor: pointer;
+        color: var(--secondary);
+        font-size: 12px;
+        font-weight: 550;
+        min-height: 20px;
+      }
+      .phone summary {
+        line-height: 44px;
+      }
+      details > .in {
+        display: grid;
+        gap: 8px;
+        padding-top: 8px;
+      }
+      .key {
+        display: flex;
+        gap: 10px;
+        align-items: center;
+      }
+      .g {
+        display: grid;
+        place-items: center;
+        width: 48px;
+        height: 48px;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: var(--input);
+        font-size: 22px;
+      }
+      .panel {
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 12px;
+      }
+      .list {
+        width: 780px;
+        overflow: hidden;
+      }
+      .list.phone {
+        width: 390px;
+      }
+      .hd {
+        padding: 8px 16px;
+      }
+      .pr {
+        display: flex;
+        align-items: center;
+        border-top: 1px solid var(--line);
+      }
+      .sel {
+        flex: 1;
+        display: grid;
+        grid-template-columns: 76px 88px minmax(0, 1fr) auto;
+        gap: 12px;
+        align-items: center;
+        min-height: 40px;
+        padding: 0 0 0 16px;
+        border: 0;
+        background: none;
+        color: var(--secondary);
+        text-align: left;
+      }
+      .head .sel {
+        min-height: 32px;
+      }
+      .phone .sel {
+        grid-template-columns: 52px minmax(0, 1fr) auto;
+        min-height: 44px;
+        padding-right: 16px;
+      }
+      .end {
+        width: 84px;
+        padding-right: 16px;
+        text-align: right;
+      }
+      .pr .end .t {
+        vertical-align: middle;
+      }
+      .pr[data-selected] {
+        background: var(--raised);
+        box-shadow: inset 2px 0 var(--action);
+      }
+      .pr:not(.head, [data-selected]):hover {
+        background: #161d29;
+      }
+      .sel.off {
+        color: #8494aa;
+      }
+      .sel.off b {
+        text-decoration: line-through;
+      }
+      .sel.off svg {
+        opacity: 0.35;
+      }
+      .warn {
+        color: var(--warning);
+      }
+      .sel:focus-visible {
+        outline-offset: -2px;
+      }
+      .pos,
+      .heat {
+        display: grid;
+        grid-template-columns: repeat(5, 1fr);
+        gap: 4px;
+        text-align: center;
+        font-size: 12px;
+      }
+      .heat span {
+        padding: 7px 0;
+        border-radius: 4px;
+        background: #2b333f;
+      }
+      .sec {
+        border-top: 1px solid var(--line);
+        margin-top: 8px;
+        padding-top: 16px;
+        display: grid;
+        gap: 8px;
+      }
+      .tabs {
+        display: flex;
+        border-bottom: 1px solid var(--line);
+      }
+      .tabs button {
+        flex: 1;
+        min-height: var(--h);
+        border: 0;
+        background: none;
+        color: var(--muted);
+        font-size: 12px;
+      }
+      .tabs [aria-selected="true"] {
+        color: var(--fg);
+        box-shadow: inset 0 -2px var(--action);
+      }
+      .fl {
+        display: grid;
+        gap: 4px;
+        font-size: 12px;
+        font-weight: 550;
+      }
+      .res {
+        display: grid;
+        grid-template-columns: 1fr auto;
+        gap: 4px 8px;
+        padding: 8px 0;
+        border-top: 1px solid var(--line);
+      }
+      .res p {
+        grid-column: 1/-1;
+      }
+      .dr {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        min-height: 34px;
+        padding: 0;
+        border: 0;
+        border-top: 1px solid var(--line);
+        background: none;
+        color: var(--secondary);
+      }
+      .dr b {
+        color: var(--fg);
+      }
+      .phone .dr {
+        min-height: 44px;
+      }
+      fieldset {
+        margin: 0;
+        padding: 0;
+        border: 0;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px 16px;
+      }
+      legend {
+        padding: 0 0 4px;
+        font-size: 12px;
+        font-weight: 550;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Slice 15: Paylines and Win rules</h1>
+    <p class="note">
+      The line list and both inspectors only. Line states and awards are sample
+      data. On desktop, Apply win rules and Discard rule edits stay in the stage
+      header, as today. The phone sheet keeps its line board and Change set,
+      which are not shown.
+    </p>
+    <div class="row">
+      <div>
+        <h2>Line list</h2>
+        <p class="note">
+          Line 4 is selected. Each switch is a sibling of its row button. Line 5
+          cannot turn on because line 4 uses the same path.
+        </p>
+        <div class="panel list" data-phone>
+          <header class="acts hd">
+            <h2>Base lines</h2>
+            <span class="muted">3 of 5 on · 243 possible</span
+            ><span class="sp"></span
+            ><button type="button" class="b desk">Load preset ⌄</button
+            ><button type="button" class="b">+ Add line</button>
+          </header>
+          <div class="pr head desk muted" aria-hidden="true">
+            <div class="sel">
+              <span>Line</span><span>Path</span><span>Row on each reel</span>
+            </div>
+            <span class="end">Status</span>
+          </div>
+          <div class="pr">
+            <button
+              type="button"
+              class="sel"
+              aria-pressed="false"
+              aria-label="Line 1 enabled"
+            >
+              <b>Line 1</b
+              ><svg viewBox="0 0 54 24" width="54" height="22">
+                <path
+                  d="M2 12H52"
+                  fill="none"
+                  stroke="#68e5ca"
+                  stroke-width="2"
+                /></svg
+              ><span class="desk">2 · 2 · 2 · 2 · 2</span
+              ><span><span class="only-phone">On</span></span></button
+            ><span class="end desk"
+              ><button
+                type="button"
+                class="t"
+                role="switch"
+                aria-label="Line 1"
+                aria-checked="true"
+              ></button
+            ></span>
+          </div>
+          <div class="pr">
+            <button
+              type="button"
+              class="sel"
+              aria-pressed="false"
+              aria-label="Line 2 enabled"
+            >
+              <b>Line 2</b
+              ><svg viewBox="0 0 54 24" width="54" height="22">
+                <path
+                  d="M2 4H52"
+                  fill="none"
+                  stroke="#68e5ca"
+                  stroke-width="2"
+                /></svg
+              ><span class="desk">1 · 1 · 1 · 1 · 1</span
+              ><span><span class="only-phone">On</span></span></button
+            ><span class="end desk"
+              ><button
+                type="button"
+                class="t"
+                role="switch"
+                aria-label="Line 2"
+                aria-checked="true"
+              ></button
+            ></span>
+          </div>
+          <div class="pr">
+            <button
+              type="button"
+              class="sel off"
+              aria-pressed="false"
+              aria-label="Line 3 disabled"
+            >
+              <b>Line 3</b
+              ><svg viewBox="0 0 54 24" width="54" height="22">
+                <path
+                  d="M2 20H52"
+                  fill="none"
+                  stroke="#68e5ca"
+                  stroke-width="2"
+                /></svg
+              ><span class="desk">3 · 3 · 3 · 3 · 3</span
+              ><span><span class="only-phone">Off</span></span></button
+            ><span class="end desk"
+              ><button
+                type="button"
+                class="t"
+                role="switch"
+                aria-label="Line 3"
+                aria-checked="false"
+              ></button
+            ></span>
+          </div>
+          <div class="pr" data-selected>
+            <button
+              type="button"
+              class="sel"
+              aria-pressed="true"
+              aria-label="Line 4 enabled"
+            >
+              <b>Line 4</b
+              ><svg viewBox="0 0 54 24" width="54" height="22">
+                <path
+                  d="M2 4 27 20 52 4"
+                  fill="none"
+                  stroke="#68e5ca"
+                  stroke-width="2"
+                /></svg
+              ><span class="desk">1 · 2 · 3 · 2 · 1</span
+              ><span><span class="only-phone">On</span></span></button
+            ><span class="end desk"
+              ><button
+                type="button"
+                class="t"
+                role="switch"
+                aria-label="Line 4"
+                aria-checked="true"
+              ></button
+            ></span>
+          </div>
+          <div class="pr">
+            <button
+              type="button"
+              class="sel off"
+              aria-pressed="false"
+              aria-label="Line 5 disabled"
+            >
+              <b>Line 5</b
+              ><svg viewBox="0 0 54 24" width="54" height="22">
+                <path
+                  d="M2 4 27 20 52 4"
+                  fill="none"
+                  stroke="#68e5ca"
+                  stroke-width="2"
+                /></svg
+              ><span class="desk">1 · 2 · 3 · 2 · 1</span
+              ><span
+                ><small class="desk warn" id="same-5">Same as line 4</small
+                ><span class="only-phone">Off</span></span
+              ></button
+            ><span class="end desk"
+              ><button
+                type="button"
+                class="t"
+                role="switch"
+                aria-label="Line 5"
+                aria-checked="false"
+                disabled
+                aria-describedby="same-5"
+              ></button
+            ></span>
+          </div>
+        </div>
+      </div>
+      <div>
+        <h2>Paylines inspector</h2>
+        <p class="note">Actions, coverage and set are separate groups.</p>
+        <div class="frame insp" data-phone>
+          <div class="key">
+            <span class="g">﹀</span>
+            <div>
+              <h2>Line 4</h2>
+              <p class="muted">On · Base game</p>
+            </div>
+          </div>
+          <div class="f" style="color: var(--fg)">
+            <span>On</span
+            ><button
+              type="button"
+              class="t"
+              role="switch"
+              aria-label="On"
+              aria-checked="true"
+            ></button>
+          </div>
+          <div class="pos desk">
+            <span class="muted">R1<br /><b style="color: var(--fg)">1</b></span
+            ><span class="muted">R2<br /><b style="color: var(--fg)">2</b></span
+            ><span class="muted">R3<br /><b style="color: var(--fg)">3</b></span
+            ><span class="muted">R4<br /><b style="color: var(--fg)">2</b></span
+            ><span class="muted"
+              >R5<br /><b style="color: var(--fg)">1</b></span
+            >
+          </div>
+          <div class="acts">
+            <button type="button" class="b">Duplicate</button
+            ><button type="button" class="b">Mirror</button
+            ><button type="button" class="b danger">Remove</button>
+          </div>
+          <div class="sec desk">
+            <h2>Line coverage</h2>
+            <p class="muted">Enabled lines through each position</p>
+            <div class="heat">
+              <span>2</span><span>1</span><span>2</span><span>1</span
+              ><span>2</span><span>1</span><span>3</span><span>1</span
+              ><span>3</span><span>1</span><span>2</span><span>1</span
+              ><span>2</span><span>1</span><span>2</span>
+            </div>
+            <div class="acts muted">
+              <span>Min 1</span><span class="sp"></span><span>Max 3</span>
+            </div>
+          </div>
+          <div class="sec desk">
+            <h3 class="eye">Generate a set</h3>
+            <label class="fl"
+              ><span>Unique lines</span
+              ><input type="number" value="20" /></label
+            ><button type="button" class="b full">Generate lines</button>
+            <p class="muted">
+              Replaces this set. Favors even coverage and shorter steps. Undo
+              restores the previous set.
+            </p>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="row">
+      <div>
+        <h2>Win rules</h2>
+        <p class="note">Advanced closed.</p>
+        <div class="frame insp" data-phone style="gap: 0">
+          <div
+            class="tabs"
+            role="tablist"
+            aria-label="Win rules inspector views"
+          >
+            <button type="button" role="tab" aria-selected="true">
+              Rule settings</button
+            ><button type="button" role="tab" aria-selected="false">
+              Matches
+            </button>
+          </div>
+          <div style="display: grid; gap: 8px; margin-top: 28px">
+            <div class="key">
+              <span class="g">💎</span>
+              <div>
+                <h2>Line wins</h2>
+                <p class="muted">Enabled · rule 1</p>
+              </div>
+            </div>
+            <p class="muted">
+              Each enabled line uses its longest match. A disabled award pays
+              zero.
+            </p>
+            <label class="fl"
+              ><span>Direction</span
+              ><select>
+                <option>Left to right</option>
+              </select></label
+            ><label class="fl"
+              ><span>Minimum matches</span
+              ><select>
+                <option>1</option>
+              </select></label
+            >
+            <div class="res">
+              <span>On the test grid</span><b>5×</b>
+              <p class="muted">L4 3× + L2 2×</p>
+            </div>
+            <button type="button" class="dr">
+              <span>Active lines</span><b>5</b><span class="sp"></span>›</button
+            ><button type="button" class="dr">
+              <span>Awards</span><b>Paytable</b><span class="sp"></span>›
+            </button>
+            <details class="line">
+              <summary>Advanced</summary>
+              <div class="in">
+                <label class="fl"
+                  ><span>Match type</span
+                  ><select>
+                    <option>Line</option>
+                  </select></label
+                ><label class="fl"
+                  ><span>Priority</span><input type="number" value="0"
+                /></label>
+                <label class="fl"
+                  ><span>Within this rule</span
+                  ><select>
+                    <option>Highest per path or symbol</option>
+                  </select></label
+                >
+                <label class="check"
+                  ><input type="checkbox" checked /> Allow shared
+                  positions</label
+                ><label class="check"
+                  ><input type="checkbox" /> Exclusive across rules</label
+                >
+                <fieldset>
+                  <legend>Qualifying symbols (empty means all)</legend>
+                  <label class="check"><input type="checkbox" /> Cherry</label
+                  ><label class="check"><input type="checkbox" /> Lemon</label
+                  ><label class="check"><input type="checkbox" /> Bell</label
+                  ><label class="check"><input type="checkbox" /> Star</label>
+                </fieldset>
+                <span
+                  ><button type="button" class="b" disabled>
+                    Remove rule
+                  </button></span
+                >
+              </div>
+            </details>
+          </div>
+        </div>
+      </div>
+      <div>
+        <h2>Win rules, pending</h2>
+        <p class="note">The chip shows whether Advanced is open or closed.</p>
+        <div class="frame insp" data-phone style="gap: 0">
+          <div
+            class="tabs"
+            role="tablist"
+            aria-label="Win rules inspector views"
+          >
+            <button type="button" role="tab" aria-selected="true">
+              Rule settings</button
+            ><button type="button" role="tab" aria-selected="false">
+              Matches
+            </button>
+          </div>
+          <div style="display: grid; gap: 8px; margin-top: 28px">
+            <div class="key">
+              <span class="g">💎</span>
+              <div>
+                <h2>Line wins</h2>
+                <p class="muted">Enabled · rule 1</p>
+              </div>
+            </div>
+            <p class="muted">
+              Each enabled line uses its longest match. A disabled award pays
+              zero.
+            </p>
+            <label class="fl"
+              ><span>Direction</span
+              ><select>
+                <option>Left to right</option>
+              </select></label
+            ><label class="fl"
+              ><span>Minimum matches</span
+              ><select>
+                <option>1</option>
+              </select></label
+            >
+            <div class="res">
+              <span>On the test grid</span><b>5×</b>
+              <p class="muted">L4 3× + L2 2×</p>
+            </div>
+            <button type="button" class="dr" disabled>
+              <span>Active lines</span><b>5</b><span class="sp"></span>›</button
+            ><button type="button" class="dr" disabled>
+              <span>Awards</span><b>Paytable</b><span class="sp"></span>›
+            </button>
+            <details class="line" open>
+              <summary>Advanced <span class="chip">Not applied</span></summary>
+              <div class="in">
+                <label class="fl"
+                  ><span>Match type</span
+                  ><select>
+                    <option>Line</option>
+                  </select></label
+                ><label class="fl"
+                  ><span>Priority</span><input type="number" value="12" /><small
+                    class="muted"
+                    >Unapplied win rule changes.</small
+                  ></label
+                >
+                <div class="acts only-phone">
+                  <button type="button" class="b primary">
+                    Apply win rules
+                  </button>
+                  <button type="button" class="b">Discard rule edits</button>
+                </div>
+                <label class="fl"
+                  ><span>Within this rule</span
+                  ><select>
+                    <option>Highest per path or symbol</option>
+                  </select></label
+                >
+                <label class="check"
+                  ><input type="checkbox" checked /> Allow shared
+                  positions</label
+                ><label class="check"
+                  ><input type="checkbox" /> Exclusive across rules</label
+                >
+                <fieldset>
+                  <legend>Qualifying symbols (empty means all)</legend>
+                  <label class="check"><input type="checkbox" /> Cherry</label
+                  ><label class="check"><input type="checkbox" /> Lemon</label
+                  ><label class="check"><input type="checkbox" /> Bell</label
+                  ><label class="check"><input type="checkbox" /> Star</label>
+                </fieldset>
+                <span
+                  ><button type="button" class="b" disabled>
+                    Remove rule
+                  </button></span
+                >
+              </div>
+            </details>
+          </div>
+        </div>
+      </div>
+    </div>
+    <h2>Phone, 390px</h2>
+    <p class="note">The same content at phone sizes.</p>
+    <div class="row" id="phones"></div>
+    <script>
+      for (const source of document.querySelectorAll("[data-phone]")) {
+        const copy = source.cloneNode(true);
+        copy.classList.add("phone");
+        copy.querySelectorAll("[id]").forEach((node) => (node.id += "-phone"));
+        copy
+          .querySelectorAll("[aria-describedby]")
+          .forEach((node) =>
+            node.setAttribute(
+              "aria-describedby",
+              node.getAttribute("aria-describedby") + "-phone",
+            ),
+          );
+        document.querySelector("#phones").append(copy);
+      }
+      document.addEventListener("click", ({ target }) => {
+        if (target.matches("[role=switch]"))
+          target.setAttribute(
+            "aria-checked",
+            String(target.getAttribute("aria-checked") !== "true"),
+          );
+      });
+    </script>
+  </body>
+</html>
