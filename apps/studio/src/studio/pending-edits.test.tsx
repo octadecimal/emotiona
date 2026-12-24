@@ -351,4 +351,194 @@ describe("Slice 30: pending edit recovery across stages and widths", () => {
     ).toBeNull();
     expect(screen.getByRole("button", { name: "Undo" })).toBeEnabled();
   });
+
+  it("keeps stage-content independent weights unblocked on phone rotation and rejection", async () => {
+    const media = createMediaController(false);
+    const user = await openOrchardLines("pending-independent-weights");
+    await user.click(screen.getByRole("button", { name: "Reels" }));
+    const inspector = within(
+      screen.getByRole("complementary", { name: "Inspector" }),
+    );
+    await user.click(inspector.getByText("Draw source"));
+    await user.selectOptions(
+      inspector.getByLabelText("Draw source"),
+      "independent",
+    );
+
+    const setupGroup = screen.getByRole("group", {
+      name: "Independent weights",
+    });
+    const cherryWeight = within(setupGroup).getByLabelText("Cherry weight");
+    await user.clear(cherryWeight);
+    await user.type(cherryWeight, "-1");
+
+    // Rotating to phone must NOT open a modal Inspector sheet over the stage form.
+    act(() => media.setPhone(true));
+    expect(screen.queryByRole("dialog", { name: "Inspector" })).toBeNull();
+    expect(cherryWeight).toBeVisible();
+
+    // More > Inspector must stay disabled so it cannot trap the user over the stage form.
+    await user.click(screen.getByRole("button", { name: "More" }));
+    expect(screen.getByRole("button", { name: "Inspector" })).toBeDisabled();
+    await user.keyboard("{Escape}");
+
+    // Rejecting from Targets on phone navigates back to Reels without opening a sheet and focuses the field.
+    await user.click(screen.getByRole("button", { name: "Targets" }));
+    const noticeGroup = screen.getByRole("group", {
+      name: "Pending independent weights actions",
+    });
+    await user.click(
+      within(noticeGroup).getByRole("button", {
+        name: "Apply weights",
+      }),
+    );
+    await waitFor(() => {
+      expect(
+        screen.getByRole("heading", { name: "Reels", level: 1 }),
+      ).toBeVisible();
+    });
+    expect(screen.queryByRole("dialog", { name: "Inspector" })).toBeNull();
+    await waitFor(() => {
+      expect(
+        within(
+          screen.getByRole("group", {
+            name: "Independent weights",
+          }),
+        ).getByLabelText("Cherry weight"),
+      ).toHaveFocus();
+    });
+  });
+
+  it("focuses the exact offending field in Symbol settings for blank icon, too many groups, and out-of-bounds weight", async () => {
+    const user = await openOrchardLines("pending-symbol-fields");
+    await user.click(screen.getByRole("button", { name: "Symbols" }));
+    await user.click(screen.getByRole("button", { name: "Diamond" }));
+    const inspector = within(
+      screen.getByRole("complementary", { name: "Inspector" }),
+    );
+    await user.click(inspector.getByText("Symbol settings"));
+
+    // 1. Blank icon -> focuses Icon or text, not Name.
+    const iconInput = inspector.getByLabelText("Icon or text");
+    await user.clear(iconInput);
+    await user.click(screen.getByRole("button", { name: "Targets" }));
+    await user.click(
+      within(
+        screen.getByRole("group", { name: "Pending symbol settings actions" }),
+      ).getByRole("button", { name: "Apply changes" }),
+    );
+    await waitFor(() => {
+      expect(inspector.getByLabelText("Icon or text")).toHaveFocus();
+    });
+    expect(inspector.getByLabelText("Icon or text")).toHaveAttribute(
+      "aria-invalid",
+      "true",
+    );
+    await user.type(inspector.getByLabelText("Icon or text"), "◆");
+
+    // 2. Too many groups (17) -> focuses Groups.
+    const groupsInput = inspector.getByLabelText("Groups");
+    await user.clear(groupsInput);
+    await user.type(
+      groupsInput,
+      Array.from({ length: 17 }, (_, i) => `g${i + 1}`).join(", "),
+    );
+    await user.click(screen.getByRole("button", { name: "Targets" }));
+    await user.click(
+      within(
+        screen.getByRole("group", { name: "Pending symbol settings actions" }),
+      ).getByRole("button", { name: "Apply changes" }),
+    );
+    await waitFor(() => {
+      expect(inspector.getByLabelText("Groups")).toHaveFocus();
+    });
+    expect(inspector.getByLabelText("Groups")).toHaveAttribute(
+      "aria-invalid",
+      "true",
+    );
+    await user.clear(inspector.getByLabelText("Groups"));
+
+    // 3. Out-of-bounds weight (Bounded min > value) -> focuses Rarity weight minimum.
+    await user.selectOptions(
+      inspector.getByLabelText("Rarity weight fit permission"),
+      "Bounded",
+    );
+    const minWeight = inspector.getByLabelText("Rarity weight minimum");
+    await user.clear(minWeight);
+    await user.type(minWeight, "50");
+    await user.click(screen.getByRole("button", { name: "Targets" }));
+    await user.click(
+      within(
+        screen.getByRole("group", { name: "Pending symbol settings actions" }),
+      ).getByRole("button", { name: "Apply changes" }),
+    );
+    await waitFor(() => {
+      expect(inspector.getByLabelText("Rarity weight minimum")).toHaveFocus();
+    });
+    expect(inspector.getByLabelText("Rarity weight minimum")).toHaveAttribute(
+      "aria-invalid",
+      "true",
+    );
+  });
+
+  it("focuses Cell increment on rejected Set automatic and lets invalid Bounded Apply jump back to Minimum", async () => {
+    const user = await openOrchardLines("pending-paytable-auto-and-bounds");
+    await user.click(screen.getByRole("button", { name: "Paytable" }));
+    const inspector = within(
+      screen.getByRole("complementary", { name: "Inspector" }),
+    );
+
+    // 1. Auto 0.5x award with Cell increment 1 -> Set automatic rejects and focuses Cell increment ×.
+    await user.click(
+      screen.getByRole("button", { name: /^Cherry, 4 matches/u }),
+    );
+    await user.click(
+      within(inspector.getByRole("group", { name: "Cell step" })).getByRole(
+        "button",
+        { name: "1×" },
+      ),
+    );
+    await user.click(screen.getByRole("button", { name: "Targets" }));
+    await user.click(
+      within(
+        screen.getByRole("group", { name: "Pending paytable award actions" }),
+      ).getByRole("button", { name: "Set automatic" }),
+    );
+    await waitFor(() => {
+      expect(inspector.getByLabelText("Cell increment ×")).toHaveFocus();
+    });
+    expect(inspector.getByLabelText("Cell increment ×")).toHaveAttribute(
+      "aria-invalid",
+      "true",
+    );
+    await user.click(
+      within(
+        screen.getByRole("group", { name: "Pending paytable award actions" }),
+      ).getByRole("button", { name: "Discard" }),
+    );
+
+    // 2. Invalid Bounded bounds -> notice Apply bounds is enabled and jumps back to Minimum ×.
+    await user.click(
+      screen.getByRole("button", { name: /^Diamond, 4 matches/u }),
+    );
+    await user.selectOptions(
+      inspector.getByLabelText("Optimizer control"),
+      "Bounded",
+    );
+    await user.clear(inspector.getByLabelText("Minimum ×"));
+    await user.type(inspector.getByLabelText("Minimum ×"), "2");
+    await user.clear(inspector.getByLabelText("Maximum ×"));
+    await user.type(inspector.getByLabelText("Maximum ×"), "2.2");
+    await user.click(screen.getByRole("button", { name: "Targets" }));
+
+    const noticeApply = within(
+      screen.getByRole("group", { name: "Pending paytable award actions" }),
+    ).getByRole("button", { name: "Apply bounds" });
+    expect(noticeApply).toBeEnabled();
+    await user.click(noticeApply);
+    await waitFor(() => {
+      expect(inspector.getByLabelText("Minimum ×")).toHaveFocus();
+    });
+    expect(inspector.getByRole("alert")).toBeVisible();
+  });
 });

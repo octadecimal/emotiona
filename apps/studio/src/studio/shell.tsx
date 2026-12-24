@@ -244,6 +244,10 @@ export function StudioShell<Draft>({
     () => hasStagePendingRecovery(registry, { draft, stage, available }),
     [registry, draft, stage, available],
   );
+  const canRecoverInInspector = useCallback(
+    () => canRecoverPending() && draft.pendingEdit.get()?.inInspector !== false,
+    [canRecoverPending, draft],
+  );
   const hasAnyPendingRecovery = useCallback(
     () => hasPendingEditRecovery(registry, { draft, available }),
     [registry, draft, available],
@@ -265,7 +269,7 @@ export function StudioShell<Draft>({
     draft,
     firstPanel,
     pending,
-    canRecoverPending,
+    canRecoverPending: canRecoverInInspector,
     hasAnyPendingRecovery,
     setDraftMenuOpen,
     setPreferencesOpen,
@@ -411,7 +415,7 @@ export function StudioShell<Draft>({
     setStageHost,
   } = useInspectorPanels({
     draft,
-    canRecoverPending,
+    canRecoverPending: canRecoverInInspector,
     phone,
     phoneSheetOpen,
     panel,
@@ -713,7 +717,8 @@ export function StudioShell<Draft>({
   }
 
   function toggleInspectorFromShortcut() {
-    if ((draft.pending.get() && !canRecoverPending()) || !firstPanel) return;
+    if ((draft.pending.get() && !canRecoverInInspector()) || !firstPanel)
+      return;
     if (panel && (!phone || phoneSheetOpen)) {
       closePanel();
       return;
@@ -812,6 +817,9 @@ export function StudioShell<Draft>({
       if (edit.inInspector) {
         setPanel("inspector");
         if (phone) setPhoneSheetOpen(true);
+      } else if (phone) {
+        setPhoneSheetOpen(false);
+        setPanel(null);
       }
       edit.reveal?.();
     },
@@ -1002,9 +1010,9 @@ export function StudioShell<Draft>({
                   className="button"
                   ref={reopenButton}
                   data-inspector-trigger=""
-                  disabled={pending && !canRecoverPending()}
+                  disabled={pending && !canRecoverInInspector()}
                   onClick={() => {
-                    if (draft.pending.get() && !canRecoverPending()) return;
+                    if (draft.pending.get() && !canRecoverInInspector()) return;
                     if (!draft.pending.get()) draft.finishEdit();
                     focusPanel.current = true;
                     setPanel(firstPanel);
@@ -1339,9 +1347,9 @@ export function StudioShell<Draft>({
           playtestOpen ? "Session" : firstPanel && panels[firstPanel]
         }
         issueCount={issueCount}
-        canRecoverPending={canRecoverPending()}
+        canRecoverPending={canRecoverInInspector()}
         onOpenInspector={() => {
-          if (draft.pending.get() && !canRecoverPending()) return;
+          if (draft.pending.get() && !canRecoverInInspector()) return;
           if (!draft.pending.get()) draft.finishEdit();
           setPreferencesOpen(false);
           setHelpOpen(false);

@@ -619,6 +619,7 @@ test("discards an active search when win rules are applied and restores fitting 
     await closePhonePanelSheet(page);
     const independentWeights = page.getByRole("group", {
       name: "Independent weights",
+      exact: true,
     });
     const weight = independentWeights.getByLabel("Diamond weight");
     await weight.fill("17");

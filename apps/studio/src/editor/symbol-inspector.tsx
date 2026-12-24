@@ -74,6 +74,18 @@ function fitDraftFromSetting(setting: SymbolSetting): SymbolFitDraft {
   };
 }
 
+function fieldError(message: string, field: string): Error {
+  return Object.assign(new Error(message), { field });
+}
+
+function validateText(raw: string, max: number, field: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed || raw.length > max) {
+    throw fieldError(`Enter text between 1 and ${max} characters.`, field);
+  }
+  return trimmed;
+}
+
 function parseSettingNumber(
   raw: string,
   range: typeof weightRange,
@@ -82,20 +94,16 @@ function parseSettingNumber(
 ): number {
   const trimmed = raw.trim();
   if (!/^\d+$/u.test(trimmed)) {
-    throw Object.assign(
-      new Error(
-        `Enter a whole number from ${range.min} to ${range.max} for ${label}.`,
-      ),
-      { field },
+    throw fieldError(
+      `Enter a whole number from ${range.min} to ${range.max} for ${label}.`,
+      field,
     );
   }
   const value = Number(trimmed);
   if (!Number.isSafeInteger(value) || value < range.min || value > range.max) {
-    throw Object.assign(
-      new Error(
-        `Enter a whole number from ${range.min} to ${range.max} for ${label}.`,
-      ),
-      { field },
+    throw fieldError(
+      `Enter a whole number from ${range.min} to ${range.max} for ${label}.`,
+      field,
     );
   }
   return value;
@@ -117,15 +125,16 @@ function parseFitDraft(
     draft.policy === "Bounded"
       ? parseSettingNumber(draft.max, range, `${label} maximum`, `${name}Max`)
       : previous.max;
+  if (min > max) {
+    throw fieldError("The value must be within its fit bounds.", `${name}Min`);
+  }
+  if (draft.policy === "Bounded" && (value < min || value > max)) {
+    throw fieldError(
+      "The value must be within its fit bounds.",
+      value > max ? `${name}Max` : `${name}Min`,
+    );
+  }
   return { value, policy: draft.policy, min, max };
-}
-
-function inferSymbolErrorField(message: string): string {
-  if (/icon/i.test(message)) return "icon";
-  if (/group/i.test(message)) return "groups";
-  if (/cluster/i.test(message)) return "clustering";
-  if (/weight/i.test(message)) return "weight";
-  return "name";
 }
 
 function applyPendingSymbolSettings(draft: Draft): boolean {
@@ -141,14 +150,20 @@ function applyPendingSymbolSettings(draft: Draft): boolean {
     return true;
   }
   try {
+    const name = validateText(current.name, 48, "name");
+    const icon = validateText(current.icon, 12, "icon");
     const groups = current.groups
       .split(",")
-      .map((name) => name.trim())
+      .map((entry) => entry.trim())
       .filter(Boolean);
+    if (groups.length > 16) {
+      throw fieldError("Expected a list with at most 16 entries.", "groups");
+    }
+    for (const group of groups) validateText(group, 32, "groups");
     const updated = {
       ...symbol,
-      name: current.name,
-      icon: current.icon,
+      name,
+      icon,
       color: current.color,
       tier: current.tier,
       groups,
@@ -184,11 +199,11 @@ function applyPendingSymbolSettings(draft: Draft): boolean {
     const explicitField =
       "field" in error && typeof error.field === "string"
         ? error.field
-        : undefined;
+        : "name";
     store.state.set({
       ...current,
       error: error.message,
-      errorField: explicitField ?? inferSymbolErrorField(error.message),
+      errorField: explicitField,
       revealNonce: current.revealNonce + 1,
     });
     return false;

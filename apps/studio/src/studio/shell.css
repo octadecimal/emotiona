@@ -1619,7 +1619,7 @@ button.studio-shell-ptop-mark:hover {
         .studio-symbol-settings[open]
           .studio-symbol-form
           button[type="submit"]:not(:disabled),
-        .studio-reel-lengths[open] button[type="submit"],
+        .studio-reel-lengths[open] .studio-reel-freq-form button[type="submit"],
         .studio-mix-delta .studio-mix-feedback
       )
   )

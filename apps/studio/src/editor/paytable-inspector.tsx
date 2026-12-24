@@ -151,7 +151,8 @@ function inferPayAwardErrorField(
   policy: PayPolicy,
   message: string,
 ): PayAwardErrorField {
-  if (/increment/i.test(message)) return "increment";
+  if (/increment/i.test(message) || policy === "Auto" || policy === "Disabled")
+    return "increment";
   if (policy === "Bounded") return /max/i.test(message) ? "max" : "min";
   return "amount";
 }
@@ -201,11 +202,7 @@ function applyPendingPayAward(draft: StudioDraft<LinesDraft>): boolean {
   }
 }
 
-function stagePayAward(
-  draft: StudioDraft<LinesDraft>,
-  next: PayAwardPending,
-  boundsError: string,
-) {
+function stagePayAward(draft: StudioDraft<LinesDraft>, next: PayAwardPending) {
   const store = payAwardState(draft);
   if (draft.pending.get() && !draft.ownsPending(store.discard)) return;
   store.state.set(next);
@@ -216,8 +213,6 @@ function stagePayAward(
     name: "paytable award",
     apply: {
       label: actions[next.policy],
-      disabled: Boolean(boundsError),
-      reason: boundsError || undefined,
       run: () => applyPendingPayAward(draft),
     },
     discard: {
@@ -466,24 +461,7 @@ function PayFields({
       errorField: undefined,
       revealNonce: stored?.revealNonce ?? 0,
     };
-    let nextBoundsError = "";
-    if (next.policy === "Bounded") {
-      try {
-        editPay(value, cell, {
-          policy: next.policy,
-          increment: next.increment,
-          min: next.min,
-          max: next.max,
-          preference: next.preference,
-          independent: next.independent,
-          amount: "",
-        });
-      } catch (cause) {
-        if (!(cause instanceof Error)) throw cause;
-        nextBoundsError = cause.message;
-      }
-    }
-    stagePayAward(draft, next, nextBoundsError);
+    stagePayAward(draft, next);
   }
 
   function reset() {

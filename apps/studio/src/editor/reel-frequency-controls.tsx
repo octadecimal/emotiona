@@ -358,7 +358,12 @@ export function ReelFrequencyControls({
   }
 
   return (
-    <form ref={formRef} noValidate onSubmit={apply}>
+    <form
+      ref={formRef}
+      className="studio-reel-freq-form"
+      noValidate
+      onSubmit={apply}
+    >
       <fieldset disabled={readOnly || (pending && !editing)}>
         <legend>
           {settingUpSource
