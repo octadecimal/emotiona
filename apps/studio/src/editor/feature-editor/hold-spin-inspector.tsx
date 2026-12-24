@@ -75,7 +75,7 @@ export function HoldSpinPartInspector({
       ["paytable", "Paytable"],
       ["lines", "Paylines"],
       ["winRules", "Win Rules"],
-      ["gridEffects", "Grid Effects"],
+      ["gridEffects", "Grid effects"],
     ] as const
   )
     .filter(([key]) => hsResolved.overridden[key])
@@ -325,7 +325,7 @@ export function HoldSpinPartInspector({
               <b>{holdSpin.initialSpins} respins</b>
             </div>
             <div className="studio-feature-row">
-              <span>Grid Effects</span>
+              <span>Grid effects</span>
               <b>{summarizeGridEffects(hsGridEffects)}</b>
             </div>
           </div>

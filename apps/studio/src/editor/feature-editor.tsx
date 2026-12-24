@@ -35,7 +35,7 @@ import { WAGER_MODES_UI_ENABLED } from "../model/wager-modes";
 import "./features.css";
 import { views, orderedSiblingKinds } from "./feature-editor/presets";
 import type { FeatureView, FeaturePart } from "./feature-editor/presets";
-import { ScopedState } from "./feature-editor/controls";
+import { FeatureActions, FeatureDetails } from "./feature-editor/controls";
 import {
   FeatureFlow,
   HoldSpinFlow,
@@ -63,6 +63,7 @@ export function FeatureEditor({ draft }: { draft: StudioDraft<LinesDraft> }) {
   const [step, setStep] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [error, setError] = useState("");
+  const [detailsOpen, setDetailsOpen] = useState(false);
   const lastNonZeroIncrementRef = useRef(1);
   const lastHsIncrementRef = useRef(1);
 
@@ -265,6 +266,17 @@ export function FeatureEditor({ draft }: { draft: StudioDraft<LinesDraft> }) {
     gameView(draft).set(next);
   }
 
+  const details = (
+    <FeatureDetails
+      {...(config !== undefined && { config })}
+      {...(holdSpin !== undefined && { holdSpin })}
+      open={detailsOpen}
+      onToggle={setDetailsOpen}
+    >
+      <MathIdentity key={id} value={value} />
+    </FeatureDetails>
+  );
+
   if (!config && !holdSpin && value.gridEffects) {
     return (
       <div className="studio-features-stack">
@@ -281,6 +293,7 @@ export function FeatureEditor({ draft }: { draft: StudioDraft<LinesDraft> }) {
             onEnableHoldSpin={enableHoldSpin}
           />
           {error && <p role="alert">{error}</p>}
+          {details}
         </section>
         {WAGER_MODES_UI_ENABLED && (
           <WagerModesPanel
@@ -289,9 +302,6 @@ export function FeatureEditor({ draft }: { draft: StudioDraft<LinesDraft> }) {
             onEditAnteReels={(anteId) => openGameSubView("Reels", anteId)}
           />
         )}
-        <div className="studio-feature-meta">
-          <MathIdentity key={id} value={value} />
-        </div>
       </div>
     );
   }
@@ -304,7 +314,7 @@ export function FeatureEditor({ draft }: { draft: StudioDraft<LinesDraft> }) {
           <div className="studio-feature-inspector">
             <h2>Features</h2>
             <p>
-              Enable Free Spins, Hold &amp; Spin, Grid Effects, or compose them
+              Enable Free Spins, Hold &amp; Spin, Grid effects, or compose them
               together with explicit trigger priorities and interactive round
               replays here.
             </p>
@@ -318,36 +328,19 @@ export function FeatureEditor({ draft }: { draft: StudioDraft<LinesDraft> }) {
             <h2>Features</h2>
           </div>
           <p className="studio-preview-muted">
-            Add Free Spins, Hold &amp; Spin, or Grid Effects — or compose all
+            Add Free Spins, Hold &amp; Spin, or Grid effects — or compose all
             three together with any Win Rules layout.
           </p>
-          <div className="studio-preview-actions">
-            <button
-              type="button"
-              className="studio-preview-primary"
-              disabled={!symbol}
-              onClick={enableFreeSpins}
-            >
-              Enable Free Spins
-            </button>
-            <button
-              type="button"
-              className="studio-preview-soft"
-              disabled={!symbol}
-              onClick={enableHoldSpin}
-            >
-              Enable Hold &amp; Spin
-            </button>
-            <button
-              type="button"
-              className="studio-preview-outline"
-              disabled={!symbol}
-              onClick={() => edit("Enable Grid Effects", enableGridEffects)}
-            >
-              Enable Grid Effects
-            </button>
-          </div>
+          <FeatureActions
+            canEnable={Boolean(symbol)}
+            onEnableFreeSpins={enableFreeSpins}
+            onEnableHoldSpin={enableHoldSpin}
+            onEnableGridEffects={() =>
+              edit("Enable Grid Effects", enableGridEffects)
+            }
+          />
           {error && <p role="alert">{error}</p>}
+          {details}
         </section>
         {WAGER_MODES_UI_ENABLED && (
           <WagerModesPanel
@@ -356,9 +349,6 @@ export function FeatureEditor({ draft }: { draft: StudioDraft<LinesDraft> }) {
             onEditAnteReels={(anteId) => openGameSubView("Reels", anteId)}
           />
         )}
-        <div className="studio-feature-meta">
-          <MathIdentity key={id} value={value} />
-        </div>
       </div>
     );
   }
@@ -632,7 +622,7 @@ export function FeatureEditor({ draft }: { draft: StudioDraft<LinesDraft> }) {
         {view !== "Test" && (
           <button
             type="button"
-            className="studio-preview-primary studio-preview-full studio-feature-test-cta"
+            className="button button-secondary studio-feature-test-cta"
             onClick={() => switchView("Test")}
           >
             Test round →
@@ -640,6 +630,30 @@ export function FeatureEditor({ draft }: { draft: StudioDraft<LinesDraft> }) {
         )}
 
         {error && <p role="alert">{error}</p>}
+        <FeatureActions
+          canEnable={symbols.length > 0}
+          onEnableFreeSpins={config ? undefined : enableFreeSpins}
+          onEnableHoldSpin={holdSpin ? undefined : enableHoldSpin}
+          disable={[
+            ...(config
+              ? [
+                  {
+                    label: "Disable Free Spins",
+                    onClick: () => edit("Disable Free Spins", withoutFreeSpins),
+                  },
+                ]
+              : []),
+            ...(holdSpin
+              ? [
+                  {
+                    label: "Disable Hold & Spin",
+                    onClick: () => edit("Disable Hold & Spin", withoutHoldSpin),
+                  },
+                ]
+              : []),
+          ]}
+        />
+        {details}
       </section>
 
       {view !== "Test" && (
@@ -659,58 +673,6 @@ export function FeatureEditor({ draft }: { draft: StudioDraft<LinesDraft> }) {
           onEditAnteReels={(anteId) => openGameSubView("Reels", anteId)}
         />
       )}
-
-      <div className="studio-feature-meta">
-        <div className="studio-feature-meta-row">
-          <MathIdentity key={`math-${id}`} value={value} />
-          <div className="studio-preview-actions">
-            {!config && (
-              <button
-                type="button"
-                className="studio-preview-soft"
-                disabled={symbols.length === 0}
-                onClick={enableFreeSpins}
-              >
-                Enable Free Spins
-              </button>
-            )}
-            {!holdSpin && (
-              <button
-                type="button"
-                className="studio-preview-soft"
-                disabled={symbols.length === 0}
-                onClick={enableHoldSpin}
-              >
-                Enable Hold &amp; Spin
-              </button>
-            )}
-            {config && (
-              <button
-                type="button"
-                className="studio-preview-outline studio-feature-disable"
-                onClick={() => edit("Disable Free Spins", withoutFreeSpins)}
-              >
-                Disable Free Spins
-              </button>
-            )}
-            {holdSpin && (
-              <button
-                type="button"
-                className="studio-preview-outline studio-feature-disable"
-                onClick={() => edit("Disable Hold & Spin", withoutHoldSpin)}
-              >
-                Disable Hold &amp; Spin
-              </button>
-            )}
-          </div>
-        </div>
-        {view !== "Test" && (
-          <ScopedState
-            {...(config !== undefined && { config })}
-            {...(holdSpin !== undefined && { holdSpin })}
-          />
-        )}
-      </div>
     </div>
   );
 }

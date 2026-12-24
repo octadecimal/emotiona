@@ -165,11 +165,11 @@ export function WagerModesPanel({
   return (
     <section
       className="studio-preview-card studio-features studio-wager-panel"
-      aria-label="Wager Modes"
+      aria-label="Wager modes"
       data-tour="features-wager-modes"
     >
       <div className="studio-feature-head">
-        <h2>Wager Modes</h2>
+        <h2>Wager modes</h2>
         <span className="studio-preview-muted">Ante Bet &amp; Buy Bonus</span>
       </div>
 
@@ -183,39 +183,38 @@ export function WagerModesPanel({
               entry thresholds.
             </p>
           </div>
-          <label className="studio-feature-switchline studio-wager-toggle">
-            <input
-              type="checkbox"
-              aria-label="Enable Ante Bet"
-              checked={anteEnabled}
-              onChange={(event) => {
-                const checked = event.currentTarget.checked;
-                edit(
-                  checked ? "Enable Ante Bet" : "Disable Ante Bet",
-                  (current) => {
-                    const existing = current.wagerModes?.find(
-                      (mode): mode is DraftAnteBetMode =>
-                        mode.kind === "ante-bet",
+          <button
+            type="button"
+            className="ui-toggle"
+            role="switch"
+            aria-label="Ante Bet"
+            aria-checked={anteEnabled}
+            onClick={() => {
+              const checked = !anteEnabled;
+              edit(
+                checked ? "Enable Ante Bet" : "Disable Ante Bet",
+                (current) => {
+                  const existing = current.wagerModes?.find(
+                    (mode): mode is DraftAnteBetMode =>
+                      mode.kind === "ante-bet",
+                  );
+                  if (checked) {
+                    return upsertWagerMode(
+                      current,
+                      existing
+                        ? { ...existing, enabled: true }
+                        : defaultAnteBetMode(),
                     );
-                    if (checked) {
-                      return upsertWagerMode(
-                        current,
-                        existing
-                          ? { ...existing, enabled: true }
-                          : defaultAnteBetMode(),
-                      );
-                    }
-                    if (!existing) return current;
-                    return upsertWagerMode(current, {
-                      ...existing,
-                      enabled: false,
-                    });
-                  },
-                );
-              }}
-            />
-            <span>{anteEnabled ? "Enabled" : "Off"}</span>
-          </label>
+                  }
+                  if (!existing) return current;
+                  return upsertWagerMode(current, {
+                    ...existing,
+                    enabled: false,
+                  });
+                },
+              );
+            }}
+          />
         </div>
 
         {anteEnabled && anteMode && (
@@ -404,42 +403,41 @@ export function WagerModesPanel({
                         {feat.entrySummary}
                       </p>
                     </div>
-                    <label className="studio-feature-switchline studio-wager-toggle">
-                      <input
-                        type="checkbox"
-                        aria-label={`Enable Buy ${feat.name}`}
-                        checked={buyEnabled}
-                        onChange={(event) => {
-                          const checked = event.currentTarget.checked;
-                          edit(
-                            checked
-                              ? `Enable Buy ${feat.name}`
-                              : `Disable Buy ${feat.name}`,
-                            (current) => {
-                              const existing = current.wagerModes?.find(
-                                (mode): mode is DraftBuyBonusMode =>
-                                  mode.kind === "buy-bonus" &&
-                                  mode.featureModeId === feat.modeId,
+                    <button
+                      type="button"
+                      className="ui-toggle"
+                      role="switch"
+                      aria-label={`Buy ${feat.name}`}
+                      aria-checked={buyEnabled}
+                      onClick={() => {
+                        const checked = !buyEnabled;
+                        edit(
+                          checked
+                            ? `Enable Buy ${feat.name}`
+                            : `Disable Buy ${feat.name}`,
+                          (current) => {
+                            const existing = current.wagerModes?.find(
+                              (mode): mode is DraftBuyBonusMode =>
+                                mode.kind === "buy-bonus" &&
+                                mode.featureModeId === feat.modeId,
+                            );
+                            if (checked) {
+                              return upsertWagerMode(
+                                current,
+                                existing
+                                  ? { ...existing, enabled: true }
+                                  : defaultBuyBonusMode(feat.modeId),
                               );
-                              if (checked) {
-                                return upsertWagerMode(
-                                  current,
-                                  existing
-                                    ? { ...existing, enabled: true }
-                                    : defaultBuyBonusMode(feat.modeId),
-                                );
-                              }
-                              if (!existing) return current;
-                              return upsertWagerMode(current, {
-                                ...existing,
-                                enabled: false,
-                              });
-                            },
-                          );
-                        }}
-                      />
-                      <span>{buyEnabled ? "Enabled" : "Off"}</span>
-                    </label>
+                            }
+                            if (!existing) return current;
+                            return upsertWagerMode(current, {
+                              ...existing,
+                              enabled: false,
+                            });
+                          },
+                        );
+                      }}
+                    />
                   </div>
 
                   {buyEnabled && buyMode && (

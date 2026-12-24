@@ -88,7 +88,7 @@ export function FeaturePartInspector({
       ["paytable", "Paytable"],
       ["lines", "Paylines"],
       ["winRules", "Win Rules"],
-      ["gridEffects", "Grid Effects"],
+      ["gridEffects", "Grid effects"],
     ] as const
   )
     .filter(([key]) => fsResolved.overridden[key])
@@ -242,7 +242,7 @@ export function FeaturePartInspector({
               <b>{config.initialMultiplier}×</b>
             </div>
             <div className="studio-feature-row">
-              <span>Grid Effects</span>
+              <span>Grid effects</span>
               <b>{summarizeGridEffects(fsGridEffects)}</b>
             </div>
           </div>

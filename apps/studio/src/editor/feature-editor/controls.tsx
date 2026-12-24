@@ -135,28 +135,94 @@ export function CustomValuesDisclosure({
   );
 }
 
-export function ScopedState({
+export function FeatureActions({
+  canEnable,
+  onEnableFreeSpins,
+  onEnableHoldSpin,
+  onEnableGridEffects,
+  disable,
+}: {
+  canEnable: boolean;
+  onEnableFreeSpins?: (() => void) | undefined;
+  onEnableHoldSpin?: (() => void) | undefined;
+  onEnableGridEffects?: (() => void) | undefined;
+  disable?: readonly { label: string; onClick: () => void }[];
+}) {
+  const enable = [
+    { label: "Enable Free Spins", onClick: onEnableFreeSpins },
+    { label: "Enable Hold & Spin", onClick: onEnableHoldSpin },
+    { label: "Enable Grid effects", onClick: onEnableGridEffects },
+  ];
+  return (
+    <div className="studio-feature-actions">
+      {enable.map(
+        ({ label, onClick }) =>
+          onClick && (
+            <button
+              key={label}
+              type="button"
+              className="button button-secondary"
+              disabled={!canEnable}
+              onClick={onClick}
+            >
+              {label}
+            </button>
+          ),
+      )}
+      {disable?.map(({ label, onClick }) => (
+        <button
+          key={label}
+          type="button"
+          className="button button-danger"
+          onClick={onClick}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function FeatureDetails({
   config,
   holdSpin,
+  open,
+  onToggle,
+  children,
 }: {
   config?: DraftFreeSpinsConfig;
   holdSpin?: DraftHoldSpinConfig;
+  open: boolean;
+  onToggle: (open: boolean) => void;
+  children: React.ReactNode;
 }) {
   const stepOn = config?.stepOn ?? "spin";
   return (
-    <details className="studio-feature-state">
-      <summary>Scoped state</summary>
+    <details
+      className="studio-feature-details"
+      open={open}
+      onToggle={(event) => onToggle(event.currentTarget.open)}
+    >
+      <summary>Details</summary>
+      <p>What a round keeps track of, and when it resets.</p>
       <dl>
-        <dt>Round · credited total (payout units)</dt>
+        <dt>
+          Round total <code>credited total</code>
+        </dt>
         <dd>Starts at 0 for each paid round.</dd>
         {config && (
           <>
-            <dt>Free Spins · spins-remaining (additive counter)</dt>
+            <dt>
+              Free Spins left <code>spins-remaining</code>
+            </dt>
             <dd>
               Starts at {config.initialSpins} on entry and adds +
               {config.retriggerSpins} on retrigger.
             </dd>
-            <dt>Free Spins · next-multiplier / current-multiplier</dt>
+            <dt>
+              Free Spins multiplier{" "}
+              <code>next-multiplier / current-multiplier</code>
+            </dt>
             <dd>
               Starts at {config.initialMultiplier}× on entry
               {stepOn === "cascade" && config.resetPerSpin
@@ -167,12 +233,16 @@ export function ScopedState({
         )}
         {holdSpin && (
           <>
-            <dt>Hold &amp; Spin · spins-remaining (reset counter)</dt>
+            <dt>
+              Hold &amp; Spin respins left <code>spins-remaining</code>
+            </dt>
             <dd>
               Starts at {holdSpin.initialSpins} on entry and resets to{" "}
               {holdSpin.initialSpins} whenever a new coin locks.
             </dd>
-            <dt>Hold &amp; Spin · lockedValues (deferred coins)</dt>
+            <dt>
+              Hold &amp; Spin locked coins <code>lockedValues</code>
+            </dt>
             <dd>
               Persists across respins
               {holdSpin.carryTriggerHolds
@@ -186,6 +256,7 @@ export function ScopedState({
           </>
         )}
       </dl>
+      {children}
     </details>
   );
 }

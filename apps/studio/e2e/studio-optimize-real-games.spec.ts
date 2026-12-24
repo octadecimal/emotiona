@@ -113,7 +113,7 @@ test("co-evolves Ways Win Rules and Grid Effects refill + Collect coin weights c
 
   // Enable Grid Effects and add a Collect coin action.
   await page.getByRole("button", { name: "Features", exact: true }).click();
-  await page.getByRole("button", { name: "Enable Grid Effects" }).click();
+  await page.getByRole("button", { name: "Enable Grid effects" }).click();
   await page.getByRole("button", { name: "Rules", exact: true }).click();
   await page.getByRole("button", { name: "Add action", exact: true }).click();
   const second = page.getByRole("group", { name: "2. Mystery replacement" });

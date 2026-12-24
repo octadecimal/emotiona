@@ -85,7 +85,7 @@ async function openGameTab(
 }
 
 const wagerPanel = (page: Page) =>
-  page.getByRole("region", { name: "Wager Modes", exact: true });
+  page.getByRole("region", { name: "Wager modes", exact: true });
 const wagerSwitcher = (page: Page) =>
   page.getByRole("group", { name: "Active wager mode" });
 const mathHash = (page: Page) => page.getByLabel("Math hash");
@@ -181,7 +181,7 @@ test("authors Ante Bet and Buy Bonus, isolates Ante Bet reels, undoes and redoes
   await openGameTab(page, "features");
   await expect(wagerSwitcher(page)).toHaveCount(0);
   const panel = wagerPanel(page);
-  await panel.getByRole("checkbox", { name: "Enable Ante Bet" }).check();
+  await panel.getByRole("switch", { name: "Ante Bet" }).check();
   await panel.getByRole("button", { name: "Boost trigger symbol" }).click();
   await selectWagerMode(page, "Ante Bet · 1.25×");
   await expect(mathHash(page)).not.toHaveText(baseHash);
@@ -226,20 +226,18 @@ test("authors Ante Bet and Buy Bonus, isolates Ante Bet reels, undoes and redoes
   await expectAuthoredWagerModes(page);
   await assertNoHorizontalOverflow(page);
   await assertPhoneTouchTargets(page, wagerSwitcher(page).getByRole("button"));
-  const buyFreeSpins = panel.getByRole("checkbox", {
-    name: "Enable Buy Free Spins",
+  const buyFreeSpins = panel.getByRole("switch", {
+    name: "Buy Free Spins",
   });
-  const buyHoldSpin = panel.getByRole("checkbox", {
-    name: "Enable Buy Hold & Spin",
+  const buyHoldSpin = panel.getByRole("switch", {
+    name: "Buy Hold & Spin",
   });
   await undoDraft(page);
   await expect(buyHoldSpin).not.toBeChecked();
   await expect(buyFreeSpins).toBeChecked();
   await undoDraft(page);
   await expect(buyFreeSpins).not.toBeChecked();
-  await expect(
-    panel.getByRole("checkbox", { name: "Enable Ante Bet" }),
-  ).toBeChecked();
+  await expect(panel.getByRole("switch", { name: "Ante Bet" })).toBeChecked();
   await redoDraft(page);
   await redoDraft(page);
   await expectAuthoredWagerModes(page);
@@ -329,9 +327,7 @@ test("plays Standard, Ante Bet, and both Buy Bonus rounds with exact bankroll, m
   test.setTimeout(90_000);
   await openStudio(page, testInfo.project.name);
   await startFeatureGame(page);
-  await wagerPanel(page)
-    .getByRole("checkbox", { name: "Enable Ante Bet" })
-    .check();
+  await wagerPanel(page).getByRole("switch", { name: "Ante Bet" }).check();
   await wagerPanel(page)
     .getByRole("button", { name: "Boost trigger symbol" })
     .click();

@@ -1,3 +1,4 @@
+import { FeatureActions } from "./feature-editor/controls";
 import { useState } from "react";
 import { defaultDimensions } from "../round-contract/composed";
 import type { GridDimensions } from "../round-contract/composed";
@@ -595,7 +596,7 @@ export function GridEffectsConfigForm({
             <div className="studio-preview-actions">
               <button
                 type="button"
-                className="studio-preview-soft"
+                className="button button-secondary"
                 onClick={onRestoreDefaultLock}
               >
                 Restore default Lock action
@@ -752,7 +753,7 @@ export function GridEffectsEditor({
     <>
       <StageInspector title="Inspector">
         <div className="studio-feature-inspector">
-          <h2>Grid Effects</h2>
+          <h2>Grid effects</h2>
           <p>
             Actions run in order before Win Rules, including after each refill
             or respin.
@@ -789,7 +790,7 @@ export function GridEffectsEditor({
           {view !== "Test" && (
             <button
               type="button"
-              className="studio-preview-primary studio-preview-full"
+              className="studio-preview-outline studio-preview-full"
               onClick={() => setView("Test")}
             >
               Test round →
@@ -799,7 +800,7 @@ export function GridEffectsEditor({
       </StageInspector>
 
       <div className="studio-feature-head">
-        <h2>Grid Effects</h2>
+        <h2>Grid effects</h2>
         <div
           className="studio-feature-switch"
           role="group"
@@ -845,7 +846,7 @@ export function GridEffectsEditor({
           <div className="studio-preview-actions">
             <button
               type="button"
-              className="studio-preview-primary"
+              className="button button-secondary"
               onClick={() => setView("Rules")}
             >
               Edit grid rules
@@ -863,35 +864,17 @@ export function GridEffectsEditor({
         />
       )}
       {view === "Test" && <FeatureTest key={revisionId} value={value} />}
-      <div className="studio-preview-actions studio-preview-line">
-        {onEnableFreeSpins && (
-          <button
-            type="button"
-            className="studio-preview-soft"
-            disabled={symbols.length === 0}
-            onClick={onEnableFreeSpins}
-          >
-            Enable Free Spins
-          </button>
-        )}
-        {onEnableHoldSpin && (
-          <button
-            type="button"
-            className="studio-preview-soft"
-            disabled={symbols.length === 0}
-            onClick={onEnableHoldSpin}
-          >
-            Enable Hold &amp; Spin
-          </button>
-        )}
-        <button
-          type="button"
-          className="studio-preview-outline"
-          onClick={() => edit("Disable Grid Effects", withoutGridEffects)}
-        >
-          Disable Grid Effects
-        </button>
-      </div>
+      <FeatureActions
+        canEnable={symbols.length > 0}
+        onEnableFreeSpins={onEnableFreeSpins}
+        onEnableHoldSpin={onEnableHoldSpin}
+        disable={[
+          {
+            label: "Disable Grid effects",
+            onClick: () => edit("Disable Grid Effects", withoutGridEffects),
+          },
+        ]}
+      />
     </>
   );
 }

@@ -61,14 +61,14 @@ export function PerModeGridEffectsCard({
   return (
     <section
       className="studio-preview-card studio-features studio-grid-mode-card"
-      aria-label="Per-mode Grid Effects"
+      aria-label="Per-mode Grid effects"
     >
       <div className="studio-feature-head">
-        <h3>Grid Effects</h3>
+        <h3>Grid effects</h3>
         <div
           className="studio-feature-switch"
           role="group"
-          aria-label="Grid Effects mode"
+          aria-label="Grid effects mode"
         >
           <button
             type="button"
@@ -124,12 +124,12 @@ export function PerModeGridEffectsCard({
             <div className="studio-preview-actions studio-preview-line">
               <button
                 type="button"
-                className="studio-preview-outline"
+                className="button button-danger"
                 onClick={() =>
                   edit("Disable Base Grid Effects", withoutGridEffects)
                 }
               >
-                Disable Base Grid Effects
+                Disable Base Grid effects
               </button>
             </div>
           </div>
@@ -142,13 +142,13 @@ export function PerModeGridEffectsCard({
             <div className="studio-preview-actions">
               <button
                 type="button"
-                className="studio-preview-soft"
+                className="button button-secondary"
                 disabled={symbols.length === 0}
                 onClick={() =>
                   edit("Enable Base Grid Effects", enableGridEffects)
                 }
               >
-                Enable Grid Effects
+                Enable Grid effects
               </button>
             </div>
           </div>
@@ -158,7 +158,7 @@ export function PerModeGridEffectsCard({
           <div
             className="studio-feature-options studio-grid-mode-policy"
             role="group"
-            aria-label="Free Spins Grid Effects policy"
+            aria-label="Free Spins Grid effects policy"
           >
             <button
               type="button"
@@ -212,13 +212,13 @@ export function PerModeGridEffectsCard({
           </div>
           {fsState === "inherit" && (
             <p className="studio-feature-notice">
-              Inherits Base game Grid Effects:{" "}
+              Inherits Base game Grid effects:{" "}
               <strong>{summarizeGridEffects(value.gridEffects)}</strong>.
             </p>
           )}
           {fsState === "disabled" && (
             <p className="studio-feature-notice">
-              Grid Effects are explicitly disabled during Free Spins, even if
+              Grid effects are explicitly disabled during Free Spins, even if
               active in Base game.
             </p>
           )}
@@ -239,7 +239,7 @@ export function PerModeGridEffectsCard({
       ) : holdSpin ? (
         <div className="studio-grid-mode-body">
           <p className="studio-feature-notice">
-            Hold &amp; Spin requires an explicit Grid Effects configuration with
+            Hold &amp; Spin requires an explicit Grid effects configuration with
             exactly one Lock weighted coins action targeting its trigger symbol.
           </p>
           {hsOverride ? (
@@ -269,7 +269,7 @@ export function PerModeGridEffectsCard({
             <div className="studio-preview-actions">
               <button
                 type="button"
-                className="studio-preview-soft"
+                className="button button-secondary"
                 onClick={() =>
                   edit("Restore Hold & Spin Lock action", (current) =>
                     setModeGridEffects(
