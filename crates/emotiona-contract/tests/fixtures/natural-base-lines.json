@@ -1,0 +1,327 @@
+[
+  {
+    "draft": "pocketLines",
+    "game": {
+      "version": 1,
+      "evaluatorVersion": 1,
+      "streamVersion": 1,
+      "id": "orchard-lines",
+      "modeId": "base",
+      "modes": [
+        {
+          "id": "base",
+          "symbols": ["cherry", "lemon"],
+          "strips": [
+            ["cherry", "cherry", "lemon", "lemon"],
+            ["cherry", "cherry", "lemon", "lemon"],
+            ["cherry", "cherry", "lemon", "lemon"],
+            ["cherry", "cherry", "lemon", "lemon"],
+            ["cherry", "cherry", "lemon", "lemon"]
+          ],
+          "lines": [
+            {
+              "id": "middle",
+              "rows": [1, 1, 1, 1, 1]
+            },
+            {
+              "id": "top",
+              "rows": [0, 0, 0, 0, 0]
+            }
+          ],
+          "awards": [
+            {
+              "symbolId": "cherry",
+              "count": 3,
+              "amount": ["1"],
+              "quantize": "exact"
+            },
+            {
+              "symbolId": "cherry",
+              "count": 4,
+              "amount": ["2"],
+              "quantize": "exact"
+            },
+            {
+              "symbolId": "cherry",
+              "count": 5,
+              "amount": ["3"],
+              "quantize": "exact"
+            },
+            {
+              "symbolId": "lemon",
+              "count": 3,
+              "amount": ["1"],
+              "quantize": "exact"
+            },
+            {
+              "symbolId": "lemon",
+              "count": 4,
+              "amount": ["2"],
+              "quantize": "exact"
+            },
+            {
+              "symbolId": "lemon",
+              "count": 5,
+              "amount": ["3"],
+              "quantize": "exact"
+            }
+          ]
+        }
+      ]
+    },
+    "combinations": 1024,
+    "counts": {
+      "0": 576,
+      "1000000": 192,
+      "2000000": 112,
+      "3000000": 112,
+      "4000000": 20,
+      "5000000": 8,
+      "6000000": 4
+    },
+    "crossTermCounts": {
+      "0": 960,
+      "2000000000000": 16,
+      "4000000000000": 16,
+      "6000000000000": 16,
+      "8000000000000": 4,
+      "12000000000000": 8,
+      "18000000000000": 4
+    }
+  },
+  {
+    "draft": "orchardQuick",
+    "game": {
+      "version": 1,
+      "evaluatorVersion": 1,
+      "streamVersion": 1,
+      "id": "orchard-lines",
+      "modeId": "base",
+      "modes": [
+        {
+          "id": "base",
+          "symbols": ["cherry", "lemon", "bell", "star", "diamond", "seven"],
+          "strips": [
+            [
+              "cherry",
+              "bell",
+              "diamond",
+              "lemon",
+              "seven",
+              "star",
+              "bell",
+              "diamond",
+              "seven",
+              "cherry"
+            ],
+            [
+              "lemon",
+              "diamond",
+              "cherry",
+              "bell",
+              "seven",
+              "lemon",
+              "star",
+              "diamond",
+              "cherry",
+              "seven"
+            ],
+            [
+              "cherry",
+              "lemon",
+              "star",
+              "diamond",
+              "bell",
+              "seven",
+              "bell",
+              "diamond",
+              "cherry",
+              "seven"
+            ],
+            [
+              "cherry",
+              "bell",
+              "diamond",
+              "seven",
+              "lemon",
+              "star",
+              "bell",
+              "diamond",
+              "seven",
+              "cherry"
+            ],
+            [
+              "star",
+              "cherry",
+              "bell",
+              "diamond",
+              "seven",
+              "diamond",
+              "lemon",
+              "bell",
+              "seven",
+              "cherry"
+            ]
+          ],
+          "lines": [
+            {
+              "id": "middle",
+              "rows": [1, 1, 1, 1, 1]
+            },
+            {
+              "id": "top",
+              "rows": [0, 0, 0, 0, 0]
+            },
+            {
+              "id": "bottom",
+              "rows": [2, 2, 2, 2, 2]
+            },
+            {
+              "id": "valley",
+              "rows": [0, 1, 2, 1, 0]
+            },
+            {
+              "id": "peak",
+              "rows": [2, 1, 0, 1, 2]
+            }
+          ],
+          "awards": [
+            {
+              "symbolId": "cherry",
+              "count": 3,
+              "amount": ["0.1"],
+              "quantize": "exact"
+            },
+            {
+              "symbolId": "cherry",
+              "count": 4,
+              "amount": ["0.5"],
+              "quantize": "exact"
+            },
+            {
+              "symbolId": "cherry",
+              "count": 5,
+              "amount": ["1"],
+              "quantize": "exact"
+            },
+            {
+              "symbolId": "lemon",
+              "count": 3,
+              "amount": ["0.2"],
+              "quantize": "exact"
+            },
+            {
+              "symbolId": "lemon",
+              "count": 4,
+              "amount": ["0.5"],
+              "quantize": "exact"
+            },
+            {
+              "symbolId": "lemon",
+              "count": 5,
+              "amount": ["2"],
+              "quantize": "exact"
+            },
+            {
+              "symbolId": "bell",
+              "count": 3,
+              "amount": ["0.5"],
+              "quantize": "exact"
+            },
+            {
+              "symbolId": "bell",
+              "count": 4,
+              "amount": ["2"],
+              "quantize": "exact"
+            },
+            {
+              "symbolId": "bell",
+              "count": 5,
+              "amount": ["5"],
+              "quantize": "exact"
+            },
+            {
+              "symbolId": "star",
+              "count": 3,
+              "amount": ["0.5"],
+              "quantize": "exact"
+            },
+            {
+              "symbolId": "star",
+              "count": 4,
+              "amount": ["3"],
+              "quantize": "exact"
+            },
+            {
+              "symbolId": "star",
+              "count": 5,
+              "amount": ["10"],
+              "quantize": "exact"
+            },
+            {
+              "symbolId": "diamond",
+              "count": 3,
+              "amount": ["1"],
+              "quantize": "exact"
+            },
+            {
+              "symbolId": "diamond",
+              "count": 4,
+              "amount": ["5"],
+              "quantize": "exact"
+            },
+            {
+              "symbolId": "diamond",
+              "count": 5,
+              "amount": ["25"],
+              "quantize": "exact"
+            },
+            {
+              "symbolId": "seven",
+              "count": 3,
+              "amount": ["2"],
+              "quantize": "exact"
+            },
+            {
+              "symbolId": "seven",
+              "count": 4,
+              "amount": ["10"],
+              "quantize": "exact"
+            },
+            {
+              "symbolId": "seven",
+              "count": 5,
+              "amount": ["100"],
+              "quantize": "exact"
+            }
+          ]
+        }
+      ]
+    },
+    "combinations": 100000,
+    "counts": {
+      "0": 84700,
+      "100000": 3200,
+      "200000": 900,
+      "500000": 2780,
+      "1000000": 3200,
+      "2000000": 3370,
+      "3000000": 165,
+      "5000000": 688,
+      "7000000": 32,
+      "10000000": 613,
+      "11000000": 32,
+      "25000000": 152,
+      "27000000": 8,
+      "100000000": 152,
+      "101000000": 8
+    },
+    "crossTermCounts": {
+      "0": 99800,
+      "4000000000000": 120,
+      "20000000000000": 64,
+      "100000000000000": 8,
+      "200000000000000": 8
+    }
+  }
+]
