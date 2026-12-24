@@ -3,7 +3,6 @@ import { useRef, useState, type ReactNode } from "react";
 import { multiplier } from "../model/live-mix-display";
 import { formatWagerModeBadge } from "../model/wager-modes";
 import { maximumReturnLabels } from "../round-contract/maximum-return";
-import type { EditorProps } from "../model/registry";
 import { payoutRange } from "../runs/report";
 import { StrokeIcon } from "../stage-kit/icons";
 import { emitTourEvent, useTourHost } from "../stage-kit/signals";
@@ -14,6 +13,7 @@ import {
 } from "../stage-kit/status-row";
 import { usePhoneLayout } from "../stage-kit/sticky-chrome";
 import { percentage, type Readiness } from "./client";
+import type { ExportVerdict, RunChecks } from "./verdict";
 
 const statusLabels: Record<StatusValue, string> = {
   passed: "Passed",
@@ -96,36 +96,89 @@ function exactShare(a: Readiness["assignedRtp"], b: Readiness["assignedRtp"]) {
   );
 }
 
+export function runChecks({ blocked }: Readiness): RunChecks {
+  return blocked.verified === null
+    ? "verified"
+    : blocked.development === null
+      ? "incomplete"
+      : "invalid";
+}
+
+function VerdictFact({
+  tone,
+  title,
+  detail,
+  children,
+}: {
+  tone: StatusValue;
+  title: string;
+  detail: string;
+  children?: ReactNode;
+}) {
+  return (
+    <div className="studio-export-verdict-fact">
+      <StatusIcon status={tone} />
+      <p>
+        <strong>{title}</strong>
+        <span className="ui-label">{detail}</span>
+      </p>
+      {children}
+    </div>
+  );
+}
+
+export function MismatchFact({
+  mismatch,
+  onGenerate,
+}: {
+  mismatch: NonNullable<ExportVerdict["mismatch"]>;
+  /** Absent when Go to Generate is already the main action. */
+  onGenerate: (() => void) | undefined;
+}) {
+  return (
+    <VerdictFact {...mismatch}>
+      {mismatch.generate && onGenerate && (
+        <button
+          type="button"
+          className="button button-secondary"
+          onClick={onGenerate}
+        >
+          Go to Generate
+        </button>
+      )}
+    </VerdictFact>
+  );
+}
+
 export function ReadinessChecks({
   review,
-  draftSave,
+  verdict,
   integrity,
   onInspectPackage,
   onReviewMissing,
+  onGenerate,
 }: {
   review: Readiness;
-  draftSave: EditorProps<unknown>["draftSave"];
+  verdict: ExportVerdict;
   integrity: "passed" | "skipped";
   onInspectPackage: () => void;
   onReviewMissing: () => void;
+  onGenerate: (() => void) | undefined;
 }) {
   const phone = usePhoneLayout();
   const tour = useTourHost();
   const [openCheck, setOpenCheck] = useState<string>();
   const lastOpener = useRef<HTMLElement | null>(null);
   const { blocked, shortfalls, rounds } = review;
-  const verifiedReady = blocked.verified === null;
-  const developmentOnly = !verifiedReady && blocked.development === null;
-  const stateHeading = verifiedReady
-    ? "Verified"
-    : developmentOnly
-      ? "Incomplete"
-      : "Invalid";
-  const stateSubtitle = verifiedReady
-    ? "Mandatory checks passed."
-    : developmentOnly
-      ? "Development only. Distinct seeds fall short."
-      : (blocked.development ?? "Verification checks failed.");
+  const checksState = runChecks(review);
+  const developmentOnly = checksState === "incomplete";
+  const stateSubtitle = `${
+    checksState === "verified"
+      ? "Mandatory checks passed."
+      : developmentOnly
+        ? "Development only. Distinct seeds fall short."
+        : (blocked.development ?? "Verification checks failed.")
+  }${verdict.matches ? " Matches your draft." : ""}`;
   const rtp = percentage(review.assignedRtp);
   const hitRate = percentage(review.assignedHitRate);
   const matchingOdds =
@@ -298,46 +351,50 @@ export function ReadinessChecks({
 
   return (
     <>
-      <section
-        className="ui-panel studio-export-verdict"
+      <div
+        className="ui-panel studio-export-verdict-card"
+        role="region"
+        aria-label="Readiness verdict"
         data-tour="export-readiness-card"
       >
-        <div className="studio-export-verdict-state">
-          <StatusIcon
-            status={
-              verifiedReady
-                ? "passed"
-                : developmentOnly
-                  ? "attention"
-                  : "failed"
-            }
-            className="studio-export-verdict-mark"
-          />
-          <div>
-            <h2 className="ui-title">{stateHeading}</h2>
-            <p className="ui-label">{stateSubtitle}</p>
-            {review.wagerMode && (
-              <p className="ui-label">
-                {formatWagerModeBadge(review.wagerMode)}
-              </p>
-            )}
+        <section className="studio-export-verdict">
+          <div className="studio-export-verdict-state">
+            <StatusIcon
+              status={verdict.mark}
+              className="studio-export-verdict-mark"
+            />
+            <div>
+              <h2 className="ui-title">{verdict.heading}</h2>
+              <p className="ui-label">{stateSubtitle}</p>
+              {review.wagerMode && (
+                <p className="ui-label">
+                  {formatWagerModeBadge(review.wagerMode)}
+                </p>
+              )}
+            </div>
           </div>
+          <dl className="studio-export-readiness-figures">
+            <div>
+              <dt className="ui-label">Weighted RTP</dt>
+              <dd>{rtp}</dd>
+            </div>
+            <div>
+              <dt className="ui-label">Hit rate</dt>
+              <dd>{hitRate}</dd>
+            </div>
+            <div>
+              <dt className="ui-label">Rounds</dt>
+              <dd>{roundsCount}</dd>
+            </div>
+          </dl>
+        </section>
+        <div role="status">
+          {verdict.mismatch && (
+            <MismatchFact mismatch={verdict.mismatch} onGenerate={onGenerate} />
+          )}
+          {verdict.save && <VerdictFact {...verdict.save} />}
         </div>
-        <dl className="studio-export-readiness-figures">
-          <div>
-            <dt className="ui-label">Weighted RTP</dt>
-            <dd>{rtp}</dd>
-          </div>
-          <div>
-            <dt className="ui-label">Hit rate</dt>
-            <dd>{hitRate}</dd>
-          </div>
-          <div>
-            <dt className="ui-label">Rounds</dt>
-            <dd>{roundsCount}</dd>
-          </div>
-        </dl>
-      </section>
+      </div>
       <section className="ui-panel studio-export-readiness-panel">
         <div className="ui-panel-header">
           <h2 className="ui-heading">Checks</h2>
@@ -348,25 +405,6 @@ export function ReadinessChecks({
         </div>
         <div className="ui-panel-body" data-tour="export-checks">
           {checks.map(checkRow)}
-          {draftSave && (
-            <StatusRow
-              status="attention"
-              className="studio-export-readiness-save"
-              label="Saved revision"
-              value={draftSave.reason}
-              valueEmphasis="attention"
-              trailing={
-                <button
-                  type="button"
-                  className="button button-secondary"
-                  disabled={draftSave.disabled}
-                  onClick={draftSave.save}
-                >
-                  Save
-                </button>
-              }
-            />
-          )}
           {checkRow(archiveCheck)}
         </div>
       </section>

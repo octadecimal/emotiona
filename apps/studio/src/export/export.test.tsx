@@ -1,6 +1,6 @@
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { Fragment } from "react";
+import { Fragment, useLayoutEffect } from "react";
 import type { ComponentType, ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createDraftRuns, DraftRunsProvider } from "../runs/draft-runs";
@@ -10,7 +10,7 @@ import { decodeLinesDraft } from "../model/lines-draft";
 import type { LinesDraft } from "../model/lines-draft";
 import { orchardLines } from "../model/lines-starter";
 import type { Stage, StudioRegistry, StudioSource } from "../model/registry";
-import { StudioShell } from "../studio/shell";
+import { StudioShell, useDraftMenuLayout } from "../studio/shell";
 import { phoneMediaQuery } from "../stage-kit/sticky-chrome";
 import { themePresets, withThemeKit } from "../model/theme-kit";
 import type { TourStepContext } from "../stage-kit/signals";
@@ -321,6 +321,7 @@ function renderExportShell(
     "base",
   ),
   wrapper: ComponentType<{ children: ReactNode }> = Fragment,
+  savedHistory?: ReactNode,
 ) {
   const draft = existingDraft;
   const source: StudioSource = {
@@ -356,6 +357,7 @@ function renderExportShell(
       visible
       onStage={onStage}
       exitButton={null}
+      {...(savedHistory ? { savedHistory } : {})}
     />
   );
   return { ...render(renderElement(), { wrapper }), draft, renderElement };
@@ -521,11 +523,55 @@ describe("Export single right-rail, Readiness split, Package cards, and SVG Roun
       await screen.findByRole("heading", { name: "Invalid" }),
     ).toBeVisible();
     expect(screen.getByText("Both package types are blocked.")).toBeVisible();
-    const downloadBtn = screen.getByRole("button", {
-      name: "Verify and download",
-    });
-    expect(downloadBtn).toBeDisabled();
-    expect(downloadBtn).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: "Verify and download" }),
+    ).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Go to Generate" }),
+    ).toBeEnabled();
+  });
+
+  it.each([
+    { outcome: "saved", label: "Verify and download", downloads: 1 },
+    { outcome: "failed", label: "Save and download", downloads: 0 },
+  ] as const)(
+    "saves before downloading and stops when the save $outcome",
+    async ({ outcome, downloads }) => {
+      const save = vi.fn(() => Promise.resolve(outcome));
+      function FakeHistory() {
+        const { draftSaveRequest } = useDraftMenuLayout();
+        useLayoutEffect(() => {
+          if (draftSaveRequest) draftSaveRequest.current = save;
+        });
+        return null;
+      }
+      const user = userEvent.setup();
+      renderExportShell(vi.fn(), undefined, Fragment, <FakeHistory />);
+      await screen.findByText("Save to download");
+      await user.click(
+        screen.getByRole("button", { name: "Save and download" }),
+      );
+      expect(save).toHaveBeenCalledOnce();
+      expect(mocks.downloadPackage).toHaveBeenCalledTimes(downloads);
+      if (outcome === "failed") {
+        expect(screen.getByText("The draft did not save")).toBeVisible();
+      } else {
+        expect(screen.getByText("Package download started")).toBeVisible();
+      }
+    },
+  );
+
+  it("keeps the save and offers a retry when the check fails", async () => {
+    mocks.downloadPackage.mockRejectedValueOnce(new Error("offline"));
+    const user = userEvent.setup();
+    renderExportShell();
+    await screen.findByRole("heading", { name: "Verified" });
+    await user.click(
+      screen.getByRole("button", { name: "Verify and download" }),
+    );
+    expect(screen.getByText("The package did not download")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Retry download" }));
+    expect(screen.getByText("Package download started")).toBeVisible();
   });
 
   it("passes the natural-limit check when the retained maximum exceeds the threshold", async () => {
@@ -574,8 +620,8 @@ describe("Export single right-rail, Readiness split, Package cards, and SVG Roun
         maximum === null ? "No retained rounds" : /cap/u,
       );
       expect(
-        screen.getByRole("button", { name: "Verify and download" }),
-      ).toBeDisabled();
+        screen.getByRole("button", { name: "Go to Generate" }),
+      ).toBeEnabled();
     },
   );
 
@@ -935,7 +981,7 @@ describe("Export single right-rail, Readiness split, Package cards, and SVG Roun
       expect.any(AbortSignal),
     );
 
-    // Transitioning null -> run preserves PAR sheet tab, switches to Run PAR sheet, and keeps DraftNotice mounted.
+    // Transitioning null -> run preserves PAR sheet tab, switches to Run PAR sheet.
     mocks.selection = {
       owner: "test",
       current: sampleRun,
@@ -967,9 +1013,6 @@ describe("Export single right-rail, Readiness split, Package cards, and SVG Roun
     expect(
       screen.getByRole("complementary", { name: "PAR sheet export" }),
     ).toBeVisible();
-    expect(
-      document.querySelector(".studio-export-draft-notice"),
-    ).not.toBeNull();
 
     // Transitioning run -> null while on PAR sheet preserves PAR sheet and returns to Draft spec.
     mocks.selection = {

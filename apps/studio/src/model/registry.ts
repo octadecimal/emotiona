@@ -62,6 +62,10 @@ export interface PlaytestWorkspaceProps<Draft> {
   readonly openStage: (stage: Stage) => void;
 }
 
+/** `review` means the game menu opened for the user to decide. */
+export type DraftSaveOutcome = "saved" | "failed" | "review";
+export type DraftBlockerKind = "conflict" | "archived" | "deleted" | "pending";
+
 export interface EditorProps<Draft> {
   readonly draft: StudioDraft<Draft>;
   readonly stage: Stage | undefined;
@@ -72,8 +76,15 @@ export interface EditorProps<Draft> {
   readonly gameTitle?: string;
   readonly draftSave?: {
     readonly reason: string;
+    readonly neverSaved: boolean;
     readonly disabled: boolean;
-    readonly save: () => void;
+    readonly save: () => Promise<DraftSaveOutcome>;
+  };
+  /** Why the draft cannot be saved as it stands, and where to resolve it. */
+  readonly draftBlocker?: {
+    readonly kind: DraftBlockerKind;
+    readonly reason: string;
+    readonly open: () => void;
   };
   /** True when the shell renders this stage's section navigation in the rail/strip. */
   readonly shellSections?: boolean;
@@ -131,6 +142,9 @@ export interface StageAction {
   readonly disabled?: boolean;
   readonly icon?: ReactNode;
   readonly tourId?: string;
+  /** Stays enabled while an edit is pending, to lead back to it. */
+  readonly whilePending?: boolean;
+  readonly describedBy?: string;
 }
 
 export interface StageActions {

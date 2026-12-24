@@ -93,9 +93,7 @@
   padding-bottom: 4px;
 }
 
-.studio-export-readiness-check + .studio-export-readiness-check,
-.studio-export-readiness-save + .studio-export-readiness-check,
-.studio-export-readiness-save {
+.studio-export-readiness-check + .studio-export-readiness-check {
   border-top: 1px solid var(--color-line);
 }
 
@@ -114,8 +112,7 @@
   background: var(--color-row-hover);
 }
 
-.studio-export-readiness-check .ui-status-row,
-.studio-export-readiness-save.ui-status-row {
+.studio-export-readiness-check .ui-status-row {
   min-height: 44px;
   padding: 0;
   gap: 8px;
@@ -393,8 +390,7 @@
     border-top: 1px solid var(--color-line);
   }
 
-  .studio-export-readiness-check .ui-status-row,
-  .studio-export-readiness-save.ui-status-row {
+  .studio-export-readiness-check .ui-status-row {
     min-height: 56px;
   }
 
@@ -419,5 +415,80 @@
 
   .studio-export-package-contents li {
     min-height: 40px;
+  }
+}
+
+.studio-export-verdict-card {
+  padding: 0;
+}
+
+.studio-export-verdict-fact {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 8px 16px;
+  border-top: 1px solid var(--color-line);
+}
+
+.studio-export-mismatch > .studio-export-verdict-fact {
+  border-top: 0;
+}
+
+.studio-export-verdict-fact p {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+
+.studio-export-verdict-fact strong {
+  font-weight: var(--font-weight-medium);
+}
+
+.studio-export-verdict-fact span.ui-label {
+  margin-inline-start: 8px;
+}
+
+.studio-export-action-reason {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.studio-export-action-reason[data-tone="attention"] {
+  color: var(--color-warning);
+}
+
+.studio-export-action-reason[data-tone="failed"] {
+  color: var(--color-danger);
+}
+
+.studio-shell-dock .studio-export-action-reason {
+  flex: 1 0 100%;
+  justify-content: center;
+}
+
+.studio-shell-dock:has(.studio-export-action-reason) {
+  flex-wrap: wrap;
+  height: auto;
+  row-gap: 6px;
+  padding-block: 8px 10px;
+}
+
+@media (width <= 640px) {
+  .studio-export-verdict-fact {
+    flex-wrap: wrap;
+    align-items: flex-start;
+    padding: 12px 14px;
+  }
+
+  .studio-export-verdict-fact span.ui-label {
+    display: block;
+    margin: 2px 0 0;
+  }
+
+  .studio-export-verdict-fact .button {
+    margin-inline-start: 28px;
   }
 }

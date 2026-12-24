@@ -1,3 +1,4 @@
+import type { DraftSaveOutcome } from "../../model/registry";
 import * as Dialog from "@radix-ui/react-dialog";
 import {
   createContext,
@@ -30,12 +31,14 @@ interface DraftMenuBridgeValue {
   readonly headerSaveSlot: HTMLDivElement | null;
   readonly historyNode: ReactNode;
   readonly shortcutSave: RefObject<(() => void) | null>;
-  readonly draftSaveRequest?: RefObject<
-    ((onReview: () => void) => void) | null
-  >;
+  readonly draftSaveRequest?: RefObject<DraftSaveRequest | null>;
   readonly registerHistorySlot: (mounted: boolean) => void;
   readonly registerHistoryControl: (controlled: boolean) => void;
-  readonly reportConflict: (conflict: boolean, message: string) => void;
+  readonly reportConflict: (
+    conflict: boolean,
+    message: string,
+    gone?: "archived" | "deleted",
+  ) => void;
 }
 
 const DraftMenuBridgeContext = createContext<DraftMenuBridgeValue | null>(null);
@@ -73,14 +76,23 @@ export function DraftHistorySlot() {
   return bridge?.historyNode ?? null;
 }
 
-export function useReportDraftConflict(conflict: boolean, message: string) {
+/** Saves for a stage that needs the outcome; `onReview` asks for the game menu. */
+export type DraftSaveRequest = (
+  onReview: () => void,
+) => Promise<DraftSaveOutcome>;
+
+export function useReportDraftConflict(
+  conflict: boolean,
+  message: string,
+  gone?: "archived" | "deleted",
+) {
   const bridge = useContext(DraftMenuBridgeContext);
   useEffect(() => {
-    bridge?.reportConflict(conflict, message);
+    bridge?.reportConflict(conflict, message, gone);
     return () => {
       bridge?.reportConflict(false, "");
     };
-  }, [bridge, conflict, message]);
+  }, [bridge, conflict, message, gone]);
 }
 
 function DraftHistoryList<Draft>({
@@ -176,7 +188,7 @@ export function DraftMenu<Draft>({
   reportConflict,
   onClose,
 }: {
-  draftSaveRequest: RefObject<((onReview: () => void) => void) | null>;
+  draftSaveRequest: RefObject<DraftSaveRequest | null>;
   open: boolean;
   phone: boolean;
   sandbox: boolean;
@@ -207,7 +219,7 @@ export function DraftMenu<Draft>({
   account?: ShellAccountActions | undefined;
   releaseVersion?: ReactNode;
   onRequestSignOut?: (() => void) | undefined;
-  reportConflict: (conflict: boolean, message: string) => void;
+  reportConflict: DraftMenuBridgeValue["reportConflict"];
   onClose: () => void;
 }) {
   const tourHost = useTourHost();

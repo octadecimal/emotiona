@@ -144,11 +144,19 @@ export function useDraftSaves({
     return () => abort.abort();
   }, [gameId, client, recoveryMode, show]);
 
+  const inFlight = useRef<Promise<void> | null>(null);
   async function doWork(work: () => Promise<void>) {
     if (busyRef.current) return;
     busyRef.current = true;
     setBusy(true);
     setError("");
+    const running = runWork(work);
+    inFlight.current = running;
+    await running;
+    if (inFlight.current === running) inFlight.current = null;
+  }
+
+  async function runWork(work: () => Promise<void>) {
     try {
       await work();
     } catch (err) {
@@ -476,6 +484,7 @@ export function useDraftSaves({
     stableLifecycleOpId,
     clearLifecycleRetry,
     doWork,
+    inFlight,
     save,
     saveEditsAsNewGame,
     submit,
