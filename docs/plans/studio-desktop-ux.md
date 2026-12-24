@@ -207,41 +207,19 @@ Rules:
 
 ### Slice 8: Saved history outside the menu
 
-- **Status:** in progress
-- **Depends on:** Slice 28a
+- **Status:** merged in #579
 - **Merge:** on green
 
-Picked for a build by the user on Dec 24, 2026. The user delegated the open choices that day and chose a dialog over the inspector. The [history mockup](mockups/studio-desktop-ux/8.html) is the result; its names, figures and times are sample data.
+Saved history is one dialog with Draft steps, Revisions and Runs, and Personal library has its own. The game menu keeps only the rows that open them and manage the game. No server change; every action keeps its disabled conditions and ownership checks.
 
-- Saved history is one dialog with three `SegmentedTabs` in the flat sub-tab style: Draft steps, Revisions and Runs. It keeps one height on every tab, and only the panel scrolls. It opens on Draft steps, then on the last tab used while the game stays open. On phones it is a sheet over the More sheet.
-- The desktop menu reads Save draft, Saved history, Personal library, then Rename, Duplicate, Archive and Delete permanently, then the rest as today. It stays 280px wide with no gap below Delete permanently. In the phone More sheet, Saved history and Personal library follow Share, and a Manage game row expands to the same four actions. A never-saved game offers what the desktop menu offers now: Rename and a disabled Duplicate as new draft.
-- Remove “Open another Lines draft”, which Studio home already does, and the “Draft name” field, which Rename already covers before the first save.
-- Personal library opens its own dialog with today’s controls and no second disclosure. Studio home keeps its “Personal library” disclosure. If the library finds the game deleted, close the dialog so the menu shows the recovery choices.
-- Name revision shows one reason under the field, the first that applies: “Restore this game to name a revision.”, “Resolve the save conflict first.”, “Apply or discard the pending edit first.” or “Save your changes first.” with Save draft. Otherwise it reads “Names version 12, the last saved draft.” Connect it with `aria-describedby`.
-- Each revision is a row with its name, saved version, date and a Shared chip. One opens at a time and holds Compare with current draft, the comparison, Fork name and Fork revision. Opening a row replaces the old picker and remembers the choice in the same preference. A row whose date is 0 omits it. Sharing stays in the Share dialog.
-- Compare with latest saved draft stays in the menu and opens the dialog on Revisions with that comparison first.
-- A never-saved game shows “Save this game to name a revision.” or “Save this game to see its runs here.” with Save draft. A deleted game shows “This game was deleted elsewhere.” on both tabs.
-- Each run row shows its label, a This game, Account run or Expired chip, its seeds and match, and 28a’s line. The match reads “Matches this draft”, “Math matches, no saved targets”, “Targets changed”, “Math changed” or “Draft match unknown”. An expired run reads “Replay and export are unavailable” instead. Opening the row shows today’s full sentences, retained bytes and identities, and Select verified run under its current conditions.
-- Refresh is a secondary button that keeps “Refresh run history” as its accessible name. Loading shows a skeleton. A failed refresh keeps the rows already loaded and says “Run history could not be loaded. Check your connection, then refresh.”
-- Storage details closes the Runs tab, collapsed, with “13.1 of 64 MiB reserved” in its summary. It lists Reserved, Stored, Your limit and Limit for everyone here in KiB or MiB to one decimal, each with its exact bytes. Compare reserved bytes with the limit, because the server enforces that figure.
+Rules:
 
-Shell contracts:
-
-- Open both dialogs from `SavedHistory` as `ShareFrame` does: a Radix portal with `data-studio-dialog` on the overlay and content. The menu or sheet stays open beneath, because its outside-click handler already ignores that attribute. Escape and Close dismiss only the dialog and return focus to the control that opened it, or to the Saved history row if that control is gone, as after Compare with latest saved draft. While a request runs, `locked` keeps the dialog open and disables Close.
-- Give `ShareFrame` an optional class and a Close button rather than adding a second frame. The Share dialog keeps its look and its Cancel button.
-- Render `DraftHistorySlot` in Draft steps only, and keep `useDraftMenuLayout` in `SavedHistory`, so the steps never return to the menu. `useDraftSaves` receives `show` while the history dialog is open instead of `show && menuOpen`.
-- Show the `useDraftSaves` error in the open dialog, or in the menu when none is open, never in both.
-- Mount Runs when it is first opened and keep it mounted while the dialog is open. Keep `RunHistoryView` lazy, `readHistory` as the only parser, and the “Run history” and “Draft revisions” labels.
-- `SavedHistory` cannot see requests inside the library and Runs panels. Give both an `onBusyChange(busy)` prop, called with false on unmount, and lock the dialog while it or `useDraftSaves` is busy. Loading a list does not lock it.
-- Export the library panel without its `<details>` from `library/library.tsx`. Remove the wide-menu rule in `shell.css` and the drawer styles.
-
-No server change.
-
-**Outcome** J6, X1 Refresh, X8 storage ([13-game-menu](evidence/studio-desktop-ux/shots/13-game-menu.png), [72-saved-history](evidence/studio-desktop-ux/shots/72-saved-history.png), [75-library](evidence/studio-desktop-ux/shots/75-library.png)). The menu stays short and history is usable on a short desktop.
-
-**Changes for members** Move history out of the menu into the dialog above, with the library and game management apart from it. Keep every existing action, its disabled conditions and its ownership checks. Point `openSavedHistory` in `e2e/studio-panels.ts` at the dialog and a named tab, and update the [README](../../README.md) step that names a revision there.
-
-**Verify** Exercise `saved-history`, `library` and `saved-game-lifecycle.spec.ts` at 720px height with empty and long lists, save conflict, revision comparison/fork/share, account-only results, retry, deletion confirmation, Escape and focus return. Check that a running fork, template save or Keep blocks Escape and Close, and each Name revision reason, Save draft from the dialog, a fork that opens its copy, and the exact bytes against the response. Repeat at 390px with 44px targets. No action bypasses ownership checks.
+- The history dialog keeps one height, scrolls only its panel and reopens on the last tab used while the game stays open. On phones both are sheets over More.
+- Escape and Close leave the menu open beneath and return focus to the opening control, or to the Saved history row. A running request locks the dialog.
+- The dialog’s contents load on demand, to keep Studio’s first load within budget.
+- Name revision shows the first reason that applies, and each revision is a row that opens one at a time.
+- Each run row reads its draft match beside its seeds. Storage details compares reserved bytes with the limit, because the server enforces that figure.
+- “Open another Lines draft” and the “Draft name” field are gone: Studio home and Rename cover them.
 
 ### Slice 9: Clean starter paytables
 
