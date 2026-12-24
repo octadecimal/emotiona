@@ -492,3 +492,10 @@
     margin-inline-start: 28px;
   }
 }
+
+/* Narrower than the approved 390px: the action goes under its text. */
+@media (width <= 360px) {
+  .studio-export-verdict-fact p {
+    flex-basis: calc(100% - 28px);
+  }
+}

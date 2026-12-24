@@ -796,7 +796,6 @@ test("keeps excluded natural observations out of generation and package weights"
   ).toBeVisible();
   await openStage(page, "Export");
   await expect(page.getByText("Mandatory checks passed.")).toBeVisible();
-  const checks = page.locator('[data-tour="export-checks"]');
   await expect(page.getByText("This game has never been saved.")).toBeVisible();
   await Promise.all([
     page.waitForEvent("download", { timeout: 30_000 }),
