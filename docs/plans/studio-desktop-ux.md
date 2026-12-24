@@ -2,17 +2,23 @@
 
 **Status:** proposed
 
-Proposed Dec 20, 2026 from the [desktop critique](evidence/studio-desktop-ux/desktop-ux-critique.md). The owner approved Draft 1 for slices 1, 2, 3, 3a and 4 as written on Dec 20, 2026. Slice status records implementation authorization separately.
+Proposed Dec 20, 2026 from the [desktop critique](evidence/studio-desktop-ux/desktop-ux-critique.md). The owner approved Draft 1 for slices 1, 2, 3, 3a and 4 as written on Dec 20, 2026. Slices 27–32 were proposed Dec 23, 2026 from a [hand-off walk](#hand-off-walk) through generating, saving, reopening and sharing a game. Slice status records implementation authorization separately.
 
 [Planning index](../plans.md) · [Decisions](#decisions) · [Choices and scope](#choices-and-scope) · [Delivery order](#delivery-order) · [Checks](#checks) · [Slices](#slices)
 
-**Goal** A designer can tell what is clickable, what changed and what to do next, from choosing a starter through reopening a finished result. Keep useful figures close together, common edits in view and evidence within reach.
+**Goal** A designer can tell what is clickable, what changed and what to do next, from choosing a starter through reopening a finished result and handing it to someone else. A result made before the first save stays with the game, and no control contradicts its status. Keep useful figures close together, common edits in view and evidence within reach.
 
 ## Why
 
 The critique followed Orchard Free Spins on `e71ebbd2`, saved, optimized with Quick, generated with Standard, analyzed and exported. It found an unexpected game behind New game, apparent failures on untouched starters and completed searches, and a hidden result on reopen. Uneven controls, repeated figures and stretched layouts compound those problems.
 
 Each slice cites finding IDs and filenames from the [screenshots](evidence/studio-desktop-ux/shots/) without the `.png` suffix. These are observations at 1440×900, with extra 1280×720 and 1920×1080 captures for selected views. Preserve Readiness’s verdict and action, Analyze’s chart/table agreement, the paired payout bars, nested rail and Preferences selection treatment.
+
+### Hand-off walk
+
+A walk on Dec 22 and 23, 2026 followed Quick start, search, Analyze, Export, the first save, a reopen in a clean browser and a shared link. It used test accounts at 1440×900 on `2ac3b7a3`, and the live tour on `7f58271a`. No captures are committed. Slices 27–32 state what was observed and mark what was only read in the code.
+
+The walk lost results made before the first save, met controls that contradict their status, got stuck on one unapplied award, and ended sharing in a link that says little to its recipient. The tour promises reels first and shows them last. Keep what worked: a run made after saving reopens correctly, and the tour’s sandbox, Pause, Back, focus handling and docked phone card.
 
 ## Decisions
 
@@ -23,13 +29,20 @@ The linked Draft 1 files preserve the exact review copies, including their origi
 3. **Inspector sub-tabs** (Dec 20, 2026). Use flat, equal-width tabs on a continuous hairline with a 2px mint edge under the active label. Keep shell utility tabs raised and hidden panels mounted and inert.
 4. **Preview and dismissal** (Dec 20, 2026). Reset Preview to Inspector on a stage change unless a jump or tour explicitly targets a panel. Require Apply or Discard before dismissing Inspector with pending Win rules edits, removing the shell’s recovery exception for dismissal only.
 5. **Saved-game history** (Dec 20, 2026). Only the stored game link can establish association. Conflicting revision evidence invalidates that association. Keep revision-only runs available for manual review under existing checks.
+6. **First save keeps its runs** (Dec 23, 2026). The first save links the runs made from that draft to the new game. The stored link stays the only proof of association, so Decision 5 stands. This amends slice 5’s rule, under which a first save left earlier runs unassigned. Requiring a save before the first search was rejected because every Quick start experiment would become a saved game.
+7. **Paytable keeps Apply** (Dec 23, 2026). Show Apply and Discard in the pending-edit notice and the header, as Win rules already does in its heading. Immediate edits were rejected because moving the award slider also locks the award.
+8. **Links share the design only** (Dec 23, 2026). Share links never carry results. Export explains how to send the archive with the `/verify` link.
+9. **Live tour order and naming** (Dec 23, 2026). This plan fixes both. It amends only the placement of Game highlights in [Decision 2 of the live tour plan](live-tour-resequence.md#decisions), and the redesign’s rule that tour order and wording stay.
+10. **Wording needs no mockup** (Dec 23, 2026). Wording-only fixes skip the mockup gate. Layout changes keep it, including the Export verdict and sharing.
 
 ## Choices and scope
 
 Choices in gated slices remain open for review. Decision references without the desktop qualifier refer to the [Studio redesign](studio-redesign.md#decisions). Keep the [style guide](../studio-design/style-guide.md), [game editing model](../studio-design/game.md), [math and export rules](../studio-design/math.md) and [revision guarantees](../studio-design/revisions.md) unless the owner explicitly resolves a conflict. Amend affected guidance with the approved change.
 
 - Prefer shared controls with adoption at the named sites. A global restyle would also change sign-in and the verifier. Screen-by-screen variants would perpetuate the current inconsistencies. Keep tokens and public classes in `styles.css`, shared Studio controls in `stage-kit`, data in the owning model or client and assembly in `studio`. Respect [module layers](../../apps/studio/module-layers.mjs), including CSS-only reuse below the shared controls.
-- The proposal covers desktop Studio. Phone, keyboard-only use, live tour playback, Accounts, the offline verifier and the four showcase starters were outside the critique. Check affected paths for regressions. No general redesign of these surfaces, new gameplay, symbol creation, flow canvas redesign, payout changes, search algorithm changes or archive changes. Any required expansion returns for a separate decision.
+- Slices 1–26 cover desktop Studio. Phone, keyboard-only use, live tour playback, Accounts, the offline verifier and the four showcase starters were outside the critique. Check affected paths for regressions. No general redesign of these surfaces, new gameplay, symbol creation, flow canvas redesign, payout changes, search algorithm changes or archive changes. Any required expansion returns for a separate decision.
+- Slices 27–32 add saving, sharing and the live tour, and cover their 390px states too. They stay in this plan because they change rules that slices 4, 5, 8 and 22 own. They add no save-first step, no results in links and no tour steps.
+- Text marked **Proposed** in slices 27–32 is a choice the owner has not made separately. In an ungated slice, merging this plan approves it. In a gated slice, the mockup review settles it.
 - A gate means the owner reviews the named choice and, for visual work, an interactive mockup of that slice’s states and widths before building. Record confirmed choices with dates and resolve conflicts in a reviewed plan change. Commit each approved mockup at `docs/plans/mockups/studio-desktop-ux/<slice-id>.html`, link it from its slice and remove only satisfied gates. Record implementation authorization separately. The slice PR retires its mockup with its summary.
 
 ## Delivery order
@@ -40,6 +53,7 @@ Choices in gated slices remain open for review. Decision references without the 
 | P1 journeys | Start 6–9 alongside the shared work. Start 5 after 4 supplies reliable saved-game identity. Join 5 and 6 in Generate and exercise reopening after a fresh search. |
 | Stage work | Prefer 10 next, then 12–21 by surface. These and 22–25 can use existing fixtures independently. Start 11 after 4 for the shared metadata reader. Join history labels, recovery, rail and links in one saved-game walkthrough. |
 | Layout | Test 26 against current panels independently. Integrate after their content changes and repeat the width checks. |
+| Hand-off | Start 27, 28, 30 and 32 in parallel. 27 is the first milestone: a run made before the first save belongs to the game. Integrate 28 after 27 in Generate, then 28a. Review the 29 and 31 mockups together because both change Export. |
 
 Only `Depends on` expresses a required prior merge. Each slice owns its named behavior, tests and affected tour targets. Coordinate edits to shared files including `studio/production.ts`, `studio/host.tsx`, styles and tour fixtures in integration.
 
@@ -49,8 +63,12 @@ Only `Depends on` expresses a required prior merge. Each slice owns its named be
 | --- | --- |
 | Actions and status | 1 owns the shared treatment and its listed call sites. 8 owns Refresh, 12 owns the Open cue, 16 owns Features actions and 17 owns feasibility status. |
 | Choice controls | 2 owns the common selection treatment and its listed sites. 6 owns Generate budget cards, 10 owns Optimize tuning choices and 20 owns the mode picker. Use the guide’s existing classes until the common control is available. 3 owns sub-tabs, 3a the shell reset. |
-| History | 4 owns the response, reader, shared types and data adapter. 8 owns the history surface, 5 selection and Generate rows, 11 display names. Recheck all against the same contract fixtures. |
+| History | 4 owns the response, reader, shared types and data adapter. 8 owns the history surface, 5 selection and Generate rows, 11 display names. Recheck all against the same contract fixtures. 27 owns linking and which game each run is said to belong to. 28 owns the match status and actions in Generate, and 28a expiry and Keep on its rows. 8 moves the results of 27 unchanged. |
 | Rail | 13 owns the Targets percentage in `stageMetas` and figure placement. 23 owns completion evidence and marks in `stage-state.ts`. 24 owns navigation history. |
+| Export | 29 owns the Readiness verdict, the save row, the download action and where a mismatch appears. 31 owns the instructions for sending an archive. 22 owns the PAR sheet, replay and remaining notes. |
+| Pending edits | 30 owns the notice, header and phone actions for every pending edit. 14 and 15 own the fields inside each inspector. |
+| Sharing | 31 owns the share action, link and recipient view. 8 owns where the rest of saved history goes and leaves sharing where 31 puts it. |
+| Tour and Home | 32 owns tour order, names and wording. 24a owns the launcher and 12 the Home layout. Both use 32’s names. |
 
 [PR #545](https://github.com/octadecimal/emotiona/pull/545) merged at `83bb5df1`. Slice 1 preserves its Apply warnings and shortfall recovery. Reconcile the mockups for 5, 6, 10, 17, 18 and 24a against the merged feasibility, shortfall, Optimize, Targets synthesis and tour changes before approval. Preserve the fixes and `targets-volatility-synthesis` coverage without duplicating them.
 
@@ -71,9 +89,10 @@ Jump to a journey or surface.
 | Shared controls | [Actions and status](#slice-1-recognizable-actions-and-honest-status) · [Choices](#slice-2-one-treatment-for-single-choices) · [Inspector tabs](#slice-3-inspector-tabs-that-follow-the-task) · [Preview reset](#slice-3a-return-to-inspector-on-stage-change) |
 | Start or return | [New game](#slice-7-choose-and-name-a-new-game) · [Home](#slice-12-home-for-new-and-returning-designers) · [History](#slice-8-saved-history-outside-the-menu) · [Run names](#slice-11-recognizable-run-names) |
 | Game | [Starters](#slice-9-clean-starter-paytables) · [Overview and Symbols](#slice-13-game-overview-summaries-and-symbols) · [Reels and Paytable](#slice-14-reels-and-paytable-inspectors) · [Paylines and Win rules](#slice-15-paylines-and-win-rules) · [Features](#slice-16-features-and-wager-controls) · [Theme](#slice-19-theme-controls-and-preview) · [Mode](#slice-20-labelled-game-mode) |
-| Targets to Generate | [Feasibility](#slice-17-feasibility-beside-continue) · [Mix](#slice-18-read-and-lock-the-payout-mix) · [Optimize](#slice-10-optimize-before-and-after-a-run) · [Search](#slice-6-separate-search-completion-from-replay) · [Run identity](#slice-4-identify-saved-game-runs-reliably) · [Reopen](#slice-5-reopen-on-a-usable-result) |
+| Targets to Generate | [Feasibility](#slice-17-feasibility-beside-continue) · [Mix](#slice-18-read-and-lock-the-payout-mix) · [Optimize](#slice-10-optimize-before-and-after-a-run) · [Search](#slice-6-separate-search-completion-from-replay) · [Run identity](#slice-4-identify-saved-game-runs-reliably) · [Reopen](#slice-5-reopen-on-a-usable-result) · [Match status](#slice-28-generate-says-whether-its-result-is-current) · [Expiry](#slice-28a-see-and-stop-a-result-expiring) |
+| Save and hand off | [First save](#slice-27-the-first-save-keeps-its-runs) · [Pending edits](#slice-30-a-way-out-of-every-pending-edit) · [Export verdict](#slice-29-an-export-verdict-that-agrees-with-its-button) · [Sharing](#slice-31-share-a-game-and-send-its-evidence) |
 | Results | [Analyze](#slice-21-analyze-evidence-and-next-steps) · [Export](#slice-22-export-details-and-first-visible-replay) · [Playtest](#slice-25-playtest-space-shortcut) |
-| Shell | [Stage marks](#slice-23-stage-marks-backed-by-evidence) · [Links](#slice-24-section-links-and-browser-history) · [Tours](#slice-24a-tour-entry-without-a-second-rail) · [Wide layouts](#slice-26-use-wide-desktops-without-stretching-rows) |
+| Shell | [Stage marks](#slice-23-stage-marks-backed-by-evidence) · [Links](#slice-24-section-links-and-browser-history) · [Tours](#slice-24a-tour-entry-without-a-second-rail) · [Live tour](#slice-32-a-live-tour-that-starts-where-it-says) · [Wide layouts](#slice-26-use-wide-desktops-without-stretching-rows) |
 
 ### Slice 1: Recognizable actions and honest status
 
@@ -441,3 +460,162 @@ Decision 41 aligns Spin and Skip with the [offline verifier’s separate handler
 **Changes for members** Try a roughly 1100px reading width for wide tables and forms in Targets, Symbols, Paytable and Analyze. Starting around 1600px viewport width, use available workspace width after rail, inspector and gutters to place presets and feasibility beside the mix, or share bar and notes beside Symbols. Stack when either panel would crowd its content. [Preferences Decision 2](studio-preferences.md#decisions) preserves Full width as the default. A fixed panel cap could make that choice indistinguishable from Centered. Compare a cap on individual panels inside a full-width workspace with limiting only the span between columns. Preserve the saved preference and default, local scrolling in wide matrices and chart/table alignment. Avoid a global shell cap.
 
 **Verify** Check the transition on either side of 1600px as well as the common widths, both rail states and both preferences. Run `preferences`, `targets-preview`, `symbols-preview` and `analysis` with long labels, expanded checks and high precision. Confirm logical reading order, no page overflow or inaccessible actions and no duplicated controls.
+
+### Slice 27: The first save keeps its runs
+
+- **Status:** proposed
+
+**Outcome** A run made before the first save belongs to the saved game, in every browser (Decision 6). Observed: Quick start, search, Analyze, Export, then Save stores the run with no game. A clean browser then locks Analyze and Export, and Generate says no saved result matches while listing the matching row as “Account run”.
+
+**Changes for members** After the first save, Home shows the game as Generated, a clean browser opens on its result, and Export can include the visual kit. Deleting the game now also deletes those runs, their bookmarks and their packages.
+
+**Proposed: which runs qualify**
+
+- Studio keeps, in memory for each open draft, the ID of every search and sweep point that draft submits while it has no saved game. A run derived from a listed run joins the list: more seeds, reclassified buckets, refined weights or diversity.
+- Leave out Optimize jobs, tour runs, runs only picked from Saved results, and a live search resumed from another draft. Never infer a link from matching math.
+- The server links a listed run only if it belongs to the caller, is not a tour run, is queued, running, paused or still available, and has neither a stored link nor a saved revision. It skips anything else without failing the save, and never moves a run from one game to another.
+
+**Proposed: how the link is made**
+
+- The first draft write carries the list as an optional `saveVersionedDraft` field, accepted only at draft version 0 and capped at the 64 jobs an account can retain. Omit it when empty, because the [protocol](../../crates/emotiona-api/src/games/revision_protocol.rs) rejects unknown fields and ordinary saves should keep their shape.
+- Link the runs in the same transaction as the draft, under the same operation ID, and return the linked IDs. Creating the game and writing its draft stay two calls. If the second fails, nothing is linked until the retry.
+- A retry resends its original list, because the receipt covers the whole request. A later attempt with changed edits is a new operation with a fresh list.
+- A run already queued or running at save is linked and finishes in the game. If its submission is still in flight, send its ID in a second owner-only link action, with the same checks, once the server accepts it.
+- A resent search repeats its original request, including whether it named a game. In `enqueue_run_for_game` in the [job store](../../crates/emotiona-api/src/jobs/store.rs), a request that names no game must return its existing run even if a save has since linked it. Today that is a conflict. Naming a different game stays a conflict.
+- Later runs derived from a linked run inherit its game, as they do now.
+
+**Limits to keep and state**
+
+- Linking changes no quota, reservation, expiry or bookmark. Runs stay owner-only, including when the game is public. Closing or reloading the tab before saving loses the list. Those runs stay account runs until they expire. Do not backfill older runs.
+- An archived or deleted game accepts no links, and duplicates, forks, copies of a shared revision and “save as new game” start with no runs and claim none.
+- Change the delete dialog, which promises that “Pre-save runs” stay intact, to say that runs made before the first save are deleted with the game.
+
+**Saved history** [Run history](../../apps/studio/src/studio/run-history.tsx) reads the revision’s game, so it calls every run without one “Account run · no saved game”, including runs linked to this game. Use the stored link and Generate’s labels: This game, Other game and Account run. Show “No generation runs for this draft yet” only when none is linked. This amends slice 4’s rule that kept revision provenance for the filter and label. Keep revision-only runs available for manual review. After the save, refresh history and Export readiness in place, keeping the current selection.
+
+**Verify** Add `studio-save-journey.spec.ts`, since no spec covers this path. At 1440×900 and 390px, run Quick start, search, Analyze, Export and Save, then reopen in a new browser context. Expect Generated on Home, an unlocked Analyze and Export, an available visual kit, and “This game” in both lists. Test the server for another owner’s, already linked, revision-linked, tour, expired and unknown IDs, an over-long list, a replayed save, a failed draft write, and a save during a running, paused or in-flight search. Test extension after save, the resend conflict, and deletion with bookmarks and packages. Update the delete-dialog assertion in `saved-history.test.tsx` and the labels in the run history tests.
+
+### Slice 28: Generate says whether its result is current
+
+- **Status:** proposed
+
+**Outcome** Generate’s badge, header and rows describe the draft as it is now. Observed: changing a Targets preset after a run leaves “Matching result” and offers only Budget and Analyze result. The rail’s Generate tick clears correctly. A finished run’s row says “Running” until the panel reopens. Finished vessels read “Filling” under “Quotas filled”.
+
+**Changes for members** After an edit that changes the math or payout plan, the result is marked as earlier and Search again becomes the main action. Undoing the edit restores the match.
+
+The slice covers:
+
+- Compare the selected run with the draft on every committed edit, using the check in [stage state](../../apps/studio/src/studio/shell/stage-state.ts) that already drives the rail. Selection sets `linkedMatch` once and never rechecks it. While checking, show neither a match nor a mismatch.
+- **Proposed** status for a mismatch: “Earlier version”, with “This result is from an earlier version of this game. Search again to update it.” Keep the selection and its evidence.
+- **Proposed** actions: when the result does not match, Search again is primary and Analyze result secondary. When it matches, keep slice 5’s order. This narrows slice 5’s rule to matching results. The header after a run in the same session lacks Search again altogether, although the saved-result header has it. Add it in the existing slot. Phones show only the primary action, so a mismatch must make that Search again. Analyze stays reachable from the stage bar.
+- Refresh history when a search finishes, fails, pauses or stops, so its row changes in place.
+- **Proposed** wording: use “Filling” only while a search or its replay runs. Afterward say “Full”, “Minimum met” or “Below minimum”, in vessels, phone rows, the bucket inspector and screen-reader text. Remove “~15s choreographed demo” from the idle page.
+
+This changes wording and button order within existing slots, so it needs no mockup under Decision 10. Slice 23 still owns stage marks.
+
+**Verify** In `generation-service`, `live-generation` and `full-workflow`, finish a run, change a preset, undo, redo and search again, at 1440×900 and 390px. Cover a locked award, an edit during a search, a wager change, a result from another game, shortfall, pause and Stop. The badge, header and rail must agree after each step. Update expectations that Analyze stays primary after an edit, and any that read “Filling” on a finished run.
+
+### Slice 28a: See and stop a result expiring
+
+- **Status:** proposed
+- **Gates:** Owner approves the Saved results mockup, including the Keep action, the expiry wording and what Home says once every result has expired.
+
+**Outcome** Nobody loses a result to a deadline they never saw. Generate’s rows show no deadline of their own, only “24h retention” above the list. The bookmark that prevents expiry exists only in Saved history. Read in the code, not observed: once a game’s unbookmarked results expire, Home returns it to Draft.
+
+**Changes for members** Propose an expiry such as “Expires in 5 hours” on each unbookmarked row, and a Keep action that sets the same bookmark as Saved history. A kept row says so and can be released. Explain that bookmarks still count toward storage. On Home, propose telling an expired result apart from a game that never had one. Change no retention period or quota.
+
+This is separate from 28 because it adds controls to the rows. Slice 8 keeps the bookmark in Saved history, and slice 12 the Home table layout.
+
+**Verify** In `generation-service`, `saved-history` and `welcome`, keep and release a result from either place, let an unkept one expire, and hit the storage limit. Check failure and retry, a row that expires while open, the Home state afterward, and 390px touch targets.
+
+### Slice 29: An Export verdict that agrees with its button
+
+- **Status:** proposed
+- **Gates:** Owner approves the Readiness mockup on desktop and phone, including the verdict wording, the combined save and download action, and the mismatch placement.
+
+**Outcome** The verdict, its cause and the button tell one story. Observed: an unsaved draft shows “Verified · Mandatory checks passed” beside a disabled “Verify and download”. The cause is the sixth row. After the payout plan changes, the headline stays “Verified” and the notice is last on the page.
+
+**Changes for members** Keep the evidence result, add whether it can be downloaded and whether it matches the draft, and put the reason beside the button. The [verdict](../../apps/studio/src/export/readiness.tsx) reads only the run’s own checks. The mockup should propose these states:
+
+| State | Proposed verdict | Proposed action |
+| --- | --- | --- |
+| Saved and matching | Verified | Verify and download |
+| Never saved, or unsaved edits | Verified · Save to download | Save and download |
+| Payout plan changed since the run | Verified for an earlier plan | Download the earlier result, or go to Generate |
+| Math changed since the run | Verified for an earlier version | Download the earlier result, or go to Generate |
+| Save conflict or pending edit | Verified, with the blocker | Resolve that blocker first |
+| Checks missing or failed | Incomplete or Invalid, as now | Go to Generate |
+
+Save and download runs the normal save, then the existing server check and download. If the save fails, do not download. If the check fails, keep the save and offer Retry. The rule that a download needs a saved draft stays, as do all [checks before download](../studio-design/math.md#required-checks-before-download). Move the mismatch notice beside the verdict. Never say a mismatched result verifies the current draft.
+
+**Verify** In `feature-export`, `generation-service` and `showcase-starters`, take each state through desktop and the phone dock. Test a failed save, a conflict, a repeated click and undo back to a match. `feature-export` expects “Verified” with “Draft not saved” and a disabled download until Save. Replace that with the combined action. Reopen the downloaded package. With 27, a first save made here must also link the run.
+
+### Slice 30: A way out of every pending edit
+
+- **Status:** proposed
+
+**Outcome** Every unapplied edit can be finished or dropped from where it blocks. Observed: one nudge of a paytable award disables Continue, Playtest and every Targets control. The notice says “Return to Game to finish the unapplied edit.” and offers nothing to press.
+
+**Changes for members** The notice shown on other stages gains Apply and Discard, and the header of the edit’s own stage shows the same pair (Decision 7). This reuses the Win rules treatment that slice 3a shipped, so it needs no new mockup.
+
+**Proposed** treatment for each kind of pending edit, covering every owner in Studio today:
+
+| Pending edit | Actions |
+| --- | --- |
+| Paytable award | Apply with the label its policy already gives, such as “Apply & lock” · Discard |
+| Paytable default increment, reel frequencies, independent weights and symbol settings | Apply with the label already on the form · Discard |
+| Win rules | Keep its actions and add them to the notice on other stages |
+| Invalid value in the Targets mix | Discard only, restoring the last valid value. Valid values already apply at once |
+
+The slice covers:
+
+- Each editor registers its own apply and discard alongside `setPending`. The [shell](../../apps/studio/src/studio/shell.tsx) calls them and never duplicates validation. Today only Win rules offers both, and the Targets mix registers no discard.
+- A successful Apply is one undo step, keeps the current stage and clears the notice. A rejected one opens the field with its error, focuses it and keeps the edit. Discard restores the last applied value without an undo step.
+- Give the other editors the protection Win rules has: the inspector stays mounted, dismissal waits for a choice, and rotating keeps the edit. This extends Decision 4 beyond Win rules.
+- On phones, use the existing places: below the field inside the sheet, or in the dock when the sheet is closed. Keep 44px targets.
+- Name the edit in the notice, accessible label and help text, which now mention only Win rules and Priority. Point the “before starting a tour” message at the same actions.
+
+**Verify** In `lines-journey`, `reels-preview`, `symbols-preview`, `targets-preview`, `paths-preview` and `shell`, apply and discard each kind from its own stage and from another, at 1440×900 and 390px. Cover out-of-range input, a mode change, undo, Back, rotation, Save and a tour start. Update the notice text in `paytable.test.tsx`. Keep `paytable-apply` and other tour targets working in `tour`.
+
+### Slice 31: Share a game and send its evidence
+
+- **Status:** proposed
+- **Gates:** Owner approves the sharing, recipient and Export mockup on desktop and phone, including where Share lives and which owner identity a recipient sees.
+
+**Outcome** Sharing is one visible action that ends with a copied link, and the recipient knows what they received and from whom. Observed: the designer must name a revision, choose it, share it and confirm, then gets a link with no copy button. The recipient sees “Shared revision · v1”, and the copy is a game titled “v1”.
+
+**Changes for members** Propose a Share action for saved games that opens a dialog:
+
+- Name and share the current version in one step, or pick an existing revision. Unsaved, pending and archived games explain what to do first.
+- Say who can open the link, and that it holds the design and artwork, not results (Decision 8). Keep the confirmation before a game becomes public, including its notice about original Studio results.
+- Show the link with Copy link and its feedback, and a selectable link if copying is blocked. Keep Stop sharing and Make private, and their effects.
+
+For the recipient, show the game’s name, revision and owner before they copy, with a sentence that results are not included. Propose showing the owner’s username. The [public games list](../../crates/emotiona-api/src/games/store/read.rs) already returns title and username to signed-in members, but a shared revision returns neither, so its response must add them. Return them only while the revision is shared, and never an email. Title the copy after the game and keep the revision name as its origin.
+
+In Export, explain how to send evidence: download the archive, send the file, and send the `/verify` link. Name the three identities to compare in both places: math, payout plan and run hash. Use one set of names, since Export says “Frozen payout plan” where the verifier says `planHash`. Any verifier wording change is part of this review. Do not build a combined link or upload archives.
+
+**Verify** In `saved-history`, `saved-game-lifecycle.spec.ts` and `consumer-verifier.spec.ts`, use two accounts to share, copy, revoke, reopen a revoked link and make the game private. Cover a lost response, blocked clipboard, long names, a rename after sharing and an archived game. Confirm a recipient never receives runs or an email. Check that the copy has the game’s name and no runs. Follow the Export instructions with a real archive and match all three identities. Repeat at 390px.
+
+### Slice 32: A live tour that starts where it says
+
+- **Status:** proposed
+
+**Outcome** The tour follows the workflow it promises, with one name (Decision 9). Observed: Home promises “See a game go from reels to export”, but Game comes last. The tour is also called Quick tour and Guided tour. Home is also called Welcome.
+
+**Changes for members** **Proposed** order, moving only the five Game steps: Playtest (1 step), Game (5), Targets (2), Optimize (3), Generate (3), Analyze (5), Export (2), then the closing card. The opening on Playtest, the 21 steps and the length of about two minutes stay as decided on Dec 18, 2026.
+
+The move has these consequences in the [tour steps](../../apps/studio/src/tour/quick-tour.ts):
+
+- Playtest exits to Game, the last Game step to Targets, and the last Export step to the closing card. Recompute each step’s `remainingSeconds` as the time from that step to the end.
+- Reset the sandbox draft when Targets opens, so Game’s demo edits do not change later steps. Optimize already replaces the draft, and Generate resets it. Returning to Game with Back must still work. The first step’s recovery button becomes “Skip to Game”.
+- Explore sandbox takes its landing from the last step, so it would open Export · Package. **Proposed:** open Game · Overview instead, because exploring starts with editing. Playtest this pool still plays the verified pool, and Analyze and Export still use the search made in Generate.
+
+**Proposed** names and wording:
+
+- “Live tour” everywhere for this tour, including the closing card, status label and errors. Section tours are called by their section, and the longer walk is the “Full tour”. Rename no internal IDs.
+- “Studio home” for the place, replacing “Welcome” in the tour, the unsaved-changes prompt and the update notice. Keep “Your games” as the page heading.
+- Replace jargon such as “holdout-verified champions” and “pool diversity fitting” with what the viewer sees, and rewrite the closing summary in the new order.
+- Change the sign-in carousel’s “Genetic” label to “Optimize”. Replace the empty list’s offer to “let the tour build one while you watch”, since the tour keeps nothing. Say “Start from a template below, or watch the live tour.”
+
+No layout changes, so no mockup is needed. Update the [tour guide](../studio-design/guided-tour.md) and the tour line in the [Studio design guide](../studio-design/README.md).
+
+**Verify** Run `tour` through all 21 steps with autoplay, Next, Back and reduced motion, at 1440×900 and 390px, including a failed first run, a pending edit and each closing action. Update the step order, numbers, targets and names in `catalog.test.ts`, `controller.test.tsx` and `studio-tour.spec.ts`, and names in the Home, sign-in and release update tests. Check that nothing visible still says Quick tour, Guided tour or Welcome for these. Confirm that the tour leaves the member’s drafts and runs untouched.
