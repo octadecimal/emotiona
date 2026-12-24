@@ -57,7 +57,7 @@ Choices in gated slices remain open for review. Decision references without the 
 | P1 journeys | Start 6–9 alongside the shared work. Start 5 after 4 supplies reliable saved-game identity. Join 5 and 6 in Generate and exercise reopening after a fresh search. |
 | Stage work | Prefer 10 next, then 12–21 by surface. These and 22–25 can use existing fixtures independently. Start 11 after 4 for the shared metadata reader. Join history labels, recovery, rail and links in one saved-game walkthrough. |
 | Layout | Test 26 against current panels independently. Integrate after their content changes and repeat the width checks. |
-| Hand-off | Start 27, 28, 30 and 32 in parallel. 27 is the first milestone: a run made before the first save belongs to the game. Integrate 28 after 27 in Generate, then 28a. Merge 29 before 31, since both change Export and 31’s mockup shows 29’s verdict as context. |
+| Hand-off | Start 27, 28, 30 and 32 in parallel. 27 is the first milestone: a run made before the first save belongs to the game. Integrate 28 after 27 in Generate, then 28a. Merge 28a before 8, which moves its expiry and Keep line into the new history dialog. Merge 29 before 31, since both change Export and 31’s mockup shows 29’s verdict as context. |
 
 Only `Depends on` expresses a required prior merge. Each slice owns its named behavior, tests and affected tour targets. Coordinate edits to shared files including `studio/production.ts`, `studio/host.tsx`, styles and tour fixtures in integration.
 
@@ -67,7 +67,7 @@ Only `Depends on` expresses a required prior merge. Each slice owns its named be
 | --- | --- |
 | Actions and status | 1 owns the shared treatment and its listed call sites. 8 owns Refresh, 12 owns the Open cue, 16 owns Features actions and 17 owns feasibility status. |
 | Choice controls | 2 owns the common selection treatment and its listed sites. 6 owns Generate budget cards, 10 owns Optimize tuning choices and 20 owns the mode picker. Use the guide’s existing classes until the common control is available. 3 owns sub-tabs, 3a the shell reset. |
-| History | 4 owns the response, reader, shared types and data adapter. 8 owns the history surface, 5 selection and Generate rows, 11 display names. Recheck all against the same contract fixtures. 27 owns linking and which game each run is said to belong to. 28 owns the match status and actions in Generate but not the rail’s tick, and 28a expiry and Keep on its rows. 8 moves the results of 27 unchanged. |
+| History | 4 owns the response, reader, shared types and data adapter. 8 owns the history surface, 5 selection and Generate rows, 11 display names. Recheck all against the same contract fixtures. 27 owns linking and which game each run is said to belong to. 28 owns the match status and actions in Generate but not the rail’s tick, and 28a the expiry and Keep line on its rows and in Saved history. 8 moves the results of 27 and that line unchanged. |
 | Rail | 13 owns the Targets percentage in `stageMetas` and figure placement. 23 owns completion evidence and marks in `stage-state.ts`. 24 owns navigation history. |
 | Export | 29 owns the Readiness verdict, the save row, the download action and where a mismatch appears. 31 owns the Send this result panel and the identity names. 22 owns the PAR sheet, replay and remaining notes. |
 | Pending edits | 30 owns the notice, header and phone actions for every pending edit. 14 and 15 own the fields inside each inspector. |
@@ -207,15 +207,40 @@ Rules:
 
 ### Slice 8: Saved history outside the menu
 
-- **Status:** proposed
+- **Status:** in progress
+- **Depends on:** Slice 28a
 - **Merge:** on green
-- **Gates:** Owner chooses dialog or inspector and approves the history and storage mockup.
+
+Picked for a build by the user on Dec 24, 2026. The user delegated the open choices that day and chose a dialog over the inspector. The [history mockup](mockups/studio-desktop-ux/8.html) is the result; its names, figures and times are sample data.
+
+- Saved history is one dialog with three `SegmentedTabs` in the flat sub-tab style: Draft steps, Revisions and Runs. It keeps one height on every tab, and only the panel scrolls. It opens on Draft steps, then on the last tab used while the game stays open. On phones it is a sheet over the More sheet.
+- The desktop menu reads Save draft, Saved history, Personal library, then Rename, Duplicate, Archive and Delete permanently, then the rest as today. It stays 280px wide with no gap below Delete permanently. In the phone More sheet, Saved history and Personal library follow Share, and a Manage game row expands to the same four actions. A never-saved game offers what the desktop menu offers now: Rename and a disabled Duplicate as new draft.
+- Remove “Open another Lines draft”, which Studio home already does, and the “Draft name” field, which Rename already covers before the first save.
+- Personal library opens its own dialog with today’s controls and no second disclosure. Studio home keeps its “Personal library” disclosure. If the library finds the game deleted, close the dialog so the menu shows the recovery choices.
+- Name revision shows one reason under the field, the first that applies: “This game was deleted elsewhere.”, “Restore this game to name a revision.”, “Resolve the save conflict first.”, “Apply or discard the pending edit first.” or “Save your changes first.” with Save draft. Otherwise it reads “Names version 12, the last saved draft.” Connect it with `aria-describedby`.
+- Each revision is a row with its name, saved version, date and a Shared chip. One opens at a time and holds Compare with current draft, the comparison, Fork name and Fork revision. Opening a row replaces the old picker and remembers the choice in the same preference. A row whose date is 0 omits it. Sharing stays in the Share dialog.
+- Compare with latest saved draft stays in the menu and opens the dialog on Revisions with that comparison first.
+- A never-saved game shows “Save this game to name a revision.” or “Save this game to see its runs here.” with Save draft. A deleted game shows “This game was deleted elsewhere.” on both tabs.
+- Each run row shows its label, a This game, Account run or Expired chip, its seeds and match, and 28a’s line. The match reads “Matches this draft”, “Math matches, no saved targets”, “Targets changed”, “Math changed” or “Draft match unknown”. An expired run reads “Replay and export are unavailable” instead. Opening the row shows today’s full sentences and identities.
+- Refresh is a secondary button that keeps “Refresh run history” as its accessible name. Loading shows a skeleton. A failed refresh keeps the rows already loaded and says “Run history could not be loaded. Check your connection, then refresh.”
+- Storage details closes the Runs tab, collapsed, with “13.1 of 64 MiB reserved” in its summary. It lists Reserved, Stored, Your limit and Limit for everyone here in KiB or MiB to one decimal, each with its exact bytes. Compare reserved bytes with the limit, because the server enforces that figure.
+
+Shell contracts:
+
+- Open both dialogs from `SavedHistory` as `ShareFrame` does: a Radix portal with `data-studio-dialog` on the overlay and content. The menu or sheet stays open beneath, because its outside-click handler already ignores that attribute. Escape and Close dismiss only the dialog and return focus to the row that opened it. Keep the dialog open while a request runs.
+- Give `ShareFrame` an optional class and a Close button rather than adding a second frame. The Share dialog keeps its look and its Cancel button.
+- Render `DraftHistorySlot` in Draft steps only, and keep `useDraftMenuLayout` in `SavedHistory`, so the steps never return to the menu. `useDraftSaves` receives `show` while the history dialog is open instead of `show && menuOpen`.
+- Show the `useDraftSaves` error in the open dialog, or in the menu when none is open, never in both.
+- Mount Runs when it is first opened and keep it mounted while the dialog is open. Keep `RunHistoryView` lazy, `readHistory` as the only parser, and the “Run history” and “Draft revisions” labels.
+- Export the library panel without its `<details>` from `library/library.tsx`. Remove the wide-menu rule in `shell.css` and the drawer styles.
+
+No server change.
 
 **Outcome** J6, X1 Refresh, X8 storage ([13-game-menu](evidence/studio-desktop-ux/shots/13-game-menu.png), [72-saved-history](evidence/studio-desktop-ux/shots/72-saved-history.png), [75-library](evidence/studio-desktop-ux/shots/75-library.png)). The menu stays short and history is usable on a short desktop.
 
-**Changes for members** Prefer a focused dialog with scrollable Draft steps, Named revisions and Runs row lists. Separate Personal library and game management from history, preserve sharing and remove the gap below Delete permanently. Explain name and save prerequisites beside Name revision. Put measured, reserved, per-account and installation figures in Storage details with human units and exact values available. Make Refresh run history a secondary action. Keep retention, expiry, bookmark and verification visible where relevant. Use the existing history inputs for layout tests and keep parsing in 4’s adapter when it lands.
+**Changes for members** Move history out of the menu into the dialog above, with the library and game management apart from it. Keep every existing action, its disabled conditions and its ownership checks. Point `openSavedHistory` in `e2e/studio-panels.ts` at the dialog and a named tab, and update the [README](../../README.md) step that names a revision there.
 
-**Verify** Exercise `saved-history`, `library` and `saved-game-lifecycle.spec.ts` at 720px height with empty and long lists, save conflict, revision comparison/fork/share, account-only results, retry, deletion confirmation, Escape and focus return. No action bypasses ownership checks.
+**Verify** Exercise `saved-history`, `library` and `saved-game-lifecycle.spec.ts` at 720px height with empty and long lists, save conflict, revision comparison/fork/share, account-only results, retry, deletion confirmation, Escape and focus return. Check each Name revision reason, Save draft from the dialog, a fork that opens its copy, and the exact bytes against the response. Repeat at 390px with 44px targets. No action bypasses ownership checks.
 
 ### Slice 9: Clean starter paytables
 
@@ -516,17 +541,34 @@ Rules:
 
 ### Slice 28a: See and stop a result expiring
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
-- **Gates:** Owner approves the Saved results mockup, including the Keep action and expiry wording.
+
+Picked for a build by the user on Dec 24, 2026. The user delegated the open choices that day. The [Saved results mockup](mockups/studio-desktop-ux/28a.html) is the result; its results are sample data.
+
+- Each available run with a result gets one line under its label: its expiry on the left, Keep on the right. Other runs get neither, including running, paused, expired and tour runs.
+- An unkept run reads “Expires in 5 hours”, rounded down, then “Expires in 42 minutes”, then “Expires in less than a minute”. Use “1 hour” and “1 minute” in the singular. Under an hour it takes the attention color. The exact time is in the tooltip, and in Details as “Expires”.
+- A kept run reads “Kept until you release it” with Release. Its Details row reads “Expires if released” with the exact time, or “At once” when that time has passed.
+- Releasing a kept run whose deadline has passed, or is under a minute away, deletes it at once, because the server expires results in the same request. Ask in place first: “This result is past its 24 hours. Releasing it deletes it now.” with Cancel and Delete result. With under a minute left, the first sentence reads “This result expires in less than a minute.” Focus moves to Cancel, and Cancel or Escape returns it to Release. Any other release needs no confirmation.
+- “Results expire 24 hours after a search ends unless you keep them. Kept results still count toward your storage.” replaces “24h retention” in Generate. Saved history shows the first sentence in place of “Unbookmarked results expire after 24 hours.” and leaves storage to its own figures. The empty text drops “for 24 hours”.
+- The button reads Keeping… or Releasing… and is disabled while its request runs. A failure shows “Could not keep this result. Try again.” or “Could not release this result. Try again.” under that row, and pressing again retries. A 404 while keeping shows “This result has already expired.” and refreshes the list.
+- The browser clock only words the line. A row becomes Expired when the server says so. Refresh the list at the earliest deadline, then once a minute while a passed deadline still shows as available, and when a hidden page returns.
+- Saved history shows the same line and confirmation. Keep and Release replace Bookmark result and Remove bookmark there.
+- Name each button with its run, such as “Keep 100 seeds · 3:02 PM”. The buttons are 28px high on desktop and 44px at 390px.
+
+Contracts:
+
+- Reuse `POST /api/generation/history/{id}/bookmark` with `{ owner, keep }`, and `expires` and `bookmarked` from `HistoryRun`. No server change.
+- Move that request into `runs/history.ts` as `setRunKept(owner, id, keep)`. Add `keepRun(id, keep)` to the generation selection, absent for memory storage. It sends the request, updates `bookmarked` on the matching `historyRuns` entry, raises a change count and calls `refreshHistory`. `RunHistory` uses `keepRun` and reloads when the count changes, so either place updates the other.
+- Put the line, its wording and the confirmation in one component in `runs`, which may not import `stage-kit`. Generate and Saved history both render it. One timer per list updates only these lines.
 
 **Outcome** Nobody loses a result to a deadline they never saw. Generate’s rows show no deadline of their own, only “24h retention” above the list. The bookmark that prevents expiry exists only in Saved history.
 
-**Changes for members** Propose an expiry such as “Expires in 5 hours” on each unbookmarked row, and a Keep action that sets the same bookmark as Saved history. A kept row says so and can be released. Explain that bookmarks still count toward storage. Change no retention period or quota. Slice 8 keeps the bookmark in Saved history.
+**Changes for members** Show the expiry and Keep in Generate and use the same words in Saved history. Change no retention period or quota. Slice 8 moves the line into its history dialog.
 
 Home still returns a game to Draft once its results expire. Saying “expired” there would need a new stored marker, because expired history keeps only 256 rows per account, so it is out of scope.
 
-**Verify** In `generation-service` and `saved-history`, keep and release a result from either place, let an unkept one expire, and hit the storage limit. Check failure and retry, a row that expires while open, and 390px touch targets.
+**Verify** In `generation-service` and `saved-history`, keep and release a result from either place and see the other agree, let an unkept one expire, and hit the storage limit. Check failure and retry, a row that expires while open, a 404 on Keep, and both answers to the past-deadline confirmation. Check the wording at 60 minutes, 59 minutes and 59 seconds, and a browser clock that is an hour off. Repeat at 390px with 44px targets. Update the bookmark steps in `saved-game-lifecycle.spec.ts`.
 
 ### Slice 29: An Export verdict that agrees with its button
 

@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Slice 8 · Saved history outside the menu</title>
+<style>
+:root { --card:#131923; --canvas:#0b0f16; --input:#0c111a; --raised:#1a2230; --raised-hover:#232d3d; --row-hover:#161d29; --chrome:#0e131b; --line:#252d39; --line-strong:#364557; --fg:#f1f5fc; --secondary:#bcc7d8; --muted:#a5b6cc; --action:#68e5ca; --action-ink:#092622; --action-soft:#203b3d; --warning:#ffc384; --warning-soft:#382925; --danger:#ff8f9c; --body:13px; --control:32px; --row:40px; color-scheme:dark; }
+* { box-sizing:border-box; }
+body { margin:0; padding:24px; background:#05070a; color:var(--fg); font:14px/1.45 "Inter Variable",Inter,system-ui,sans-serif; font-variant-numeric:tabular-nums; }
+h1 { margin:0; font-size:20px; }
+.intro { max-width:96ch; margin:6px 0 0; color:var(--secondary); }
+.pick { display:inline-flex; align-items:center; gap:8px; margin:16px 0; color:var(--secondary); }
+.frames { display:flex; flex-wrap:wrap; align-items:flex-start; gap:24px; }
+.frame { position:relative; overflow:hidden; border:1px solid var(--line-strong); background:var(--canvas); font-size:var(--body); }
+.frame :is(p,ul,ol,dl,dd,h2,h3) { margin:0; padding:0; list-style:none; }
+.phone { --body:14px; --control:44px; --row:56px; }
+button,input,select { font:inherit; color:inherit; }
+:focus-visible { outline:2px solid var(--action); outline-offset:2px; }
+input,select { height:var(--control); padding:0 10px; border:1px solid var(--line-strong); border-radius:8px; background:var(--input); min-width:0; }
+.heading { font-size:15px; line-height:20px; font-weight:700; letter-spacing:-.1px; }
+.label { color:var(--muted); font-size:12px; line-height:16px; font-weight:550; }
+.chip { display:inline-flex; align-items:center; flex:none; height:20px; padding:0 7px; border-radius:4px; background:var(--raised); color:var(--secondary); font-size:11px; font-weight:550; }
+.phone .chip { height:22px; font-size:12px; }
+.good { background:var(--action-soft); color:var(--action); }
+.attention { background:var(--warning-soft); color:var(--warning); }
+.button { display:inline-flex; align-items:center; justify-content:center; gap:6px; flex:none; height:var(--control); padding:0 12px; border:1px solid var(--line-strong); border-radius:8px; background:var(--raised); color:var(--fg); font-weight:550; white-space:nowrap; cursor:pointer; }
+.phone .button { padding-inline:16px; }
+.button:hover { background:var(--raised-hover); }
+.button:disabled { opacity:.45; cursor:default; }
+.primary { border-color:transparent; background:var(--action); color:var(--action-ink); font-weight:700; }
+.danger { border-color:var(--danger); background:none; color:var(--danger); font-weight:700; }
+.error { color:var(--danger); font-size:12px; }
+summary { cursor:pointer; }
+.desktop { width:1280px; height:720px; }
+.phone { width:390px; height:844px; }
+.top { display:flex; align-items:center; gap:12px; height:48px; padding:0 16px; border-bottom:1px solid var(--line); background:var(--chrome); font-weight:700; }
+.menu { position:absolute; top:46px; left:96px; width:280px; padding:4px; border:1px solid var(--line-strong); border-radius:10px; background:var(--card); }
+.sheet { position:absolute; inset:auto 0 0; display:grid; gap:14px; padding:8px 16px 24px; border-top:1px solid var(--line-strong); border-radius:20px 20px 0 0; background:var(--card); }
+.item { display:flex; align-items:center; gap:10px; width:100%; height:var(--control); padding:0 10px; border:0; border-radius:6px; background:none; color:var(--secondary); text-align:left; cursor:pointer; }
+.item:hover { background:var(--raised); color:var(--fg); }
+.item .label, .item .end { margin-left:auto; }
+.item.is-danger { color:var(--danger); }
+.item.nested { padding-left:28px; }
+.divider { height:1px; margin:4px 0; background:var(--line); }
+.scrim { position:absolute; inset:0; background:rgba(5,8,13,.62); }
+/* .studio-history-dialog: a fixed height, so switching tabs never moves it. */
+.dialog { position:absolute; top:50%; left:50%; display:flex; flex-direction:column; width:min(640px,calc(100% - 32px)); height:min(640px,calc(100% - 48px)); transform:translate(-50%,-50%); border:1px solid var(--line-strong); border-radius:12px; background:var(--card); box-shadow:0 16px 40px rgba(4,8,14,.6); }
+.phone .dialog { inset:24px 0 0; width:100%; height:auto; transform:none; border-width:1px 0 0; border-radius:20px 20px 0 0; }
+.dialog > header { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:12px 12px 8px 16px; }
+.dialog > header h2 { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.icon { width:var(--control); padding:0 !important; border-color:transparent; background:none; }
+.tabs { display:flex; flex:none; margin:0 16px; border-bottom:1px solid var(--line); }
+.tabs button { flex:1 1 0; min-height:var(--control); padding:4px 8px; border:0; background:none; color:var(--muted); font-size:12px; cursor:pointer; }
+.tabs [aria-selected="true"] { box-shadow:inset 0 -2px var(--action); color:var(--fg); font-weight:700; }
+.body { display:grid; gap:12px; align-content:start; flex:1; min-height:0; overflow-y:auto; padding:16px; }
+.rows > li { padding:8px 0; border-top:1px solid var(--line); }
+.rows > li:first-child { border-top:0; }
+.line { display:flex; align-items:center; gap:8px; min-height:24px; }
+.line > :first-child { flex:1; min-width:0; overflow-wrap:anywhere; }
+.phone .rows summary, .phone .line { min-height:44px; }
+summary.line { list-style:none; }
+summary.line::before { content:"›"; flex:none; width:10px; color:var(--muted); }
+summary.line > :first-child { flex:1; }
+details[open] > summary.line::before { transform:rotate(90deg); }
+.step.is-undone { color:var(--muted); }
+.nameform { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:4px 8px; }
+.nameform > :is(label,p) { grid-column:1/-1; }
+.reason { display:flex; align-items:center; gap:8px; color:var(--warning); }
+.inside { display:grid; gap:10px; padding:8px 0 4px 18px; }
+.fork { display:flex; flex-wrap:wrap; gap:8px; }
+.fork input { flex:1 1 160px; }
+fieldset { display:grid; gap:6px; margin:0; padding:10px 12px 12px; border:1px solid var(--line); border-radius:8px; }
+fieldset label { display:flex; align-items:center; gap:8px; }
+fieldset input { width:15px; height:15px; }
+fieldset .button { justify-self:start; margin-top:4px; }
+.frame .meta { padding-left:18px; }
+.run-keep { display:flex; align-items:center; justify-content:space-between; gap:8px; padding-left:18px; }
+.run-keep .button { height:28px; min-width:72px; padding-inline:10px; font-size:12px; }
+.phone .run-keep .button { height:44px; min-width:88px; font-size:14px; }
+.is-soon { color:var(--warning); }
+.runs-head { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+.storage { padding:10px 12px; border:1px solid var(--line); border-radius:8px; }
+.storage dl { display:grid; gap:8px; margin-top:10px; }
+.storage dl > div { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:0 12px; }
+.storage dd { text-align:right; }
+.storage dl p { grid-column:1/-1; }
+.empty { display:grid; justify-items:start; gap:10px; }
+.bar { height:16px; border-radius:4px; background:var(--raised); }
+</style>
+</head>
+<body>
+<h1>Slice 8 · Saved history outside the menu</h1>
+<p class="intro">Desktop at 1280×720 and the phone More sheet at 390px. Slice 8 owns the menu rows from Saved history to Delete permanently, the Saved history dialog and the Personal library dialog. Share is slice 31’s and the expiry and Keep line is slice 28a’s, both shown as context. The library’s controls are unchanged. Names, figures and times are sample data.</p>
+<label class="pick">State <select id="state">
+<option value="menu">Menu, and Manage game on the phone</option>
+<option value="steps">Draft steps</option>
+<option value="revisions">Revisions, one open</option>
+<option value="unsaved">Revisions with unsaved edits</option>
+<option value="conflict">Revisions after a save conflict</option>
+<option value="norevisions">No revisions</option>
+<option value="runs">Runs</option>
+<option value="storage">Runs, Storage details open</option>
+<option value="loading">Runs loading</option>
+<option value="failed">Runs could not be loaded</option>
+<option value="noruns">No runs</option>
+<option value="never">Never saved</option>
+<option value="library">Personal library</option>
+</select></label>
+<div class="frames"><div class="frame desktop"></div><div class="frame phone"></div></div>
+<script>
+let state = "menu";
+const item = (text, extra = "", cls = "") => `<button class="item ${cls}">${text}${extra}</button>`;
+const go = (to, text) => `<button class="item" data-go="${to}">${text}<span class="end" aria-hidden="true">›</span></button>`;
+const manage = (cls) => item("Rename", "", cls) + item("Duplicate", "", cls) + item("Archive", "", cls) + item("Delete permanently", "", `${cls} is-danger`);
+const menu = () => `<div class="menu" role="dialog" aria-label="Game menu">${item("Save draft", '<span class="label">Draft saved</span>')}${go("steps", "Saved history")}${go("library", "Personal library")}<div class="divider"></div>${manage("")}<div class="divider"></div>${item("Layout: centered")}${item("Preferences")}<div class="divider"></div>${item("Studio home")}</div>`;
+const sheet = () => `<div class="sheet" role="dialog" aria-label="More"><div class="line"><div><h2 class="heading">Orchard Free Spins</h2><span class="label">Draft saved</span></div><button class="button primary" disabled>Save</button></div><div>${item("Share", '<span class="end">›</span>')}${go("steps", "Saved history")}${go("library", "Personal library")}<button class="item" aria-expanded="true">Manage game<span class="end">⌄</span></button>${manage("nested")}</div><div>${item("Preferences", '<span class="end">›</span>')}${item("Help for this stage", '<span class="end">›</span>')}${item("Studio home", '<span class="end">›</span>')}</div></div>`;
+function steps() {
+  const labels = ["Opened draft", "Adjust return target", "Rename symbol", "Edit reel 1", "Edit reel 3", "Set Cherry award", "Set Lemon award", "Add free spins retrigger", "Lock Feature share", "Edit reel 5", "Set max win", "Change theme", "Set Bell award", "Undo test edit"];
+  return `<ol class="rows" aria-label="Draft revisions">${labels.map((text, index) => `<li class="line step${index > 12 ? " is-undone" : ""}"${index === 12 ? ' aria-current="step"' : ""}><span>${text}${index > 12 ? " (undone)" : ""}</span>${index === 12 ? '<span class="chip good">Current</span>' : ""}</li>`).join("")}</ol>`;
+}
+const compare = (name) => `<fieldset><legend>Compare ${name} with current draft</legend><label><input type="checkbox" checked>Math · Changed</label><label><input type="checkbox">Targets · Changed</label><label><input type="checkbox" disabled>Features · Same</label><label><input type="checkbox" disabled>Presentation · Same</label><button class="button">Adopt selected changes</button></fieldset>`;
+function revisions(kind) {
+  const reason = kind === "unsaved" ? "Save your changes first." : "";
+  const form = `<div class="nameform"><label class="label">Revision name</label><input aria-label="Revision name" value="${kind === "unsaved" ? "Winter math" : ""}"><button class="button" disabled>Name revision</button>${reason ? `<p class="reason"><span>${reason}</span><button class="button">Save draft</button></p>` : '<p class="label">Names version 12, the last saved draft.</p>'}</div>`;
+  if (kind === "norevisions") return form + '<p class="label">No revisions yet. Name one to compare with it or fork it later.</p>';
+  const rows = [["Follow-up", "Version 12 · Dec 24, 2:10 PM", true], ["Baseline", "Version 7 · Dec 23, 9:41 PM"], ["Before the longer free spins feature and lower hit rate", "Version 3 · Dec 22, 11:05 AM"]];
+  return (kind === "conflict" ? compare("latest saved draft") : "") + form + `<ul class="rows">${rows.map(([name, meta, shared], index) => `<li><details${index === 1 && kind === "revisions" ? " open" : ""}><summary class="line"><span>${name}<br><span class="label">${meta}</span></span>${shared ? '<span class="chip">Shared</span>' : ""}</summary><div class="inside"><div><button class="button">Compare with current draft</button></div>${index === 1 && kind === "revisions" ? compare(name) : ""}<div class="fork"><input aria-label="Fork name" placeholder="${name} copy"><button class="button">Fork revision</button></div></div></details></li>`).join("")}</ul>`;
+}
+function runs(kind) {
+  const head = `<div class="runs-head"><p class="label">Results expire 24 hours after a search ends unless you keep them.</p><button class="button" aria-label="Refresh run history"${kind === "loading" ? " disabled" : ""}>Refresh</button></div>`;
+  if (kind === "loading") return head + '<div class="bar"></div><div class="bar"></div><div class="bar"></div>';
+  if (kind === "failed") return head + '<p class="error" role="alert">Run history could not be loaded. Check your connection, then refresh.</p>';
+  const storage = `<details class="storage"${kind === "storage" ? " open" : ""}><summary>Storage details <span class="label">· 13.1 of 64 MiB reserved</span></summary><dl><div><dt>Reserved</dt><dd>13.1 MiB</dd><p class="label">13,736,346 bytes. Counts toward your limit and includes space held for running searches.</p></div><div><dt>Stored</dt><dd>11.8 MiB</dd><p class="label">12,373,196 bytes</p></div><div><dt>Your limit</dt><dd>64 MiB</dd><p class="label">67,108,864 bytes</p></div><div><dt>Limit for everyone here</dt><dd>512 MiB</dd><p class="label">536,870,912 bytes</p></div></dl><p class="label" style="margin-top:10px">Kept results still count. Release one to free its space when it expires. History keeps the latest 256 expired summaries.</p></details>`;
+  if (kind === "noruns") return head + '<p class="label">No generation runs for this draft yet.</p>' + storage;
+  const rows = [
+    ["100k seeds · 2:14 PM", "This game", "100,000/100,000 seeds · Matches this draft", "Expires in 23 hours", "Keep"],
+    ["100 seeds · 3:02 PM", "This game", "100/100 seeds · Targets changed", "Expires in 42 minutes", "Keep", true],
+    ["1M seeds · Dec 21", "This game", "1,000,000/1,000,000 seeds · Math changed", "Kept until you release it", "Release"],
+    ["10k seeds · 11:20 AM", "Account run", "10,000/10,000 seeds · Math matches, no saved targets", "Expires in 20 hours", "Keep"],
+    ["100 seeds · Dec 22", "Expired", "100/100 seeds · Replay and export are unavailable", "", ""],
+  ];
+  return head + `<ul class="rows">${rows.map(([name, chip, meta, left, act, soon]) => `<li><details><summary class="line"><span>${name}</span><span class="chip">${chip}</span></summary><dl class="inside label"><div>Run ID, Snapshot, Revision, Plan, Target, Source run, sweep and Outcome, as today</div></dl></details><p class="label meta">${meta}</p>${act ? `<div class="run-keep"><span class="label${soon ? " is-soon" : ""}">${left}</span><button class="button">${act}</button></div>` : ""}</li>`).join("")}</ul>` + storage;
+}
+const never = '<div class="empty"><p>Save this game to name a revision.</p><button class="button">Save draft</button></div>';
+const library = '<div class="nameform"><label class="label">Template name</label><input aria-label="Template name" value="Orchard Free Spins"><button class="button">Save draft as template</button></div><div><button class="button">Download definition</button></div><div class="nameform"><label class="label">Saved template</label><select aria-label="Saved template"><option>Choose a template</option></select><button class="button" disabled>Preview template</button></div><details class="storage"><summary>Import definition or table</summary></details>';
+function dialog() {
+  if (state === "library") return `<div class="scrim"></div><div class="dialog" role="dialog" aria-label="Personal library"><header><h2 class="heading">Personal library</h2><button class="button icon" aria-label="Close" data-go="menu">✕</button></header><div class="body">${library}</div></div>`;
+  const tab = state === "steps" ? "steps" : ["runs", "storage", "loading", "failed", "noruns"].includes(state) ? "runs" : "revisions";
+  const body = state === "never" ? never : tab === "steps" ? steps() : tab === "runs" ? runs(state) : revisions(state);
+  return `<div class="scrim"></div><div class="dialog" role="dialog" aria-label="Saved history"><header><h2 class="heading">Saved history</h2><button class="button icon" aria-label="Close" data-go="menu">✕</button></header><div class="tabs" role="tablist">${[["steps", "Draft steps"], ["revisions", "Revisions"], ["runs", "Runs"]].map(([id, text]) => `<button role="tab" aria-selected="${id === tab}" data-go="${id}">${text}</button>`).join("")}</div><div class="body" role="tabpanel">${body}</div></div>`;
+}
+function render() {
+  document.querySelector("#state").value = state;
+  const over = state === "menu" ? "" : dialog();
+  document.querySelector(".desktop").innerHTML = `<div class="top">emotiona<span>Orchard Free Spins ⌄</span></div>${menu()}${over}`;
+  document.querySelector(".phone").innerHTML = `<div class="top">Orchard Free Spins</div><div class="scrim"></div>${sheet()}${over}`;
+  for (const current of document.querySelectorAll('[aria-current="step"]')) current.closest(".body").scrollTop = current.offsetTop;
+}
+document.querySelector("#state").onchange = (event) => { state = event.target.value; render(); };
+document.querySelector(".frames").onclick = (event) => { const next = event.target.closest("[data-go]"); if (next) { state = next.dataset.go; render(); } };
+render();
+</script>
+</body>
+</html>

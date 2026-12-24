@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Slice 28a · See and stop a result expiring</title>
+<style>
+:root { --card:#131923; --canvas:#0b0f16; --input:#0c111a; --raised:#1a2230; --raised-hover:#232d3d; --row-hover:#161d29; --chrome:#0e131b; --line:#252d39; --line-strong:#364557; --fg:#f1f5fc; --secondary:#bcc7d8; --muted:#a5b6cc; --action:#68e5ca; --action-ink:#092622; --action-soft:#203b3d; --warning:#ffc384; --warning-soft:#382925; --danger:#ff8f9c; --body:13px; --control:32px; --row:40px; color-scheme:dark; }
+* { box-sizing:border-box; }
+body { margin:0; padding:24px; background:#05070a; color:var(--fg); font:14px/1.45 "Inter Variable",Inter,system-ui,sans-serif; font-variant-numeric:tabular-nums; }
+h1 { margin:0; font-size:20px; }
+.intro { max-width:96ch; margin:6px 0 0; color:var(--secondary); }
+.pick { display:inline-flex; align-items:center; gap:8px; margin:16px 0; color:var(--secondary); }
+.frames { display:flex; flex-wrap:wrap; align-items:flex-start; gap:24px; }
+.frame { position:relative; overflow:hidden; border:1px solid var(--line-strong); background:var(--canvas); font-size:var(--body); }
+.frame :is(p,ul,ol,dl,dd,h2,h3) { margin:0; padding:0; list-style:none; }
+.phone { --body:14px; --control:44px; --row:56px; }
+button,input,select { font:inherit; color:inherit; }
+:focus-visible { outline:2px solid var(--action); outline-offset:2px; }
+input,select { height:var(--control); padding:0 10px; border:1px solid var(--line-strong); border-radius:8px; background:var(--input); min-width:0; }
+.heading { font-size:15px; line-height:20px; font-weight:700; letter-spacing:-.1px; }
+.label { color:var(--muted); font-size:12px; line-height:16px; font-weight:550; }
+.chip { display:inline-flex; align-items:center; flex:none; height:20px; padding:0 7px; border-radius:4px; background:var(--raised); color:var(--secondary); font-size:11px; font-weight:550; }
+.phone .chip { height:22px; font-size:12px; }
+.good { background:var(--action-soft); color:var(--action); }
+.attention { background:var(--warning-soft); color:var(--warning); }
+.button { display:inline-flex; align-items:center; justify-content:center; gap:6px; flex:none; height:var(--control); padding:0 12px; border:1px solid var(--line-strong); border-radius:8px; background:var(--raised); color:var(--fg); font-weight:550; white-space:nowrap; cursor:pointer; }
+.phone .button { padding-inline:16px; }
+.button:hover { background:var(--raised-hover); }
+.button:disabled { opacity:.45; cursor:default; }
+.primary { border-color:transparent; background:var(--action); color:var(--action-ink); font-weight:700; }
+.danger { border-color:var(--danger); background:none; color:var(--danger); font-weight:700; }
+.error { color:var(--danger); font-size:12px; }
+summary { cursor:pointer; }
+.desktop { width:420px; padding:16px; }
+.phone { width:390px; padding:14px; }
+.panel { border:1px solid var(--line); border-radius:12px; background:var(--card); overflow:hidden; }
+.panel header { display:flex; align-items:center; min-height:48px; padding-inline:16px; }
+.panel-body { display:grid; gap:8px; padding:0 16px 16px; }
+/* Slice 28a: the note replaces "24h retention" in the header. */
+.saved-note { font-weight:400; }
+.saved-row { display:grid; gap:4px; padding:4px 0; border-top:1px solid var(--line); }
+.saved-row:first-child { border-top:0; }
+.saved-row.is-selected { padding-inline:8px; border-radius:6px; background:var(--raised); box-shadow:inset 2px 0 0 var(--action); }
+.row-btn { display:flex; align-items:center; justify-content:space-between; gap:8px; width:100%; min-height:var(--row); padding:4px; border:0; background:none; text-align:left; cursor:pointer; }
+.row-btn:disabled { opacity:.45; cursor:default; }
+.row-btn span:first-child { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.saved-row details { padding-left:4px; color:var(--muted); font-size:12px; }
+.saved-row dl > div { display:flex; justify-content:space-between; gap:8px; margin-top:4px; }
+/* Slice 28a: the shared expiry and Keep line. */
+.run-keep { display:flex; align-items:center; justify-content:space-between; gap:8px; min-height:var(--control); padding-left:4px; }
+.run-keep .label { min-width:0; font-weight:400; }
+.run-keep .is-soon { color:var(--warning); font-weight:550; }
+.run-keep .button { height:28px; min-width:72px; padding-inline:10px; font-size:12px; }
+.phone .run-keep .button { height:44px; min-width:88px; font-size:14px; }
+.run-release { display:grid; gap:8px; padding:8px; border:1px solid #5a4030; border-radius:8px; }
+.run-release > div { display:flex; justify-content:flex-end; gap:8px; }
+</style>
+</head>
+<body>
+<h1>Slice 28a · See and stop a result expiring</h1>
+<p class="intro">Generate’s Saved results on desktop and at 390px. Slice 28a owns the note, the expiry and Keep line and its errors. The labels, badges, selection and Details are the current app. Saved history shows the same line in each run. Keep, Release and the confirmation work. Results are sample data.</p>
+<label class="pick">State <select id="state">
+<option value="default">Unkept, under an hour, kept, past its deadline</option>
+<option value="busy">Keeping a result</option>
+<option value="failed">Keep failed</option>
+<option value="gone">Expired before Keep was pressed</option>
+<option value="confirm">Releasing a kept result past its deadline</option>
+<option value="empty">No results</option>
+</select></label>
+<div class="frames"><div class="frame desktop"></div><div class="frame phone"></div></div>
+<script>
+const seed = () => [
+  { id: "a", label: "100k seeds · 9,840 kept · 2:14 PM", chip: ["Matching result", "good"], selected: true, left: "Expires in 23 hours", at: "Dec 25, 2026, 2:14 PM" },
+  { id: "b", label: "100 seeds · 96 kept · 3:02 PM", chip: ["Earlier version", ""], left: "Expires in 42 minutes", soon: true, at: "Dec 24, 2026, 3:44 PM" },
+  { id: "c", label: "10k seeds · 1,204 kept · 11:20 AM", chip: ["Shortfall", "attention"], left: "Expires in 20 hours", kept: true, at: "Dec 25, 2026, 11:20 AM" },
+  { id: "d", label: "1M seeds · 9,996 kept · Dec 21", chip: ["Earlier version", ""], kept: true, past: true, at: "Dec 22, 2026, 4:30 PM" },
+  { id: "e", label: "100 seeds · Dec 22", chip: ["Expired", ""], expired: true },
+];
+let state = "default", rows = seed();
+function line(row) {
+  if (row.expired) return "";
+  if (row.confirm) return `<div class="run-release" role="group" aria-label="Release ${row.label}"><p>This result is past its 24 hours. Releasing it deletes it now.</p><div><button class="button" data-act="cancel">Cancel</button><button class="button danger" data-act="delete">Delete result</button></div></div>`;
+  const text = row.kept ? "Kept until you release it" : row.left;
+  const action = row.busy ? "Keeping…" : row.kept ? "Release" : "Keep";
+  return `<div class="run-keep"><span class="label${row.soon && !row.kept ? " is-soon" : ""}" title="${row.kept ? "" : row.at}">${text}</span><button class="button" data-act="${row.kept ? "release" : "keep"}" aria-label="${action} ${row.label}"${row.busy ? " disabled" : ""}>${action}</button></div>`;
+}
+function render() {
+  const list = rows.map((row) => `<li class="saved-row${row.selected ? " is-selected" : ""}" data-id="${row.id}">
+<button class="row-btn" aria-pressed="${!!row.selected}"${row.expired ? " disabled" : ""}><span>${row.label}</span><span class="chip ${row.chip[1]}">${row.chip[0]}</span></button>
+${line(row)}${row.error ? `<p class="error" role="alert">${row.error}</p>` : ""}
+<details><summary>Details</summary><dl><div><dt>Run ID</dt><dd>${row.id.repeat(8)}…</dd></div>${row.expired ? "" : `<div><dt>${row.kept ? "Expires if released" : "Expires"}</dt><dd>${row.past ? "At once" : row.at}</dd></div>`}</dl></details></li>`).join("");
+  for (const frame of document.querySelectorAll(".frame"))
+    frame.innerHTML = `<section class="panel" aria-label="Saved results"><header><h2 class="heading">Saved results</h2></header><div class="panel-body"><p class="label saved-note">Results expire 24 hours after a search ends unless you keep them. Kept results still count toward your storage.</p>${rows.length ? `<ul>${list}</ul>` : `<p class="label">Completed and short searches with results appear here.</p>`}</div></section>`;
+}
+function show() {
+  rows = seed();
+  if (state === "busy") rows[1].busy = true;
+  if (state === "failed") rows[1].error = "Could not keep this result. Try again.";
+  if (state === "gone") Object.assign(rows[1], { expired: true, chip: ["Expired", ""], error: "This result has already expired." });
+  if (state === "confirm") rows[3].confirm = true;
+  if (state === "empty") rows = [];
+  render();
+}
+document.querySelector("#state").onchange = (event) => { state = event.target.value; show(); };
+document.querySelector(".frames").onclick = (event) => {
+  const act = event.target.dataset.act;
+  if (!act) return;
+  const { id } = event.target.closest("li").dataset, row = rows.find((item) => item.id === id);
+  const frame = event.target.closest(".frame");
+  row.error = "";
+  if (act === "keep") row.kept = true;
+  if (act === "release") { if (row.past) row.confirm = true; else row.kept = false; }
+  if (act === "cancel") row.confirm = false;
+  if (act === "delete") Object.assign(row, { confirm: false, kept: false, expired: true, chip: ["Expired", ""] });
+  render();
+  frame.querySelector(`[data-id="${id}"] :is([data-act], .row-btn:not(:disabled), summary)`)?.focus();
+};
+show();
+</script>
+</body>
+</html>
