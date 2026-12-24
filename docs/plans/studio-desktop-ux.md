@@ -358,41 +358,28 @@ The grey Share of RTP bar shows a 0% feature target. [Contribution rows](../../a
 
 ### Slice 19: Theme controls and preview
 
-- **Status:** in progress
+- **Status:** merged in #581
 - **Merge:** on green
 
-Picked for a build by the user on Dec 24, 2026. The user delegated the open choices that day. The [Theme mockup](mockups/studio-desktop-ux/19.html) is the result; its art and colors are sample data.
+Made the Theme color samples read as colors rather than checkboxes, enlarged the desktop preview reels with the logo and badges beside them, and put each option beside its label.
 
-- Rule 4 exception, for Theme only: each `studio-theme-swatch` in the color list is 24×14px at every width, with `--radius-swatch` and a 1px `--color-muted` outline. A 14px square with a lighter outline was rejected because a dark one still looks like an empty checkbox. The 48px sample in the inspector keeps its size and radius and takes the same outline. Preset strips and every other swatch stay as they are.
-- On desktop, `studio-theme-reels` is `min(62%, calc(var(--grid-reels) * 109px + 9px))` wide with the base 420px `max-width` cleared, and starts at the left of the preview. Its cells keep today’s 60:38 shape through `aspect-ratio: 30 / 19` instead of a fixed height, and `SymbolGlyph` is a square 43% of the cell’s width. `studio-theme-preview-meta` fills the rest and centers the logo and badges. A game with more than five reels still previews five.
-- On desktop, each `Choices` row puts its control 16px after a 128px label column instead of at the far edge. The options and `SegmentedRadioGroup` are unchanged.
-- At 640px and below, only the color samples change. Keep the preview and option rules above out of that width, where the reels stay `min(100%, calc(var(--grid-reels) * 61px + 9px))` wide with 42px cells.
+Rules:
 
-**Outcome** Theme polish ([11-theme](evidence/studio-desktop-ux/shots/11-theme.png)). Dark colour samples look distinct from checkboxes.
-
-**Changes for members** Restyle the samples, preview and option rows above in `theme-kit.css` and `game-sections.css`. Keep the game palette confined to previews. Add the exception to Rule 4 and the Swatch entry in the [style guide](../studio-design/style-guide.md).
-
-**Verify** In `visual-kit`, inspect near-black and light samples, every fit option, reset, upload and undo at narrow and wide desktop sizes. Check 3, 5 and 6 reels (6 previews as 5), a wide and a tall logo, preview aspect ratios, unchanged bucket colors and an unchanged 390px preview.
+- Rule 4 exception, for Theme only: color list samples are 24×14px at every width with a 1px `--color-muted` outline. The 48px inspector sample takes the same outline. Other swatches are unchanged.
+- The larger preview and label-column rows apply above 640px only. A game with more than five reels still previews five, and the game palette stays inside previews.
 
 ### Slice 20: Labelled Game mode
 
-- **Status:** in progress
+- **Status:** merged in #581
 - **Merge:** on green
 
-Picked for a build by the user on Dec 24, 2026. The user delegated the open choices that day. The [mode picker mockup](mockups/studio-desktop-ux/20.html) is the result; its games and modes are sample data.
+Labelled the desktop Game mode picker and showed short mode lists as segments.
 
-- With one mode, the desktop `ModeSelector` renders nothing.
-- With more, it shows “Mode” in `--text-label` and `--color-muted`, 8px before the control. The control’s accessible name stays “Game mode”, so hide the visible word from assistive technology. The separate “Wager mode” switcher is unchanged.
-- Use `SegmentedRadioGroup` when there are two or three modes, every label has 14 characters or fewer, and the stage header (`studio-shell-shead`, including its padding) is at least 720px wide for two modes or 840px for three. Segment labels never wrap.
-- Otherwise use today’s select with the visible label, between 96px and 160px wide with an ellipsis. Scope both limits to desktop, since phones share `studio-shell-mode-select`. Its list shows full names. The picker and title shrink before any header action does.
-- On phones the select stays exactly as it is, including the disabled one-mode select and no visible label.
-- Pending edits disable every segment or the select. Both controls share the current change handler, with its `draft.pending` guard, `finishEdit` and `setMode`. Removing the selected mode still falls back to the first.
+Rules:
 
-**Outcome** X9 ([02-new-game](evidence/studio-desktop-ux/shots/02-new-game.png), [11-symbols](evidence/studio-desktop-ux/shots/11-symbols.png), [11-reels](evidence/studio-desktop-ux/shots/11-reels.png)). The header makes clear which mode is being edited.
-
-**Changes for members** Change only `ModeSelector` and its styles. Pass `phone` and a ref to the header from `StageHeader`. Watch the width with a `ResizeObserver`, as `sampling-view.tsx` does, and store only whether segments fit, so resizing re-renders the picker only when that answer changes. Without `ResizeObserver`, use the select. Keep inherited and overridden cues and pending-edit guards. Document the picker in the [style guide](../studio-design/style-guide.md).
-
-**Verify** In `shell`, `reels-preview` and `features-preview`, switch modes across sections by pointer and arrow keys, remove an enabled mode and test a blocked switch. Cover one, two, three and four modes, a 15-character label and both sides of each width limit. At 1280px with both rails open, use long labels alongside Reels movement and Continue, and never clip the primary action. Add one helper in `e2e/studio-panels.ts` that picks a mode from either control, and use it wherever desktop specs expect a “Game mode” combobox: `features-preview`, `optimize-real-games`, `shell`, `showcase-starters` and `wager-modes`. The `symbols-preview` game has one mode, so expect no picker there on desktop and the “base” value on phones.
+- Desktop shows no picker for one mode. Phones keep the plain select, disabled for one mode.
+- Segments need two or three modes, labels of 14 characters or fewer and a stage header at least 720px or 840px wide. Otherwise a labelled 96–160px select shows.
+- Pending edits disable the picker, and removing the selected mode still falls back to the first.
 
 ### Slice 21: Analyze evidence and next steps
 
@@ -472,34 +459,17 @@ Observe the active section and make one history entry per explicit navigation, i
 
 ### Slice 25: Playtest Space shortcut
 
-- **Status:** in progress
+- **Status:** merged in #581
 - **Merge:** on green
 
-Picked for a build by the user on Dec 24, 2026. The user delegated the open choices that day. The [shortcut mockup](mockups/studio-desktop-ux/25.html) is the result; its symbols and wagers are sample data.
+Every entry to Playtest now focuses the cabinet, so Space spins on arrival.
 
-Focus as the code has it today. Opening Playtest moves focus nowhere, and its handler ignores Space while a button has focus:
+Rules:
 
-| Entry | Focus afterwards | Space | Differs from the design in |
-| --- | --- | --- | --- |
-| Playtest in the rail, desktop header or phone top bar | Stays on that toggle | Closes Playtest | Focus and Space |
-| P with the stage heading or an editor control focused | Falls to the page, because that control is hidden | Spins | Focus only |
-| P with a rail or header button focused | Stays on that button | Presses it, which can change stage | Focus and Space |
-| Playtest in Generate, or “▶ Playtest”, “▶ Playtest run” and the package’s Playtest in Export | Falls to the page, because the stage is hidden | Spins | Focus only |
-
-Jump to has no Playtest entry.
-
-- Every entry moves focus to the cabinet. Give the `pt-cabinet` element `tabIndex={-1}`, `role="group"` and the name “Playtest reels”. Focus it with `preventScroll` in an effect in `LiveMathCabinet`, which runs again each time the shell’s `Activity` shows Playtest and after a lazy load. Leave focus alone when it is inside an open dialog, menu or tour card.
-- The cabinet shows the 2px `--color-action` ring, inset by 2px, on `:focus-visible` only.
-- Space on any other focused control keeps its native action. It never spins as well. On the focused Spin button, native activation gives one spin, or one Snap mid-spin. Clicking the reels or tabbing to Spin makes Space spin again.
-- Spin’s `Space` key (`pt-kbd`) is a visual hint only, so give it `aria-hidden="true"` and Spin `aria-keyshortcuts="Space"`. Hide it with `visibility: hidden`, so Spin keeps its size, whenever Space would not reach Spin. Use one CSS `:has()` rule on `body`, not state, for these cases: Spin is disabled; a tour card (`[data-tour-card]`) is shown, because the handler ignores Space then; or `:focus-within` matches a `dialog`, `[role="dialog"]`, `[role="alertdialog"]`, `[role="menu"]`, or any control the handler yields to other than Spin. Keep that control list the same as the handler’s: `button`, `input`, `select`, `textarea`, `summary`, `a[href]`, `[role="button"]`, `[role="tab"]` and editable `[contenteditable]`. An overlay that has briefly left focus on the page still blocks Space through the handler; the key behind it need not change. Phones still have no key.
-- Match the verifier’s guards in Studio’s handler: also ignore Shift+Space, input composition and focused links or tabs. When Spin is disabled, Space does nothing and does not scroll the page.
-- The verifier does not change. Space already spins or snaps once there with Spin or the page focused. It keeps its fixed key hint and does not move focus on entry.
-
-**Outcome** J12 Space ([70-playtest](evidence/studio-desktop-ux/shots/70-playtest.png), [70-playtest-spun](evidence/studio-desktop-ux/shots/70-playtest-spun.png)). Keyboard users can predict when Space spins.
-
-**Changes for members** Make Space spin on arrival, however Playtest was opened, and show when it will not. Change only [Playtest](../../apps/studio/src/playtest/playtest-view.tsx), its cabinet and `playtest.css`; the shell and the [offline verifier](../../apps/studio/src/verifier/offline-playtest.tsx) stay as they are. Preserve Rules 5a and 7 and Decisions 41 and 66. Playback speed and the other Playtest toggles keep `ui-segments` without a mint edge. Describe the key in Rule 5a of the [style guide](../studio-design/style-guide.md).
-
-**Verify** In `playtest`, first record the table above, where every row fails on focus and only the marked rows fail on Space. Then enter by rail, header, P, Generate and Export, close and enter again, and expect cabinet focus and one spin from Space. Extend `cabinet.test.tsx` for one spin or mid-spin Snap with the cabinet and with Spin focused, and no duplicate native action. Check that the key hides for each control type, a disabled Spin and a tour card, and returns without moving Spin. Exercise disabled Spin, Shift+Space, text entry, composition, sliders, menus, dialogs, tours and repeats. At 390px check that entry does not scroll. Check unchanged verifier Spin and Snap in `consumer-verifier.spec.ts`.
+- Leave focus alone inside an open dialog, menu or tour card.
+- Another focused control keeps its native Space. Studio ignores Shift+Space and input composition.
+- Spin's key is a visual hint that hides, without resizing Spin, whenever Space would not reach it. The hiding rule in `playtest.css` and the handler share one control list.
+- The offline verifier is unchanged.
 
 ### Slice 26: Use wide desktops without stretching rows
 
