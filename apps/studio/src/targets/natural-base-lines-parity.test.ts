@@ -16,7 +16,10 @@ const fixturePath = resolve(
 
 const millionths = 1_000_000;
 // Studio's default sample size for drafts above its exact enumeration limit.
-const sampleSpins = 8_192;
+const defaultSampleSpins = 8_192;
+// Larger than the default so that the variance tolerance is narrower than the
+// exact mean of the sampled cross-line term, and losing that term fails.
+const sampleSpins = 131_072;
 // Sampled estimates must lie within this many standard errors of the exact value.
 const standardErrors = 4;
 
@@ -118,14 +121,18 @@ describe("natural base lines parity with Rust enumeration", () => {
     const metrics = metricsFor(orchardQuick, fixture);
 
     expect(metrics.evaluationMode).toBe("sampled");
-    expect(metrics.sampleCount).toBe(sampleSpins);
+    expect(metrics.sampleCount).toBe(defaultSampleSpins);
     expect(metrics.rtp).toBeCloseTo(exact.rtp, 12);
+
+    const sampled = evaluateNaturalBaseLines(orchardQuick, { sampleSpins });
+    expect(sampled.evaluationMode).toBe("sampled");
+    expect(sampled.sampleCount).toBe(sampleSpins);
 
     // A hit is a Bernoulli trial, so its standard error is √(p(1−p)/n).
     const hitError = Math.sqrt(
       (exact.hitRate * (1 - exact.hitRate)) / sampleSpins,
     );
-    expect(Math.abs(metrics.hitRate - exact.hitRate)).toBeLessThan(
+    expect(Math.abs(sampled.hitRate - exact.hitRate)).toBeLessThan(
       standardErrors * hitError,
     );
 
@@ -139,7 +146,7 @@ describe("natural base lines parity with Rust enumeration", () => {
     const varianceError = Math.sqrt(
       (cross.second - cross.mean ** 2) / sampleSpins,
     );
-    expect(Math.abs(metrics.sigma ** 2 - exact.variance)).toBeLessThan(
+    expect(Math.abs(sampled.sigma ** 2 - exact.variance)).toBeLessThan(
       standardErrors * varianceError,
     );
   });
