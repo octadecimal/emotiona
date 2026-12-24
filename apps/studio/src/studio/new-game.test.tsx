@@ -1,8 +1,11 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeAll, expect, it, vi } from "vitest";
 import { buildAllocationLedger } from "../model/lines-allocation";
 import { StudioHost } from "./host";
+import type { PreviewPersistence } from "./host";
+import type { LinesDraft } from "../model/lines-draft";
+import type { SavedDraft } from "../games/revision-client";
 import { studioRegistry } from "./production";
 import { loadOnDemandCode } from "../tour/test-helpers";
 
@@ -118,6 +121,57 @@ it("opens the chosen start under its name and keeps it on reopen", async () => {
   window.history.back();
   await user.click(await screen.findByRole("button", { name: "Reopen draft" }));
   expect(sourceName()).toBe("My game");
+});
+
+it("stays closed after a saved game finishes loading over it", async () => {
+  let openSaved: (saved: SavedDraft<LinesDraft>) => void = () => undefined;
+  const persistence: PreviewPersistence<LinesDraft> = {
+    load: () => Promise.reject(new Error("unused")),
+    accessDenied: () => false,
+    Chooser: ({ open }) => {
+      openSaved = open;
+      return null;
+    },
+    History: () => null,
+  };
+  const user = userEvent.setup();
+  render(
+    <StudioHost
+      registry={studioRegistry}
+      viewer="chooser-saved"
+      persistence={persistence}
+    />,
+  );
+  await user.click(screen.getByRole("button", { name: "New game" }));
+  act(() =>
+    openSaved({
+      id: "saved",
+      title: "Saved game",
+      value: studioRegistry.decode(studioRegistry.blankSource?.input()),
+    } as SavedDraft<LinesDraft>),
+  );
+  expect(screen.queryByRole("dialog")).toBeNull();
+  await user.click(screen.getByRole("button", { name: /Studio home/u }));
+  await screen.findByText("Your games");
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+it.each(
+  studioRegistry.sources
+    .slice(1)
+    .map((source) => [source.id, source.name] as const),
+)("opens %s as a draft under its suggested name", async (id, name) => {
+  const { user, dialog } = await openChooser(`chooser-source-${id}`);
+  const radio = within(dialog)
+    .getAllByRole<HTMLInputElement>("radio")
+    .find(({ value }) => value === id);
+  expect(radio).toBeDefined();
+  await user.click(radio!);
+  await user.click(screen.getByRole("button", { name: "Create draft" }));
+  expect(
+    await screen.findByRole("heading", { name: "Game overview" }),
+  ).toBeVisible();
+  expect(sourceName()).toBe(name);
 });
 
 it("builds the Minimal game from one payline and no features", () => {

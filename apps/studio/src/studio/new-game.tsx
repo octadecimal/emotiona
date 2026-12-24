@@ -57,7 +57,12 @@ export function NewGameDialog({
           }}
           onCloseAutoFocus={(event) => {
             event.preventDefault();
-            if (!created.current) opener.focus();
+            if (
+              !created.current &&
+              opener.isConnected &&
+              !opener.closest("[hidden], [inert]")
+            )
+              opener.focus();
           }}
         >
           <Dialog.Title

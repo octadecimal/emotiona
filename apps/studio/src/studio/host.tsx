@@ -359,6 +359,7 @@ export function StudioHost<Draft>({
     routeSaved(saved.id);
     writeRoute(requested, next.id);
     setOpened({ ...next, saved });
+    setNewGame(null);
     setSourceError("");
     setArchivedLink(null);
     setSurface("draft");
