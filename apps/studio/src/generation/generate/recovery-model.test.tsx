@@ -10,8 +10,8 @@ import { buildRecoveryModel, RunShortfallBreakdown } from "./recovery-model";
 const empty = { distinctSeeds: 0, grids: 0, patterns: 0, experiences: 0 };
 const hash = "a".repeat(64);
 
-// The 100× payout was never found.
-const report: GenerationReport = {
+// One payout was never found.
+const reportMissing = (payout: bigint): GenerationReport => ({
   snapshotHash: hash,
   runHash: hash,
   sourceJob: null,
@@ -41,7 +41,7 @@ const report: GenerationReport = {
       saturated: false,
       buckets: [
         {
-          payout: 100n * wagerUnits,
+          payout,
           probability: 0.05,
           retentionCap: 2,
           saturated: false,
@@ -50,20 +50,32 @@ const report: GenerationReport = {
       ],
     },
   ],
-};
+});
 
-it.each<[string, LinesAllocationInput, string, string]>([
-  ["starter", starterMix, "96%", "35%"],
+it.each<[string, LinesAllocationInput, bigint, string, string, bigint?]>([
+  ["starter", starterMix, 100n * wagerUnits, "96%", "35%"],
   [
     "custom",
     buildVolatilityMix("low", fraction(9225n, 10_000n)),
+    100n * wagerUnits,
     "92.25%",
     "44%",
   ],
+  [
+    "100× wager",
+    buildVolatilityMix("low", fraction(9225n, 10_000n), {
+      wager: 100n * wagerUnits,
+    }),
+    150n * wagerUnits,
+    "92.25%",
+    "44%",
+    100n * wagerUnits,
+  ],
 ])(
   "states the RTP and hit rate the drop recovery keeps for %s targets",
-  (_, targets, rtp, hits) => {
-    const { railRecovery } = buildRecoveryModel({
+  (_, targets, payout, rtp, hits, wager) => {
+    const report = reportMissing(payout);
+    const { railRecovery, commandActions } = buildRecoveryModel({
       source: {
         id: "1".repeat(32),
         seedCount: 10_000,
@@ -73,6 +85,7 @@ it.each<[string, LinesAllocationInput, string, string]>([
       },
       report,
       targets,
+      wager,
       canEditDraft: true,
       retainedFloor: 400,
       busy: false,
@@ -82,15 +95,14 @@ it.each<[string, LinesAllocationInput, string, string]>([
       onReclassify: () => {},
       onOpenDropConfirm: () => {},
     });
+    const title = `Review unfound payouts to zero out and rebalance to ${rtp} RTP`;
+    expect(commandActions?.map((action) => action.title)).toContain(title);
     const { rerender } = render(
       <RunShortfallBreakdown report={report} recovery={railRecovery} />,
     );
     expect(
       screen.getByRole("button", { name: "Drop unfound payouts" }),
-    ).toHaveAttribute(
-      "title",
-      `Review unfound payouts to zero out and rebalance to ${rtp} RTP`,
-    );
+    ).toHaveAttribute("title", title);
 
     rerender(
       <RunShortfallBreakdown
