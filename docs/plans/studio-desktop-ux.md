@@ -560,46 +560,20 @@ Rules:
 
 ### Slice 31: Share a game and send its evidence
 
-- **Status:** in progress
-- **Depends on:** Slice 29
+- **Status:** merged in #576
 - **Merge:** on green
 
-Picked for a build by the user on Dec 24, 2026. The user delegated the open choices that day. The [sharing mockup](mockups/studio-desktop-ux/31.html) is the result; its names, links and hashes are sample data.
+Share is one action beside Playtest, or in the phone More sheet, that ends with a copied link. The recipient sees which game it is and whose, and Export explains how to send a result that can be checked.
 
-- Share is a button beside Playtest in the desktop top bar and a row above Saved history in the phone More sheet. Below 1100px the button shows only its icon, with “Share” as its label. The tour sandbox does not show it. The sharing controls leave Saved history; naming, comparing and forking revisions stay there.
-- The dialog opens on the current version with a suggested, editable name such as “v2”, or on the revision that already matches it. An earlier revision is the second choice, absent when there is none, and marks the ones already shared. If the matching revision is already shared, the dialog opens on its link.
-- The button reads Share, or Save and share with unsaved edits. Progress lists only the steps this share needs, and a failure keeps the finished ones and offers Try again. Reopening the dialog returns to that point.
-- Stopping a share leaves the game public. So whenever the game is public, the dialog says so and offers Make private, including before a share, after a failure and on resume.
-- Opening shows a skeleton, then an error with Try again if the game or its revisions cannot be read. A conflict reloads both and asks the member to check again. A definite rejection shows its reason and returns to the form without Try again. A deleted game says so and only closes.
-- Never-saved, pending and archived games get one sentence and one action: Save game, Review edit or Restore game. Save game and Restore game then open the form.
-- A recipient sees the owner’s username. A “Shared with you” card on Studio home replaces the banner and offers Copy to your games. It shows a skeleton while loading. A 404 or a revision that is not shared, including the owner’s own, says the link no longer works. Network and server errors offer Try again. Dismiss removes the card and the link’s query parameters.
-- Export gets a “Send this result” panel at the end of Readiness when a package can be downloaded. It has four steps, Copy link for the verifier, and the three identities with Copy all. Copy all writes one “Name: full hash” line each for Math, Payout plan and Run hash. If copying is blocked, show the text selected in a read-only field.
-- The names are Math, Payout plan and Run hash in Export and the verifier. Rename them in the Export header, the manifest summary, the PAR sheet digests and subtitle, and the verifier’s identities, copy labels and check messages. The verifier also shows Distribution and Checkpoint, and keeps each raw field name such as `planHash` in the label’s tooltip. Older illustrative archives and archive files keep their keys.
+Rules:
 
-Server work covers the `revision` and `revisions` responses, `setRevisionSharing` and one new table:
-
-- `revision` adds `gameTitle` and `ownerUsername` only while the revision is currently shared and the share has `showOwner`, for the owner too. Otherwise both are absent. This is a new disclosure: the public list never names games that only have Studio runs.
-- `setRevisionSharing` takes an optional `showOwner`. Each request replaces the stored choice, so omitting it or sending `shared: false` clears it, and `shared: false` with `showOwner: true` is invalid. Only the new dialog sends it, after showing the summary, so earlier shares and older open tabs disclose nothing new.
-- The owner’s revision summaries and the `setRevisionSharing` receipt return `showOwner`, true only while shared with it. Other members never receive it. Read a stored receipt without it as false.
-- Store the choice in a companion `STRICT` table keyed by `(game_id, revision_id)`, referencing `workspace_revision_shares` with `ON DELETE CASCADE` and created with `IF NOT EXISTS` like `workspace_draft_editor`. Leave the share table’s columns and `workspace_revision_schema.version` at 1, because the [previous release must keep working](../../deploy/vps/README.md) on the migrated database and inserts shares by position.
-- An `AFTER UPDATE OF version, audience_revision` trigger on the share table deletes the companion row, so a write by the previous release leaves no stale choice. Write the companion row after the share, in the same transaction. Delete it before the shares in `delete_game`.
-- For an earlier share, the recipient card shows the revision name alone. The owner’s dialog offers “Show the game’s name and your username”, which shares the same link again with `showOwner`.
-- Update [revisions](../studio-design/revisions.md) with the fields, the option and who sees them. Copies already record the revision name as their origin.
-
-**Outcome** Sharing is one visible action that ends with a copied link, and the recipient knows what they received and from whom. Observed: the designer must name a revision, choose it, share it and confirm, then gets a link with no copy button. The recipient sees “Shared revision · v1”, and the copy is a game titled “v1”.
-
-**Changes for members** Add a Share action that opens a dialog:
-
-- Name and share the current version, or pick an existing revision. If the current saved version already has a revision, offer that one first. Never-saved, pending and archived games explain what to do first.
-- Before anything is written, say who can open the link, that it holds the design and artwork, not results (Decision 8), and that it shows the game’s name, later renames and the owner’s username. Keep the notice about original Studio results. Canceling here changes nothing.
-- Confirming saves unsaved edits, names the revision, makes the game public, then shares it. These are separate requests. Stop at the first failure, say what is already done, and resume there with the same operation and revision. A retry never names a second revision.
-- Show the link with Copy link and its feedback, and a selectable link if copying is blocked. Keep Stop sharing and Make private, and their effects.
-
-For the recipient, show the game’s name, revision and owner before they copy, with a sentence that results are not included. Never return an email. Title the copy after the game and keep the revision name as its origin.
-
-In Export, explain how to send evidence: download the archive, send the file, and send the `/verify` link. Name the three identities to compare in both places: math, payout plan and run hash. Use one set of names, since Export says “Frozen payout plan” where the verifier says `planHash`. Do not build a combined link or upload archives.
-
-**Verify** In `saved-history`, `saved-game-lifecycle.spec.ts` and `consumer-verifier.spec.ts`, use two accounts to share, copy, revoke, reopen a revoked link and make the game private. Share with unsaved edits and check the recipient gets them. Fail each step, lose its response, and close and reopen the dialog, expecting one revision. Cover a blocked clipboard, long names, a rename after sharing and an archived game. Share before this change and confirm its link discloses neither name. Share with `showOwner`, then share again without it, as the previous release would, and confirm both names disappear. Confirm a recipient never receives runs or an email, and an unshared revision returns no title or username. Check the copy’s name and that it has no runs. Follow the Export instructions with a real archive and match all three identities. Repeat at 390px.
+- The Share dialog owns sharing. Saved history keeps naming, comparing and forking. The dialog says who can open the link and what it discloses before it writes anything, and canceling there changes nothing.
+- A share saves, names, makes public and shares as separate requests. A failure keeps the finished steps, and Try again or reopening the dialog resumes with the same operation and revision. While the game is public the dialog says so and offers Make private.
+- `gameTitle` and `ownerUsername` leave the server only while the revision is shared with `showOwner`. Each `setRevisionSharing` request replaces that choice, so omitting it hides both names. See [who sees a shared revision](../studio-design/revisions.md).
+- The choice lives in a companion table, cleared by a trigger when the share changes, so the share table and schema version stay as the [previous release](../../deploy/vps/README.md) expects.
+- Earlier shares keep showing the revision name alone until the owner picks “Show names”, which shares the same link again.
+- A “Shared with you” card on Studio home replaces the banner. A revision that is not shared looks the same as one that does not exist. A copy takes the game’s name and keeps the revision name as its origin.
+- Export and the verifier call the identities Math, Payout plan and Run hash. Labels keep the raw field name in their tooltip, and archive files keep their keys.
 
 ### Slice 32: One name and an honest promise for the live tour
 

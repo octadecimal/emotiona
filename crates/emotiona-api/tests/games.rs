@@ -2580,6 +2580,282 @@ async fn versioned_revision_access_revokes_links_and_copies_without_exposing_dra
     assert_eq!(scoped_count, 2);
 }
 
+/// Opens the account database the way the previous release's writes reach it.
+fn accounts_db(site: &TestSite) -> Connection {
+    let db = Connection::open(site.data_dir().join("accounts.sqlite3")).unwrap();
+    db.execute_batch("PRAGMA foreign_keys = ON;").unwrap();
+    db
+}
+
+fn count(db: &Connection, table: &str) -> i64 {
+    db.query_row(&format!("SELECT count(*) FROM {table}"), [], |row| {
+        row.get(0)
+    })
+    .unwrap()
+}
+
+/// A public game with one named revision, and a `setRevisionSharing` builder for it.
+async fn shareable(
+    router: &Router,
+    owner: &Client,
+) -> (
+    String,
+    String,
+    impl Fn(&str, i64, u32, bool, Option<bool>) -> Value,
+) {
+    let game = owner
+        .create(router, "new-share", "Orchard Spins", "public")
+        .await;
+    owner
+        .ok(
+            router,
+            json!({
+                "type":"saveVersionedDraft","operationId":"save","gameId":game,
+                "expectedDraftVersion":0,"definition":lines_definition("Shareable", "0.75")
+            }),
+        )
+        .await;
+    let named = owner
+        .ok(
+            router,
+            json!({
+                "type":"nameRevision","operationId":"name","gameId":game,
+                "expectedDraftVersion":1,"name":"v1"
+            }),
+        )
+        .await;
+    let revision = named["revisionId"].as_str().unwrap().to_owned();
+    let ids = (game.clone(), revision.clone());
+    let share = move |id: &str, audience: i64, expected: u32, shared: bool, show: Option<bool>| {
+        let mut operation = json!({
+            "type":"setRevisionSharing","gameId":ids.0,"revisionId":ids.1,"operationId":id,
+            "expectedVisibilityRevision":audience,"expectedShareVersion":expected,"shared":shared
+        });
+        if let Some(show) = show {
+            operation["showOwner"] = json!(show);
+        }
+        operation
+    };
+    (game, revision, share)
+}
+
+/// Asserts whether a `revision` response names the game and its owner.
+fn assert_names(response: &Value, title: Option<&str>) {
+    assert_eq!(response.get("gameTitle").and_then(Value::as_str), title);
+    assert_eq!(
+        response.get("ownerUsername").and_then(Value::as_str),
+        title.map(|_| MEMBER)
+    );
+    assert!(!response.to_string().contains("email"));
+}
+
+#[tokio::test]
+async fn a_shared_revision_names_its_game_and_owner_only_while_the_owner_chose_to() {
+    let site = site().without_static();
+    site.auth.create_member(READER, PASSWORD).unwrap();
+    let router = site.router();
+    let owner = Client::new(&router, MEMBER).await;
+    let reader = Client::new(&router, READER).await;
+    let (game, revision, share) = shareable(&router, &owner).await;
+    let get = json!({"type":"revision","gameId":game,"revisionId":revision});
+    let list = json!({"type":"revisions","gameId":game});
+
+    // Unshared: neither name, even for the owner.
+    let unshared = owner.ok(&router, get.clone()).await;
+    assert_names(&unshared, None);
+    assert_eq!(unshared["showOwner"], false);
+    assert_eq!(
+        reader.send(&router, get.clone()).await.0,
+        StatusCode::NOT_FOUND
+    );
+
+    // A share without the option, as earlier releases sent it, discloses nothing.
+    let plain = owner.ok(&router, share("plain", 1, 0, true, None)).await;
+    assert_eq!(plain["showOwner"], false);
+    let seen = reader.ok(&router, get.clone()).await;
+    assert_names(&seen, None);
+    assert!(seen.get("showOwner").is_none());
+
+    let shown = owner
+        .ok(&router, share("show", 1, 1, true, Some(true)))
+        .await;
+    assert_eq!(shown["showOwner"], true);
+    assert_eq!(shown["shareVersion"], 2);
+    assert_eq!(
+        owner
+            .ok(&router, share("show", 1, 1, true, Some(true)))
+            .await,
+        shown
+    );
+    let seen = reader.ok(&router, get.clone()).await;
+    assert_names(&seen, Some("Orchard Spins"));
+    assert!(seen.get("showOwner").is_none());
+    assert_names(&owner.ok(&router, get.clone()).await, Some("Orchard Spins"));
+    let summary = owner.ok(&router, list.clone()).await;
+    assert_eq!(summary["revisions"][0]["showOwner"], true);
+    assert!(summary["revisions"][0].get("ownerUsername").is_none());
+
+    // The name follows a later rename.
+    owner
+        .ok(
+            &router,
+            json!({"type":"renameGame","operationId":"rename","gameId":game,"title":"Winter Spins"}),
+        )
+        .await;
+    assert_names(&reader.ok(&router, get.clone()).await, Some("Winter Spins"));
+
+    // Each request replaces the stored choice.
+    owner.ok(&router, share("omit", 1, 2, true, None)).await;
+    assert_names(&reader.ok(&router, get.clone()).await, None);
+    owner
+        .ok(&router, share("again", 1, 3, true, Some(true)))
+        .await;
+    assert_eq!(
+        owner
+            .send(&router, share("contradiction", 1, 4, false, Some(true)))
+            .await
+            .0,
+        StatusCode::BAD_REQUEST
+    );
+    let stopped = owner
+        .ok(&router, share("stop", 1, 4, false, Some(false)))
+        .await;
+    assert_eq!(stopped["showOwner"], false);
+    assert_names(&owner.ok(&router, get.clone()).await, None);
+    assert_eq!(
+        count(&accounts_db(&site), "workspace_revision_share_owners"),
+        0
+    );
+
+    // Going private ends the share, and becoming public again does not restore the names.
+    owner
+        .ok(&router, share("last", 1, 5, true, Some(true)))
+        .await;
+    owner
+        .ok(&router, visibility("private", &game, 1, 1, "private"))
+        .await;
+    for step in ["private", "public"] {
+        if step == "public" {
+            owner
+                .ok(&router, visibility("public", &game, 2, 1, "public"))
+                .await;
+        }
+        let seen = owner.ok(&router, get.clone()).await;
+        assert_names(&seen, None);
+        assert_eq!(seen["showOwner"], false);
+        assert_eq!(
+            owner.ok(&router, list.clone()).await["revisions"][0]["showOwner"],
+            false
+        );
+        assert_eq!(
+            reader.send(&router, get.clone()).await.0,
+            StatusCode::NOT_FOUND
+        );
+    }
+}
+
+#[tokio::test]
+async fn share_owner_choice_survives_the_previous_release_without_stale_disclosure() {
+    let site = site().without_static();
+    site.auth.create_member(READER, PASSWORD).unwrap();
+    let router = site.router();
+    let owner = Client::new(&router, MEMBER).await;
+    let (game, revision, share) = shareable(&router, &owner).await;
+    let get = json!({"type":"revision","gameId":game,"revisionId":revision});
+    owner.ok(&router, share("before", 1, 0, true, None)).await;
+
+    // A database last written before the companion table existed migrates in place.
+    let db = accounts_db(&site);
+    db.execute_batch(
+        "DROP TRIGGER clear_share_owner_after_update;
+         DROP TABLE workspace_revision_share_owners;",
+    )
+    .unwrap();
+    let share_columns = |db: &Connection| -> i64 {
+        db.query_row(
+            "SELECT count(*) FROM pragma_table_info('workspace_revision_shares')",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap()
+    };
+    drop(db);
+    let auth = Auth::open(&site.data_dir())
+        .unwrap()
+        .with_clock(Clock::new(|| UNIX_EPOCH + Duration::from_secs(START)));
+    let router = app(Config::new(auth));
+    let owner = Client::new(&router, MEMBER).await;
+    let reader = Client::new(&router, READER).await;
+    assert_names(&reader.ok(&router, get.clone()).await, None);
+    owner
+        .ok(&router, share("show", 1, 1, true, Some(true)))
+        .await;
+    assert_names(
+        &reader.ok(&router, get.clone()).await,
+        Some("Orchard Spins"),
+    );
+
+    let db = accounts_db(&site);
+    assert_eq!(count(&db, "workspace_revision_share_owners"), 1);
+    assert_eq!(
+        db.query_row(
+            "SELECT version FROM workspace_revision_schema WHERE singleton = 1",
+            [],
+            |row| row.get::<_, i64>(0),
+        )
+        .unwrap(),
+        1,
+        "the previous binary only accepts schema version 1"
+    );
+    assert_eq!(
+        share_columns(&db),
+        4,
+        "the previous binary inserts shares by position"
+    );
+    // The preceding binary's share UPSERT, sent while the link is already shared.
+    db.execute(
+        "INSERT INTO workspace_revision_shares VALUES (?1, ?2, 3, 1)
+         ON CONFLICT (game_id, revision_id) DO UPDATE
+         SET version = excluded.version, audience_revision = excluded.audience_revision",
+        (&game, &revision),
+    )
+    .unwrap();
+    assert_eq!(count(&db, "workspace_revision_share_owners"), 0);
+    drop(db);
+    assert_names(&reader.ok(&router, get.clone()).await, None);
+    assert_eq!(
+        owner.ok(&router, get.clone()).await["showOwner"],
+        false,
+        "a restart on the new release must not restore the choice"
+    );
+
+    // The preceding binary's delete removes shares without knowing the companion table.
+    owner
+        .ok(&router, share("reshow", 1, 3, true, Some(true)))
+        .await;
+    let db = accounts_db(&site);
+    db.execute(
+        "DELETE FROM workspace_revision_shares WHERE game_id = ?1",
+        [&game],
+    )
+    .unwrap();
+    assert_eq!(count(&db, "workspace_revision_share_owners"), 0);
+    drop(db);
+
+    owner
+        .ok(&router, share("final", 1, 0, true, Some(true)))
+        .await;
+    owner
+        .ok(
+            &router,
+            json!({"type":"deleteGame","operationId":"delete","gameId":game}),
+        )
+        .await;
+    let db = accounts_db(&site);
+    assert_eq!(count(&db, "workspace_revision_share_owners"), 0);
+    assert_eq!(count(&db, "workspace_revision_shares"), 0);
+}
+
 #[tokio::test]
 async fn revision_editor_storage_survives_binary_rollback_without_stale_data() {
     let site = site().without_static();

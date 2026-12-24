@@ -151,7 +151,7 @@ Rules:
 - **Merge:** on green
 - **Depends on:** retire-studio-0x/11
 
-Saved history shows who can open the game. Share revision confirms publication and sharing together for private games, including a warning when original Studio results would become discoverable. Make private revokes every link while preserving other members' copies.
+The Share dialog shows who can open the game. It confirms publication and sharing together for private games, including a warning when original Studio results would become discoverable. Make private revokes every link while preserving other members' copies.
 
 Rules:
 

@@ -87,6 +87,14 @@ export function remember(key: string, id: string) {
   }
 }
 
+/** Removes a share link's parameters from the address bar. */
+export function clearSharedLink() {
+  const url = new URL(window.location.href);
+  url.searchParams.delete("studio-share");
+  url.searchParams.delete("revision");
+  window.history.replaceState(window.history.state, "", url);
+}
+
 export function sharedLink(game: string, revision: string) {
   const url = new URL("/", window.location.origin);
   url.searchParams.set("studio-share", game);

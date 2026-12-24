@@ -42,6 +42,9 @@ pub(super) enum Action {
         expected_visibility_revision: i64,
         expected_share_version: u32,
         shared: bool,
+        /// Lets recipients see the game's title and the owner's username.
+        #[serde(default)]
+        show_owner: bool,
     },
     CopyRevision {
         operation_id: String,
@@ -116,8 +119,14 @@ impl Action {
             Self::SetRevisionSharing {
                 revision_id,
                 expected_visibility_revision,
+                shared,
+                show_owner,
                 ..
-            } => valid_game_id(revision_id) && *expected_visibility_revision > 0,
+            } => {
+                valid_game_id(revision_id)
+                    && *expected_visibility_revision > 0
+                    && (*shared || !*show_owner)
+            }
             Self::CopyRevision {
                 revision_id, title, ..
             } => valid_game_id(revision_id) && protocol::valid_title(title),

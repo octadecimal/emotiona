@@ -175,6 +175,24 @@ export function ShellPanelIcon({
   );
 }
 
+export function ShellShareIcon({ size = 18 }: { size?: number }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.75"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M12 15V4m-4 4 4-4 4 4M6 12v7h12v-7" />
+    </svg>
+  );
+}
+
 export function ShellHistoryIcon({
   size = 18,
   className,

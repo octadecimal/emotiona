@@ -18,26 +18,31 @@ import type { RunHistoryProps } from "../run-history";
 import {
   DraftHistorySlot,
   useDraftMenuLayout,
+  useDraftMenuOpen,
   useReportDraftConflict,
 } from "../shell";
-import { ShellHistoryIcon, ShellRightIcon } from "../shell/icons";
+import {
+  ShellHistoryIcon,
+  ShellRightIcon,
+  ShellShareIcon,
+} from "../shell/icons";
 import { adopt, groups, parts } from "./compare";
 import type { Group } from "./compare";
 import {
   ArchiveConfirmDialog,
   DeleteConfirmDialog,
   RenameDialog,
-  SharingDialog,
 } from "./dialogs";
 import {
   clearSavedDraftStorage,
   message,
   remember,
   revisionPreference,
-  sharedLink,
 } from "./helpers";
 import type { Client } from "./helpers";
-import { useSharing } from "./use-sharing";
+import type { ShareBlock } from "./share-dialog";
+import { ShareDialogOnDemand, usePreloadShareDialog } from "./share-on-demand";
+import { useShare } from "./use-share";
 import { useDraftSaves } from "./use-draft-saves";
 
 export function SavedHistory({
@@ -47,7 +52,7 @@ export function SavedHistory({
   draft,
   saved,
   name,
-  attach,
+  attach: attachSaved,
   onOpening,
   open,
   close,
@@ -62,9 +67,25 @@ export function SavedHistory({
   const [forkTitle, setForkTitle] = useState("");
   const [choices, setChoices] = useState<Group[]>([]);
   const [show, setShow] = useState(false);
-  const { phone, headerSaveSlot, shortcutSave, draftSaveRequest } =
-    useDraftMenuLayout();
+  usePreloadShareDialog();
+  const {
+    phone,
+    headerSaveSlot,
+    shortcutSave,
+    draftSaveRequest,
+    share: shell,
+  } = useDraftMenuLayout();
+  const menuOpen = useDraftMenuOpen();
   const dirty = useStudioValue(draft.dirty);
+  // A share names the version it has just saved, before React renders it.
+  const latestVersion = useRef(saved?.version ?? 0);
+  useLayoutEffect(() => {
+    latestVersion.current = saved?.version ?? 0;
+  }, [saved?.version]);
+  const attach: typeof attachSaved = (next) => {
+    latestVersion.current = next.version;
+    attachSaved(next);
+  };
   const pending = useStudioValue(draft.pending);
   const history = useStudioValue(draft.history);
   const current = useStudioValue(draft.revision).value;
@@ -126,20 +147,11 @@ export function SavedHistory({
     dirty,
     pending,
     history,
-    show,
+    show: show && menuOpen,
   });
-  const sharing = useSharing(
-    client,
-    gameId,
-    show,
-    recoveryMode !== null,
-    setRevisions,
-    handleCrossTabLifecycleError,
-  );
   const active = revisions.find(({ id }) => id === selected);
 
   function select(value: string) {
-    sharing.selectionChanged();
     setSelected(value);
     setComparison(undefined);
     setChoices([]);
@@ -175,20 +187,22 @@ export function SavedHistory({
     };
   });
 
+  const saveRequest = useRef<
+    ((onReview: (gone: boolean) => void) => Promise<DraftSaveOutcome>) | null
+  >(null);
   useLayoutEffect(() => {
-    if (!draftSaveRequest) return;
-    draftSaveRequest.current = async (onReview) => {
+    saveRequest.current = async (onReview) => {
       // An autosave may be in flight. Wait, then ask again with what it left.
       const running = inFlight.current;
       if (running) {
         await running;
         await new Promise((resolve) => setTimeout(resolve));
-        return draftSaveRequest.current?.(onReview) ?? "failed";
+        return saveRequest.current?.(onReview) ?? "failed";
       }
       if (saved && !draft.dirty.get() && !conflict && !recoveryMode)
         return "saved";
       if (saveDisabled || draft.pending.get()) {
-        onReview();
+        onReview(recoveryMode !== null);
         return "review";
       }
       let outcome: DraftSaveOutcome = "failed";
@@ -197,20 +211,23 @@ export function SavedHistory({
           await save();
           outcome = "saved";
         } catch (error) {
+          const gone = isGameArchivedError(error) || isGameNotFoundError(error);
           if (
-            isGameArchivedError(error) ||
-            isGameNotFoundError(error) ||
+            gone ||
             (error instanceof GamesError &&
               error.code === "game_revision_conflict")
           ) {
             outcome = "review";
-            onReview();
+            onReview(gone);
           }
           throw error;
         }
       });
       return outcome;
     };
+    if (!draftSaveRequest) return;
+    draftSaveRequest.current = (onReview) =>
+      saveRequest.current?.(() => onReview()) ?? Promise.resolve("failed");
     return () => {
       draftSaveRequest.current = null;
     };
@@ -225,6 +242,62 @@ export function SavedHistory({
     saveDisabled,
     saved,
   ]);
+
+  const shareOpen = shell?.open ?? false;
+  const closeShare = () => shell?.setOpen(false);
+  const pendingEdit = useStudioValue(draft.pendingEdit);
+  const shareBlock: ShareBlock | undefined = recoveryMode
+    ? { kind: recoveryMode }
+    : pending
+      ? { kind: "pending", edit: pendingEdit?.name }
+      : saved
+        ? undefined
+        : { kind: "never" };
+  const share = useShare({
+    client,
+    gameId,
+    open: shareOpen,
+    blocked: shareBlock !== undefined,
+    latestVersion,
+    dirty,
+    conflicted: conflict,
+    save: (onReview) =>
+      saveRequest.current?.(onReview) ?? Promise.resolve("failed"),
+    recover: handleCrossTabLifecycleError,
+    onVersionConflict: () => setConflict(true),
+    onReviewConflict: () => shell?.reviewConflict(),
+    onRevisions: setRevisions,
+    onClose: closeShare,
+  });
+  const named = share.revisions.filter(
+    ({ version }) => !dirty && !conflict && version === saved?.version,
+  );
+
+  async function unblockShare(): Promise<string> {
+    if (shareBlock?.kind === "pending") {
+      shell?.reviewEdit();
+      return "";
+    }
+    if (shareBlock?.kind === "never") {
+      const outcome = await saveRequest.current?.(() => {});
+      return outcome === "saved"
+        ? ""
+        : "Studio could not save this game. Try again.";
+    }
+    if (!gameId) return "";
+    const sig = `share-restore:${gameId}`;
+    try {
+      await client.setArchived(gameId, false, stableLifecycleOpId(sig));
+    } catch (err) {
+      return handleCrossTabLifecycleError(err) && !isGameArchivedError(err)
+        ? ""
+        : "Studio could not restore this game. Try again.";
+    }
+    clearLifecycleRetry(sig);
+    setRecoveryMode(null);
+    setError("");
+    return "";
+  }
   const savedStatusText = saved
     ? recoveryMode === "archived"
       ? "Archived elsewhere"
@@ -341,8 +414,6 @@ export function SavedHistory({
         <div
           className="studio-saved-recovery"
           role="region"
-          ref={sharing.recovery}
-          tabIndex={-1}
           aria-label="Archived draft recovery"
         >
           <p className="studio-saved-recovery-copy">
@@ -384,8 +455,6 @@ export function SavedHistory({
         <div
           className="studio-saved-recovery"
           role="region"
-          ref={sharing.recovery}
-          tabIndex={-1}
           aria-label="Deleted draft recovery"
         >
           <p className="studio-saved-recovery-copy">
@@ -442,6 +511,32 @@ export function SavedHistory({
         </div>
       )}
       <FieldError>{error}</FieldError>
+      {phone && shell && (
+        <button
+          type="button"
+          className="ui-menu-item studio-shell-more-row"
+          onClick={() => shell.setOpen(true)}
+        >
+          <ShellShareIcon size={18} />
+          <span>Share</span>
+          <span className="studio-shell-sp" />
+          <ShellRightIcon size={14} />
+        </button>
+      )}
+      {shareOpen && (
+        <ShareDialogOnDemand
+          share={share}
+          block={shareBlock}
+          title={share.game?.title ?? saved?.title ?? name}
+          gameId={gameId}
+          owner={owner}
+          matching={named.find(({ shared }) => shared) ?? named[0]}
+          unsaved={dirty || conflict}
+          onClose={closeShare}
+          onUnblock={unblockShare}
+          restoreFocus={() => shell?.returnFocus.current?.focus()}
+        />
+      )}
       <button
         type="button"
         className={
@@ -534,59 +629,6 @@ export function SavedHistory({
           />
           {gameId && saved && recoveryMode !== "deleted" && (
             <>
-              {sharing.game && !recoveryMode && (
-                <>
-                  <p tabIndex={-1} ref={sharing.line}>
-                    {sharing.game.visibility === "private"
-                      ? "Private. Only you can open this game."
-                      : "Public. Signed-in members with a link can copy the revisions you share."}
-                  </p>
-                  {sharing.game.visibility === "public" && (
-                    <>
-                      {sharing.game.hasRuns && (
-                        <p>
-                          Other members can also find this game and read its
-                          original Studio results through the API.
-                        </p>
-                      )}
-                      <button
-                        type="button"
-                        className="button button-secondary"
-                        ref={sharing.privateButton}
-                        disabled={sharing.busy}
-                        onClick={() => sharing.begin()}
-                      >
-                        Make private
-                      </button>
-                    </>
-                  )}
-                </>
-              )}
-              <span role="status">{sharing.status}</span>
-              {!sharing.dialog && <FieldError>{sharing.error}</FieldError>}
-              {sharing.retry && (
-                <button
-                  type="button"
-                  disabled={sharing.busy}
-                  className="button button-secondary"
-                  ref={sharing.retryButton}
-                  onClick={sharing.tryAgain}
-                >
-                  Try again
-                </button>
-              )}
-              {sharing.dialog && (
-                <SharingDialog
-                  title={sharing.dialog.game.title}
-                  revision={sharing.dialog.revision?.name}
-                  hasRuns={sharing.dialog.game.hasRuns}
-                  pending={sharing.busy}
-                  error={sharing.error}
-                  onCancel={sharing.cancel}
-                  onConfirm={sharing.confirm}
-                  restoreFocus={sharing.restoreFocus}
-                />
-              )}
               <h2>Named revisions</h2>
               <form
                 className="studio-saved-controls"
@@ -640,7 +682,6 @@ export function SavedHistory({
                     pending ||
                     conflict ||
                     recoveryMode !== null ||
-                    sharing.busy ||
                     !revisionName.trim()
                   }
                 >
@@ -651,7 +692,6 @@ export function SavedHistory({
                 <label>
                   Revision
                   <select
-                    disabled={sharing.busy && !recoveryMode}
                     value={selected}
                     onChange={(event) => select(event.target.value)}
                   >
@@ -718,25 +758,6 @@ export function SavedHistory({
                   >
                     Fork revision
                   </button>
-                  <button
-                    type="button"
-                    className="button button-secondary"
-                    ref={sharing.shareButton}
-                    disabled={sharing.busy || !sharing.verified}
-                    onClick={() => sharing.begin(active)}
-                  >
-                    {active.shared ? "Stop sharing revision" : "Share revision"}
-                  </button>
-                  {active.shared &&
-                    sharing.verified &&
-                    sharing.game?.visibility === "public" && (
-                      <a
-                        ref={sharing.link}
-                        href={sharedLink(gameId, active.id)}
-                      >
-                        Shared revision link
-                      </a>
-                    )}
                 </div>
               )}
               {comparison && compared && currentParts && (

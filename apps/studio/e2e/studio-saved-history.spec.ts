@@ -8,6 +8,7 @@ import {
   closePhonePanelSheet,
   openDraftMenu,
   openSavedHistory,
+  openShareDialog,
   openStage,
   redoDraft,
   saveDraft,
@@ -429,14 +430,18 @@ test("reopens private Lines, reconciles a stale save, adopts with undo and copie
   await menu.getByRole("button", { name: "Save draft", exact: true }).click();
   await expect(menu.getByText("Draft saved", { exact: true })).toBeVisible();
 
-  await menu
-    .getByRole("button", { name: "Share revision", exact: true })
-    .click();
-  const link = menu.getByRole("link", { name: "Shared revision link" });
-  await expect(link).toBeVisible();
-  const url = await link.getAttribute("href");
-  expect(url).toBeTruthy();
+  await closeDraftMenu(page);
+  // The save above made a newer version, so share the revision named earlier.
+  const share = await openShareDialog(page);
+  await share.getByRole("radio", { name: "An earlier revision" }).check();
+  await share.getByRole("button", { name: "Share", exact: true }).click();
+  const url = await page
+    .getByRole("dialog")
+    .getByLabel("Share link")
+    .inputValue();
+  await page.getByRole("button", { name: "Done" }).click();
 
+  await openSavedHistory(page);
   await menu.getByLabel("Fork name").fill(`${name} fork`);
   await menu.getByRole("button", { name: "Fork revision" }).click();
   await expect(page.getByText(`${name} fork`, { exact: true })).toBeVisible();
@@ -483,8 +488,8 @@ test("reopens private Lines, reconciles a stale save, adopts with undo and copie
       "This Lines draft is unavailable for the current account.",
     );
     await expect(reader).not.toHaveURL(/studio-draft=/u);
-    await reader.goto(url!);
-    await reader.getByRole("button", { name: "Copy shared revision" }).click();
+    await reader.goto(url);
+    await reader.getByRole("button", { name: "Copy to your games" }).click();
     await expect(
       reader.getByRole("heading", { name: "Game overview" }),
     ).toBeVisible();

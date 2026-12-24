@@ -1,0 +1,89 @@
+.studio-export-send {
+  margin-top: 0;
+}
+
+.studio-export-send ol {
+  display: grid;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.studio-export-send li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  border-top: 1px solid var(--color-line);
+  padding: 6px 0;
+}
+
+/* Only a blocked copy adds a second line. */
+.studio-export-send li:has(.studio-export-send-blocked) {
+  flex-wrap: wrap;
+}
+
+.studio-export-send li > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.studio-export-send li > .studio-export-send-blocked {
+  display: grid;
+  flex: 1 0 100%;
+  gap: 6px;
+}
+
+.studio-export-send-blocked textarea {
+  width: 100%;
+  height: auto;
+  padding-block: 6px;
+  white-space: pre;
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: var(--text-label);
+  resize: none;
+}
+
+.studio-export-send li strong {
+  font-weight: var(--font-weight-medium);
+}
+
+.studio-export-send li .ui-label {
+  margin-inline-start: 8px;
+}
+
+.studio-export-send .studio-export-send-blocked .ui-label {
+  margin-inline-start: 0;
+}
+
+.studio-export-send dl {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 4px 0 8px;
+}
+
+.studio-export-send dl > div {
+  padding: 8px 10px;
+}
+
+.studio-export-send dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+@media (width <= 640px) {
+  .studio-export-send li {
+    min-height: 56px;
+  }
+
+  .studio-export-send li .ui-label {
+    display: block;
+    margin: 2px 0 0;
+  }
+
+  .studio-export-send dl {
+    grid-template-columns: 1fr;
+  }
+}

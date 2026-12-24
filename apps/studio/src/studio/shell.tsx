@@ -45,7 +45,11 @@ import { WagerModeSwitcher } from "../stage-kit/wager-mode-switcher";
 import { WAGER_MODES_UI_ENABLED } from "../model/wager-modes";
 import { WorkflowHelp } from "./workflow-help";
 import type { ShellAccountActions } from "./shell/account-menu";
-import { DraftMenu, type DraftSaveRequest } from "./shell/draft-menu";
+import {
+  DraftMenu,
+  type DraftSaveRequest,
+  type ShareBridge,
+} from "./shell/draft-menu";
 import {
   UnsavedWorkWarning,
   useRegisteredIssueCount,
@@ -186,6 +190,8 @@ export function StudioShell<Draft>({
     {},
   );
   const [draftMenuOpen, setDraftMenuOpen] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
+  const shareButtonRef = useRef<HTMLButtonElement>(null);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [preferencesOpen, setPreferencesOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
@@ -634,6 +640,37 @@ export function StudioShell<Draft>({
   }, [sandbox]);
 
   const menuTriggerRef = phone ? moreButtonRef : gameButtonRef;
+  const shareReturnRef = phone ? moreButtonRef : shareButtonRef;
+  const reviewPending =
+    draftBlocker?.kind === "pending" ? draftBlocker.open : undefined;
+  const reviewPendingRef = useRef(reviewPending);
+  useLayoutEffect(() => {
+    reviewPendingRef.current = reviewPending;
+  });
+  const share = useMemo<ShareBridge>(
+    () => ({
+      open: shareOpen,
+      setOpen: (next) => {
+        if (next) {
+          setDraftMenuOpen(false);
+          setAccountMenuOpen(false);
+          setPreferencesOpen(false);
+          setHelpOpen(false);
+        }
+        setShareOpen(next);
+      },
+      reviewEdit: () => {
+        setShareOpen(false);
+        (reviewPendingRef.current ?? (() => setDraftMenuOpen(true)))();
+      },
+      reviewConflict: () => {
+        setShareOpen(false);
+        setDraftMenuOpen(true);
+      },
+      returnFocus: shareReturnRef,
+    }),
+    [shareOpen, shareReturnRef],
+  );
   const shortcutBlocked =
     tourBusy ||
     draftMenuOpen ||
@@ -1051,6 +1088,10 @@ export function StudioShell<Draft>({
                 </button>
               )
             }
+            shareButtonRef={shareButtonRef}
+            onShare={
+              !sandbox && savedHistory ? () => share.setOpen(true) : undefined
+            }
             PlaytestView={PlaytestView}
             playtestToggle={playtestToggle}
             openPlaytest={playtestOpen ? closePlaytest : openPlaytest}
@@ -1348,6 +1389,7 @@ export function StudioShell<Draft>({
           inspectorRoot,
         )}
       <DraftMenu
+        share={share}
         draftSaveRequest={draftSaveRequest}
         open={draftMenuOpen}
         phone={phone}

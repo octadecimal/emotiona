@@ -52,7 +52,9 @@ export function useDraftSaves({
     saved ? remembered(revisionPreference(owner, saved.id)) : "",
   );
   const [comparison, setComparison] =
-    useState<Awaited<ReturnType<Client["revision"]>>>();
+    useState<
+      Pick<Awaited<ReturnType<Client["revision"]>>, "id" | "name" | "value">
+    >();
   const [error, setError] = useState("");
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
@@ -124,8 +126,7 @@ export function useDraftSaves({
   }, [saved?.title, name]);
 
   useEffect(() => {
-    if (!gameId || recoveryMode === "deleted" || (show && !recoveryMode))
-      return;
+    if (!gameId || recoveryMode === "deleted") return;
     const abort = new AbortController();
     void client.list(gameId, abort.signal).then(
       (rows) => {

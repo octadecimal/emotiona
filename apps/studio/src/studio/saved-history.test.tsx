@@ -57,6 +57,7 @@ import {
   createPreviewPersistence,
   dedupeOwnedGames,
 } from "./saved-history";
+import { shareDialog } from "./saved-history/share-on-demand";
 import { DraftHistorySlot, StudioShell } from "./shell";
 import { extractDraftAssetIds, themePresets } from "../model/theme-kit";
 
@@ -1484,9 +1485,9 @@ describe("a tour that is still loading when a saved game opens", () => {
         () => screen.findByRole("button", { name: "Duplicate" }),
       ],
       [
-        "Copy shared revision",
+        "Copy to your games",
         `/?studio-share=${GAME_1}&revision=${REVISION}`,
-        () => screen.findByRole("button", { name: "Copy shared revision" }),
+        () => screen.findByRole("button", { name: "Copy to your games" }),
       ],
       ["Create imported draft", "/", importDraft],
     ];
@@ -1539,6 +1540,7 @@ describe("a tour that is still loading when a saved game opens", () => {
           gameId: op.gameId,
           revisionId: REVISION,
           name: "Shared",
+          shared: true,
           definition: linesAuthoringJson(orchardLines),
           editor: encodeEditor(orchardLines),
         });
@@ -1551,7 +1553,7 @@ describe("a tour that is still loading when a saved game opens", () => {
               name: "First",
               draftVersion: 1,
               shareVersion: 0,
-              shared: false,
+              shared: true,
             },
           ],
           next: null,
@@ -1839,641 +1841,673 @@ describe("SavedHistory in-draft lifecycle and cross-tab recovery", () => {
     expect(draft.dirty.get()).toBe(false);
   });
 
-  describe("revision sharing", () => {
-    const privateLine = "Private. Only you can open this game.";
-    const publicLine =
-      "Public. Signed-in members with a link can copy the revisions you share.";
+  describe("the Share dialog", () => {
+    beforeAll(async () => {
+      await shareDialog.load();
+    }, 60_000);
+
     const changed =
-      "This game changed in another tab. Check who can open it, then try again.";
-    const partial =
-      "This game is now public, but the revision isn't shared. Select Share revision to try again.";
-    const failed = "Couldn't check who can open this game.";
-    const confirm = "Make public and share";
-    const share = "Share revision";
-    const stop = "Stop sharing revision";
-    const hide = "Make private";
+      "This game changed in another tab. Check the version and who can open it, then try again.";
 
     function failure(code: string, status = 409) {
       return Response.json(
-        { error: { code, message: "Request failed", path: null } },
+        { error: { code, message: "Request rejected", path: null } },
         { status },
       );
     }
 
-    function setup(
-      visibility: GameRecord["visibility"] = "private",
-      shared = false,
+    type Row = Record<string, unknown> & {
+      revisionId: string;
+      name: string;
+      draftVersion: number;
+      shared: boolean;
+      showOwner: boolean;
+      shareVersion: number;
+    };
+
+    function setup({
+      visibility = "private",
+      rows = [],
       legacy = false,
-    ) {
+      saved: startSaved = true,
+      archived = false,
+    }: {
+      visibility?: GameRecord["visibility"];
+      rows?: Partial<Row>[];
+      legacy?: boolean;
+      saved?: boolean;
+      archived?: boolean;
+    } = {}) {
       const user = userEvent.setup();
-      const server = createMockGamesServer([
-        makeGame(GAME_1, "My Slot", { visibility, contentRevision: 7 }),
-      ]);
-      const game = server.games.get(GAME_1)!;
-      const revision = {
+      const server = createMockGamesServer(
+        startSaved
+          ? [
+              makeGame(GAME_1, "My Slot", {
+                visibility,
+                contentRevision: 7,
+                ...(archived && { archivedAt: 1_700_000_500 }),
+              }),
+            ]
+          : [],
+      );
+      const revisions: Row[] = rows.map((row, index) => ({
         gameId: GAME_1,
-        revisionId: GAME_2,
+        revisionId: `${index}2222222-2222-4222-8222-222222222222`,
         name: "Baseline",
         draftVersion: 1,
-        shared,
-        shareVersion: 3,
+        createdAt: 1_700_000_000,
+        shared: false,
+        showOwner: false,
+        shareVersion: 0,
+        ...row,
+      }));
+      const receipts = new Map<string, unknown>();
+      const once = (op: ApiOp, work: () => unknown) => {
+        const id = String(op.operationId);
+        if (!receipts.has(id)) receipts.set(id, work());
+        return Response.json(receipts.get(id));
       };
-      localStorage.setItem(
-        `emotiona:studio:revision:${OWNER}:${GAME_1}`,
-        GAME_2,
-      );
-      function respond(op: ApiOp) {
+      function respond(op: ApiOp): Response {
+        const game = server.games.get(String(op.gameId));
         switch (op.type) {
           case "runs":
             return Response.json({
-              gameId: GAME_1,
-              revision: game.contentRevision,
+              gameId: op.gameId,
+              revision: game?.contentRevision,
               runs: legacy ? [{ runId: GAME_3 }] : [],
               nextOrdinal: null,
             });
           case "revisions":
-            return Response.json({ revisions: [revision], next: null });
+            return Response.json({
+              revisions: revisions.map((row) => ({
+                ...row,
+                gameId: op.gameId,
+              })),
+              next: null,
+            });
+          case "nameRevision":
+            return once(op, () => {
+              const row: Row = {
+                gameId: op.gameId,
+                revisionId: `a${revisions.length}222222-2222-4222-8222-222222222222`,
+                name: String(op.name),
+                draftVersion: Number(op.expectedDraftVersion),
+                createdAt: 1_700_000_000,
+                shared: false,
+                showOwner: false,
+                shareVersion: 0,
+              };
+              revisions.unshift(row);
+              return { ...row };
+            });
           case "setVisibility":
-            game.visibility = op.visibility === "public" ? "public" : "private";
-            game.visibilityRevision++;
-            revision.shared = false;
-            return Response.json(toOwnerEntry(game));
-          case "setRevisionSharing":
-            revision.shared = op.shared === true;
-            revision.shareVersion++;
-            return Response.json(revision);
+            if (
+              !receipts.has(String(op.operationId)) &&
+              op.expectedVisibilityRevision !== game!.visibilityRevision
+            )
+              return failure("game_audience_changed");
+            return once(op, () => {
+              game!.visibility =
+                op.visibility === "public" ? "public" : "private";
+              game!.visibilityRevision++;
+              for (const row of revisions) row.shared = row.showOwner = false;
+              return toOwnerEntry(game!);
+            });
+          case "setRevisionSharing": {
+            const row = revisions.find(
+              ({ revisionId }) => revisionId === op.revisionId,
+            )!;
+            return once(op, () => {
+              row.shared = op.shared === true;
+              row.showOwner = op.showOwner === true;
+              row.shareVersion++;
+              return { ...row };
+            });
+          }
           default:
             return server.handleOperation(op);
         }
       }
       server.setIntercept(respond);
-      const { draft } = renderHistory();
+
+      const draft = createStudioDraft(
+        decodeLinesDraft(orchardLines),
+        decodeLinesDraft,
+        "base",
+      );
+      const persistence = createPreviewPersistence(OWNER, () => null);
+      const source = studioRegistry.sources[1]!;
+      const close = vi.fn();
+      function Workspace() {
+        const [saved, setSaved] = useState<
+          PreviewHistoryProps<LinesDraft>["saved"]
+        >(
+          startSaved
+            ? {
+                id: GAME_1,
+                title: "My Slot",
+                version: 1,
+                value: draft.revision.get().value,
+              }
+            : undefined,
+        );
+        return (
+          <StudioShell
+            available={["export"]}
+            registry={{
+              ...studioRegistry,
+              editors: { export: { requires: [], View: () => null } },
+            }}
+            draft={draft}
+            source={source}
+            stage="export"
+            visible
+            saved={saved !== undefined}
+            onStage={vi.fn()}
+            savedHistory={
+              <persistence.History
+                draft={draft}
+                saved={saved}
+                name={source.name}
+                onOpening={vi.fn()}
+                open={vi.fn()}
+                close={close}
+                attach={setSaved}
+              />
+            }
+          />
+        );
+      }
+      render(<Workspace />);
+      const dialog = () => screen.findByRole("dialog");
       const click = async (name: string) =>
-        user.click(await screen.findByRole("button", { name }));
+        user.click(await within(await dialog()).findByRole("button", { name }));
+      const open = async () => {
+        await user.click(screen.getByRole("button", { name: "Share" }));
+        return dialog();
+      };
+      const lose = (type: string, land = true) =>
+        server.setIntercept((op) => {
+          if (op.type !== type) return respond(op);
+          if (land) respond(op);
+          throw new TypeError("Lost response");
+        });
+      const edit = () =>
+        act(() =>
+          draft.edit("Rename symbol", (value) => ({
+            ...value,
+            symbols: value.symbols.map((symbol, index) =>
+              index === 0 ? { ...symbol, name: "Shared jewel" } : symbol,
+            ),
+          })),
+        );
       return {
-        game,
-        revision,
-        draft,
+        user,
         server,
         respond,
+        revisions,
+        draft,
+        open,
         click,
-        open: async () => {
-          await click("Saved history");
-          await screen.findByText(
-            visibility === "public" ? publicLine : privateLine,
-          );
-        },
+        lose,
+        edit,
+        restore: () => server.setIntercept(respond),
+        game: () => server.games.get(GAME_1)!,
         requests: (type: string) =>
           server.operations.filter((op) => op.type === type),
+        titled: (name: string) => screen.findByRole("dialog", { name }),
       };
     }
 
-    it("confirms both changes, discloses original runs, restores focus and announces only verified results", async () => {
-      const { open, click, requests } = setup("private", false, true);
-      await open();
-      await click(share);
-      const dialog = await screen.findByRole("alertdialog", {
-        name: "Share “Baseline”?",
+    it("says what the link gives before writing, and Cancel changes nothing", async () => {
+      const { open, click, server, user } = setup({
+        legacy: true,
+        rows: [{ name: "v1", draftVersion: 0 }],
       });
+      const dialog = await open();
       expect(
-        within(dialog).getByRole("button", { name: "Make public and share" }),
-      ).toHaveClass("button-primary");
-      expect(dialog).toHaveTextContent(
-        "This makes “My Slot” public. Any signed-in member with the link can see and copy this revision, including its artwork. Your draft, other revisions and generated runs stay private.",
+        await within(dialog).findByRole("textbox", { name: "Revision name" }),
+      ).toHaveValue("v2");
+      const facts = within(dialog).getByRole("list", {
+        name: "What the link gives",
+      });
+      expect(facts).toHaveTextContent(
+        /Any signed-in member with the link. Sharing makes the game public/u,
       );
-      expect(dialog).toHaveTextContent(
-        "This game also has results from the original Studio. While it is public, other members can find the game and read and copy those results through the API, even without the link.",
-      );
+      expect(facts).toHaveTextContent(/design and artwork.*Not your results/u);
+      expect(facts).toHaveTextContent(`your username, ${OWNER}.`);
+      expect(facts).toHaveTextContent(/results from the original Studio/u);
+      expect(within(dialog).queryByText("This game is public")).toBeNull();
+      await user.clear(within(dialog).getByLabelText("Revision name"));
+      expect(
+        within(dialog).getByRole("button", { name: "Share" }),
+      ).toBeDisabled();
       await click("Cancel");
-      await waitFor(() => expect(screen.getByText(share)).toHaveFocus());
-      expect(requests("setVisibility")).toHaveLength(0);
-      await click(share);
-      await click(confirm);
-      await waitFor(() =>
-        expect(screen.getByText("Shared revision link")).toHaveFocus(),
-      );
-      const status = screen.getByText("Revision shared");
-      expect(status).toHaveAttribute("role", "status");
-      expect(screen.getByText(publicLine)).toBeVisible();
-      expect(
-        screen.getByText(
-          "Other members can also find this game and read its original Studio results through the API.",
-        ),
-      ).toBeVisible();
-      expect(requests("runs")[0]).toMatchObject({
-        limit: 1,
-        expectedRevision: 7,
-      });
-      expect(requests("setVisibility")[0]).toMatchObject({
-        expectedContentRevision: 7,
-        expectedVisibilityRevision: 1,
-        visibility: "public",
-      });
-      expect(requests("setRevisionSharing")[0]).toMatchObject({
-        expectedVisibilityRevision: 2,
-        expectedShareVersion: 3,
-        shared: true,
-      });
-      await click(stop);
-      await waitFor(() => expect(status).toHaveTextContent("Sharing stopped"));
-      expect(screen.getByText(publicLine)).toBeVisible();
-      await click(share);
-      await waitFor(() => expect(status).toHaveTextContent("Revision shared"));
-      await click(hide);
-      const privateDialog = await screen.findByRole("alertdialog", {
-        name: "Make “My Slot” private?",
-      });
-      expect(
-        within(privateDialog).getByRole("button", { name: "Make private" }),
-      ).toHaveClass("button-danger");
-      expect(privateDialog).toHaveTextContent(
-        "Every shared link to this game stops working. Making the game public again doesn't bring them back. You would need to share each revision again. Copies that other members already made stay theirs.",
-      );
-      await click("Cancel");
-      await waitFor(() => expect(screen.getByText(hide)).toHaveFocus());
-      await click(hide);
-      await click(hide);
-      await waitFor(() => expect(screen.getByText(privateLine)).toHaveFocus());
-      expect(status).toHaveTextContent("Game is private");
-      expect(screen.queryByText("Shared revision link")).toBeNull();
-      expect(screen.getByText(share)).toBeEnabled();
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(screen.getByRole("button", { name: "Share" })).toHaveFocus();
+      expect(server.operations.every((op) => !op.operationId)).toBe(true);
     });
 
-    it.each([401, 408, 429])(
-      "keeps a visibility request and its message on HTTP %i",
-      async (status) => {
-        const { open, click, respond, requests, server } = setup();
-        await open();
-        await click(share);
-        const expired = vi.fn();
-        const off = onUnauthenticated(expired);
-        try {
-          server.setIntercept((op) =>
-            op.type === "setVisibility"
-              ? failure("temporary", status)
-              : respond(op),
-          );
-          await click(confirm);
-          const alert = await screen.findByRole("alert");
-          expect(screen.getByRole("alertdialog")).toContainElement(alert);
-          expect(alert).toHaveTextContent(
-            status === 401 ? "Sign in to continue saving." : "Request failed",
-          );
-          expect(expired).toHaveBeenCalledTimes(status === 401 ? 1 : 0);
-          server.setIntercept(respond);
-          await click(confirm);
-          expect(await screen.findByText("Revision shared")).toBeVisible();
-          const writes = requests("setVisibility");
-          expect(writes[0]?.operationId).toEqual(expect.any(String));
-          expect(writes).toEqual([writes[0], writes[0]]);
-        } finally {
-          off();
-        }
-      },
-    );
+    it("saves, names, publishes and shares in order, then shows a link", async () => {
+      const { open, click, edit, server, titled, game } = setup();
+      edit();
+      await open();
+      await click("Save and share");
+      const dialog = await titled("“v1” is shared");
+      const link =
+        within(dialog).getByLabelText<HTMLInputElement>("Share link");
+      expect(link.value).toMatch(
+        new RegExp(`studio-share=${GAME_1}&revision=a0222222`, "u"),
+      );
+      const writes = server.operations.filter((op) => op.operationId);
+      expect(writes.map((op) => op.type)).toEqual([
+        "saveVersionedDraft",
+        "nameRevision",
+        "setVisibility",
+        "setRevisionSharing",
+      ]);
+      expect(writes[1]).toMatchObject({ expectedDraftVersion: 2, name: "v1" });
+      expect(writes[3]).toMatchObject({ shared: true, showOwner: true });
+      expect(game().editor).toContain("Shared jewel");
+      await click("Done");
+      await open();
+      await titled("“v1” is shared");
+      expect(server.operations.filter((op) => op.operationId)).toHaveLength(4);
+    });
 
-    it.each([401, 408, 429])(
-      "retries the same share after HTTP %i and a failed access read",
-      async (status) => {
-        const { open, click, respond, requests, server } = setup("public");
+    it.each(["nameRevision", "setVisibility", "setRevisionSharing"])(
+      "repeats a lost %s after closing and reopening, with one revision",
+      async (type) => {
+        const { open, click, lose, restore, requests, revisions, titled } =
+          setup();
+        lose(type);
         await open();
-        const expired = vi.fn();
-        const off = onUnauthenticated(expired);
-        try {
-          server.setIntercept((op) => {
-            if (op.type === "setRevisionSharing")
-              return failure("temporary", status);
-            if (requests("setRevisionSharing").length && op.type === "detail")
-              throw new TypeError("Offline");
-            return respond(op);
-          });
-          await click(share);
-          await screen.findByText("Try again");
-          expect(expired).toHaveBeenCalledTimes(status === 401 ? 1 : 0);
-          server.setIntercept(respond);
+        await click("Share");
+        const failed = await titled("“v1” isn’t shared yet");
+        expect(within(failed).getByRole("alert")).toHaveTextContent(
+          /^Studio could not confirm/u,
+        );
+        const published = type !== "nameRevision";
+        expect(
+          within(failed).queryByRole("button", { name: "Make private" }) !==
+            null,
+        ).toBe(published);
+        await click("Close");
+        restore();
+        await open();
+        if (type === "setRevisionSharing") {
+          // The server already has the share, so there is nothing to finish.
+          await titled("“v1” is shared");
+        } else {
+          const resumed = await titled("“v1” isn’t shared yet");
+          expect(resumed).toHaveTextContent(/Try again to finish with “v1”/u);
           await click("Try again");
-          const writes = requests("setRevisionSharing");
-          expect(writes[0]?.operationId).toEqual(expect.any(String));
-          expect(writes).toEqual([writes[0], writes[0]]);
-          expect(await screen.findByText("Revision shared")).toBeVisible();
-        } finally {
-          off();
+          await titled("“v1” is shared");
+          const [first, second] = requests(type);
+          expect(second).toEqual(first);
         }
+        expect(revisions).toHaveLength(1);
+        expect(requests("nameRevision").length).toBeLessThanOrEqual(2);
       },
     );
 
-    it("loads revisions for compare and fork despite a failed runs read and interrupted preload", async () => {
-      const { server, respond, click, requests } = setup("public", true);
-      const preload = deferred<Response>();
-      server.setIntercept((op) => {
-        if (op.type === "revisions" && requests("revisions").length === 1)
-          return preload.promise;
-        if (op.type === "runs") return failure("temporary", 503);
-        return respond(op);
-      });
-      await waitFor(() => expect(requests("revisions")).toHaveLength(1));
-      await click("Saved history");
-      expect(await screen.findByText(failed)).toBeVisible();
-      expect(screen.getByText("Compare with current draft")).toBeEnabled();
-      expect(screen.getByText("Fork revision")).toBeEnabled();
-      expect(screen.getByText(stop)).toBeDisabled();
-      expect(screen.queryByText("Shared revision link")).toBeNull();
-      preload.settle(Response.json({ revisions: [], next: null }));
-      server.setIntercept(respond);
+    it("keeps finished steps after a failure and retries in place", async () => {
+      const { open, click, lose, restore, requests, titled } = setup();
+      lose("setRevisionSharing", false);
+      await open();
+      await click("Share");
+      const failed = await titled("“v1” isn’t shared yet");
+      expect(
+        within(failed)
+          .getAllByRole("listitem")
+          .map((item) => item.textContent),
+      ).toEqual(["Revision “v1” named", "Game made public", "Share the link"]);
+      expect(failed).toHaveTextContent(/The game is already public\./u);
+      restore();
       await click("Try again");
-      expect(await screen.findByText("Shared revision link")).toBeVisible();
-      expect(screen.getByText(stop)).toBeEnabled();
+      await titled("“v1” is shared");
+      expect(requests("nameRevision")).toHaveLength(1);
+      expect(requests("setVisibility")).toHaveLength(1);
+      const [first, second] = requests("setRevisionSharing");
+      expect(second).toEqual(first);
     });
 
-    it("keeps the public warning but hides links until access can be checked", async () => {
-      const { open, click, respond, server, requests } = setup();
+    it("offers a retry after a failed save and does not name anything", async () => {
+      const { open, click, edit, lose, restore, requests, titled } = setup();
+      lose("saveVersionedDraft", false);
+      edit();
       await open();
-      await click(share);
-      server.setIntercept((op) => {
-        if (op.type === "setRevisionSharing") {
-          respond(op);
-          return failure("timeout", 408);
-        }
-        if (requests("setRevisionSharing").length && op.type === "runs")
-          return failure("temporary", 429);
-        return respond(op);
-      });
-      await click(confirm);
-      expect(await screen.findByText(publicLine)).toBeVisible();
-      expect(screen.queryByText("Shared revision link")).toBeNull();
-      expect(screen.getByText(stop)).toBeDisabled();
-      expect(screen.getByText("Try again")).toBeEnabled();
+      await click("Save and share");
+      const failed = await titled("“v1” isn’t shared yet");
+      expect(within(failed).getByRole("alert")).toHaveTextContent(
+        "Studio could not save your edits.",
+      );
+      expect(requests("nameRevision")).toHaveLength(0);
+      restore();
+      await click("Try again");
+      await titled("“v1” is shared");
     });
 
-    it("does not replay a pending share when retrying an unrelated privacy check", async () => {
-      const { open, click, respond, server, requests } = setup("public");
-      await open();
+    it("returns to the form with the reason after a definite rejection", async () => {
+      const { open, click, server, respond, user, titled } = setup();
       server.setIntercept((op) =>
-        op.type === "setRevisionSharing"
-          ? failure("timeout", 408)
+        op.type === "nameRevision"
+          ? failure("workspace_limit", 422)
           : respond(op),
       );
-      await click(share);
-      await screen.findByText("Try again");
-      server.setIntercept((op) =>
-        op.type === "runs" ? failure("temporary", 429) : respond(op),
+      const dialog = await open();
+      const name = await within(dialog).findByLabelText("Revision name");
+      await user.clear(name);
+      await user.type(name, "Winter");
+      await click("Share");
+      const form = await titled("Share “My Slot”");
+      expect(await within(form).findByRole("alert")).toHaveTextContent(
+        "Request rejected",
       );
-      await click(hide);
-      await screen.findByText(failed);
-      server.setIntercept(respond);
-      await click("Try again");
-      await screen.findByText(publicLine);
+      expect(within(form).getByLabelText("Revision name")).toHaveValue(
+        "Winter",
+      );
+      expect(
+        within(form).queryByRole("button", { name: "Try again" }),
+      ).toBeNull();
+    });
+
+    it("reloads and asks again after a conflict", async () => {
+      const { open, click, game, requests, titled } = setup();
+      const dialog = await open();
+      await within(dialog).findByLabelText("Revision name");
+      // Another tab published the game after this form was read.
+      game().visibility = "public";
+      game().visibilityRevision++;
+      await click("Share");
+      const form = await titled("Share “My Slot”");
+      expect(await within(form).findByRole("alert")).toHaveTextContent(changed);
+      expect(within(form).getByText("This game is public")).toBeVisible();
+      expect(
+        within(form).getByText("Same as your current version"),
+      ).toBeVisible();
+      expect(requests("setRevisionSharing")).toHaveLength(0);
+      await click("Share");
+      await titled("“v1” is shared");
+      expect(requests("nameRevision")).toHaveLength(1);
+    });
+
+    it("opens on the matching revision, and lists earlier ones that are shared", async () => {
+      const { open, user, requests, click, titled } = setup({
+        visibility: "public",
+        rows: [
+          { name: "Now", draftVersion: 1 },
+          { name: "Old", draftVersion: 0, shared: true, showOwner: true },
+        ],
+      });
+      const dialog = await open();
+      expect(
+        await within(dialog).findByText("Same as your current version"),
+      ).toBeVisible();
+      expect(within(dialog).queryByLabelText("Revision name")).toBeNull();
+      expect(within(dialog).getByText("This game is public")).toBeVisible();
+      await user.click(
+        within(dialog).getByRole("radio", { name: "An earlier revision" }),
+      );
+      expect(
+        within(dialog).getByLabelText("Earlier revision"),
+      ).toHaveTextContent(/^Old · .+ · Shared$/u);
+      await click("Share");
+      await titled("“Old” is shared");
+      await click("Choose version");
+      await click("Share");
+      await titled("“Now” is shared");
+      expect(requests("nameRevision")).toHaveLength(0);
+      expect(requests("setVisibility")).toHaveLength(0);
       expect(requests("setRevisionSharing")).toHaveLength(1);
     });
 
-    it("focuses retry when cancellation cannot refresh visibility", async () => {
-      const { open, click, respond, server } = setup();
-      await open();
-      await click(share);
-      server.setIntercept((op) =>
-        op.type === "runs" ? failure("temporary", 503) : respond(op),
-      );
-      await click("Cancel");
-      await waitFor(() => expect(screen.getByText("Try again")).toHaveFocus());
-    });
-
-    it.each(["game_archived", "game_not_found"])(
-      "focuses recovery if confirmation returns %s",
-      async (code) => {
-        const { open, click, respond, server } = setup();
-        await open();
-        await click(share);
-        server.setIntercept((op) =>
-          op.type === "setVisibility"
-            ? failure(code, code === "game_archived" ? 409 : 404)
-            : respond(op),
-        );
-        await click(confirm);
-        const recovery = await screen.findByRole("region", {
-          name: /draft recovery/iu,
-        });
-        await waitFor(() => expect(recovery).toHaveFocus());
-      },
-    );
-
-    it("never assumes private when the run check fails", async () => {
-      const { server, respond, click } = setup("public");
-      server.setIntercept((op) =>
-        op.type === "runs" ? Response.json({}) : respond(op),
-      );
-      await click("Saved history");
-      expect(await screen.findByText(failed)).toBeVisible();
-      expect(screen.queryByText(privateLine)).toBeNull();
-      expect(screen.getByText(share)).toBeDisabled();
-      server.setIntercept(respond);
-      await click("Try again");
-      expect(await screen.findByText(publicLine)).toBeVisible();
-    });
-
-    it.each(["game_revision_conflict", "game_audience_changed"])(
-      "refreshes on %s without publishing again",
-      async (code) => {
-        const { open, server, respond, click, requests, game } = setup();
-        await open();
-        await click(share);
-        game.visibility = "public";
-        const detail = deferred<Response>();
-        const reads = requests("detail").length;
-        server.setIntercept((op) => {
-          if (op.type === "setVisibility") return failure(code);
-          if (op.type === "detail") return detail.promise;
-          return respond(op);
-        });
-        await click(confirm);
-        await waitFor(() => expect(requests("detail")).toHaveLength(reads + 1));
-        const dialog = screen.queryByRole("alertdialog");
-        detail.settle(respond({ type: "detail", gameId: GAME_1 }));
-        expect(await screen.findByText(changed)).toBeVisible();
-        await waitFor(() => expect(screen.getByText(share)).toHaveFocus());
-        expect(dialog).not.toBeNull();
-        expect(screen.queryByRole("alertdialog")).toBeNull();
-        expect(screen.getByText(publicLine)).toBeVisible();
-        expect(requests("setVisibility")).toHaveLength(1);
-        expect(requests("setRevisionSharing")).toHaveLength(0);
-      },
-    );
-
-    it.each([share, stop, hide])(
-      "checks before %s even if another tab restored the same audience",
-      async (button) => {
-        const { open, click, game, revision, requests } = setup(
-          "public",
-          button !== share,
-        );
-        await open();
-        game.visibilityRevision += 2;
-        if (button !== share) game.visibility = "private";
-        revision.shared = false;
-        await click(button);
-        expect(await screen.findByText(changed)).toBeVisible();
-        expect(screen.queryByText("Shared revision link")).toBeNull();
-        expect(requests("setVisibility")).toHaveLength(0);
-        expect(requests("setRevisionSharing")).toHaveLength(0);
-      },
-    );
-
-    it.each(["archived", "deleted"])(
-      "uses recovery when %s elsewhere",
-      async (mode) => {
-        const { open, click, game, server } = setup("public");
-        await open();
-        if (mode === "archived") game.archivedAt = 5;
-        else server.games.delete(GAME_1);
-        await click(share);
-        expect(
-          await screen.findByRole("region", { name: /draft recovery/iu }),
-        ).toBeVisible();
-        expect(screen.queryByText(privateLine)).toBeNull();
-        for (const name of [share, hide, "Try again"]) {
-          const button = screen.queryByText(name);
-          if (button) expect(button).toBeDisabled();
-        }
-      },
-    );
-
-    it("replays a lost publish exactly and stops when a later change supersedes its receipt", async () => {
-      const { open, click, server, game, respond, requests } = setup();
-      await open();
-      await click(share);
-      let receipt: Response | undefined;
-      server.setIntercept((op) => {
-        if (op.type !== "setVisibility") return respond(op);
-        if (receipt) return receipt;
-        receipt = respond(op);
-        throw new TypeError("Lost response");
+    it("discloses names on an earlier share only when asked", async () => {
+      const { open, click, requests, titled } = setup({
+        visibility: "public",
+        rows: [{ name: "Old", shared: true, shareVersion: 3 }],
       });
-      await click(confirm);
-      expect(await screen.findByRole("alert")).toHaveTextContent(
-        "Lost response",
+      await open();
+      const dialog = await titled("“Old” is shared");
+      expect(dialog).toHaveTextContent(
+        "Show the game’s name and your username",
       );
-      game.visibilityRevision++;
-      game.visibility = "private";
-      game.contentRevision++;
-      await click(confirm);
-      expect(await screen.findByText(changed)).toBeVisible();
-      const writes = requests("setVisibility");
-      expect(writes[0]?.operationId).toEqual(expect.any(String));
-      expect(writes).toEqual([writes[0], writes[0]]);
       expect(requests("setRevisionSharing")).toHaveLength(0);
-      expect(screen.getByText(privateLine)).toBeVisible();
-    });
-
-    it.each(["gameId", "visibility"])(
-      "rejects the wrong %s in a publish receipt",
-      async (field) => {
-        const { open, click, server, respond, requests } = setup();
-        await open();
-        await click(share);
-        server.setIntercept((op) =>
-          op.type === "setVisibility"
-            ? Response.json({
-                gameId: GAME_1,
-                visibility: "public",
-                visibilityRevision: 2,
-                contentRevision: 7,
-                [field]: field === "gameId" ? GAME_2 : "private",
-              })
-            : respond(op),
-        );
-        await click(confirm);
-        expect(await screen.findByRole("alert")).toHaveTextContent(
-          "Invalid visibility receipt.",
-        );
-        expect(requests("setRevisionSharing")).toHaveLength(0);
-      },
-    );
-
-    it("waits for both reads before announcing a retried make-private", async () => {
-      const { open, click, server, respond, requests } = setup("public", true);
-      await open();
-      await click(hide);
-      let receipt: Response | undefined;
-      const list = deferred<Response>();
-      server.setIntercept((op) => {
-        if (op.type === "revisions") return list.promise;
-        if (op.type !== "setVisibility") return respond(op);
-        if (receipt) return receipt;
-        receipt = respond(op);
-        throw new TypeError("Lost response");
-      });
-      await click(hide);
-      await screen.findByRole("alert");
-      const reads = requests("revisions").length;
-      await click(hide);
+      await click("Show names");
       await waitFor(() =>
-        expect(requests("revisions")).toHaveLength(reads + 1),
+        expect(
+          screen.queryByText("Show the game’s name and your username"),
+        ).toBeNull(),
       );
-      expect(screen.queryByText("Game is private")).toBeNull();
-      expect(screen.queryByText(privateLine)).toBeNull();
-      list.settle(respond({ type: "revisions" }));
-      expect(await screen.findByText("Game is private")).toBeVisible();
-      const writes = requests("setVisibility");
-      expect(writes[0]?.operationId).toEqual(expect.any(String));
-      expect(writes).toEqual([writes[0], writes[0]]);
-      expect(screen.queryByText("Shared revision link")).toBeNull();
+      await titled("“Old” is shared");
+      expect(requests("setRevisionSharing")).toEqual([
+        expect.objectContaining({
+          expectedShareVersion: 3,
+          shared: true,
+          showOwner: true,
+        }),
+      ]);
     });
 
-    it("retries an already-public game's lost share and trusts a later unshare over its receipt", async () => {
-      const { open, click, server, respond, revision, requests } =
-        setup("public");
-      await open();
-      let receipt: Response | undefined;
-      server.setIntercept((op) => {
-        if (op.type !== "setRevisionSharing") return respond(op);
-        if (receipt) return receipt;
-        receipt = respond(op);
-        revision.shared = false;
-        revision.shareVersion++;
-        throw new TypeError("Lost response");
+    it("stops sharing without making the game private, then makes it private", async () => {
+      const { open, click, requests, titled, game } = setup({
+        visibility: "public",
+        rows: [{ name: "Old", shared: true, showOwner: true, shareVersion: 1 }],
       });
-      await click(share);
-      expect(await screen.findByText("Lost response")).toBeVisible();
-      expect(screen.getByText(publicLine)).toBeVisible();
-      await click(share);
-      expect(await screen.findByText(changed)).toBeVisible();
-      expect(screen.queryByText("Revision shared")).toBeNull();
-      expect(screen.queryByText("Shared revision link")).toBeNull();
-      const writes = requests("setRevisionSharing");
-      expect(writes[0]?.operationId).toEqual(expect.any(String));
-      expect(writes).toEqual([writes[0], writes[0]]);
+      await open();
+      await titled("“Old” is shared");
+      await click("Stop sharing");
+      const form = await titled("Share “My Slot”");
+      expect(
+        await within(form).findByText("This game is public"),
+      ).toBeVisible();
+      expect(requests("setRevisionSharing")[0]).toMatchObject({
+        shared: false,
+      });
+      expect(requests("setRevisionSharing")[0]).not.toHaveProperty("showOwner");
+      expect(game().visibility).toBe("public");
+      await click("Make private");
+      await titled("Make “My Slot” private?");
+      await click("Cancel");
+      await click("Make private");
+      await click("Make private");
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      expect(game().visibility).toBe("private");
     });
 
-    it("does not offer to retry a lost share against another selection", async () => {
-      const { open, click, respond, server, revision, requests } =
-        setup("public");
-      const other = { ...revision, revisionId: GAME_3, name: "Different" };
+    it("does not call a game private when a repeated request is out of date", async () => {
+      const { open, click, lose, restore, requests, titled, game } = setup({
+        visibility: "public",
+      });
+      await open();
+      await click("Make private");
+      const confirm = await titled("Make “My Slot” private?");
+      lose("setVisibility");
+      await click("Make private");
+      expect(await within(confirm).findByRole("alert")).toHaveTextContent(
+        /could not confirm that the game is private/u,
+      );
+      expect(game().visibility).toBe("private");
+      // Another tab makes it public again before the lost request is repeated.
+      game().visibility = "public";
+      game().visibilityRevision++;
+      restore();
+      await click("Make private");
+      const form = await titled("Share “My Slot”");
+      expect(await within(form).findByRole("alert")).toHaveTextContent(
+        /changed in another tab/u,
+      );
+      expect(within(form).getByText("This game is public")).toBeVisible();
+      await click("Make private");
+      await titled("Make “My Slot” private?");
+      await click("Make private");
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      expect(game().visibility).toBe("private");
+      const [first, second, third] = requests("setVisibility");
+      expect(second).toEqual(first);
+      expect(third!.operationId).not.toBe(first!.operationId);
+    });
+
+    it("uses a new request when who can open the game was unknown and changed", async () => {
+      const { open, click, server, respond, requests, titled, game } = setup();
+      let reads = true;
+      let land = true;
       server.setIntercept((op) => {
-        if (op.type === "revisions")
-          return Response.json({ revisions: [revision, other], next: null });
-        if (op.type === "setRevisionSharing")
+        if (op.type === "setVisibility") {
+          if (land) respond(op);
           throw new TypeError("Lost response");
+        }
+        if (op.type === "runs" && !reads) throw new TypeError("Offline");
         return respond(op);
       });
       await open();
-      await click(share);
-      expect(await screen.findByText("Try again")).toBeVisible();
-      const user = userEvent.setup();
-      const select = screen.getByRole("combobox", { name: "Revision" });
-      await user.selectOptions(select, GAME_3);
-      expect(screen.queryByText("Try again")).toBeNull();
-      expect(screen.queryByText("Lost response")).toBeNull();
-      await user.selectOptions(select, GAME_2);
+      await screen.findByLabelText("Revision name");
+      reads = false;
+      await click("Share");
+      const failed = await titled("“v1” isn’t shared yet");
+      expect(failed).toHaveTextContent(/may already be public/u);
+      reads = true;
+      land = false;
+      await click("Make private");
+      await titled("Make “My Slot” private?");
+      await click("Make private");
+      await waitFor(() => expect(requests("setVisibility")).toHaveLength(2));
+      await within(await titled("Make “My Slot” private?")).findByRole("alert");
+      game().visibilityRevision += 2;
+      server.setIntercept(respond);
+      await click("Make private");
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      expect(game().visibility).toBe("private");
+      const [, second, third] = requests("setVisibility");
+      expect(third!.operationId).not.toBe(second!.operationId);
+    });
+
+    it("keeps the reason a share stopped after Make private is cancelled", async () => {
+      const { open, click, lose, titled } = setup();
+      lose("setRevisionSharing", false);
+      await open();
+      await click("Share");
+      await titled("“v1” isn’t shared yet");
+      await click("Make private");
+      await titled("Make “My Slot” private?");
+      await click("Cancel");
+      expect(
+        within(await titled("“v1” isn’t shared yet")).getByRole("alert"),
+      ).toHaveTextContent(/^Studio could not confirm the link\./u);
+    });
+
+    it("gives each choice and its field a label of their own", async () => {
+      const { open } = setup({ rows: [{ name: "Old", draftVersion: 0 }] });
+      const dialog = await open();
+      await within(dialog).findByLabelText("Revision name");
+      await userEvent.click(within(dialog).getByText("An earlier revision"));
+      expect(within(dialog).getByLabelText("Earlier revision")).toBeVisible();
+      for (const label of dialog.querySelectorAll("label"))
+        expect(label.querySelectorAll("input, select")).toHaveLength(1);
+    });
+
+    it("selects the link when copying is blocked", async () => {
+      const { open, click, user } = setup({
+        visibility: "public",
+        rows: [{ shared: true, showOwner: true }],
+      });
+      const writeText = vi
+        .spyOn(navigator.clipboard, "writeText")
+        .mockRejectedValueOnce(new Error("blocked"))
+        .mockRejectedValueOnce(new Error("blocked"));
+      const dialog = await open();
+      await click("Copy link");
+      expect(
+        await within(dialog).findByText(/browser blocked copying/u),
+      ).toBeVisible();
+      const link =
+        within(dialog).getByLabelText<HTMLInputElement>("Share link");
+      expect(link).toHaveFocus();
+      expect(link.selectionEnd).toBe(link.value.length);
+      link.setSelectionRange(0, 0);
+      await click("Copy link");
+      await waitFor(() => expect(link).toHaveFocus());
+      expect(link.selectionEnd).toBe(link.value.length);
+      writeText.mockResolvedValueOnce(undefined);
+      await user.click(
+        within(dialog).getByRole("button", { name: "Copy link" }),
+      );
+      expect(writeText).toHaveBeenLastCalledWith(link.value);
+      expect(
+        within(dialog).getByRole("button", { name: "Copied" }),
+      ).toBeVisible();
+    });
+
+    it("reports an ended session and keeps the share to finish", async () => {
+      const { open, click, server, respond, titled } = setup();
+      const expired = vi.fn();
+      const stop = onUnauthenticated(expired);
       server.setIntercept((op) =>
-        op.type === "revisions"
-          ? Response.json({ revisions: [revision, other], next: null })
+        op.type === "setRevisionSharing"
+          ? failure("unauthenticated", 401)
           : respond(op),
       );
-      await click(share);
-      expect(await screen.findByText("Revision shared")).toBeVisible();
-      const writes = requests("setRevisionSharing");
-      expect(writes).toEqual([writes[0], writes[0]]);
-      await user.selectOptions(select, GAME_3);
-      expect(screen.queryByText("Revision shared")).toBeNull();
+      await open();
+      await click("Share");
+      await titled("“v1” isn’t shared yet");
+      expect(expired).toHaveBeenCalled();
+      stop();
     });
 
-    it("shows a confirmed share when only the response was lost", async () => {
-      const { open, click, server, respond } = setup();
-      await open();
-      await click(share);
-      server.setIntercept((op) => {
-        const response = respond(op);
-        if (op.type === "setRevisionSharing")
-          throw new TypeError("Lost response");
-        return response;
-      });
-      await click(confirm);
-      await waitFor(() =>
-        expect(screen.getByText("Shared revision link")).toHaveFocus(),
+    it("offers a retry when the game can't be read", async () => {
+      const { open, click, lose, restore } = setup();
+      lose("revisions", false);
+      const dialog = await open();
+      expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+        /could not read this game/u,
       );
-      expect(screen.getByText("Revision shared")).toBeVisible();
-      expect(screen.queryByText("Try again")).toBeNull();
-    });
-
-    it("checks both reads after cancelling an uncertain make-private", async () => {
-      const { open, click, server, respond } = setup("public", true);
-      await open();
-      await click(hide);
-      server.setIntercept((op) => {
-        const response = respond(op);
-        if (op.type === "setVisibility")
-          throw new TypeError("Connection closed");
-        return response;
-      });
-      await click(hide);
-      await screen.findByRole("alert");
-      await click("Cancel");
-      expect(await screen.findByText(privateLine)).toBeVisible();
-      expect(screen.queryByText("Shared revision link")).toBeNull();
-    });
-
-    it("retains the exact share after losing the response and the refresh", async () => {
-      const { open, click, server, respond, requests } = setup();
-      await open();
-      await click(share);
-      let lost = false;
-      server.setIntercept((op) => {
-        if (op.type === "setRevisionSharing") {
-          lost = true;
-          throw new TypeError("offline");
-        }
-        if (lost) throw new TypeError("offline");
-        return respond(op);
-      });
-      await click(confirm);
-      expect(
-        await screen.findByText(
-          "This game is now public, but Studio couldn't confirm whether the revision is shared.",
-        ),
-      ).toBeVisible();
-      expect(screen.getByText(publicLine)).toBeVisible();
-      expect(screen.queryByRole("alertdialog")).toBeNull();
-      server.setIntercept(respond);
+      restore();
       await click("Try again");
-      expect(await screen.findByText("Revision shared")).toBeVisible();
-      const writes = requests("setRevisionSharing");
-      expect(writes[0]?.operationId).toEqual(expect.any(String));
-      expect(writes).toEqual([writes[0], writes[0]]);
-      expect(requests("setVisibility")).toHaveLength(1);
+      expect(
+        await within(dialog).findByLabelText("Revision name"),
+      ).toBeVisible();
     });
 
-    it("allows autosave while sharing and preserves the partial result through another autosave", async () => {
-      const { open, click, draft, server, respond, requests } = setup();
+    it("explains a never-saved game, then opens the form once saved", async () => {
+      const { open, click, titled } = setup({ saved: false });
       await open();
-      const pending = deferred<Response>();
-      server.setIntercept((op) =>
-        op.type === "setRevisionSharing" ? pending.promise : respond(op),
-      );
-      function edit(name: string) {
-        draft.edit(name, (value) => ({
-          ...value,
-          symbols: value.symbols.map((v, i) => (i === 0 ? { ...v, name } : v)),
-        }));
-      }
-      edit("First");
-      await click(share);
-      expect(screen.queryByText(/original Studio/u)).toBeNull();
-      await click(confirm);
+      await titled("Save this game to share it");
+      await click("Save game");
+      expect(await screen.findByLabelText("Revision name")).toHaveValue("v1");
+    });
+
+    it("explains a pending edit and leaves for it", async () => {
+      const { open, click, draft, titled } = setup();
+      act(() => draft.setPending(true, "export"));
+      await open();
+      await titled("Finish your edit to share");
+      await click("Review edit");
       await waitFor(() =>
-        expect(requests("setRevisionSharing")).toHaveLength(1),
+        expect(
+          screen.queryByRole("dialog", { name: "Finish your edit to share" }),
+        ).toBeNull(),
       );
-      await waitFor(() => expect(draft.dirty.get()).toBe(false), {
-        timeout: 3000,
-      });
-      pending.settle(failure("game_storage_limit", 422));
-      expect(await screen.findByText(partial)).toBeVisible();
-      expect(screen.getByText(publicLine)).toBeVisible();
-      edit("Second");
-      await waitFor(() => expect(draft.dirty.get()).toBe(false), {
-        timeout: 3000,
-      });
-      expect(screen.getByText(partial)).toBeVisible();
-      expect(requests("saveVersionedDraft")).toHaveLength(2);
-      expect(requests("setVisibility")).toHaveLength(1);
+    });
+
+    it("restores a game archived elsewhere, then opens the form", async () => {
+      const { open, click, titled, game } = setup({ archived: true });
+      await open();
+      await titled("Restore this game to share it");
+      await click("Restore game");
+      expect(await screen.findByLabelText("Revision name")).toBeVisible();
+      expect(game().archivedAt).toBeNull();
+    });
+
+    it("only closes for a deleted game", async () => {
+      const { open, server, titled } = setup();
+      server.games.delete(GAME_1);
+      await open();
+      const dialog = await titled("This game was deleted");
+      expect(
+        within(dialog)
+          .getAllByRole("button")
+          .map((button) => button.textContent),
+      ).toEqual(["Close"]);
     });
   });
 

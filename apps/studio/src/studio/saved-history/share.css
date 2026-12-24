@@ -1,0 +1,59 @@
+.studio-share-dialog {
+  color: var(--color-foreground);
+  font-size: var(--text-body);
+  line-height: 20px;
+  width: min(480px, calc(100vw - 32px));
+  max-width: none;
+  max-height: calc(100dvh - 48px);
+  overflow: auto;
+}
+.studio-share-dialog :is(p, ul, ol, fieldset) {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  list-style: none;
+  min-width: 0;
+}
+.studio-share-body {
+  display: grid;
+  gap: 16px;
+  margin-top: 12px;
+}
+.studio-share-error {
+  color: var(--color-danger);
+}
+.studio-shared-card {
+  width: 100%;
+  max-width: none;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 16px;
+  margin-bottom: 8px;
+}
+.studio-shared-card > div {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+}
+.studio-shared-card :is(h2, p) {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.studio-shared-card .button {
+  flex: none;
+}
+@media (width <= 640px) {
+  .studio-share-dialog {
+    width: 100%;
+    max-height: calc(100dvh - 24px);
+  }
+  .studio-shared-card {
+    flex-wrap: wrap;
+  }
+  .studio-shared-card .button {
+    width: 100%;
+    justify-content: center;
+  }
+}

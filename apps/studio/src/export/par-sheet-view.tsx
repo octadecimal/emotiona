@@ -1707,7 +1707,7 @@ function ParSheetInspector({
           </div>
           {sheet.metadata.planHash && (
             <div>
-              <dt>Plan</dt>
+              <dt>Payout plan</dt>
               <dd title={sheet.metadata.planHash}>
                 <code>{sheet.metadata.planHash.slice(0, 12)}</code>
               </dd>
@@ -1715,7 +1715,7 @@ function ParSheetInspector({
           )}
           {sheet.metadata.runHash && (
             <div>
-              <dt>Run</dt>
+              <dt>Run hash</dt>
               <dd title={sheet.metadata.runHash}>
                 <code>{sheet.metadata.runHash.slice(0, 12)}</code>
               </dd>

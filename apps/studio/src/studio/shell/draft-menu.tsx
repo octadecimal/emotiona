@@ -25,7 +25,19 @@ import {
   ShellUndoIcon,
 } from "./icons";
 
+/** The Share dialog, which Saved history renders and the shell opens. */
+export interface ShareBridge {
+  readonly open: boolean;
+  readonly setOpen: (open: boolean) => void;
+  /** Leaves the dialog for the pending edit that blocks it. */
+  readonly reviewEdit: () => void;
+  /** Leaves the dialog for the save conflict in the game menu. */
+  readonly reviewConflict: () => void;
+  readonly returnFocus: RefObject<HTMLButtonElement | null>;
+}
+
 interface DraftMenuBridgeValue {
+  readonly share?: ShareBridge | undefined;
   readonly open: boolean;
   readonly phone: boolean;
   readonly headerSaveSlot: HTMLDivElement | null;
@@ -62,6 +74,7 @@ export function useDraftMenuLayout() {
     headerSaveSlot: bridge?.headerSaveSlot ?? null,
     shortcutSave: bridge?.shortcutSave,
     draftSaveRequest: bridge?.draftSaveRequest,
+    share: bridge?.share,
   };
 }
 
@@ -154,6 +167,7 @@ function DraftHistoryList<Draft>({
 }
 
 export function DraftMenu<Draft>({
+  share,
   draftSaveRequest,
   open,
   phone,
@@ -188,6 +202,7 @@ export function DraftMenu<Draft>({
   reportConflict,
   onClose,
 }: {
+  share?: ShareBridge | undefined;
   draftSaveRequest: RefObject<DraftSaveRequest | null>;
   open: boolean;
   phone: boolean;
@@ -315,6 +330,7 @@ export function DraftMenu<Draft>({
 
   const bridgeValue = useMemo<DraftMenuBridgeValue>(
     () => ({
+      share,
       open,
       phone,
       headerSaveSlot,
@@ -326,6 +342,7 @@ export function DraftMenu<Draft>({
       reportConflict,
     }),
     [
+      share,
       open,
       phone,
       headerSaveSlot,
@@ -392,9 +409,7 @@ export function DraftMenu<Draft>({
                 !phone &&
                 event.target instanceof Element &&
                 (triggerRef.current?.contains(event.target) ||
-                  event.target.closest(
-                    "[data-studio-dialog], [data-sharing-dialog]",
-                  ))
+                  event.target.closest("[data-studio-dialog]"))
               ) {
                 event.preventDefault();
               }
@@ -405,9 +420,7 @@ export function DraftMenu<Draft>({
               if (
                 event.target instanceof Element &&
                 (triggerRef.current?.contains(event.target) ||
-                  event.target.closest(
-                    "[data-studio-dialog], [data-sharing-dialog]",
-                  ))
+                  event.target.closest("[data-studio-dialog]"))
               ) {
                 event.preventDefault();
               }

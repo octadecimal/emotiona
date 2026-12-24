@@ -116,12 +116,25 @@ fn apply(
             let owner = game.owner_id == member;
             let mut output = revision.summary(&game)?;
             if !owner {
-                for field in ["parentRevisionId", "draftVersion", "shareVersion"] {
+                for field in [
+                    "parentRevisionId",
+                    "draftVersion",
+                    "shareVersion",
+                    "showOwner",
+                ] {
                     output
                         .as_object_mut()
                         .ok_or_else(invalid_storage)?
                         .remove(field);
                 }
+            }
+            if revision.shows_owner(&game) {
+                output["gameTitle"] = json!(game.title);
+                output["ownerUsername"] = json!(tx.query_row(
+                    "SELECT username FROM accounts WHERE id = ?1",
+                    [game.owner_id],
+                    |row| row.get::<_, String>(0),
+                )?);
             }
             output["definition"] = json!(definition);
             output["canonicalMath"] = json!(canonical);
@@ -224,6 +237,7 @@ fn apply(
                     expected_visibility_revision,
                     expected_share_version,
                     shared,
+                    show_owner,
                     ..
                 } => {
                     game.require_active()?;
@@ -234,6 +248,7 @@ fn apply(
                         *expected_visibility_revision,
                         *expected_share_version,
                         *shared,
+                        *show_owner,
                     )
                 }
                 _ => Err(StoreError::Invalid),
@@ -373,13 +388,16 @@ struct Revision {
     dependencies: String,
     share_version: u32,
     audience_revision: Option<i64>,
+    show_owner: bool,
 }
 
 const REVISION_QUERY: &str =
     "SELECT r.id, r.ordinal, r.parent_id, r.name, r.draft_version, r.created_at, r.dependencies,
-            coalesce(s.version, 0), s.audience_revision
+            coalesce(s.version, 0), s.audience_revision, o.revision_id IS NOT NULL
      FROM workspace_named_revisions r
-     LEFT JOIN workspace_revision_shares s ON s.game_id = r.game_id AND s.revision_id = r.id";
+     LEFT JOIN workspace_revision_shares s ON s.game_id = r.game_id AND s.revision_id = r.id
+     LEFT JOIN workspace_revision_share_owners o
+         ON o.game_id = r.game_id AND o.revision_id = r.id";
 
 impl Revision {
     fn editor(&self, tx: &Transaction<'_>, game: &str) -> Result<Option<String>> {
@@ -401,6 +419,7 @@ impl Revision {
             dependencies: row.get(6)?,
             share_version: row.get(7)?,
             audience_revision: row.get(8)?,
+            show_owner: row.get(9)?,
         })
     }
 
@@ -410,12 +429,18 @@ impl Revision {
             && self.audience_revision == Some(game.audience.visibility_revision)
     }
 
+    /// Whether recipients of the current share see the game's title and its owner.
+    fn shows_owner(&self, game: &read::Game) -> bool {
+        self.show_owner && self.shared(game)
+    }
+
     fn summary(&self, game: &read::Game) -> Result<Value> {
         Ok(json!({
             "gameId": game.id, "revisionId": self.id, "parentRevisionId": self.parent_id,
             "name": self.name, "draftVersion": self.draft_version, "createdAt": self.created_at,
             "dependencies": decode::<Value>(&self.dependencies)?,
             "shareVersion": self.share_version, "shared": self.shared(game),
+            "showOwner": self.shows_owner(game),
         }))
     }
 
@@ -488,6 +513,7 @@ fn share(
     expected_audience: i64,
     expected_share: u32,
     shared: bool,
+    show_owner: bool,
 ) -> Result<Value> {
     let revision = revision(tx, &game.id, id)?;
     if game.audience.visibility_revision != expected_audience {
@@ -506,7 +532,17 @@ fn share(
          SET version = excluded.version, audience_revision = excluded.audience_revision",
         (&game.id, id, version, shared.then_some(expected_audience)),
     )?;
-    Ok(json!({"gameId": game.id, "revisionId": id, "shareVersion": version, "shared": shared}))
+    // The share write above clears any earlier choice through its trigger.
+    if show_owner {
+        tx.execute(
+            "INSERT INTO workspace_revision_share_owners VALUES (?1, ?2)",
+            (&game.id, id),
+        )?;
+    }
+    Ok(json!({
+        "gameId": game.id, "revisionId": id, "shareVersion": version, "shared": shared,
+        "showOwner": show_owner,
+    }))
 }
 
 fn decode<T: serde::de::DeserializeOwned>(value: &str) -> Result<T> {

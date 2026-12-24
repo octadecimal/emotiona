@@ -1,0 +1,119 @@
+/* Loads with the dialog. Its frame and the recipient's card are in share.css. */
+.studio-share-versions {
+  display: grid;
+  gap: 8px;
+}
+.studio-share-version {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  gap: 8px 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-control);
+}
+/* Covers the card's padding, so a click there still picks the choice. */
+.studio-share-version > label:has(> input[type="radio"]) {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  margin: -10px -12px;
+  padding: 10px 12px;
+  cursor: pointer;
+}
+.studio-share-version:has(input[type="radio"]:checked) {
+  border-color: var(--color-line-strong);
+  background: var(--color-raised);
+  box-shadow: inset 0 -2px 0 var(--color-action);
+}
+.studio-share-version input[type="radio"] {
+  width: 16px;
+  height: 16px;
+  margin: 2px 0 0;
+  accent-color: var(--color-action);
+}
+.studio-share-version strong {
+  display: block;
+  font-weight: var(--font-weight-medium);
+  overflow-wrap: anywhere;
+}
+.studio-share-version :is(.studio-share-name, select) {
+  grid-column: 2;
+  width: 100%;
+}
+.studio-share-name {
+  display: grid;
+  gap: 4px;
+}
+.studio-share-name input {
+  width: 100%;
+}
+.studio-share-facts {
+  display: grid;
+  gap: 6px;
+}
+.studio-share-facts li {
+  display: grid;
+  grid-template-columns: 104px minmax(0, 1fr);
+  gap: 8px;
+}
+.studio-share-steps {
+  display: grid;
+  gap: 8px;
+}
+.studio-share-steps li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.studio-share-steps li[data-waiting] {
+  color: var(--color-muted);
+}
+.studio-share-link {
+  display: flex;
+  gap: 8px;
+}
+.studio-share-link input {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: var(--text-label);
+}
+.studio-share-link .button {
+  min-width: 104px;
+  justify-content: center;
+}
+.studio-share-manage {
+  display: grid;
+  border-top: 1px solid var(--color-line);
+}
+.studio-share-manage > div {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--color-line);
+}
+.studio-share-manage > div:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+.studio-share-manage p {
+  flex: 1;
+}
+.studio-share-manage .button {
+  flex: none;
+}
+.studio-share-dialog .studio-share-link-note {
+  margin-top: 6px;
+}
+/* Keep the body and actions as the dialog's own flex children. */
+.studio-share-dialog form {
+  display: contents;
+}
+@media (width <= 640px) {
+  .studio-share-facts li {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+}

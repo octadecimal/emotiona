@@ -20,6 +20,7 @@ import {
   ShellDownIcon,
   ShellPlayIcon,
   ShellRedoIcon,
+  ShellShareIcon,
   ShellUndoIcon,
 } from "./icons";
 import { preloadOnIntent } from "./view-slot";
@@ -125,6 +126,8 @@ export function DesktopTopBar<Draft>({
   setAccountMenuOpen,
   setPreferencesOpen,
   reopenInspector,
+  shareButtonRef,
+  onShare,
   PlaytestView,
   playtestToggle,
   openPlaytest,
@@ -152,6 +155,9 @@ export function DesktopTopBar<Draft>({
   setAccountMenuOpen: Dispatch<SetStateAction<boolean>>;
   setPreferencesOpen: Dispatch<SetStateAction<boolean>>;
   reopenInspector: ReactNode;
+  shareButtonRef: RefObject<HTMLButtonElement | null>;
+  /** Absent where the draft can't be saved, such as the tour sandbox. */
+  onShare: (() => void) | undefined;
   playtestToggle: RefObject<HTMLButtonElement | null>;
   PlaytestView: StudioRegistry<Draft>["playtest"];
   openPlaytest: (options?: PlaytestLaunchOptions) => void;
@@ -229,6 +235,20 @@ export function DesktopTopBar<Draft>({
         </button>
       </div>
       {reopenInspector}
+      {onShare && (
+        <button
+          type="button"
+          className="button button-secondary studio-shell-share-btn"
+          ref={shareButtonRef}
+          aria-label="Share"
+          title="Share"
+          aria-haspopup="dialog"
+          onClick={onShare}
+        >
+          <ShellShareIcon size={16} />
+          <span>Share</span>
+        </button>
+      )}
       {PlaytestView && (
         <button
           type="button"

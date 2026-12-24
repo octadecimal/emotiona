@@ -6,7 +6,7 @@ import type {
   OwnedEntry,
   StudioGameSummary,
 } from "../../games/client";
-import { validGameId } from "../../games/ids";
+import { SharedCard, useSharedRevision } from "./shared-card";
 import type { OwnedGamePage } from "../../games/revision-client";
 import { ArchivedGame, operationId } from "../../games/revision-client";
 import type { LibraryClient } from "../../library/client";
@@ -94,7 +94,7 @@ export function SavedChooser({
   const [error, setError] = useState("");
   const [status, setStatus] = useState("");
   const [pending, setPending] = useState(false);
-  const [sharedTitle, setSharedTitle] = useState("");
+  const shared = useSharedRevision(client);
   const [renameTarget, setRenameTarget] = useState<OwnedEntry | null>(null);
   const [archiveTarget, setArchiveTarget] = useState<OwnedEntry | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<{
@@ -103,14 +103,10 @@ export function SavedChooser({
     readonly fromDeepLink?: boolean;
   } | null>(null);
   const [dialogError, setDialogError] = useState("");
-  const sharedCopy = useRef<{ title: string; key: string } | null>(null);
   const opRetry = useRef<{ signature: string; key: string } | null>(null);
   const querySeqRef = useRef(0);
   const summaryRequests = useRef(new Set<AbortController>());
   const moreAbortRef = useRef<AbortController | null>(null);
-  const query = new URLSearchParams(window.location.search);
-  const sharedGame = query.get("studio-share");
-  const sharedRevision = query.get("revision");
 
   function invalidatePageRequests() {
     querySeqRef.current += 1;
@@ -218,18 +214,6 @@ export function SavedChooser({
     },
     [],
   );
-
-  useEffect(() => {
-    if (!validGameId(sharedGame) || !validGameId(sharedRevision)) return;
-    const abort = new AbortController();
-    void client.revision(sharedGame, sharedRevision, abort.signal).then(
-      (revision) => setSharedTitle(revision.name),
-      (err: unknown) => {
-        if (!abort.signal.aborted) setError(message(err));
-      },
-    );
-    return () => abort.abort();
-  }, [client, sharedGame, sharedRevision]);
 
   async function action(work: () => Promise<void>) {
     setPending(true);
@@ -388,41 +372,13 @@ export function SavedChooser({
       className="studio-saved-controls studio-saved-browser"
       aria-label="Saved Lines drafts"
     >
-      {validGameId(sharedGame) &&
-        validGameId(sharedRevision) &&
-        sharedTitle && (
-          <div className="studio-saved-banner">
-            <p>Shared revision · {sharedTitle}</p>
-            <button
-              type="button"
-              className="studio-preview-soft"
-              disabled={pending}
-              onClick={() =>
-                void action(async () => {
-                  onOpening();
-                  sharedCopy.current ??= {
-                    title: sharedTitle,
-                    key: operationId(),
-                  };
-                  const id = await client.copy(
-                    sharedGame,
-                    sharedRevision,
-                    sharedCopy.current.title,
-                    sharedCopy.current.key,
-                  );
-                  const saved = await client.load(id);
-                  const url = new URL(window.location.href);
-                  url.searchParams.delete("studio-share");
-                  url.searchParams.delete("revision");
-                  window.history.replaceState(window.history.state, "", url);
-                  open(saved);
-                })
-              }
-            >
-              Copy shared revision
-            </button>
-          </div>
-        )}
+      <SharedCard
+        client={client}
+        shared={shared}
+        disabled={pending}
+        onOpening={onOpening}
+        open={open}
+      />
 
       {archivedDeepLink && (
         <div
@@ -1115,15 +1071,13 @@ export function SavedChooser({
         client={library}
         onOpening={onOpening}
         open={async (id) => open(await client.load(id))}
-        {...(validGameId(sharedGame) &&
-          validGameId(sharedRevision) &&
-          sharedTitle && {
-            shared: {
-              gameId: sharedGame,
-              revisionId: sharedRevision,
-              title: sharedTitle,
-            },
-          })}
+        {...(shared.state.kind === "ready" && {
+          shared: {
+            gameId: shared.gameId,
+            revisionId: shared.state.revision.id,
+            title: shared.state.revision.name,
+          },
+        })}
       />
 
       {status && <p role="status">{status}</p>}

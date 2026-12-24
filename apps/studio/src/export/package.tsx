@@ -144,7 +144,7 @@ export function packageFiles(
       ["Run", run.id.slice(0, 12)],
       ["Revision", review.revision?.slice(0, 12) ?? "Unsaved"],
       ["Math", review.mathHash.slice(0, 12)],
-      ["Frozen payout plan", review.planHash.slice(0, 12)],
+      ["Payout plan", review.planHash.slice(0, 12)],
       ["Run hash", review.runHash.slice(0, 12)],
     ],
     odds: [

@@ -37,6 +37,7 @@ import { PlaytestIcon, StageIcon, StrokeIcon } from "../stage-kit/icons";
 import { usePhoneLayout } from "../stage-kit/sticky-chrome";
 import { downloadPackage, reviewRun } from "./client";
 import type { PackageKind, Readiness, Supplements } from "./client";
+import { SendResult } from "./send-result";
 import { MismatchFact, ReadinessChecks, runChecks } from "./readiness";
 import { exportVerdict, type ExportFlow } from "./verdict";
 import { EventInspector, RoundReplay, useExportRound } from "./round";
@@ -705,7 +706,7 @@ function RunEvidence({
       </span>
     );
     chrome.set({
-      subtitle: `${!readiness && review.wagerMode ? `${formatWagerModeBadge(review.wagerMode)} · ` : ""}Math ${math} · frozen payout plan ${plan}`,
+      subtitle: `${!readiness && review.wagerMode ? `${formatWagerModeBadge(review.wagerMode)} · ` : ""}Math ${math} · payout plan ${plan}`,
       actions: {
         primary: {
           label: actionLabel,
@@ -902,6 +903,7 @@ function RunEvidence({
                 : () => openStage("generate")
             }
           />
+          {review.blocked[kind] === null && <SendResult review={review} />}
         </div>
       )}
       {!readiness && mismatch && comparison.match !== "checking" && (
@@ -952,7 +954,7 @@ function RunEvidence({
           }}
           openStage={openStage}
           {...(shellSections && { chromeDraft: draft })}
-          runSubtitle={`Math ${math} · frozen payout plan ${plan}`}
+          runSubtitle={`Math ${math} · payout plan ${plan}`}
           packageSettings={
             <ReadinessPackage
               review={review}
