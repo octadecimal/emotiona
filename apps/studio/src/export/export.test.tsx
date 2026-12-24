@@ -1193,7 +1193,9 @@ describe("Export single right-rail, Readiness split, Package cards, and SVG Roun
     expect(writeText).toHaveBeenLastCalledWith(identities);
 
     writeText.mockRejectedValue(new Error("blocked"));
-    await user.click(send.getByRole("button", { name: /Copy all|Copied/u }));
+    await user.click(
+      within(send.getAllByRole("listitem")[3]!).getByRole("button"),
+    );
     const field = await send.findByRole<HTMLTextAreaElement>("textbox", {
       name: "Identities to copy",
     });

@@ -99,6 +99,8 @@ function readRevision(raw: unknown, gameId: string) {
     version: requireNumber(wire.draftVersion),
     shareVersion: requireNumber(wire.shareVersion),
     shared: wire.shared,
+    showOwner: wire.showOwner === true,
+    createdAt: wire.createdAt === undefined ? 0 : requireNumber(wire.createdAt),
   };
 }
 
@@ -153,6 +155,14 @@ export function createRevisionClient(owner: string) {
     return {
       id: revisionId,
       name: requireText(wire.name),
+      shared: wire.shared === true,
+      ...(wire.gameTitle !== undefined &&
+        wire.ownerUsername !== undefined && {
+          game: {
+            title: requireText(wire.gameTitle),
+            owner: requireText(wire.ownerUsername),
+          },
+        }),
       value: await readEditor(wire),
     };
   }
@@ -464,10 +474,12 @@ export function createRevisionClient(owner: string) {
       });
       return requireId(wire.gameId);
     },
+    /** Every request replaces the choice to show the game's name and owner. */
     async share(
       gameId: string,
-      revision: Revision,
+      revision: Pick<Revision, "id" | "shareVersion">,
       expectedVisibilityRevision: number,
+      choice: { readonly shared: boolean; readonly showOwner?: true },
       id: string,
     ) {
       const receipt = await call({
@@ -476,13 +488,14 @@ export function createRevisionClient(owner: string) {
         revisionId: revision.id,
         expectedShareVersion: revision.shareVersion,
         expectedVisibilityRevision,
-        shared: !revision.shared,
+        ...choice,
         operationId: id,
       });
       if (
         receipt.gameId !== gameId ||
         receipt.revisionId !== revision.id ||
-        receipt.shared !== !revision.shared ||
+        receipt.shared !== choice.shared ||
+        (receipt.showOwner === true) !== (choice.showOwner === true) ||
         receipt.shareVersion !== revision.shareVersion + 1
       )
         throw new Error("Invalid sharing receipt.");

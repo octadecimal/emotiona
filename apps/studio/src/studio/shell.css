@@ -579,8 +579,15 @@ button.studio-shell-ptop-mark:hover {
   gap: 2px;
 }
 
-.studio-shell-playtest-btn {
+.studio-shell-playtest-btn,
+.studio-shell-share-btn {
   flex: none;
+}
+
+@media (width < 1100px) {
+  .studio-shell-share-btn span {
+    display: none;
+  }
 }
 
 @media (max-width: 700px) {
