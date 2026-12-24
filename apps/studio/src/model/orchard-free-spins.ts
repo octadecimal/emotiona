@@ -169,7 +169,11 @@ const orchardFreeSpinsStrips: readonly (readonly string[])[] = [
 
 export const orchardFreeSpins: LinesDraft = {
   targets: orchardFreeSpinsTargets,
-  symbols: orchardLines.symbols,
+  // Star is the Free Spins scatter and pays level with Lemon, so it sits below
+  // Diamond; a High tier contradicts Bell's higher five-match award.
+  symbols: orchardLines.symbols.map((symbol) =>
+    symbol.id === "star" ? { ...symbol, tier: "Medium" } : symbol,
+  ),
   strips: orchardFreeSpinsStrips,
   lines: orchardLines.lines,
   awards: orchardLines.symbols.flatMap(({ id }) => {

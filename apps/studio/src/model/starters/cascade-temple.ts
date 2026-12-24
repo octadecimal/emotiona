@@ -56,7 +56,7 @@ const templeSymbols = buildSymbols([
     name: "Relic Orb",
     icon: "🔮",
     color: "#be94ff",
-    tier: "High",
+    tier: "Medium",
     groups: ["Scatter"],
     weight: 8,
     clustering: 12,
