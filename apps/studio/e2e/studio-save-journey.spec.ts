@@ -181,7 +181,7 @@ for (const start of starts)
       await expectThisGameInHistory(page, run);
       await openStage(page, "Generate");
       const row = results(page).locator(`li[data-run-id="${run}"]`);
-      await expect(row).toContainText("This game");
+      await expect(row.locator(".ui-chip")).toHaveText("Matching result");
       await expect(row.getByRole("button").first()).toHaveAttribute(
         "aria-pressed",
         "true",
