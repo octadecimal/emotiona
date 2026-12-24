@@ -11,7 +11,11 @@ use super::protocol::{
     Audience, INITIAL_MODEL, MAX_DRAFTS, MAX_GAMES, Operation, Prepared, View, Visibility,
     default_duplicate_title, new_context,
 };
-use crate::{Auth, auth::CurrentAccount};
+use crate::{
+    Auth,
+    auth::CurrentAccount,
+    jobs::{LinkResult, link_run},
+};
 use read::{Game, GameList, GameView, RecentGames};
 use runs::RunPage;
 use rusqlite::{OptionalExtension as _, Transaction, TransactionBehavior};
@@ -155,6 +159,20 @@ struct DeleteReceipt {
     deferred_jobs: u64,
     reclaimed_exports: u64,
     deferred_exports: u64,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct LinkReceipt<'a> {
+    game_id: &'a str,
+    runs: Vec<LinkedRun<'a>>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct LinkedRun<'a> {
+    run_id: &'a str,
+    result: LinkResult,
 }
 
 #[derive(Serialize)]
@@ -426,6 +444,9 @@ fn execute_lifecycle(
             )
         }
         Operation::DeleteGame { game_id, .. } => delete_game(tx, member, now, game_id),
+        Operation::LinkRuns {
+            game_id, run_ids, ..
+        } => link_runs(tx, member, now, game_id, run_ids),
         _ => Err(StoreError::Invalid),
     }
 }
@@ -646,6 +667,28 @@ fn delete_game(
         deferred_exports: reclaimed.deferred_exports,
     };
     encode_receipt(game_id.to_owned(), &receipt)
+}
+
+/// Links runs made before the game's first save. This is the only way an existing
+/// run gains a game.
+fn link_runs(
+    tx: &Transaction<'_>,
+    member: i64,
+    now: i64,
+    game_id: &str,
+    run_ids: &[String],
+) -> Result<(String, String)> {
+    read::owned_game(tx, member, game_id)?.require_active()?;
+    let runs = run_ids
+        .iter()
+        .map(|run_id| {
+            Ok(LinkedRun {
+                run_id,
+                result: link_run(tx, member, game_id, run_id, now)?,
+            })
+        })
+        .collect::<Result<_>>()?;
+    encode_receipt(game_id.to_owned(), &LinkReceipt { game_id, runs })
 }
 
 fn write_game(

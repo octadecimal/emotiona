@@ -3,6 +3,7 @@ mod export;
 mod generation;
 mod history;
 mod input;
+mod link;
 mod optimizer;
 mod par_sheet;
 mod playtest;
@@ -14,6 +15,8 @@ mod tests;
 mod worker;
 
 pub(crate) use export::migrate as migrate_exports;
+pub(crate) use input::valid_id as valid_run_id;
+pub(crate) use link::{LinkResult, MAX_LINKED_RUNS, link_run};
 pub(crate) use retention::migrate;
 pub(crate) use store::{
     EPHEMERAL_TOTAL_QUEUED, EPHEMERAL_TOTAL_ROWS, TOTAL_BATCHES_PER_MINUTE,

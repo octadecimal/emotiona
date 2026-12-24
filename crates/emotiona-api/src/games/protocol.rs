@@ -1,5 +1,8 @@
 use super::{Failure, StoreError};
-use crate::request::valid_game_id;
+use crate::{
+    jobs::{MAX_LINKED_RUNS, valid_run_id},
+    request::valid_game_id,
+};
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, value::RawValue};
@@ -248,6 +251,11 @@ pub(super) enum Operation {
         operation_id: String,
         game_id: String,
     },
+    LinkRuns {
+        operation_id: String,
+        game_id: String,
+        run_ids: Vec<String>,
+    },
     List {
         scope: Scope,
         #[serde(default)]
@@ -345,6 +353,7 @@ impl Operation {
                 | Self::SetArchived { .. }
                 | Self::DuplicateGame { .. }
                 | Self::DeleteGame { .. }
+                | Self::LinkRuns { .. }
         )
     }
 
@@ -357,7 +366,8 @@ impl Operation {
             | Self::RenameGame { operation_id, .. }
             | Self::SetArchived { operation_id, .. }
             | Self::DuplicateGame { operation_id, .. }
-            | Self::DeleteGame { operation_id, .. } => Some(operation_id),
+            | Self::DeleteGame { operation_id, .. }
+            | Self::LinkRuns { operation_id, .. } => Some(operation_id),
             _ => None,
         }
     }
@@ -410,6 +420,14 @@ impl Operation {
             Self::RenameGame { game_id, title, .. } => valid_game_id(game_id) && valid_title(title),
             Self::SetArchived { game_id, .. } | Self::DeleteGame { game_id, .. } => {
                 valid_game_id(game_id)
+            }
+            Self::LinkRuns {
+                game_id, run_ids, ..
+            } => {
+                let mut ids = HashSet::new();
+                valid_game_id(game_id)
+                    && (1..=MAX_LINKED_RUNS).contains(&run_ids.len())
+                    && run_ids.iter().all(|id| valid_run_id(id) && ids.insert(id))
             }
             Self::DuplicateGame { game_id, title, .. } => {
                 valid_game_id(game_id) && title.as_deref().is_none_or(valid_title)

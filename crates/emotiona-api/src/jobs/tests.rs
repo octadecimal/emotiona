@@ -18,6 +18,7 @@ use tokio::sync::{Semaphore, oneshot};
 use crate::{Auth, Clock};
 
 mod kept_seeds;
+mod link_runs;
 
 use super::{
     Error, Result, generation,
