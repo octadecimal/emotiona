@@ -2766,7 +2766,7 @@ describe("SavedHistory in-draft lifecycle and cross-tab recovery", () => {
     });
     await user.click(
       within(banner).getByRole("button", {
-        name: "Discard and return to Welcome",
+        name: "Discard and return to Studio home",
       }),
     );
     expect(close).toHaveBeenCalledTimes(1);

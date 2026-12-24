@@ -107,7 +107,7 @@ describe("Studio 1.x interactive tour sandbox integration", () => {
 
     await clickWelcomeLiveTour(user);
     const liveStep = await screen.findByRole("dialog", {
-      name: "Spin a verified pool live",
+      name: "Spin a finished game live",
     });
     await user.click(within(liveStep).getByRole("button", { name: "Next" }));
     await screen.findByRole("dialog", { name: "Balance exact payout targets" });
@@ -222,7 +222,7 @@ describe("Studio 1.x interactive tour sandbox integration", () => {
     await clickWelcomeLiveTour(user);
 
     const step1 = await screen.findByRole("dialog", {
-      name: "Spin a verified pool live",
+      name: "Spin a finished game live",
     });
     expect(within(step1).getByText("Playtest · Step 1 of 21")).toBeVisible();
     expect(playtestCabinet()).toBeVisible();
@@ -256,7 +256,7 @@ describe("Studio 1.x interactive tour sandbox integration", () => {
 
     await user.click(within(step2).getByRole("button", { name: "Back" }));
     expect(
-      await screen.findByRole("dialog", { name: "Spin a verified pool live" }),
+      await screen.findByRole("dialog", { name: "Spin a finished game live" }),
     ).toBeVisible();
     expect(playtestCabinet()).toBeVisible();
 
@@ -274,14 +274,14 @@ describe("Studio 1.x interactive tour sandbox integration", () => {
     renderHost("quick-tour-restart");
     await clickWelcomeLiveTour(user);
     const step1 = await screen.findByRole("dialog", {
-      name: "Spin a verified pool live",
+      name: "Spin a finished game live",
     });
     await user.click(within(step1).getByRole("button", { name: "Next" }));
     await screen.findByRole("dialog", { name: "Balance exact payout targets" });
 
     await launchLiveTourFromHelp(user);
     expect(
-      await screen.findByRole("dialog", { name: "Spin a verified pool live" }),
+      await screen.findByRole("dialog", { name: "Spin a finished game live" }),
     ).toBeVisible();
     expect(playtestCabinet()).toBeVisible();
   });
@@ -295,7 +295,7 @@ describe("Studio 1.x interactive tour sandbox integration", () => {
     await clickWelcomeLiveTour(user);
 
     const step1 = await screen.findByRole("dialog", {
-      name: "Spin a verified pool live",
+      name: "Spin a finished game live",
     });
     expect(
       screen.getByRole("button", { name: "Natural draft" }),
@@ -323,7 +323,7 @@ describe("Studio 1.x interactive tour sandbox integration", () => {
         await vi.advanceTimersByTimeAsync(14_000);
       });
 
-      expect(await screen.findByText("Guided tour paused")).toBeVisible();
+      expect(await screen.findByText("Live tour paused")).toBeVisible();
       expect(screen.getByRole("button", { name: "Retry" })).toHaveClass(
         "tour-v1-btn-primary",
       );
@@ -352,7 +352,7 @@ describe("Studio 1.x interactive tour sandbox integration", () => {
       within(choices)
         .getAllByRole("button")
         .map((button) => button.textContent),
-    ).toEqual(["Playtest this pool", "Explore sandbox", "Back to welcome"]);
+    ).toEqual(["Playtest this pool", "Explore sandbox", "Back to Studio home"]);
     expect(
       within(choices).getByRole("button", { name: "Playtest this pool" }),
     ).toHaveClass("tour-v1-btn-primary");
@@ -396,7 +396,7 @@ describe("Studio 1.x interactive tour sandbox integration", () => {
       "Playtest this pool",
       "Explore sandbox",
       "Return to my game",
-      "Back to welcome",
+      "Back to Studio home",
     ]);
     await user.click(
       within(choices).getByRole("button", { name: "Explore sandbox" }),
@@ -464,7 +464,7 @@ describe("Studio 1.x interactive tour sandbox integration", () => {
       await clickWelcomeLiveTour(user);
       expect(
         await screen.findByRole("dialog", {
-          name: "Spin a verified pool live",
+          name: "Spin a finished game live",
         }),
       ).toBeVisible();
 
@@ -486,7 +486,7 @@ describe("Studio 1.x interactive tour sandbox integration", () => {
       // Clicking Back pauses autoplay so the user stays on Step 1
       await user.click(within(step2).getByRole("button", { name: "Back" }));
       const backStep1 = await screen.findByRole("dialog", {
-        name: "Spin a verified pool live",
+        name: "Spin a finished game live",
       });
       expect(
         within(backStep1).getByRole("button", { name: "Resume tour autoplay" }),
@@ -514,7 +514,7 @@ describe("Studio 1.x interactive tour sandbox integration", () => {
     );
     await clickWelcomeLiveTour(user);
     const reducedStep = await screen.findByRole("dialog", {
-      name: "Spin a verified pool live",
+      name: "Spin a finished game live",
     });
     expect(
       within(reducedStep).getByRole("button", { name: "Resume tour autoplay" }),
@@ -535,7 +535,7 @@ describe("Studio 1.x interactive tour sandbox integration", () => {
     render(<StudioHost registry={studioRegistry} viewer="tour-motion-full" />);
     await clickWelcomeLiveTour(user);
     const fullStep = await screen.findByRole("dialog", {
-      name: "Spin a verified pool live",
+      name: "Spin a finished game live",
     });
     expect(
       within(fullStep).getByRole("button", { name: "Pause tour autoplay" }),

@@ -32,6 +32,7 @@ import { gameView } from "../model/lines-game-view";
 import { orchardFreeSpins } from "../model/orchard-free-spins";
 import type { PlaytestLaunchOptions, Stage } from "../model/registry";
 import { compileTour, type CompiledStep } from "./catalog";
+import { tourName } from "./menu";
 import { ensureTourSandboxRun } from "./sandbox-run";
 import type {
   TourEvent,
@@ -559,7 +560,7 @@ function TourCard({
               className="button tour-v1-btn button-primary tour-v1-btn-primary tour-v1-wrapup-btn"
               onClick={onSwitchToFull}
             >
-              Take Full Interactive Tour (~10m)
+              Take the full tour (~10m)
             </button>
           )}
           {isQuickWrapup && onPlaytestSandbox && (
@@ -595,7 +596,7 @@ function TourCard({
               className={`button tour-v1-btn ${hasPersonalGame ? "tour-v1-btn-quiet" : "button-secondary tour-v1-btn-secondary"} tour-v1-wrapup-btn`}
               onClick={onReturnToWelcome}
             >
-              Back to welcome
+              Back to Studio home
             </button>
           )}
         </div>
@@ -728,6 +729,7 @@ function TourTooltipBridge({ tooltipProps }: TooltipRenderProps) {
 }
 
 interface TourStatusCardProps {
+  readonly name: string;
   readonly status: "preparing" | "error";
   readonly message: string;
   readonly canGoBack: boolean;
@@ -739,6 +741,7 @@ interface TourStatusCardProps {
 }
 
 function TourStatusCard({
+  name,
   status,
   message,
   canGoBack,
@@ -775,7 +778,7 @@ function TourStatusCard({
   const card = (
     <div
       role="dialog"
-      aria-label="Guided tour"
+      aria-label={name}
       data-tour-card="status"
       data-tour-status={status}
       data-tour-docked={docked ? "true" : undefined}
@@ -785,7 +788,7 @@ function TourStatusCard({
     >
       <div className="tour-v1-header">
         <span className="ui-eyebrow tour-v1-breadcrumb">
-          {status === "error" ? "Guided tour paused" : "Guided tour"}
+          {status === "error" ? `${name} paused` : name}
         </span>
       </div>
       <p className="tour-v1-body">{message}</p>
@@ -1670,8 +1673,9 @@ function TourSession<Draft>({
   if (!current) {
     const unavailable = (
       <TourStatusCard
+        name={tourName(launchId)}
         status="error"
-        message="This guided tour section is not available yet."
+        message="This tour section is not available yet."
         canGoBack={false}
         docked={sheetDock !== null}
         onEnd={handleEnd}
@@ -1749,6 +1753,7 @@ function TourSession<Draft>({
       "Preparing tour step…";
     const loadingCard = (
       <TourStatusCard
+        name={tourName(launchId)}
         status="preparing"
         message={preparingMessage}
         canGoBack={visit.index > 0}
@@ -1773,6 +1778,7 @@ function TourSession<Draft>({
   if (prepState.status === "error") {
     const errorCard = (
       <TourStatusCard
+        name={tourName(launchId)}
         status="error"
         message={prepState.message}
         canGoBack={visit.index > 0}

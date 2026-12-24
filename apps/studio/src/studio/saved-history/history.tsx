@@ -351,7 +351,7 @@ export function SavedHistory({
         >
           <p className="studio-saved-recovery-copy">
             This game was deleted in another tab. Save your edits as a new game,
-            or discard them and return to Welcome.
+            or discard them and return to Studio home.
           </p>
           <button
             type="button"
@@ -370,7 +370,7 @@ export function SavedHistory({
               close();
             }}
           >
-            Discard and return to Welcome
+            Discard and return to Studio home
           </button>
         </div>
       )}

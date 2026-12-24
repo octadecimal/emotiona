@@ -47,7 +47,7 @@ The [Studio redesign](../plans/studio-redesign.md#supersedes) replaces these dec
 
 - **Shell and navigation:** Top stage tabs, section tab rows and the bottom status bar give way to a rail, stage header and phone bars. The landscape band leaves the stages.
 - **Single inspector rail (visual fidelity):** It stays, 320px wide with tabs.
-- **Welcome showcase and tour card:** The carousel is on sign-in only. Home keeps a still tour card. Tour steps and wording stay, with a new card and spotlight.
+- **Sign-in showcase and tour card:** The carousel is on sign-in only. Studio home keeps a still tour card. Tour steps stay, with a new card and spotlight. Names and wording follow the [tour guide](guided-tour.md#names).
 - **Generate and Optimize (02, 10):** The zero-scroll cockpit layouts are replaced. The filling vessels, seed matrix, algorithm and telemetry stay. Optimize tuning moves to an inspector tab once a run exists.
 - **Playtest:** It loses its own header and uses the shell.
 - **Analyze (13, 14):** Series take the range’s hue instead of violet, amber and mint. The grouped section list moves into the rail.

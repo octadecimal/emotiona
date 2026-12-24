@@ -21,7 +21,7 @@ export function HomeTourCard({
       </div>
       <div className="studio-home-tour-copy">
         <div className="studio-home-eyebrow">Hands-free tour · about 2 min</div>
-        <h2>See a game go from reels to export</h2>
+        <h2>Watch a finished game play, then see how it was made</h2>
         <p>
           Drives a real game through all six stages. Pause or take over at any
           point.

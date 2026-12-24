@@ -131,7 +131,7 @@ function ReleaseUpdateController({
         setOffer(nextOffer);
         if (!expected || !sameUpdate(nextOffer, expected)) return;
         if (!canRefresh.current || document.visibilityState !== "visible") {
-          setFeedback("Refresh when you have returned to Welcome.");
+          setFeedback("Refresh when you have returned to Studio home.");
           return;
         }
 
@@ -216,7 +216,8 @@ function ReleaseUpdateController({
       <div role="status">
         {deferred && (
           <p className="release-update-notice">
-            An update is available. You can refresh after returning to Welcome.
+            An update is available. You can refresh after returning to Studio
+            home.
           </p>
         )}
         {!offer && stale && (

@@ -606,22 +606,13 @@ In Export, explain how to send evidence: download the archive, send the file, an
 
 ### Slice 32: One name and an honest promise for the live tour
 
-- **Status:** in progress
+- **Status:** merged in #NNN
 - **Merge:** after testing
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/565 (f25f7f4a70acb887b472a1fe0e5cbb35959ce196) on Dec 23, 2026.
+Home’s tour card now says “Watch a finished game play, then see how it was made”, matching a tour that opens on Playtest and ends with Game (Decision 9). Steps, order, timing and targets are unchanged.
 
-**Outcome** The tour has one name, and its card describes what it shows (Decision 9). Observed: Home promises “See a game go from reels to export”, but the tour opens on Playtest and ends with Game. The tour is also called Quick tour and Guided tour. Home is also called Welcome.
+Rules:
 
-**Changes for members** The tour itself does not change. Its order stays Playtest, Targets, Optimize, Generate, Analyze, Export, then Game, with the same 21 steps, timing, targets and closing actions. Section tours and the full tour keep their order too.
-
-**Proposed** names and wording:
-
-- On Home’s tour card, replace “See a game go from reels to export” with “Watch a finished game play, then see how it was made”. Keep the line below it, since the tour does visit all six stages.
-- “Live tour” everywhere for this tour, including the closing card, status label and errors. Section tours are called by their section, and the longer walk is the “Full tour”. Rename no internal IDs.
-- “Studio home” for the place, replacing “Welcome” in the tour, the deleted-game recovery in saved history and the update notice. The unsaved-changes prompt already says it. Keep “Your games” as the page heading.
-- Replace jargon such as “holdout-verified champions” and “pool diversity fitting” with what the viewer sees, in the steps and the closing summary. Change the sign-in carousel’s “Genetic” label to “Optimize”. Replace the empty list’s offer to “let the tour build one while you watch”, since the tour keeps nothing. Say “Start from a template below, or watch the live tour.”
-
-This changes wording only, so no mockup is needed. Update the names in the [tour guide](../studio-design/guided-tour.md) and the [Studio design guide](../studio-design/README.md). Slice 7’s mockup shows the old Home heading as context only.
-
-**Verify** Run `tour` through all 21 steps at 1440×900 and 390px, checking that the longest new text fits each card and stays readable within its step’s time. Update names and copy in `catalog.test.ts`, `controller.test.tsx` and `studio-tour.spec.ts`, and in the Home, sign-in, saved history and release update tests. The step order assertions must pass unchanged. Check that nothing visible still says Quick tour, Guided tour or Welcome for these.
+- Call the hands-free walk “Live tour”, the longer walk “Full tour” and a section tour by its section. Internal IDs are unchanged.
+- Call the place “Studio home” and keep “Your games” as its page heading.
+- Describe what the viewer sees in the live tour’s steps and closing card, without verification jargon.

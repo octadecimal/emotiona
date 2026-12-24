@@ -1,5 +1,5 @@
 import type { Stage } from "../model/registry";
-import type { TourLeafId } from "../stage-kit/signals";
+import type { TourLaunchId, TourLeafId } from "../stage-kit/signals";
 
 export interface TourMenuLeaf {
   readonly id: TourLeafId;
@@ -75,3 +75,13 @@ export const tourMenu: readonly TourMenuStage[] = [
     ],
   },
 ];
+
+/** The visible name of a running tour: section tours are named by section. */
+export function tourName(launchId: TourLaunchId): string {
+  if (launchId === "quick") return "Live tour";
+  if (launchId === "full") return "Full tour";
+  const section = tourMenu
+    .flatMap((stage) => [stage, ...stage.children])
+    .find((node) => node.id === launchId);
+  return section ? `${section.label} tour` : "Tour";
+}

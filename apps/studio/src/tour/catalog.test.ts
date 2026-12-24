@@ -13,6 +13,7 @@ import {
 } from "./catalog";
 import { resolveTourTarget, TourController } from "./controller";
 import { gameOverviewSteps } from "./game-overview-tour";
+import { tourName } from "./menu";
 import {
   emitTourEvent,
   subscribeTourEvent,
@@ -893,9 +894,9 @@ describe("TourController interactive flows", () => {
         .map((item) => item.step.id),
     ).toEqual(["quick-export-playtest"]);
 
-    expect(steps[0]?.step.title).toBe("Spin a verified pool live");
+    expect(steps[0]?.step.title).toBe("Spin a finished game live");
     expect(steps[0]?.step.body).toBe(
-      "Watch Auto 50 run live on a frozen 96% RTP pool. Next, see how Emotiona engineers every odd from scratch.",
+      "Watch Auto 50 play a finished game set to 96% RTP. Next, see how it was made.",
     );
     expect(steps.map((item) => item.step.exitClick?.selector)).toEqual([
       '[data-tour="stage-targets"]',
@@ -924,10 +925,10 @@ describe("TourController interactive flows", () => {
     const wrapup = compiled[21];
     expect(wrapup?.key).toBe("quick:wrapup");
     expect(wrapup?.step.id).toBe("tour-quick-complete-wrapup");
-    expect(wrapup?.breadcrumb).toBe("Quick tour · Complete");
+    expect(wrapup?.breadcrumb).toBe("Live tour · Complete");
     expect(wrapup?.step.title).toBe("Thanks for watching!");
     expect(wrapup?.step.body).toBe(
-      "You just spun a verified pool and saw how Emotiona engineers it from exact payout targets, Rust genetic optimization, and 10,000-seed generation to analytics, export readiness, and reel authoring. Jump back into Playtest, explore the sandbox, or head back to Welcome.",
+      "You spun a finished game and saw how it was made: payout targets, Optimize, a 10,000-seed search, analysis, export checks, and the reels. Jump back into Playtest, explore the sandbox, or head back to Studio home.",
     );
     expect(wrapup?.step.entry).toEqual({ stage: "game", gameView: "Features" });
     expect(wrapup?.isFinalLeaf).toBe(true);
@@ -945,4 +946,11 @@ describe("TourController interactive flows", () => {
       }
     }
   });
+});
+
+it("names each tour by what it walks", () => {
+  expect(tourName("quick")).toBe("Live tour");
+  expect(tourName("full")).toBe("Full tour");
+  expect(tourName("game")).toBe("Game tour");
+  expect(tourName("game:reels")).toBe("Reels tour");
 });
