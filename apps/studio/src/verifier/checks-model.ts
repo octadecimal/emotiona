@@ -52,6 +52,22 @@ export interface CheckFact {
   readonly title?: string;
 }
 
+// The names Export uses for the same values, so both sides can be compared.
+const IDENTITY_NAMES = {
+  mathHash: "Math",
+  planHash: "Payout plan",
+  runHash: "Run hash",
+  distributionHash: "Distribution",
+  checkpointSha256: "Checkpoint",
+} as const;
+
+function nameIdentities(message: string): string {
+  return message.replaceAll(
+    /\b(?:mathHash|planHash|runHash|distributionHash|checkpointSha256)\b/gu,
+    (key) => IDENTITY_NAMES[key as keyof typeof IDENTITY_NAMES],
+  );
+}
+
 export function mapCheckStatus(status: CheckStatus): UiStatusValue {
   switch (status) {
     case "pass":
@@ -93,7 +109,7 @@ export function checkStatusLabel(
 
 export function getVerdict(result: VerificationResult): VerdictInfo {
   if (!result.ok) {
-    const trimmed = result.error.message.replace(/\.+$/u, "");
+    const trimmed = nameIdentities(result.error.message).replace(/\.+$/u, "");
     const detail = `${STAGE_LABELS[result.error.stage]}: ${trimmed}`;
     return {
       tone: "failed",
@@ -166,7 +182,7 @@ export function listChecks({
       uiStatus: mapCheckStatus(item.status),
       statusLabel: checkStatusLabel(item.status, notRun),
       notRun,
-      message: item.message,
+      message: nameIdentities(item.message),
     };
   });
   const kit = checks["visual-kit"];
@@ -249,21 +265,29 @@ export function extractHashes(archive: VerifiedArchive): readonly HashRow[] {
     ];
   }
   const rows: HashRow[] = [
-    { key: "mathHash", label: "mathHash", value: archive.mathHash },
-    { key: "planHash", label: "planHash", value: archive.planHash },
-    { key: "runHash", label: "runHash", value: archive.runHash },
+    {
+      key: "mathHash",
+      label: IDENTITY_NAMES.mathHash,
+      value: archive.mathHash,
+    },
+    {
+      key: "planHash",
+      label: IDENTITY_NAMES.planHash,
+      value: archive.planHash,
+    },
+    { key: "runHash", label: IDENTITY_NAMES.runHash, value: archive.runHash },
   ];
   if (archive.distributionHash !== undefined) {
     rows.push({
       key: "distributionHash",
-      label: "distributionHash",
+      label: IDENTITY_NAMES.distributionHash,
       value: archive.distributionHash,
     });
   }
   if (archive.supplements.replayEvidence) {
     rows.push({
       key: "checkpointSha256",
-      label: "checkpointSha256",
+      label: IDENTITY_NAMES.checkpointSha256,
       value: archive.checkpointSha256,
     });
   }

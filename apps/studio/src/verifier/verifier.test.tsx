@@ -683,9 +683,26 @@ describe("Offline Archive Verifier (/verify)", () => {
         '[data-stage="supplements"] .ui-status[data-status="skipped"]',
       ),
     ).not.toBeNull();
-    expect(screen.getByText("mathHash")).toBeVisible();
-    expect(screen.getByText("planHash")).toBeVisible();
-    expect(screen.getByText("runHash")).toBeVisible();
+    const identities = within(
+      screen.getByLabelText("Cryptographic identities"),
+    );
+    expect(identities.getByText("Math")).toHaveAttribute("title", "mathHash");
+    expect(identities.getByText("Payout plan")).toHaveAttribute(
+      "title",
+      "planHash",
+    );
+    expect(identities.getByText("Run hash")).toHaveAttribute(
+      "title",
+      "runHash",
+    );
+    expect(
+      identities.getByRole("button", { name: "Copy Payout plan" }),
+    ).toBeVisible();
+    expect(
+      within(stages).getByText(
+        /^Verified Math, Payout plan, Run hash, .*Checkpoint/u,
+      ),
+    ).toBeVisible();
 
     // Inspector Scope tab exposes the offline verification boundary.
     await user.click(screen.getByRole("tab", { name: "Scope" }));

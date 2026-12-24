@@ -1159,6 +1159,62 @@ describe("Export single right-rail, Readiness split, Package cards, and SVG Roun
       draft.edit("Edit", (value) => ({ ...value }));
     });
 
+  it("explains how to send the result and copies the verifier link and identities", async () => {
+    const user = userEvent.setup();
+    const writeText = vi
+      .spyOn(navigator.clipboard, "writeText")
+      .mockResolvedValue(undefined);
+    mocks.reviewRun.mockResolvedValue(
+      makeReadiness({
+        mathHash: "1".repeat(64),
+        planHash: "2".repeat(64),
+        runHash: "3".repeat(64),
+      }),
+    );
+    renderExportShell();
+
+    const send = within(
+      await screen.findByRole("region", { name: "Send this result" }),
+    );
+    expect(send.getAllByRole("listitem")).toHaveLength(4);
+    expect(send.getAllByRole("term").map((name) => name.textContent)).toEqual([
+      "Math",
+      "Payout plan",
+      "Run hash",
+    ]);
+
+    await user.click(send.getByRole("button", { name: "Copy link" }));
+    expect(writeText).toHaveBeenLastCalledWith(
+      `${window.location.origin}/verify`,
+    );
+    expect(send.getByRole("button", { name: "Copied" })).toBeVisible();
+    await user.click(send.getByRole("button", { name: "Copy all" }));
+    const identities = `Math: ${"1".repeat(64)}\nPayout plan: ${"2".repeat(64)}\nRun hash: ${"3".repeat(64)}`;
+    expect(writeText).toHaveBeenLastCalledWith(identities);
+
+    writeText.mockRejectedValue(new Error("blocked"));
+    await user.click(send.getByRole("button", { name: /Copy all|Copied/u }));
+    const field = await send.findByRole<HTMLTextAreaElement>("textbox", {
+      name: "Identities to copy",
+    });
+    expect(field).toHaveValue(identities);
+    expect(field).toHaveAttribute("readonly");
+    expect(field.selectionEnd - field.selectionStart).toBe(identities.length);
+  });
+
+  it("leaves out sending when no package can be downloaded", async () => {
+    mocks.reviewRun.mockResolvedValue(
+      makeReadiness({
+        blocked: { verified: "No rounds", development: "No rounds" },
+      }),
+    );
+    renderExportShell();
+    expect(
+      await screen.findByRole("region", { name: "Readiness verdict" }),
+    ).toBeVisible();
+    expect(screen.queryByText("Send this result")).toBeNull();
+  });
+
   it("does not download when the draft is edited during the save", async () => {
     let finish: (outcome: "saved") => void = () => {};
     const save = () =>

@@ -325,10 +325,16 @@ test("runs offline verification, Playtest, Round Replay, and Archive Files with 
   }
 
   const identities = page.getByLabel("Cryptographic identities");
-  await expect(identities.getByText("mathHash")).toBeVisible();
-  await expect(identities.getByText("planHash")).toBeVisible();
-  await expect(identities.getByText("runHash")).toBeVisible();
-  await expect(identities.getByText("checkpointSha256")).toBeVisible();
+  for (const [name, field] of [
+    ["Math", "mathHash"],
+    ["Payout plan", "planHash"],
+    ["Run hash", "runHash"],
+    ["Checkpoint", "checkpointSha256"],
+  ] as const)
+    await expect(identities.getByText(name, { exact: true })).toHaveAttribute(
+      "title",
+      field,
+    );
 
   await page.getByRole("tab", { name: "Pool" }).click();
   await expect(

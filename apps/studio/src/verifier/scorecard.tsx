@@ -230,7 +230,10 @@ export function Scorecard({
               const copied = copiedKey === item.key;
               return (
                 <div key={item.key} className="verifier-hash-row">
-                  <span className="ui-label verifier-hash-label">
+                  <span
+                    className="ui-label verifier-hash-label"
+                    title={item.key}
+                  >
                     {item.label}
                   </span>
                   <code
