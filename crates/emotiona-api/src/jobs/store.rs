@@ -21,7 +21,7 @@ use super::{
 
 const OWNER_QUEUED: i64 = 4;
 pub(crate) const TOTAL_QUEUED: i64 = 32;
-const OWNER_ROWS: i64 = 64;
+pub(super) const OWNER_ROWS: i64 = 64;
 pub(crate) const TOTAL_ROWS: i64 = 512;
 const EPHEMERAL_OWNER_QUEUED: i64 = 2;
 pub(crate) const EPHEMERAL_TOTAL_QUEUED: i64 = 16;
@@ -437,7 +437,9 @@ pub(super) fn enqueue_run_for_game(
                     |row| row.get(0),
                 )
                 .optional()?;
+            // A run made before the first save can be linked before its request is resent.
             let game_matches = existing_game_id == resolved_game_id
+                || resolved_game_id.is_none()
                 || (existing_game_id.is_none()
                     && source_or_revision
                     && resolved_game_id.is_some()

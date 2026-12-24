@@ -24,6 +24,7 @@ import {
 } from "./report";
 import type { GenerationReport } from "./report";
 import type { RunDraftIdentity } from "./draft-identity";
+import { useLinkedRuns } from "./draft-runs";
 import type { HistoryRun } from "./history";
 import type { GenerationStorageMode } from "./live-state";
 
@@ -290,6 +291,7 @@ export function GenerationSelectionProvider({
   const [recoveryAttempt, setRecoveryAttempt] = useState(0);
   const [historyRuns, setHistoryRuns] = useState<readonly HistoryRun[]>([]);
   const [historyTick, setHistoryTick] = useState(0);
+  const linkedRuns = useLinkedRuns();
   const deliberateScopeRef = useRef<string | undefined>(undefined);
   const resolveCurrentDraftRef = useRef(resolveCurrentDraft);
   resolveCurrentDraftRef.current = resolveCurrentDraft;
@@ -333,17 +335,25 @@ export function GenerationSelectionProvider({
     hasResolveCurrentDraft,
   );
 
+  // Set once recovery selects a result, which later links must not replace.
+  const recoveredRef = useRef<string | undefined>(undefined);
+  const recoveryKey = `${draftScopeKey}:${recoveryAttempt}`;
+
   useEffect(() => {
     const resolveDraft = resolveCurrentDraftRef.current;
     if (!shouldAutoRecover || !initialSavedGameId || !resolveDraft) {
       return;
     }
-    if (deliberateScopeRef.current === draftScopeKey) {
+    if (
+      deliberateScopeRef.current === draftScopeKey ||
+      recoveredRef.current === recoveryKey
+    ) {
       return;
     }
     const request = new AbortController();
     const { signal } = request;
-    setRecoveryStatus("checking");
+    // Look again quietly after runs are linked, so the view in use stays open.
+    setRecoveryStatus((status) => (status === "none" ? status : "checking"));
 
     void (async () => {
       try {
@@ -439,6 +449,7 @@ export function GenerationSelectionProvider({
                       deliberate: false,
                     },
               );
+              recoveredRef.current = recoveryKey;
               setRecoveryStatus("matched");
               return;
             }
@@ -486,17 +497,20 @@ export function GenerationSelectionProvider({
   }, [
     draftScopeKey,
     initialSavedGameId,
+    linkedRuns,
     owner,
     recoveryAttempt,
+    recoveryKey,
     shouldAutoRecover,
   ]);
 
   // Load account history on demand (e.g. when Generate's Saved results mounts)
   // only when connected to persistence, so offline pages make zero network requests.
+  // Load it again when the draft's own runs gain their game.
   useEffect(() => {
     if (!isDraftScoped || storage === "memory" || !hasResolveCurrentDraft)
       return;
-    if (historyTick === 0) return;
+    if (historyTick === 0 && linkedRuns === 0) return;
     const request = new AbortController();
     void import("./history")
       .then(({ requestHistory }) =>
@@ -511,7 +525,7 @@ export function GenerationSelectionProvider({
         // History rows remain optional when offline or in unit tests.
       });
     return () => request.abort();
-  }, [hasResolveCurrentDraft, historyTick, isDraftScoped, storage]);
+  }, [hasResolveCurrentDraft, historyTick, isDraftScoped, linkedRuns, storage]);
 
   // Verify a selected run's artifacts when selected without a preloaded report/frozen identity.
   useEffect(() => {

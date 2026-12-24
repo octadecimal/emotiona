@@ -13,6 +13,7 @@ import {
   newGenerationId,
   requireGenerationOwner,
 } from "../runs/client";
+import { useTrackRun } from "../runs/draft-runs";
 import { useGenerationSelection } from "../runs/selection";
 import { resolveLines } from "../round-contract/resolution";
 import { useStudioValue, type StudioDraft } from "../model/draft";
@@ -1247,6 +1248,7 @@ export function ParameterSweep({
   const form = useRef<HTMLFormElement>(null);
   const selection = useGenerationSelection();
   const savedGameId = useStudioSavedGameId();
+  const track = useTrackRun();
   const revision = useStudioValue(draft.revision);
   const pending = useStudioValue(draft.pending);
   const storedMode = useStudioValue(draft.mode);
@@ -1476,6 +1478,8 @@ export function ParameterSweep({
       const request = new AbortController();
       active.current = request;
       const { signal } = request;
+      // A result recovered later would replace this view and stop the sweep.
+      if (selection && !selection.current) selection.select(null);
       setOperation(reproduce ? "reproduce" : "sweep");
       setRepeat(undefined);
       if (!reproduce) {
@@ -1526,6 +1530,7 @@ export function ParameterSweep({
               sourceMathHash: mathHash,
               naturalSeed,
               ...(savedGameId !== undefined ? { gameId: savedGameId } : {}),
+              track,
               signal,
               publish: (result) => publish(index, result),
             });
@@ -1599,6 +1604,7 @@ export function ParameterSweep({
       requestInspectorTab,
       savedGameId,
       selection,
+      track,
     ],
   );
 

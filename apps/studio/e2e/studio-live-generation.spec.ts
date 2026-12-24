@@ -132,9 +132,18 @@ test("reopens a verified terminal result from History for its owner", async ({
     .first();
   await expect(resultRow).toBeVisible();
 
+  // Leave the run without a game, as an older tab does, so it needs selecting.
+  await page.route("**/api/games", (route) =>
+    route.request().postData()?.includes('"linkRuns"')
+      ? route.abort()
+      : route.fallback(),
+  );
   await saveDraft(page);
   // Simulate a browser with no remembered generation results or live job.
   await page.evaluate((owner) => {
+    for (const key of Object.keys(localStorage))
+      if (key.startsWith(`emotiona:studio:unlinked-runs:${owner}:`))
+        localStorage.removeItem(key);
     localStorage.removeItem(`emotiona:generation-results:${owner}`);
     sessionStorage.removeItem(`emotiona:generation-live:${owner}`);
   }, owner);
@@ -142,10 +151,11 @@ test("reopens a verified terminal result from History for its owner", async ({
   await expect(resultRow).toHaveAttribute("aria-pressed", "false");
   const draftMenu = await openSavedHistory(page);
   const history = draftMenu.getByRole("region", { name: "Run history" });
-  await history
+  const summary = history
     .locator("details", { hasText: job.id })
-    .locator("summary")
-    .click();
+    .locator("summary");
+  await expect(summary).toHaveText(/^Account run · /u);
+  await summary.click();
   const select = history.getByRole("button", { name: "Select verified run" });
   await expect(select).toBeVisible();
   const resultPath = `${jobs}/${job.id}/result`;

@@ -208,13 +208,27 @@ test("keeps exact saved-game links in account history through expiration", async
         },
       )
       .toBe(200);
+    // Each game lists its own run and leaves out the other's.
+    await openStage(page, "Game");
+    const otherMenu = await openSavedHistory(page);
+    const otherRuns = otherMenu.getByRole("region", { name: "Run history" });
+    await expect(
+      otherRuns.locator("details", { hasText: secondRun }).locator("summary"),
+    ).toHaveText(/^This game · /u);
+    await expect(
+      otherRuns.locator("details", { hasText: firstRun }),
+    ).toHaveCount(0);
+    await closeDraftMenu(page);
+
+    await page.goto(firstUrl.href);
     await openStage(page, "Game");
     const menu = await openSavedHistory(page);
     const section = menu.getByRole("region", { name: "Run history" });
-    const accountRun = section
+    const gameRun = section
       .locator("details", { hasText: firstRun })
       .locator("summary");
-    await accountRun.click();
+    await expect(gameRun).toHaveText(/^This game · /u);
+    await gameRun.click();
     await expect(
       section.getByRole("button", { name: "Select verified run" }),
     ).toBeVisible();

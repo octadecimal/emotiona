@@ -7,10 +7,12 @@ import {
   useRef,
   useState,
 } from "react";
-import type { ComponentType, ReactNode } from "react";
+import type { ComponentProps, ComponentType, ReactNode } from "react";
 import { Brand } from "../brand";
 import { clearMemoryGenerationState } from "../runs/live-state";
 import type { RunDraftIdentity } from "../runs/draft-identity";
+import { createDraftRuns, DraftRunsProvider } from "../runs/draft-runs";
+import type { DraftRuns, LinkRuns } from "../runs/draft-runs";
 import { GenerationSelectionProvider } from "../runs/selection";
 import { useSyncMotionAttribute } from "../preferences";
 import type { TourController } from "../tour/controller";
@@ -21,7 +23,7 @@ import { ErrorState } from "../stage-kit/error-state";
 import { TourHostContext } from "../stage-kit/signals";
 import type { TourHostContextValue, TourLaunchId } from "../stage-kit/signals";
 import { ToastHost } from "../stage-kit/toast";
-import { createStudioDraft } from "../model/draft";
+import { createStudioDraft, useStudioValue } from "../model/draft";
 import type { StudioDraft, StudioSelection } from "../model/draft";
 import { ReturnIcon, StrokeIcon } from "../stage-kit/icons";
 import {
@@ -77,11 +79,25 @@ function onDemandStages<Draft>(
   return stages;
 }
 
+/** What an open draft's stages share. A tour has no list of runs to link. */
+function DraftProviders({
+  runs,
+  ...selection
+}: ComponentProps<typeof GenerationSelectionProvider> & { runs: DraftRuns }) {
+  return (
+    <DraftRunsProvider value={runs}>
+      <GenerationSelectionProvider {...selection} />
+    </DraftRunsProvider>
+  );
+}
+
 interface OpenDraft<Draft> {
   id: string;
   source: StudioSource;
   draft: StudioDraft<Draft>;
   requested: Stage;
+  /** Runs this draft made without a game, for its first save to link. */
+  runs: DraftRuns;
   saved?: SavedDraft<Draft>;
 }
 
@@ -115,6 +131,7 @@ export interface PreviewPersistence<Draft> {
   archived?: (error: unknown) => ArchivedDraftInfo | null;
   noDraft?: (error: unknown) => boolean;
   runDraftIdentity?: (draft: Draft) => Promise<RunDraftIdentity | null>;
+  linkRuns?: LinkRuns;
   Chooser: ComponentType<{
     /** The member chose a game to open. Runs before the game is requested. */
     onOpening: () => void;
@@ -138,6 +155,9 @@ export interface PreviewHistoryProps<Draft> {
 }
 
 const savedKey = "studio-draft";
+const noRuns = createDraftRuns();
+const unlinkedAlert =
+  "Saved, but some results are not attached to this game yet. Studio will keep trying.";
 
 function openDraft<Draft>(
   registry: StudioRegistry<Draft>,
@@ -151,6 +171,7 @@ function openDraft<Draft>(
     source,
     draft: createStudioDraft(initial, registry.decode, modes[0]?.id ?? ""),
     requested,
+    runs: createDraftRuns(),
   };
 }
 
@@ -318,6 +339,16 @@ export function StudioHost<Draft>({
   const draftId = opened?.id;
   const lastStageKey = opened && stageKey(opened.source);
   const savedId = opened?.saved?.id;
+  const savedVersion = opened?.saved?.version;
+  const draftRuns = opened?.runs ?? noRuns;
+  const linkingStuck = useStudioValue(draftRuns.stuck);
+  const linkRuns = persistence?.linkRuns;
+  useEffect(() => {
+    if (savedId && linkRuns) return draftRuns.claim(viewer, savedId, linkRuns);
+  }, [draftRuns, linkRuns, savedId, viewer]);
+  useEffect(() => {
+    if (savedVersion !== undefined) draftRuns.resume();
+  }, [draftRuns, savedVersion]);
 
   // The ref changes at once, so a load that ends before React renders again
   // can't start a tour that was just canceled.
@@ -808,8 +839,9 @@ export function StudioHost<Draft>({
       )}
       {opened && (
         <div hidden={!showDraft} inert={!showDraft}>
-          <GenerationSelectionProvider
+          <DraftProviders
             key={viewer}
+            runs={draftRuns}
             owner={viewer}
             draftScopeKey={opened.id}
             savedGameId={savedId}
@@ -874,15 +906,20 @@ export function StudioHost<Draft>({
                   }
                   onExit={requestExit}
                   exitLabel="Studio home"
-                  {...(shellAccount !== undefined && { account: shellAccount })}
+                  {...(shellAccount !== undefined && {
+                    account: shellAccount,
+                  })}
                   {...(releaseVersion !== undefined && { releaseVersion })}
                   saved={savedId !== undefined}
-                  alert={sourceError}
-                  onDismissAlert={() => setSourceError("")}
+                  alert={sourceError || (linkingStuck ? unlinkedAlert : "")}
+                  onDismissAlert={() => {
+                    if (sourceError) setSourceError("");
+                    else draftRuns.dismiss();
+                  }}
                 />
               </StudioSavedGameIdProvider>
             </PreviewViewer.Provider>
-          </GenerationSelectionProvider>
+          </DraftProviders>
           <ConfirmDialog
             open={showDraft && confirmExit}
             title={

@@ -1,8 +1,9 @@
 import { createHash, webcrypto } from "node:crypto";
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 import { orchardLines } from "../model/lines-starter";
+import { createDraftRuns, DraftRunsProvider } from "../runs/draft-runs";
 import { RunHistory } from "./run-history";
 
 const id = "a".repeat(32);
@@ -419,4 +420,77 @@ it("rejects history without a creation timestamp", async () => {
   expect(await screen.findByRole("alert")).toHaveTextContent(
     "Run history could not be loaded.",
   );
+});
+
+const otherGameId = "bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb";
+const revisionId = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+const emptyHistory = "No generation runs for this draft yet.";
+
+it("names runs by their stored link and leaves out other games' runs", async () => {
+  mockHistoryResponse([
+    baseHistoryRun({ id: "1".repeat(32), gameId }),
+    baseHistoryRun({ id: "2".repeat(32), gameId: null }),
+    baseHistoryRun(
+      { id: "3".repeat(32), gameId: null },
+      { revision: { gameId, revisionId } },
+    ),
+    baseHistoryRun({ id: "4".repeat(32), gameId: otherGameId }),
+    baseHistoryRun(
+      { id: "5".repeat(32), gameId: null },
+      { revision: { gameId: otherGameId, revisionId } },
+    ),
+    // A link that contradicts the revision proves nothing.
+    baseHistoryRun(
+      { id: "6".repeat(32), gameId },
+      { revision: { gameId: otherGameId, revisionId } },
+    ),
+  ]);
+
+  render(<RunHistory owner="owner" draft={orchardLines} gameId={gameId} />);
+
+  expect(
+    await screen.findByText(/^This game · .*11111111/, { selector: "summary" }),
+  ).toBeVisible();
+  for (const id of ["22222222", "33333333"])
+    expect(
+      screen.getByText(new RegExp(`^Account run · .*${id}`, "u"), {
+        selector: "summary",
+      }),
+    ).toBeVisible();
+  for (const id of [/44444444/, /55555555/, /66666666/])
+    expect(screen.queryByText(id)).not.toBeInTheDocument();
+  expect(screen.queryByText(emptyHistory)).not.toBeInTheDocument();
+});
+
+it("says the draft has no runs while none is linked", async () => {
+  mockHistoryResponse([
+    baseHistoryRun({ gameId: null }, { revision: { gameId, revisionId } }),
+  ]);
+  render(<RunHistory owner="owner" draft={orchardLines} gameId={gameId} />);
+  expect(await screen.findByText(emptyHistory)).toBeVisible();
+  expect(screen.getByText(/^Account run · /)).toBeVisible();
+});
+
+it("refreshes in place once a run is linked and keeps the open row", async () => {
+  const user = userEvent.setup();
+  mockHistoryResponse([baseHistoryRun({ gameId: null })]);
+  const runs = createDraftRuns();
+  await runs.track(id, () => Promise.resolve());
+  render(
+    <DraftRunsProvider value={runs}>
+      <RunHistory owner="owner" draft={orchardLines} gameId={gameId} />
+    </DraftRunsProvider>,
+  );
+  await user.click(await screen.findByText(/^Account run · /));
+
+  mockHistoryResponse([baseHistoryRun({ gameId })]);
+  act(() => {
+    runs.claim("owner", gameId, () =>
+      Promise.resolve(new Map([[id, "linked" as const]])),
+    );
+  });
+
+  expect(await screen.findByText(/^This game · /)).toBeVisible();
+  expect(screen.getByText("Run ID")).toBeVisible();
+  expect(screen.queryByText(emptyHistory)).not.toBeInTheDocument();
 });

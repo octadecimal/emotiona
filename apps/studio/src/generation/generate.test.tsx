@@ -27,6 +27,8 @@ import { starterMix, wagerUnits } from "../model/live-mix-starter";
 import * as generationClient from "../runs/client";
 import type { GenerationJob, RetentionPolicy } from "../runs/client";
 import { Generate } from "./generate";
+import { DraftRunsProvider } from "../runs/draft-runs";
+import type { DraftRuns, TrackRun } from "../runs/draft-runs";
 import { readLiveGeneration } from "../runs/live-state";
 import { useLiveGeneration } from "./live-run";
 import type { GenerationReport } from "../runs/report";
@@ -151,6 +153,16 @@ function mockTerminalJob({
 }
 
 const noopOpen = () => undefined;
+
+/** Records which runs a component lists for its draft. */
+function trackedRuns() {
+  const listed: { id: string; source: string | undefined }[] = [];
+  const track: TrackRun = (id, work, source) => {
+    listed.push({ id, source });
+    return work();
+  };
+  return { listed, runs: { track } as DraftRuns };
+}
 
 function InspectorShell({
   openInspector = noopOpen,
@@ -1092,16 +1104,19 @@ describe("Generate extension bounds and defaults", () => {
     } as unknown as EditorProps<LinesDraft>["draft"];
 
     try {
+      const { listed, runs } = trackedRuns();
       const liveView = render(
-        <InspectorShell>
-          <Generate
-            draft={realDraft}
-            stage="generate"
-            available={["generate"]}
-            openStage={vi.fn()}
-            inspect={vi.fn()}
-          />
-        </InspectorShell>,
+        <DraftRunsProvider value={runs}>
+          <InspectorShell>
+            <Generate
+              draft={realDraft}
+              stage="generate"
+              available={["generate"]}
+              openStage={vi.fn()}
+              inspect={vi.fn()}
+            />
+          </InspectorShell>
+        </DraftRunsProvider>,
       );
 
       fireEvent.click(
@@ -1119,6 +1134,9 @@ describe("Generate extension bounds and defaults", () => {
         }),
         expect.any(AbortSignal),
       );
+      expect(listed).toEqual([
+        { id: extendSpy.mock.calls[0]?.[1].id, source: "1".repeat(32) },
+      ]);
       liveView.unmount();
 
       // Saved incomplete run (no active live job) also exposes quick extend and Extend budget.
@@ -1198,6 +1216,7 @@ describe("Generate extension bounds and defaults", () => {
     const draftValue = { ...orchardFreeSpins, targets: starterMix };
     mockState.targets = starterMix;
     const editSpy = vi.fn();
+    const { listed, runs } = trackedRuns();
     const editableDraft = {
       revision: { get: () => ({ id: 1, value: draftValue }) },
       edit: editSpy,
@@ -1275,15 +1294,17 @@ describe("Generate extension bounds and defaults", () => {
 
     try {
       render(
-        <InspectorShell>
-          <Generate
-            draft={editableDraft}
-            stage="generate"
-            available={["generate", "targets"]}
-            openStage={vi.fn()}
-            inspect={vi.fn()}
-          />
-        </InspectorShell>,
+        <DraftRunsProvider value={runs}>
+          <InspectorShell>
+            <Generate
+              draft={editableDraft}
+              stage="generate"
+              available={["generate", "targets"]}
+              openStage={vi.fn()}
+              inspect={vi.fn()}
+            />
+          </InspectorShell>
+        </DraftRunsProvider>,
       );
 
       expect(
@@ -1299,6 +1320,8 @@ describe("Generate extension bounds and defaults", () => {
         expect(reclassifySpy).toHaveBeenCalledTimes(1);
         expect(editSpy).toHaveBeenCalledTimes(1);
       });
+      const [source, request] = reclassifySpy.mock.calls[0]!;
+      expect(listed).toEqual([{ id: request.id, source }]);
       expect(editSpy).toHaveBeenCalledWith(
         "Match diversity minima to found pool",
         expect.any(Function),

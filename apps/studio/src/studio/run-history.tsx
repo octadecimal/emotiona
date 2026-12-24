@@ -8,6 +8,7 @@ import { modeLabel } from "../model/mode-overrides";
 import { revisionDefinition } from "../games/revision-client";
 import { requestHistory } from "../runs/history";
 import type { GenerationHistory, HistoryRun } from "../runs/history";
+import { useLinkedRuns } from "../runs/draft-runs";
 import { formatRunLabels } from "../runs/run-label";
 
 const bytes = new Intl.NumberFormat(undefined, { style: "unit", unit: "byte" });
@@ -65,6 +66,7 @@ export function RunHistory({
   const [identity, setIdentity] =
     useState<Awaited<ReturnType<typeof resolveLines>>>();
   const [refresh, setRefresh] = useState(0);
+  const linkedRuns = useLinkedRuns();
   const [error, setError] = useState("");
   const [active, setActive] = useState<string>();
   const [selectionRequest, setSelectionRequest] = useState<AbortController>();
@@ -75,7 +77,7 @@ export function RunHistory({
       if (!abort.signal.aborted) setError("Run history could not be loaded.");
     });
     return () => abort.abort();
-  }, [refresh]);
+  }, [refresh, linkedRuns]);
 
   useEffect(() => {
     let active = true;
@@ -166,9 +168,13 @@ export function RunHistory({
     }
   }
 
+  const isLinked = (run: HistoryRun) => run.associatedGameId === gameId;
   const runs =
     history?.runs.filter(
-      (run) => run.revisionGameId === null || run.revisionGameId === gameId,
+      (run) =>
+        isLinked(run) ||
+        (run.associatedGameId === null &&
+          (run.revisionGameId === null || run.revisionGameId === gameId)),
     ) ?? [];
   return (
     <section aria-label="Run history">
@@ -195,7 +201,7 @@ export function RunHistory({
           </p>
           <p>Unbookmarked results expire after {history.hours} hours.</p>
           <p>History keeps the latest 256 expired summaries per account.</p>
-          {!runs.some((run) => run.revisionGameId === gameId) && (
+          {!runs.some(isLinked) && (
             <p>No generation runs for this draft yet.</p>
           )}
           <ul className="studio-run-history">
@@ -213,9 +219,7 @@ export function RunHistory({
                 <li key={run.id}>
                   <details>
                     <summary>
-                      {run.revisionGameId === null
-                        ? "Account run · no saved game · "
-                        : ""}
+                      {isLinked(run) ? "This game · " : "Account run · "}
                       {runLabels.get(run.id) ?? run.id.slice(0, 8)} ·{" "}
                       {run.cursor}/{run.seeds} seeds
                     </summary>

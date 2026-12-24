@@ -1,5 +1,10 @@
 import { Suspense, lazy, type ComponentType } from "react";
-import { GamesError, isSessionFailure } from "../games/client";
+import {
+  GamesError,
+  isGameArchivedError,
+  isGameNotFoundError,
+  isSessionFailure,
+} from "../games/client";
 import { createLibraryClient } from "../library/client";
 import type { PreviewPersistence } from "./host";
 import type { LinesDraft } from "../model/lines-draft";
@@ -7,6 +12,7 @@ import {
   ArchivedGame,
   createRevisionClient,
   LegacyGame,
+  operationId,
 } from "../games/revision-client";
 import type { RunHistoryProps } from "./run-history";
 import { SavedHistory } from "./saved-history/history";
@@ -44,6 +50,15 @@ export function createPreviewPersistence(
       (error instanceof GamesError && error.status === 404),
     archived: (error) => (error instanceof ArchivedGame ? error.game : null),
     noDraft: (error) => error instanceof LegacyGame,
+    linkRuns: async (gameId, runs, signal) => {
+      try {
+        return await client.linkRuns(gameId, runs, operationId(), signal);
+      } catch (error) {
+        if (isGameArchivedError(error)) return "archived";
+        if (isGameNotFoundError(error)) return "deleted";
+        throw error;
+      }
+    },
     runDraftIdentity: async (draft) => {
       const { currentRunDraft } = await import("../runs/draft-identity");
       return currentRunDraft(draft);

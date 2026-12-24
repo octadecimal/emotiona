@@ -14,7 +14,16 @@ import { ParameterSweep } from "../analysis/parameter-sweep";
 import { sweepParameters } from "../analysis/sweep";
 import { generateActionState } from "../generation/actions";
 import { Generate } from "../generation/generate";
-import { GenerationSelectionProvider } from "../runs/selection";
+import {
+  createDraftRuns,
+  DraftRunsProvider,
+  unlinkedRunsKey,
+} from "../runs/draft-runs";
+import type { DraftRuns, LinkRuns } from "../runs/draft-runs";
+import {
+  GenerationSelectionProvider,
+  useGenerationSelection,
+} from "../runs/selection";
 import { analyzeActionState } from "../model/analyze-actions";
 import { createStudioDraft } from "../model/draft";
 import { fitSession } from "../fit/fit-session";
@@ -927,7 +936,10 @@ describe("SavedChooser lifecycle management", () => {
       /generation runs or exports linked to this saved game \(active downloads finish first\)/i,
     );
     expect(deleteDialog).toHaveTextContent(
-      /Pre-save runs, independent copies, and personal templates stay intact/i,
+      /including runs made before its first save/i,
+    );
+    expect(deleteDialog).toHaveTextContent(
+      /\. Independent copies and personal templates stay intact/,
     );
     await user.click(
       within(deleteDialog).getByRole("button", { name: "Cancel" }),
@@ -2786,6 +2798,10 @@ describe("SavedHistory in-draft lifecycle and cross-tab recovery", () => {
       `emotiona:studio-preview:${OWNER}:selection:${GAME_1}`,
       "symbol\nsym-1",
     );
+    localStorage.setItem(
+      unlinkedRunsKey(OWNER, GAME_1),
+      JSON.stringify({ ["1".repeat(32)]: true }),
+    );
     const { close } = renderHistory();
 
     await user.click(
@@ -2805,6 +2821,7 @@ describe("SavedHistory in-draft lifecycle and cross-tab recovery", () => {
         `emotiona:studio-preview:${OWNER}:selection:${GAME_1}`,
       ),
     ).toBeNull();
+    expect(localStorage.getItem(unlinkedRunsKey(OWNER, GAME_1))).toBeNull();
     clearSavedDraftStorage(OWNER, GAME_1);
   });
 
@@ -3026,88 +3043,165 @@ describe("component-level useStudioSavedGameId() propagation across Generate, Sw
     );
   }
 
-  it("propagates useStudioSavedGameId() from Generate component to /api/generation/jobs", async () => {
+  /** The runs a first save would link. */
+  async function listedRuns(runs: DraftRuns) {
+    const link = vi.fn<LinkRuns>().mockResolvedValue("deleted");
+    runs.claim(OWNER, GAME_1, link)();
+    await Promise.resolve();
+    return link.mock.calls[0]?.[1] ?? [];
+  }
+
+  it.each([
+    { label: "a saved game", gameId: GAME_1, listed: false },
+    { label: "an unsaved draft", gameId: undefined, listed: true },
+  ])(
+    "submits a sweep from $label (listed: $listed)",
+    async ({ gameId, listed }) => {
+      const user = userEvent.setup();
+      const submittedBodies = stubGenerationEndpoint();
+      const draft = createStudioDraft(
+        decodeLinesDraft(orchardLines),
+        decodeLinesDraft,
+        "base",
+      );
+      const param = sweepParameters(draft.revision.get().value).find(
+        (p) =>
+          p.kind === "paytable-award" &&
+          p.label.includes("Diamond") &&
+          Number(p.amount) > Number(p.increment),
+      )!;
+      if (param.kind !== "paytable-award")
+        throw new Error("Expected paytable award");
+      const centerAmount = Number(param.amount);
+      const step = Number(param.increment);
+
+      const runs = createDraftRuns();
+      render(
+        <DraftRunsProvider value={runs}>
+          <GenerationSelectionProvider owner={OWNER} storage="memory">
+            <StudioSavedGameIdProvider gameId={gameId}>
+              <InspectorWrapper stage="analyze">
+                <ParameterSweep draft={draft} owner={OWNER} />
+              </InspectorWrapper>
+            </StudioSavedGameIdProvider>
+          </GenerationSelectionProvider>
+        </DraftRunsProvider>,
+      );
+
+      await user.selectOptions(
+        screen.getByRole("combobox", { name: "Parameter" }),
+        param.key,
+      );
+      const lowerInput = screen.getByRole("textbox", { name: /Lower bound/i });
+      const upperInput = screen.getByRole("textbox", { name: /Upper bound/i });
+      await user.clear(lowerInput);
+      await user.type(lowerInput, String(centerAmount - step));
+      await user.clear(upperInput);
+      await user.type(upperInput, String(centerAmount + step));
+      const action =
+        analyzeActionState(draft).get().views?.["Parameter Sweep"]?.primary;
+      expect(action).toMatchObject({ label: "Run sweep", disabled: false });
+      act(() => action?.onClick());
+      await waitFor(() =>
+        expect(submittedBodies.length).toBeGreaterThanOrEqual(1),
+      );
+      expect(submittedBodies[0]?.gameId).toBe(gameId);
+      expect(submittedBodies[0]?.sweep).toBeDefined();
+      expect(await listedRuns(runs)).toEqual(
+        listed ? submittedBodies.map(({ id }) => id) : [],
+      );
+    },
+  );
+
+  it.each([
+    { label: "an unsaved draft", gameId: undefined, listed: true },
+    { label: "a saved game", gameId: GAME_1, listed: false },
+  ])(
+    "submits a search from $label (listed: $listed)",
+    async ({ gameId, listed }) => {
+      const submittedBodies = stubGenerationEndpoint();
+      const draft = createStudioDraft(
+        decodeLinesDraft(orchardLines),
+        decodeLinesDraft,
+        "base",
+      );
+      const runs = createDraftRuns();
+      render(
+        <DraftRunsProvider value={runs}>
+          <GenerationSelectionProvider owner={OWNER} storage="memory">
+            <StudioSavedGameIdProvider gameId={gameId}>
+              <InspectorWrapper stage="generate">
+                <Generate
+                  stage="generate"
+                  draft={draft}
+                  available={["game", "targets", "generate"]}
+                  openStage={noop}
+                  inspect={noop}
+                />
+              </InspectorWrapper>
+            </StudioSavedGameIdProvider>
+          </GenerationSelectionProvider>
+        </DraftRunsProvider>,
+      );
+      const start = generateActionState(draft).get()?.actions.primary;
+      expect(start?.label).toBe("Start search");
+      act(() => start?.onClick());
+      await waitFor(() => expect(submittedBodies).toHaveLength(1));
+      expect(submittedBodies[0]?.driver).toBe("lines-generation-v1");
+      expect(submittedBodies[0]?.gameId).toBe(gameId);
+      expect(await listedRuns(runs)).toEqual(
+        listed ? [submittedBodies[0]?.id] : [],
+      );
+    },
+  );
+
+  it("lets no late recovery interrupt a sweep the member started", async () => {
     const submittedBodies = stubGenerationEndpoint();
     const draft = createStudioDraft(
       decodeLinesDraft(orchardLines),
       decodeLinesDraft,
       "base",
     );
-
+    const never = () => new Promise<never>(() => undefined);
+    const answer = fetch;
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) =>
+      requestUrl(input) === "/api/generation/history"
+        ? never()
+        : answer(input, init),
+    );
+    const Recovery = () => <p>{useGenerationSelection()?.recoveryStatus}</p>;
     render(
-      <GenerationSelectionProvider owner={OWNER} storage="memory">
-        <StudioSavedGameIdProvider gameId={GAME_1}>
-          <InspectorWrapper stage="generate">
-            <Generate
-              stage="generate"
-              draft={draft}
-              available={["game", "targets", "generate"]}
-              openStage={noop}
-              inspect={noop}
-            />
-          </InspectorWrapper>
-        </StudioSavedGameIdProvider>
+      <GenerationSelectionProvider
+        owner={OWNER}
+        draftScopeKey="draft"
+        savedGameId={GAME_1}
+        resolveCurrentDraft={never}
+      >
+        <Recovery />
+        <InspectorWrapper stage="analyze">
+          <ParameterSweep draft={draft} owner={OWNER} />
+        </InspectorWrapper>
       </GenerationSelectionProvider>,
     );
-
-    const start = generateActionState(draft).get()?.actions.primary;
-    expect(start?.label).toBe("Start search");
-    act(() => start?.onClick());
-    await waitFor(() =>
-      expect(submittedBodies.length).toBeGreaterThanOrEqual(1),
-    );
-    expect(submittedBodies[0]?.gameId).toBe(GAME_1);
-    expect(submittedBodies[0]?.driver).toBe("lines-generation-v1");
-  });
-
-  it("propagates useStudioSavedGameId() from ParameterSweep component to /api/generation/jobs", async () => {
+    expect(screen.getByText("checking")).toBeInTheDocument();
     const user = userEvent.setup();
-    const submittedBodies = stubGenerationEndpoint();
-    const draft = createStudioDraft(
-      decodeLinesDraft(orchardLines),
-      decodeLinesDraft,
-      "base",
-    );
     const param = sweepParameters(draft.revision.get().value).find(
       (p) =>
         p.kind === "paytable-award" &&
         p.label.includes("Diamond") &&
         Number(p.amount) > Number(p.increment),
     )!;
-    if (param.kind !== "paytable-award")
-      throw new Error("Expected paytable award");
-    const centerAmount = Number(param.amount);
-    const step = Number(param.increment);
-
-    render(
-      <GenerationSelectionProvider owner={OWNER} storage="memory">
-        <StudioSavedGameIdProvider gameId={GAME_1}>
-          <InspectorWrapper stage="analyze">
-            <ParameterSweep draft={draft} owner={OWNER} />
-          </InspectorWrapper>
-        </StudioSavedGameIdProvider>
-      </GenerationSelectionProvider>,
-    );
-
     await user.selectOptions(
       screen.getByRole("combobox", { name: "Parameter" }),
       param.key,
     );
-    const lowerInput = screen.getByRole("textbox", { name: /Lower bound/i });
-    const upperInput = screen.getByRole("textbox", { name: /Upper bound/i });
-    await user.clear(lowerInput);
-    await user.type(lowerInput, String(centerAmount - step));
-    await user.clear(upperInput);
-    await user.type(upperInput, String(centerAmount + step));
-    const action =
-      analyzeActionState(draft).get().views?.["Parameter Sweep"]?.primary;
-    expect(action).toMatchObject({ label: "Run sweep", disabled: false });
-    act(() => action?.onClick());
-    await waitFor(() =>
-      expect(submittedBodies.length).toBeGreaterThanOrEqual(1),
+    act(() =>
+      analyzeActionState(draft)
+        .get()
+        .views?.["Parameter Sweep"]?.primary?.onClick(),
     );
-    expect(submittedBodies[0]?.gameId).toBe(GAME_1);
-    expect(submittedBodies[0]?.sweep).toBeDefined();
+    await waitFor(() => expect(submittedBodies).not.toHaveLength(0));
+    expect(screen.getByText("idle")).toBeInTheDocument();
   });
 
   it("propagates useStudioSavedGameId() from FitView component and omits gameId on ephemeral runs", async () => {

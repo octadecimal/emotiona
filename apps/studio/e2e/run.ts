@@ -77,6 +77,8 @@ const accounts = [
   ["create-member", "preferences-phone"],
   ["create-member", "visual-kit-desktop"],
   ["create-member", "visual-kit-phone"],
+  ["create-member", "save-journey-desktop"],
+  ["create-member", "save-journey-phone"],
 ] as const;
 
 function run(command: string, args: string[], cwd: string, shell = false) {

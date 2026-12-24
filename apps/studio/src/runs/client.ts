@@ -2,6 +2,7 @@ import { fetchAccount, reportUnauthenticated } from "../auth/client";
 import { blockerText } from "./feasibility-client";
 import type { Pins } from "./weights";
 import type { FitPreferences } from "./diversity";
+import type { TrackRun } from "./draft-runs";
 
 const jobs = "/api/generation/jobs";
 export const legacyMaxSeedBudget = 4096;
@@ -297,6 +298,7 @@ export async function refineGenerationWeights(
   source: string,
   input: RefinementSource & { pins: Pins },
   signal: AbortSignal,
+  track: TrackRun,
 ) {
   const { owner, inputDigest, resultDigest, payout, pins } = input;
   // The same edit can be retried after the inspector closes or the response is lost.
@@ -312,10 +314,15 @@ export async function refineGenerationWeights(
       .map((pattern) => [pattern, pins[pattern]]),
   ]);
   signal.throwIfAborted();
-  return jobRequest(`${path(source)}/refine-weights`, id, signal, {
-    ...input,
+  return track(
     id,
-  });
+    () =>
+      jobRequest(`${path(source)}/refine-weights`, id, signal, {
+        ...input,
+        id,
+      }),
+    source,
+  );
 }
 
 export type RefinementSource = {
@@ -354,6 +361,7 @@ export async function saveGenerationDiversity(
   input: RefinementSource,
   preferences: FitPreferences | null,
   signal: AbortSignal,
+  track: TrackRun,
 ) {
   const id = await refinementId([
     "emotiona-diversity-fit-v1",
@@ -369,11 +377,16 @@ export async function saveGenerationDiversity(
     preferences && Object.entries(preferences.experienceMinima).sort(),
   ]);
   signal.throwIfAborted();
-  return jobRequest(`${path(source)}/diversity`, id, signal, {
-    ...input,
+  return track(
     id,
-    ...(preferences ? { preferences } : { reset: true }),
-  });
+    () =>
+      jobRequest(`${path(source)}/diversity`, id, signal, {
+        ...input,
+        id,
+        ...(preferences ? { preferences } : { reset: true }),
+      }),
+    source,
+  );
 }
 
 async function readArtifact(

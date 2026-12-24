@@ -66,6 +66,7 @@ import {
   shortfallCount,
 } from "./recovery";
 import type { GenerationReport } from "../runs/report";
+import { useTrackRun } from "../runs/draft-runs";
 import { useGenerationSelection } from "../runs/selection";
 import type { SavedGenerationRun } from "../runs/selection";
 import {
@@ -139,6 +140,7 @@ function GenerateWorkspace({
   const weights = useWeightInspectorPlacement();
   const tourHost = useTourHost();
   const savedGameId = useStudioSavedGameId();
+  const track = useTrackRun();
   const storage = selection?.storage ?? "persistent";
   const {
     active: stageActive,
@@ -277,6 +279,7 @@ function GenerateWorkspace({
     id: string,
     budget: Budget,
     send: (signal: AbortSignal) => Promise<GenerationJob>,
+    admit: (work: () => Promise<GenerationJob>) => Promise<GenerationJob>,
     onAdmitted?: () => void,
   ) {
     if (action.current) return;
@@ -286,24 +289,25 @@ function GenerateWorkspace({
     setBusy(true);
     setIssue("");
     try {
-      let job;
-      try {
-        job = await send(signal);
-      } catch (error) {
-        if (
-          signal.aborted ||
-          error instanceof GenerationEvidenceError ||
-          (error instanceof GenerationRequestError && error.status < 500)
-        )
-          throw error;
+      const job = await admit(async () => {
         try {
-          await requireGenerationOwner(owner, signal);
-          job = await readGenerationJob(id, signal);
-        } catch (recovery) {
-          if (!missingGeneration(recovery)) throw recovery;
-          job = await send(signal);
+          return await send(signal);
+        } catch (error) {
+          if (
+            signal.aborted ||
+            error instanceof GenerationEvidenceError ||
+            (error instanceof GenerationRequestError && error.status < 500)
+          )
+            throw error;
+          try {
+            await requireGenerationOwner(owner, signal);
+            return await readGenerationJob(id, signal);
+          } catch (recovery) {
+            if (!missingGeneration(recovery)) throw recovery;
+            return await send(signal);
+          }
         }
-      }
+      });
       if (signal.aborted) return;
       onAdmitted?.();
       const next = {
@@ -381,19 +385,23 @@ function GenerateWorkspace({
       );
     }
     const gameId = !ephemeral ? savedGameId : undefined;
-    void enqueue(id, budget, (signal) =>
-      submitGeneration(
-        {
-          owner,
-          id,
-          draft: authoring,
-          plan,
-          settings,
-          ...(gameId !== undefined ? { gameId } : {}),
-          ...(ephemeral ? { ephemeral: true } : {}),
-        },
-        signal,
-      ),
+    void enqueue(
+      id,
+      budget,
+      (signal) =>
+        submitGeneration(
+          {
+            owner,
+            id,
+            draft: authoring,
+            plan,
+            settings,
+            ...(gameId !== undefined ? { gameId } : {}),
+            ...(ephemeral ? { ephemeral: true } : {}),
+          },
+          signal,
+        ),
+      (work) => (gameId === undefined && !ephemeral ? track(id, work) : work()),
     );
   }
 
@@ -405,12 +413,16 @@ function GenerateWorkspace({
     if (!canSearch(approvedRevision)) return;
     const id = newGenerationId();
     const budget = { seedBudget, maxRetained, seconds };
-    void enqueue(id, budget, (signal) =>
-      extendGenerationJob(
-        source.id,
-        { owner, id, seedBudget, maxRetained },
-        signal,
-      ),
+    void enqueue(
+      id,
+      budget,
+      (signal) =>
+        extendGenerationJob(
+          source.id,
+          { owner, id, seedBudget, maxRetained },
+          signal,
+        ),
+      (work) => track(id, work, source.id),
     );
   }
 
@@ -452,6 +464,7 @@ function GenerateWorkspace({
           signal,
         );
       },
+      (work) => track(id, work, sourceId),
       () => {
         if (typeof draft.edit === "function") {
           draft.edit(editLabel, (value) =>

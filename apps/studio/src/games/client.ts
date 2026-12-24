@@ -294,6 +294,31 @@ function decodeDeleteReceipt(
   };
 }
 
+const linkResults = ["linked", "refused", "notFound"] as const;
+
+/** What the server reported for each run, in the order asked. */
+function decodeLinkReceipt(
+  value: unknown,
+  gameId: string,
+  runIds: readonly string[],
+): ReadonlyMap<string, (typeof linkResults)[number]> {
+  const raw = readRecord(value);
+  exactFields(raw, ["gameId", "runs"]);
+  if (raw.gameId !== gameId) return invalid();
+  const rows = boundedArray(raw.runs, runIds.length, readRecord);
+  if (rows.length !== runIds.length) return invalid();
+  return new Map(
+    rows.map((row, index) => {
+      exactFields(row, ["runId", "result"]);
+      const runId = runIds[index];
+      const result = linkResults.find((result) => result === row.result);
+      if (runId === undefined || row.runId !== runId || !result)
+        return invalid();
+      return [runId, result];
+    }),
+  );
+}
+
 function decodeStudioSummary(value: unknown): StudioGameSummary {
   const raw = readRecord(value);
   exactFields(raw, [
@@ -698,6 +723,21 @@ export function createGamesClient(transport: FetchGames = fetch) {
           signal,
         ),
         input.gameId,
+      );
+    },
+    async linkRuns(
+      context: string,
+      input: {
+        readonly operationId: string;
+        readonly gameId: string;
+        readonly runIds: readonly string[];
+      },
+      signal?: AbortSignal,
+    ) {
+      return decodeLinkReceipt(
+        await read(context, { type: "linkRuns", ...input }, signal),
+        input.gameId,
+        input.runIds,
       );
     },
     prepare(context: string, operation: Mutation): PreparedMutation {
