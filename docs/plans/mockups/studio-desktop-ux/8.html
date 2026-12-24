@@ -59,6 +59,9 @@ summary { cursor:pointer; }
 .line { display:flex; align-items:center; gap:8px; min-height:24px; }
 .line > :first-child { flex:1; min-width:0; overflow-wrap:anywhere; }
 .phone .rows summary, .phone .line { min-height:44px; }
+.phone .storage { padding-block:0; }
+.phone .storage summary { min-height:44px; padding-block:12px; }
+.phone .storage[open] { padding-bottom:12px; }
 summary.line { list-style:none; }
 summary.line::before { content:"›"; flex:none; width:10px; color:var(--muted); }
 summary.line > :first-child { flex:1; }
@@ -73,6 +76,7 @@ details[open] > summary.line::before { transform:rotate(90deg); }
 fieldset { display:grid; gap:6px; margin:0; padding:10px 12px 12px; border:1px solid var(--line); border-radius:8px; }
 fieldset label { display:flex; align-items:center; gap:8px; }
 fieldset input { width:15px; height:15px; }
+.phone fieldset label { min-height:44px; }
 fieldset .button { justify-self:start; margin-top:4px; }
 .frame .meta { padding-left:18px; }
 .run-keep { display:flex; align-items:center; justify-content:space-between; gap:8px; padding-left:18px; }
