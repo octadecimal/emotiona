@@ -530,7 +530,7 @@ Home still returns a game to Draft once its results expire. Saying “expired”
 
 ### Slice 29: An Export verdict that agrees with its button
 
-- **Status:** in progress
+- **Status:** merged in #575
 - **Merge:** on green
 
 One Readiness verdict card holds the run's checks, any mismatch with the draft and what the draft still needs, and its main action says the same.
