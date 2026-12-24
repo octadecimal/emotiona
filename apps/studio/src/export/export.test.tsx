@@ -1,6 +1,9 @@
-import { act, render, screen, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { Fragment } from "react";
+import type { ComponentType, ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createDraftRuns, DraftRunsProvider } from "../runs/draft-runs";
 import type { SavedGenerationRun } from "../runs/selection";
 import { createStudioDraft } from "../model/draft";
 import { decodeLinesDraft } from "../model/lines-draft";
@@ -317,6 +320,7 @@ function renderExportShell(
     decodeLinesDraft,
     "base",
   ),
+  wrapper: ComponentType<{ children: ReactNode }> = Fragment,
 ) {
   const draft = existingDraft;
   const source: StudioSource = {
@@ -354,7 +358,7 @@ function renderExportShell(
       exitButton={null}
     />
   );
-  return { ...render(renderElement()), draft, renderElement };
+  return { ...render(renderElement(), { wrapper }), draft, renderElement };
 }
 
 beforeEach(() => {
@@ -793,6 +797,47 @@ describe("Export single right-rail, Readiness split, Package cards, and SVG Roun
       { mathReport: true, replayEvidence: true, visualKit: true },
       expect.any(AbortSignal),
     );
+  });
+
+  it("offers the visual kit in place once the run has its game", async () => {
+    const user = userEvent.setup();
+    mocks.selection = {
+      owner: "test",
+      current: sampleRun,
+      report: null,
+      saved: [sampleRun],
+      select: vi.fn(),
+      remember: vi.fn(),
+    };
+    mocks.reviewRun.mockResolvedValue(makeReadiness());
+    const runs = createDraftRuns();
+    await runs.track(sampleRun.id, () => Promise.resolve());
+    renderExportShell(undefined, undefined, ({ children }) => (
+      <DraftRunsProvider value={runs}>{children}</DraftRunsProvider>
+    ));
+    const mathReport = await screen.findByRole("checkbox", {
+      name: "Math report",
+    });
+    await user.click(mathReport);
+    expect(mathReport).not.toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "Visual kit" })).toBeDisabled();
+
+    mocks.reviewRun.mockResolvedValue(
+      makeReadiness({ visualKitAvailable: true, visualKitAssetCount: 4 }),
+    );
+    act(() => {
+      runs.claim("test", "game", () =>
+        Promise.resolve(new Map([[sampleRun.id, "linked" as const]])),
+      );
+    });
+    await waitFor(() =>
+      expect(
+        screen.getByRole("checkbox", { name: "Visual kit" }),
+      ).toBeEnabled(),
+    );
+    expect(mathReport).toBeInTheDocument();
+    expect(mathReport).not.toBeChecked();
+    localStorage.clear();
   });
 
   it("themes the Round Replay grid from the draft's theme kit only when one is set", async () => {

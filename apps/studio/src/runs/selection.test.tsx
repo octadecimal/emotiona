@@ -1,6 +1,7 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { beforeEach, expect, it, vi } from "vitest";
+import { createDraftRuns, DraftRunsProvider } from "./draft-runs";
 import {
   GenerationSelectionProvider,
   useGenerationSelection,
@@ -37,6 +38,39 @@ const run = {
 const hashes = { snapshotHash: "a".repeat(64), runHash: "b".repeat(64) };
 const one = { numerator: "1", denominator: "1" };
 const zero = { numerator: "0", denominator: "1" };
+
+it("reads history again once runs are linked and keeps the selection", async () => {
+  reads.readGenerationKeptSeeds.mockRejectedValue(new Error("unavailable"));
+  reads.requestHistory.mockResolvedValue({ runs: [] });
+  const runs = createDraftRuns();
+  await runs.track(run.id, () => Promise.resolve());
+  const unresolved = () => Promise.resolve(null);
+  const { result } = renderHook(() => useGenerationSelection(), {
+    wrapper: ({ children }: { children: ReactNode }) => (
+      <DraftRunsProvider value={runs}>
+        <GenerationSelectionProvider
+          owner="reopening"
+          draftScopeKey="draft"
+          resolveCurrentDraft={unresolved}
+        >
+          {children}
+        </GenerationSelectionProvider>
+      </DraftRunsProvider>
+    ),
+  });
+  act(() => result.current?.select(run));
+  await waitFor(() => expect(result.current?.current?.id).toBe(run.id));
+  const before = reads.requestHistory.mock.calls.length;
+  act(() => {
+    runs.claim("reopening", "game", () =>
+      Promise.resolve(new Map([[run.id, "linked" as const]])),
+    );
+  });
+  await waitFor(() =>
+    expect(reads.requestHistory).toHaveBeenCalledTimes(before + 1),
+  );
+  expect(result.current?.current?.id).toBe(run.id);
+});
 
 function Provider({ children }: { children: ReactNode }) {
   return (

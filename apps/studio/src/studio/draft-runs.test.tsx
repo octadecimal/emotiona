@@ -1,7 +1,6 @@
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
-import type { SavedDraft } from "../games/revision-client";
 import type { LinesDraft } from "../model/lines-draft";
 import { useTrackRun } from "../runs/draft-runs";
 import type { LinkRuns, TrackRun } from "../runs/draft-runs";
@@ -155,7 +154,10 @@ it.each([
         path === "/api/auth/me"
           ? Response.json({ username: "owner", role: "member" })
           : init?.method === "POST"
-            ? Response.json({ error: { code, message: "No" } }, { status })
+            ? Response.json(
+                { error: { code, message: "No", path: null } },
+                { status },
+              )
             : Response.json({ version: 1, context: "a".repeat(43) }),
       ),
     ),
