@@ -1141,19 +1141,19 @@ test("runs standalone Analyze › Breakdowns and Export › Round replay with ca
 });
 
 const liveTourSteps = [
-  ["Spin a verified pool live", 124],
+  ["Spin a finished game live", 124],
   ["Balance exact payout targets", 117],
   ["Base game vs. Free Spins RTP", 109],
-  ["Evolve math with a Genetic Algorithm", 103],
-  ["Compare holdout-verified champions", 95],
-  ["Apply verified champion in one edit", 90],
-  ["Run a 10,000-seed Rust search", 85],
-  ["Watch payout vessels saturate live", 82],
+  ["Evolve the math toward your targets", 103],
+  ["Compare the top champions", 95],
+  ["Apply the best champion in one edit", 90],
+  ["Run a 10,000-seed search", 85],
+  ["Watch payout vessels fill live", 82],
   ["Inspect filled payout vessels", 67],
   ["Replay 100 simulated sessions", 63],
   ["Compare Chance, RTP & Variance", 57],
   ["Symbol & payline attribution", 52],
-  ["Exact rational run statistics", 46],
+  ["Exact run statistics", 46],
   ["Track RTP convergence", 41],
   ["Verify every math & replay gate", 36],
   ["Preview frozen package files", 31],
@@ -1422,11 +1422,11 @@ test("walks the 21-step (~2m) Live Tour from the Playtest cold open through a 10
   expect(searches).toHaveLength(2);
 
   // Wrap-up with confetti and the Playtest, sandbox, and Welcome choices
-  await expect(card).toContainText("Quick tour · Complete");
+  await expect(card).toContainText("Live tour · Complete");
   await expect(card).toContainText("Thanks for watching!");
   await expect(
     card.getByRole("group", { name: "Choose where to go next" }),
-  ).toHaveText("Playtest this poolExplore sandboxBack to welcome");
+  ).toHaveText("Playtest this poolExplore sandboxBack to Studio home");
   await assertNoHorizontalOverflow(page, width);
 
   // Playtest opens over the kept sandbox on the 10,000-seed Final Pool, although

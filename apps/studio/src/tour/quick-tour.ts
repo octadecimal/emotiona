@@ -38,7 +38,7 @@ function prepareQuickTourGeneticBaseline(draft: StudioDraft<LinesDraft>): void {
   const session = fitSession(draft);
   const currentState = session.geneticState.get();
   if (currentState.kind === "running" || currentState.kind === "report") return;
-  draft.edit("Prepare Quick Tour optimization baseline", () => ({
+  draft.edit("Prepare live tour optimization baseline", () => ({
     ...orchardFreeSpins,
     awards: orchardFreeSpins.awards.map((award) => {
       const detuned = detunedQuickTourAwards[award.symbolId];
@@ -259,8 +259,8 @@ export const quickTourEntries: readonly QuickTourStepEntry[] = [
       kind: "explain",
       target: '[data-tour="playtest-cabinet"]',
       placement: "bottom",
-      title: "Spin a verified pool live",
-      body: "Watch Auto 50 run live on a frozen 96% RTP pool. Next, see how Emotiona engineers every odd from scratch.",
+      title: "Spin a finished game live",
+      body: "Watch Auto 50 play a finished game set to 96% RTP. Next, see how it was made.",
       allowTargetInteraction: true,
       autoPlayMs: 6500,
       pinToolbar: true,
@@ -459,8 +459,8 @@ export const quickTourEntries: readonly QuickTourStepEntry[] = [
       kind: "explain",
       target: '[data-tour="optimize-card"]',
       placement: "right",
-      title: "Evolve math with a Genetic Algorithm",
-      body: "Watch Rust co-evolve unlocked symbols, paytable awards, and reels live toward your targets.",
+      title: "Evolve the math toward your targets",
+      body: "Watch unlocked symbols, paytable awards, and reels change live as the math closes in on your targets.",
       allowTargetInteraction: true,
       autoPlayMs: 7500,
       entry: { stage: "optimize" },
@@ -503,11 +503,11 @@ export const quickTourEntries: readonly QuickTourStepEntry[] = [
       kind: "explain",
       target: '[data-tour="optimize-candidates"]',
       placement: "top",
-      title: "Compare holdout-verified champions",
-      body: "Top finalists are re-scored on 8,192 fresh rounds. Click champions to inspect diffs and 95% intervals.",
+      title: "Compare the top champions",
+      body: "The best finalists are scored again on 8,192 new rounds. Click champions to inspect changes and 95% intervals.",
       allowTargetInteraction: true,
       autoPlayMs: 5200,
-      preparingMessage: "Evolving population and verifying holdout finalists…",
+      preparingMessage: "Evolving the math and re-testing the best…",
       entry: { stage: "optimize" },
       before: async (ctx, signal) => {
         const linesDraft = asLinesDraft(ctx);
@@ -554,12 +554,12 @@ export const quickTourEntries: readonly QuickTourStepEntry[] = [
       kind: "explain",
       target: '[data-tour="optimize-genome"]',
       placement: "top",
-      title: "Apply verified champion in one edit",
-      body: "Adopt every verified parameter change as a single undoable revision, ready for seed generation.",
+      title: "Apply the best champion in one edit",
+      body: "Take every change it made as one edit you can undo, ready for seed generation.",
       allowTargetInteraction: true,
       autoPlayMs: 4800,
       pinToolbar: true,
-      preparingMessage: "Verifying champion canonical hash…",
+      preparingMessage: "Checking the champion before applying…",
       entry: { stage: "optimize" },
       before: async (ctx, signal) => {
         const linesDraft = asLinesDraft(ctx);
@@ -598,8 +598,8 @@ export const quickTourEntries: readonly QuickTourStepEntry[] = [
       kind: "explain",
       target: '[data-tour="generate-start"]',
       placement: "left",
-      title: "Run a 10,000-seed Rust search",
-      body: "Freeze your game and targets into a deterministic snapshot, then stream live seed discovery.",
+      title: "Run a 10,000-seed search",
+      body: "Your game and targets are locked in, then results appear live as seeds are searched.",
       allowTargetInteraction: true,
       autoPlayMs: 3300,
       entry: { stage: "generate", resetCanonicalDraft: true },
@@ -644,8 +644,8 @@ export const quickTourEntries: readonly QuickTourStepEntry[] = [
       kind: "explain",
       target: '[data-tour="generate-discovery"]',
       placement: "right",
-      title: "Watch payout vessels saturate live",
-      body: "Every spin streams through the 48-cell seed matrix into its payout vessel with pool diversity fitting.",
+      title: "Watch payout vessels fill live",
+      body: "Every spin lights the 48-cell seed matrix, then drops into the vessel for its payout.",
       allowTargetInteraction: true,
       // Matches the 1× replay in discovery.tsx, so vessels finish filling first.
       autoPlayMs: 14_500,
@@ -910,7 +910,7 @@ export const quickTourEntries: readonly QuickTourStepEntry[] = [
       kind: "explain",
       target: '[data-tour="analyze-overview-panels"]',
       placement: "bottom",
-      title: "Exact rational run statistics",
+      title: "Exact run statistics",
       body: "Compare Natural odds, Planned targets, and Final pools with exact RTP, hit rate, and percentiles.",
       allowTargetInteraction: true,
       autoPlayMs: 5200,
@@ -991,7 +991,7 @@ export const quickTourEntries: readonly QuickTourStepEntry[] = [
       target: '[data-tour="export-checks"]',
       placement: "right",
       title: "Verify every math & replay gate",
-      body: "Export checks exact payout mix, RTP bounds, diversity minima, and cryptographic replay hashes.",
+      body: "Export checks the exact payout mix, RTP range, minimum variety, and that replays match.",
       allowTargetInteraction: true,
       autoPlayMs: 5200,
       preparingMessage: "Checking frozen run evidence…",
@@ -1032,7 +1032,7 @@ export const quickTourEntries: readonly QuickTourStepEntry[] = [
       target: '[data-tour="export-package-files"]',
       placement: "right",
       title: "Preview frozen package files",
-      body: "Inspect serialized JSON files and optional math reports right in Studio before you download the package.",
+      body: "Inspect the package files and optional math reports right in Studio before you download.",
       allowTargetInteraction: true,
       autoPlayMs: 4000,
       pinToolbar: true,

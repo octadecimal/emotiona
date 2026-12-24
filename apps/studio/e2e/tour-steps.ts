@@ -18,7 +18,7 @@ export async function launchWelcomeLiveTour(page: Page) {
 export async function launchStageTourFromHome(page: Page, stage = /^Game$/u) {
   await launchWelcomeLiveTour(page);
   const card = page.locator('[data-tour-card="active"]');
-  await expect(card).toContainText("Spin a verified pool live");
+  await expect(card).toContainText("Spin a finished game live");
   await card.getByRole("button", { name: "Next", exact: true }).click();
   await expect(card).toContainText("Balance exact payout targets");
   if (isPhoneViewport(page)) {

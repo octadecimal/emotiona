@@ -324,7 +324,7 @@ test("defers a mandatory update until Welcome and verifies each explicit refresh
     }),
   );
   await updateCheck;
-  await expect(page.getByText(/after returning to Welcome/)).toBeVisible();
+  await expect(page.getByText(/after returning to Studio home/)).toBeVisible();
   const update = page.getByRole("alertdialog", { name: "Update available" });
   await expect(update).toHaveCount(0);
   await clickStudioHome(page);

@@ -713,4 +713,31 @@ describe("Export nested leaf tours (entry, predicates, performSkip)", () => {
       emitTourEvent({ type: "export:replay-step" });
     }
   });
+
+  it("says what it is preparing in plain words", async () => {
+    vi.spyOn(generationClient, "submitGeneration").mockReturnValue(
+      new Promise(() => {}),
+    );
+    const { unmount } = render(
+      <generationSelection.GenerationSelectionProvider
+        owner="preparing-copy"
+        storage="memory"
+      >
+        <TourController
+          launchId="export:readiness"
+          draft={createOrchardDraft()}
+          stage="export"
+          setStage={vi.fn()}
+          sandboxRootRef={{ current: document.body }}
+          sheetDock={null}
+          stickyHeight={0}
+          setPinToolbar={vi.fn()}
+          onLaunchChange={vi.fn()}
+          onEnd={vi.fn()}
+        />
+      </generationSelection.GenerationSelectionProvider>,
+    );
+    expect(await screen.findByText("Preparing the tour game…")).toBeVisible();
+    unmount();
+  });
 });

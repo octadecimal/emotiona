@@ -555,7 +555,7 @@ export function StudioHost<Draft>({
       });
       setSurface("tour");
     } catch {
-      setSourceError("The guided tour sandbox could not be initialized.");
+      setSourceError("The tour sandbox could not be initialized.");
     }
   }
 

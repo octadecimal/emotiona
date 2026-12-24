@@ -1094,7 +1094,7 @@ export function SavedChooser({
               }
               description={
                 !showBrowser
-                  ? "Start from a template below, or let the tour build one while you watch."
+                  ? "Start from a template below, or watch the live tour."
                   : undefined
               }
               title={
