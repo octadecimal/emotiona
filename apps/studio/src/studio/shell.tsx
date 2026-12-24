@@ -442,29 +442,27 @@ export function StudioShell<Draft>({
     return "review" as const;
   }, [draft]);
   const draftBlocker: EditorProps<Draft>["draftBlocker"] =
-    sandbox || !savedHistory
-      ? undefined
-      : conflictState.conflict
+    !sandbox && savedHistory && conflictState.conflict
+      ? {
+          kind: conflictState.gone ?? "conflict",
+          reason:
+            conflictState.gone === "archived"
+              ? "This game is archived"
+              : conflictState.gone === "deleted"
+                ? "This game was deleted"
+                : "Changed in another tab",
+          open: () => setDraftMenuOpen(true),
+        }
+      : pending
         ? {
-            kind: conflictState.gone ?? "conflict",
-            reason:
-              conflictState.gone === "archived"
-                ? "This game is archived"
-                : conflictState.gone === "deleted"
-                  ? "This game was deleted"
-                  : "Changed in another tab",
-            open: () => setDraftMenuOpen(true),
+            kind: "pending",
+            reason: `Unapplied ${pendingEdit?.name ?? "edit"}`,
+            open: () => {
+              if (pendingEdit) handleRejectedPendingEdit(pendingEdit);
+              else if (pendingStage) onStage(pendingStage);
+            },
           }
-        : pending
-          ? {
-              kind: "pending",
-              reason: `Unapplied ${pendingEdit?.name ?? "edit"}`,
-              open: () => {
-                if (pendingEdit) handleRejectedPendingEdit(pendingEdit);
-                else if (pendingStage) onStage(pendingStage);
-              },
-            }
-          : undefined;
+        : undefined;
 
   const baseEditorProps: EditorProps<Draft> = {
     draft,
