@@ -1,8 +1,10 @@
 import { baseWager } from "../../round-contract/composed";
 import { isCategoryAudible, unlockAudio } from "../../preferences/sound-engine";
 import type { LinesDraft } from "../../model/lines-draft";
+import { buildAllocationLedger } from "../../model/lines-allocation";
 import type { LinesAllocationInput } from "../../model/lines-allocation";
-import { multiplier } from "../../model/live-mix-display";
+import { mixHitRate } from "../../model/live-mix";
+import { multiplier, percent } from "../../model/live-mix-display";
 import type { CommandRecoveryAction } from "../discovery";
 import {
   dropMissingPayoutsAndRebalance,
@@ -24,6 +26,8 @@ export type RunRecoveryActions = {
     | {
         readonly payouts: readonly bigint[];
         readonly adjustedMinimaCount: number;
+        readonly keptRtp: string;
+        readonly keptHits: string;
         readonly onApply: () => void;
       }
     | undefined;
@@ -140,21 +144,27 @@ export function buildRecoveryModel({
     canEditDraft && targets && !payoutOnly && report.missingKeys > 0
       ? dropMissingPayoutsAndRebalance(targets, report, wager)
       : null;
-  const dropMissing = dropPlan
-    ? {
-        payouts: dropPlan.droppedPayouts,
-        adjustedMinimaCount: dropPlan.adjustedMinimaCount,
-        onApply: () => {
-          if (isCategoryAudible("generation")) unlockAudio();
-          onReclassify(
-            source.id,
-            report,
-            dropPlan.targets,
-            "Drop unfound payouts to match pool",
-          );
-        },
-      }
-    : undefined;
+  const dropLedger = dropPlan
+    ? buildAllocationLedger(dropPlan.targets, wager)
+    : null;
+  const dropMissing =
+    dropPlan && dropLedger
+      ? {
+          payouts: dropPlan.droppedPayouts,
+          adjustedMinimaCount: dropPlan.adjustedMinimaCount,
+          keptRtp: percent(dropLedger.contribution),
+          keptHits: percent(mixHitRate(dropLedger)),
+          onApply: () => {
+            if (isCategoryAudible("generation")) unlockAudio();
+            onReclassify(
+              source.id,
+              report,
+              dropPlan.targets,
+              "Drop unfound payouts to match pool",
+            );
+          },
+        }
+      : undefined;
 
   const suspectPayouts = unfoundPayoutsAfterLargeSearch(report);
   const missingGroup =
@@ -180,7 +190,7 @@ export function buildRecoveryModel({
             ? `Drop ${multiplier(dropMissing.payouts[0]!)}…`
             : `Drop ${dropMissing.payouts.length} unfound…`,
         railLabel: "Drop unfound payouts",
-        title: "Review unfound payouts to zero out and rebalance to 96% RTP",
+        title: `Review unfound payouts to zero out and rebalance to ${dropMissing.keptRtp} RTP`,
         onClick: onOpenDropConfirm,
       }
     : undefined;
@@ -314,7 +324,8 @@ export function RunShortfallBreakdown({
                 Zero out {formatPayoutList(dropMissing.payouts)} and reclassify?
               </p>
               <p className="generation-rail-confirm-copy">
-                Flexible bands rebalance to keep 96% RTP and 35% hits
+                Flexible bands rebalance to keep {dropMissing.keptRtp} RTP and{" "}
+                {dropMissing.keptHits} hits
                 {dropMissing.adjustedMinimaCount > 0
                   ? `, and ${dropMissing.adjustedMinimaCount} remaining diversity ${dropMissing.adjustedMinimaCount === 1 ? "minimum matches" : "minima match"} found counts`
                   : ""}
