@@ -290,3 +290,26 @@
   padding: 0;
   border: 0;
 }
+
+/* The library's plain buttons take the bordered action treatment here. */
+.studio-history-body .studio-library button {
+  justify-self: start;
+  border: 1px solid var(--color-line-strong);
+  border-radius: var(--radius-control);
+  background: var(--color-raised);
+}
+
+.studio-history-body .studio-library button:hover:not(:disabled) {
+  background: var(--color-raised-hover);
+}
+
+.studio-history-body .studio-library input[type="file"]::file-selector-button {
+  margin-right: 0.75rem;
+  padding: 0.625rem 0.875rem;
+  border: 1px solid var(--color-line-strong);
+  border-radius: var(--radius-control);
+  background: var(--color-raised);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
