@@ -249,14 +249,14 @@ export function LiveJob({
     draftValue,
     terminal ? run.frozen : selection?.frozen,
   );
-  // History rows change in place when the search stops.
-  const halted = job && !isWorking(job) ? job.state : undefined;
+  // History rows change in place when the search changes state.
+  const jobState = job?.state;
   const refreshHistory = selection?.refreshHistory;
   const inMemory = selection?.storage === "memory";
   const savedId = saved?.id;
   useEffect(() => {
-    if (halted && !inMemory) refreshHistory?.();
-  }, [halted, savedId, inMemory, refreshHistory]);
+    if (jobState && !inMemory) refreshHistory?.();
+  }, [jobState, savedId, inMemory, refreshHistory]);
   const activeReport = (run.ownerVerified ? last?.report : undefined) ?? null;
   const fallbackGroup = activeReport?.groups[0] ?? placeholderGroups[0];
   const canInspectWeights = Boolean(selection?.current && selection.report);

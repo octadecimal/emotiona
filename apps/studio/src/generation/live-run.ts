@@ -85,7 +85,8 @@ export function useLiveGeneration(
   const [segment, setSegment] = useState(0);
   const [pressure, setPressure] = useState(false);
   const [settled, setSettled] = useState(false);
-  const [frozen, setFrozen] = useState<RunDraftIdentity | null>(null);
+  // Undefined until the run's input is read.
+  const [frozen, setFrozen] = useState<RunDraftIdentity | null>();
   const [issue, setIssue] = useState("");
   const [busy, setBusy] = useState(false);
   const [attempt, setAttempt] = useState(0);

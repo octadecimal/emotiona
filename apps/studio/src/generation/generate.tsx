@@ -534,7 +534,7 @@ function GenerateWorkspace({
     savedReport && savedStatus.hasGap ? shortfallCount(savedReport) : 0;
   const savedMatch = useRunMatch(
     revisionValue,
-    savedReport ? selection?.frozen : null,
+    !live && savedReport ? selection?.frozen : undefined,
   );
   const isWorkspaceIdle = !live && !savedReport;
 

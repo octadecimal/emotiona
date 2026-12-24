@@ -12,6 +12,7 @@ function headerActions({
   payoutOnly = false,
   analyze = true,
   searchAgain = true,
+  paused = false,
 }) {
   const draft = {} as StudioDraft<LinesDraft>;
   render(
@@ -27,6 +28,7 @@ function headerActions({
         beaconState: "done",
         cursor: null,
         onOpenBudget: noop,
+        ...(paused ? { onResumeJob: noop } : {}),
         ...(analyze ? { onAnalyze: noop } : {}),
         ...(searchAgain ? { onSearchAgain: noop } : {}),
       }}
@@ -71,6 +73,14 @@ describe("Generate header actions", () => {
     ]);
     expect(headerActions({ ...props, phone: true })).toEqual([
       "Review payout-only launch",
+    ]);
+  });
+
+  it("leaves a paused search's controls alone", () => {
+    expect(headerActions({ stale: true, paused: true })).toEqual([
+      "Analyze result",
+      "Budget",
+      "Resume",
     ]);
   });
 });

@@ -20,6 +20,7 @@ import type { EditorProps } from "../model/registry";
 import type { LinesDraft } from "../model/lines-draft";
 import { orchardFreeSpins } from "../model/orchard-free-spins";
 import * as resolution from "../round-contract/resolution";
+import * as draftIdentity from "../runs/draft-identity";
 import { quickTourEntries } from "../tour/quick-tour";
 import { subscribeTourEvent, TourHostContext } from "../stage-kit/signals";
 import type { TourEvent, TourStepContext } from "../stage-kit/signals";
@@ -1781,5 +1782,92 @@ describe("Generate extension bounds and defaults", () => {
     expect(screen.getByTestId("live-cursor")).toHaveTextContent(
       "4,096 / 200,000",
     );
+  });
+});
+
+describe("Generate result status around a live search", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockState.targets = starterMix;
+    vi.mocked(readLiveGeneration).mockReturnValue({
+      id: "1".repeat(32),
+      seconds: 60,
+      inputDigest: hash,
+    });
+    vi.stubGlobal("matchMedia", (media: string) => ({
+      media,
+      matches: false,
+      addEventListener() {},
+      removeEventListener() {},
+    }));
+  });
+
+  const value = { ...orchardFreeSpins, targets: starterMix };
+  const draft = {
+    revision: { get: () => ({ id: 1, value }) },
+    edit: vi.fn(),
+    select: vi.fn(),
+  } as unknown as EditorProps<LinesDraft>["draft"];
+  const workspace = () => (
+    <InspectorShell>
+      <Generate
+        draft={draft}
+        stage="generate"
+        available={["generate"]}
+        openStage={vi.fn()}
+        inspect={vi.fn()}
+      />
+    </InspectorShell>
+  );
+
+  it("refreshes history when a paused search resumes", () => {
+    const refreshHistory = vi.fn();
+    Object.assign(mockState.selection, { refreshHistory });
+    const job = { seedCount: 1024, maxRetained: 512 };
+    mockTerminalJob({
+      ...job,
+      retentionPolicy: "per-bucket",
+      state: "paused",
+      failure: null,
+    });
+    const { rerender } = render(workspace());
+    const paused = refreshHistory.mock.calls.length;
+    mockTerminalJob({
+      ...job,
+      retentionPolicy: "per-bucket",
+      state: "running",
+      failure: null,
+    });
+    rerender(workspace());
+    expect(refreshHistory.mock.calls.length).toBe(paused + 1);
+  });
+
+  it("compares only the run it shows", () => {
+    const current = vi
+      .spyOn(draftIdentity, "currentRunDraft")
+      .mockReturnValue(new Promise(() => {}));
+    const frozen = { mathHash: hash, payoutPlan: "plan" };
+    mockTerminalJob({
+      seedCount: 1024,
+      maxRetained: 512,
+      retentionPolicy: "per-bucket",
+    });
+    const shown = vi.mocked(useLiveGeneration)(
+      { id: "1".repeat(32), seconds: 60, inputDigest: hash },
+      "test-owner",
+      noopOpen,
+    );
+    vi.mocked(useLiveGeneration).mockReturnValue({ ...shown, frozen });
+    // An earlier result is still selected behind the live search.
+    mockState.selection.current = {
+      id: "2".repeat(32),
+      inputDigest: hash,
+      resultDigest: hash,
+    };
+    mockState.selection.report = shown.frames[0]?.report ?? null;
+    Object.assign(mockState.selection, { frozen });
+    render(workspace());
+    expect(current).toHaveBeenCalledTimes(1);
+    current.mockRestore();
   });
 });

@@ -9,6 +9,8 @@ import { BucketInspectorContent } from "./discovery/bucket-inspector";
 import { CommandStrip, PlaybackControls } from "./discovery/command-strip";
 import type { CommandStripProps } from "./discovery/command-strip";
 import {
+  bucketQuota,
+  bucketStatus,
   formatTime,
   percent,
   pageSize,
@@ -38,12 +40,6 @@ export {
   ShortfallInspectorContent,
 } from "./discovery/shortfall-inspector";
 export { playbackSpeeds } from "./discovery/use-discovery-playback";
-
-function bucketStatus(full: boolean, met: boolean, filling: boolean) {
-  if (full) return "Full";
-  if (filling) return "Filling";
-  return met ? "Minimum met" : "Below minimum";
-}
 
 const particleIndices = [0, 1, 2, 3, 4, 5, 6] as const;
 
@@ -353,9 +349,9 @@ export const Discovery = memo(function Discovery({
               const satFill = hasCap
                 ? Math.min(1, item.retained / (item.retentionCap ?? 1))
                 : quotaFill;
-              const isQuotaMet = !isIdle && quotaFill >= 1;
-              const isSaturated =
-                !isIdle && (hasCap ? item.saturated : isQuotaMet);
+              const quota = bucketQuota(item);
+              const isQuotaMet = !isIdle && quota.met;
+              const isSaturated = !isIdle && quota.full;
               const isStreak = !reduced && streakIds.has(item.id);
               const displayFill = hasCap ? satFill : quotaFill;
               const pctNum = Math.min(99, Math.round(displayFill * 100));
@@ -376,7 +372,7 @@ export const Discovery = memo(function Discovery({
                       ),
                     )
                   : null;
-              const status = bucketStatus(isSaturated, isQuotaMet, filling);
+              const status = isIdle ? "Ready" : bucketStatus(quota, filling);
               const color = vesselShade(item);
               const label = shortVesselLabel(
                 item.name,
@@ -446,7 +442,7 @@ export const Discovery = memo(function Discovery({
                     aria-hidden="true"
                     className={"ui-chip" + (isSaturated ? " ui-chip-good" : "")}
                   >
-                    {isIdle ? "Ready" : status}
+                    {status}
                   </span>
                 </button>
               );
@@ -477,14 +473,7 @@ export const Discovery = memo(function Discovery({
               <span>
                 {item.name}
                 <small className="ui-label">
-                  {!isIdle &&
-                    bucketStatus(
-                      item.retentionCap
-                        ? item.saturated
-                        : item.minimum > 0 && item.retained >= item.minimum,
-                      item.retained >= item.minimum,
-                      filling,
-                    ) + " · "}
+                  {!isIdle && bucketStatus(bucketQuota(item), filling) + " · "}
                   minimum {item.minimum.toLocaleString()}
                   {item.retentionCap !== undefined &&
                     " · cap " + item.retentionCap.toLocaleString()}

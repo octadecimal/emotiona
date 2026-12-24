@@ -1,6 +1,12 @@
 import { baseWager } from "../../round-contract/composed";
 import type { GenerationReport } from "../../runs/report";
-import { groupRtpContribution, percent, vesselShade } from "./format";
+import {
+  bucketQuota,
+  bucketStatus,
+  groupRtpContribution,
+  percent,
+  vesselShade,
+} from "./format";
 import { KeptSeeds } from "./kept-seeds";
 import { ExactOutcomes } from "./pool";
 
@@ -44,22 +50,15 @@ export function BucketInspectorContent({
     );
   }
   const rtpContribution = groupRtpContribution(group, wager);
-  const quotaMet =
-    !isIdle &&
-    (group.minimum === 0
-      ? group.covered >= group.buckets.length && group.buckets.length > 0
-      : group.retained >= group.minimum);
-  const statusSub = group.saturated
-    ? "Full"
-    : isIdle
-      ? liveRunning
-        ? "Starting discovery"
-        : "Waiting for launch"
-      : filling
-        ? `Filling · ${quotaMet ? "minimum met" : "below minimum"}`
-        : quotaMet
-          ? "Minimum met"
-          : "Below minimum";
+  const quota = bucketQuota(group);
+  const status = bucketStatus(quota, filling);
+  const statusSub = isIdle
+    ? liveRunning
+      ? "Starting discovery"
+      : "Waiting for launch"
+    : status === "Filling"
+      ? `Filling · ${quota.met ? "minimum met" : "below minimum"}`
+      : status;
   const denom = Math.max(
     1,
     group.retentionCap ?? Math.max(group.minimum, group.retained),

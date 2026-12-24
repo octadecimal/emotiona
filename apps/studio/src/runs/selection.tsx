@@ -702,7 +702,7 @@ export function GenerationSelectionProvider({
         storage,
         current: effectiveSelection?.run ?? null,
         report: effectiveSelection?.report ?? null,
-        frozen: effectiveSelection?.frozen ?? null,
+        frozen: effectiveSelection?.frozen,
         settled,
         recoveryStatus,
 
