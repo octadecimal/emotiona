@@ -4,6 +4,8 @@
 
 Proposed Dec 20, 2026 from the [desktop critique](evidence/studio-desktop-ux/desktop-ux-critique.md). The owner approved Draft 1 for slices 1, 2, 3, 3a and 4 as written on Dec 20, 2026. Slices 27–32 were proposed Dec 23, 2026 from a [hand-off walk](#hand-off-walk) through generating, saving, reopening and sharing a game. Slice status records implementation authorization separately.
 
+On Dec 24, 2026 the owner said “Build them all merge on green”. Every slice not merged by then (8, 12–26, 24a, 28a, 29 and 31) merges on green, and the owner’s hands-on testing is waived for them. Their remaining gates still apply.
+
 [Planning index](../plans.md) · [Decisions](#decisions) · [Choices and scope](#choices-and-scope) · [Delivery order](#delivery-order) · [Checks](#checks) · [Slices](#slices)
 
 **Goal** A designer can tell what is clickable, what changed and what to do next, from choosing a starter through reopening a finished result and handing it to someone else. A result made before the first save stays with the game, and no control contradicts its status. Keep useful figures close together, common edits in view and evidence within reach.
@@ -55,7 +57,7 @@ Choices in gated slices remain open for review. Decision references without the 
 | P1 journeys | Start 6–9 alongside the shared work. Start 5 after 4 supplies reliable saved-game identity. Join 5 and 6 in Generate and exercise reopening after a fresh search. |
 | Stage work | Prefer 10 next, then 12–21 by surface. These and 22–25 can use existing fixtures independently. Start 11 after 4 for the shared metadata reader. Join history labels, recovery, rail and links in one saved-game walkthrough. |
 | Layout | Test 26 against current panels independently. Integrate after their content changes and repeat the width checks. |
-| Hand-off | Start 27, 28, 30 and 32 in parallel. 27 is the first milestone: a run made before the first save belongs to the game. Integrate 28 after 27 in Generate, then 28a. Review the 29 and 31 mockups together because both change Export. |
+| Hand-off | Start 27, 28, 30 and 32 in parallel. 27 is the first milestone: a run made before the first save belongs to the game. Integrate 28 after 27 in Generate, then 28a. Merge 29 before 31, since both change Export and 31’s mockup shows 29’s verdict as context. |
 
 Only `Depends on` expresses a required prior merge. Each slice owns its named behavior, tests and affected tour targets. Coordinate edits to shared files including `studio/production.ts`, `studio/host.tsx`, styles and tour fixtures in integration.
 
@@ -67,7 +69,7 @@ Only `Depends on` expresses a required prior merge. Each slice owns its named be
 | Choice controls | 2 owns the common selection treatment and its listed sites. 6 owns Generate budget cards, 10 owns Optimize tuning choices and 20 owns the mode picker. Use the guide’s existing classes until the common control is available. 3 owns sub-tabs, 3a the shell reset. |
 | History | 4 owns the response, reader, shared types and data adapter. 8 owns the history surface, 5 selection and Generate rows, 11 display names. Recheck all against the same contract fixtures. 27 owns linking and which game each run is said to belong to. 28 owns the match status and actions in Generate but not the rail’s tick, and 28a expiry and Keep on its rows. 8 moves the results of 27 unchanged. |
 | Rail | 13 owns the Targets percentage in `stageMetas` and figure placement. 23 owns completion evidence and marks in `stage-state.ts`. 24 owns navigation history. |
-| Export | 29 owns the Readiness verdict, the save row, the download action and where a mismatch appears. 31 owns the instructions for sending an archive. 22 owns the PAR sheet, replay and remaining notes. |
+| Export | 29 owns the Readiness verdict, the save row, the download action and where a mismatch appears. 31 owns the Send this result panel and the identity names. 22 owns the PAR sheet, replay and remaining notes. |
 | Pending edits | 30 owns the notice, header and phone actions for every pending edit. 14 and 15 own the fields inside each inspector. |
 | Sharing | 31 owns the share action, link and recipient view. 8 owns where the rest of saved history goes and leaves sharing where 31 puts it. |
 | Tour and Home | 32 owns tour names and wording. 24a owns the launcher and 12 the Home layout. Both use 32’s names. |
@@ -80,7 +82,7 @@ Each **Verify** adds to these checks. Browser names below abbreviate [Studio spe
 
 - Reproduce behavior in focused tests before changing it. Run `corepack pnpm check` and affected `corepack pnpm exec nx run studio:e2e -- <spec>` journeys, including `tour` for moved targets. Check undo, redo, save and reopen for edits. Keep draft, pending, permission, error, tour sandbox and reduced-motion behavior intact.
 - Compare approved frames at matching widths and states. Check 1280×720, 1440×900 and 1920×1080 for clipping and alignment, both rail widths, and 390px for regressions. Check focus, keyboard operation, labels, contrast and non-colour cues. Use Rules 1–7, shared controls, spacing and type roles. Document new patterns in the guide.
-- Follow [repository verification and preview instructions](../../AGENTS.md#verification). Include paired captures and account for every difference before PR review. Keep isolated local and tailnet previews available through CI. Require current-head checks, owner testing and explicit merge approval, including any visible deviation.
+- Follow [repository verification and preview instructions](../../AGENTS.md#verification). Include paired captures and account for every difference before PR review. Keep isolated local and tailnet previews available through CI. Require current-head checks, owner testing and explicit merge approval, including any visible deviation. For slices marked `Merge: on green`, current-head checks replace owner testing and merge approval, but a visible deviation still needs the owner’s approval.
 
 ## Slices
 
@@ -206,6 +208,7 @@ Rules:
 ### Slice 8: Saved history outside the menu
 
 - **Status:** proposed
+- **Merge:** on green
 - **Gates:** Owner chooses dialog or inspector and approves the history and storage mockup.
 
 **Outcome** J6, X1 Refresh, X8 storage ([13-game-menu](evidence/studio-desktop-ux/shots/13-game-menu.png), [72-saved-history](evidence/studio-desktop-ux/shots/72-saved-history.png), [75-library](evidence/studio-desktop-ux/shots/75-library.png)). The menu stays short and history is usable on a short desktop.
@@ -254,6 +257,7 @@ Rules:
 ### Slice 12: Home for new and returning designers
 
 - **Status:** proposed
+- **Merge:** on green
 - **Gates:** Owner approves the empty and populated Home mockup and the exception to saved-games-first ordering.
 
 **Outcome** J5, X1 Home ([01-home-full](evidence/studio-desktop-ux/shots/01-home-full.png), [74-home-saved](evidence/studio-desktop-ux/shots/74-home-saved.png), [74-home-actions](evidence/studio-desktop-ux/shots/74-home-actions.png), [75-library](evidence/studio-desktop-ux/shots/75-library.png)). Templates lead when the library is empty. Returning designers have room to find and manage games.
@@ -267,6 +271,7 @@ In `studio/saved-history/saved-chooser.tsx`, preserve the existing stretched nam
 ### Slice 13: Game overview, summaries and symbols
 
 - **Status:** proposed
+- **Merge:** on green
 - **Gates:** Owner chooses summary or removal for Overview and approves the summary, figure placement and symbol guidance mockup.
 
 **Outcome** J10, J11, X4, X11 Custom artwork and Symbols polish. A designer can find issues, the next action and what can change about a symbol.
@@ -280,6 +285,7 @@ In `editor/symbols-library.tsx`, label reel shares with a legend and hover/focus
 ### Slice 14: Reels and Paytable inspectors
 
 - **Status:** proposed
+- **Merge:** on green
 - **Gates:** Owner approves the common and expanded inspector mockup.
 
 **Outcome** X6 Paytable, X7 Game footers, Reels and Paytable polish ([11-reels](evidence/studio-desktop-ux/shots/11-reels.png), [11-paytable](evidence/studio-desktop-ux/shots/11-paytable.png), [12-features-scrolled](evidence/studio-desktop-ux/shots/12-features-scrolled.png)). Common edits fit at 1440×900.
@@ -291,6 +297,7 @@ In `editor/symbols-library.tsx`, label reel shares with a legend and hover/focus
 ### Slice 15: Paylines and Win rules
 
 - **Status:** proposed
+- **Merge:** on green
 - **Gates:** Owner approves the inspector mockup and inline Status toggle as an exception to inspector-only editing.
 
 **Outcome** X6 Win rules, X11 Paylines and both screens’ polish ([11-paylines](evidence/studio-desktop-ux/shots/11-paylines.png), [11-win-rules](evidence/studio-desktop-ux/shots/11-win-rules.png)). Line state and test-grid results are easy to change and compare.
@@ -304,6 +311,7 @@ Separate Rule settings/Matches from the rule header. Align On the test grid, Act
 ### Slice 16: Features and wager controls
 
 - **Status:** proposed
+- **Merge:** on green
 - **Gates:** Owner approves the Features controls and disclosure mockup within Decision 18’s canvas boundary.
 
 **Outcome** X1 and X3 Features actions, X8, X11 Features and Features polish ([11-features](evidence/studio-desktop-ux/shots/11-features.png), [12-features-scrolled](evidence/studio-desktop-ux/shots/12-features-scrolled.png), [12-features-scrolled2](evidence/studio-desktop-ux/shots/12-features-scrolled2.png)). Enabling a feature is discoverable without emphasizing its removal.
@@ -315,6 +323,7 @@ Separate Rule settings/Matches from the rule header. Align On the test grid, Act
 ### Slice 17: Feasibility beside Continue
 
 - **Status:** proposed
+- **Merge:** on green
 - **Gates:** Owner reviews server cost and concurrency evidence, chooses automatic or prominent manual checks, and approves the feasibility mockup and failure states.
 
 **Outcome** J8 feasibility, X3 status integration ([20-targets](evidence/studio-desktop-ux/shots/20-targets.png), [21-targets-feasible](evidence/studio-desktop-ux/shots/21-targets-feasible.png), [21-targets-tools](evidence/studio-desktop-ux/shots/21-targets-tools.png)). Designers see what the current plan supports before leaving Targets.
@@ -332,6 +341,7 @@ Distinguish unchecked, checking, passed, estimated support, coverage warnings, b
 ### Slice 18: Read and lock the payout mix
 
 - **Status:** proposed
+- **Merge:** on green
 - **Gates:** Owner approves the payout and contribution mockup including zero and positive shares.
 
 **Outcome** J8 remaining items and Feature contributions polish ([20-targets](evidence/studio-desktop-ux/shots/20-targets.png), [21-targets-row](evidence/studio-desktop-ux/shots/21-targets-row.png), [22-feature-contrib](evidence/studio-desktop-ux/shots/22-feature-contrib.png)). The designer can distinguish target values, editing controls and navigation.
@@ -345,6 +355,7 @@ The grey Share of RTP bar shows a 0% feature target. [Contribution rows](../../a
 ### Slice 19: Theme controls and preview
 
 - **Status:** proposed
+- **Merge:** on green
 - **Gates:** Owner approves the Theme mockup and a scoped swatch-size exception to Rule 4.
 
 **Outcome** Theme polish ([11-theme](evidence/studio-desktop-ux/shots/11-theme.png)). Dark colour samples look distinct from checkboxes.
@@ -356,6 +367,7 @@ The grey Share of RTP bar shows a 0% feature target. [Contribution rows](../../a
 ### Slice 20: Labelled Game mode
 
 - **Status:** proposed
+- **Merge:** on green
 - **Gates:** Owner approves the single, short and long mode-list mockup and narrow-header fallback.
 
 **Outcome** X9 ([02-new-game](evidence/studio-desktop-ux/shots/02-new-game.png), [11-symbols](evidence/studio-desktop-ux/shots/11-symbols.png), [11-reels](evidence/studio-desktop-ux/shots/11-reels.png)). The header makes clear which mode is being edited.
@@ -367,6 +379,7 @@ The grey Share of RTP bar shows a 0% feature target. [Contribution rows](../../a
 ### Slice 21: Analyze evidence and next steps
 
 - **Status:** proposed
+- **Merge:** on green
 - **Gates:** Owner approves conditional Natural display, disabled Compare treatment and the Analyze mockup.
 
 **Outcome** J12 Natural, Seed and Compare, X7 and X11 Analyze and inspector polish. Evidence remains aligned and unavailable actions explain what is missing.
@@ -380,6 +393,7 @@ Cap Sessions and Convergence Seed at 160px while allowing full editing and copyi
 ### Slice 22: Export details and first visible replay
 
 - **Status:** proposed
+- **Merge:** on green
 - **Gates:** Owner approves the Export mockup, initial event selection and placement of Copy Markdown.
 
 **Outcome** J12 replay and PAR sheet, X7 Export ([60-export](evidence/studio-desktop-ux/shots/60-export.png), [62-ex-package](evidence/studio-desktop-ux/shots/62-ex-package.png), [62-ex-par-sheet](evidence/studio-desktop-ux/shots/62-ex-par-sheet.png), [62-ex-round-replay](evidence/studio-desktop-ux/shots/62-ex-round-replay.png)). The first visible frame contains evidence and downloads are grouped.
@@ -393,6 +407,7 @@ For a newly opened round select its first recorded grid or cell reveal, falling 
 ### Slice 23: Stage marks backed by evidence
 
 - **Status:** proposed
+- **Merge:** on green
 - **Gates:** Owner approves the blocker definitions, default and skipped marks, selection scope from 5 and the rail mockup.
 
 **Outcome** X10 ([70-playtest](evidence/studio-desktop-ux/shots/70-playtest.png), [80-1920-targets](evidence/studio-desktop-ux/shots/80-1920-targets.png)). Visits alone cannot claim work is complete.
@@ -414,6 +429,7 @@ Keep the current number, collapsed cues, phone equivalents and visit tracking ne
 ### Slice 24: Section links and browser history
 
 - **Status:** proposed
+- **Merge:** on green
 - **Gates:** Owner approves the navigation mockup, browser history behavior and explicit Export link precedence.
 
 **Outcome** X12 ([13-jump](evidence/studio-desktop-ux/shots/13-jump.png), [11-symbols](evidence/studio-desktop-ux/shots/11-symbols.png)). Back returns to a section and saved game links restore the intended view.
@@ -427,6 +443,7 @@ Observe the active section and make one history entry per explicit navigation, i
 ### Slice 24a: Tour entry without a second rail
 
 - **Status:** proposed
+- **Merge:** on green
 - **Gates:** Owner chooses Tour or contextual Help and approves the launcher mockup.
 
 **Outcome** J7 ([13-help](evidence/studio-desktop-ux/shots/13-help.png)). Tour entry is distinct from workflow navigation.
@@ -438,6 +455,7 @@ Observe the active section and make one history entry per explicit navigation, i
 ### Slice 25: Playtest Space shortcut
 
 - **Status:** proposed
+- **Merge:** on green
 - **Gates:** Owner reviews the reproduced focus behavior, resolves Space on focused controls and verifier parity, and approves the shortcut hint mockup.
 
 **Outcome** J12 Space ([70-playtest](evidence/studio-desktop-ux/shots/70-playtest.png), [70-playtest-spun](evidence/studio-desktop-ux/shots/70-playtest-spun.png)). Keyboard users can predict when Space spins.
@@ -451,6 +469,7 @@ Decision 41 aligns Spin and Skip with the [offline verifier’s separate handler
 ### Slice 26: Use wide desktops without stretching rows
 
 - **Status:** proposed
+- **Merge:** on green
 - **Gates:** Owner resolves the Full width conflict and approves both preference mockups, panel widths and transitions.
 
 **Outcome** X5 ([80-1920-targets](evidence/studio-desktop-ux/shots/80-1920-targets.png), [80-1280-targets](evidence/studio-desktop-ux/shots/80-1280-targets.png), [11-symbols](evidence/studio-desktop-ux/shots/11-symbols.png), [11-paytable](evidence/studio-desktop-ux/shots/11-paytable.png), [51-an-overview](evidence/studio-desktop-ux/shots/51-an-overview.png)). Labels and values stay near each other as the workspace grows.
@@ -498,6 +517,7 @@ Rules:
 ### Slice 28a: See and stop a result expiring
 
 - **Status:** proposed
+- **Merge:** on green
 - **Gates:** Owner approves the Saved results mockup, including the Keep action and expiry wording.
 
 **Outcome** Nobody loses a result to a deadline they never saw. Generate’s rows show no deadline of their own, only “24h retention” above the list. The bookmark that prevents expiry exists only in Saved history.
@@ -510,16 +530,29 @@ Home still returns a game to Draft once its results expire. Saying “expired”
 
 ### Slice 29: An Export verdict that agrees with its button
 
-- **Status:** proposed
-- **Gates:** Owner approves the Readiness mockup on desktop and phone, including the verdict wording, the combined save and download action, and the mismatch placement.
+- **Status:** in progress
+- **Merge:** on green
+
+Picked for a build by the user on Dec 24, 2026. The user delegated the open choices that day. The [Readiness mockup](mockups/studio-desktop-ux/29.html) is the result; its figures are sample data.
+
+- One verdict card holds the story: the run’s checks as its heading, a row for a mismatch, and a row for what the draft still needs. The “Saved revision” check row and the notice at the end of the page go away.
+- The heading adds “for an earlier plan” or “for an earlier version”, and a passing run then shows the attention mark instead of the green tick. A match reads “Matches your draft.” in the subtitle. An unconfirmed match keeps the heading and mark and adds a neutral row.
+- The mismatch row offers Go to Generate unless that is already the main action. When unsaved edits meet a mismatch, the save row says the archive holds this run, not the newer edits.
+- The main action has a short reason to its left on desktop and above it in the phone dock. Review save conflict opens the game menu, and Review edit opens the pending edit. An archived or deleted game reads “This game is archived” or “This game was deleted” instead of a conflict.
+- The shell passes Export one typed blocker (conflict, archived, deleted or pending) with its reason and a callback: open the game menu, or reveal the edit as slice 30’s rejected Apply does. `resolveStageActions` disables every primary while an edit is pending, so an action must opt in to stay enabled, and only Review edit does. Slice 30’s pending notice and the shell’s conflict notice stay.
+- While the match is being checked, the heading and mark follow the checks alone and a neutral row says so. Invalid runs never say “to download”.
+- A press shows Saving…, then Verifying package…. A failed save keeps Save and download. A check that fails on the network or a server error keeps the save and offers Retry download. A verification failure still [blocks the package](../studio-design/math.md#required-checks-before-download), as today, and offers no retry. Both report in the save row, and any edit clears them.
+- Package, PAR sheet and Round replay show the same mismatch row at the top of the view, alone in a `ui-panel`, instead of the notice at the end. A match shows nothing. The Package status panel reports the same state and reason without a second primary action.
+- Keep Review missing seeds, “Both package types are blocked”, the wager mode badge and every `data-tour` target. The mockup omits the badge and targets.
 
 **Outcome** The verdict, its cause and the button tell one story. Observed: an unsaved draft shows “Verified · Mandatory checks passed” beside a disabled “Verify and download”. The cause is the sixth row. After the payout plan changes, the headline stays “Verified” and the notice is last on the page.
 
-**Changes for members** Build the [verdict](../../apps/studio/src/export/readiness.tsx) from three independent facts, in this order. First come the run’s own checks: Verified, Incomplete or Invalid, as now. Next comes its match with the draft, unsaved edits included. Propose “for an earlier plan” when only the payout plan changed, “for an earlier version” when the math changed, and a plain note when Studio cannot confirm. Offer Generate beside it. A mismatch never blocks downloading the earlier result. Last comes what the draft still needs, as “Save to download”. The button shows the first that applies, with its reason beside it:
+**Changes for members** Build the [verdict](../../apps/studio/src/export/readiness.tsx) from three independent facts, in this order. First come the run’s own checks: Verified, Incomplete or Invalid, as now. Next comes its match with the draft, unsaved edits included. Use “for an earlier plan” when only the payout plan changed, “for an earlier version” when the math changed, and a plain note when Studio cannot confirm. Offer Generate beside it. A mismatch never blocks downloading the earlier result. Last comes what the draft still needs, as “Save to download”. The button shows the first that applies, with its reason beside it:
 
-| Condition | Proposed action |
+| Condition | Action |
 | --- | --- |
-| Pending edit or save conflict | Resolve it |
+| Save conflict | Review save conflict |
+| Pending edit | Review edit |
 | Checks block the chosen package | Go to Generate. An Incomplete run can still download its Development package |
 | Never saved, or unsaved edits | Save and download |
 | Otherwise | Verify and download |
@@ -545,23 +578,46 @@ Rules:
 
 ### Slice 31: Share a game and send its evidence
 
-- **Status:** proposed
-- **Gates:** Owner approves the sharing, recipient and Export mockup on desktop and phone, including where Share lives and which owner identity a recipient sees.
+- **Status:** in progress
+- **Depends on:** Slice 29
+- **Merge:** on green
+
+Picked for a build by the user on Dec 24, 2026. The user delegated the open choices that day. The [sharing mockup](mockups/studio-desktop-ux/31.html) is the result; its names, links and hashes are sample data.
+
+- Share is a button beside Playtest in the desktop top bar and a row above Saved history in the phone More sheet. Below 1100px the button shows only its icon, with “Share” as its label. The tour sandbox does not show it. The sharing controls leave Saved history; naming, comparing and forking revisions stay there.
+- The dialog opens on the current version with a suggested, editable name such as “v2”, or on the revision that already matches it. An earlier revision is the second choice, absent when there is none, and marks the ones already shared. If the matching revision is already shared, the dialog opens on its link.
+- The button reads Share, or Save and share with unsaved edits. Progress lists only the steps this share needs, and a failure keeps the finished ones and offers Try again. Reopening the dialog returns to that point.
+- Stopping a share leaves the game public. So whenever the game is public, the dialog says so and offers Make private, including before a share, after a failure and on resume.
+- Opening shows a skeleton, then an error with Try again if the game or its revisions cannot be read. A conflict reloads both and asks the member to check again. A definite rejection shows its reason and returns to the form without Try again. A deleted game says so and only closes.
+- Never-saved, pending and archived games get one sentence and one action: Save game, Review edit or Restore game. Save game and Restore game then open the form.
+- A recipient sees the owner’s username. A “Shared with you” card on Studio home replaces the banner and offers Copy to your games. It shows a skeleton while loading. A 404 or a revision that is not shared, including the owner’s own, says the link no longer works. Network and server errors offer Try again. Dismiss removes the card and the link’s query parameters.
+- Export gets a “Send this result” panel at the end of Readiness when a package can be downloaded. It has four steps, Copy link for the verifier, and the three identities with Copy all. Copy all writes one “Name: full hash” line each for Math, Payout plan and Run hash. If copying is blocked, show the text selected in a read-only field.
+- The names are Math, Payout plan and Run hash in Export and the verifier. Rename them in the Export header, the manifest summary, the PAR sheet digests and subtitle, and the verifier’s identities, copy labels and check messages. The verifier also shows Distribution and Checkpoint, and keeps each raw field name such as `planHash` in the label’s tooltip. Older illustrative archives and archive files keep their keys.
+
+Server work covers the `revision` and `revisions` responses, `setRevisionSharing` and one new table:
+
+- `revision` adds `gameTitle` and `ownerUsername` only while the revision is currently shared and the share has `showOwner`, for the owner too. Otherwise both are absent. This is a new disclosure: the public list never names games that only have Studio runs.
+- `setRevisionSharing` takes an optional `showOwner`. Each request replaces the stored choice, so omitting it or sending `shared: false` clears it, and `shared: false` with `showOwner: true` is invalid. Only the new dialog sends it, after showing the summary, so earlier shares and older open tabs disclose nothing new.
+- The owner’s revision summaries and the `setRevisionSharing` receipt return `showOwner`, true only while shared with it. Other members never receive it. Read a stored receipt without it as false.
+- Store the choice in a companion `STRICT` table keyed by `(game_id, revision_id)`, referencing `workspace_revision_shares` with `ON DELETE CASCADE` and created with `IF NOT EXISTS` like `workspace_draft_editor`. Leave the share table’s columns and `workspace_revision_schema.version` at 1, because the [previous release must keep working](../../deploy/vps/README.md) on the migrated database and inserts shares by position.
+- An `AFTER UPDATE OF version, audience_revision` trigger on the share table deletes the companion row, so a write by the previous release leaves no stale choice. Write the companion row after the share, in the same transaction. Delete it before the shares in `delete_game`.
+- For an earlier share, the recipient card shows the revision name alone. The owner’s dialog offers “Show the game’s name and your username”, which shares the same link again with `showOwner`.
+- Update [revisions](../studio-design/revisions.md) with the fields, the option and who sees them. Copies already record the revision name as their origin.
 
 **Outcome** Sharing is one visible action that ends with a copied link, and the recipient knows what they received and from whom. Observed: the designer must name a revision, choose it, share it and confirm, then gets a link with no copy button. The recipient sees “Shared revision · v1”, and the copy is a game titled “v1”.
 
-**Changes for members** Propose a Share action for saved games that opens a dialog:
+**Changes for members** Add a Share action that opens a dialog:
 
 - Name and share the current version, or pick an existing revision. If the current saved version already has a revision, offer that one first. Never-saved, pending and archived games explain what to do first.
 - Before anything is written, say who can open the link, that it holds the design and artwork, not results (Decision 8), and that it shows the game’s name, later renames and the owner’s username. Keep the notice about original Studio results. Canceling here changes nothing.
 - Confirming saves unsaved edits, names the revision, makes the game public, then shares it. These are separate requests. Stop at the first failure, say what is already done, and resume there with the same operation and revision. A retry never names a second revision.
 - Show the link with Copy link and its feedback, and a selectable link if copying is blocked. Keep Stop sharing and Make private, and their effects.
 
-For the recipient, show the game’s name, revision and owner before they copy, with a sentence that results are not included. Propose showing the owner’s username. The [public games list](../../crates/emotiona-api/src/games/store/read.rs) already returns title and username to signed-in members, but a shared revision returns neither. Add them to its response only while that revision is shared, also when the owner reads it, and never an email. Title the copy after the game and keep the revision name as its origin.
+For the recipient, show the game’s name, revision and owner before they copy, with a sentence that results are not included. Never return an email. Title the copy after the game and keep the revision name as its origin.
 
-In Export, explain how to send evidence: download the archive, send the file, and send the `/verify` link. Name the three identities to compare in both places: math, payout plan and run hash. Use one set of names, since Export says “Frozen payout plan” where the verifier says `planHash`. Any verifier wording change is part of this review. Do not build a combined link or upload archives.
+In Export, explain how to send evidence: download the archive, send the file, and send the `/verify` link. Name the three identities to compare in both places: math, payout plan and run hash. Use one set of names, since Export says “Frozen payout plan” where the verifier says `planHash`. Do not build a combined link or upload archives.
 
-**Verify** In `saved-history`, `saved-game-lifecycle.spec.ts` and `consumer-verifier.spec.ts`, use two accounts to share, copy, revoke, reopen a revoked link and make the game private. Share with unsaved edits and check the recipient gets them. Fail each step, lose its response, and close and reopen the dialog, expecting one revision. Cover a blocked clipboard, long names, a rename after sharing and an archived game. Confirm a recipient never receives runs or an email, and an unshared revision returns no title or username. Check the copy’s name and that it has no runs. Follow the Export instructions with a real archive and match all three identities. Repeat at 390px.
+**Verify** In `saved-history`, `saved-game-lifecycle.spec.ts` and `consumer-verifier.spec.ts`, use two accounts to share, copy, revoke, reopen a revoked link and make the game private. Share with unsaved edits and check the recipient gets them. Fail each step, lose its response, and close and reopen the dialog, expecting one revision. Cover a blocked clipboard, long names, a rename after sharing and an archived game. Share before this change and confirm its link discloses neither name. Share with `showOwner`, then share again without it, as the previous release would, and confirm both names disappear. Confirm a recipient never receives runs or an email, and an unshared revision returns no title or username. Check the copy’s name and that it has no runs. Follow the Export instructions with a real archive and match all three identities. Repeat at 390px.
 
 ### Slice 32: One name and an honest promise for the live tour
 
