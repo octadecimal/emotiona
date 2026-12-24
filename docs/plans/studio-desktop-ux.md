@@ -191,8 +191,10 @@ Rules:
 
 ### Slice 9: Clean starter paytables
 
-- **Status:** proposed
-- **Gates:** Owner approves a demonstrated starter-only fix and the clean and genuinely infeasible Paytable mockup.
+- **Status:** in progress
+- **Merge:** on green
+
+Picked for a build by the user on Dec 23, 2026. The user approved the demonstrated starter-only fix and the [Paytable mockup](mockups/studio-desktop-ux/9.html) that day. The fix sets Orchard Free Spins' Star and Cascade Temple's Relic Orb to the Medium tier, so Cascade Temple is in scope too. Saved games keep their stored tier.
 
 **Outcome** J3 ([11-paytable](evidence/studio-desktop-ux/shots/11-paytable.png)). Unmodified starters open without spurious progression warnings. Real conflicts still explain how to fix them.
 
