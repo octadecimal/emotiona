@@ -16,7 +16,7 @@ import {
   readGenerationInput,
 } from "../runs/client";
 import { readRunDraft, type RunDraftIdentity } from "../runs/draft-identity";
-import { DraftNotice } from "../runs/draft-notice";
+import { useRunComparison } from "../runs/draft-notice";
 import { useLinkedRuns } from "../runs/draft-runs";
 import { formatRunLabel, formatRunLabels } from "../runs/run-label";
 import { useGenerationSelection } from "../runs/selection";
@@ -37,7 +37,8 @@ import { PlaytestIcon, StageIcon, StrokeIcon } from "../stage-kit/icons";
 import { usePhoneLayout } from "../stage-kit/sticky-chrome";
 import { downloadPackage, reviewRun } from "./client";
 import type { PackageKind, Readiness, Supplements } from "./client";
-import { ReadinessChecks } from "./readiness";
+import { MismatchFact, ReadinessChecks, runChecks } from "./readiness";
+import { exportVerdict, type ExportFlow } from "./verdict";
 import { EventInspector, RoundReplay, useExportRound } from "./round";
 import {
   PackageFileInspector,
@@ -151,6 +152,7 @@ export function Export({
   gameTitle,
   shellSections,
   draftSave,
+  draftBlocker,
 }: EditorProps<LinesDraft>) {
   const selection = useGenerationSelection();
   const tourHost = useTourHost();
@@ -186,7 +188,7 @@ export function Export({
   if (stage !== "export") return null;
   if (selection && run) {
     return (
-      <div className="studio-export-flow">
+      <div className="studio-export-flow" data-run>
         <ReviewRun
           key={runKey ?? run.id}
           run={run}
@@ -195,6 +197,7 @@ export function Export({
           selection={selection}
           openStage={openStage}
           draftSave={draftSave}
+          draftBlocker={draftBlocker}
           {...(openPlaytest ? { openPlaytest } : {})}
           {...(gameTitle !== undefined ? { gameTitle } : {})}
           {...(shellSections ? { shellSections } : {})}
@@ -347,6 +350,7 @@ function ReviewRun({
   gameTitle,
   shellSections,
   draftSave,
+  draftBlocker,
 }: {
   draft: EditorProps<LinesDraft>["draft"];
   run: SavedGenerationRun;
@@ -357,6 +361,7 @@ function ReviewRun({
   gameTitle?: string;
   shellSections?: boolean | undefined;
   draftSave: EditorProps<LinesDraft>["draftSave"];
+  draftBlocker: EditorProps<LinesDraft>["draftBlocker"];
 }) {
   const [state, setState] = useState<
     { data: Readiness } | { error: string } | null
@@ -407,6 +412,7 @@ function ReviewRun({
         selection={selection}
         openStage={openStage}
         draftSave={draftSave}
+        draftBlocker={draftBlocker}
         {...(openPlaytest ? { openPlaytest } : {})}
         {...(gameTitle !== undefined ? { gameTitle } : {})}
         {...(shellSections ? { shellSections } : {})}
@@ -488,6 +494,7 @@ function RunEvidence({
   gameTitle,
   shellSections,
   draftSave,
+  draftBlocker,
   invalidate,
 }: {
   review: Readiness;
@@ -501,6 +508,7 @@ function RunEvidence({
   gameTitle?: string;
   shellSections?: boolean | undefined;
   draftSave: EditorProps<LinesDraft>["draftSave"];
+  draftBlocker: EditorProps<LinesDraft>["draftBlocker"];
   invalidate: (message: string) => void;
 }) {
   const { openInspector, closeInspector } = useStageInspector();
@@ -545,8 +553,9 @@ function RunEvidence({
   );
   const [eventIndex, setEventIndex] = useState(0);
   const [replayAttempt, setReplayAttempt] = useState(0);
-  const [status, setStatus] = useState<{ message: string; failed: boolean }>();
-  const [pending, setPending] = useState(false);
+  const [flow, setFlow] = useState<ExportFlow>("idle");
+  const [verified, setVerified] = useState(false);
+  const pending = flow === "saving" || flow === "checking";
   const request = useRef<AbortController | null>(null);
   useLayoutEffect(
     () => () => {
@@ -555,7 +564,7 @@ function RunEvidence({
       // Activity hides this view and preserves its state during Playtest.
       request.current = null;
       cancelled.abort();
-      setPending(false);
+      setFlow("idle");
     },
     [],
   );
@@ -571,127 +580,210 @@ function RunEvidence({
     replayAttempt,
   );
 
-  const startDownload = useCallback(async () => {
-    if (
-      request.current ||
-      draftSave ||
-      draft.pending.get() ||
-      review.blocked[kind] !== null
-    )
+  const { value } = useStudioValue(draft.revision);
+  // An edit clears what the last press reported.
+  const reported = useRef(value);
+  useEffect(() => {
+    if (reported.current === value) return;
+    reported.current = value;
+    setFlow((current) =>
+      current === "saving" || current === "checking" ? current : "idle",
+    );
+  }, [value]);
+
+  // Once the draft is saved, by any route, a failed save is over.
+  if (flow === "save-failed" && !draftSave) setFlow("idle");
+
+  const comparison = useRunComparison(
+    value,
+    input === undefined
+      ? undefined
+      : {
+          mathHash: review.mathHash,
+          payoutPlan:
+            input?.mathHash === review.mathHash ? input.payoutPlan : null,
+        },
+  );
+  const verdict = exportVerdict({
+    checks: runChecks(review),
+    match:
+      comparison.match === "changed"
+        ? comparison.change === "math"
+          ? "version"
+          : "plan"
+        : comparison.match,
+    kind,
+    blocked: review.blocked[kind] !== null,
+    blocker: draftBlocker,
+    unsaved: draftSave ? (draftSave.neverSaved ? "never" : "edits") : undefined,
+    flow,
+  });
+  const { action, mismatch } = verdict;
+
+  const download = async () => {
+    if (request.current || draft.pending.get() || review.blocked[kind] !== null)
       return;
+    // The run, package type and options are the ones chosen at this press.
     const controller = new AbortController();
     request.current = controller;
+    setVerified(false);
     if (viewSignal.get() === "Package") setInspectorTab("Package");
-    setPending(true);
-    setStatus(undefined);
+    // Set once the check starts, so a later edit is not reported as saved.
+    let checked: typeof value | undefined;
+    let wasClean = false;
+    // Undo, autosave and redo return to the checked revision but leave it dirty.
+    const edited = () =>
+      draft.pending.get() ||
+      draft.revision.get().value !== checked ||
+      (wasClean && draft.dirty.get());
     try {
+      if (draftSave) {
+        setFlow("saving");
+        const outcome = await draftSave.save().catch(() => "failed" as const);
+        if (controller.signal.aborted) return;
+        if (outcome !== "saved") {
+          setFlow(outcome === "failed" ? "save-failed" : "idle");
+          return;
+        }
+        // An edit or undo during the save leaves the draft unsaved again.
+        if (draft.dirty.get() || draft.pending.get()) {
+          setFlow("idle");
+          return;
+        }
+      }
+      checked = draft.revision.get().value;
+      wasClean = !draft.dirty.get();
+      setFlow("checking");
       await downloadPackage(run, owner, kind, options, controller.signal);
-      if (!controller.signal.aborted)
-        setStatus({ message: "Package download started.", failed: false });
+      if (controller.signal.aborted) return;
+      setVerified(true);
+      setFlow(edited() ? "idle" : "done");
     } catch (error) {
-      if (!controller.signal.aborted) {
-        const message = generationMessage(error);
-        if (
-          error instanceof GenerationEvidenceError ||
-          error instanceof GenerationOwnerError ||
-          (error instanceof GenerationRequestError &&
-            [401, 403, 404, 409, 422].includes(error.status))
-        )
-          invalidate(message);
-        else setStatus({ message, failed: true });
-      }
+      if (controller.signal.aborted) return;
+      if (
+        error instanceof GenerationEvidenceError ||
+        error instanceof GenerationOwnerError ||
+        (error instanceof GenerationRequestError &&
+          [401, 403, 404, 409, 422].includes(error.status))
+      )
+        invalidate(generationMessage(error));
+      else setFlow(edited() ? "idle" : "check-failed");
     } finally {
-      if (request.current === controller) {
-        request.current = null;
-        setPending(false);
-      }
+      if (request.current === controller) request.current = null;
     }
-  }, [
-    draft.pending,
-    draftSave,
-    invalidate,
-    kind,
-    options,
-    owner,
-    review.blocked,
-    run,
-    viewSignal,
-  ]);
+  };
+  // The shell keeps the action it was given, so it reads the latest handler.
+  const press = useRef<() => void>(() => {});
+  useLayoutEffect(() => {
+    press.current = () => {
+      if (action.intent === "blocker") draftBlocker?.open();
+      else if (action.intent === "generate") openStage("generate");
+      else void download();
+    };
+  });
+  const runPrimary = useCallback(() => press.current(), []);
 
   const readiness = view === "Readiness";
   const phone = usePhoneLayout();
-  const blocked = Boolean(draftSave) || review.blocked[kind] !== null;
-  const downloadLabel = pending ? "Verifying package…" : "Verify and download";
+  const actionLabel = action.label;
+  const actionIntent = action.intent;
+  const reasonText = action.reason?.text;
+  const reasonTone = action.reason?.tone;
   const math = review.mathHash.slice(0, 8);
   const plan = review.planHash.slice(0, 8);
   const showDownload = view !== "PAR sheet";
   useLayoutEffect(() => {
     if (!shellSections || !showDownload) return;
     const chrome = exportChrome(draft);
+    const reason = reasonText && (
+      <span
+        id="export-action-reason"
+        className="ui-label studio-export-action-reason"
+        data-tone={reasonTone}
+      >
+        {reasonText}
+      </span>
+    );
     chrome.set({
       subtitle: `${!readiness && review.wagerMode ? `${formatWagerModeBadge(review.wagerMode)} · ` : ""}Math ${math} · frozen payout plan ${plan}`,
       actions: {
         primary: {
-          label: downloadLabel,
-          icon: (
-            <StageIcon stage="export" className="studio-export-download-icon" />
-          ),
-          onClick: () => void startDownload(),
-          disabled: blocked || pending,
+          label: actionLabel,
+          ...(actionIntent === "download" && {
+            icon: (
+              <StageIcon
+                stage="export"
+                className="studio-export-download-icon"
+              />
+            ),
+          }),
+          onClick: runPrimary,
+          disabled: actionIntent === "busy",
+          whilePending: actionIntent === "blocker",
+          ...(reasonText && { describedBy: "export-action-reason" }),
         },
         accessory: ({ phone, disabled }) =>
           phone ? (
-            <button
-              type="button"
-              className="button button-secondary button-icon"
-              aria-label="Package settings"
-              disabled={disabled}
-              onClick={() => {
-                setInspectorTab("Package");
-                openInspector();
-              }}
-            >
-              <StrokeIcon>
-                <path d="M4 7h16M4 12h16M4 17h10" />
-              </StrokeIcon>
-            </button>
+            <>
+              {reason}
+              <button
+                type="button"
+                className="button button-secondary button-icon"
+                aria-label="Package settings"
+                disabled={disabled}
+                onClick={() => {
+                  setInspectorTab("Package");
+                  openInspector();
+                }}
+              >
+                <StrokeIcon>
+                  <path d="M4 7h16M4 12h16M4 17h10" />
+                </StrokeIcon>
+              </button>
+            </>
           ) : (
-            <RunSelector
-              run={run}
-              selection={selection}
-              disabled={disabled}
-              readiness
-            />
+            <>
+              <RunSelector
+                run={run}
+                selection={selection}
+                disabled={disabled}
+                readiness
+              />
+              {reason}
+            </>
           ),
-        running: pending,
+        running: actionIntent === "busy",
       },
     });
     return () => chrome.set(undefined);
   }, [
-    blocked,
-    downloadLabel,
+    actionIntent,
+    actionLabel,
     draft,
     math,
     openInspector,
-    pending,
     plan,
     readiness,
+    reasonText,
+    reasonTone,
     review.wagerMode,
     run,
+    runPrimary,
     showDownload,
     selection,
     shellSections,
-    startDownload,
   ]);
 
   function changeKind(next: PackageKind) {
     setKind(next);
-    setStatus(undefined);
+    setVerified(false);
+    setFlow("idle");
   }
 
   function changeOptions(next: Supplements) {
     setOptions(next);
-    setStatus(undefined);
+    setVerified(false);
+    setFlow("idle");
   }
 
   const files =
@@ -747,10 +839,10 @@ function RunEvidence({
             <button
               type="button"
               className="button button-primary"
-              disabled={blocked || pending}
-              onClick={() => void startDownload()}
+              disabled={actionIntent === "busy"}
+              onClick={runPrimary}
             >
-              {downloadLabel}
+              {actionLabel}
             </button>
           )}
         </div>
@@ -777,7 +869,12 @@ function RunEvidence({
               className="studio-export-readiness-run"
               data-shell={shellSections || undefined}
             >
-              <RunSelector selection={selection} run={run} readiness />
+              <RunSelector
+                selection={selection}
+                run={run}
+                disabled={pending}
+                readiness
+              />
               <span className="ui-label">
                 Math <code>{math}</code>
               </span>
@@ -785,27 +882,38 @@ function RunEvidence({
                 <button
                   type="button"
                   className="button button-primary"
-                  disabled={blocked || pending}
-                  onClick={() => void startDownload()}
+                  disabled={actionIntent === "busy"}
+                  onClick={runPrimary}
                 >
-                  {downloadLabel}
+                  {actionLabel}
                 </button>
               )}
             </div>
           )}
           <ReadinessChecks
             review={review}
-            draftSave={draftSave}
-            integrity={status && !status.failed ? "passed" : "skipped"}
+            verdict={verdict}
+            integrity={verified ? "passed" : "skipped"}
             onInspectPackage={() => setView("Package")}
             onReviewMissing={() => openStage("generate")}
+            onGenerate={
+              actionIntent === "generate"
+                ? undefined
+                : () => openStage("generate")
+            }
           />
-          {pending && (
-            <p role="status">The server is checking the serialized package.</p>
-          )}
-          {status && (
-            <p role={status.failed ? "alert" : "status"}>{status.message}</p>
-          )}
+        </div>
+      )}
+      {!readiness && mismatch && comparison.match !== "checking" && (
+        <div className="ui-panel studio-export-mismatch" role="status">
+          <MismatchFact
+            mismatch={mismatch}
+            onGenerate={
+              actionIntent === "generate"
+                ? undefined
+                : () => openStage("generate")
+            }
+          />
         </div>
       )}
       {view === "Package" && (
@@ -813,10 +921,8 @@ function RunEvidence({
           <PackageStatus
             review={review}
             kind={kind}
-            pending={pending}
-            status={status}
-            saveReason={draftSave?.reason}
-            onRetry={() => void startDownload()}
+            pending={flow === "checking"}
+            save={verdict.save}
             onReadiness={() => setView("Readiness")}
             onGenerate={() => openStage("generate")}
           />
@@ -893,34 +999,17 @@ function RunEvidence({
           replayState={replayState}
         />
       )}
-      {view === "Round replay" && (pending || status || blocked) && (
-        <PackageStatus
-          review={review}
-          kind={kind}
-          pending={pending}
-          status={status}
-          saveReason={draftSave?.reason}
-          onRetry={() => void startDownload()}
-          onReadiness={() => setView("Readiness")}
-          onGenerate={() => openStage("generate")}
-        />
-      )}
-      <div className="studio-export-draft-notice">
-        {input === undefined ? (
-          <p className="studio-preview-card" role="status">
-            Checking this run against the current draft…
-          </p>
-        ) : (
-          <DraftNotice
-            draft={draft}
-            frozen={{
-              mathHash: review.mathHash,
-              payoutPlan:
-                input?.mathHash === review.mathHash ? input.payoutPlan : null,
-            }}
+      {view === "Round replay" &&
+        (verdict.save || review.blocked[kind] !== null) && (
+          <PackageStatus
+            review={review}
+            kind={kind}
+            pending={flow === "checking"}
+            save={verdict.save}
+            onReadiness={() => setView("Readiness")}
+            onGenerate={() => openStage("generate")}
           />
         )}
-      </div>
       {view !== "PAR sheet" && (
         <StageInspector
           title={

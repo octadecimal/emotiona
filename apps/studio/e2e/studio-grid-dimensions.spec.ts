@@ -1092,7 +1092,7 @@ test("renders dynamic PaylineHeatmap and EventInspector in Analyze and reports e
   // 2. Export: readiness reports eligible verification
   await openStage(page, "Export");
   await expect(
-    page.getByRole("heading", { name: "Verified", exact: true }),
+    page.getByRole("heading", { name: "Verified for an earlier plan" }),
   ).toBeVisible({ timeout: 15_000 });
   await expect(page.getByText("Mandatory checks passed.")).toBeVisible();
   await expect(page.getByText("100% of planned payouts covered")).toBeVisible();

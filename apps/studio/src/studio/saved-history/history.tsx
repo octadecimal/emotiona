@@ -1,12 +1,17 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import type { ComponentType } from "react";
 import { createPortal } from "react-dom";
-import { GamesError } from "../../games/client";
+import {
+  GamesError,
+  isGameArchivedError,
+  isGameNotFoundError,
+} from "../../games/client";
 import { encodeEditor, operationId } from "../../games/revision-client";
 import type { LibraryClient } from "../../library/client";
 import { PersonalLibrary } from "../../library/library";
 import { useStudioValue } from "../../model/draft";
 import type { LinesDraft } from "../../model/lines-draft";
+import type { DraftSaveOutcome } from "../../model/registry";
 import { FieldError } from "../../stage-kit/field-error";
 import type { PreviewHistoryProps } from "../host";
 import type { RunHistoryProps } from "../run-history";
@@ -102,6 +107,7 @@ export function SavedHistory({
     stableLifecycleOpId,
     clearLifecycleRetry,
     doWork,
+    inFlight,
     save,
     saveEditsAsNewGame,
     submit,
@@ -140,7 +146,11 @@ export function SavedHistory({
     if (gameId) remember(revisionPreference(owner, gameId), value);
   }
 
-  useReportDraftConflict(conflict || recoveryMode !== null, error);
+  useReportDraftConflict(
+    conflict || recoveryMode !== null,
+    error,
+    recoveryMode ?? undefined,
+  );
 
   const currentParts = comparison ? parts(current) : null;
   const compared = comparison ? parts(comparison.value) : null;
@@ -167,25 +177,54 @@ export function SavedHistory({
 
   useLayoutEffect(() => {
     if (!draftSaveRequest) return;
-    draftSaveRequest.current = (onReview) => {
-      if (busy || draft.pending.get()) return;
-      if (saveDisabled) {
-        onReview();
-        return;
+    draftSaveRequest.current = async (onReview) => {
+      // An autosave may be in flight. Wait, then ask again with what it left.
+      const running = inFlight.current;
+      if (running) {
+        await running;
+        await new Promise((resolve) => setTimeout(resolve));
+        return draftSaveRequest.current?.(onReview) ?? "failed";
       }
-      void doWork(async () => {
+      if (saved && !draft.dirty.get() && !conflict && !recoveryMode)
+        return "saved";
+      if (saveDisabled || draft.pending.get()) {
+        onReview();
+        return "review";
+      }
+      let outcome: DraftSaveOutcome = "failed";
+      await doWork(async () => {
         try {
           await save();
+          outcome = "saved";
         } catch (error) {
-          onReview();
+          if (
+            isGameArchivedError(error) ||
+            isGameNotFoundError(error) ||
+            (error instanceof GamesError &&
+              error.code === "game_revision_conflict")
+          ) {
+            outcome = "review";
+            onReview();
+          }
           throw error;
         }
       });
+      return outcome;
     };
     return () => {
       draftSaveRequest.current = null;
     };
-  }, [busy, doWork, draft, draftSaveRequest, save, saveDisabled]);
+  }, [
+    conflict,
+    doWork,
+    draft,
+    draftSaveRequest,
+    inFlight,
+    recoveryMode,
+    save,
+    saveDisabled,
+    saved,
+  ]);
   const savedStatusText = saved
     ? recoveryMode === "archived"
       ? "Archived elsewhere"

@@ -1682,7 +1682,7 @@ describe("SavedHistory in-draft lifecycle and cross-tab recovery", () => {
               <button
                 type="button"
                 disabled={draftSave.disabled}
-                onClick={draftSave.save}
+                onClick={() => void draftSave.save()}
               >
                 Save from Readiness
               </button>

@@ -1,6 +1,6 @@
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { Fragment } from "react";
+import { Fragment, useLayoutEffect } from "react";
 import type { ComponentType, ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createDraftRuns, DraftRunsProvider } from "../runs/draft-runs";
@@ -10,7 +10,9 @@ import { decodeLinesDraft } from "../model/lines-draft";
 import type { LinesDraft } from "../model/lines-draft";
 import { orchardLines } from "../model/lines-starter";
 import type { Stage, StudioRegistry, StudioSource } from "../model/registry";
-import { StudioShell } from "../studio/shell";
+import { StudioShell, useDraftMenuLayout } from "../studio/shell";
+import { useReportDraftConflict } from "../studio/shell/draft-menu";
+import { currentRunDraft, readRunDraft } from "../runs/draft-identity";
 import { phoneMediaQuery } from "../stage-kit/sticky-chrome";
 import { themePresets, withThemeKit } from "../model/theme-kit";
 import type { TourStepContext } from "../stage-kit/signals";
@@ -100,6 +102,29 @@ function setPhoneViewport(phone: boolean) {
       dispatchEvent: () => true,
     }),
   });
+}
+
+vi.mock("../runs/draft-identity", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("../runs/draft-identity")>();
+  return {
+    currentRunDraft: vi.fn(actual.currentRunDraft),
+    readRunDraft: vi.fn(actual.readRunDraft),
+  };
+});
+
+/** A game menu that answers Save and download with `save`. */
+function FakeSave({ save }: { save: () => Promise<"saved" | "failed"> }) {
+  const { draftSaveRequest } = useDraftMenuLayout();
+  useLayoutEffect(() => {
+    if (draftSaveRequest) draftSaveRequest.current = save;
+  });
+  return null;
+}
+
+function FakeConflict() {
+  useReportDraftConflict(true, "Saved elsewhere.");
+  return null;
 }
 
 function makeReadiness(overrides: Partial<Readiness> = {}): Readiness {
@@ -321,6 +346,7 @@ function renderExportShell(
     "base",
   ),
   wrapper: ComponentType<{ children: ReactNode }> = Fragment,
+  savedHistory?: ReactNode,
 ) {
   const draft = existingDraft;
   const source: StudioSource = {
@@ -345,7 +371,7 @@ function renderExportShell(
     },
     playtest: () => <p>Playtest workspace</p>,
   };
-  const renderElement = (stage: Stage = "export") => (
+  const renderElement = (stage: Stage = "export", saved = false) => (
     <StudioShell
       available={["generate", "export"]}
       draft={draft}
@@ -356,6 +382,8 @@ function renderExportShell(
       visible
       onStage={onStage}
       exitButton={null}
+      saved={saved}
+      {...(savedHistory ? { savedHistory } : {})}
     />
   );
   return { ...render(renderElement(), { wrapper }), draft, renderElement };
@@ -521,11 +549,55 @@ describe("Export single right-rail, Readiness split, Package cards, and SVG Roun
       await screen.findByRole("heading", { name: "Invalid" }),
     ).toBeVisible();
     expect(screen.getByText("Both package types are blocked.")).toBeVisible();
-    const downloadBtn = screen.getByRole("button", {
-      name: "Verify and download",
-    });
-    expect(downloadBtn).toBeDisabled();
-    expect(downloadBtn).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: "Verify and download" }),
+    ).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Go to Generate" }),
+    ).toBeEnabled();
+  });
+
+  it.each([
+    { outcome: "saved", label: "Verify and download", downloads: 1 },
+    { outcome: "failed", label: "Save and download", downloads: 0 },
+  ] as const)(
+    "saves before downloading and stops when the save $outcome",
+    async ({ outcome, downloads }) => {
+      const save = vi.fn(() => Promise.resolve(outcome));
+      function FakeHistory() {
+        const { draftSaveRequest } = useDraftMenuLayout();
+        useLayoutEffect(() => {
+          if (draftSaveRequest) draftSaveRequest.current = save;
+        });
+        return null;
+      }
+      const user = userEvent.setup();
+      renderExportShell(vi.fn(), undefined, Fragment, <FakeHistory />);
+      await screen.findByText("Save to download");
+      await user.click(
+        screen.getByRole("button", { name: "Save and download" }),
+      );
+      expect(save).toHaveBeenCalledOnce();
+      expect(mocks.downloadPackage).toHaveBeenCalledTimes(downloads);
+      if (outcome === "failed") {
+        expect(screen.getByText("The draft did not save")).toBeVisible();
+      } else {
+        expect(screen.getByText("Package download started")).toBeVisible();
+      }
+    },
+  );
+
+  it("keeps the save and offers a retry when the check fails", async () => {
+    mocks.downloadPackage.mockRejectedValueOnce(new Error("offline"));
+    const user = userEvent.setup();
+    renderExportShell();
+    await screen.findByRole("heading", { name: "Verified" });
+    await user.click(
+      screen.getByRole("button", { name: "Verify and download" }),
+    );
+    expect(screen.getByText("The package did not download")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Retry download" }));
+    expect(screen.getByText("Package download started")).toBeVisible();
   });
 
   it("passes the natural-limit check when the retained maximum exceeds the threshold", async () => {
@@ -574,8 +646,8 @@ describe("Export single right-rail, Readiness split, Package cards, and SVG Roun
         maximum === null ? "No retained rounds" : /cap/u,
       );
       expect(
-        screen.getByRole("button", { name: "Verify and download" }),
-      ).toBeDisabled();
+        screen.getByRole("button", { name: "Go to Generate" }),
+      ).toBeEnabled();
     },
   );
 
@@ -935,7 +1007,7 @@ describe("Export single right-rail, Readiness split, Package cards, and SVG Roun
       expect.any(AbortSignal),
     );
 
-    // Transitioning null -> run preserves PAR sheet tab, switches to Run PAR sheet, and keeps DraftNotice mounted.
+    // Transitioning null -> run preserves PAR sheet tab, switches to Run PAR sheet.
     mocks.selection = {
       owner: "test",
       current: sampleRun,
@@ -967,9 +1039,6 @@ describe("Export single right-rail, Readiness split, Package cards, and SVG Roun
     expect(
       screen.getByRole("complementary", { name: "PAR sheet export" }),
     ).toBeVisible();
-    expect(
-      document.querySelector(".studio-export-draft-notice"),
-    ).not.toBeNull();
 
     // Transitioning run -> null while on PAR sheet preserves PAR sheet and returns to Draft spec.
     mocks.selection = {
@@ -1081,5 +1150,190 @@ describe("Export single right-rail, Readiness split, Package cards, and SVG Roun
     expect(runLink).toHaveAttribute("href", "/verify");
     expect(runLink).toHaveAttribute("target", "_blank");
     expect(runLink).toHaveAttribute("rel", "noopener noreferrer");
+  });
+
+  const press = (user: ReturnType<typeof userEvent.setup>, name: string) =>
+    user.click(screen.getByRole("button", { name }));
+  const edit = (draft: ReturnType<typeof renderExportShell>["draft"]) =>
+    act(() => {
+      draft.edit("Edit", (value) => ({ ...value }));
+    });
+
+  it("does not download when the draft is edited during the save", async () => {
+    let finish: (outcome: "saved") => void = () => {};
+    const save = () =>
+      new Promise<"saved">((resolve) => {
+        finish = resolve;
+      });
+    const user = userEvent.setup();
+    const { draft } = renderExportShell(
+      vi.fn(),
+      undefined,
+      Fragment,
+      <FakeSave save={save} />,
+    );
+    await screen.findByText("Save to download");
+    await press(user, "Save and download");
+    edit(draft);
+    await act(async () => {
+      finish("saved");
+      await Promise.resolve();
+    });
+    expect(mocks.downloadPackage).not.toHaveBeenCalled();
+    expect(
+      screen.getByRole("button", { name: "Save and download" }),
+    ).toBeEnabled();
+  });
+
+  it("does not claim a save after an edit during a failed check", async () => {
+    let fail: (error: Error) => void = () => {};
+    mocks.downloadPackage.mockReturnValueOnce(
+      new Promise<void>((_, reject) => {
+        fail = reject;
+      }),
+    );
+    const user = userEvent.setup();
+    const { draft } = renderExportShell();
+    await screen.findByRole("heading", { name: "Verified" });
+    await press(user, "Verify and download");
+    edit(draft);
+    await act(async () => {
+      fail(new Error("offline"));
+      await Promise.resolve();
+    });
+    expect(screen.queryByText("The package did not download")).toBeNull();
+  });
+
+  it("forgets the reopened archive when the package changes", async () => {
+    const user = userEvent.setup();
+    renderExportShell();
+    await screen.findByRole("heading", { name: "Verified" });
+    await press(user, "Verify and download");
+    expect(screen.getByText("Archive reopened")).toBeVisible();
+    await user.click(screen.getByRole("checkbox", { name: "Math report" }));
+    expect(screen.getByText("Checked on download")).toBeVisible();
+    await press(user, "Verify and download");
+    mocks.downloadPackage.mockRejectedValueOnce(new Error("offline"));
+    await press(user, "Verify and download");
+    expect(screen.getByText("Checked on download")).toBeVisible();
+  });
+
+  it("reviews a pending edit without saved history", async () => {
+    const { draft } = renderExportShell();
+    await screen.findByRole("heading", { name: "Verified" });
+    act(() => {
+      draft.setPendingEdit({
+        stage: "generate",
+        name: "setting",
+        inInspector: false,
+        discard: { label: "Discard", run: () => {} },
+      });
+    });
+    expect(screen.getByRole("button", { name: "Review edit" })).toBeEnabled();
+  });
+
+  it("disables the phone run selector while checking", async () => {
+    setPhoneViewport(true);
+    mocks.downloadPackage.mockReturnValueOnce(new Promise<void>(() => {}));
+    const user = userEvent.setup();
+    renderExportShell();
+    await screen.findByRole("heading", { name: "Verified" });
+    await press(user, "Verify and download");
+    for (const select of screen.getAllByRole("combobox", {
+      name: "Generation run",
+    }))
+      expect(select).toBeDisabled();
+  });
+
+  it("offers the save conflict before anything else", async () => {
+    renderExportShell(vi.fn(), undefined, Fragment, <FakeConflict />);
+    expect(
+      await screen.findByRole("button", { name: "Review save conflict" }),
+    ).toBeEnabled();
+  });
+
+  it("sees an undo, autosave and redo made during the check", async () => {
+    let fail: (error: Error) => void = () => {};
+    mocks.downloadPackage.mockReturnValueOnce(
+      new Promise<void>((_, reject) => {
+        fail = reject;
+      }),
+    );
+    const user = userEvent.setup();
+    const { draft } = renderExportShell();
+    edit(draft);
+    act(() => {
+      draft.markSaved(draft.revision.get().value);
+    });
+    await screen.findByRole("heading", { name: "Verified" });
+    await press(user, "Verify and download");
+    act(() => {
+      draft.undo();
+      draft.markSaved(draft.revision.get().value);
+      draft.redo();
+    });
+    await act(async () => {
+      fail(new Error("offline"));
+      await Promise.resolve();
+    });
+    expect(screen.queryByText("The package did not download")).toBeNull();
+  });
+
+  it("does not bring back a failed save after a later one", async () => {
+    const save = () => Promise.resolve("failed" as const);
+    const user = userEvent.setup();
+    const { rerender, renderElement } = renderExportShell(
+      vi.fn(),
+      undefined,
+      Fragment,
+      <FakeSave save={save} />,
+    );
+    await screen.findByText("Save to download");
+    await press(user, "Save and download");
+    expect(screen.getByText("The draft did not save")).toBeVisible();
+    rerender(renderElement("export", true));
+    rerender(renderElement("export", false));
+    expect(screen.queryByText("The draft did not save")).toBeNull();
+  });
+
+  it("matches the run again when an edit is undone", async () => {
+    const frozen = { mathHash: "a".repeat(64), payoutPlan: "plan" };
+    const draft = createStudioDraft(
+      decodeLinesDraft(orchardLines),
+      decodeLinesDraft,
+      "base",
+    );
+    const initial = draft.revision.get().value;
+    const actual = vi.mocked(currentRunDraft).getMockImplementation()!;
+    const read = vi.mocked(readRunDraft).getMockImplementation()!;
+    vi.mocked(readRunDraft).mockReturnValue(frozen);
+    vi.mocked(currentRunDraft).mockImplementation((value) =>
+      Promise.resolve(
+        value === initial ? frozen : { ...frozen, payoutPlan: "other" },
+      ),
+    );
+    mocks.readGenerationInput.mockResolvedValue({
+      digest: sampleRun.inputDigest,
+      data: {},
+    });
+    mocks.reviewRun.mockResolvedValue(
+      makeReadiness({ mathHash: frozen.mathHash }),
+    );
+    try {
+      renderExportShell(vi.fn(), draft);
+      await screen.findByRole("heading", { name: "Verified" });
+      await screen.findByText(/Matches your draft/u);
+      edit(draft);
+      await screen.findByRole("heading", {
+        name: "Verified for an earlier plan",
+      });
+      act(() => {
+        draft.undo();
+      });
+      await screen.findByText(/Matches your draft/u);
+    } finally {
+      vi.mocked(currentRunDraft).mockImplementation(actual);
+      vi.mocked(readRunDraft).mockImplementation(read);
+    }
   });
 });

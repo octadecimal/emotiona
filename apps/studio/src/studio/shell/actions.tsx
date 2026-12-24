@@ -146,7 +146,8 @@ export function resolveStageActions<Draft>(
     hasStagePendingRecovery(registry, props)
   )
     return actions;
-  const disabled = (action: StageAction) => ({ ...action, disabled: true });
+  const disabled = (action: StageAction) =>
+    action.whilePending ? action : { ...action, disabled: true };
   const result: StageActions = {
     ...actions,
     primary: disabled(actions.primary),
@@ -353,6 +354,7 @@ function ActionSlot({
           running ? "button button-secondary" : "button button-primary"
         }
         data-tour={primary.tourId}
+        aria-describedby={primary.describedBy}
         disabled={primary.disabled}
         onClick={() => onAction(primary)}
       >

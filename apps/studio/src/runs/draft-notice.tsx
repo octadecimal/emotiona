@@ -69,15 +69,17 @@ export function useRunDraftStatus(
 
 export type RunMatch = "checking" | "matches" | "changed" | "unconfirmed";
 
+export type RunChange = "math" | "plan";
+
 /**
  * How a run's frozen draft compares with every committed edit since. `frozen`
  * is undefined until the run is read, and null when it cannot be read. While a
  * new edit resolves, the previous one stands, so controls do not flicker.
  */
-export function useRunMatch(
+export function useRunComparison(
   value: LinesDraft | null | undefined,
   frozen: RunDraftIdentity | null | undefined,
-): RunMatch {
+): { match: RunMatch; change?: RunChange } {
   const [current, setCurrent] = useState<{
     identity: RunDraftIdentity | null;
   }>();
@@ -102,25 +104,17 @@ export function useRunMatch(
       active = false;
     };
   }, [wanted]);
-  if (frozen === null) return "unconfirmed";
-  if (!frozen || !current) return "checking";
+  if (frozen === null) return { match: "unconfirmed" };
+  if (!frozen || !current) return { match: "checking" };
   const { changed, matches } = comparison(current.identity, frozen);
-  return changed ? "changed" : matches ? "matches" : "unconfirmed";
+  if (!changed) return { match: matches ? "matches" : "unconfirmed" };
+  const math = current.identity?.mathHash !== frozen.mathHash;
+  return { match: "changed", change: math ? "math" : "plan" };
 }
 
-export function DraftNotice({
-  draft,
-  frozen,
-}: {
-  draft: EditorProps<LinesDraft>["draft"];
-  frozen: RunDraftIdentity | null;
-}) {
-  const result = useRunDraftStatus(draft, frozen);
-  return (
-    <p className="studio-preview-card" role="status">
-      {result.message}
-      {result.changed &&
-        " Review and replay use the frozen run. Generate again to use the current draft."}
-    </p>
-  );
+export function useRunMatch(
+  value: LinesDraft | null | undefined,
+  frozen: RunDraftIdentity | null | undefined,
+): RunMatch {
+  return useRunComparison(value, frozen).match;
 }

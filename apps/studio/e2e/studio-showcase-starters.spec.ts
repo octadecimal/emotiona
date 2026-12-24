@@ -303,11 +303,8 @@ async function verifyExportReadiness(
   if (options?.downloadAndVerify) {
     const { info, archiveName } = options.downloadAndVerify;
     await button(page, "Readiness").click();
-    const checks = page.locator('[data-tour="export-checks"]');
-    const action = button(page, "Verify and download");
-    await expect(checks.getByText("Draft not saved")).toBeVisible();
-    await expect(action).toBeDisabled();
-    await checks.getByRole("button", { name: "Save", exact: true }).click();
+    const action = button(page, "Save and download");
+    await expect(page.getByText("Save to download")).toBeVisible();
     await expect(action).toBeEnabled();
     const [download] = await Promise.all([
       page.waitForEvent("download", { timeout: 30_000 }),

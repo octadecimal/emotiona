@@ -350,9 +350,7 @@ test("fits, forks, resumes, sweeps and exports the original feature run", async 
   }
   await expect(exportRun).toHaveValue(id);
   await expect(page.getByText("Mandatory checks passed.")).toBeVisible();
-  await expect(
-    page.getByText(/frozen evidence differs from the current draft’s game/u),
-  ).toBeVisible();
+  await expect(page.getByText("Math changed since this run")).toBeVisible();
   expect(new URL(page.url()).searchParams.get("studio-draft")).toBe(fork);
   await button(page, "Round replay").click();
   const stream = page.getByRole("group", { name: "Event stream" });

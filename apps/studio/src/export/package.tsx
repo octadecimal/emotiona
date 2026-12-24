@@ -1,4 +1,3 @@
-import { ErrorState } from "../stage-kit/error-state";
 import { Skeleton } from "../stage-kit/skeleton";
 import type { SavedGenerationRun } from "../runs/selection";
 import { useDisplayFormatters } from "../preferences/format";
@@ -13,6 +12,7 @@ import {
   type Supplements,
 } from "./client";
 import { JsonPreview, RoundFile } from "./round";
+import type { VerdictRow } from "./verdict";
 
 type PackageFile = {
   name: string;
@@ -325,68 +325,51 @@ export function PackageStatus({
   review,
   kind,
   pending,
-  status,
-  saveReason,
-  onRetry,
+  save,
   onReadiness,
   onGenerate,
 }: {
   review: Readiness;
   kind: PackageKind;
   pending: boolean;
-  status: { message: string; failed: boolean } | undefined;
-  saveReason: string | undefined;
-  onRetry: () => void;
+  /** What the verdict's save row reports, so both say the same thing. */
+  save: VerdictRow | undefined;
   onReadiness: () => void;
   onGenerate: () => void;
 }) {
   const reason = review.blocked.development;
   const development = review.blocked.verified !== null;
-  if (!pending && !reason && !saveReason && status?.failed) {
-    return (
-      <ErrorState
-        title="The package did not download"
-        description={status.message}
-        details={status.message}
-        onRetry={onRetry}
-      />
-    );
-  }
+  const done = save?.tone === "passed";
+  const waiting = save && !done && !pending;
   const mark = pending
     ? null
-    : reason || status?.failed
+    : reason
       ? "failed"
-      : saveReason || development
-        ? "attention"
-        : "passed";
+      : save
+        ? save.tone
+        : development
+          ? "attention"
+          : "passed";
   const title = pending
     ? "Verifying package…"
     : reason
       ? "Both package types are blocked"
-      : saveReason
-        ? "Draft not saved"
-        : status?.failed
-          ? "The package did not download"
-          : status
-            ? "Package download started"
-            : development
-              ? "Development only"
-              : "All required checks passed";
+      : save
+        ? save.title
+        : development
+          ? "Development only"
+          : "All required checks passed";
   const details = pending
     ? "The server is checking the serialized package."
     : (reason ??
-      saveReason ??
-      (status?.failed
-        ? status.message
-        : status
-          ? `emotiona-rounds.tar · ${kind === "verified" ? "Verified" : "Development"}`
-          : development
-            ? "The manifest discloses any distinct-seed shortfall."
-            : "The server verifies and reopens the archive before download."));
+      save?.detail ??
+      (development
+        ? "The manifest discloses any distinct-seed shortfall."
+        : `The server verifies and reopens the ${kind === "verified" ? "Verified" : "Development"} archive before download.`));
   return (
     <section className="ui-panel studio-export-package-status">
       <div
-        role={reason || status?.failed ? "alert" : "status"}
+        role={reason || save?.tone === "failed" ? "alert" : "status"}
         className="studio-export-package-status-message"
       >
         {mark && <StatusIcon status={mark} />}
@@ -403,7 +386,7 @@ export function PackageStatus({
         />
       )}
       {!pending &&
-        (reason || saveReason ? (
+        (reason || waiting ? (
           <button
             type="button"
             className="button button-secondary"
@@ -411,7 +394,7 @@ export function PackageStatus({
           >
             Open Readiness
           </button>
-        ) : status ? (
+        ) : done ? (
           <a
             className="button button-secondary"
             href="/verify"

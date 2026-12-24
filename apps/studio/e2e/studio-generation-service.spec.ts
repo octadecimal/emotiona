@@ -369,8 +369,8 @@ test("reviews live runs, replays a round and downloads eligible packages", async
   await expect(page.getByText("Both package types are blocked.")).toBeVisible();
   await expect(page.getByText(/\d+ uncovered payouts?/u)).toBeVisible();
   await expect(
-    page.getByRole("button", { name: "Verify and download" }),
-  ).toBeDisabled();
+    page.getByRole("button", { name: "Go to Generate" }),
+  ).toBeEnabled();
   expect(
     (await requestPackage(page, owner, uncovered, "development")).status,
   ).toBe(422);
@@ -796,13 +796,15 @@ test("keeps excluded natural observations out of generation and package weights"
   ).toBeVisible();
   await openStage(page, "Export");
   await expect(page.getByText("Mandatory checks passed.")).toBeVisible();
-  const checks = page.locator('[data-tour="export-checks"]');
-  await expect(checks.getByText("Draft not saved")).toBeVisible();
+  await expect(page.getByText("This game has never been saved.")).toBeVisible();
+  await Promise.all([
+    page.waitForEvent("download", { timeout: 30_000 }),
+    page.getByRole("button", { name: "Save and download" }).click(),
+  ]);
+  await closePhonePanelSheet(page);
   await expect(
     page.getByRole("button", { name: "Verify and download" }),
-  ).toBeDisabled();
-  await checks.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(checks.getByText("Draft not saved")).toBeHidden();
+  ).toBeEnabled();
   await page.getByRole("button", { name: "Package", exact: true }).click();
   const code = page.locator(".studio-export-code");
   const files = page.getByRole("group", { name: "Package files" });

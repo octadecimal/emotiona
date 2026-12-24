@@ -45,7 +45,7 @@ import { WagerModeSwitcher } from "../stage-kit/wager-mode-switcher";
 import { WAGER_MODES_UI_ENABLED } from "../model/wager-modes";
 import { WorkflowHelp } from "./workflow-help";
 import type { ShellAccountActions } from "./shell/account-menu";
-import { DraftMenu } from "./shell/draft-menu";
+import { DraftMenu, type DraftSaveRequest } from "./shell/draft-menu";
 import {
   UnsavedWorkWarning,
   useRegisteredIssueCount,
@@ -222,18 +222,24 @@ export function StudioShell<Draft>({
     playtestReturnScrollRef,
     wasPlaytestOpenRef,
   } = usePlaytestSurfaceState(registry);
-  const [conflictState, setConflictState] = useState({
-    conflict: false,
-    message: "",
-  });
+  const [conflictState, setConflictState] = useState<{
+    conflict: boolean;
+    message: string;
+    gone?: "archived" | "deleted" | undefined;
+  }>({ conflict: false, message: "" });
 
-  const reportConflict = useCallback((conflict: boolean, message: string) => {
-    setConflictState((previous) =>
-      previous.conflict === conflict && previous.message === message
-        ? previous
-        : { conflict, message },
-    );
-  }, []);
+  const reportConflict = useCallback(
+    (conflict: boolean, message: string, gone?: "archived" | "deleted") => {
+      setConflictState((previous) =>
+        previous.conflict === conflict &&
+        previous.message === message &&
+        previous.gone === gone
+          ? previous
+          : { conflict, message, gone },
+      );
+    },
+    [],
+  );
 
   const panelAvailable = (id: Panel) =>
     registry.panelCapabilities?.[id]?.every((capability) =>
@@ -427,15 +433,36 @@ export function StudioShell<Draft>({
     setPreferencesOpen,
   });
 
-  const draftSaveRequest = useRef<((onReview: () => void) => void) | null>(
-    null,
-  );
-  const requestDraftSave = useCallback(() => {
-    if (draft.pending.get()) return;
+  const draftSaveRequest = useRef<DraftSaveRequest | null>(null);
+  const requestDraftSave = useCallback(async () => {
     const review = () => setDraftMenuOpen(true);
-    if (draftSaveRequest.current) draftSaveRequest.current(review);
-    else review();
+    if (!draft.pending.get() && draftSaveRequest.current)
+      return draftSaveRequest.current(review);
+    review();
+    return "review" as const;
   }, [draft]);
+  const draftBlocker: EditorProps<Draft>["draftBlocker"] =
+    !sandbox && savedHistory && conflictState.conflict
+      ? {
+          kind: conflictState.gone ?? "conflict",
+          reason:
+            conflictState.gone === "archived"
+              ? "This game is archived"
+              : conflictState.gone === "deleted"
+                ? "This game was deleted"
+                : "Changed in another tab",
+          open: () => setDraftMenuOpen(true),
+        }
+      : pending
+        ? {
+            kind: "pending",
+            reason: `Unapplied ${pendingEdit?.name ?? "edit"}`,
+            open: () => {
+              if (pendingEdit) handleRejectedPendingEdit(pendingEdit);
+              else if (pendingStage) onStage(pendingStage);
+            },
+          }
+        : undefined;
 
   const baseEditorProps: EditorProps<Draft> = {
     draft,
@@ -445,6 +472,7 @@ export function StudioShell<Draft>({
     openStage,
     ...(registry.playtest ? { openPlaytest } : {}),
     gameTitle: source.name,
+    ...(draftBlocker ? { draftBlocker } : {}),
     ...(!sandbox && savedHistory && (!saved || dirty || conflictState.conflict)
       ? {
           draftSave: {
@@ -453,6 +481,7 @@ export function StudioShell<Draft>({
               : saved
                 ? "Unsaved changes"
                 : "Draft not saved",
+            neverSaved: !saved,
             disabled: pending,
             save: requestDraftSave,
           },

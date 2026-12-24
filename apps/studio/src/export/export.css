@@ -342,15 +342,6 @@
   color: var(--color-warning);
 }
 
-/* Compact draft comparison notice */
-
-.studio-export-draft-notice > .studio-preview-card {
-  padding: 9px 12px;
-  background: var(--color-card);
-  color: var(--color-muted);
-  font-size: var(--text-label);
-}
-
 /* PAR sheet workspace & export inspector */
 
 .studio-par-sheet {
@@ -430,14 +421,6 @@
 
 .studio-par-body {
   min-width: 0;
-}
-
-@media (width > 640px) {
-  .studio-export-flow:has(.studio-export-draft-notice) .studio-par-body {
-    max-block-size: max(240px, calc(100dvh - 336px));
-    overflow-y: auto;
-    scrollbar-gutter: stable;
-  }
 }
 
 .studio-par-stack {
@@ -1242,6 +1225,14 @@
   .studio-export-event-panel .studio-export-events {
     position: static;
     max-height: 360px;
+  }
+}
+
+@media (width > 640px) {
+  .studio-export-flow[data-run] .studio-par-body {
+    max-block-size: max(240px, calc(100dvh - 336px));
+    overflow-y: auto;
+    scrollbar-gutter: stable;
   }
 }
 

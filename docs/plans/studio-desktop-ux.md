@@ -530,36 +530,18 @@ Home still returns a game to Draft once its results expire. Saying “expired”
 
 ### Slice 29: An Export verdict that agrees with its button
 
-- **Status:** in progress
+- **Status:** merged in #575
 - **Merge:** on green
 
-Picked for a build by the user on Dec 24, 2026. The user delegated the open choices that day. The [Readiness mockup](mockups/studio-desktop-ux/29.html) is the result; its figures are sample data.
+One Readiness verdict card holds the run's checks, any mismatch with the draft and what the draft still needs, and its main action says the same.
 
-- One verdict card holds the story: the run’s checks as its heading, a row for a mismatch, and a row for what the draft still needs. The “Saved revision” check row and the notice at the end of the page go away.
-- The heading adds “for an earlier plan” or “for an earlier version”, and a passing run then shows the attention mark instead of the green tick. A match reads “Matches your draft.” in the subtitle. An unconfirmed match keeps the heading and mark and adds a neutral row.
-- The mismatch row offers Go to Generate unless that is already the main action. When unsaved edits meet a mismatch, the save row says the archive holds this run, not the newer edits.
-- The main action has a short reason to its left on desktop and above it in the phone dock. Review save conflict opens the game menu, and Review edit opens the pending edit. An archived or deleted game reads “This game is archived” or “This game was deleted” instead of a conflict.
-- The shell passes Export one typed blocker (conflict, archived, deleted or pending) with its reason and a callback: open the game menu, or reveal the edit as slice 30’s rejected Apply does. `resolveStageActions` disables every primary while an edit is pending, so an action must opt in to stay enabled, and only Review edit does. Slice 30’s pending notice and the shell’s conflict notice stay.
-- While the match is being checked, the heading and mark follow the checks alone and a neutral row says so. Invalid runs never say “to download”.
-- A press shows Saving…, then Verifying package…. A failed save keeps Save and download. A check that fails on the network or a server error keeps the save and offers Retry download. A verification failure still [blocks the package](../studio-design/math.md#required-checks-before-download), as today, and offers no retry. Both report in the save row, and any edit clears them.
-- Package, PAR sheet and Round replay show the same mismatch row at the top of the view, alone in a `ui-panel`, instead of the notice at the end. A match shows nothing. The Package status panel reports the same state and reason without a second primary action.
-- Keep Review missing seeds, “Both package types are blocked”, the wager mode badge and every `data-tour` target. The mockup omits the badge and targets.
+Rules:
 
-**Outcome** The verdict, its cause and the button tell one story. Observed: an unsaved draft shows “Verified · Mandatory checks passed” beside a disabled “Verify and download”. The cause is the sixth row. After the payout plan changes, the headline stays “Verified” and the notice is last on the page.
-
-**Changes for members** Build the [verdict](../../apps/studio/src/export/readiness.tsx) from three independent facts, in this order. First come the run’s own checks: Verified, Incomplete or Invalid, as now. Next comes its match with the draft, unsaved edits included. Use “for an earlier plan” when only the payout plan changed, “for an earlier version” when the math changed, and a plain note when Studio cannot confirm. Offer Generate beside it. A mismatch never blocks downloading the earlier result. Last comes what the draft still needs, as “Save to download”. The button shows the first that applies, with its reason beside it:
-
-| Condition | Action |
-| --- | --- |
-| Save conflict | Review save conflict |
-| Pending edit | Review edit |
-| Checks block the chosen package | Go to Generate. An Incomplete run can still download its Development package |
-| Never saved, or unsaved edits | Save and download |
-| Otherwise | Verify and download |
-
-Save and download needs a save that reports saved, failed or needs review, since today’s Export save returns nothing. Fix the run, package type and options when it is pressed. Download only after saved, and do not let the refresh after saving or linking cancel it. If the save fails, stop. If the check fails, keep the save and offer Retry. A download still needs a saved draft, and the [checks before download](../studio-design/math.md#required-checks-before-download) stay.
-
-**Verify** In `feature-export`, `generation-service` and `showcase-starters`, cover each action and their combinations on desktop and the phone dock, above all unsaved with a changed plan, and unsaved with Development only. Test a failed save, a conflict, a repeated click, an edit during the save, and undo back to a match. `feature-export` expects a disabled download until Save. Replace that with the combined action. Reopen the package. With 27, a first save made here must also link the run.
+- The heading adds “for an earlier plan” or “for an earlier version” with the attention mark. A match reads “Matches your draft.”, and an unconfirmed or pending match keeps the checks' heading and adds a neutral row. A mismatch never blocks downloading the earlier result.
+- The main action is the first that applies: Review save conflict (Open game menu for an archived or deleted game), Review edit, Go to Generate when checks block the package, Save and download for an unsaved draft, otherwise Verify and download. Its short reason sits beside it, or above it in the phone dock.
+- Save and download fixes the run, package type and options when pressed and downloads only after the save succeeds. A failed save or check reports in the save row, the latter offering Retry download. A verification failure still [blocks the package](../studio-design/math.md#required-checks-before-download). Any edit clears the report.
+- The shell passes Export a typed blocker with a callback. Only an action marked `whilePending` stays enabled during a pending edit.
+- Package, PAR sheet and Round replay show the mismatch row at the top, and the Package status panel repeats the save row without a second primary action.
 
 ### Slice 30: A way out of every pending edit
 
