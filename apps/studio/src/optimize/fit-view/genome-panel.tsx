@@ -70,7 +70,7 @@ export function GenomePanel({
             {
               value: "wt",
               label: model.weightLabel,
-              ...(model.weightLabel === "Free Spins weights" && {
+              ...(model.hasFeatureWeights && {
                 title: "Free Spins independent cell weights (FS Wt)",
               }),
             },

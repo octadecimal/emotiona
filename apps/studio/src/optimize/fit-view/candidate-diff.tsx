@@ -33,7 +33,8 @@ export function CandidateDiffList({
     key: string;
     symbolId?: string;
     kind: "aw" | "rl" | "wt";
-    /** Heading the row is listed under. */
+    /** Stable id the row is grouped by, and the heading shown for it. */
+    groupId: string;
     group: string;
     label: string;
     before: string;
@@ -50,6 +51,7 @@ export function CandidateDiffList({
       rows.push({
         key: "wc:cost",
         kind: "wt",
+        groupId: "cost",
         group: "Cost",
         label: `${activeWager.label} cost`,
         before: formatWagerMultiple(activeWager.cost),
@@ -65,6 +67,7 @@ export function CandidateDiffList({
         key: `aw:${a.symbolId}:${a.count}`,
         symbolId: a.symbolId,
         kind: "aw",
+        groupId: "awards",
         group: "Awards",
         label: `${symbolName(original, a.symbolId)} · ${a.count} matches`,
         before: `${before}×`,
@@ -76,6 +79,7 @@ export function CandidateDiffList({
         key: `rl:${c.reel}:${c.symbolId}`,
         symbolId: c.symbolId,
         kind: "rl",
+        groupId: "reels",
         group: "Reels",
         label: `Reel ${c.reel + 1} · ${symbolName(original, c.symbolId)}`,
         before: `${countStops(baseView.strips[c.reel] ?? [], c.symbolId)} stops`,
@@ -90,6 +94,7 @@ export function CandidateDiffList({
         key: `bw:${w.symbolId}`,
         symbolId: w.symbolId,
         kind: "wt",
+        groupId: "base-weights",
         group: "Base weights",
         label: `Base ${symbolName(original, w.symbolId)}`,
         before: `${before ?? "—"}`,
@@ -104,6 +109,7 @@ export function CandidateDiffList({
         key: `wt:${w.symbolId}`,
         symbolId: w.symbolId,
         kind: "wt",
+        groupId: "free-spins-weights",
         group: "Free Spins weights",
         label: `${symbolName(original, w.symbolId)}`,
         before: `${before ?? "—"}`,
@@ -115,6 +121,7 @@ export function CandidateDiffList({
       rows.push({
         key: `ar:${s.reel}`,
         kind: "rl",
+        groupId: "reels",
         group: "Reels",
         label: `R${s.reel + 1} strip`,
         before: `${oldLen}st`,
@@ -128,6 +135,7 @@ export function CandidateDiffList({
       rows.push({
         key: `ra:${r.ruleId}:${r.count}`,
         kind: "aw",
+        groupId: "rule-awards",
         group: "Rule",
         label: `${r.ruleId} · ${r.count} matches`,
         before: beforeAmt ? multiplier(BigInt(beforeAmt)) : "—",
@@ -142,6 +150,7 @@ export function CandidateDiffList({
         key: `gr:${w.symbolId}`,
         symbolId: w.symbolId,
         kind: "wt",
+        groupId: "refill-weights",
         group: "Refill",
         label: `Refill ${symbolName(original, w.symbolId)}`,
         before: `${before ?? "—"}`,
@@ -159,6 +168,7 @@ export function CandidateDiffList({
       rows.push({
         key: `gc:${w.actionId}:${w.amount}`,
         kind: "wt",
+        groupId: "coin-weights",
         group: "Coin",
         label: `${w.actionId} · ${multiplier(BigInt(w.amount))}`,
         before: `${before ?? "—"}`,
@@ -172,6 +182,7 @@ export function CandidateDiffList({
         rows.push({
           key: "fs:initialSpins",
           kind: "wt",
+          groupId: "free-spins-rules",
           group: "Free Spins rules",
           label: "Initial spins",
           before: `${fs.initialSpins}`,
@@ -182,6 +193,7 @@ export function CandidateDiffList({
         rows.push({
           key: "fs:retriggerSpins",
           kind: "wt",
+          groupId: "free-spins-rules",
           group: "Free Spins rules",
           label: "Retrigger spins",
           before: `${fs.retriggerSpins}`,
@@ -192,6 +204,7 @@ export function CandidateDiffList({
         rows.push({
           key: "fs:initialMultiplier",
           kind: "wt",
+          groupId: "free-spins-rules",
           group: "Free Spins rules",
           label: "Start multiplier",
           before: `${fs.initialMultiplier}×`,
@@ -202,6 +215,7 @@ export function CandidateDiffList({
         rows.push({
           key: "fs:multiplierIncrement",
           kind: "wt",
+          groupId: "free-spins-rules",
           group: "Free Spins rules",
           label: "Multiplier step",
           before: `+${fs.multiplierIncrement}×`,
@@ -228,6 +242,7 @@ export function CandidateDiffList({
             key: `m:${modeId}:aw:${a.symbolId}:${a.count}`,
             symbolId: a.symbolId,
             kind: "aw",
+            groupId: `mode:${modeId}:awards`,
             group: `${labelPrefix} awards`,
             label: `${symbolName(original, a.symbolId)} · ${a.count} matches`,
             before: `${before}×`,
@@ -239,6 +254,7 @@ export function CandidateDiffList({
             key: `m:${modeId}:rl:${c.reel}:${c.symbolId}`,
             symbolId: c.symbolId,
             kind: "rl",
+            groupId: `mode:${modeId}:reels`,
             group: `${labelPrefix} reels`,
             label: `Reel ${c.reel + 1} · ${symbolName(original, c.symbolId)}`,
             before: `${countStops(modeDraft.strips[c.reel] ?? [], c.symbolId)} stops`,
@@ -253,6 +269,7 @@ export function CandidateDiffList({
             key: `m:${modeId}:wt:${w.symbolId}`,
             symbolId: w.symbolId,
             kind: "wt",
+            groupId: `mode:${modeId}:weights`,
             group: `${labelPrefix} weights`,
             label: `${symbolName(original, w.symbolId)}`,
             before: `${before ?? "—"}`,
@@ -264,6 +281,7 @@ export function CandidateDiffList({
           rows.push({
             key: `m:${modeId}:ar:${s.reel}`,
             kind: "rl",
+            groupId: `mode:${modeId}:strips`,
             group: `${labelPrefix} strips`,
             label: `R${s.reel + 1} strip`,
             before: `${oldLen}st`,
@@ -278,6 +296,7 @@ export function CandidateDiffList({
             key: `m:${modeId}:gr:${w.symbolId}`,
             symbolId: w.symbolId,
             kind: "wt",
+            groupId: `mode:${modeId}:refill-weights`,
             group: `${labelPrefix} refill weights`,
             label: `${symbolName(original, w.symbolId)}`,
             before: `${before ?? "—"}`,
@@ -297,6 +316,7 @@ export function CandidateDiffList({
           rows.push({
             key: `m:${modeId}:gc:${w.actionId}:${w.amount}`,
             kind: "wt",
+            groupId: `mode:${modeId}:coin-weights`,
             group: `${labelPrefix} coin weights`,
             label: `${w.actionId} · ${multiplier(BigInt(w.amount))}`,
             before: `${before ?? "—"}`,
@@ -314,6 +334,7 @@ export function CandidateDiffList({
             rows.push({
               key: `m:${modeId}:fs:initialSpins`,
               kind: "wt",
+              groupId: "free-spins-rules",
               group: "Free Spins rules",
               label: "Initial spins",
               before: `${fs.initialSpins}`,
@@ -324,6 +345,7 @@ export function CandidateDiffList({
             rows.push({
               key: `m:${modeId}:fs:retriggerSpins`,
               kind: "wt",
+              groupId: "free-spins-rules",
               group: "Free Spins rules",
               label: "Retrigger spins",
               before: `${fs.retriggerSpins}`,
@@ -334,6 +356,7 @@ export function CandidateDiffList({
             rows.push({
               key: `m:${modeId}:fs:initialMultiplier`,
               kind: "wt",
+              groupId: "free-spins-rules",
               group: "Free Spins rules",
               label: "Start multiplier",
               before: `${fs.initialMultiplier}×`,
@@ -344,6 +367,7 @@ export function CandidateDiffList({
             rows.push({
               key: `m:${modeId}:fs:multiplierIncrement`,
               kind: "wt",
+              groupId: "free-spins-rules",
               group: "Free Spins rules",
               label: "Multiplier step",
               before: `+${fs.multiplierIncrement}×`,
@@ -362,6 +386,7 @@ export function CandidateDiffList({
             rows.push({
               key: `m:${modeId}:hs:initialSpins`,
               kind: "wt",
+              groupId: "hold-spin-rules",
               group: "Hold & Spin rules",
               label: "Respin count",
               before: `${hs.initialSpins}`,
@@ -372,6 +397,7 @@ export function CandidateDiffList({
             rows.push({
               key: `m:${modeId}:hs:fullGridBonus`,
               kind: "wt",
+              groupId: "hold-spin-rules",
               group: "Hold & Spin rules",
               label: "Full-grid bonus",
               before: hs.fullGridBonus
@@ -384,6 +410,7 @@ export function CandidateDiffList({
             rows.push({
               key: `m:${modeId}:hs:initialMultiplier`,
               kind: "wt",
+              groupId: "hold-spin-rules",
               group: "Hold & Spin rules",
               label: "Start multiplier",
               before: `${hs.initialMultiplier}×`,
@@ -394,6 +421,7 @@ export function CandidateDiffList({
             rows.push({
               key: `m:${modeId}:hs:multiplierIncrement`,
               kind: "wt",
+              groupId: "hold-spin-rules",
               group: "Hold & Spin rules",
               label: "Multiplier step",
               before: `+${hs.multiplierIncrement}×`,
@@ -417,6 +445,9 @@ export function CandidateDiffList({
         key: `lw:${latticeVariants.symbolId}`,
         symbolId: latticeVariants.symbolId,
         kind: "wt",
+        groupId: latticeVariants.feature
+          ? "free-spins-weights"
+          : "base-weights",
         group: latticeVariants.feature ? "Free Spins weights" : "Base weights",
         label: `${symbolName(original, latticeVariants.symbolId)} · ${latticeVariants.feature ? "Free Spins" : "Base game"} cell weight`,
         before: `${before ?? "—"}`,
@@ -432,6 +463,7 @@ export function CandidateDiffList({
         key: `law:${a.symbolId}:${a.count}`,
         symbolId: a.symbolId,
         kind: "aw",
+        groupId: "awards",
         group: "Awards",
         label: `${symbolName(original, a.symbolId)} · ${a.count} matches`,
         before: `${before}×`,
@@ -443,6 +475,7 @@ export function CandidateDiffList({
         key: `lrl:${c.reel}:${c.symbolId}`,
         symbolId: c.symbolId,
         kind: "rl",
+        groupId: "reels",
         group: "Reels",
         label: `Reel ${c.reel + 1} · ${symbolName(original, c.symbolId)}`,
         before: `${countStops(original.strips[c.reel] ?? [], c.symbolId)}`,
@@ -453,10 +486,9 @@ export function CandidateDiffList({
 
   const groups = new Map<string, typeof rows>();
   for (const row of rows) {
-    const { group } = row;
-    const entries = groups.get(group) ?? [];
+    const entries = groups.get(row.groupId) ?? [];
     entries.push(row);
-    groups.set(group, entries);
+    groups.set(row.groupId, entries);
   }
   // Keep every changed layer represented in a long comparison.
   const limit = Math.max(7, groups.size);
@@ -465,9 +497,9 @@ export function CandidateDiffList({
   return (
     <>
       <div className="opt-diff-list">
-        {[...groups].map(([group, entries]) => (
-          <div key={group}>
-            <h3 className="ui-eyebrow">{group}</h3>
+        {[...groups].map(([groupId, entries]) => (
+          <div key={groupId}>
+            <h3 className="ui-eyebrow">{entries[0]?.group}</h3>
             {entries
               .filter((row) => visible.has(row))
               .map((row) => {
@@ -482,7 +514,7 @@ export function CandidateDiffList({
                       </span>
                     )}
                     <span className="opt-dl">
-                      <span className="sr-only">{group} </span>
+                      <span className="sr-only">{row.group} </span>
                       <span>{row.label}</span>
                     </span>
                     <span className="opt-dr">

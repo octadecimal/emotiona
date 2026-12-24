@@ -71,17 +71,29 @@ export function FitView({
   const appliedRevision = useStudioValue(actions.appliedRevision);
   const appliedChampionIndex = useStudioValue(actions.appliedChampionIndex);
   const latticeResult = useStudioValue(actions.state);
-  const latticeState =
+  const latticeLive =
     latticeResult.kind === "report" &&
     latticeResult.comparison.revision !== revision
       ? { kind: "stale" as const }
       : latticeResult;
   const geneticResult = useStudioValue(actions.geneticState);
-  const geneticState =
+  const geneticLive =
     geneticResult.kind === "report" &&
     geneticResult.comparison.revision !== revision
       ? { kind: "stale" as const }
       : geneticResult;
+  const appliedResults = useStudioValue(actions.appliedResults);
+  const live = strategy === "lattice" ? latticeLive : geneticLive;
+  const isApplied =
+    appliedRevision === revision &&
+    live.kind !== "running" &&
+    live.kind !== "report";
+  // After Apply the results stay up, read-only, from the stash Undo restores.
+  const kept = isApplied ? appliedResults : undefined;
+  const latticeState =
+    kept?.lattice.kind === "report" ? kept.lattice : latticeLive;
+  const geneticState =
+    kept?.genetic.kind === "report" ? kept.genetic : geneticLive;
   const applying = useStudioValue(actions.applying);
   const payoutWarnings = useStudioValue(actions.payoutWarnings);
   const priority = useStudioValue(actions.priority);
@@ -97,6 +109,8 @@ export function FitView({
   const reducedMotion = useReducedMotion();
   const isLattice = strategy === "lattice";
   const currentDraft = revision.value;
+  // Candidates compare against the draft they were searched from.
+  const resultsDraft = kept ? kept.source.value : currentDraft;
   const targets = useMemo(() => fitTargets(currentDraft), [currentDraft]);
   const targetRtpPct = targets.rtp ? fractionNumber(targets.rtp) * 100 : null;
   const targetHitPct = fractionNumber(targets.hit) * 100;
@@ -200,7 +214,6 @@ export function FitView({
     latticeExcludedNote,
     activeBlockReason,
     weightTotal,
-    isApplied,
     canStart,
     isVerifiedGenetic,
     isStale,
@@ -231,14 +244,13 @@ export function FitView({
     viewer,
     savedGameId,
     tourHost,
-    revision,
     pending,
     scope,
     geneticScope,
     geneticConfig,
     latticeState,
     geneticState,
-    appliedRevision,
+    isApplied,
     appliedChampionIndex,
     applying,
     priority,
@@ -519,7 +531,7 @@ export function FitView({
           )}
         </div>
       )}
-      {!showResults && (
+      {!showResults && !isApplied && (
         <PrerunPanel
           draft={currentDraft}
           isLattice={isLattice}
@@ -630,7 +642,7 @@ export function FitView({
           </Leaderboard>
           {!isLattice && (
             <GenomePanel
-              draft={currentDraft}
+              draft={resultsDraft}
               scope={geneticScope}
               edits={displayedGenomeEdits}
               flashedGenes={activeFrame?.flashedGenes}
@@ -712,7 +724,7 @@ export function FitView({
           >
             {" "}
             <div className="opt-rail-body">
-              {phone && candidateTabActive && (
+              {phone && candidateTabActive && !isApplied && (
                 <button
                   type="button"
                   ref={mountApply}
@@ -727,7 +739,7 @@ export function FitView({
               )}
               {isLattice && selectedLatticeRow && activeReport ? (
                 <LatticeCandidateInspector
-                  draft={currentDraft}
+                  draft={resultsDraft}
                   rankLabel={selectedRankCode}
                   reportState={activeReport}
                   selectedRow={selectedLatticeRow}
@@ -738,7 +750,7 @@ export function FitView({
                 selectedGeneticRow &&
                 activeGeneticReport && (
                   <GeneticCandidateInspector
-                    draft={currentDraft}
+                    draft={resultsDraft}
                     rankLabel={selectedRankCode}
                     reportState={activeGeneticReport}
                     selectedRow={selectedGeneticRow}

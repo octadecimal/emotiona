@@ -54,6 +54,7 @@ export function buildGenomeTiles(
   readonly reelCount: number;
   readonly weightCount: number;
   readonly weightLabel: string;
+  readonly hasFeatureWeights: boolean;
 } {
   const support = geneticGeneSupport(draft);
   const activeWager = activeWagerMode(draft);
@@ -835,6 +836,7 @@ export function buildGenomeTiles(
     reelCount: reelTiles.length,
     weightCount: weightTiles.length,
     weightLabel,
+    hasFeatureWeights: useFeatureWeights,
   };
 }
 

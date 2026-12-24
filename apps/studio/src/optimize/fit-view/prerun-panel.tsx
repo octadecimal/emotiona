@@ -142,7 +142,7 @@ export function PrerunPanel({
             <small>
               {isLattice
                 ? "Breadth-first neighborhood"
-                : `${draft.strips.length} reels · cyclic · ${draft.paytable?.increment ?? "0.1"}× award step`}
+                : `${draft.strips.length} reels · ${draft.source === "independent" ? "independent weights" : "cyclic"} · ${draft.paytable?.increment ?? "0.1"}× award step`}
             </small>
           </dd>
         </div>

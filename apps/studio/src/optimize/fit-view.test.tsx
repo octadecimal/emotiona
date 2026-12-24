@@ -523,7 +523,8 @@ describe("FitView (Slice 3 Evolution Cockpit + Lattice coexistence)", () => {
     for (const name of [
       "Fitness convergence",
       "Population swarm",
-      "Candidates",
+      "Top champions",
+      "Ranked trials",
       "Adjusted values",
     ])
       expect(screen.queryByRole("region", { name })).not.toBeInTheDocument();
@@ -533,6 +534,44 @@ describe("FitView (Slice 3 Evolution Cockpit + Lattice coexistence)", () => {
     expect(
       document.querySelector(".studio-shell-shead .ui-chip"),
     ).toHaveTextContent("Ready");
+  });
+
+  it("does not call an independent-weight game cyclic before a run", () => {
+    renderOptimize(
+      decodeLinesDraft({ ...orchardLines, source: "independent" }),
+    );
+    const panel = screen.getByRole("region", { name: "Optimization summary" });
+    expect(panel).toHaveTextContent("independent weights");
+    expect(panel).not.toHaveTextContent("cyclic");
+  });
+
+  it("keeps the applied results in view until the session drops them", async () => {
+    const user = userEvent.setup();
+    const { draft } = renderOptimize(decodeLinesDraft(orchardFreeSpins));
+    await seedGeneticReport(draft);
+    const diffs = () =>
+      screen.getByRole("region", { name: "Candidate changes" }).textContent;
+    await screen.findByRole("region", { name: "Candidate changes" });
+    const before = diffs();
+    await user.click(screen.getByRole("button", { name: "Apply Champion A" }));
+    await screen.findByRole("button", { name: "Undo fit" });
+    const summary = () =>
+      screen.queryByRole("region", { name: "Optimization summary" });
+    expect(summary()).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("region", { name: "Top champions" }),
+    ).toBeInTheDocument();
+    expect(diffs()).toBe(before);
+    expect(
+      screen.queryByRole("button", { name: "Apply Champion A" }),
+    ).not.toBeInTheDocument();
+
+    // A new priority discards the stashed comparison, as it does for Undo.
+    act(() => fitSession(draft).setPreset("hit"));
+    expect(
+      screen.queryByRole("region", { name: "Top champions" }),
+    ).not.toBeInTheDocument();
+    expect(summary()).not.toBeInTheDocument();
   });
 
   it("carries Verified in the heading and keeps the canonical hash under Details", async () => {
