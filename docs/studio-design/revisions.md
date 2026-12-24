@@ -11,9 +11,9 @@ workspace's drafts, runs, selection and public links keep their original format.
 | `versionedDraft` | | `draftVersion`, exact `definition` source and `dependencies`. A new draft has version 0 and null source and dependencies. |
 | `saveVersionedDraft` | `operationId`, `expectedDraftVersion`, `definition` | The committed `draftVersion` and its `dependencies`. |
 | `nameRevision` | `operationId`, `expectedDraftVersion`, `name` | The new `revisionId` and the frozen `draftVersion`. |
-| `revisions` | Optional `before` cursor from `next` | Up to 20 revision summaries, newest first, and a nullable `next`. |
-| `revision` | `revisionId` | The revision summary, exact `definition` source and frozen `canonicalMath` string. |
-| `setRevisionSharing` | `operationId`, `revisionId`, `expectedVisibilityRevision`, `expectedShareVersion`, `shared` | The committed `shareVersion` and `shared` state. Sharing starts at version 0. |
+| `revisions` | Optional `before` cursor from `next` | Up to 20 revision summaries, newest first, and a nullable `next`. Each has `shareVersion`, `shared` and `showOwner`. |
+| `revision` | `revisionId` | The revision summary, exact `definition` source and frozen `canonicalMath` string. While the revision is shared with `showOwner`, also `gameTitle` and `ownerUsername`. |
+| `setRevisionSharing` | `operationId`, `revisionId`, `expectedVisibilityRevision`, `expectedShareVersion`, `shared`, optional `showOwner` | The committed `shareVersion`, `shared` and `showOwner` state. Sharing starts at version 0. |
 | `copyRevision` | `operationId`, `revisionId`, `title` | A new private `gameId` and its draft version. |
 
 Autosave sends the latest acknowledged version and a fresh operation ID for each
@@ -48,3 +48,15 @@ revision shares. Previously authorized copies are independent private drafts
 owned by their recipients. Public revision responses omit parent and draft
 identifiers. A job or other consumer can keep authorized canonical input bytes
 and dependency versions in its own storage.
+
+`showOwner: true` lets anyone who can open the shared revision see the game's
+current title, including later renames, and the owner's username. The response
+never includes an email address. Without `showOwner`, `revision` omits
+`gameTitle` and `ownerUsername`, for the owner too. Each `setRevisionSharing`
+request replaces the choice: omitting the field or sending `shared: false`
+clears it, and `shared: false` with `showOwner: true` is invalid. Making the
+game private ends the disclosure with the share. Only the owner sees
+`showOwner`, in revision summaries and sharing receipts. A receipt stored
+before the option existed has no field, so read it as false. Studio's Share
+dialog sends `showOwner` after listing what the link shows. Shares made before
+the option, or by a client that omits it, name neither.

@@ -632,6 +632,7 @@ fn delete_game(
 
     // Delete child tables in dependency order before deleting workspace_games.
     for statement in [
+        "DELETE FROM workspace_revision_share_owners WHERE game_id = ?1",
         "DELETE FROM workspace_revision_shares WHERE game_id = ?1",
         "DELETE FROM workspace_revision_editor WHERE game_id = ?1",
         "DELETE FROM workspace_named_revisions WHERE game_id = ?1",

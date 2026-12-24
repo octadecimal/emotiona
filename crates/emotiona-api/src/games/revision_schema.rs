@@ -123,6 +123,19 @@ pub(super) fn migrate(tx: &Transaction<'_>) -> Result<(), AuthError> {
          AFTER UPDATE OF version, definition ON workspace_versioned_drafts
          BEGIN
              DELETE FROM workspace_draft_editor WHERE game_id = old.game_id;
+         END;
+         CREATE TABLE IF NOT EXISTS workspace_revision_share_owners (
+            game_id TEXT NOT NULL,
+            revision_id TEXT NOT NULL,
+            PRIMARY KEY (game_id, revision_id),
+            FOREIGN KEY (game_id, revision_id)
+                REFERENCES workspace_revision_shares(game_id, revision_id) ON DELETE CASCADE
+         ) STRICT;
+         CREATE TRIGGER IF NOT EXISTS clear_share_owner_after_update
+         AFTER UPDATE OF version, audience_revision ON workspace_revision_shares
+         BEGIN
+             DELETE FROM workspace_revision_share_owners
+             WHERE game_id = old.game_id AND revision_id = old.revision_id;
          END;",
     )?;
     Ok(())
