@@ -623,6 +623,7 @@ function RunEvidence({
     // The run, package type and options are the ones chosen at this press.
     const controller = new AbortController();
     request.current = controller;
+    setVerified(false);
     if (viewSignal.get() === "Package") setInspectorTab("Package");
     // Set once the check starts, so a later edit is not reported as saved.
     let checked: typeof value | undefined;
@@ -767,11 +768,13 @@ function RunEvidence({
 
   function changeKind(next: PackageKind) {
     setKind(next);
+    setVerified(false);
     setFlow("idle");
   }
 
   function changeOptions(next: Supplements) {
     setOptions(next);
+    setVerified(false);
     setFlow("idle");
   }
 
