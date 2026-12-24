@@ -24,6 +24,7 @@ function enabledButtons(container: HTMLElement | null): HTMLButtonElement[] {
 export function WorkflowHelp({
   stage,
   pendingBlocked = false,
+  pendingMessage = "Apply or discard your pending inspector edit before starting a tour.",
   phone = false,
   open: controlledOpen,
   onOpenChange,
@@ -32,6 +33,7 @@ export function WorkflowHelp({
 }: {
   stage: Stage;
   pendingBlocked?: boolean;
+  pendingMessage?: string | undefined;
   phone?: boolean;
   open?: boolean | undefined;
   onOpenChange?: ((open: boolean) => void) | undefined;
@@ -235,8 +237,7 @@ export function WorkflowHelp({
           </div>
           {pendingBlocked && (
             <p className="studio-help-notice" role="status">
-              Apply or discard your pending inspector edit before starting a
-              tour.
+              {pendingMessage}
             </p>
           )}
           <p className="ui-eyebrow studio-help-section-label">

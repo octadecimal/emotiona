@@ -1,13 +1,17 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { maxCellWeight } from "../round-contract/independent";
+import { createPendingBuffer, useStudioValue } from "../model/draft";
 import type { StudioDraft } from "../model/draft";
+import { useRevealField } from "../stage-kit/pending-reveal";
 import { draftActiveCellCount, reelHeightFor } from "../model/lines-draft";
 import type { LinesDraft } from "../model/lines-draft";
+import { gameView } from "../model/lines-game-view";
 import {
   editModeSection,
   linesMode,
   modeEditLabel,
+  resolveModeDraft,
 } from "../model/mode-overrides";
 import {
   countStops,
@@ -36,6 +40,196 @@ interface Props {
 const percent = (count: number, total: number) =>
   total > 0 ? `${((100 * count) / total).toFixed(2)}%` : "—";
 
+interface ReelArrangementDraft {
+  readonly symbolId: string;
+  readonly minSeparation: string;
+  readonly maxStack: string;
+  readonly maxVisible: string;
+}
+
+interface ReelFrequencyPending {
+  readonly modeId: string;
+  readonly reel: number;
+  readonly settingUpSource: boolean;
+  readonly independent: boolean;
+  readonly weights: Readonly<Record<string, string>>;
+  readonly arrangement: readonly ReelArrangementDraft[];
+  readonly selectedSymbolId: string;
+  readonly error: string;
+  readonly errorField?: string | undefined;
+  readonly revealNonce: number;
+  readonly onCloseSourceSetup?: (() => void) | undefined;
+}
+
+const reelFrequencyState = createPendingBuffer<
+  LinesDraft,
+  ReelFrequencyPending
+>();
+
+function parseWhole(
+  raw: string,
+  min: number,
+  max: number,
+  label: string,
+  field: string,
+): number {
+  const trimmed = raw.trim();
+  const value = Number(trimmed);
+  if (
+    !/^\d+$/u.test(trimmed) ||
+    !Number.isSafeInteger(value) ||
+    value < min ||
+    value > max
+  ) {
+    throw Object.assign(
+      new Error(
+        `Enter a whole number from ${min.toLocaleString("en-US")} to ${max.toLocaleString("en-US")} for ${label}.`,
+      ),
+      { field },
+    );
+  }
+  return value;
+}
+
+function applyPendingReelFrequencies(draft: StudioDraft<LinesDraft>): boolean {
+  const store = reelFrequencyState(draft);
+  const current = store.state.get();
+  if (!current) return true;
+  const resolved = resolveModeDraft(draft.revision.get().value, current.modeId);
+  if (resolved.isChild && resolved.inherited.reels) return false;
+  const modeDraft = resolved.draft;
+  const symbols = modeDraft.symbols.filter(({ enabled }) => enabled);
+  let selectedSymbolId = current.selectedSymbolId;
+  try {
+    const parsedWeights: Record<string, number> = {};
+    let total = 0;
+    for (const symbol of symbols) {
+      const weight = parseWhole(
+        current.weights[symbol.id] ?? "0",
+        0,
+        maxCellWeight,
+        `${symbol.name} weight`,
+        `weight:${symbol.id}`,
+      );
+      parsedWeights[symbol.id] = weight;
+      total += weight;
+    }
+    if (total === 0) {
+      throw Object.assign(
+        new Error("Enter at least one positive relative weight."),
+        { field: symbols[0] ? `weight:${symbols[0].id}` : undefined },
+      );
+    }
+    const parsedArrangement: ReelWeight[] = [];
+    if (!current.independent) {
+      const reelHeight = reelHeightFor(modeDraft, current.reel);
+      for (const row of current.arrangement) {
+        selectedSymbolId = row.symbolId;
+        const symbolName =
+          symbols.find(({ id }) => id === row.symbolId)?.name ?? row.symbolId;
+        parsedArrangement.push({
+          symbolId: row.symbolId,
+          weight: parsedWeights[row.symbolId] ?? 0,
+          minSeparation: parseWhole(
+            row.minSeparation,
+            0,
+            maxReelLength - 1,
+            `${symbolName} minimum stops between matches`,
+            "minSeparation",
+          ),
+          maxStack: parseWhole(
+            row.maxStack,
+            1,
+            maxReelLength,
+            `${symbolName} maximum stack`,
+            "maxStack",
+          ),
+          maxVisible: parseWhole(
+            row.maxVisible,
+            0,
+            reelHeight,
+            `${symbolName} maximum in visible rows`,
+            "maxVisible",
+          ),
+        });
+      }
+      selectedSymbolId = current.selectedSymbolId;
+    }
+    const baseLabel = current.settingUpSource
+      ? "Switch to independent cells"
+      : current.independent
+        ? "Apply independent weights"
+        : `Regenerate reel ${current.reel + 1}`;
+    draft.edit(
+      modeEditLabel(draft.revision.get().value, current.modeId, baseLabel),
+      (draftValue) =>
+        editModeSection(draftValue, current.modeId, "reels", (activeDraft) =>
+          current.independent
+            ? {
+                ...activeDraft,
+                source: "independent",
+                cellWeights: symbols.map(({ id }) => [
+                  id,
+                  parsedWeights[id] ?? 0,
+                ]),
+              }
+            : regenerateReel(activeDraft, current.reel, parsedArrangement),
+        ),
+    );
+    const closeSetup = current.onCloseSourceSetup;
+    store.discard();
+    draft.setPending(false);
+    if (closeSetup) {
+      if (draft.selection.get()?.kind === "reel-stop") draft.select(null);
+      closeSetup();
+    }
+    return true;
+  } catch (error) {
+    if (!(error instanceof Error)) throw error;
+    const explicitField =
+      "field" in error && typeof error.field === "string"
+        ? error.field
+        : undefined;
+    store.state.set({
+      ...current,
+      selectedSymbolId,
+      error: error.message,
+      errorField:
+        explicitField ?? (symbols[0] ? `weight:${symbols[0].id}` : undefined),
+      revealNonce: current.revealNonce + 1,
+    });
+    return false;
+  }
+}
+
+function stageReelFrequencies(
+  draft: StudioDraft<LinesDraft>,
+  next: ReelFrequencyPending,
+) {
+  const store = reelFrequencyState(draft);
+  if (draft.pending.get() && !draft.ownsPending(store.discard)) return;
+  store.state.set(next);
+  draft.setPendingEdit({
+    stage: "game",
+    section: "Reels",
+    inInspector: !next.independent,
+    name: next.independent ? "independent weights" : "reel frequencies",
+    apply: {
+      label: next.settingUpSource
+        ? "Apply weights and switch source"
+        : next.independent
+          ? "Apply weights"
+          : "Regenerate unlocked stops",
+      run: () => applyPendingReelFrequencies(draft),
+    },
+    discard: {
+      label: "Discard",
+      run: store.discard,
+    },
+    reveal: () => gameView(draft).set("Reels"),
+  });
+}
+
 export function ReelFrequencyControls({
   draft,
   value,
@@ -49,21 +243,55 @@ export function ReelFrequencyControls({
   const independent = value.source === "independent" || settingUpSource;
   const symbols = value.symbols.filter(({ enabled }) => enabled);
   const strip = value.strips[reel] ?? [];
-  const initial = independent
+  const initialNumbers = independent
     ? Object.fromEntries(cellWeightRows(value))
     : Object.fromEntries(
         reelWeightRows(value, reel).map((row) => [row.symbolId, row.weight]),
       );
-  const [weights, setWeights] = useState(initial);
-  const [arrangement, setArrangement] = useState(() =>
-    reelWeightRows(value, reel),
+  const initialWeights: Record<string, string> = Object.fromEntries(
+    Object.entries(initialNumbers).map(([id, weight]) => [id, String(weight)]),
   );
-  const [selected, setSelected] = useState(symbols[0]?.id ?? "");
-  const [problem, setProblem] = useState("");
-  const [editing, setEditing] = useState(false);
+  const initialArrangement: ReelArrangementDraft[] = reelWeightRows(
+    value,
+    reel,
+  ).map((row) => ({
+    symbolId: row.symbolId,
+    minSeparation: String(row.minSeparation),
+    maxStack: String(row.maxStack),
+    maxVisible: String(row.maxVisible),
+  }));
+  const store = reelFrequencyState(draft);
+  const stored = useStudioValue(store.state);
+  const editing =
+    stored !== undefined &&
+    stored.modeId === modeId &&
+    stored.reel === reel &&
+    stored.independent === independent &&
+    stored.settingUpSource === settingUpSource;
+  const [localSelected, setLocalSelected] = useState(symbols[0]?.id ?? "");
+  const selected = editing ? stored.selectedSymbolId : localSelected;
+  const weights = editing ? stored.weights : initialWeights;
+  const arrangement = editing ? stored.arrangement : initialArrangement;
+  const problem = editing ? stored.error : "";
+  const errorField = editing ? stored.errorField : undefined;
+  const formRef = useRef<HTMLFormElement>(null);
+
+  useRevealField(editing, stored?.revealNonce, () =>
+    stored?.errorField
+      ? formRef.current?.querySelector<HTMLElement>(
+          `[data-reel-freq-field="${stored.errorField}"]`,
+        )
+      : formRef.current?.querySelector<HTMLElement>("input:enabled"),
+  );
+
   const rule = arrangement.find(({ symbolId }) => symbolId === selected);
-  const total = Object.values(weights).reduce((sum, weight) => sum + weight, 0);
-  const appliedTotal = Object.values(initial).reduce(
+  const numericWeight = (id: string) => {
+    const raw = (weights[id] ?? "0").trim();
+    const parsed = Number(raw);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+  };
+  const total = symbols.reduce((sum, { id }) => sum + numericWeight(id), 0);
+  const appliedTotal = Object.values(initialNumbers).reduce(
     (sum, weight) => sum + weight,
     0,
   );
@@ -76,77 +304,66 @@ export function ReelFrequencyControls({
       ?.find((entry) => entry.reel === reel)
       ?.rows.some((row) => hasArrangementLimits(row, reelHeight));
 
-  function restoreInputs() {
-    setWeights(initial);
-    setArrangement(reelWeightRows(value, reel));
-    setProblem("");
-    setEditing(false);
-  }
-
-  function markPending() {
-    if (editing) return;
-    setEditing(true);
-    draft.setPending(true, "game", restoreInputs);
+  function updatePending(
+    patch: Partial<
+      Pick<ReelFrequencyPending, "weights" | "arrangement" | "selectedSymbolId">
+    >,
+  ) {
+    if (readOnly) return;
+    stageReelFrequencies(draft, {
+      modeId,
+      reel,
+      settingUpSource,
+      independent,
+      weights: patch.weights ?? weights,
+      arrangement: patch.arrangement ?? arrangement,
+      selectedSymbolId: patch.selectedSymbolId ?? selected,
+      error: "",
+      errorField: undefined,
+      revealNonce: stored?.revealNonce ?? 0,
+      onCloseSourceSetup,
+    });
   }
 
   function changeRule(
     key: "minSeparation" | "maxStack" | "maxVisible",
-    number: number,
+    text: string,
   ) {
-    markPending();
-    setArrangement((rows) =>
-      rows.map((row): ReelWeight =>
-        row.symbolId === selected ? { ...row, [key]: number } : row,
+    updatePending({
+      arrangement: arrangement.map((row) =>
+        row.symbolId === selected ? { ...row, [key]: text } : row,
       ),
-    );
+    });
   }
 
   function apply(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (readOnly || (draft.pending.get() && !editing)) return;
-    try {
-      if (total === 0)
-        throw new Error("Enter at least one positive relative weight.");
-      const baseLabel = settingUpSource
-        ? "Switch to independent cells"
-        : independent
-          ? "Apply independent weights"
-          : `Regenerate reel ${reel + 1}`;
-      draft.edit(
-        modeEditLabel(draft.revision.get().value, modeId, baseLabel),
-        (current) =>
-          editModeSection(current, modeId, "reels", (modeDraft) =>
-            independent
-              ? {
-                  ...modeDraft,
-                  source: "independent",
-                  cellWeights: symbols.map(({ id }) => [id, weights[id] ?? 0]),
-                }
-              : regenerateReel(
-                  modeDraft,
-                  reel,
-                  arrangement.map((row) => ({
-                    ...row,
-                    weight: weights[row.symbolId] ?? 0,
-                  })),
-                ),
-          ),
-      );
-      setProblem("");
-      setEditing(false);
-      if (editing) draft.setPending(false);
-      if (onCloseSourceSetup) {
-        if (draft.selection.get()?.kind === "reel-stop") draft.select(null);
-        onCloseSourceSetup();
-      }
-    } catch (error) {
-      if (!(error instanceof Error)) throw error;
-      setProblem(error.message);
+    if (!editing) {
+      stageReelFrequencies(draft, {
+        modeId,
+        reel,
+        settingUpSource,
+        independent,
+        weights,
+        arrangement,
+        selectedSymbolId: selected,
+        error: "",
+        errorField: undefined,
+        revealNonce: 0,
+        onCloseSourceSetup,
+      });
     }
+    applyPendingReelFrequencies(draft);
   }
 
   return (
-    <form onSubmit={apply}>
+    <form
+      ref={formRef}
+      className="studio-reel-freq-form"
+      noValidate
+      onSubmit={apply}
+    >
       <fieldset disabled={readOnly || (pending && !editing)}>
         <legend>
           {settingUpSource
@@ -169,6 +386,7 @@ export function ReelFrequencyControls({
           {symbols.map(({ id, name }) => {
             const count = countStops(strip, id);
             const locked = locks.some(({ symbolId }) => symbolId === id);
+            const fieldKey = `weight:${id}`;
             return (
               <div className="studio-reel-frequency" key={id}>
                 <label className="studio-reel-field">
@@ -179,22 +397,24 @@ export function ReelFrequencyControls({
                     max={maxCellWeight}
                     step={1}
                     required
-                    value={weights[id] ?? 0}
+                    data-reel-freq-field={fieldKey}
+                    aria-invalid={errorField === fieldKey ? true : undefined}
+                    value={weights[id] ?? "0"}
                     onChange={(event) => {
-                      markPending();
-                      const weight = event.target.valueAsNumber || 0;
-                      setWeights((prior) => ({
-                        ...prior,
-                        [id]: weight,
-                      }));
+                      updatePending({
+                        weights: {
+                          ...weights,
+                          [id]: event.target.value,
+                        },
+                      });
                     }}
                   />
                 </label>
-                <small>Requested {percent(weights[id] ?? 0, total)}</small>
+                <small>Requested {percent(numericWeight(id), total)}</small>
                 {!settingUpSource && (
                   <small>
                     {independent
-                      ? `Applied ${percent(initial[id] ?? 0, appliedTotal)}`
+                      ? `Applied ${percent(initialNumbers[id] ?? 0, appliedTotal)}`
                       : `Achieved ${count}/${strip.length} (${percent(count, strip.length)})${locked ? " · count locked" : ""}`}
                   </small>
                 )}
@@ -208,7 +428,11 @@ export function ReelFrequencyControls({
               Arrangement symbol
               <select
                 value={selected}
-                onChange={(event) => setSelected(event.target.value)}
+                onChange={(event) => {
+                  const nextId = event.target.value;
+                  setLocalSelected(nextId);
+                  if (editing) updatePending({ selectedSymbolId: nextId });
+                }}
               >
                 {symbols.map(({ id, name }) => (
                   <option key={id} value={id}>
@@ -226,9 +450,13 @@ export function ReelFrequencyControls({
                   max={maxReelLength - 1}
                   step={1}
                   required
+                  data-reel-freq-field="minSeparation"
+                  aria-invalid={
+                    errorField === "minSeparation" ? true : undefined
+                  }
                   value={rule.minSeparation}
                   onChange={(event) =>
-                    changeRule("minSeparation", event.target.valueAsNumber || 0)
+                    changeRule("minSeparation", event.target.value)
                   }
                 />
               </label>
@@ -240,9 +468,11 @@ export function ReelFrequencyControls({
                   max={maxReelLength}
                   step={1}
                   required
+                  data-reel-freq-field="maxStack"
+                  aria-invalid={errorField === "maxStack" ? true : undefined}
                   value={rule.maxStack}
                   onChange={(event) =>
-                    changeRule("maxStack", event.target.valueAsNumber || 0)
+                    changeRule("maxStack", event.target.value)
                   }
                 />
               </label>
@@ -255,9 +485,11 @@ export function ReelFrequencyControls({
                   max={reelHeight}
                   step={1}
                   required
+                  data-reel-freq-field="maxVisible"
+                  aria-invalid={errorField === "maxVisible" ? true : undefined}
                   value={rule.maxVisible}
                   onChange={(event) =>
-                    changeRule("maxVisible", event.target.valueAsNumber || 0)
+                    changeRule("maxVisible", event.target.value)
                   }
                 />
               </label>

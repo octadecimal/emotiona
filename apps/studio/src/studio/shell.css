@@ -1508,6 +1508,125 @@ button.studio-shell-ptop-mark:hover {
   color: var(--color-warning);
 }
 
+.studio-preview-card.studio-preview-pending-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  align-self: stretch;
+  gap: 10px 16px;
+}
+
+.studio-preview-card.studio-preview-pending-notice > p {
+  margin: 0;
+}
+
+.studio-preview-card.studio-preview-pending-notice
+  .studio-pending-rule-actions {
+  padding: 0;
+}
+
+.studio-shell.is-phone .studio-preview-card.studio-preview-pending-notice {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.studio-shell.is-phone
+  .studio-preview-card.studio-preview-pending-notice
+  .studio-pending-rule-actions {
+  justify-content: flex-start;
+}
+
+.studio-shell.is-phone
+  .studio-preview-card.studio-preview-pending-notice
+  .studio-pending-rule-actions
+  .button {
+  min-height: var(--control-height-phone);
+}
+
+.studio-pending-rule-actions {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 0 var(--space-gutter) 12px;
+}
+
+.studio-inspector-sheet .studio-pending-rule-actions {
+  justify-content: flex-start;
+  padding: 8px 0 0;
+}
+
+:is(.studio-pending-rule-actions, .studio-rule-recovery-dock) > p {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--color-muted);
+}
+
+.studio-shell:has(
+    .studio-inspector-body:not([hidden])
+      [role="tabpanel"]:not([hidden])
+      .studio-win-more[open]
+      [data-win-field="priority"][aria-invalid="true"]
+  )
+  .studio-pending-rule-actions
+  > p,
+.studio-inline-rule-actions .studio-pending-rule-actions > p {
+  display: none;
+}
+
+.studio-rule-recovery-dock {
+  align-content: center;
+  flex-wrap: wrap;
+  height: auto;
+  min-height: var(--studio-dock-height);
+  padding-block: 8px;
+}
+
+.studio-rule-recovery-dock > .button {
+  min-height: var(--control-height-phone);
+}
+
+.studio-inspector-sheet:has(.studio-pending-rule-actions) > .button:disabled {
+  opacity: 1;
+  color: var(--color-muted);
+  background: var(--color-card);
+}
+
+.studio-inspector-sheet .studio-pending-rule-actions .button {
+  min-height: var(--control-height-phone);
+}
+
+.studio-inline-rule-actions {
+  grid-column: 1 / -1;
+}
+
+.studio-inspector-sheet
+  .studio-inline-rule-actions
+  .studio-pending-rule-actions {
+  padding: 0;
+}
+
+.studio-inspector-sheet:has(
+    .studio-inspector-body:not([hidden])
+      :is(
+        [role="tabpanel"]:not([hidden])
+          .studio-win-more[open]
+          .studio-inline-rule-actions,
+        .studio-pay-form .studio-pay-actions button[type="submit"],
+        .studio-pay-disclosure[open] .studio-pay-default button[type="submit"],
+        .studio-symbol-settings[open]
+          .studio-symbol-form
+          button[type="submit"]:not(:disabled),
+        .studio-reel-lengths[open] .studio-reel-freq-form button[type="submit"],
+        .studio-mix-delta .studio-mix-feedback
+      )
+  )
+  .studio-sheet-recovery-fallback {
+  display: none;
+}
+
 /* Main workspace + Inspector rail */
 
 .studio-preview-work {

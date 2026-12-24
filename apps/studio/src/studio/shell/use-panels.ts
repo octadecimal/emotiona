@@ -10,6 +10,7 @@ export function usePanels<Draft>({
   firstPanel,
   pending,
   canRecoverPending,
+  hasAnyPendingRecovery,
   setDraftMenuOpen,
   setPreferencesOpen,
 }: {
@@ -17,6 +18,7 @@ export function usePanels<Draft>({
   firstPanel: Panel | undefined;
   pending: boolean;
   canRecoverPending: () => boolean;
+  hasAnyPendingRecovery: () => boolean;
   setDraftMenuOpen: Dispatch<SetStateAction<boolean>>;
   setPreferencesOpen: Dispatch<SetStateAction<boolean>>;
 }) {
@@ -55,6 +57,7 @@ export function usePanels<Draft>({
       closingMountedPanel &&
       !keepPendingPanel &&
       draft.pending.get() &&
+      !hasAnyPendingRecovery() &&
       pendingSourceRef.current !== "stage"
     ) {
       pendingSourceRef.current = null;

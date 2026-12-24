@@ -211,7 +211,12 @@ it("discards just the invalid Targets text while Targets is unavailable", async 
   const name = screen.getByRole("textbox", { name: "Name" });
   await user.clear(name);
   await user.type(name, "Sapphire");
-  await user.click(screen.getByRole("button", { name: "Apply changes" }));
+  await user.click(
+    within(screen.getByRole("complementary", { name: "Inspector" })).getByRole(
+      "button",
+      { name: "Apply changes" },
+    ),
+  );
   await user.click(screen.getByRole("button", { name: "Targets" }));
   await user.click(screen.getByRole("button", { name: "2× payout" }));
   const chanceLabel = "Chance (% of paid rounds)";

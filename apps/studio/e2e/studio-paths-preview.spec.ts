@@ -283,15 +283,15 @@ test("composes grid and line awards and explains rejected overlap", async ({
     return panel;
   };
   const sourcePanel = await selectSource("independent");
-  const switchSource = page.getByRole("button", {
+  const setupGroup = page.getByRole("group", {
+    name: "Set independent weights",
+  });
+  const switchSource = setupGroup.getByRole("button", {
     name: "Apply weights and switch source",
   });
   if (await switchSource.isVisible()) {
     await closePhonePanelSheet(page);
-    await page
-      .getByRole("group", { name: "Set independent weights" })
-      .getByLabel("Diamond weight")
-      .fill("2");
+    await setupGroup.getByLabel("Diamond weight").fill("2");
     await switchSource.click();
     await openUtilityPanel(page, "Inspector");
   }

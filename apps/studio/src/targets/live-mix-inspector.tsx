@@ -1,6 +1,6 @@
 import { SegmentedRadioGroup } from "../stage-kit/segmented";
 import { useRef, useState } from "react";
-import { useStudioValue } from "../model/draft";
+import { signal, useStudioValue } from "../model/draft";
 import type { StudioDraft } from "../model/draft";
 import type { LinesDraft } from "../model/lines-draft";
 import { gameView } from "../model/lines-game-view";
@@ -61,6 +61,38 @@ import { UndoIcon } from "../stage-kit/icons";
 type InputName = "allocation" | "seeds";
 type Invalid = { field: InputName; message: string };
 type RawInput = { field: InputName; text: string };
+interface TargetMixPending {
+  readonly selection: MixSelection;
+  readonly quantity: MixQuantity;
+  readonly raw: RawInput;
+  readonly invalid: Invalid;
+}
+
+const targetMixPendingStates = new WeakMap<
+  object,
+  {
+    readonly state: ReturnType<typeof signal<TargetMixPending | undefined>>;
+    readonly discard: () => void;
+  }
+>();
+
+function targetMixPendingState<Draft extends TargetDraft>(
+  draft: StudioDraft<Draft>,
+) {
+  const existing = targetMixPendingStates.get(draft);
+  if (existing) return existing;
+  const state = signal<TargetMixPending | undefined>(undefined);
+  function discard() {
+    state.set(undefined);
+  }
+  const entry = { state, discard };
+  targetMixPendingStates.set(draft, entry);
+  return entry;
+}
+
+function sameSelection(a: MixSelection, b: MixSelection) {
+  return a.range === b.range && a.payout === b.payout;
+}
 
 function ceilingPercent(
   value: AllocationFraction | null,
@@ -116,9 +148,17 @@ function TargetControls<Draft extends TargetDraft>({
     payout === undefined
       ? rangeLabel(ledger, range)
       : multiplier(payout) + " payout";
-  const [quantity, setQuantity] = useState<MixQuantity>("chance");
-  const [raw, setRaw] = useState<RawInput>();
-  const [invalid, setInvalid] = useState<Invalid>();
+  const pendingStore = targetMixPendingState(draft);
+  const storedPending = useStudioValue(pendingStore.state);
+  const matchesStored =
+    storedPending !== undefined &&
+    sameSelection(storedPending.selection, selection);
+  const [quantity, setQuantity] = useState<MixQuantity>(() =>
+    matchesStored ? storedPending.quantity : "chance",
+  );
+  const [localRaw, setLocalRaw] = useState<RawInput>();
+  const raw = matchesStored ? storedPending.raw : localRaw;
+  const invalid = matchesStored ? storedPending.invalid : undefined;
   const [newPayout, setNewPayout] = useState("");
   const [addError, setAddError] = useState("");
   const edit = useRef<{
@@ -205,12 +245,43 @@ function TargetControls<Draft extends TargetDraft>({
     edit.current = null;
   }
 
+  function setInvalidPending(
+    nextRaw: RawInput | undefined,
+    nextInvalid: Invalid | undefined,
+  ) {
+    if (nextInvalid && nextRaw) {
+      pendingStore.state.set({
+        selection,
+        quantity,
+        raw: nextRaw,
+        invalid: nextInvalid,
+      });
+      draft.setPendingEdit({
+        stage: "targets",
+        section: "mix",
+        inInspector: true,
+        name: "target mix",
+        discard: {
+          label: "Discard",
+          run: () => {
+            slide.current = null;
+            finish();
+            setLocalRaw(undefined);
+            pendingStore.discard();
+          },
+        },
+      });
+    } else {
+      pendingStore.state.set(undefined);
+      draft.setPending(false);
+    }
+  }
+
   function restore() {
     slide.current = null;
     finish();
-    setRaw(undefined);
-    setInvalid(undefined);
-    draft.setPending(false);
+    setLocalRaw(undefined);
+    setInvalidPending(undefined, undefined);
   }
 
   function completeSlide(pointerId: number, canceled: boolean) {
@@ -219,11 +290,10 @@ function TargetControls<Draft extends TargetDraft>({
     slide.current = null;
     finish(canceled);
     if (canceled) {
-      setRaw(previous.raw);
-      setInvalid(previous.invalid);
-      draft.setPending(!!previous.invalid, "targets");
+      setLocalRaw(previous.raw);
+      setInvalidPending(previous.raw, previous.invalid);
     } else if (!invalid) {
-      setRaw(undefined);
+      setLocalRaw(undefined);
     }
   }
 
@@ -231,7 +301,8 @@ function TargetControls<Draft extends TargetDraft>({
     const gesture = start(
       field === "allocation" ? "Edit " + name : "Set minimum seeds for " + name,
     );
-    setRaw({ field, text });
+    const nextRaw: RawInput = { field, text };
+    setLocalRaw(nextRaw);
     try {
       const baseTarget = resolveActiveTargets(gesture.base);
       const next =
@@ -250,12 +321,10 @@ function TargetControls<Draft extends TargetDraft>({
         if (next === baseTarget.mix) return gesture.base;
         return withActiveTargets(value, next);
       });
-      setInvalid(undefined);
-      draft.setPending(false);
+      setInvalidPending(undefined, undefined);
     } catch (error) {
       if (!(error instanceof RangeError)) throw error;
-      setInvalid({ field, message: error.message });
-      draft.setPending(true, "targets");
+      setInvalidPending(nextRaw, { field, message: error.message });
     }
   }
 
@@ -271,7 +340,7 @@ function TargetControls<Draft extends TargetDraft>({
 
   function blur() {
     finish();
-    if (!invalid) setRaw(undefined);
+    if (!invalid) setLocalRaw(undefined);
   }
 
   const history = useStudioValue(draft.history);

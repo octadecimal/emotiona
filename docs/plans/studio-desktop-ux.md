@@ -553,32 +553,18 @@ Save and download needs a save that reports saved, failed or needs review, since
 
 ### Slice 30: A way out of every pending edit
 
-- **Status:** in progress
+- **Status:** merged in #572
 - **Merge:** after testing
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/565 (f25f7f4a70acb887b472a1fe0e5cbb35959ce196) on Dec 23, 2026.
+Every unapplied edit in Studio can be applied or discarded from its own stage header, phone sheet or dock, and from the pending-edit notice on other stages.
 
-**Outcome** Every unapplied edit can be finished or dropped from where it blocks. Observed: one nudge of a paytable award disables Continue, Playtest and every Targets control. The notice says “Return to Game to finish the unapplied edit.” and offers nothing to press.
+Rules:
 
-**Changes for members** The notice on other stages gains Apply and Discard, and the edit’s own stage shows the same pair by its header (Decision 7). Both places exist, so this needs no new mockup. On other stages, the notice card already holds a Discard button when the edit’s stage is unavailable. Put the pair there, in the group Win rules uses. At 390px it sits under the text, left-aligned, 44px high, and wraps. On its own stage, use slice 3a’s places: below the desktop heading, inside the phone sheet, or in the phone dock when the sheet is closed.
-
-**Proposed** treatment for each kind of pending edit, covering every owner in Studio today:
-
-| Pending edit | Actions |
-| --- | --- |
-| Paytable award | Apply with the label its policy already gives, such as “Apply & lock” · Discard |
-| Paytable default increment, reel frequencies, independent weights and symbol settings | Apply with the label already on the form · Discard |
-| Win rules | Keep its actions and add them to the notice on other stages |
-| Invalid value in the Targets mix | Discard only, restoring the last valid value. Valid values already apply at once |
-
-The slice covers:
-
-- Each editor registers apply, discard and its typed input with the pending edit. The input must not depend on a mounted form. The [shell](../../apps/studio/src/studio/shell.tsx) calls them and never duplicates validation.
-- Rotating, resizing, closing a panel or changing stage never drops a pending edit. Today, switching to the phone layout from another stage discards it, because recovery looks at the open stage. Look at the edit’s own stage instead.
-- **Proposed:** extend Decision 4 to these edits, so dismissing their Inspector also waits for Apply or Discard.
-- A successful Apply is one undo step, keeps the current stage and clears the notice. A rejected Apply returns where the problem is. Studio opens that stage, section, Inspector or phone sheet, and any closed disclosure, then focuses the field with its error in the page. Validate the typed input, not a hidden form, so no browser bubble is needed. Discard restores the last applied value without an undo step. Name the edit in the notice, accessible label and help text, which now mention only Win rules and Priority. Point the “before starting a tour” message at the same actions.
-
-**Verify** In `lines-journey`, `reels-preview`, `symbols-preview`, `targets-preview`, `paths-preview` and `shell`, apply and discard each kind from its own stage and from another, at 1440×900 and 390px. Reject an Apply from another stage for each kind, including one inside a closed disclosure. Rotate both ways on both stages. Cover a mode change, undo, Back, Save and a tour start. Update the notice text in `paytable.test.tsx`. Keep `paytable-apply` and other tour targets working in `tour`.
+- Register each pending edit's typed input, Apply and Discard actions, and reveal handler on the draft so the shell calls them without duplicating validation or relying on a mounted form.
+- Show the policy or form Apply label with Discard for Paytable awards, default increment, reel frequencies, independent weights, symbol settings and Win rules, and Discard only for invalid Targets mix values.
+- Keep pending edits alive across stage switches, rotation, resize and panel changes by checking recovery on the edit's own stage; require Apply or Discard before dismissing the Inspector.
+- Apply in one undo step while staying on the current stage; on rejection, return to the edit's stage, section, Inspector or phone sheet and open any closed disclosure to focus the invalid field with its error. Discard restores the last applied value without an undo step.
+- Name the pending edit and its actions in the notice, accessible group label, help text and tour-blocked message.
 
 ### Slice 31: Share a game and send its evidence
 
