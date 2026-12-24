@@ -18,7 +18,7 @@ Each slice cites finding IDs and filenames from the [screenshots](evidence/studi
 
 A walk on Dec 22 and 23, 2026 followed Quick start, search, Analyze, Export, the first save, a reopen in a clean browser and a shared link. It used test accounts at 1440×900 on `2ac3b7a3`, and the live tour on `7f58271a`. No captures are committed. Slices 27–32 state what was observed and mark what was only read in the code.
 
-The walk lost results made before the first save, met controls that contradict their status, got stuck on one unapplied award, and ended sharing in a link that says little to its recipient. The tour promises reels first and shows them last. Keep what worked: a run made after saving reopens correctly, and the tour’s sandbox, Pause, Back, focus handling and docked phone card.
+The walk lost results made before the first save, met controls that contradict their status, got stuck on one unapplied award, and ended sharing in a link that says little to its recipient. The tour’s card promises reels first, but Game comes last. Keep what worked: a run made after saving reopens correctly, and the tour’s sandbox, Pause, Back, focus handling and docked phone card.
 
 ## Decisions
 
@@ -32,8 +32,10 @@ The linked Draft 1 files preserve the exact review copies, including their origi
 6. **First save keeps its runs** (Dec 23, 2026). The first save links the runs made from that draft to the new game. The stored link stays the only proof of association, so Decision 5 stands. This amends slice 5’s rule, under which a first save left earlier runs unassigned. Requiring a save before the first search was rejected because every Quick start experiment would become a saved game.
 7. **Paytable keeps Apply** (Dec 23, 2026). Show Apply and Discard in the pending-edit notice and the header, as Win rules already does in its heading. Immediate edits were rejected because moving the award slider also locks the award.
 8. **Links share the design only** (Dec 23, 2026). Share links never carry results. Export explains how to send the archive with the `/verify` link.
-9. **Live tour order and naming** (Dec 23, 2026). This plan fixes both. It amends only the placement of Game highlights in [Decision 2 of the live tour plan](live-tour-resequence.md#decisions), and the redesign’s rule that tour order and wording stay.
+9. **Live tour naming** (Dec 23, 2026). This plan fixes the live tour’s names and wording. The tour keeps its order, with the Game steps last, as [Decision 2 of the live tour plan](live-tour-resequence.md#decisions) says, so Home’s promise changes to match it. This amends the redesign’s rule that tour wording stays. Moving the Game steps ahead of Targets was rejected.
 10. **Wording needs no mockup** (Dec 23, 2026). Wording-only fixes skip the mockup gate. Layout changes keep it, including the Export verdict and sharing.
+11. **Pre-save runs follow their game** (Dec 23, 2026). Deleting a game also deletes the runs its first save linked. This replaces the delete dialog’s promise that they stay.
+12. **Leaving before the first save** (Dec 23, 2026). Leaving for Home before the first save ends the draft’s claim to its runs. They stay selectable as account runs until they expire.
 
 ## Choices and scope
 
@@ -68,7 +70,7 @@ Only `Depends on` expresses a required prior merge. Each slice owns its named be
 | Export | 29 owns the Readiness verdict, the save row, the download action and where a mismatch appears. 31 owns the instructions for sending an archive. 22 owns the PAR sheet, replay and remaining notes. |
 | Pending edits | 30 owns the notice, header and phone actions for every pending edit. 14 and 15 own the fields inside each inspector. |
 | Sharing | 31 owns the share action, link and recipient view. 8 owns where the rest of saved history goes and leaves sharing where 31 puts it. |
-| Tour and Home | 32 owns tour order, names and wording. 24a owns the launcher and 12 the Home layout. Both use 32’s names. |
+| Tour and Home | 32 owns tour names and wording. 24a owns the launcher and 12 the Home layout. Both use 32’s names. |
 
 [PR #545](https://github.com/octadecimal/emotiona/pull/545) merged at `83bb5df1`. Slice 1 preserves its Apply warnings and shortfall recovery. Reconcile the mockups for 5, 6, 10, 17, 18 and 24a against the merged feasibility, shortfall, Optimize, Targets synthesis and tour changes before approval. Preserve the fixes and `targets-volatility-synthesis` coverage without duplicating them.
 
@@ -92,7 +94,7 @@ Jump to a journey or surface.
 | Targets to Generate | [Feasibility](#slice-17-feasibility-beside-continue) · [Mix](#slice-18-read-and-lock-the-payout-mix) · [Optimize](#slice-10-optimize-before-and-after-a-run) · [Search](#slice-6-separate-search-completion-from-replay) · [Run identity](#slice-4-identify-saved-game-runs-reliably) · [Reopen](#slice-5-reopen-on-a-usable-result) · [Match status](#slice-28-generate-says-whether-its-result-is-current) · [Expiry](#slice-28a-see-and-stop-a-result-expiring) |
 | Save and hand off | [First save](#slice-27-the-first-save-keeps-its-runs) · [Pending edits](#slice-30-a-way-out-of-every-pending-edit) · [Export verdict](#slice-29-an-export-verdict-that-agrees-with-its-button) · [Sharing](#slice-31-share-a-game-and-send-its-evidence) |
 | Results | [Analyze](#slice-21-analyze-evidence-and-next-steps) · [Export](#slice-22-export-details-and-first-visible-replay) · [Playtest](#slice-25-playtest-space-shortcut) |
-| Shell | [Stage marks](#slice-23-stage-marks-backed-by-evidence) · [Links](#slice-24-section-links-and-browser-history) · [Tours](#slice-24a-tour-entry-without-a-second-rail) · [Live tour](#slice-32-a-live-tour-that-starts-where-it-says) · [Wide layouts](#slice-26-use-wide-desktops-without-stretching-rows) |
+| Shell | [Stage marks](#slice-23-stage-marks-backed-by-evidence) · [Links](#slice-24-section-links-and-browser-history) · [Tours](#slice-24a-tour-entry-without-a-second-rail) · [Live tour](#slice-32-one-name-and-an-honest-promise-for-the-live-tour) · [Wide layouts](#slice-26-use-wide-desktops-without-stretching-rows) |
 
 ### Slice 1: Recognizable actions and honest status
 
@@ -467,7 +469,7 @@ Decision 41 aligns Spin and Skip with the [offline verifier’s separate handler
 
 **Outcome** A run made before the first save belongs to the saved game, in every browser (Decision 6). Observed: Quick start, search, Analyze, Export, then Save stores the run with no game. A clean browser then locks Analyze and Export, and Generate says no saved result matches while listing the matching row as “Account run”.
 
-**Changes for members** After the first save, Home shows the game as Generated, a clean browser opens on its result, and Export can include the visual kit. Deleting the game now also deletes those runs, their bookmarks and their packages.
+**Changes for members** After the first save, Home shows the game as Generated, a clean browser opens on its result, and Export can include the visual kit. Deleting the game now also deletes those runs, their bookmarks and their packages (Decision 11).
 
 **Proposed: which runs qualify**
 
@@ -486,7 +488,7 @@ Decision 41 aligns Spin and Skip with the [offline verifier’s separate handler
 **Limits to keep and state**
 
 - Linking changes no quota, reservation, expiry or bookmark. Runs stay owner-only, including when the game is public. Runs derived later from a linked run inherit its game, as now.
-- The list ends if the draft closes before its first save. Reopen draft starts a fresh draft that keeps its chosen name (slice 7) but not the list. Those runs stay account runs until they expire. Do not backfill older runs.
+- The list ends if the draft closes before its first save (Decision 12). Reopen draft starts a fresh draft that keeps its chosen name (slice 7) but not the list. Those runs stay account runs until they expire. Do not backfill older runs.
 - Duplicates, forks, copies of a shared revision and “save as new game” start with no runs and claim none. The delete dialog promises that “Pre-save runs” stay intact. Say that runs made before the first save are deleted with the game.
 
 **Saved history** [Run history](../../apps/studio/src/studio/run-history.tsx) decides from the revision’s game, so it calls this game’s linked runs “Account run · no saved game”. Use the stored link: list runs linked to this game as “This game” and unlinked ones as “Account run”, including runs that only name one of this game’s revisions. Leave out runs of other games, which their own history lists. Show “No generation runs for this draft yet” only when none is linked. This amends slice 4’s rule for the filter and label. After linking, refresh history and Export readiness in place and keep the selection.
@@ -593,26 +595,21 @@ In Export, explain how to send evidence: download the archive, send the file, an
 
 **Verify** In `saved-history`, `saved-game-lifecycle.spec.ts` and `consumer-verifier.spec.ts`, use two accounts to share, copy, revoke, reopen a revoked link and make the game private. Share with unsaved edits and check the recipient gets them. Fail each step, lose its response, and close and reopen the dialog, expecting one revision. Cover a blocked clipboard, long names, a rename after sharing and an archived game. Confirm a recipient never receives runs or an email, and an unshared revision returns no title or username. Check the copy’s name and that it has no runs. Follow the Export instructions with a real archive and match all three identities. Repeat at 390px.
 
-### Slice 32: A live tour that starts where it says
+### Slice 32: One name and an honest promise for the live tour
 
 - **Status:** proposed
 
-**Outcome** The tour follows the workflow it promises, with one name (Decision 9). Observed: Home promises “See a game go from reels to export”, but Game comes last. The tour is also called Quick tour and Guided tour. Home is also called Welcome.
+**Outcome** The tour has one name, and its card describes what it shows (Decision 9). Observed: Home promises “See a game go from reels to export”, but the tour opens on Playtest and ends with Game. The tour is also called Quick tour and Guided tour. Home is also called Welcome.
 
-**Changes for members** **Proposed** order, moving only the five Game steps: Playtest (1 step), Game (5), Targets (2), Optimize (3), Generate (3), Analyze (5), Export (2), then the closing card. The opening on Playtest, the 21 steps and the length of about two minutes stay as decided on Dec 18, 2026.
-
-In the [tour steps](../../apps/studio/src/tour/quick-tour.ts):
-
-- Playtest exits to Game. The last Game step now exits to Targets, so on phones it must pin the stage bar and close the sheet first. The last Export step no longer leaves its stage, so drop its exit and pin. Recompute each step’s `remainingSeconds` as the time from that step to the end.
-- Reset the sandbox draft when Targets opens, so Game’s demo edits do not change later steps. Optimize already replaces the draft, and Generate resets it. Returning to Game with Back must still work. The first step’s recovery button becomes “Skip to Game”.
-- The closing card stays over Export · Package, its new last step. **Proposed:** choosing Explore sandbox moves to Game · Overview, because exploring starts with editing. Make that move in the tour controller, which already sets stages and sections, just before it hands over. The other closing actions do not move. Playtest this pool still plays the verified pool.
+**Changes for members** The tour itself does not change. Its order stays Playtest, Targets, Optimize, Generate, Analyze, Export, then Game, with the same 21 steps, timing, targets and closing actions. Section tours and the full tour keep their order too.
 
 **Proposed** names and wording:
 
+- On Home’s tour card, replace “See a game go from reels to export” with “Watch a finished game play, then see how it was made”. Keep the line below it, since the tour does visit all six stages.
 - “Live tour” everywhere for this tour, including the closing card, status label and errors. Section tours are called by their section, and the longer walk is the “Full tour”. Rename no internal IDs.
 - “Studio home” for the place, replacing “Welcome” in the tour, the deleted-game recovery in saved history and the update notice. The unsaved-changes prompt already says it. Keep “Your games” as the page heading.
-- Replace jargon such as “holdout-verified champions” and “pool diversity fitting” with what the viewer sees, and rewrite the closing summary in the new order. Change the sign-in carousel’s “Genetic” label to “Optimize”. Replace the empty list’s offer to “let the tour build one while you watch”, since the tour keeps nothing. Say “Start from a template below, or watch the live tour.”
+- Replace jargon such as “holdout-verified champions” and “pool diversity fitting” with what the viewer sees, in the steps and the closing summary. Change the sign-in carousel’s “Genetic” label to “Optimize”. Replace the empty list’s offer to “let the tour build one while you watch”, since the tour keeps nothing. Say “Start from a template below, or watch the live tour.”
 
-No layout changes, so no mockup is needed. Update the [tour guide](../studio-design/guided-tour.md) and the tour line in the [Studio design guide](../studio-design/README.md).
+This changes wording only, so no mockup is needed. Update the names in the [tour guide](../studio-design/guided-tour.md) and the [Studio design guide](../studio-design/README.md). Slice 7’s mockup shows the old Home heading as context only.
 
-**Verify** Run `tour` through all 21 steps with autoplay, Next, Back and reduced motion, at 1440×900 and 390px, including the phone move from Game to Targets, a failed first run, a pending edit and each closing action. Update the step order, numbers, targets and names in `catalog.test.ts`, `controller.test.tsx` and `studio-tour.spec.ts`, and names in the Home, sign-in, saved history and release update tests. Check that nothing visible still says Quick tour, Guided tour or Welcome for these. Confirm that the tour leaves the member’s drafts and runs untouched.
+**Verify** Run `tour` through all 21 steps at 1440×900 and 390px, checking that the longest new text fits each card and stays readable within its step’s time. Update names and copy in `catalog.test.ts`, `controller.test.tsx` and `studio-tour.spec.ts`, and in the Home, sign-in, saved history and release update tests. The step order assertions must pass unchanged. Check that nothing visible still says Quick tour, Guided tour or Welcome for these.
