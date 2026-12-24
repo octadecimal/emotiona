@@ -294,7 +294,7 @@ function decodeDeleteReceipt(
   };
 }
 
-export const linkResults = ["linked", "refused", "notFound"] as const;
+const linkResults = ["linked", "refused", "notFound"] as const;
 
 /** What the server reported for each run, in the order asked. */
 function decodeLinkReceipt(

@@ -7,7 +7,7 @@ import {
   useRef,
   useState,
 } from "react";
-import type { ComponentType, ReactNode } from "react";
+import type { ComponentProps, ComponentType, ReactNode } from "react";
 import { Brand } from "../brand";
 import { clearMemoryGenerationState } from "../runs/live-state";
 import type { RunDraftIdentity } from "../runs/draft-identity";
@@ -76,6 +76,18 @@ function onDemandStages<Draft>(
   if (registry.playtest && isOnDemand(registry.playtest))
     stages.push(registry.playtest);
   return stages;
+}
+
+/** What an open draft's stages share. A tour has no list of runs to link. */
+function DraftProviders({
+  runs,
+  ...selection
+}: ComponentProps<typeof GenerationSelectionProvider> & { runs: DraftRuns }) {
+  return (
+    <DraftRunsProvider value={runs}>
+      <GenerationSelectionProvider {...selection} />
+    </DraftRunsProvider>
+  );
 }
 
 interface OpenDraft<Draft> {
@@ -828,88 +840,87 @@ export function StudioHost<Draft>({
       )}
       {opened && (
         <div hidden={!showDraft} inert={!showDraft}>
-          <DraftRunsProvider value={draftRuns}>
-            <GenerationSelectionProvider
-              key={viewer}
-              owner={viewer}
-              draftScopeKey={opened.id}
-              savedGameId={savedId}
-              resolveCurrentDraft={resolveCurrentDraft}
-            >
-              <PreviewViewer.Provider value={viewer}>
-                <StudioSavedGameIdProvider gameId={savedId}>
-                  <StudioShell
-                    ref={draftShellRef}
-                    key={opened.id}
-                    available={available}
-                    draft={opened.draft}
-                    registry={registry}
-                    source={opened.source}
-                    stage={stage}
-                    visible={showDraft && !covered}
-                    {...(renderCovered && {
-                      renderCovered: (game) =>
-                        renderCovered(game, requestWelcomeFromAccount),
-                    })}
-                    onOpenPlaytest={cancelTourRequest}
-                    onStage={(requested) => {
-                      if (requested === stage) return;
-                      writeRoute(requested, opened.id, "pushState");
-                      setOpened({ ...opened, requested });
-                    }}
-                    savedHistory={
-                      SavedHistory &&
-                      showDraft && (
-                        <SavedHistory
-                          draft={opened.draft}
-                          name={opened.source.name}
-                          saved={opened.saved}
-                          attach={(saved) => {
-                            routeSaved(saved.id);
-                            setOpened((current) =>
-                              current?.id === opened.id
-                                ? {
-                                    ...current,
-                                    saved,
-                                    source: {
-                                      ...current.source,
-                                      id: saved.id,
-                                      name: saved.title,
-                                      label: saved.title,
-                                    },
-                                  }
-                                : current,
-                            );
-                          }}
-                          onOpening={cancelTourRequest}
-                          open={openSaved}
-                          close={() => {
-                            requestTour(null);
-                            routeSaved(undefined);
-                            writeRoute();
-                            setOpened(null);
-                            setSurface("chooser");
-                          }}
-                        />
-                      )
-                    }
-                    onExit={requestExit}
-                    exitLabel="Studio home"
-                    {...(shellAccount !== undefined && {
-                      account: shellAccount,
-                    })}
-                    {...(releaseVersion !== undefined && { releaseVersion })}
-                    saved={savedId !== undefined}
-                    alert={sourceError || (linkingStuck ? unlinkedAlert : "")}
-                    onDismissAlert={() => {
-                      if (sourceError) setSourceError("");
-                      else draftRuns.dismiss();
-                    }}
-                  />
-                </StudioSavedGameIdProvider>
-              </PreviewViewer.Provider>
-            </GenerationSelectionProvider>
-          </DraftRunsProvider>
+          <DraftProviders
+            key={viewer}
+            runs={draftRuns}
+            owner={viewer}
+            draftScopeKey={opened.id}
+            savedGameId={savedId}
+            resolveCurrentDraft={resolveCurrentDraft}
+          >
+            <PreviewViewer.Provider value={viewer}>
+              <StudioSavedGameIdProvider gameId={savedId}>
+                <StudioShell
+                  ref={draftShellRef}
+                  key={opened.id}
+                  available={available}
+                  draft={opened.draft}
+                  registry={registry}
+                  source={opened.source}
+                  stage={stage}
+                  visible={showDraft && !covered}
+                  {...(renderCovered && {
+                    renderCovered: (game) =>
+                      renderCovered(game, requestWelcomeFromAccount),
+                  })}
+                  onOpenPlaytest={cancelTourRequest}
+                  onStage={(requested) => {
+                    if (requested === stage) return;
+                    writeRoute(requested, opened.id, "pushState");
+                    setOpened({ ...opened, requested });
+                  }}
+                  savedHistory={
+                    SavedHistory &&
+                    showDraft && (
+                      <SavedHistory
+                        draft={opened.draft}
+                        name={opened.source.name}
+                        saved={opened.saved}
+                        attach={(saved) => {
+                          routeSaved(saved.id);
+                          setOpened((current) =>
+                            current?.id === opened.id
+                              ? {
+                                  ...current,
+                                  saved,
+                                  source: {
+                                    ...current.source,
+                                    id: saved.id,
+                                    name: saved.title,
+                                    label: saved.title,
+                                  },
+                                }
+                              : current,
+                          );
+                        }}
+                        onOpening={cancelTourRequest}
+                        open={openSaved}
+                        close={() => {
+                          requestTour(null);
+                          routeSaved(undefined);
+                          writeRoute();
+                          setOpened(null);
+                          setSurface("chooser");
+                        }}
+                      />
+                    )
+                  }
+                  onExit={requestExit}
+                  exitLabel="Studio home"
+                  {...(shellAccount !== undefined && {
+                    account: shellAccount,
+                  })}
+                  {...(releaseVersion !== undefined && { releaseVersion })}
+                  saved={savedId !== undefined}
+                  alert={sourceError || (linkingStuck ? unlinkedAlert : "")}
+                  onDismissAlert={() => {
+                    if (sourceError) setSourceError("");
+                    else draftRuns.dismiss();
+                  }}
+                />
+              </StudioSavedGameIdProvider>
+            </PreviewViewer.Provider>
+          </DraftProviders>
           <ConfirmDialog
             open={showDraft && confirmExit}
             title={
