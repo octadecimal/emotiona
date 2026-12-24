@@ -470,7 +470,7 @@
 }
 
 /* The shell clears the page by this height, so the taller dock raises it. */
-:root:has(.studio-shell-dock .studio-export-action-reason) {
+:root:has(.studio-shell-dock .studio-export-action-reason:not([hidden] *)) {
   --studio-dock-height: 90px;
 }
 

@@ -254,6 +254,18 @@ test("replays Free Spins and a capped cascade from signed-in Studio downloads", 
       return dock.getBoundingClientRect().height + 64 - clear;
     });
     expect(covered).toBeLessThanOrEqual(0);
+    // A draft hidden behind the tour sandbox must not raise the tour's dock.
+    const hidden = await page.evaluate(() => {
+      const shell = document.querySelector(".studio-shell")?.parentElement;
+      if (!shell) throw new Error("Expected the Studio shell");
+      shell.hidden = true;
+      const height = getComputedStyle(document.documentElement)
+        .getPropertyValue("--studio-dock-height")
+        .trim();
+      shell.hidden = false;
+      return height;
+    });
+    expect(hidden).toBe("64px");
   }
   await button(page, "Package").click();
   await expect(

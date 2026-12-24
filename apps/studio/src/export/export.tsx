@@ -591,6 +591,9 @@ function RunEvidence({
     );
   }, [value]);
 
+  // Once the draft is saved, by any route, a failed save is over.
+  if (flow === "save-failed" && !draftSave) setFlow("idle");
+
   const comparison = useRunComparison(
     value,
     input === undefined
@@ -627,8 +630,12 @@ function RunEvidence({
     if (viewSignal.get() === "Package") setInspectorTab("Package");
     // Set once the check starts, so a later edit is not reported as saved.
     let checked: typeof value | undefined;
+    let wasClean = false;
+    // Undo, autosave and redo return to the checked revision but leave it dirty.
     const edited = () =>
-      draft.pending.get() || draft.revision.get().value !== checked;
+      draft.pending.get() ||
+      draft.revision.get().value !== checked ||
+      (wasClean && draft.dirty.get());
     try {
       if (draftSave) {
         setFlow("saving");
@@ -645,6 +652,7 @@ function RunEvidence({
         }
       }
       checked = draft.revision.get().value;
+      wasClean = !draft.dirty.get();
       setFlow("checking");
       await downloadPackage(run, owner, kind, options, controller.signal);
       if (controller.signal.aborted) return;

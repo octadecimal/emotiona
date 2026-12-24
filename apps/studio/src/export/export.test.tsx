@@ -371,7 +371,7 @@ function renderExportShell(
     },
     playtest: () => <p>Playtest workspace</p>,
   };
-  const renderElement = (stage: Stage = "export") => (
+  const renderElement = (stage: Stage = "export", saved = false) => (
     <StudioShell
       available={["generate", "export"]}
       draft={draft}
@@ -382,6 +382,7 @@ function renderExportShell(
       visible
       onStage={onStage}
       exitButton={null}
+      saved={saved}
       {...(savedHistory ? { savedHistory } : {})}
     />
   );
@@ -1249,6 +1250,50 @@ describe("Export single right-rail, Readiness split, Package cards, and SVG Roun
     expect(
       await screen.findByRole("button", { name: "Review save conflict" }),
     ).toBeEnabled();
+  });
+
+  it("sees an undo, autosave and redo made during the check", async () => {
+    let fail: (error: Error) => void = () => {};
+    mocks.downloadPackage.mockReturnValueOnce(
+      new Promise<void>((_, reject) => {
+        fail = reject;
+      }),
+    );
+    const user = userEvent.setup();
+    const { draft } = renderExportShell();
+    edit(draft);
+    act(() => {
+      draft.markSaved(draft.revision.get().value);
+    });
+    await screen.findByRole("heading", { name: "Verified" });
+    await press(user, "Verify and download");
+    act(() => {
+      draft.undo();
+      draft.markSaved(draft.revision.get().value);
+      draft.redo();
+    });
+    await act(async () => {
+      fail(new Error("offline"));
+      await Promise.resolve();
+    });
+    expect(screen.queryByText("The package did not download")).toBeNull();
+  });
+
+  it("does not bring back a failed save after a later one", async () => {
+    const save = () => Promise.resolve("failed" as const);
+    const user = userEvent.setup();
+    const { rerender, renderElement } = renderExportShell(
+      vi.fn(),
+      undefined,
+      Fragment,
+      <FakeSave save={save} />,
+    );
+    await screen.findByText("Save to download");
+    await press(user, "Save and download");
+    expect(screen.getByText("The draft did not save")).toBeVisible();
+    rerender(renderElement("export", true));
+    rerender(renderElement("export", false));
+    expect(screen.queryByText("The draft did not save")).toBeNull();
   });
 
   it("matches the run again when an edit is undone", async () => {
