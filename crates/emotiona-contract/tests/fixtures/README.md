@@ -38,3 +38,14 @@ and pay from the original total wager.
 The readers validate this fixed Lines contract against the recorded stops.
 Authoring resolution, computed snapshot identity, seeded draws and packaging
 are future contracts.
+
+# Natural base-lines parity
+
+[natural-base-lines.json](natural-base-lines.json) holds, for Studio's
+`pocketLines` and `orchardQuick` drafts, the authoring JSON (`game`) and Rust's
+counts over every stop combination. `counts` maps each uncapped payout, in
+millionths of the wager, to its combinations. `crossTermCounts` does the same
+for `total² − Σ line²`, in millionths squared, which bounds the error of
+Studio's sampled sigma. The Rust `natural_base_lines` test checks the counts.
+Studio's `natural-base-lines-parity` test checks `game` against the draft and
+compares its estimates with the counts.
