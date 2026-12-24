@@ -140,7 +140,7 @@ function saveRow(facts: VerdictFacts): VerdictRow | undefined {
       blocker.reason,
       "Save your edits as a new game from the game menu.",
     );
-  if (flow === "save-failed")
+  if (flow === "save-failed" && unsaved)
     return row(
       "failed",
       "The draft did not save",
