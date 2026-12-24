@@ -861,7 +861,12 @@ function RunEvidence({
               className="studio-export-readiness-run"
               data-shell={shellSections || undefined}
             >
-              <RunSelector selection={selection} run={run} readiness />
+              <RunSelector
+                selection={selection}
+                run={run}
+                disabled={pending}
+                readiness
+              />
               <span className="ui-label">
                 Math <code>{math}</code>
               </span>
