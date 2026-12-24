@@ -542,36 +542,17 @@ Rules:
 
 ### Slice 28a: See and stop a result expiring
 
-- **Status:** in progress
+- **Status:** merged in #578
 - **Merge:** on green
 
-Picked for a build by the user on Dec 24, 2026. The user delegated the open choices that day. The [Saved results mockup](mockups/studio-desktop-ux/28a.html) is the result; its results are sample data.
+Generate and Saved history show when each result expires, with Keep and Release. Deadlines are judged by the server's time, and a release that would delete the result at once asks first. Retention and quota are unchanged.
 
-- Each available run with a result gets one line under its label: its expiry on the left, Keep on the right. Other runs get neither, including running, paused, expired and tour runs.
-- An unkept run reads “Expires in 5 hours”, rounded down, then “Expires in 42 minutes”, then “Expires in less than a minute”. Use “1 hour” and “1 minute” in the singular. Under an hour it takes the attention color. The exact time is in the tooltip, and in Details as “Expires”.
-- A kept run reads “Kept until you release it” with Release. Its Details row reads “Expires if released” with the exact time, or “At once” when that time has passed.
-- Releasing a kept run whose deadline has passed, or is under a minute away, deletes it at once, because the server expires results in the same request. Ask in place first: “This result is past its 24 hours. Releasing it deletes it now.” with Cancel and Delete result. With under a minute left, the first sentence reads “This result expires in less than a minute.” Focus moves to Cancel, and Cancel or Escape returns it to Release. If the server’s time is unknown, always ask: “Studio cannot check this result’s deadline. Releasing it may delete it now.” Any other release needs no confirmation.
-- “Results expire 24 hours after a search ends unless you keep them. Kept results still count toward your storage.” replaces “24h retention” in Generate. Saved history shows the first sentence in place of “Unbookmarked results expire after 24 hours.” and leaves storage to its own figures. The empty text drops “for 24 hours”.
-- The button reads Keeping… or Releasing… and is disabled while its request runs. A failure shows “Could not keep this result. Try again.” or “Could not release this result. Try again.” under that row, and pressing again retries. A 404 while keeping shows “This result has already expired.” and refreshes the list. The list holds these messages by run ID, so the alert stays on the row after it becomes Expired, until the next action on that row.
-- Never judge a deadline by the browser clock alone, because a slow one would skip the confirmation. `requestHistory` returns the response’s `Date` header minus `Date.now()` at receipt as `clockOffset`, or null when the header is missing or invalid. The line and the confirmation use `Date.now() + clockOffset`. When it is null, the line reads “Expires” with the exact time instead of a countdown.
-- A row becomes Expired only when the server says so. Refresh the list at the earliest deadline among unkept available runs, then once a minute while one of those has passed, and when a hidden page returns. Kept runs never schedule a refresh.
-- Saved history shows the same line and confirmation. Keep and Release replace Bookmark result and Remove bookmark there.
-- Name each button with its run, such as “Keep 100 seeds · 3:02 PM”. The buttons are 28px high on desktop and 44px at 390px.
+Rules:
 
-Contracts:
-
-- Reuse `POST /api/generation/history/{id}/bookmark` with `{ owner, keep }`, and `expires` and `bookmarked` from `HistoryRun`. No server change.
-- Move that request into `runs/history.ts` as `setRunKept(owner, id, keep)`. Add `keepRun(id, keep)` to the generation selection, absent for memory storage. It sends the request, updates `bookmarked` on the matching `historyRuns` entry, raises a change count and calls `refreshHistory`. The selection also holds `clockOffset`. `RunHistory` uses `keepRun` and reloads when the count changes, so either place updates the other. It does so only when `selection.owner` equals its `owner`. With no provider or another owner, it calls `setRunKept` with its own `owner` and reloads itself. With memory storage it shows no Keep or Release.
-- Put the line, its wording and the confirmation in one component in `runs`, which may not import `stage-kit`. Generate and Saved history both render it. One timer per list updates only these lines.
-- Radix hears Escape on the document before the confirmation does. Mark the open confirmation with `data-run-release`, and call `preventDefault` in the enclosing dialog’s `onEscapeKeyDown` when the event target is inside it. That is `DraftMenu` here and `ShareFrame` in slice 8. The confirmation’s own key handler then cancels only itself.
-
-**Outcome** Nobody loses a result to a deadline they never saw. Generate’s rows show no deadline of their own, only “24h retention” above the list. The bookmark that prevents expiry exists only in Saved history.
-
-**Changes for members** Show the expiry and Keep in Generate and use the same words in Saved history. Change no retention period or quota. Slice 8 moves the line into its history dialog.
-
-Home still returns a game to Draft once its results expire. Saying “expired” there would need a new stored marker, because expired history keeps only 256 rows per account, so it is out of scope.
-
-**Verify** In `generation-service` and `saved-history`, keep and release a result from either place and see the other agree, let an unkept one expire, and hit the storage limit. Check failure and retry, a row that expires while open, a 404 on Keep, and both answers to the past-deadline confirmation. Check the wording at 60 minutes, 59 minutes and 59 seconds, and a browser clock that is an hour slow or fast, which must still ask before a past-deadline release. Remove the `Date` header and expect the confirmation every time. Check that Escape there leaves the menu open, and that a kept run past its deadline causes no polling. Repeat at 390px with 44px targets. Update the bookmark steps in `saved-game-lifecycle.spec.ts`.
+- Available runs with a result have the line. Running, paused, expired and tour runs do not, nor do results held in memory.
+- Releasing asks when the deadline has passed or is under a minute away, and always when the server's time is unknown.
+- A row becomes Expired only when the server says so. Kept runs never schedule a refresh.
+- Slice 8 moves the line and its confirmation into its history dialog. That dialog must leave Escape to an open confirmation, marked `data-run-release`.
 
 ### Slice 29: An Export verdict that agrees with its button
 

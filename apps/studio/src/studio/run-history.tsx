@@ -6,8 +6,17 @@ import { resolveLines } from "../round-contract/resolution";
 import type { LinesDraft } from "../model/lines-draft";
 import { modeLabel } from "../model/mode-overrides";
 import { revisionDefinition } from "../games/revision-client";
-import { requestHistory } from "../runs/history";
-import type { GenerationHistory, HistoryRun } from "../runs/history";
+import { requestHistory, setRunKept } from "../runs/history";
+import type { HistoryRun } from "../runs/history";
+import {
+  createRunClock,
+  keepable,
+  RunExpiryTerm,
+  RunKeep,
+  useExpiryRefresh,
+  type KeepRun,
+} from "../runs/run-keep";
+import { useGenerationSelection } from "../runs/selection";
 import { useLinkedRuns } from "../runs/draft-runs";
 import { formatRunLabels } from "../runs/run-label";
 
@@ -56,28 +65,54 @@ async function verifyArtifact(
     throw new Error("Run evidence failed verification.");
 }
 
+const noRuns: readonly HistoryRun[] = [];
+
 export function RunHistory({
   owner,
   draft,
   gameId,
   onVerifiedRun,
 }: RunHistoryProps) {
-  const [history, setHistory] = useState<GenerationHistory>();
+  const [history, setHistory] =
+    useState<Awaited<ReturnType<typeof requestHistory>>>();
   const [identity, setIdentity] =
     useState<Awaited<ReturnType<typeof resolveLines>>>();
   const [refresh, setRefresh] = useState(0);
   const linkedRuns = useLinkedRuns();
+  const selection = useGenerationSelection();
+  const shared = selection?.owner === owner ? selection : null;
+  const keepCount = shared?.keepCount ?? 0;
+  const [clock] = useState(createRunClock);
+  const reload = () => setRefresh((value) => value + 1);
+  useExpiryRefresh(
+    history?.runs ?? noRuns,
+    history?.clockOffset ?? null,
+    reload,
+  );
+  const keepHere: KeepRun = async (id, keep) => {
+    await setRunKept(owner, id, keep);
+    reload();
+  };
+  const keep =
+    selection?.storage === "memory" ? undefined : (shared?.keepRun ?? keepHere);
   const [error, setError] = useState("");
   const [active, setActive] = useState<string>();
   const [selectionRequest, setSelectionRequest] = useState<AbortController>();
   useEffect(() => () => selectionRequest?.abort(), [selectionRequest, owner]);
   useEffect(() => {
     const abort = new AbortController();
-    void requestHistory(abort.signal).then(setHistory, () => {
-      if (!abort.signal.aborted) setError("Run history could not be loaded.");
-    });
+    const failure = "Run history could not be loaded.";
+    void requestHistory(abort.signal).then(
+      (next) => {
+        setHistory(next);
+        setError((error) => (error === failure ? "" : error));
+      },
+      () => {
+        if (!abort.signal.aborted) setError(failure);
+      },
+    );
     return () => abort.abort();
-  }, [refresh, linkedRuns]);
+  }, [owner, refresh, linkedRuns, keepCount]);
 
   useEffect(() => {
     let active = true;
@@ -95,28 +130,6 @@ export function RunHistory({
       active = false;
     };
   }, [draft]);
-
-  async function bookmark(id: string, keep: boolean) {
-    setError("");
-    setActive(id);
-    try {
-      const response = await fetch(`/api/generation/history/${id}/bookmark`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ owner, keep }),
-      });
-      if (response.status === 401) reportUnauthenticated();
-      if (!response.ok)
-        throw new Error(
-          "This result could not be updated. Refresh for current availability.",
-        );
-      setRefresh((value) => value + 1);
-    } catch (error) {
-      setError(error instanceof Error ? error.message : "Bookmark failed.");
-    } finally {
-      setActive(undefined);
-    }
-  }
 
   async function select(run: HistoryRun) {
     if (
@@ -199,7 +212,10 @@ export function RunHistory({
             Quotas · {bytes.format(history.quota)} per account ·{" "}
             {bytes.format(history.total)} installation
           </p>
-          <p>Unbookmarked results expire after {history.hours} hours.</p>
+          <p>
+            Results expire {history.hours} hours after a search ends unless you
+            keep them.
+          </p>
           <p>History keeps the latest 256 expired summaries per account.</p>
           {!runs.some(isLinked) && (
             <p>No generation runs for this draft yet.</p>
@@ -241,23 +257,7 @@ export function RunHistory({
                               ? "Stale · the target identity differs."
                               : "Math and target identities match."}
                     </p>
-                    <p>
-                      {bytes.format(run.bytes)} retained
-                      {run.bookmarked
-                        ? " · bookmarked"
-                        : run.expires === null
-                          ? ""
-                          : ` · expires ${new Date(run.expires * 1000).toLocaleString()}`}
-                    </p>
-                    {run.result && run.available && (
-                      <button
-                        type="button"
-                        disabled={active !== undefined}
-                        onClick={() => void bookmark(run.id, !run.bookmarked)}
-                      >
-                        {run.bookmarked ? "Remove bookmark" : "Bookmark result"}
-                      </button>
-                    )}
+                    <p>{bytes.format(run.bytes)} retained</p>
                     {onVerifiedRun &&
                       run.input &&
                       run.result &&
@@ -271,6 +271,13 @@ export function RunHistory({
                         </button>
                       )}
                     <dl>
+                      {keepable(run) && run.expires !== null && (
+                        <RunExpiryTerm
+                          run={{ ...run, expires: run.expires }}
+                          clock={clock}
+                          clockOffset={history.clockOffset}
+                        />
+                      )}
                       <dt>Run ID</dt>
                       <dd>{run.id}</dd>
                       <dt>Snapshot</dt>
@@ -336,6 +343,18 @@ export function RunHistory({
                       )}
                     </dl>
                   </details>
+                  <RunKeep
+                    run={run}
+                    label={runLabels.get(run.id) ?? run.id.slice(0, 8)}
+                    clock={clock}
+                    clockOffset={history.clockOffset}
+                    keep={keep}
+                    onGone={() => {
+                      reload();
+                      shared?.refreshHistory?.();
+                    }}
+                    load={history.load}
+                  />
                 </li>
               ));
             })()}

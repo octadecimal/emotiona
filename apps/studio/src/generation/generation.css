@@ -512,6 +512,16 @@
   min-width: 0;
 }
 
+.generation-saved-panel-body .generation-saved-note,
+.generation-rail-saved .generation-saved-note {
+  margin: 0;
+  font-weight: var(--font-weight-normal);
+}
+
+.generation-saved-row .run-keep-slot:empty {
+  display: none;
+}
+
 .generation-saved-retry {
   display: flex;
   align-items: center;

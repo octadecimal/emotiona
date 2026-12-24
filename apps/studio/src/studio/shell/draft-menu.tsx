@@ -398,6 +398,14 @@ export function DraftMenu<Draft>({
             }
             aria-label={phone ? "More" : "Game menu"}
             aria-describedby={undefined}
+            onEscapeKeyDown={(event) => {
+              // An open release confirmation cancels only itself.
+              if (
+                event.target instanceof Element &&
+                event.target.closest("[data-run-release]")
+              )
+                event.preventDefault();
+            }}
             onCloseAutoFocus={(event) => {
               if (triggerRef.current?.isConnected) {
                 event.preventDefault();

@@ -7,6 +7,13 @@ import { readRunDraft } from "../../runs/draft-identity";
 import type { RunMatch } from "../../runs/draft-notice";
 import { formatRunLabels, type RunLabelMetadata } from "../../runs/run-label";
 import {
+  createRunClock,
+  keepable,
+  RunExpiryTerm,
+  RunKeep,
+  useExpiryRefresh,
+} from "../../runs/run-keep";
+import {
   useGenerationSelection,
   verifyGenerationArtifacts,
   type SavedGenerationRun,
@@ -61,6 +68,8 @@ function rowBadge(
   return null;
 }
 
+const noRuns: readonly HistoryRun[] = [];
+
 export function SavedResultsPanel({
   onSelected,
   shown,
@@ -80,6 +89,12 @@ export function SavedResultsPanel({
   useEffect(() => {
     if (selection?.storage !== "memory") refreshHistory?.();
   }, [refreshHistory, selection?.storage]);
+
+  const [clock] = useState(createRunClock);
+  const clockOffset = selection?.clockOffset ?? null;
+  useExpiryRefresh(selection?.historyRuns ?? noRuns, clockOffset, () =>
+    refreshHistory?.(),
+  );
 
   const activeId = selection?.current?.id ?? null;
   const shownId = shown?.id;
@@ -211,9 +226,12 @@ export function SavedResultsPanel({
     >
       <div className="ui-panel-header">
         <h2 className="ui-heading">Saved results</h2>
-        <span className="ui-label">24h retention</span>
       </div>
       <div className="ui-panel-body generation-saved-panel-body">
+        <p className="ui-label generation-saved-note">
+          Results expire 24 hours after a search ends unless you keep them. Kept
+          results still count toward your storage.
+        </p>
         {recoveryStatus === "checking" && (
           <p role="status" className="generation-rail-note">
             Checking saved results for this game…
@@ -276,6 +294,15 @@ export function SavedResultsPanel({
                       </span>
                     )}
                   </button>
+                  <RunKeep
+                    run={row.historyRun}
+                    label={label}
+                    clock={clock}
+                    clockOffset={clockOffset}
+                    keep={selection?.keepRun}
+                    onGone={() => refreshHistory?.()}
+                    load={selection?.historyLoad}
+                  />
                   <details className="generation-saved-row-details">
                     <summary>Details</summary>
                     <dl className="generation-saved-meta">
@@ -285,6 +312,19 @@ export function SavedResultsPanel({
                           <code>{row.id}</code>
                         </dd>
                       </div>
+                      {keepable(row.historyRun) &&
+                        row.historyRun.expires !== null && (
+                          <div>
+                            <RunExpiryTerm
+                              run={{
+                                ...row.historyRun,
+                                expires: row.historyRun.expires,
+                              }}
+                              clock={clock}
+                              clockOffset={clockOffset}
+                            />
+                          </div>
+                        )}
                       {row.savedRun && (
                         <div>
                           <dt>Result digest</dt>
@@ -304,8 +344,7 @@ export function SavedResultsPanel({
         ) : (
           recoveryStatus !== "checking" && (
             <p className="generation-rail-empty">
-              Completed and short searches with results appear here for 24
-              hours.
+              Completed and short searches with results appear here.
             </p>
           )
         )}

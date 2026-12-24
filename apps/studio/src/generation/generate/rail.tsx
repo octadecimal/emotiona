@@ -388,8 +388,11 @@ export function RailSavedResults({
     >
       <div className="generation-b-head">
         <h3>Saved results</h3>
-        <small>24h retention</small>
       </div>
+      <p className="ui-label generation-saved-note">
+        Results expire 24 hours after a search ends unless you keep them. Kept
+        results still count toward your storage.
+      </p>
       {selection?.saved.length ? (
         <ul className="generation-saved generation-saved-chips">
           {selection.saved.map((run) => {
@@ -411,7 +414,7 @@ export function RailSavedResults({
         </ul>
       ) : (
         <p className="generation-rail-empty">
-          Completed and short searches with results appear here for 24 hours.
+          Completed and short searches with results appear here.
         </p>
       )}
       {refinedId && active?.id === refinedId && (

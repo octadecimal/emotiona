@@ -31,6 +31,7 @@ function badge(run: Partial<HistoryRun>, match: RunMatch) {
       available: true,
       input: "a",
       result: "b",
+      expires: null,
       associatedGameId: "game",
       ...run,
     },

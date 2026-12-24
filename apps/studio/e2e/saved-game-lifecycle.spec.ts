@@ -282,10 +282,49 @@ test("completes full Studio 1.x saved-game lifecycle with bookmark reclamation a
         .locator("details", { hasText: job.id })
         .locator("summary")
         .click();
-      await runHistory.getByRole("button", { name: "Bookmark result" }).click();
+      const historyRun = runHistory.locator("li", { hasText: job.id });
+      const release = historyRun.getByRole("button", { name: /^Release / });
+      await historyRun.getByRole("button", { name: /^Keep / }).click();
+      await expect(historyRun).toContainText("Kept until you release it");
+      const target = await release.boundingBox();
+      expect(target?.height).toBe(
+        testInfo.project.name === "desktop" ? 28 : 44,
+      );
+
+      // Without the server's clock, releasing asks, and Escape ends only that.
+      await page.route("**/api/generation/history", async (route) => {
+        const response = await route.fetch();
+        const headers = response.headers();
+        delete headers.date;
+        await route.fulfill({ response, headers });
+      });
+      const unclocked = page.waitForResponse("**/api/generation/history");
+      await runHistory
+        .getByRole("button", { name: "Refresh run history" })
+        .click();
+      await unclocked;
+      await release.click();
       await expect(
-        runHistory.getByRole("button", { name: "Remove bookmark" }),
-      ).toBeVisible();
+        historyRun.getByRole("button", { name: "Cancel" }),
+      ).toBeFocused();
+      await page.keyboard.press("Escape");
+      await expect(release).toBeFocused();
+      await release.click();
+      await historyRun.getByRole("button", { name: "Delete result" }).waitFor();
+      await historyRun.getByRole("button", { name: "Cancel" }).click();
+      await page.unroute("**/api/generation/history");
+
+      // Generate agrees, and a release there reaches Saved history.
+      await closeDraftMenu(page);
+      const generated = page
+        .getByRole("region", { name: "Saved results" })
+        .locator(`li[data-run-id="${job.id}"]`);
+      await expect(generated).toContainText("Kept until you release it");
+      await generated.getByRole("button", { name: /^Release / }).click();
+      await expect(generated).toContainText(/Expires in \d+ hours/u);
+      await openSavedHistory(page);
+      await historyRun.getByRole("button", { name: /^Keep / }).click();
+      await expect(historyRun).toContainText("Kept until you release it");
 
       const beforeDeleteHistory = await generationHistory(page);
       expect(beforeDeleteHistory.status).toBe(200);

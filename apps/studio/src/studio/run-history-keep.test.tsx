@@ -1,0 +1,93 @@
+// @vitest-environment jsdom
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+} from "@testing-library/react";
+import { afterEach, expect, it, vi } from "vitest";
+import { orchardLines } from "../model/lines-starter";
+import { RunHistory } from "./run-history";
+
+const selection = vi.hoisted((): { value: unknown } => ({ value: null }));
+vi.mock("../runs/selection", () => ({
+  useGenerationSelection: () => selection.value,
+}));
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+const body = {
+  runs: [
+    {
+      id: "a".repeat(32),
+      createdAt: 1,
+      available: true,
+      bookmarked: false,
+      state: "succeeded",
+      bytes: 1,
+      cursor: 1,
+      seedCount: 1,
+      expiresAt: 4_000_000_000,
+      snapshotHash: "b".repeat(64),
+      inputDigest: "c".repeat(64),
+      resultDigest: "d".repeat(64),
+      provenance: null,
+      failure: null,
+    },
+  ],
+  measuredBytes: 0,
+  reservedBytes: 0,
+  ownerQuotaBytes: 0,
+  installationQuotaBytes: 0,
+  retentionSeconds: 86400,
+};
+
+const view = (owner: string) => (
+  <RunHistory
+    owner={owner}
+    draft={orchardLines}
+    gameId="aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa"
+  />
+);
+const settle = () => act(() => new Promise((done) => setTimeout(done, 0)));
+
+it("leaves another owner's selection alone and reloads for a new owner", async () => {
+  const refreshHistory = vi.fn();
+  selection.value = { owner: "other", refreshHistory };
+  const fetcher = vi.fn((url: string) =>
+    Promise.resolve(
+      url.endsWith("/bookmark")
+        ? new Response(null, { status: 404 })
+        : Response.json(body),
+    ),
+  );
+  vi.stubGlobal("fetch", fetcher);
+  const result = render(view("owner"));
+  await settle();
+  fireEvent.click(screen.getByRole("button", { name: /^Keep / }));
+  await settle();
+  expect(refreshHistory).not.toHaveBeenCalled();
+  const loads = fetcher.mock.calls.length;
+  result.rerender(view("second"));
+  await settle();
+  expect(fetcher.mock.calls.length).toBe(loads + 1);
+});
+
+it("clears the load error once a refresh succeeds", async () => {
+  selection.value = null;
+  let status = 500;
+  vi.stubGlobal("fetch", () =>
+    Promise.resolve(Response.json(body, { status })),
+  );
+  const result = render(view("owner"));
+  await settle();
+  screen.getByText("Run history could not be loaded.");
+  status = 200;
+  result.rerender(view("second"));
+  await settle();
+  expect(screen.queryByText("Run history could not be loaded.")).toBeNull();
+});
