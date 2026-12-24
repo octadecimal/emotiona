@@ -288,41 +288,106 @@ In `editor/symbols-library.tsx`, label reel shares with a legend and hover/focus
 
 ### Slice 14: Reels and Paytable inspectors
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
-- **Gates:** Owner approves the common and expanded inspector mockup.
+
+Picked for a build by the user on Dec 24, 2026. The user delegated the open choices that day. The [inspector mockup](mockups/studio-desktop-ux/14.html) is the result; its figures and art are sample data.
+
+Reels, in `ReelsStageInspector`:
+
+- The strip length field becomes a label-left row like Lock reel (`studio-reel-stop-field`: “Strip length” in the 104px column, then the input), 8px above “Rebuild this reel”. Names, bounds and disabled conditions stay.
+- A hairline and a `p` with `ui-eyebrow`, “Selected symbol”, start the symbol part, whether or not a stop is selected. The `ReelInspector` shown from other sections does not get it. The symbol name below it stays the `h3`, under the inspector’s `h2`.
+- `studio-reel-stats` becomes one row of three equal columns, label above figure, with no hairlines between them. The “Each stop represents” note stays. Set the gap in `studio-reel-inspector` to 8px.
+- Every other control keeps its order, name and disabled conditions, including Length with its bounds, Lock stop, Lock reel and Lock count. The three disclosures stay closed.
+
+Workspace panels:
+
+- Composition drops “all six symbols”. Render the text column only when at least one reel is missing a symbol, for every row, so the bars stay aligned. It then shows “no Star” or “2 symbols absent” and stays blank for complete reels. Phones still hide Composition.
+- Delete the `studio-symbol-note` paragraph in `symbols-library.tsx` that repeats the grid, reels and paylines under Reels, Paytable and Features, at every width. The mode picker and inheritance bar already name the mode. Slice 16 does not repeat this.
+
+Paytable, in `PayFields` with `showFooter`:
+
+- Every field uses the label-left row, with labels in the 104px column. This includes Optimizer control, Preference, the preferred award or ratio, Cell increment (×) and Default increment (×). The last two replace “Cell increment ×” and “Default increment ×” wherever they appear. “Keep equal awards tied” keeps its checkbox beside its label.
+- After Award, Lock, Bounds, Step, the edit actions and the Suggest section comes a `details` named “Advanced”, with class `studio-pay-disclosure`, inside the same form. It holds Optimizer control with its help, the Preferred fields and their common awards, Cell increment (×) with its hint, and “Keep equal awards tied”. Find on reels, Fit this paytable row, Paytable settings and the closing note follow. Common awards for a Locked edit move up to sit right after Step.
+- Advanced starts closed. Its summary shows the current values at the right, such as “Auto · 0.1×”, which replaces the “Increment · 0.1×” line. A `ui-chip` reading “Not applied” precedes them while a pending edit differs from the applied policy, preference, preferred amount, increment or tie.
+- Keep its open state in `PaytableStageInspector`, because `PayFields` remounts on each revision. Set it from `onToggle`, and set it to open when `revealNonce` changes for a field inside Advanced, since `useRevealField` opens the element directly. It stays as the designer left it across cells and edits, and starts closed again on the next visit to Paytable.
+- Errors, the Bounded “Award changes from…” status, Apply and “Cancel edit” stay above it, always visible. Paytable keeps Apply, as Decision 7 says. A rejected increment or preferred amount still opens Advanced and focuses the field through `useRevealField`.
+- After Apply or Cancel, focus returns to Optimizer control when Advanced is open and to the Lock switch when it is closed.
+- Beside the disabled “Apply to row”, say why and link the text with `aria-describedby`. With no shape chosen: “Choose a shape above to preview it first. Locked cells stay as they are.” With a pending edit: “Apply or cancel this edit first.” On an inherited paytable, use the existing “Inherited from Base game…” sentence there. With a shape chosen, link the existing count, “No awards would change.” or error. The tied note now says to clear “Keep equal awards tied” under Advanced.
+- `PaytableInspector`, shown from other sections, changes only its increment label.
 
 **Outcome** X6 Paytable, X7 Game footers, Reels and Paytable polish ([11-reels](evidence/studio-desktop-ux/shots/11-reels.png), [11-paytable](evidence/studio-desktop-ux/shots/11-paytable.png), [12-features-scrolled](evidence/studio-desktop-ux/shots/12-features-scrolled.png)). Common edits fit at 1440×900.
 
-**Changes for members** Separate Strip length from Rebuild and add a heading between reel and selected symbol. Drop the repeated Composition column, preserving meaningful missing-symbol exceptions. Remove the shared duplicate footer under Reels, Paytable and Features. Use one label alignment for Paytable fields, group optimizer control and “Cell increment (×)” under Advanced, initially closed, and explain why Apply to row needs a viable preview. Expose pending changes and errors even when collapsed.
+**Changes for members** Change `reel-inspector.tsx`, `reels-editor.tsx`, `paytable-inspector.tsx`, `paytable.tsx`, `symbols-library.tsx` and their styles. The same content fills the phone sheet, where controls and summaries stay 44px tall. Leave slice 30’s pending notice, header and sheet actions alone.
 
-**Verify** In `reels-preview` and `lines-journey`, check rebuild, mixed lengths, next occurrence, inherited cells, locked or unchanged suggestions, invalid increment, preview, apply and cancel. Keep bounds and locks visible and common controls reachable without inspector scrolling at the reference height.
+**Verify** At 1440×900, everything from the top of the inspector through Edit distribution (with a stop selected) and through Paytable settings (with no pending edit) shows without scrolling. In `reels-preview` and `lines-journey`, check rebuild, mixed lengths, a missing symbol, next occurrence, inherited cells, locked or unchanged suggestions, invalid increment, preview, apply and cancel. Test the summary, focus and open state with Advanced open and closed, from the form and from the header. Specs that use Optimizer control, Cell increment or the tie must open Advanced first: `lines-journey`, `symbols-preview`, `targets-volatility-synthesis`, `paytable.test.tsx` and `pending-edits.test.tsx`. `pending-edits` and `symbols-preview` also use the renamed increment labels. `paytable.test.tsx` reads “Increment · 0.1×”. Run `optimize-preview` and `tour` too.
 
 ### Slice 15: Paylines and Win rules
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
-- **Gates:** Owner approves the inspector mockup and inline Status toggle as an exception to inspector-only editing.
+
+Picked for a build by the user on Dec 24, 2026. The user delegated the open choices that day. The [lines and rules mockup](mockups/studio-desktop-ux/15.html) is the result; its lines and awards are sample data.
+
+Paylines:
+
+- On desktop, each row’s Status is a switch, as an exception to inspector-only editing. The row and inspector switches share the existing `update` edit: one “Enable line” or “Disable line” undo step, with the same `paylines:overlay` tour event. Using the row switch does not select the line or open the inspector.
+- Wrap each row in a `div` with class `studio-payline-row`. It holds today’s row button, now with class `studio-payline-select`, and beside it a `button` with `ui-toggle`, `role="switch"` and `aria-checked`, named “Line 4”. Never nest them. The row button keeps `aria-pressed` and its “Line 4 enabled” or “Line 4 disabled” name.
+- Disable the row switch when paylines are inherited, while any edit is pending, and for an off line whose path matches an enabled line. The inspector’s “On” switch changes from a styled checkbox to the same `ui-toggle` button at every width, inside its `studio-line-toggle` label, which keeps the row 44px tall on phones. It keeps its name and disabled conditions and adds the pending one. Remove the `studio-line-toggle input` styles. For a duplicate, link the row’s “Same as line 1” text with `aria-describedby`. The desktop row no longer shows “On” or “Off” as text. A rejected change still reports in the board panel.
+- Phones keep today’s row with “On” or “Off” text and no row switch. The switch stays in the sheet, so one tap target fills the row.
+- A selected row follows Rule 6: a raised background and 2px mint left edge across the whole row, switch included. Remove the mint `outline` and mint hover border from `paths.css`, and keep the keyboard focus ring. Scope the row button styles in `paths.css` and `game-sections.css`, including the phone rules, to `studio-payline-select` so they do not restyle the switch. Header and rows share an 84px Status column.
+- In the inspector, `LineSetSettings` starts 16px below a hairline, so Line coverage no longer touches Duplicate, Mirror and Remove. Remove uses `button button-danger` with the same name and disabled conditions.
+- “Generate a set” uses the plain `ui-eyebrow` size. Exclude it from the `.studio-path-inspector h3` size rule.
+
+Win rules:
+
+- Slice 3 already separates Rule settings and Matches from the rule header. Keep its 28px gap.
+- “On the test grid”, Active lines and Awards align with the fields around them: no inline padding, a hairline above each, 8px gaps and no filled box behind the result. Limit this to the inspector, because `studio-game-detail-row` is shared.
+- Checkboxes in the inspector are 16px, 8px before their label on one line, and never full width. This includes Qualifying symbols, Symbol behavior and pattern fields.
+- “More settings” becomes “Advanced” and starts closed at every width. Keep the `studio-win-more` class, because the shell uses it to place the phone sheet’s Apply and Discard. Its contents and order stay, including “Remove rule”, which is not styled as destructive because it waits for Apply.
+- Its summary shows a `ui-chip` reading “Not applied” while any setting inside differs from the applied rule, or the rule itself is not applied. With an invalid priority it reads “Check Priority” in `ui-chip-attention` instead.
+- The disabled Apply reason ends “in Rule settings, under Advanced.” Change both copies, in `win-rules-editor.tsx` and in the recovery message in `studio/shell/actions.tsx`. A rejected Apply still opens Advanced and focuses the field. When Advanced is closed, resolving an edit focuses the inspector’s active tab, as the shell already does for a hidden field.
+- Direction, minimum matches and awards still apply at once, and the rest still wait for Apply (redesign Decision 42).
 
 **Outcome** X6 Win rules, X11 Paylines and both screens’ polish ([11-paylines](evidence/studio-desktop-ux/shots/11-paylines.png), [11-win-rules](evidence/studio-desktop-ux/shots/11-win-rules.png)). Line state and test-grid results are easy to change and compare.
 
-**Changes for members** Use the shared Generate a set eyebrow, separate Duplicate/Mirror/Remove from Line coverage, style Remove as destructive and use Rule 6 row selection. Propose a separately focusable Status switch wired to the existing edit, avoiding nested buttons. Redesign slice 10 keeps edits in the inspector, so retain that path.
+**Changes for members** Change `paylines.tsx`, `win-rules-editor.tsx`, `lines-scenario.tsx`, `paths.css`, `game-sections.css` and the message in `studio/shell/actions.tsx`. Note the row switch as a desktop exception to Rule 6 in the [style guide](../studio-design/style-guide.md).
 
-Separate Rule settings/Matches from the rule header. Align On the test grid, Active lines and Awards with surrounding fields on the spacing scale. Keep the checkbox beside its label. Default the existing secondary settings disclosure to closed as Advanced for match type and priority, revealing errors and pending state.
-
-**Verify** In `paths-preview`, toggle without selecting or double-editing, paint the same test grid, check award changes and undo. Exercise inherited and no-line games, keyboard removal and Decision 42’s immediate versus Apply/Discard behavior. Common fields fit at 1440×900.
+**Verify** In `paths-preview`, toggle a line that is not selected and check that selection stays, one undo step reverses it and coverage and the test-grid award change. Check pointer and keyboard, a disabled duplicate, an inherited mode, a pending edit, a no-line game and keyboard removal. Paint the same test grid before and after. Check every row state for the selected edge and focus ring, and that a 390px row still opens the sheet. Common Win rules fields through the Advanced summary fit at 1440×900. Update “More settings” in `openWinRule` (`e2e/studio-panels.ts`), `paths-preview` and the reason text it checks, but not the Sweep control of the same name. Desktop tests that reach Priority, Match type, Within this rule or the checkboxes must open Advanced: `paths-preview`, `topology-preview`, `optimize-real-games`, `win-rules-editor.test.tsx` and `pending-edits.test.tsx`. Run `showcase-starters` and `tour`.
 
 ### Slice 16: Features and wager controls
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
-- **Gates:** Owner approves the Features controls and disclosure mockup within Decision 18’s canvas boundary.
+
+Picked for a build by the user on Dec 24, 2026. The user delegated the open choices that day. The [Features mockup](mockups/studio-desktop-ux/16.html) is the result; its values are sample data and its flow canvas is a placeholder.
+
+Feature actions:
+
+- “Test round →” becomes a compact `button button-secondary` at the left under the canvas hint, at every width. In the Grid effects inspector it becomes `studio-preview-outline studio-preview-full`. “Edit grid rules” in the Grid effects panel also becomes secondary. Names stay.
+- The buttons that turn features on and off move from `studio-feature-meta` into the first panel (`features-workspace`), in one row under a hairline. Enable buttons come first at the left as `button button-secondary`. Disable buttons come last at the right as `button button-danger`. At 640px and below they stack at full width in the same order.
+- Use that row in all three layouts: no features, only Grid effects, and Free Spins or Hold & Spin. With no features, Enable Free Spins is secondary too, since Continue is the header’s primary action. Enable buttons stay disabled when the game has no enabled symbols. Disabling stays one undo step without a confirmation.
+- In the Grid effects panel, “Enable Grid effects” and “Restore default Lock action” become `button button-secondary`, and “Disable Base Grid effects” becomes `button button-danger`. The Inherit, Disable and Override choices for a feature are a selection, not actions, and stay as they are.
+
+Wager modes:
+
+- Ante Bet and each Buy Bonus row use a `button` with `ui-toggle`, `role="switch"` and `aria-checked` in place of the checkbox, its box and the “Enabled” or “Off” text. Name them “Ante Bet”, “Buy Free Spins” and “Buy Hold & Spin”, matching the visible text beside them. Edits and undo labels stay.
+- On phones the track stays 44×26px. The two 44px `studio-wager-panel button` rules must exclude `ui-toggle`; a pseudo-element extends its hit area to 44px instead.
+- Cost, entry threshold, Boost and cap content is unchanged.
+
+Words and details:
+
+- Write “Wager modes” and “Grid effects” in the Features headings, buttons, sentences and accessible names, changing case only. Ante Bet, Buy Bonus, Free Spins and Hold & Spin stay capitalized. Undo labels, Sweep, Optimize and the PAR sheet keep their wording.
+- “Scoped state” and the loose math hash become one `details` named “Details”, class `studio-feature-details`, last in the first panel in all three layouts and every view. It starts closed and stays open across edits. Remove `studio-feature-meta`.
+- It opens with “What a round keeps track of, and when it resets.” Each row has a plain name followed by the identifier in `code`, then today’s explanation: “Round total” (`credited total`), “Free Spins left” (`spins-remaining`), “Free Spins multiplier” (`next-multiplier / current-multiplier`), “Hold & Spin respins left” (`spins-remaining`) and “Hold & Spin locked coins” (`lockedValues`). Show only the rows for features that are on. `MathIdentity` comes last, unchanged and mounted while closed, so its “Math hash” output stays readable to tests.
+
+The flow canvas, its nodes, the Rules view and the part inspectors do not change (redesign Decision 18). Slice 14 removes the grid summary under the last panel.
 
 **Outcome** X1 and X3 Features actions, X8, X11 Features and Features polish ([11-features](evidence/studio-desktop-ux/shots/11-features.png), [12-features-scrolled](evidence/studio-desktop-ux/shots/12-features-scrolled.png), [12-features-scrolled2](evidence/studio-desktop-ux/shots/12-features-scrolled2.png)). Enabling a feature is discoverable without emphasizing its removal.
 
-**Changes for members** Make Enable Grid effects and Enable Hold & Spin secondary buttons, and Test round compact and secondary. Use labelled white-track switches for Ante Bet and Buy Bonus instead of checkbox-plus-Off combinations. Separate Disable Free Spins from the positive Hold & Spin action and use clear destructive styling without a primary fill. Use sentence case for Wager modes and Grid effects. Explain Scoped state in plain language and gather technical identifiers including the math hash under Details inside the relevant panel. Keep the flow canvas and rules intact.
+**Changes for members** Change `feature-editor.tsx`, `controls.tsx`, `mode-grid-effects.tsx`, `wager-modes.tsx`, `grid-effects-editor.tsx` and `features.css`. Keep every `data-tour` target.
 
-**Verify** In `features-preview`, `wager-modes` and `grid-effects`, exercise enable, disable, incompatible combinations, inherited settings, test round and undo. Confirm labels, switches and saved definitions agree.
+**Verify** In `features-preview`, `wager-modes` and `grid-effects`, exercise enable, disable, incompatible combinations, inherited settings, test round and undo, by pointer and keyboard. Check each layout above with one feature, both and none, at 1440px and 390px, and that switches keep their shape on phones. Confirm labels, switches and saved definitions agree and that the math hash is unchanged. `wager-modes` and `feature-editor.test.tsx` look for “Enable Ante Bet” and “Enable Buy…” checkboxes; use the new switch names. Update case-sensitive matches: “Wager Modes” in `wager-modes`, “Enable Grid Effects” in `features-preview`, and both terms in the component tests. Specs that read “Math hash” must accept it inside closed Details: `features-preview`, `full-workflow`, `grid-effects`, `visual-kit`, `wager-modes` and `maximum-return.spec.ts`. `full-workflow` and `visual-kit` read it with `innerText`, which can be empty while Details is closed, so use `textContent`. Run `optimize-real-games`, `showcase-starters` and `tour` too.
 
 ### Slice 17: Feasibility beside Continue
 

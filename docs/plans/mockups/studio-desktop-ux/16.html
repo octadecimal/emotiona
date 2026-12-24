@@ -1,0 +1,546 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Slice 16: Features and wager controls</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      :root {
+        --canvas: #0b0f16;
+        --card: #131923;
+        --input: #0c111a;
+        --raised: #1a2230;
+        --line: #252d39;
+        --strong: #364557;
+        --fg: #f1f5fc;
+        --secondary: #bcc7d8;
+        --muted: #a5b6cc;
+        --action: #68e5ca;
+        --danger: #ff8f9c;
+        --warning: #ffc384;
+        --h: 32px;
+        --body: 13px;
+      }
+      body {
+        margin: 0;
+        padding: 24px;
+        background: #05070b;
+        color: var(--fg);
+        font:
+          13px/1.45 "Inter Variable",
+          Inter,
+          system-ui,
+          sans-serif;
+      }
+      h1 {
+        font-size: 20px;
+        margin: 0;
+      }
+      h2 {
+        font-size: 15px;
+        margin: 0;
+      }
+      h3,
+      p {
+        margin: 0;
+      }
+      .note,
+      .muted {
+        color: var(--muted);
+        font-size: 12px;
+      }
+      .note {
+        margin: 4px 0 12px;
+        max-width: 900px;
+      }
+      .row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 24px;
+        align-items: flex-start;
+        margin-bottom: 28px;
+      }
+      .frame {
+        background: var(--canvas);
+        border: 1px solid var(--line);
+        font-size: var(--body);
+      }
+      .insp {
+        width: 320px;
+        padding: 16px;
+        display: grid;
+        gap: 8px;
+        align-content: start;
+      }
+      .phone {
+        --h: 44px;
+        --body: 14px;
+        width: 390px;
+      }
+      .phone .desk {
+        display: none;
+      }
+      .only-phone {
+        display: none !important;
+      }
+      .phone .only-phone {
+        display: flex !important;
+      }
+      button,
+      input,
+      select {
+        font: 550 var(--body)/16px inherit;
+        font-family: inherit;
+        color: var(--fg);
+      }
+      :focus-visible {
+        outline: 2px solid var(--action);
+        outline-offset: 2px;
+      }
+      .b {
+        min-height: var(--h);
+        padding: 0 12px;
+        border: 1px solid var(--strong);
+        border-radius: 8px;
+        background: var(--raised);
+        font-weight: 550;
+      }
+      .b.full {
+        width: 100%;
+      }
+      .b.primary {
+        background: var(--action);
+        border-color: var(--action);
+        color: #092622;
+      }
+      .b.danger {
+        background: none;
+        border-color: var(--danger);
+        color: var(--danger);
+        font-weight: 700;
+      }
+      :disabled {
+        opacity: 0.42;
+      }
+      .f {
+        display: grid;
+        grid-template-columns: 104px minmax(0, 1fr);
+        align-items: center;
+        gap: 10px;
+        min-height: var(--h);
+        color: var(--muted);
+        font-size: 12px;
+      }
+      .f > .t {
+        justify-self: end;
+      }
+      input:not([type="checkbox"], [type="range"]),
+      select {
+        width: 100%;
+        min-width: 0;
+        height: var(--h);
+        padding: 0 10px;
+        border: 1px solid var(--strong);
+        border-radius: 8px;
+        background: var(--input);
+      }
+      input[type="checkbox"] {
+        width: 16px;
+        height: 16px;
+        margin: 0;
+        flex: none;
+      }
+      .check {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-height: 24px;
+        font-size: 12px;
+      }
+      .phone .check {
+        min-height: 44px;
+      }
+      .t {
+        position: relative;
+        flex: none;
+        width: 36px;
+        height: 20px;
+        padding: 0;
+        border: 0;
+        border-radius: 999px;
+        background: var(--strong);
+      }
+      .t:before {
+        content: "";
+        position: absolute;
+        inset: 2px auto 2px 2px;
+        aspect-ratio: 1;
+        border-radius: 50%;
+        background: var(--muted);
+      }
+      .t[aria-checked="true"] {
+        background: var(--secondary);
+      }
+      .t[aria-checked="true"]:before {
+        left: auto;
+        right: 2px;
+        background: var(--canvas);
+      }
+      .phone .t {
+        width: 44px;
+        height: 26px;
+      }
+      .phone .t:after {
+        content: "";
+        position: absolute;
+        inset: -9px 0;
+      }
+      .line {
+        border-top: 1px solid var(--line);
+        padding-top: 12px;
+        margin-top: 4px;
+        display: grid;
+        gap: 8px;
+      }
+      .eye {
+        color: var(--muted);
+        font-size: 11px;
+        font-weight: 550;
+        line-height: 16px;
+        letter-spacing: 0.07em;
+        text-transform: uppercase;
+      }
+      .acts {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        align-items: center;
+      }
+      .sp {
+        flex: 1;
+      }
+      .chip {
+        display: inline-flex;
+        align-items: center;
+        height: 20px;
+        padding: 0 7px;
+        border-radius: 4px;
+        background: var(--raised);
+        color: var(--secondary);
+        font-size: 11px;
+        font-weight: 550;
+      }
+      summary {
+        cursor: pointer;
+        color: var(--secondary);
+        font-size: 12px;
+        font-weight: 550;
+        min-height: 20px;
+      }
+      .phone summary {
+        line-height: 44px;
+      }
+      details > .in {
+        display: grid;
+        gap: 8px;
+        padding-top: 8px;
+      }
+      .key {
+        display: flex;
+        gap: 10px;
+        align-items: center;
+      }
+      .g {
+        display: grid;
+        place-items: center;
+        width: 48px;
+        height: 48px;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: var(--input);
+        font-size: 22px;
+      }
+      .panel {
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 12px;
+      }
+      .stack {
+        display: grid;
+        gap: 12px;
+        width: 856px;
+      }
+      .stack.phone {
+        width: 390px;
+        background: none;
+      }
+      .card {
+        padding: 16px 20px;
+        display: grid;
+        gap: 10px;
+      }
+      .phone .card {
+        padding: 14px;
+      }
+      .canvas {
+        display: grid;
+        place-items: center;
+        height: 96px;
+        border: 1px dashed var(--line);
+        border-radius: 8px;
+        color: var(--muted);
+      }
+      .start {
+        justify-self: start;
+      }
+      .manage {
+        display: flex;
+        flex-wrap: wrap;
+      }
+      .manage .danger {
+        margin-left: auto;
+      }
+      .manage .danger ~ .danger {
+        margin-left: 0;
+      }
+      .phone .manage {
+        flex-direction: column;
+        align-items: stretch;
+      }
+      .phone .manage .danger {
+        margin-left: 0;
+      }
+      .wr {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 16px;
+      }
+      .buy {
+        padding: 12px;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+      }
+      h3 {
+        font-size: 13px;
+      }
+      .seg {
+        display: inline-flex;
+        padding: 2px;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: var(--input);
+      }
+      .seg button {
+        min-height: calc(var(--h) - 6px);
+        border: 0;
+        border-radius: 6px;
+        background: none;
+        font-size: 12px;
+      }
+      .seg [aria-pressed="true"] {
+        background: var(--raised);
+        box-shadow: inset 0 -2px var(--action);
+      }
+      dl {
+        margin: 0;
+      }
+      dt {
+        font-size: 12px;
+        font-weight: 550;
+      }
+      dd {
+        margin: 2px 0 8px;
+        color: var(--muted);
+        font-size: 12px;
+      }
+      code,
+      output {
+        font:
+          12px ui-monospace,
+          monospace;
+        color: var(--muted);
+        overflow-wrap: anywhere;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Slice 16: Features and wager controls</h1>
+    <p class="note">
+      The three Features panels only. The flow canvas is unchanged, so a
+      placeholder marks it. Values are sample data.
+    </p>
+    <div class="row">
+      <div>
+        <h2>Free Spins on</h2>
+        <p class="note">
+          Test round, then feature on and off, then Details, all inside the
+          panel. Nothing sits on the canvas below the last panel.
+        </p>
+        <div class="frame stack" data-phone>
+          <section class="panel card">
+            <header class="acts"><h2>Free Spins</h2></header>
+            <div class="canvas">Flow canvas, unchanged</div>
+            <p class="muted">Select a node or condition to edit it.</p>
+            <button type="button" class="b start">Test round →</button>
+            <div class="line manage">
+              <button type="button" class="b">Enable Hold &amp; Spin</button
+              ><button type="button" class="b danger">
+                Disable Free Spins
+              </button>
+            </div>
+            <details class="line">
+              <summary>Details</summary>
+              <div class="in">
+                <p class="muted">
+                  What a round keeps track of, and when it resets.
+                </p>
+                <dl>
+                  <dt>Round total <code>credited total</code></dt>
+                  <dd>Starts at 0 for each paid round.</dd>
+                  <dt>Free Spins left <code>spins-remaining</code></dt>
+                  <dd>Starts at 4 and adds 2 on each retrigger.</dd>
+                  <dt>
+                    Free Spins multiplier
+                    <code>next-multiplier / current-multiplier</code>
+                  </dt>
+                  <dd>Starts at 3×.</dd>
+                </dl>
+                <p class="muted">
+                  Math hash
+                  <output aria-label="Math hash"
+                    >f9eabe31cc49b17592bd2d0659aaf2c6fc181b241af438e407a69161ff18b008</output
+                  >
+                </p>
+              </div>
+            </details>
+          </section>
+          <section class="panel card" aria-label="Per-mode Grid effects">
+            <header class="acts">
+              <h2>Grid effects</h2>
+              <span class="sp"></span
+              ><span class="seg" role="group" aria-label="Grid effects mode"
+                ><button type="button" aria-pressed="true">Base game</button
+                ><button type="button" aria-pressed="false">
+                  Free Spins
+                </button></span
+              >
+            </header>
+            <p class="muted">
+              Off on Base game. Add cascades, respins, mystery reveals, or coin
+              collection alongside your features.
+            </p>
+            <button type="button" class="b start">Enable Grid effects</button>
+          </section>
+          <section class="panel card" aria-label="Wager modes">
+            <header class="acts">
+              <h2>Wager modes</h2>
+              <span class="sp"></span
+              ><span class="muted">Ante Bet &amp; Buy Bonus</span>
+            </header>
+            <div class="wr">
+              <div>
+                <h3>Ante Bet</h3>
+                <p class="muted">
+                  Optional higher-cost paid spin with boosted trigger odds or
+                  lower entry thresholds.
+                </p>
+              </div>
+              <button
+                type="button"
+                class="t"
+                role="switch"
+                aria-label="Ante Bet"
+                aria-checked="true"
+              ></button>
+            </div>
+            <p class="muted">
+              The cost and entry fields show here while it is on, unchanged.
+            </p>
+            <div class="line">
+              <h3>Buy Bonus</h3>
+              <p class="muted">
+                Direct entry into an enabled feature without a base spin.
+              </p>
+              <div class="wr buy">
+                <div>
+                  <b>Buy Free Spins</b>
+                  <p class="muted">Direct Free Spins · 4 spins</p>
+                </div>
+                <button
+                  type="button"
+                  class="t"
+                  role="switch"
+                  aria-label="Buy Free Spins"
+                  aria-checked="false"
+                ></button>
+              </div>
+            </div>
+          </section>
+        </div>
+      </div>
+      <div>
+        <h2>Other states of the feature row</h2>
+        <p class="note">Enabling comes first and removing last.</p>
+        <div class="frame stack" data-phone>
+          <section class="panel card">
+            <h2>No features</h2>
+            <div class="line manage">
+              <button type="button" class="b">Enable Free Spins</button
+              ><button type="button" class="b">Enable Hold &amp; Spin</button
+              ><button type="button" class="b">Enable Grid effects</button>
+            </div>
+          </section>
+          <section class="panel card">
+            <h2>Both features</h2>
+            <div class="line manage">
+              <button type="button" class="b danger">Disable Free Spins</button
+              ><button type="button" class="b danger">
+                Disable Hold &amp; Spin
+              </button>
+            </div>
+          </section>
+          <section class="panel card">
+            <h2>Only Grid effects</h2>
+            <div class="line manage">
+              <button type="button" class="b">Enable Free Spins</button
+              ><button type="button" class="b">Enable Hold &amp; Spin</button
+              ><button type="button" class="b danger">
+                Disable Grid effects
+              </button>
+            </div>
+          </section>
+        </div>
+      </div>
+    </div>
+    <h2>Phone, 390px</h2>
+    <p class="note">The same content at phone sizes.</p>
+    <div class="row" id="phones"></div>
+    <script>
+      for (const source of document.querySelectorAll("[data-phone]")) {
+        const copy = source.cloneNode(true);
+        copy.classList.add("phone");
+        copy.querySelectorAll("[id]").forEach((node) => (node.id += "-phone"));
+        copy
+          .querySelectorAll("[aria-describedby]")
+          .forEach((node) =>
+            node.setAttribute(
+              "aria-describedby",
+              node.getAttribute("aria-describedby") + "-phone",
+            ),
+          );
+        document.querySelector("#phones").append(copy);
+      }
+      document.addEventListener("click", ({ target }) => {
+        if (target.matches("[role=switch]"))
+          target.setAttribute(
+            "aria-checked",
+            String(target.getAttribute("aria-checked") !== "true"),
+          );
+      });
+    </script>
+  </body>
+</html>
