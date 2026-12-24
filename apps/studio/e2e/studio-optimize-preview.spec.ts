@@ -617,11 +617,14 @@ test("discards an active search when win rules are applied and restores fitting 
       await reelsPanel.getByText("Draw source", { exact: true }).click();
     await source.selectOption("independent");
     await closePhonePanelSheet(page);
-    const weight = page
-      .getByRole("group", { name: "Independent weights" })
-      .getByLabel("Diamond weight");
+    const independentWeights = page.getByRole("group", {
+      name: "Independent weights",
+    });
+    const weight = independentWeights.getByLabel("Diamond weight");
     await weight.fill("17");
-    await button("Apply weights").click();
+    await independentWeights
+      .getByRole("button", { name: "Apply weights", exact: true })
+      .click();
     await button("Paytable").click();
     const independentPaytablePanel = await openUtilityPanel(page, "Inspector");
     await expect(

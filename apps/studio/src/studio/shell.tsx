@@ -21,7 +21,7 @@ import {
   useSyncMotionAttribute,
 } from "../preferences";
 import { useStudioValue } from "../model/draft";
-import type { StudioDraft } from "../model/draft";
+import type { PendingEditRegistration, StudioDraft } from "../model/draft";
 import {
   StageInspectorHostProvider,
   StageInspectorScopeProvider,
@@ -57,7 +57,13 @@ import {
   PhoneTopBar,
 } from "./shell/phone-bars";
 import { InspectorHost, InspectorSheet } from "./shell/inspector";
-import { hasStagePendingRecovery, StageActionSlot } from "./shell/actions";
+import {
+  hasPendingEditRecovery,
+  hasStagePendingRecovery,
+  PendingEditActions,
+  pendingTourBlockedMessage,
+  StageActionSlot,
+} from "./shell/actions";
 import { CloseIcon } from "../stage-kit/icons";
 import { JumpButton } from "./shell/jump-button";
 import type { JumpPalette as JumpPaletteView } from "./shell/jump-palette";
@@ -170,6 +176,7 @@ export function StudioShell<Draft>({
   const history = useStudioValue(draft.history);
   const dirty = useStudioValue(draft.dirty);
   const pending = useStudioValue(draft.pending);
+  const pendingEdit = useStudioValue(draft.pendingEdit);
   const estimatesStale = useStudioValue(draft.estimatesStale);
   const pendingStage = pending ? draft.pendingEditor() : undefined;
   const gameButtonRef = useRef<HTMLButtonElement>(null);
@@ -237,6 +244,10 @@ export function StudioShell<Draft>({
     () => hasStagePendingRecovery(registry, { draft, stage, available }),
     [registry, draft, stage, available],
   );
+  const hasAnyPendingRecovery = useCallback(
+    () => hasPendingEditRecovery(registry, { draft, available }),
+    [registry, draft, available],
+  );
   const firstPanel = registeredPanels.find(panelAvailable);
   const {
     phone,
@@ -255,6 +266,7 @@ export function StudioShell<Draft>({
     firstPanel,
     pending,
     canRecoverPending,
+    hasAnyPendingRecovery,
     setDraftMenuOpen,
     setPreferencesOpen,
   });
@@ -784,14 +796,46 @@ export function StudioShell<Draft>({
           }
         />
       );
+  const handleRejectedPendingEdit = useCallback(
+    (edit: PendingEditRegistration) => {
+      setDraftMenuOpen(false);
+      setAccountMenuOpen(false);
+      setPreferencesOpen(false);
+      setHelpOpen(false);
+      if (playtestOpen) {
+        setPlaytestState((previous) => ({ ...previous, open: false }));
+      }
+      if (stage !== edit.stage && available.includes(edit.stage)) {
+        if (edit.inInspector) setJumpFocus("inspector");
+        onStage(edit.stage);
+      }
+      if (edit.inInspector) {
+        setPanel("inspector");
+        if (phone) setPhoneSheetOpen(true);
+      }
+      edit.reveal?.();
+    },
+    [
+      available,
+      onStage,
+      phone,
+      playtestOpen,
+      setPanel,
+      setPhoneSheetOpen,
+      setPlaytestState,
+      stage,
+    ],
+  );
+
   function focusAfterRuleResolution() {
+    const focusTarget = pendingEdit?.focusOnResolve;
     requestAnimationFrame(() => {
-      const priority = inspectorRoot.querySelector<HTMLElement>(
-        '[data-win-field="priority"]',
-      );
-      const priorityVisible =
-        priority?.checkVisibility?.() ??
-        Boolean(priority?.getClientRects().length);
+      const preferred =
+        focusTarget?.(inspectorRoot) ??
+        inspectorRoot.querySelector<HTMLElement>('[data-win-field="priority"]');
+      const preferredVisible =
+        preferred?.checkVisibility?.() ??
+        Boolean(preferred?.getClientRects().length);
       const activeTab =
         panel && (!phone || phoneSheetOpen)
           ? inspectorRoot.querySelector<HTMLElement>(
@@ -799,7 +843,7 @@ export function StudioShell<Draft>({
             )
           : null;
       const fallback = phone ? moreButtonRef.current : heading.current;
-      (priorityVisible ? priority : (activeTab ?? fallback))?.focus();
+      (preferredVisible ? preferred : (activeTab ?? fallback))?.focus();
     });
   }
   const actionSlot = (
@@ -812,6 +856,7 @@ export function StudioShell<Draft>({
       recover={phone && !phoneSheetOpen && canRecoverPending()}
       dockRecovery
       onResolve={focusAfterRuleResolution}
+      onReject={handleRejectedPendingEdit}
     />
   );
 
@@ -824,6 +869,7 @@ export function StudioShell<Draft>({
       playtest={false}
       recover
       onResolve={focusAfterRuleResolution}
+      onReject={handleRejectedPendingEdit}
     />
   );
 
@@ -1081,12 +1127,33 @@ export function StudioShell<Draft>({
               </div>
             )}
             {!playtestOpen && pendingStage && pendingStage !== stage && (
-              <div className="studio-preview-card studio-preview-notice">
+              <div
+                className={
+                  available.includes(pendingStage) && pendingEdit
+                    ? "studio-preview-card studio-preview-notice studio-preview-pending-notice"
+                    : "studio-preview-card studio-preview-notice"
+                }
+              >
                 {available.includes(pendingStage) ? (
-                  <p role="status">
-                    Return to {stages[pendingStage]} to finish the unapplied
-                    edit.
-                  </p>
+                  pendingEdit ? (
+                    <>
+                      <p role="status">
+                        Unapplied {pendingEdit.name} edit in{" "}
+                        {stages[pendingStage]}.
+                      </p>
+                      <PendingEditActions
+                        draft={draft}
+                        pendingEdit={pendingEdit}
+                        onResolve={() => heading.current?.focus()}
+                        onReject={handleRejectedPendingEdit}
+                      />
+                    </>
+                  ) : (
+                    <p role="status">
+                      Return to {stages[pendingStage]} to finish the unapplied
+                      edit.
+                    </p>
+                  )
                 ) : (
                   <>
                     <p role="status">
@@ -1311,6 +1378,7 @@ export function StudioShell<Draft>({
           hideTrigger
           returnFocusRef={moreButtonRef}
           pendingBlocked={!sandbox && pending}
+          pendingMessage={pendingTourBlockedMessage(pendingEdit)}
         />
       )}
 

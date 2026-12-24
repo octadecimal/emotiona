@@ -30,6 +30,7 @@ import type { WinRules } from "../round-contract/win-rules";
 import { formatAmount } from "../round-player/frame";
 import { signal, useStudioValue } from "../model/draft";
 import type { StudioDraft } from "../model/draft";
+import { gameView } from "../model/lines-game-view";
 import {
   draftDimensions,
   isDefaultDimensions,
@@ -69,28 +70,9 @@ export const gridDimensionPresets: readonly GridDimensions[] = [
   { reels: 7, rows: 7 },
 ];
 
-export const winRuleLabels: Record<string, string> = {
-  sum: "Sum",
-  highest: "Highest",
-  priority: "First paying rule by priority",
-  "additive-bonus": "Add bonuses above 1×",
-  product: "Multiply",
-  line: "Line",
-  scatter: "Scatter · at least the award count",
-  count: "Count · exactly the award count",
-  ways: "Consecutive reel ways",
-  pattern: "Custom patterns",
-  cluster: "Connected clusters",
-  orthogonal: "Edges only",
-  diagonal: "Edges and corners",
-  "left-to-right": "Left to right",
-  "right-to-left": "Right to left",
-  both: "Both directions",
-  "highest-per-path": "Highest per path or symbol",
-  match: "Used in the win",
-  substitution: "Used as a substitute",
-  grid: "Anywhere on the grid",
-};
+import { winRuleLabels } from "./win-rule-labels";
+
+export { winRuleLabels };
 
 const labels = winRuleLabels;
 
@@ -160,7 +142,31 @@ export function stageWinRules(
   if (draft.pending.get() && !draft.ownsPending(discard)) return;
   buffer.set(settings);
   error.set(undefined);
-  draft.setPending(true, "game", discard);
+  const priorityInvalid = settings.rules.some(
+    ({ priority }) =>
+      !Number.isInteger(priority) || priority < 0 || priority > 65535,
+  );
+  draft.setPendingEdit({
+    stage: "game",
+    section: "Win Rules",
+    inInspector: true,
+    name: "win rule",
+    apply: {
+      label: "Apply win rules",
+      disabled: priorityInvalid,
+      reason: priorityInvalid
+        ? "Enter a whole number from 0 to 65,535 for Priority in Rule settings, under More settings."
+        : undefined,
+      run: () => applyPendingWinRules(draft),
+    },
+    discard: {
+      label: "Discard rule edits",
+      run: discard,
+    },
+    reveal: () => gameView(draft).set("Win Rules"),
+    focusOnResolve: (inspectorRoot) =>
+      inspectorRoot.querySelector<HTMLElement>('[data-win-field="priority"]'),
+  });
 }
 
 export function ownsPendingWinRules(draft: StudioDraft<LinesDraft>) {
@@ -263,16 +269,16 @@ export function firstRuleFieldIssue(
   if (priority) return { field: "priority", message: priority };
 }
 
-export function applyPendingWinRules(draft: StudioDraft<LinesDraft>) {
+export function applyPendingWinRules(draft: StudioDraft<LinesDraft>): boolean {
   const { buffer, error } = winRulesState(draft);
   const settings = buffer.get();
-  if (!settings || !ownsPendingWinRules(draft)) return;
+  if (!settings || !ownsPendingWinRules(draft)) return true;
   const { value } = draft.revision.get();
   const resolved = resolveModeDraft(
     value,
     effectiveModeId(value, draft.mode.get()),
   );
-  if (resolved.isChild && resolved.inherited.winRules) return;
+  if (resolved.isChild && resolved.inherited.winRules) return false;
   const committed = editableWinRules(resolved.draft.winRules, undefined);
   const dimensions = draftDimensions(resolved.draft);
   for (const rule of settings.rules) {
@@ -287,24 +293,26 @@ export function applyPendingWinRules(draft: StudioDraft<LinesDraft>) {
     );
     if (issue) {
       error.set({ ...issue, ruleId: rule.id });
-      return;
+      return false;
     }
   }
   for (const { symbolId, factor } of settings.multipliers) {
     const message = wholeError(factor, 2, 16);
     if (message) {
       error.set({ field: "multiplier", message, symbolId });
-      return;
+      return false;
     }
   }
   try {
     commitWinRules(draft, "Apply win rules", settings, resolved.modeId);
     if (ownsPendingWinRules(draft)) draft.discardPending();
+    return true;
   } catch (cause) {
     error.set({
       message:
         cause instanceof Error ? cause.message : "Check the rule settings.",
     });
+    return false;
   }
 }
 

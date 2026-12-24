@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { CSSProperties, FormEvent } from "react";
-import { useStudioValue } from "../model/draft";
+import { createPendingBuffer, useStudioValue } from "../model/draft";
+import { useRevealField } from "../stage-kit/pending-reveal";
 import {
   changeSymbolParticipation,
   clusteringRange,
@@ -26,7 +27,7 @@ import { useSelectedSymbol } from "./symbols-library";
 import { AssetUpload } from "./asset-upload";
 import { selectScenarioRule } from "./lines-scenario";
 import { symbolPays } from "./symbol-pays";
-import { winRuleLabels } from "./win-rules-editor";
+import { winRuleLabels } from "./win-rule-labels";
 import type { GameAsset } from "../stage-kit/asset-client";
 import {
   assetFormatLabels,
@@ -37,18 +38,202 @@ import type { SymbolArtworkRef } from "../model/theme-kit";
 
 type Draft = EditorProps<LinesDraft>["draft"];
 
+interface SymbolFitDraft {
+  readonly value: string;
+  readonly policy: string;
+  readonly min: string;
+  readonly max: string;
+}
+
+interface SymbolSettingsPending {
+  readonly symbolId: string;
+  readonly symbolName: string;
+  readonly name: string;
+  readonly icon: string;
+  readonly color: string;
+  readonly tier: string;
+  readonly groups: string;
+  readonly weight: SymbolFitDraft;
+  readonly clustering: SymbolFitDraft;
+  readonly error: string;
+  readonly errorField?: string | undefined;
+  readonly revealNonce: number;
+}
+
+const symbolSettingsState = createPendingBuffer<
+  LinesDraft,
+  SymbolSettingsPending
+>();
+
+function fitDraftFromSetting(setting: SymbolSetting): SymbolFitDraft {
+  return {
+    value: String(setting.value),
+    policy: setting.policy,
+    min: String(setting.min),
+    max: String(setting.max),
+  };
+}
+
+function parseSettingNumber(
+  raw: string,
+  range: typeof weightRange,
+  label: string,
+  field: string,
+): number {
+  const trimmed = raw.trim();
+  if (!/^\d+$/u.test(trimmed)) {
+    throw Object.assign(
+      new Error(
+        `Enter a whole number from ${range.min} to ${range.max} for ${label}.`,
+      ),
+      { field },
+    );
+  }
+  const value = Number(trimmed);
+  if (!Number.isSafeInteger(value) || value < range.min || value > range.max) {
+    throw Object.assign(
+      new Error(
+        `Enter a whole number from ${range.min} to ${range.max} for ${label}.`,
+      ),
+      { field },
+    );
+  }
+  return value;
+}
+
+function parseFitDraft(
+  draft: SymbolFitDraft,
+  name: "weight" | "clustering",
+  label: string,
+  range: typeof weightRange,
+  previous: SymbolSetting,
+) {
+  const value = parseSettingNumber(draft.value, range, label, name);
+  const min =
+    draft.policy === "Bounded"
+      ? parseSettingNumber(draft.min, range, `${label} minimum`, `${name}Min`)
+      : previous.min;
+  const max =
+    draft.policy === "Bounded"
+      ? parseSettingNumber(draft.max, range, `${label} maximum`, `${name}Max`)
+      : previous.max;
+  return { value, policy: draft.policy, min, max };
+}
+
+function inferSymbolErrorField(message: string): string {
+  if (/icon/i.test(message)) return "icon";
+  if (/group/i.test(message)) return "groups";
+  if (/cluster/i.test(message)) return "clustering";
+  if (/weight/i.test(message)) return "weight";
+  return "name";
+}
+
+function applyPendingSymbolSettings(draft: Draft): boolean {
+  const store = symbolSettingsState(draft);
+  const current = store.state.get();
+  if (!current) return true;
+  const symbol = draft.revision
+    .get()
+    .value.symbols.find((item) => item.id === current.symbolId);
+  if (!symbol) {
+    store.discard();
+    draft.setPending(false);
+    return true;
+  }
+  try {
+    const groups = current.groups
+      .split(",")
+      .map((name) => name.trim())
+      .filter(Boolean);
+    const updated = {
+      ...symbol,
+      name: current.name,
+      icon: current.icon,
+      color: current.color,
+      tier: current.tier,
+      groups,
+      weight: parseFitDraft(
+        current.weight,
+        "weight",
+        "Rarity weight",
+        weightRange,
+        symbol.weight,
+      ),
+      clustering: parseFitDraft(
+        current.clustering,
+        "clustering",
+        "Clustering (%)",
+        clusteringRange,
+        symbol.clustering,
+      ),
+    };
+    const decoded = decodeSymbol(updated);
+    if (JSON.stringify(decoded) !== JSON.stringify(symbol)) {
+      draft.edit(`Edit ${symbol.name}`, (value) => ({
+        ...value,
+        symbols: value.symbols.map((item) =>
+          item.id === symbol.id ? decoded : item,
+        ),
+      }));
+    }
+    store.discard();
+    draft.setPending(false);
+    return true;
+  } catch (error) {
+    if (!(error instanceof Error)) throw error;
+    const explicitField =
+      "field" in error && typeof error.field === "string"
+        ? error.field
+        : undefined;
+    store.state.set({
+      ...current,
+      error: error.message,
+      errorField: explicitField ?? inferSymbolErrorField(error.message),
+      revealNonce: current.revealNonce + 1,
+    });
+    return false;
+  }
+}
+
+function stageSymbolSettings(draft: Draft, next: SymbolSettingsPending) {
+  const store = symbolSettingsState(draft);
+  if (draft.pending.get() && !draft.ownsPending(store.discard)) return;
+  store.state.set(next);
+  draft.setPendingEdit({
+    stage: "game",
+    section: "Symbols",
+    inInspector: true,
+    name: "symbol settings",
+    apply: {
+      label: "Apply changes",
+      run: () => applyPendingSymbolSettings(draft),
+    },
+    discard: {
+      label: "Discard",
+      run: store.discard,
+    },
+    reveal: () => {
+      gameView(draft).set("Symbols");
+      draft.select({ kind: "symbol", id: next.symbolId });
+    },
+  });
+}
+
 function FitFields({
   name,
   label,
-  setting,
+  value,
   range,
+  errorField,
+  onChange,
 }: {
   name: "weight" | "clustering";
   label: string;
-  setting: SymbolSetting;
+  value: SymbolFitDraft;
   range: typeof weightRange;
+  errorField?: string | undefined;
+  onChange: (next: SymbolFitDraft) => void;
 }) {
-  const [policy, setPolicy] = useState<string>(setting.policy);
   return (
     <fieldset className="studio-symbol-fit">
       <legend>{label}</legend>
@@ -58,11 +243,15 @@ function FitFields({
           <input
             name={name}
             aria-label={label}
+            aria-invalid={errorField === name ? true : undefined}
             type="number"
             required
             {...range}
             step={1}
-            defaultValue={setting.value}
+            value={value.value}
+            onChange={(event) =>
+              onChange({ ...value, value: event.currentTarget.value })
+            }
           />
         </label>
         <label>
@@ -70,8 +259,10 @@ function FitFields({
           <select
             name={`${name}Policy`}
             aria-label={`${label} fit permission`}
-            value={policy}
-            onChange={(event) => setPolicy(event.currentTarget.value)}
+            value={value.policy}
+            onChange={(event) =>
+              onChange({ ...value, policy: event.currentTarget.value })
+            }
           >
             {fitPolicies.map((option) => (
               <option key={option}>{option}</option>
@@ -79,18 +270,22 @@ function FitFields({
           </select>
         </label>
       </div>
-      {policy === "Bounded" && (
+      {value.policy === "Bounded" && (
         <div className="studio-symbol-fit-inputs">
           <label>
             Minimum
             <input
               name={`${name}Min`}
               aria-label={`${label} minimum`}
+              aria-invalid={errorField === `${name}Min` ? true : undefined}
               type="number"
               required
               {...range}
               step={1}
-              defaultValue={setting.min}
+              value={value.min}
+              onChange={(event) =>
+                onChange({ ...value, min: event.currentTarget.value })
+              }
             />
           </label>
           <label>
@@ -98,28 +293,21 @@ function FitFields({
             <input
               name={`${name}Max`}
               aria-label={`${label} maximum`}
+              aria-invalid={errorField === `${name}Max` ? true : undefined}
               type="number"
               required
               {...range}
               step={1}
-              defaultValue={setting.max}
+              value={value.max}
+              onChange={(event) =>
+                onChange({ ...value, max: event.currentTarget.value })
+              }
             />
           </label>
         </div>
       )}
     </fieldset>
   );
-}
-
-function readSetting(form: FormData, name: string, previous: SymbolSetting) {
-  const minimum = form.get(`${name}Min`);
-  const maximum = form.get(`${name}Max`);
-  return {
-    value: Number(form.get(name)),
-    policy: form.get(`${name}Policy`),
-    min: minimum === null ? previous.min : Number(minimum),
-    max: maximum === null ? previous.max : Number(maximum),
-  };
 }
 
 function SymbolFields({
@@ -132,58 +320,75 @@ function SymbolFields({
   onReset: () => void;
 }) {
   const pending = useStudioValue(draft.pending);
-  const [error, setError] = useState("");
+  const store = symbolSettingsState(draft);
+  const stored = useStudioValue(store.state);
+  const editing = stored !== undefined && stored.symbolId === symbol.id;
+  const formRef = useRef<HTMLFormElement>(null);
+
+  const values: SymbolSettingsPending = editing
+    ? stored
+    : {
+        symbolId: symbol.id,
+        symbolName: symbol.name,
+        name: symbol.name,
+        icon: symbol.icon,
+        color: symbol.color,
+        tier: symbol.tier,
+        groups: symbol.groups.join(", "),
+        weight: fitDraftFromSetting(symbol.weight),
+        clustering: fitDraftFromSetting(symbol.clustering),
+        error: "",
+        errorField: undefined,
+        revealNonce: 0,
+      };
+
+  useRevealField(editing, stored?.revealNonce, () =>
+    formRef.current?.querySelector<HTMLElement>(
+      `[name="${stored?.errorField ?? "name"}"]`,
+    ),
+  );
+
+  function patchPending(
+    patch: Partial<
+      Pick<
+        SymbolSettingsPending,
+        "name" | "icon" | "color" | "tier" | "groups" | "weight" | "clustering"
+      >
+    >,
+  ) {
+    stageSymbolSettings(draft, {
+      ...values,
+      ...patch,
+      error: "",
+      errorField: undefined,
+    });
+  }
 
   function apply(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const form = new FormData(event.currentTarget);
-    const groupText = form.get("groups");
-    const groups =
-      typeof groupText === "string"
-        ? groupText
-            .split(",")
-            .map((name) => name.trim())
-            .filter(Boolean)
-        : [];
-    const updated = {
-      ...symbol,
-      name: form.get("name"),
-      icon: form.get("icon"),
-      color: form.get("color"),
-      tier: form.get("tier"),
-      groups,
-      weight: readSetting(form, "weight", symbol.weight),
-      clustering: readSetting(form, "clustering", symbol.clustering),
-    };
-    try {
-      const decoded = decodeSymbol(updated);
-      if (JSON.stringify(decoded) === JSON.stringify(symbol)) {
-        event.currentTarget.reset();
-      } else {
-        draft.edit(`Edit ${symbol.name}`, (value) => ({
-          ...value,
-          symbols: value.symbols.map((item) =>
-            item.id === symbol.id ? decoded : item,
-          ),
-        }));
-      }
-      draft.setPending(false);
-      setError("");
-    } catch (error) {
-      if (error instanceof Error) setError(error.message);
-      else throw error;
-    }
+    if (!editing) return;
+    applyPendingSymbolSettings(draft);
   }
 
   return (
     <form
+      ref={formRef}
       className="studio-symbol-form"
+      noValidate
       onSubmit={apply}
-      onChange={() => draft.setPending(true, "game", onReset)}
     >
       <label>
         Name
-        <input name="name" maxLength={48} defaultValue={symbol.name} required />
+        <input
+          name="name"
+          maxLength={48}
+          aria-invalid={values.errorField === "name" ? true : undefined}
+          value={values.name}
+          onChange={(event) =>
+            patchPending({ name: event.currentTarget.value })
+          }
+          required
+        />
       </label>
       <div className="studio-symbol-fit-inputs">
         <label>
@@ -191,18 +396,35 @@ function SymbolFields({
           <input
             name="icon"
             maxLength={12}
-            defaultValue={symbol.icon}
+            aria-invalid={values.errorField === "icon" ? true : undefined}
+            value={values.icon}
+            onChange={(event) =>
+              patchPending({ icon: event.currentTarget.value })
+            }
             required
           />
         </label>
         <label>
           Color
-          <input name="color" type="color" defaultValue={symbol.color} />
+          <input
+            name="color"
+            type="color"
+            value={values.color}
+            onChange={(event) =>
+              patchPending({ color: event.currentTarget.value })
+            }
+          />
         </label>
       </div>
       <label>
         Tier
-        <select name="tier" defaultValue={symbol.tier}>
+        <select
+          name="tier"
+          value={values.tier}
+          onChange={(event) =>
+            patchPending({ tier: event.currentTarget.value })
+          }
+        >
           {tiers.map((tier) => (
             <option key={tier}>{tier}</option>
           ))}
@@ -212,7 +434,11 @@ function SymbolFields({
         Groups
         <input
           name="groups"
-          defaultValue={symbol.groups.join(", ")}
+          aria-invalid={values.errorField === "groups" ? true : undefined}
+          value={values.groups}
+          onChange={(event) =>
+            patchPending({ groups: event.currentTarget.value })
+          }
           maxLength={542}
           aria-describedby="studio-symbol-group-hint"
         />
@@ -223,25 +449,29 @@ function SymbolFields({
       <FitFields
         name="weight"
         label="Rarity weight"
-        setting={symbol.weight}
+        value={values.weight}
         range={weightRange}
+        errorField={values.errorField}
+        onChange={(weight) => patchPending({ weight })}
       />
       <FitFields
         name="clustering"
         label="Clustering (%)"
-        setting={symbol.clustering}
+        value={values.clustering}
         range={clusteringRange}
+        errorField={values.errorField}
+        onChange={(clustering) => patchPending({ clustering })}
       />
-      {error && <p role="alert">{error}</p>}
+      {values.error && <p role="alert">{values.error}</p>}
       <div className="studio-preview-actions">
         <button
           type="submit"
           className="studio-symbol-primary"
-          disabled={!pending}
+          disabled={!pending || !editing}
         >
           Apply changes
         </button>
-        <button type="button" disabled={!pending} onClick={onReset}>
+        <button type="button" disabled={!pending || !editing} onClick={onReset}>
           Reset
         </button>
       </div>
@@ -404,17 +634,12 @@ function InspectorFields({
   symbol: LinesSymbol;
   value: LinesDraft;
 }) {
-  const [reset, setReset] = useState(0);
   return (
     <>
       <SymbolFields
-        key={reset}
         draft={draft}
         symbol={symbol}
-        onReset={() => {
-          draft.setPending(false);
-          setReset((current) => current + 1);
-        }}
+        onReset={() => draft.discardPending()}
       />
       <ReferenceImpact value={value} symbol={symbol} draft={draft} />
     </>
@@ -812,7 +1037,17 @@ function SymbolDetailsBody({
 }) {
   const pending = useStudioValue(draft.pending);
   const storedMode = useStudioValue(draft.mode);
+  const storedSettings = useStudioValue(symbolSettingsState(draft).state);
   const [settingsOpen, setSettingsOpen] = useState(false);
+
+  useEffect(() => {
+    if (
+      storedSettings?.symbolId === symbol.id &&
+      storedSettings.revealNonce > 0
+    ) {
+      setSettingsOpen(true);
+    }
+  }, [storedSettings?.symbolId, storedSettings?.revealNonce, symbol.id]);
 
   const totalEnabledWeight = value.symbols
     .filter(({ enabled }) => enabled)

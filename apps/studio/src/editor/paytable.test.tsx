@@ -84,7 +84,12 @@ it("preserves unapplied paytable input when preview capability is withdrawn", as
       rerender(host(true));
     });
   });
-  await user.click(screen.getByRole("button", { name: "Apply & lock" }));
+  await user.click(
+    within(screen.getByRole("complementary", { name: "Inspector" })).getByRole(
+      "button",
+      { name: "Apply & lock" },
+    ),
+  );
   expect(
     screen.getByRole("button", { name: "Cherry, 3 matches, 0.3×, Locked" }),
   ).toBeVisible();
@@ -118,7 +123,9 @@ it("recovers or discards the default increment across stage switch and capabilit
   await user.type(incrementInput, "0.05");
 
   await user.click(screen.getByRole("button", { name: "Targets" }));
-  expect(screen.getByText(/Return to Game to finish/)).toBeVisible();
+  expect(
+    screen.getByText(/Unapplied default pay increment edit in Game/),
+  ).toBeVisible();
   await user.click(screen.getByRole("button", { name: "Game" }));
   expect(increment()).toHaveValue("0.05");
 
@@ -185,7 +192,12 @@ it("discloses ties and restores focus when applying or canceling a progression o
   expect(policy()).toHaveFocus();
   expect(tie()).toBeChecked();
   await user.click(tie());
-  await user.click(screen.getByRole("button", { name: "Set automatic" }));
+  await user.click(
+    within(screen.getByRole("complementary", { name: "Inspector" })).getByRole(
+      "button",
+      { name: "Set automatic" },
+    ),
+  );
   expect(policy()).toHaveFocus();
   expect(tie()).not.toBeChecked();
   await user.click(steep());
@@ -443,22 +455,29 @@ it.each(["0.5", "0.05"])(
     await user.click(
       screen.getByRole("button", { name: /^Diamond, 5 matches/ }),
     );
-    const increment = () => screen.getByLabelText("Cell increment ×");
+    const inspector = within(
+      screen.getByRole("complementary", { name: "Inspector" }),
+    );
+    const increment = () => inspector.getByLabelText("Cell increment ×");
     await user.type(increment(), override);
-    await user.click(screen.getByRole("button", { name: "Set automatic" }));
-    await user.click(screen.getByRole("switch", { name: "Lock" }));
+    await user.click(inspector.getByRole("button", { name: "Set automatic" }));
+    await user.click(inspector.getByRole("switch", { name: "Lock" }));
     await user.clear(increment());
-    await user.click(screen.getByRole("switch", { name: "Lock" }));
+    await user.click(inspector.getByRole("switch", { name: "Lock" }));
     expect(increment()).toHaveValue("");
-    expect(screen.getByRole("button", { name: "Set automatic" })).toBeEnabled();
+    expect(
+      inspector.getByRole("button", { name: "Set automatic" }),
+    ).toBeEnabled();
     const step = within(
-      screen.getByRole("group", { name: "Cell step" }),
+      inspector.getByRole("group", { name: "Cell step" }),
     ).getByRole("button", { name: "0.1×" });
     expect(step).toHaveAttribute("aria-pressed", "true");
-    const slider = screen.getByRole("slider", { name: "Exact award slider" });
+    const slider = inspector.getByRole("slider", {
+      name: "Exact award slider",
+    });
     expect(slider).toHaveAttribute("max", "500");
     expect(slider).toHaveAttribute("aria-valuetext", "25×");
-    await user.click(screen.getByRole("button", { name: "Set automatic" }));
+    await user.click(inspector.getByRole("button", { name: "Set automatic" }));
     expect(increment()).toHaveValue("");
     expect(screen.getByText("Increment · 0.1×")).toBeVisible();
   },

@@ -628,7 +628,10 @@ test("regenerates a reel atomically and switches live feasibility to independent
 
   await selectSource("independent");
   await expect(bank).toHaveCount(0);
-  const weights = page.getByRole("group", { name: "Independent weights" });
+  const weights = page.getByRole("group", {
+    name: "Independent weights",
+    exact: true,
+  });
   for (const symbol of ["Bell", "Lemon", "Star", "Diamond", "Seven"]) {
     await weights.getByLabel(`${symbol} weight`).fill("0");
   }
@@ -687,7 +690,10 @@ test("recovers an all-zero dormant source after remapping its last weighted symb
     page.getByRole("button", { name, exact: true });
 
   await selectSource("independent");
-  const weights = page.getByRole("group", { name: "Independent weights" });
+  const weights = page.getByRole("group", {
+    name: "Independent weights",
+    exact: true,
+  });
   for (const symbol of ["Bell", "Lemon", "Star", "Diamond", "Seven"]) {
     await weights.getByLabel(`${symbol} weight`).fill("0");
   }

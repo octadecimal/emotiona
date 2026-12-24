@@ -110,7 +110,9 @@ test("edits, saves, reconnects and verifies a real Lines package", async ({
   await page.getByRole("button", { name: /^Cherry, 5 matches, 3×/u }).click();
   await inspector(page).getByLabel("Optimizer control").selectOption("Locked");
   await inspector(page).getByLabel("Award ×").fill("4");
-  await button(page, "Apply & lock").click();
+  await inspector(page)
+    .getByRole("button", { name: "Apply & lock", exact: true })
+    .click();
   await closePhonePanelSheet(page);
   await expect(
     page.getByRole("button", { name: /^Cherry, 5 matches, 4×, Locked/u }),
@@ -550,7 +552,9 @@ test("reopens an Orchard draft and keeps another member's old game link unavaila
   await inspector(page)
     .getByRole("textbox", { name: "Name", exact: true })
     .fill("Sapphire");
-  await button(page, "Apply changes").click();
+  await inspector(page)
+    .getByRole("button", { name: "Apply changes", exact: true })
+    .click();
   await closePhonePanelSheet(page);
   await saveDraft(page, "Orchard preview " + info.project.name);
   await page.reload();

@@ -13,7 +13,7 @@ import type {
   StudioSource,
 } from "../../model/registry";
 import { WorkflowHelp } from "../workflow-help";
-import { useStageActionState } from "./actions";
+import { pendingTourBlockedMessage, useStageActionState } from "./actions";
 import { AccountMenu } from "./account-menu";
 import type { ShellAccountActions } from "./account-menu";
 import {
@@ -160,6 +160,7 @@ export function DesktopTopBar<Draft>({
   onRequestSignOut: () => void;
   onGoToWelcome: ((trigger: HTMLButtonElement) => void) | undefined;
 }) {
+  const pendingEdit = useStudioValue(draft.pendingEdit);
   return (
     <header className="studio-shell-top">
       <StudioHome onGoToWelcome={onGoToWelcome} />
@@ -247,6 +248,7 @@ export function DesktopTopBar<Draft>({
           stage={stage}
           phone={false}
           pendingBlocked={!sandbox && pending}
+          pendingMessage={pendingTourBlockedMessage(pendingEdit)}
         />
       )}
       <AccountMenu

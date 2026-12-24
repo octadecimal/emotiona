@@ -1403,18 +1403,23 @@ test("walks the 21-step (~2m) Live Tour from the Playtest cold open through a 10
       const apply = sandbox.locator(".studio-symbol-primary");
       await expect(apply).toBeEnabled();
       await expect(apply).toHaveCSS("background-color", "rgb(26, 34, 48)");
-      const disabled = sandbox.getByRole("button", {
-        name: "Continue to Targets",
+      const recovery = sandbox.getByRole("group", {
+        name: "Pending symbol settings actions",
       });
-      await expect(disabled).toBeDisabled();
-      await expect(disabled).toHaveCSS("color", "rgb(165, 182, 204)");
-      await expect(disabled).toHaveCSS("border-color", "rgb(37, 45, 57)");
-      await expect(disabled).toHaveCSS("opacity", "1");
+      await expect(
+        recovery.getByRole("button", { name: "Apply changes" }),
+      ).toBeVisible();
+      await expect(
+        recovery.getByRole("button", { name: "Discard" }),
+      ).toBeVisible();
       await sandbox
         .locator(".studio-symbol-form")
         .getByRole("button", { name: "Reset" })
         .press("Enter");
       await expect(apply).toBeDisabled();
+      await expect(
+        sandbox.getByRole("button", { name: "Continue to Targets" }),
+      ).toBeEnabled();
     }
     await next();
   }
