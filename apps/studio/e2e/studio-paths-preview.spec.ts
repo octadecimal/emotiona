@@ -503,7 +503,7 @@ test("pending Win rules block dismissal and keep both resolution actions reachab
   }
   await expect(discard).toBeVisible();
   await expect(recovery.getByRole("status")).toContainText(
-    "Priority in Rule settings, under More settings",
+    "Priority in Rule settings, under Advanced",
   );
   const utilities = page.getByRole("tablist", { name: "Utility panels" });
   const inspectorTab = utilities.getByRole("tab", {

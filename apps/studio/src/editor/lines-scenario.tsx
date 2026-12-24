@@ -1015,7 +1015,7 @@ export function LinesScenario({
                         })
                       }
                       canRemove={settings.rules.length > 1}
-                      committedMinimum={committedRule?.minimum}
+                      committed={committedRule}
                       recoveryActions={recoveryActions}
                       pending={pendingRules !== undefined}
                     >
