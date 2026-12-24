@@ -20,6 +20,8 @@ import {
   renewGenerationDeadline,
   withGenerationControl,
 } from "../runs/live-state";
+import { readRunDraft } from "../runs/draft-identity";
+import type { RunDraftIdentity } from "../runs/draft-identity";
 import type { DiscoveryClock, LiveGeneration } from "../runs/live-state";
 import {
   generationRunHash,
@@ -83,6 +85,8 @@ export function useLiveGeneration(
   const [segment, setSegment] = useState(0);
   const [pressure, setPressure] = useState(false);
   const [settled, setSettled] = useState(false);
+  // Undefined until the run's input is read.
+  const [frozen, setFrozen] = useState<RunDraftIdentity | null>();
   const [issue, setIssue] = useState("");
   const [busy, setBusy] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -180,6 +184,7 @@ export function useLiveGeneration(
             digest: input.digest,
             hash: generationRunHash(input.data, next),
           };
+          setFrozen(readRunDraft(input.data));
         }
         const identity = inputIdentity.current;
         let result:
@@ -481,6 +486,7 @@ export function useLiveGeneration(
     job,
     frames,
     saved,
+    frozen,
     connection,
     ownerVerified,
     segment,

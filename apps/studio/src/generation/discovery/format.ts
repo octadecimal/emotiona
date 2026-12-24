@@ -182,3 +182,31 @@ export function groupRtpContribution(
     0,
   );
 }
+
+/**
+ * A minimum of zero is met once every payout in the bucket has a seed. A capped
+ * bucket is full at its cap, and an uncapped one once its minimum is met.
+ */
+export function bucketQuota(group: {
+  readonly minimum: number;
+  readonly retained: number;
+  readonly covered: number;
+  readonly buckets: readonly unknown[];
+  readonly retentionCap?: number | undefined;
+  readonly saturated: boolean;
+}) {
+  const met =
+    group.minimum === 0
+      ? group.buckets.length > 0 && group.covered >= group.buckets.length
+      : group.retained >= group.minimum;
+  return { met, full: group.retentionCap ? group.saturated : met };
+}
+
+export function bucketStatus(
+  { full, met }: { full: boolean; met: boolean },
+  filling: boolean,
+) {
+  if (full) return "Full";
+  if (filling) return "Filling";
+  return met ? "Minimum met" : "Below minimum";
+}

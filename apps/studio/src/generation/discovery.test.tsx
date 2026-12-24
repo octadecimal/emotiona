@@ -1262,3 +1262,51 @@ describe("Discovery", () => {
     ).toHaveClass("generation-live-streaming");
   });
 });
+
+describe("Bucket status wording", () => {
+  const groups = [
+    makeGroup(0, { retained: 0, minimum: 0 }),
+    makeGroup(1, { retained: 3, minimum: 0 }),
+  ];
+
+  it("judges a minimum-zero bucket the same way in vessels, phone rows and the inspector", () => {
+    const { container } = render(
+      <InspectorHarness openInspector={vi.fn()}>
+        <Discovery
+          frames={[
+            {
+              time: 0,
+              segment: 0,
+              report: makeReport({ retained: 3, minimum: 0, groups }),
+            },
+          ]}
+        />
+      </InspectorHarness>,
+    );
+    const chips = [
+      ...container.querySelectorAll(".generation-buckets button > .ui-chip"),
+    ].map((chip) => chip.textContent);
+    expect(chips).toEqual(["Below minimum", "Full"]);
+    const rows = [
+      ...container.querySelectorAll(".generation-phone-rows small"),
+    ].map((row) => row.textContent);
+    expect(rows).toEqual(["Below minimum · minimum 0", "Full · minimum 0"]);
+    const inspector = screen.getByRole("complementary");
+    expect(within(inspector).getByText("Below minimum")).toBeTruthy();
+  });
+
+  it("reads idle buckets as Ready to screen readers too", () => {
+    const { container } = render(
+      <InspectorHarness openInspector={vi.fn()}>
+        <Discovery frames={[]} placeholderGroups={groups} />
+      </InspectorHarness>,
+    );
+    const spoken = [
+      ...container.querySelectorAll(
+        ".generation-buckets button > .studio-preview-sr-only",
+      ),
+    ].map((text) => text.textContent);
+    expect(spoken).toHaveLength(2);
+    for (const text of spoken) expect(text).toMatch(/· Ready$/u);
+  });
+});

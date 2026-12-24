@@ -9,6 +9,8 @@ import { BucketInspectorContent } from "./discovery/bucket-inspector";
 import { CommandStrip, PlaybackControls } from "./discovery/command-strip";
 import type { CommandStripProps } from "./discovery/command-strip";
 import {
+  bucketQuota,
+  bucketStatus,
   formatTime,
   percent,
   pageSize,
@@ -45,6 +47,8 @@ export type DiscoveryInspectorContext = {
   group: GenerationReport["groups"][number] | undefined;
   shade: string;
   isIdle: boolean;
+  /** A search or its replay is running, so buckets are still filling. */
+  filling: boolean;
   displayReport: GenerationReport | undefined;
 };
 
@@ -108,6 +112,7 @@ export const Discovery = memo(function Discovery({
     setTimelineDraw,
     setFrameCursor,
   } = useDiscoveryPlayback({ frames, runId, autoPlay, liveRunning });
+  const filling = liveRunning || activeMotion;
   const [selection, setSelection] = useState<string>();
   const [page, setPage] = useState(0);
   const [scrubReset, setScrubReset] = useState(0);
@@ -266,6 +271,7 @@ export const Discovery = memo(function Discovery({
           group,
           shade: groupShade,
           isIdle,
+          filling,
           displayReport,
         })
       ) : (
@@ -280,6 +286,7 @@ export const Discovery = memo(function Discovery({
               shade={groupShade}
               isIdle={isIdle}
               liveRunning={liveRunning}
+              filling={filling}
               weightedPayouts={weightedPayouts}
               dirtyPayout={dirtyPayout}
               onInspectPayout={onInspectPayout}
@@ -342,9 +349,9 @@ export const Discovery = memo(function Discovery({
               const satFill = hasCap
                 ? Math.min(1, item.retained / (item.retentionCap ?? 1))
                 : quotaFill;
-              const isQuotaMet = !isIdle && quotaFill >= 1;
-              const isSaturated =
-                !isIdle && (hasCap ? item.saturated : isQuotaMet);
+              const quota = bucketQuota(item);
+              const isQuotaMet = !isIdle && quota.met;
+              const isSaturated = !isIdle && quota.full;
               const isStreak = !reduced && streakIds.has(item.id);
               const displayFill = hasCap ? satFill : quotaFill;
               const pctNum = Math.min(99, Math.round(displayFill * 100));
@@ -365,6 +372,7 @@ export const Discovery = memo(function Discovery({
                       ),
                     )
                   : null;
+              const status = isIdle ? "Ready" : bucketStatus(quota, filling);
               const color = vesselShade(item);
               const label = shortVesselLabel(
                 item.name,
@@ -390,8 +398,7 @@ export const Discovery = memo(function Discovery({
                   </span>
                   <span className="studio-preview-sr-only">
                     {item.name} · {pctLabel} · {item.retained} retained ·
-                    minimum {item.minimum} ·{" "}
-                    {isSaturated ? "Saturated" : "Filling"}
+                    minimum {item.minimum} · {status}
                   </span>
                   <span
                     className={`generation-vessel${isQuotaMet ? " generation-vessel-done" : ""}${isSaturated ? " generation-vessel-saturated" : ""}${isStreak ? " generation-vessel-streak" : ""}`}
@@ -435,7 +442,7 @@ export const Discovery = memo(function Discovery({
                     aria-hidden="true"
                     className={"ui-chip" + (isSaturated ? " ui-chip-good" : "")}
                   >
-                    {isIdle ? "Ready" : isSaturated ? "Full" : "Filling"}
+                    {status}
                   </span>
                 </button>
               );
@@ -466,10 +473,8 @@ export const Discovery = memo(function Discovery({
               <span>
                 {item.name}
                 <small className="ui-label">
+                  {!isIdle && bucketStatus(bucketQuota(item), filling) + " · "}
                   minimum {item.minimum.toLocaleString()}
-                  {item.minimum > 0 && item.retained >= item.minimum
-                    ? " met"
-                    : ""}
                   {item.retentionCap !== undefined &&
                     " · cap " + item.retentionCap.toLocaleString()}
                 </small>

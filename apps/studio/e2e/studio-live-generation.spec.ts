@@ -11,9 +11,12 @@ import {
   openSavedHistory,
   openStage,
   openUtilityPanel,
+  redoDraft,
   saveDraft,
+  undoDraft,
   utilityPanel,
 } from "./studio-panels";
+import { openTargetShape } from "./targets-controls";
 
 const jobs = "/api/generation/jobs";
 
@@ -770,7 +773,7 @@ test("runs >4,096 seeds with slim progress, per-bucket saturation, and downstrea
   expect(new Set(vesselTops).size).toBe(1);
 
   await expect(
-    discovery.getByRole("button", { name: /No win.*Saturated/u }),
+    discovery.getByRole("button", { name: /No win.*Full/u }),
   ).toBeVisible();
   if (!isPhoneViewport(page)) {
     const cmdBox = await page
@@ -1035,4 +1038,61 @@ test("extends a retained_outcomes saturated shortfall by raising retained outcom
   await expect(
     page.getByRole("region", { name: "Recorded discovery" }),
   ).toContainText("Quotas filled");
+});
+
+test("marks a finished result as earlier until the draft matches it again", async ({
+  page,
+}, info) => {
+  test.setTimeout(60_000);
+  await openGenerate(page, generationOwner("history", info.project.name));
+  await saveDraft(page);
+  const job = await start(page);
+  await closePhonePanelSheet(page);
+  const badge = page
+    .getByRole("region", { name: "Saved results" })
+    .locator(`li[data-run-id="${job.id}"] .ui-chip`);
+  const header = page.locator(
+    isPhoneViewport(page) ? ".studio-shell-dock" : ".studio-shell-actions",
+  );
+  const analyze = header.getByRole("button", { name: "Analyze result" });
+  const again = header.getByRole("button", { name: "Search again" });
+  const matching = async () => {
+    await expect(badge).toHaveText("Matching result", { timeout: 30_000 });
+    await expect(analyze).toBeEnabled();
+    if (!isPhoneViewport(page)) await expect(again).toBeEnabled();
+  };
+  const earlier = async () => {
+    await expect(badge).toHaveText("Earlier version");
+    await expect(again).toBeEnabled();
+    if (isPhoneViewport(page)) await expect(analyze).toHaveCount(0);
+  };
+  await matching();
+
+  await openStage(page, "Targets");
+  const shape = await openTargetShape(page);
+  await shape
+    .getByRole("group", { name: "Volatility profiles" })
+    .getByRole("button", { name: /^High/u })
+    .click();
+  await closePhonePanelSheet(page);
+  await openStage(page, "Generate");
+  await earlier();
+
+  await undoDraft(page);
+  await matching();
+  await redoDraft(page);
+  await earlier();
+
+  const resubmitted = page.waitForResponse(
+    (res) =>
+      new URL(res.url()).pathname === jobs && res.request().method() === "POST",
+  );
+  await again.click();
+  const next = (await (await resubmitted).json()) as { id: string };
+  await closePhonePanelSheet(page);
+  await expect(
+    page
+      .getByRole("region", { name: "Saved results" })
+      .locator(`li[data-run-id="${next.id}"] .ui-chip`),
+  ).toHaveText(/^(Matching result|Shortfall)$/u, { timeout: 30_000 });
 });

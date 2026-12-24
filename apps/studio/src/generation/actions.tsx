@@ -27,6 +27,8 @@ export function GenerateHeader({
   phone,
   preset,
   reviewPayoutOnly = false,
+  stale = false,
+  payoutOnly = false,
   active,
 }: {
   draft: Draft;
@@ -34,6 +36,10 @@ export function GenerateHeader({
   phone: boolean;
   preset: string;
   reviewPayoutOnly?: boolean;
+  /** The finished result on screen is earlier than the draft, or may be. */
+  stale?: boolean;
+  /** Complete-round targets withhold Search again. */
+  payoutOnly?: boolean;
   active: boolean;
 }) {
   const callbacks = useRef(command);
@@ -118,37 +124,60 @@ export function GenerateHeader({
       disabled: blocked,
       onClick: () => callbacks.current.onSearchAgain?.(),
     };
+    const review = {
+      label: "Review payout-only launch",
+      onClick: settings.onClick,
+    };
+    // An earlier result offers a new search first, and Analyze second.
+    const fresh = !stale
+      ? undefined
+      : payoutOnly
+        ? review
+        : searchAgain
+          ? again
+          : undefined;
+    const rest = [
+      ...(analyze ? [next] : []),
+      ...(budget && fresh !== review ? [settings] : []),
+    ];
+    const [first, second] = rest;
     const actions: StageActions =
       pause || resume
         ? phone
           ? { running: true, primary: control }
           : { running: true, secondary: [settings, control], primary: next }
-        : start || analyze
+        : fresh
           ? {
-              primary: start
+              primary: fresh,
+              ...(!phone && first
                 ? {
-                    label: "Start search",
-                    ...(!phone && { tourId: "generate-start" }),
-                    disabled: blocked,
-                    onClick: () => callbacks.current.onStartDefault?.(),
+                    secondary: second
+                      ? ([first, second] as const)
+                      : ([first] as const),
                   }
-                : next,
-              ...(!phone && analyze && searchAgain && budget
-                ? { secondary: [again, settings] as const }
-                : !phone && analyze && searchAgain
-                  ? { secondary: [again] as const }
-                  : !phone && budget
-                    ? { secondary: [settings] as const }
-                    : {}),
+                : {}),
             }
-          : phone && reviewPayoutOnly && budget
+          : start || analyze
             ? {
-                primary: {
-                  label: "Review payout-only launch",
-                  onClick: settings.onClick,
-                },
+                primary: start
+                  ? {
+                      label: "Start search",
+                      ...(!phone && { tourId: "generate-start" }),
+                      disabled: blocked,
+                      onClick: () => callbacks.current.onStartDefault?.(),
+                    }
+                  : next,
+                ...(!phone && analyze && searchAgain && budget
+                  ? { secondary: [again, settings] as const }
+                  : !phone && analyze && searchAgain
+                    ? { secondary: [again] as const }
+                    : !phone && budget
+                      ? { secondary: [settings] as const }
+                      : {}),
               }
-            : { running: true, primary: budget && !phone ? settings : next };
+            : phone && reviewPayoutOnly && budget
+              ? { primary: review }
+              : { running: true, primary: budget && !phone ? settings : next };
     state.set({ actions, subtitle });
     return () => state.set(undefined);
   }, [
@@ -164,6 +193,8 @@ export function GenerateHeader({
     disabled,
     blocked,
     reviewPayoutOnly,
+    stale,
+    payoutOnly,
     subtitle,
   ]);
   return null;

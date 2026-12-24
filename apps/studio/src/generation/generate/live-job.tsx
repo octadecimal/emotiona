@@ -43,7 +43,10 @@ import type {
 } from "../weight-inspector";
 import { budgetName, presets, GenerateInspectorTabs } from "./presets";
 import type { Budget, Extension, PresetName, RailMode } from "./presets";
+import { validBudget } from "./rail";
 import type { BudgetDraftState } from "./rail";
+import { isCategoryAudible, unlockAudio } from "../../preferences/sound-engine";
+import { useRunMatch } from "../../runs/draft-notice";
 import { buildRecoveryModel } from "./recovery-model";
 import { RunConsoleContent } from "./run-console";
 import { SavedResultsPanel } from "./saved-results-panel";
@@ -81,6 +84,7 @@ export function summarizeStatus(
 
 export function LiveJob({
   draft,
+  draftValue,
   isPhone,
   live,
   owner,
@@ -114,6 +118,7 @@ export function LiveJob({
   onPlaytest,
 }: {
   draft: StudioDraft<LinesDraft>;
+  draftValue: LinesDraft | null | undefined;
   isPhone: boolean;
   live: LiveGeneration;
   owner: string;
@@ -234,9 +239,24 @@ export function LiveJob({
   const showDiscovery =
     run.ownerVerified &&
     (frames.length > 0 || working || job?.state === "paused");
-  const liveMaxRetained = budgetDraft.customMode
-    ? budgetDraft.customBudget.maxRetained
-    : presets[selectedPreset].maxRetained;
+  const nextBudget = budgetDraft.customMode
+    ? budgetDraft.customBudget
+    : presets[selectedPreset];
+  const liveMaxRetained = nextBudget.maxRetained;
+  // The finished search on screen, even before Studio selects it.
+  const shownId = terminal ? live.id : selection?.current?.id;
+  const match = useRunMatch(
+    draftValue,
+    terminal ? run.frozen : selection?.frozen,
+  );
+  // History rows change in place when the search changes state.
+  const jobState = job?.state;
+  const refreshHistory = selection?.refreshHistory;
+  const inMemory = selection?.storage === "memory";
+  const savedId = saved?.id;
+  useEffect(() => {
+    if (jobState && !inMemory) refreshHistory?.();
+  }, [jobState, savedId, inMemory, refreshHistory]);
   const activeReport = (run.ownerVerified ? last?.report : undefined) ?? null;
   const fallbackGroup = activeReport?.groups[0] ?? placeholderGroups[0];
   const canInspectWeights = Boolean(selection?.current && selection.report);
@@ -361,9 +381,21 @@ export function LiveJob({
               return;
             }
             analyzeAfterSelection.current = saved.id;
-            selection.select(saved, activeReport, { linkedMatch: true });
+            selection.select(saved, activeReport);
           }
         : undefined,
+    onSearchAgain:
+      terminal && roundTargetsRevision === undefined
+        ? () => {
+            if (isCategoryAudible("generation")) unlockAudio();
+            start(nextBudget);
+          }
+        : undefined,
+    startDisabled:
+      busy ||
+      run.busy ||
+      retainedFloor > nextBudget.maxRetained ||
+      !validBudget(nextBudget),
     onOpenBudget: () => openRunRail(false),
     failureMessage: job && run.ownerVerified ? failureMessage : undefined,
     preferTargetRecovery: recovery.preferTargetRecovery,
@@ -395,6 +427,7 @@ export function LiveJob({
     group,
     shade,
     isIdle,
+    filling,
     displayReport,
   }: DiscoveryInspectorContext) {
     if (!stageActive) return null;
@@ -419,6 +452,7 @@ export function LiveJob({
               shade={shade}
               isIdle={isIdle}
               liveRunning={working}
+              filling={filling}
               weightedPayouts={weightSnapshot?.weightedPayouts}
               dirtyPayout={weightSnapshot?.dirtyPayout}
               onInspectPayout={inspectLivePayout}
@@ -525,6 +559,10 @@ export function LiveJob({
         command={commandBar}
         active={stageActive}
         phone={isPhone}
+        stale={
+          Boolean(terminal) && (match === "changed" || match === "unconfirmed")
+        }
+        payoutOnly={roundTargetsRevision !== undefined}
         preset={
           job && run.ownerVerified
             ? budgetName(job.seedCount, activeReport?.maxRetained)
@@ -554,6 +592,7 @@ export function LiveJob({
             group: fallbackGroup,
             shade: vesselShade(fallbackGroup),
             isIdle: !activeReport,
+            filling: working,
             displayReport: activeReport ?? undefined,
           })}
           <CommandStrip {...commandBar} progressPct={progressPct} />
@@ -562,6 +601,7 @@ export function LiveJob({
       {run.ownerVerified && (
         <SavedResultsPanel
           refinedId={refinedId}
+          shown={shownId ? { id: shownId, match } : undefined}
           onSelected={(selected) => {
             if (terminal && selected.id !== live.id) forget();
           }}

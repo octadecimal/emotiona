@@ -4,6 +4,7 @@ import { useStudioSavedGameId } from "../../stage-kit/saved-game-id";
 import { generationMessage, missingGeneration } from "../../runs/client";
 import type { HistoryRun } from "../../runs/history";
 import { readRunDraft } from "../../runs/draft-identity";
+import type { RunMatch } from "../../runs/draft-notice";
 import { formatRunLabels, type RunLabelMetadata } from "../../runs/run-label";
 import {
   useGenerationSelection,
@@ -26,8 +27,7 @@ interface DisplayRunRow {
 function rowBadge(
   historyRun: HistoryRun | null,
   savedGameId: string | undefined,
-  isSelected: boolean,
-  linkedMatch: boolean,
+  match: RunMatch | undefined,
 ): DisplayRunRow["badge"] {
   if (historyRun) {
     if (!historyRun.available) {
@@ -45,9 +45,11 @@ function rowBadge(
     }
     if (savedGameId) {
       if (historyRun.associatedGameId === savedGameId) {
+        if (match === "matches")
+          return { label: "Matching result", tone: "good" };
         return {
-          label: isSelected && linkedMatch ? "Matching result" : "This game",
-          tone: isSelected && linkedMatch ? "good" : "neutral",
+          label: match === "changed" ? "Earlier version" : "This game",
+          tone: "neutral",
         };
       }
       if (historyRun.associatedGameId !== null) {
@@ -56,16 +58,16 @@ function rowBadge(
       return { label: "Account run", tone: "neutral" };
     }
   }
-  if (isSelected && linkedMatch) {
-    return { label: "Matching result", tone: "good" };
-  }
   return null;
 }
 
 export function SavedResultsPanel({
   onSelected,
+  shown,
 }: {
   refinedId?: string | undefined;
+  /** The run Generate shows, compared with the draft. */
+  shown?: { readonly id: string; readonly match: RunMatch } | undefined;
   onSelected?: ((run: SavedGenerationRun) => void) | undefined;
 }) {
   const selection = useGenerationSelection();
@@ -80,7 +82,8 @@ export function SavedResultsPanel({
   }, [refreshHistory, selection?.storage]);
 
   const activeId = selection?.current?.id ?? null;
-  const linkedMatch = Boolean(selection?.linkedMatch);
+  const shownId = shown?.id;
+  const shownMatch = shown?.match;
   const recoveryStatus = selection?.recoveryStatus ?? "idle";
 
   const rows = useMemo<readonly DisplayRunRow[]>(() => {
@@ -134,7 +137,11 @@ export function SavedResultsPanel({
         historyRun,
         meta,
         selectable,
-        badge: rowBadge(historyRun, savedGameId, id === activeId, linkedMatch),
+        badge: rowBadge(
+          historyRun,
+          savedGameId,
+          id === shownId ? shownMatch : undefined,
+        ),
       };
     });
 
@@ -152,7 +159,8 @@ export function SavedResultsPanel({
     return list;
   }, [
     activeId,
-    linkedMatch,
+    shownId,
+    shownMatch,
     savedGameId,
     selection?.historyRuns,
     selection?.report,
@@ -179,13 +187,7 @@ export function SavedResultsPanel({
       );
       if (next.signal.aborted) return;
       const frozen = readRunDraft(verified.input.data);
-      const isLinked = Boolean(
-        savedGameId && row.historyRun?.associatedGameId === savedGameId,
-      );
-      selection.select(row.savedRun, verified.report, {
-        linkedMatch: isLinked,
-        frozen,
-      });
+      selection.select(row.savedRun, verified.report, { frozen });
       onSelected?.(row.savedRun);
       emitTourEvent({ type: "generate:saved-select", runId: row.id });
     } catch (error) {

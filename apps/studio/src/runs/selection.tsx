@@ -45,8 +45,6 @@ export interface SavedGenerationRun {
 export type RecoveryStatus = "idle" | "checking" | "matched" | "none" | "error";
 
 export interface SelectRunOptions {
-  /** True when the selection is a verified match associated with the open draft. */
-  readonly linkedMatch?: boolean | undefined;
   /** Pre-verified frozen draft identity if already read. */
   readonly frozen?: RunDraftIdentity | null | undefined;
 }
@@ -139,8 +137,7 @@ type Selection = {
   settled?: boolean | undefined;
   /** Status of automatic saved-game result recovery. */
   recoveryStatus?: RecoveryStatus | undefined;
-  /** True only when the selected run is linked & verified for the open saved game or generated in this session. */
-  linkedMatch?: boolean | undefined;
+
   /** Account-wide generation history runs when loaded. */
   historyRuns?: readonly HistoryRun[] | undefined;
   saved: readonly SavedGenerationRun[];
@@ -214,7 +211,7 @@ interface ActiveSelectionState {
   readonly run: SavedGenerationRun | null;
   readonly report?: GenerationReport | undefined;
   readonly frozen?: RunDraftIdentity | null | undefined;
-  readonly linkedMatch: boolean;
+
   readonly deliberate: boolean;
 }
 
@@ -278,7 +275,7 @@ export function GenerationSelectionProvider({
             scope: draftScopeKey,
             run: null,
             frozen: null,
-            linkedMatch: false,
+
             deliberate: false,
           }
       : null,
@@ -310,7 +307,7 @@ export function GenerationSelectionProvider({
             scope: draftScopeKey,
             run: null,
             frozen: null,
-            linkedMatch: false,
+
             deliberate: false,
           },
     );
@@ -379,7 +376,7 @@ export function GenerationSelectionProvider({
                   scope: draftScopeKey,
                   run: null,
                   frozen: null,
-                  linkedMatch: false,
+
                   deliberate: false,
                 },
           );
@@ -445,7 +442,7 @@ export function GenerationSelectionProvider({
                       run: enriched,
                       report: verified.report,
                       frozen,
-                      linkedMatch: true,
+
                       deliberate: false,
                     },
               );
@@ -469,7 +466,7 @@ export function GenerationSelectionProvider({
                 scope: draftScopeKey,
                 run: null,
                 frozen: null,
-                linkedMatch: false,
+
                 deliberate: false,
               },
         );
@@ -486,7 +483,7 @@ export function GenerationSelectionProvider({
                 scope: draftScopeKey,
                 run: null,
                 frozen: null,
-                linkedMatch: false,
+
                 deliberate: false,
               },
         );
@@ -558,7 +555,7 @@ export function GenerationSelectionProvider({
                   run: enriched,
                   report,
                   frozen,
-                  linkedMatch: previous?.linkedMatch ?? false,
+
                   deliberate: previous?.deliberate ?? false,
                 }
               : previous,
@@ -574,7 +571,7 @@ export function GenerationSelectionProvider({
                   scope: draftScopeKey,
                   run: null,
                   frozen: null,
-                  linkedMatch: false,
+
                   deliberate: false,
                 }
               : previous,
@@ -593,7 +590,7 @@ export function GenerationSelectionProvider({
 
   useEffect(() => {
     if (!effectiveSelection?.run || !effectiveSelection.report) return;
-    const { run, report, frozen, linkedMatch, deliberate } = effectiveSelection;
+    const { run, report, frozen, deliberate } = effectiveSelection;
     if (!lacksKeptSplits(report)) return;
     const request = new AbortController();
     void readKeptSplits(report, run, request.signal)
@@ -606,7 +603,7 @@ export function GenerationSelectionProvider({
                   run,
                   report: nextReport,
                   ...(frozen !== undefined ? { frozen } : {}),
-                  linkedMatch,
+
                   deliberate,
                 }
               : previous,
@@ -672,7 +669,7 @@ export function GenerationSelectionProvider({
           : options?.frozen !== undefined
             ? { frozen: options.frozen }
             : {}),
-        linkedMatch: Boolean(enriched && options?.linkedMatch),
+
         deliberate: true,
       });
       if (recoveryStatus === "checking") {
@@ -705,10 +702,10 @@ export function GenerationSelectionProvider({
         storage,
         current: effectiveSelection?.run ?? null,
         report: effectiveSelection?.report ?? null,
-        frozen: effectiveSelection?.frozen ?? null,
+        frozen: effectiveSelection?.frozen,
         settled,
         recoveryStatus,
-        linkedMatch: effectiveSelection?.linkedMatch ?? false,
+
         historyRuns,
         saved: enrichedSaved,
         remember,
