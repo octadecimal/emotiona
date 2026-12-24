@@ -480,27 +480,20 @@ Rules:
 
 ### Slice 28: Generate says whether its result is current
 
-- **Status:** in progress
+- **Status:** merged in #573
 - **Merge:** after testing
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/565 (f25f7f4a70acb887b472a1fe0e5cbb35959ce196) on Dec 23, 2026.
+After an edit that changes the math or payout plan, Generate marks its result as earlier and makes Search again the main action. Undoing the edit restores the match.
 
-**Outcome** Generate’s badge and header describe the draft as it is now. Observed: changing a Targets preset after a run leaves “Matching result” and offers only Budget and Analyze result. A finished run’s row says “Running” until the panel reopens. Finished vessels read “Filling” under “Quotas filled”.
+Rules:
 
-**Changes for members** After an edit that changes the math or payout plan, the result is marked as earlier and Search again becomes the main action. Undoing the edit restores the match.
-
-The slice covers:
-
-- One rule for the badge and header, reusing the comparison in the [run draft notice](../../apps/studio/src/runs/draft-notice.tsx): matches, changed, or unconfirmed when either payout plan is unknown. Apply it on every committed edit to the run Generate shows. That is the finished search on screen, even though Studio has not selected it yet, or else the selected run. Replace the `linkedMatch` flag, which is set at selection and never rechecked, for these two uses.
-- **Proposed** badge, for a run linked to this game: “Matching result” when it matches, “Earlier version” when it changed, otherwise “This game”. Other runs keep “Other game”, “Account run” or no badge, whatever they match. Add no explanatory sentence.
-- **Proposed** actions, whichever game the run came from: when it is changed or unconfirmed, Search again is primary and Analyze result secondary. While checking, keep the current order. When it matches, keep slice 5’s order, or the shortfall recovery actions. This narrows slice 5’s rule. The header after a run in the same session lacks Search again altogether, so add it in the slot the saved-result header uses. Phones show only the primary action. Analyze stays reachable from the stage bar.
-- With complete-round targets, Studio withholds Search again because searches cover payout targets only. There, make the existing “Review payout-only launch” primary instead, at every width. It opens the search settings and their confirmation.
-- Refresh history when a search finishes, fails, pauses or stops, so its row changes in place.
-- **Proposed** wording: use “Filling” only while a search or its replay runs. Afterward say “Full”, “Minimum met” or “Below minimum”, in vessels, phone rows, the bucket inspector and screen-reader text. Remove “~15s choreographed demo” from the idle page.
-
-This changes wording and button order within existing slots, so it needs no mockup under Decision 10. It leaves the rail alone. The rail’s Generate tick uses a looser comparison and can differ until slice 23.
-
-**Verify** In `generation-service`, `live-generation` and `full-workflow`, at 1440×900 and 390px, finish a run and, before opening Analyze, change a preset, undo, redo and search again. Repeat with a reopened result. Cover an edit during a search, a wager change, an unknown plan, complete-round targets, results from another game and no game, shortfall, pause and Stop. The badge and header must agree after each step.
+- The badge and header compare the run Generate shows with every committed edit, using the run draft notice’s rule: matches, changed, or unconfirmed when either payout plan is unknown. That run is the finished search on screen, or else the selected run.
+- A run linked to this game reads “Matching result”, “Earlier version” when changed, or otherwise “This game”. Other runs keep “Other game”, “Account run” or no badge.
+- Changed or unconfirmed puts Search again first and Analyze result second, and phones show only the first. A matching result keeps slice 5’s order or the shortfall recovery actions.
+- With complete-round targets, “Review payout-only launch” is primary instead, at every width.
+- Saved results refresh when a search finishes, fails, pauses or stops.
+- Buckets read “Filling” only while a search or its replay runs, then “Full”, “Minimum met” or “Below minimum”.
+- The rail’s Generate tick keeps its looser comparison until slice 23.
 
 ### Slice 28a: See and stop a result expiring
 
