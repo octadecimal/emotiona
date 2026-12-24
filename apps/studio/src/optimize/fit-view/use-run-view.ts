@@ -49,14 +49,13 @@ export function useRunView({
   viewer,
   savedGameId,
   tourHost,
-  revision,
   pending,
   scope,
   geneticScope,
   geneticConfig,
   latticeState,
   geneticState,
-  appliedRevision,
+  isApplied,
   appliedChampionIndex,
   applying,
   priority,
@@ -77,7 +76,6 @@ export function useRunView({
   viewer: string | undefined;
   savedGameId: string | undefined;
   tourHost: TourHostContextValue | null;
-  revision: NonNullable<FitSessionValue<"appliedRevision">>;
   pending: boolean;
   scope: FitScope;
   geneticScope: GeneticScope;
@@ -85,7 +83,7 @@ export function useRunView({
   latticeState: FitSessionValue<"state">;
   geneticState: GeneticState;
   appliedChampionIndex: number | undefined;
-  appliedRevision: FitSessionValue<"appliedRevision">;
+  isApplied: boolean;
   applying: boolean;
   priority: FitSessionValue<"priority">;
   inspectorMode: InspectorMode;
@@ -202,11 +200,6 @@ export function useRunView({
     ? fitBlockReason(currentDraft, scope)
     : geneticBlockReason(currentDraft, geneticScope);
   const weightTotal = fitWeightTotal(priority.weights, targets.rtp !== null);
-  const isApplied =
-    appliedRevision === revision &&
-    !activeRunning &&
-    !activeReport &&
-    !activeGeneticReport;
   const canStart =
     Boolean(viewer) &&
     !activeRunning &&
@@ -292,21 +285,23 @@ export function useRunView({
     ? Boolean(selectedLatticeRow)
     : Boolean(selectedGeneticRow);
 
-  const canApplySelected = isLattice
-    ? Boolean(
-        activeReport &&
-        activeReport.preview &&
-        activeReport.selected &&
-        !applying &&
-        !pending,
-      )
-    : Boolean(
-        activeGeneticReport &&
-        activeGeneticReport.preview &&
-        activeGeneticReport.selected &&
-        !applying &&
-        !pending,
-      );
+  const canApplySelected = isApplied
+    ? false
+    : isLattice
+      ? Boolean(
+          activeReport &&
+          activeReport.preview &&
+          activeReport.selected &&
+          !applying &&
+          !pending,
+        )
+      : Boolean(
+          activeGeneticReport &&
+          activeGeneticReport.preview &&
+          activeGeneticReport.selected &&
+          !applying &&
+          !pending,
+        );
 
   // Baseline loss calculation for Lattice mode
   const latticeBaselineLoss = useMemo(() => {
@@ -552,7 +547,6 @@ export function useRunView({
     latticeExcludedNote,
     activeBlockReason,
     weightTotal,
-    isApplied,
     canStart,
     isVerifiedGenetic,
     isStale,

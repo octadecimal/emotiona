@@ -18,8 +18,8 @@ const button = (page: Page, name: string) =>
   page.getByRole("button", { name, exact: true });
 
 async function openOptimizeTuning(page: Page) {
-  const genetic = page.getByRole("button", {
-    name: "Genetic (GA)",
+  const genetic = page.getByRole("radio", {
+    name: "Evolve (genetic)",
     exact: true,
   });
   if (await genetic.isVisible().catch(() => false)) return;
@@ -340,7 +340,7 @@ async function verifyExportReadiness(
 }
 
 async function runQuickGeneticOptimization(page: Page) {
-  await page.getByRole("button", { name: /Quick/u }).click();
+  await page.getByRole("radio", { name: /Quick/u }).click();
   await closePhonePanelSheet(page);
   await page.locator('[data-tour="optimize-run"]').click();
 
@@ -349,8 +349,10 @@ async function runQuickGeneticOptimization(page: Page) {
     .first();
   await expect(champA).toBeVisible({ timeout: 60_000 });
   await expect(
-    page.getByText("✓ Holdout verified", { exact: true }),
-  ).toBeVisible({ timeout: 60_000 });
+    page.getByText("✓ Verified", { exact: true }).first(),
+  ).toBeVisible({
+    timeout: 60_000,
+  });
 
   await champA.click();
   await expect(page.locator('[data-tour="optimize-apply"]')).toBeEnabled({
@@ -361,7 +363,7 @@ async function runQuickGeneticOptimization(page: Page) {
   await closePhonePanelSheet(page);
   await button(page, "Undo fit").click();
   await expect(
-    page.getByText(/Draft updated in one undoable revision/u),
+    page.getByText(/Draft updated in one undoable revision · canonical/u),
   ).toHaveCount(0);
 }
 
@@ -455,7 +457,7 @@ test("Solar 243 Ways: Game modes, undo/redo, Targets 96%, Optimize genes, 512-se
     page.getByRole("checkbox", { name: /Base reel counts/u }),
   ).toBeChecked();
   await expect(
-    page.getByRole("checkbox", { name: /FS reel counts/u }),
+    page.getByRole("checkbox", { name: /Free Spins reel counts/u }),
   ).toBeChecked();
   await closePhonePanelSheet(page);
 
@@ -549,10 +551,10 @@ test("Cascade Temple: Base cascades, FS overrides & multiplier, live Quick GA, 5
     page.getByRole("checkbox", { name: /Grid refill weights/u }),
   ).toBeChecked();
   await expect(
-    page.getByRole("checkbox", { name: /FS paytable awards/u }),
+    page.getByRole("checkbox", { name: /Free Spins paytable awards/u }),
   ).toBeChecked();
   await expect(
-    page.getByRole("checkbox", { name: /FS reel counts/u }),
+    page.getByRole("checkbox", { name: /Free Spins reel counts/u }),
   ).toBeChecked();
   await expect(
     page.getByRole("checkbox", { name: /Free Spins rules/u }),
@@ -736,7 +738,7 @@ test("Vault Hold & Spin: Mode overrides, independent reels & empty paytable, Loc
   await expect(page.getByText(/Optimization is unavailable/u)).toHaveCount(0);
   await openOptimizeTuning(page);
   await expect(
-    page.getByRole("checkbox", { name: /Hold & Spin cell weights/u }),
+    page.getByRole("checkbox", { name: /Hold & Spin weights/u }),
   ).toBeChecked();
   await expect(
     page.getByRole("checkbox", { name: /Hold & Spin coin weights/u }),

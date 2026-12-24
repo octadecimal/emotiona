@@ -4,6 +4,8 @@ import {
   modeLabel,
 } from "../../model/mode-overrides";
 import type { FitStrategy } from "../../fit/fit-session";
+import { SegmentedRadioGroup } from "../../stage-kit/segmented";
+import { strategyNames } from "./copy";
 import {
   defaultWagerCostBounds,
   fitArrangementHelp,
@@ -55,40 +57,42 @@ export function SettingsRail({
   return (
     <>
       <div className="opt-rail-sec">
-        <h3>Search strategy</h3>
-        <div
-          className="opt-strat-seg"
-          role="group"
-          aria-label="Search strategy"
-        >
-          <button
-            type="button"
-            className={`opt-strat-btn${!isLattice ? " on" : ""}`}
-            aria-pressed={!isLattice}
-            disabled={activeRunning || applying}
-            onClick={() => handleStrategySwitch("genetic")}
-          >
-            Genetic (GA)
-          </button>
-          <button
-            type="button"
-            className={`opt-strat-btn${isLattice ? " on" : ""}`}
-            aria-pressed={isLattice}
-            disabled={activeRunning || applying}
-            onClick={() => handleStrategySwitch("lattice")}
-          >
-            Lattice (BFS)
-          </button>
-        </div>
+        <h3 className="ui-eyebrow">Search strategy</h3>
+        <SegmentedRadioGroup
+          ariaLabel="Search strategy"
+          value={isLattice ? "lattice" : "genetic"}
+          onChange={handleStrategySwitch}
+          options={[
+            {
+              value: "genetic",
+              label: strategyNames.genetic,
+              title:
+                "Genetic algorithm (GA) — evolves candidates across generations and verifies finalists on independent rounds",
+              disabled: activeRunning || applying,
+            },
+            {
+              value: "lattice",
+              label: strategyNames.lattice,
+              title:
+                "Breadth-first lattice search (BFS) — tests deterministic 1–2 step neighbors around the current draft",
+              disabled: activeRunning || applying,
+            },
+          ]}
+        />
       </div>
 
       <div className="opt-rail-sec" data-tour="optimize-scope">
-        <h3>
-          Allowed changes{" "}
+        <div className="opt-rail-sec-head">
+          <h3 className="ui-eyebrow">Allowed changes</h3>
           {!isLattice && (
-            <span className="opt-green">{scopePillCount} genes</span>
+            <span
+              className="opt-rail-sec-count"
+              title={`${scopePillCount} unlocked genetic algorithm (GA) gene parameters`}
+            >
+              {scopePillCount} adjustable
+            </span>
           )}
-        </h3>
+        </div>
 
         {isLattice ? (
           <LatticeScopeControls
@@ -196,7 +200,7 @@ export function SettingsRail({
                         handleGeneToggle("baseWeights", e.currentTarget.checked)
                       }
                     />
-                    Base cell weights
+                    Base weights
                   </label>
                   <small>independent</small>
                 </div>
@@ -313,7 +317,7 @@ export function SettingsRail({
 
               {support.stripArrangement && (
                 <div className="opt-check-item">
-                  <label>
+                  <label title="Mutually exclusive with Base reel counts — edits stop order instead of symbol counts">
                     <input
                       type="checkbox"
                       checked={geneticScope.stripArrangement}
@@ -327,7 +331,7 @@ export function SettingsRail({
                     />
                     Reel arrangement
                   </label>
-                  <small>excl. w/ counts</small>
+                  <small>replaces counts</small>
                 </div>
               )}
 
@@ -449,7 +453,7 @@ export function SettingsRail({
               const label = modeLabel(currentDraft, modeId);
               const shortTag =
                 modeId === "free-spins"
-                  ? "FS"
+                  ? "Free Spins"
                   : modeId === "hold-spin"
                     ? "Hold & Spin"
                     : label;
@@ -528,9 +532,9 @@ export function SettingsRail({
                               )
                             }
                           />
-                          {shortTag} strip arrangement
+                          {shortTag} reel arrangement
                         </label>
-                        <small>excl. w/ counts</small>
+                        <small>replaces counts</small>
                       </div>
                     )}
                     {showWeights && (
@@ -548,7 +552,7 @@ export function SettingsRail({
                               )
                             }
                           />
-                          {shortTag} cell weights
+                          {shortTag} weights
                         </label>
                         <small>independent</small>
                       </div>

@@ -422,9 +422,8 @@ test("hands off from Targets to Playtest game (natural-draft live spin) and Opti
   await openTargetTool(page, "Optimize to target");
   await expect(page.locator('[data-tour="optimize-card"]')).toBeVisible();
   await expect(
-    page.getByRole("region", { name: "Population swarm" }),
+    page.getByRole("region", { name: "Optimization summary" }),
   ).toBeVisible();
-  await expect(page.locator(".opt-target-zone")).toBeVisible();
 
   if (phone) {
     await page.locator('[data-tour="optimize-priorities-trigger"]').click();
@@ -433,8 +432,8 @@ test("hands off from Targets to Playtest game (natural-draft live spin) and Opti
     ? page.getByRole("dialog", { name: "Optimize tuning" })
     : page.getByRole("complementary", { name: "Optimize tuning" });
   await expect(
-    rail.getByRole("button", { name: /Until target/u }),
-  ).toHaveAttribute("aria-pressed", "true");
+    rail.getByRole("radio", { name: /Until target/u }),
+  ).toHaveAttribute("aria-checked", "true");
   await closePhonePanelSheet(page);
 
   // Start the real Rust lines-optimizer-v2 GA job and verify it starts cleanly
@@ -447,6 +446,7 @@ test("hands off from Targets to Playtest game (natural-draft live spin) and Opti
   await page.locator('[data-tour="optimize-run"]').click();
   const request = await gaRequest;
   expect(request.postData()).toContain('"targetStop"');
+  await expect(page.locator(".opt-target-zone")).toBeVisible();
 
   // Stop/cancel cleanly so the test finishes promptly without waiting for full convergence
   const cancelBtn = page.getByRole("button", { name: "Cancel", exact: true });

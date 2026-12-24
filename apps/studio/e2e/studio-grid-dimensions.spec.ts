@@ -669,9 +669,7 @@ test("blocks legacy v1 Lattice on non-5x3, runs Genetic v2 cleanly, and executes
   if (isPhoneViewport(page)) {
     await page.locator('[data-tour="optimize-priorities-trigger"]').click();
   }
-  await page
-    .getByRole("button", { name: "Lattice (BFS)", exact: true })
-    .click();
+  await page.getByRole("radio", { name: "Step search", exact: true }).click();
   await closePhonePanelSheet(page);
   await expect(
     page.getByText(
@@ -683,9 +681,11 @@ test("blocks legacy v1 Lattice on non-5x3, runs Genetic v2 cleanly, and executes
   if (isPhoneViewport(page)) {
     await page.locator('[data-tour="optimize-priorities-trigger"]').click();
   }
-  await page.getByRole("button", { name: "Genetic (GA)", exact: true }).click();
+  await page
+    .getByRole("radio", { name: "Evolve (genetic)", exact: true })
+    .click();
   const tuningPanel = utilityPanel(page, "Optimize tuning");
-  await tuningPanel.getByRole("button", { name: /Quick/i }).click();
+  await tuningPanel.getByRole("radio", { name: /Quick/i }).click();
   await closePhonePanelSheet(page);
 
   const gaRequestPromise = page.waitForRequest(

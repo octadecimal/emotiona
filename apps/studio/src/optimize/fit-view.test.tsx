@@ -512,6 +512,86 @@ describe("FitView (Slice 3 Evolution Cockpit + Lattice coexistence)", () => {
     }
   });
 
+  it("shows one Before you run panel instead of empty result views", () => {
+    renderOptimize(decodeLinesDraft(orchardFreeSpins));
+    const panel = screen.getByRole("region", { name: "Optimization summary" });
+    expect(panel).toHaveTextContent("Before you run");
+    expect(panel).toHaveTextContent("Paytable awards, Base reel counts");
+    expect(panel).toHaveTextContent(
+      "Top 8 finalists verified on 16,384 independent rounds before Apply",
+    );
+    for (const name of [
+      "Fitness convergence",
+      "Population swarm",
+      "Top champions",
+      "Ranked trials",
+      "Adjusted values",
+    ])
+      expect(screen.queryByRole("region", { name })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Jump to end" }),
+    ).not.toBeInTheDocument();
+    expect(
+      document.querySelector(".studio-shell-shead .ui-chip"),
+    ).toHaveTextContent("Ready");
+  });
+
+  it("does not call an independent-weight game cyclic before a run", () => {
+    renderOptimize(
+      decodeLinesDraft({ ...orchardLines, source: "independent" }),
+    );
+    const panel = screen.getByRole("region", { name: "Optimization summary" });
+    expect(panel).toHaveTextContent("independent weights");
+    expect(panel).not.toHaveTextContent("cyclic");
+  });
+
+  it("keeps the applied results in view until the session drops them", async () => {
+    const user = userEvent.setup();
+    const { draft } = renderOptimize(decodeLinesDraft(orchardFreeSpins));
+    await seedGeneticReport(draft);
+    const diffs = () =>
+      screen.getByRole("region", { name: "Candidate changes" }).textContent;
+    await screen.findByRole("region", { name: "Candidate changes" });
+    const before = diffs();
+    await user.click(screen.getByRole("button", { name: "Apply Champion A" }));
+    await screen.findByRole("button", { name: "Undo fit" });
+    const summary = () =>
+      screen.queryByRole("region", { name: "Optimization summary" });
+    expect(summary()).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("region", { name: "Top champions" }),
+    ).toBeInTheDocument();
+    expect(diffs()).toBe(before);
+    expect(
+      screen.queryByRole("button", { name: "Apply Champion A" }),
+    ).not.toBeInTheDocument();
+
+    // A new priority discards the stashed comparison, as it does for Undo.
+    act(() => fitSession(draft).setPreset("hit"));
+    expect(
+      screen.queryByRole("region", { name: "Top champions" }),
+    ).not.toBeInTheDocument();
+    expect(summary()).not.toBeInTheDocument();
+  });
+
+  it("carries Verified in the heading and keeps the canonical hash under Details", async () => {
+    const user = userEvent.setup();
+    const { draft } = renderOptimize(decodeLinesDraft(orchardFreeSpins));
+    await seedGeneticReport(draft);
+    const head = document.querySelector(".studio-shell-shead");
+    expect(head).toHaveTextContent("✓ Verified");
+    const values = await screen.findByRole("region", {
+      name: "Adjusted values",
+    });
+    expect(values).not.toHaveTextContent("sha256");
+    expect(
+      within(values).getByRole("radio", { name: "Free Spins weights" }),
+    ).toBeInTheDocument();
+    const rail = screen.getByRole("complementary", { name: "Candidate A" });
+    await user.click(within(rail).getByText("Details"));
+    expect(within(rail).getByText("Canonical hash")).toBeVisible();
+  });
+
   it("warns before applying a candidate that cannot pay a planned exact return", async () => {
     const user = userEvent.setup();
     const { draft } = renderOptimize(decodeLinesDraft(orchardFreeSpins));
@@ -562,21 +642,15 @@ describe("FitView (Slice 3 Evolution Cockpit + Lattice coexistence)", () => {
     expect(cockpit).not.toBeNull();
     expect(cockpit?.querySelectorAll('[role="status"]').length).toBe(1);
 
-    // Chime toggle defaults to off (opt-in)
-    const chimeBtn = screen.getByRole("button", { name: "Toggle chimes" });
-    expect(chimeBtn).toHaveAttribute("aria-pressed", "false");
-    await user.click(chimeBtn);
-    expect(chimeBtn).toHaveAttribute("aria-pressed", "true");
-
     // Right rail mounts Optimize tuning with GA selected by default
     const rail = screen.getByRole("complementary", { name: "Optimize tuning" });
     expect(rail).toBeInTheDocument();
     expect(
-      within(rail).getByRole("button", { name: "Genetic (GA)" }),
-    ).toHaveAttribute("aria-pressed", "true");
+      within(rail).getByRole("radio", { name: "Evolve (genetic)" }),
+    ).toBeChecked();
     expect(
-      within(rail).getByRole("button", { name: "Lattice (BFS)" }),
-    ).toHaveAttribute("aria-pressed", "false");
+      within(rail).getByRole("radio", { name: "Step search" }),
+    ).not.toBeChecked();
 
     // Mutual exclusion: enabling Reel arrangement unchecks Base reel counts
     const reelCountsBox = within(rail).getByRole("checkbox", {
@@ -595,7 +669,7 @@ describe("FitView (Slice 3 Evolution Cockpit + Lattice coexistence)", () => {
     await user.click(within(rail).getByText(/Protected values/u));
     expect(
       within(rail).getByText(
-        /Star \(FS scatter\) exempt from cross-tier order/u,
+        /Star \(Free Spins scatter\) exempt from cross-tier order/u,
       ),
     ).toBeInTheDocument();
     expect(
@@ -641,7 +715,7 @@ describe("FitView (Slice 3 Evolution Cockpit + Lattice coexistence)", () => {
     await user.click(endBtn);
 
     // Swarm dots use roving tabindex with ArrowRight / End / Home navigation
-    const swarm = screen.getByRole("region", { name: "Population swarm" });
+    let swarm = screen.getByRole("region", { name: "Population swarm" });
     const dots = within(swarm).getAllByRole("button");
     expect(dots.length).toBe(3);
     expect(dots[0]).toHaveAttribute("tabindex", "0");
@@ -668,8 +742,9 @@ describe("FitView (Slice 3 Evolution Cockpit + Lattice coexistence)", () => {
 
     const rail = screen.getByRole("complementary", { name: "Candidate A" });
     expect(
-      within(rail).getByText(/Champion A · Holdout verified/u),
+      within(rail).getByRole("heading", { name: "Champion A" }),
     ).toBeInTheDocument();
+    expect(within(rail).getByText("✓ Verified")).toBeInTheDocument();
     expect(within(rail).getByText(/Cherry · 3 matches/u)).toBeInTheDocument();
     expect(within(rail).getByText("Bell")).toBeInTheDocument();
 
@@ -687,12 +762,15 @@ describe("FitView (Slice 3 Evolution Cockpit + Lattice coexistence)", () => {
     );
 
     await user.click(undoBtn);
-    expect(scrubber).toHaveValue("1");
+    const restoredScrubber = () =>
+      screen.getByRole("slider", { name: "Scrub generation" });
+    swarm = screen.getByRole("region", { name: "Population swarm" });
+    expect(restoredScrubber()).toHaveValue("1");
     expect(within(swarm).getAllByRole("button")).toHaveLength(3);
     expect(within(swarm).getByText("A")).toBeVisible();
     expect(
-      screen.getByRole("region", { name: "Champion genome" }),
-    ).toHaveTextContent("2 evolved");
+      screen.getByRole("region", { name: "Adjusted values" }),
+    ).toHaveTextContent(/2 of \d+ changed/u);
     expect(draft.revision.get().value.awards).toEqual(orchardFreeSpins.awards);
     // Global Redo restores the applied state. Undo restores the same verified report.
     act(() => draft.redo());
@@ -701,7 +779,7 @@ describe("FitView (Slice 3 Evolution Cockpit + Lattice coexistence)", () => {
       screen.getByRole("button", { name: "Continue to Generate" }),
     ).toBeEnabled();
     act(() => draft.undo());
-    expect(scrubber).toHaveValue("1");
+    expect(restoredScrubber()).toHaveValue("1");
     act(() => draft.setPending(true, "optimize"));
     expect(
       screen.getByRole("button", { name: "Apply Champion A" }),
@@ -787,7 +865,7 @@ describe("FitView (Slice 3 Evolution Cockpit + Lattice coexistence)", () => {
     const slider = screen.getByRole("slider", { name: "Scrub generation" });
     expect(slider).toHaveAttribute("max", "1");
     expect(screen.getByText("G24")).toBeVisible();
-    expect(screen.getByText(/Generation \d+ of 24/u)).toBeVisible();
+    expect(screen.getByText(/Gen \d+ \/ 24/u)).toBeVisible();
     act(() =>
       session.geneticState.set({
         ...progress,
@@ -795,7 +873,7 @@ describe("FitView (Slice 3 Evolution Cockpit + Lattice coexistence)", () => {
         totalGenerations: 200,
       }),
     );
-    expect(screen.queryByText(/Generation \d+ of/u)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Gen \d+ \//u)).not.toBeInTheDocument();
     expect(slider).toHaveAttribute("max", "1");
     act(() =>
       session.geneticState.set({
@@ -810,7 +888,7 @@ describe("FitView (Slice 3 Evolution Cockpit + Lattice coexistence)", () => {
         },
       }),
     );
-    expect(screen.getByText(/Generation \d+ of 1$/u)).toBeVisible();
+    expect(screen.getByText(/Gen \d+ \/ 1$/u)).toBeVisible();
   });
 
   it("preserves clean Lattice (BFS) coexistence with Trial space, Convergence, clickable Candidate rows, and diffs", async () => {
@@ -859,14 +937,14 @@ describe("FitView (Slice 3 Evolution Cockpit + Lattice coexistence)", () => {
     // The dock starts with Run and the sheet stays closed.
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(
-      screen.queryByRole("button", { name: "Run evolution" }),
+      screen.queryByRole("button", { name: "Run optimization" }),
     ).toBeInTheDocument();
 
     await seedLatticeReport(draft);
     // The dock switches to Apply without opening a sheet.
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(
-      screen.queryByRole("button", { name: "Run evolution" }),
+      screen.queryByRole("button", { name: "Run optimization" }),
     ).not.toBeInTheDocument();
 
     // Tapping a candidate opens the phone modal sheet directly to Candidate A
@@ -1126,14 +1204,12 @@ describe("FitView (Slice 3 Evolution Cockpit + Lattice coexistence)", () => {
 
   it("supports Until target preset, editable tolerances, award-only Hit auto-disable, and Stop & verify", async () => {
     const user = userEvent.setup();
-    const { draft, container } = renderOptimize(
-      decodeLinesDraft(orchardFreeSpins),
-    );
+    const { draft } = renderOptimize(decodeLinesDraft(orchardFreeSpins));
     const rail = screen.getByRole("complementary", { name: "Optimize tuning" });
 
     // Pick Until target preset -> shows editable tolerance inputs & Swarm target tolerance box
     await user.click(
-      within(rail).getByRole("button", { name: /Until target/u }),
+      within(rail).getByRole("radio", { name: /Until target/u }),
     );
     const rtpInput = within(rail).getByLabelText(
       "RTP tolerance in percentage points",
@@ -1143,7 +1219,9 @@ describe("FitView (Slice 3 Evolution Cockpit + Lattice coexistence)", () => {
     );
     expect(rtpInput).toHaveValue(0.2);
     expect(hitInput).toHaveValue(0.5);
-    expect(container.querySelector(".opt-target-zone")).not.toBeNull();
+    expect(
+      screen.getByRole("region", { name: "Optimization summary" }),
+    ).toHaveTextContent("within ±0.20pp / ±0.50pp hit");
 
     // Switching to an award-only scope auto-disables Hit tolerance and discloses why
     await user.click(within(rail).getByLabelText(/Base reel counts/i));
@@ -1389,13 +1467,15 @@ describe("FitView (Slice 3 Evolution Cockpit + Lattice coexistence)", () => {
       ],
     });
     renderOptimize(configured);
-    const toggle = screen.getByText(/Protected values/i);
-    await user.click(toggle);
+    const rail = within(
+      screen.getByRole("complementary", { name: "Optimize tuning" }),
+    );
+    await user.click(rail.getByText(/Protected values/i));
     expect(
-      screen.getByText(/Reel 3 · arrangement limits active/i),
+      rail.getByText(/Reel 3 · arrangement limits active/i),
     ).toBeInTheDocument();
     expect(
-      screen.queryByText(/Reel 1 · arrangement limits active/i),
+      rail.queryByText(/Reel 1 · arrangement limits active/i),
     ).not.toBeInTheDocument();
   });
 
@@ -1432,9 +1512,10 @@ describe("FitView (Slice 3 Evolution Cockpit + Lattice coexistence)", () => {
 
   it("persists Optimize chimes in unified preferences and unmutes master sound when toggled on while muted", async () => {
     const user = userEvent.setup();
-    renderOptimize(decodeLinesDraft(orchardFreeSpins));
+    const { draft } = renderOptimize(decodeLinesDraft(orchardFreeSpins));
+    await seedGeneticReport(draft);
 
-    const chimeBtn = screen.getByRole("button", { name: "Toggle chimes" });
+    const chimeBtn = screen.getByRole("button", { name: /^Chimes /u });
     expect(chimeBtn).toHaveAttribute("aria-pressed", "false");
 
     // Start muted with zero volume; clicking the inline bell unmutes master and enables optimization.
@@ -1497,14 +1578,16 @@ describe("FitView (Slice 3 Evolution Cockpit + Lattice coexistence)", () => {
     const session = fitSession(draft);
     const startSpy = vi.spyOn(session, "start").mockResolvedValue(undefined);
 
-    const runBtn = screen.getAllByRole("button", { name: /Run evolution/i })[0];
+    const runBtn = screen.getAllByRole("button", {
+      name: /Run optimization/i,
+    })[0];
     expect(runBtn).toBeDefined();
     await user.click(runBtn!);
 
     expect(unlockSpy).toHaveBeenCalledTimes(1);
     expect(startSpy).toHaveBeenCalledTimes(1);
 
-    // When Optimize chimes are off, clicking Run evolution does not eagerly unlock Web Audio.
+    // When Optimize chimes are off, clicking Run optimization does not eagerly unlock Web Audio.
     unlockSpy.mockClear();
     act(() => {
       updatePreferences({ sound: { categories: { optimization: false } } });

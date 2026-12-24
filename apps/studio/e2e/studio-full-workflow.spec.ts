@@ -184,8 +184,10 @@ test("fits, forks, resumes, sweeps and exports the original feature run", async 
   if (isPhoneViewport(page)) {
     await page.locator('[data-tour="optimize-priorities-trigger"]').click();
   }
-  await button(page, "Lattice (BFS)").click();
-  await page.getByLabel("Lattice scope").selectOption("feature-distribution");
+  await page.getByRole("radio", { name: "Step search" }).click();
+  await page
+    .getByLabel("Step search scope")
+    .selectOption("feature-distribution");
   await page.getByLabel("Distribution symbol").selectOption("cherry");
   await closePhonePanelSheet(page);
   await page.locator('[data-tour="optimize-run"]').click();

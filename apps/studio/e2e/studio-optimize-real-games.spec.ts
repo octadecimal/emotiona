@@ -11,8 +11,8 @@ import {
 import { setMaximumReturnPolicy } from "./targets-controls";
 
 async function openOptimizeTuning(page: Page) {
-  const genetic = page.getByRole("button", {
-    name: "Genetic (GA)",
+  const genetic = page.getByRole("radio", {
+    name: "Evolve (genetic)",
     exact: true,
   });
   if (await genetic.isVisible()) return;
@@ -72,7 +72,7 @@ test("optimizes Free Spins under Pool exclusion via inspector shortcut, verifies
   await fsRulesBox.check();
 
   // Use Quick preset for fast real-API run.
-  await page.getByRole("button", { name: /Quick/u }).click();
+  await page.getByRole("radio", { name: /Quick/u }).click();
   await closePhonePanelSheet(page);
 
   // Run live lines-optimizer-v2 job and wait for Holdout-verified Champion A.
@@ -82,8 +82,10 @@ test("optimizes Free Spins under Pool exclusion via inspector shortcut, verifies
     .first();
   await expect(champA).toBeVisible({ timeout: 60_000 });
   await expect(
-    page.getByText("✓ Holdout verified", { exact: true }),
-  ).toBeVisible({ timeout: 60_000 });
+    page.getByText("✓ Verified", { exact: true }).first(),
+  ).toBeVisible({
+    timeout: 60_000,
+  });
 
   await champA.click();
   const changes = page.getByRole("region", {
@@ -99,7 +101,7 @@ test("optimizes Free Spins under Pool exclusion via inspector shortcut, verifies
   await closePhonePanelSheet(page);
   await page.getByRole("button", { name: "Undo fit", exact: true }).click();
   await expect(
-    page.getByText(/Draft updated in one undoable revision/u),
+    page.getByText(/Draft updated in one undoable revision · canonical/u),
   ).toHaveCount(0);
 });
 
@@ -147,7 +149,7 @@ test("co-evolves Ways Win Rules and Grid Effects refill + Collect coin weights c
   await expect(coinBox).toBeVisible();
   await coinBox.check();
 
-  await page.getByRole("button", { name: /Quick/u }).click();
+  await page.getByRole("radio", { name: /Quick/u }).click();
   await closePhonePanelSheet(page);
   await page.locator('[data-tour="optimize-run"]').click();
 
@@ -249,11 +251,13 @@ test("co-evolves Hold & Spin and overridden Free Spins per-mode genes, shows per
 
   // Conditional per-mode toggles appear for overridden FS Paytable + Hold & Spin coins/rules,
   // while inherited FS Reel counts remain hidden.
-  const fsPayBox = page.getByRole("checkbox", { name: /FS paytable awards/u });
+  const fsPayBox = page.getByRole("checkbox", {
+    name: /Free Spins paytable awards/u,
+  });
   await expect(fsPayBox).toBeVisible();
   await expect(fsPayBox).toBeChecked();
   await expect(
-    page.getByRole("checkbox", { name: /FS reel counts/u }),
+    page.getByRole("checkbox", { name: /Free Spins reel counts/u }),
   ).toHaveCount(0);
 
   const hsCoinBox = page.getByRole("checkbox", {
@@ -314,7 +318,7 @@ test("co-evolves Hold & Spin and overridden Free Spins per-mode genes, shows per
   }
 
   // Run live Quick GA job optimizing per-mode genes, verify Holdout Champion A, inspect per-mode diffs & apply.
-  await page.getByRole("button", { name: /Quick/u }).click();
+  await page.getByRole("radio", { name: /Quick/u }).click();
   await closePhonePanelSheet(page);
   await page.locator('[data-tour="optimize-run"]').click();
 
@@ -323,8 +327,10 @@ test("co-evolves Hold & Spin and overridden Free Spins per-mode genes, shows per
     .first();
   await expect(champA).toBeVisible({ timeout: 60_000 });
   await expect(
-    page.getByText("✓ Holdout verified", { exact: true }),
-  ).toBeVisible({ timeout: 60_000 });
+    page.getByText("✓ Verified", { exact: true }).first(),
+  ).toBeVisible({
+    timeout: 60_000,
+  });
 
   await champA.click();
   const changes = page.getByRole("region", {
@@ -347,6 +353,6 @@ test("co-evolves Hold & Spin and overridden Free Spins per-mode genes, shows per
   await closePhonePanelSheet(page);
   await page.getByRole("button", { name: "Undo fit", exact: true }).click();
   await expect(
-    page.getByText(/Draft updated in one undoable revision/u),
+    page.getByText(/Draft updated in one undoable revision · canonical/u),
   ).toHaveCount(0);
 });

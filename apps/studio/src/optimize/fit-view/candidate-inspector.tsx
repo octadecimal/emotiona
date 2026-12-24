@@ -34,6 +34,7 @@ export function GeneticCandidateInspector({
   selectedRow,
   weights,
   unlocked,
+  presetLabel,
   onBack,
 }: {
   draft: LinesDraft;
@@ -42,6 +43,7 @@ export function GeneticCandidateInspector({
   selectedRow: GeneticReportState["ranking"][number];
   weights: FitWeights;
   unlocked: number;
+  presetLabel: string;
   onBack: () => void;
 }) {
   const kpi = useKpiPercents();
@@ -69,24 +71,19 @@ export function GeneticCandidateInspector({
   return (
     <>
       <div className="opt-cand-hero">
-        <div className="opt-cand-hero-top">
-          <strong>
-            Champion {rankLabel} ·{" "}
-            {verified
-              ? "Holdout verified"
-              : `Gen ${cand.firstGeneration} (training)`}
-          </strong>
-          <span className="opt-hash-pill">
-            {reportState.preview
-              ? `${shortHash(cand.snapshotHash)} ✓`
-              : "Verifying…"}
-          </span>
-        </div>
-        <small className="opt-muted">
-          {verified
-            ? `${reportState.comparison.report.holdoutRounds.toLocaleString("en-US")} fresh holdout rounds`
-            : `${reportState.comparison.report.trainingRounds} shared training rounds`}
-        </small>
+        <CandidateHeroHead
+          code={rankLabel}
+          name={"Champion " + rankLabel}
+          sub={`${cand.editCount} of ${unlocked} adjustable values change`}
+          chip={
+            verified
+              ? {
+                  text: "✓ Verified",
+                  title: `Verified on ${reportState.comparison.report.holdoutRounds.toLocaleString("en-US")} independent holdout rounds`,
+                }
+              : undefined
+          }
+        />
         {(policy || diagnostics.length > 0) && (
           <div className="opt-policy-row">
             {policy && (
@@ -119,8 +116,10 @@ export function GeneticCandidateInspector({
         )}
         <div className="opt-cand-stats">
           <div className="opt-cand-stat">
-            <span>{verified ? "Holdout RTP (95% CI)" : "Training RTP"}</span>
-            <b className="opt-green">
+            <span title="Holdout RTP with 95% confidence interval">
+              {verified ? "Verified RTP" : "Training RTP"}
+            </span>
+            <b>
               {baseMetrics
                 ? `${kpi.oneDecimal(metricsToRtpPct(baseMetrics))} → `
                 : ""}
@@ -135,8 +134,10 @@ export function GeneticCandidateInspector({
             </small>
           </div>
           <div className="opt-cand-stat">
-            <span>{verified ? "Holdout Hit (95% CI)" : "Training Hit"}</span>
-            <b className="opt-cyan">
+            <span title="Holdout hit rate with 95% confidence interval">
+              {verified ? "Verified hit rate" : "Training hit rate"}
+            </span>
+            <b>
               {baseMetrics
                 ? `${kpi.oneDecimal(metricsToHitPct(baseMetrics))} → `
                 : ""}
@@ -156,19 +157,10 @@ export function GeneticCandidateInspector({
       )}
 
       <div
-        className="opt-rail-sec opt-edits"
+        className="opt-rail-sec"
         role="region"
         aria-label="Candidate changes"
       >
-        <div className="opt-edit-title">
-          <span className="ui-chip">{rankLabel}</span>
-          <div>
-            <h2 className="ui-heading">Champion {rankLabel}</h2>
-            <div className="ui-label">
-              {cand.editCount} of {unlocked} unlocked values change
-            </div>
-          </div>
-        </div>
         <CandidateDiffList
           original={draft}
           preview={reportState.preview}
@@ -177,10 +169,10 @@ export function GeneticCandidateInspector({
       </div>
 
       <div className="opt-rail-sec">
-        <h3>
-          Priority loss ·{" "}
-          <span className="opt-green">{totalLoss.toFixed(3)}</span>
-        </h3>
+        <div className="opt-rail-sec-head">
+          <h3 className="ui-eyebrow">Priority loss</h3>
+          <span className="opt-rail-sec-count">{totalLoss.toFixed(3)}</span>
+        </div>
         <LossBreakdownBars losses={selectedRow.losses} weights={weights} />
       </div>
 
@@ -200,6 +192,23 @@ export function GeneticCandidateInspector({
           </p>
         );
       })()}
+
+      <CandidateDetails
+        hash={reportState.preview ? cand.snapshotHash : undefined}
+        rows={[
+          [
+            "Verification",
+            verified
+              ? `${reportState.comparison.report.holdoutRounds.toLocaleString("en-US")} independent rounds`
+              : "Training preview",
+          ],
+          [
+            "Training",
+            `${reportState.comparison.report.trainingRounds.toLocaleString("en-US")} rounds · found Gen ${cand.firstGeneration}`,
+          ],
+          ["Strategy", `Evolve (genetic) · ${presetLabel}`],
+        ]}
+      />
 
       <div>
         <button
@@ -245,18 +254,11 @@ export function LatticeCandidateInspector({
   return (
     <>
       <div className="opt-cand-hero">
-        <div className="opt-cand-hero-top">
-          <strong>Candidate {cand.iteration} · Lattice</strong>
-          <span className="opt-hash-pill">
-            {reportState.preview
-              ? `${shortHash(cand.snapshotHash)} ✓`
-              : "Verifying…"}
-          </span>
-        </div>
-        <small className="opt-muted">
-          {reportState.comparison.report.rounds} shared rounds ·{" "}
-          {reportState.comparison.report.method}
-        </small>
+        <CandidateHeroHead
+          code={rankLabel}
+          name={"Candidate " + rankLabel}
+          sub={`${editCount} edits in this trial`}
+        />
         {requiredPayout !== undefined && (
           <small className="opt-gold">
             Required payout · {multiplier(BigInt(requiredPayout))} must appear
@@ -266,15 +268,17 @@ export function LatticeCandidateInspector({
         <div className="opt-cand-stats">
           <div className="opt-cand-stat">
             <span>Natural RTP</span>
-            <b className="opt-green">
+            <b>
               {baseMetrics ? `${percent(rtp(baseMetrics))} → ` : ""}
               {percent(rtp(cand.metrics))}
             </b>
             <small>{reportState.comparison.report.rounds} rounds</small>
           </div>
           <div className="opt-cand-stat">
-            <span>Natural Hit (95% CI)</span>
-            <b className="opt-cyan">
+            <span title="Natural hit rate with 95% confidence interval">
+              Natural hit rate
+            </span>
+            <b>
               {baseMetrics ? `${percent(hit(baseMetrics))} → ` : ""}
               {percent(hit(cand.metrics))}
             </b>
@@ -290,17 +294,10 @@ export function LatticeCandidateInspector({
       )}
 
       <div
-        className="opt-rail-sec opt-edits"
+        className="opt-rail-sec"
         role="region"
         aria-label="Candidate changes"
       >
-        <div className="opt-edit-title">
-          <span className="ui-chip">{rankLabel}</span>
-          <div>
-            <h2 className="ui-heading">Candidate {rankLabel}</h2>
-            <div className="ui-label">{editCount} edits in this trial</div>
-          </div>
-        </div>
         <CandidateDiffList
           original={draft}
           preview={reportState.preview}
@@ -310,12 +307,23 @@ export function LatticeCandidateInspector({
       </div>
 
       <div className="opt-rail-sec">
-        <h3>
-          Priority loss ·{" "}
-          <span className="opt-green">{totalLoss.toFixed(3)}</span>
-        </h3>
+        <div className="opt-rail-sec-head">
+          <h3 className="ui-eyebrow">Priority loss</h3>
+          <span className="opt-rail-sec-count">{totalLoss.toFixed(3)}</span>
+        </div>
         <LossBreakdownBars losses={selectedRow.losses} weights={weights} />
       </div>
+
+      <CandidateDetails
+        hash={reportState.preview ? cand.snapshotHash : undefined}
+        rows={[
+          [
+            "Shared rounds",
+            `${reportState.comparison.report.rounds.toLocaleString("en-US")} · ${reportState.comparison.report.method}`,
+          ],
+          ["Strategy", `Step search · trial ${cand.iteration}`],
+        ]}
+      />
 
       <div>
         <button
@@ -328,6 +336,63 @@ export function LatticeCandidateInspector({
         </button>
       </div>
     </>
+  );
+}
+
+function CandidateHeroHead({
+  code,
+  name,
+  sub,
+  chip,
+}: {
+  code: string;
+  name: string;
+  sub: string;
+  chip?: { text: string; title: string } | undefined;
+}) {
+  return (
+    <div className="opt-cand-hero-head">
+      <span className="opt-cand-hero-badge">{code}</span>
+      <div>
+        <div className="opt-cand-hero-title">
+          <h2 className="ui-heading">{name}</h2>
+          {chip && (
+            <span className="ui-chip ui-chip-good" title={chip.title}>
+              {chip.text}
+            </span>
+          )}
+        </div>
+        <div className="opt-cand-hero-sub">{sub}</div>
+      </div>
+    </div>
+  );
+}
+
+function CandidateDetails({
+  hash,
+  rows,
+}: {
+  hash: string | undefined;
+  rows: readonly (readonly [string, string])[];
+}) {
+  return (
+    <details className="opt-knobs-details">
+      <summary>Details</summary>
+      <dl className="opt-details-dl">
+        <div>
+          <dt>Canonical hash</dt>
+          <dd className="ui-mono" title={hash}>
+            {hash ? `${shortHash(hash)} ✓` : "Verifying…"}
+          </dd>
+        </div>
+        {rows.map(([term, value]) => (
+          <div key={term}>
+            <dt>{term}</dt>
+            <dd>{value}</dd>
+          </div>
+        ))}
+      </dl>
+    </details>
   );
 }
 

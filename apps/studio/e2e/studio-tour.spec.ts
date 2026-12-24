@@ -467,7 +467,7 @@ test("runs Targets, Optimize, and Generate tours against the live API without le
   await expect(card).toContainText("Choose an evolution priority");
   await page
     .locator('[data-tour="optimize-priority"]')
-    .getByRole("button", { name: "Prioritize fewer edits" })
+    .getByRole("radio", { name: "Fewer edits" })
     .click();
   await expect(card).toContainText("Completed ✓");
   await card.getByRole("button", { name: "Next" }).click();
@@ -506,7 +506,7 @@ test("runs Targets, Optimize, and Generate tours against the live API without le
     timeout: 60_000,
   });
   await expect(
-    sandbox.locator('[data-tour="optimize-card"] .opt-vcr'),
+    sandbox.locator('[data-tour="optimize-card"] .opt-playback'),
   ).toBeVisible();
   await card.getByRole("button", { name: "Next" }).click();
 
@@ -786,7 +786,7 @@ test("walks all 6 stage tours from Welcome via Continue to next stage with zero 
   await expect(card).toContainText("Choose an evolution priority");
   await page
     .locator('[data-tour="optimize-priority"]')
-    .getByRole("button", { name: "Prioritize fewer edits" })
+    .getByRole("radio", { name: "Fewer edits" })
     .click();
   await expect(card).toContainText("Completed ✓");
   await card.getByRole("button", { name: "Next" }).click();

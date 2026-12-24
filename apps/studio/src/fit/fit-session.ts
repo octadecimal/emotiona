@@ -249,11 +249,13 @@ function createFitSession(draft: Draft) {
 
   // Suspend the verified comparisons only while traversing this exact undo pair.
   const appliedChampionIndex = signal<number | undefined>(undefined);
-  let saved:
-    { source: Revision; lattice: State; genetic: GeneticState } | undefined;
+  // Readable so Optimize can keep showing the applied comparison.
+  const saved = signal<
+    { source: Revision; lattice: State; genetic: GeneticState } | undefined
+  >(undefined);
   for (const setting of [state, geneticState, priority, strategy]) {
     setting.subscribe(() => {
-      saved = undefined;
+      saved.set(undefined);
       if (payoutWarnings.get().length > 0) payoutWarnings.set([]);
     });
   }
@@ -261,8 +263,8 @@ function createFitSession(draft: Draft) {
   draft.revision.subscribe(() => {
     if (payoutWarnings.get().length > 0) payoutWarnings.set([]);
     const revision = draft.revision.get();
-    const snapshot = saved;
-    saved = undefined;
+    const snapshot = saved.get();
+    saved.set(undefined);
     if (revision === appliedRevision.get()) {
       // Redo removes the restored preview from the live session as Apply did.
       if (state.get().kind === "report") state.set({ kind: "idle" });
@@ -275,7 +277,7 @@ function createFitSession(draft: Draft) {
       if (genetic.kind === "report" && genetic.comparison.revision === revision)
         geneticState.set(genetic);
     } else return;
-    saved = snapshot;
+    saved.set(snapshot);
   });
 
   function recordApply(source: Revision, championIndex?: number) {
@@ -287,7 +289,7 @@ function createFitSession(draft: Draft) {
     appliedChampionIndex.set(championIndex);
     appliedRevision.set(draft.revision.get());
     reset("idle");
-    saved = snapshot;
+    saved.set(snapshot);
   }
 
   async function select(
@@ -425,6 +427,7 @@ function createFitSession(draft: Draft) {
     geneticState,
     appliedRevision,
     appliedChampionIndex,
+    appliedResults: saved,
     applying,
     payoutWarnings,
     dismissPayoutWarnings(this: void) {

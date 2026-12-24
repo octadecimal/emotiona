@@ -3136,7 +3136,7 @@ describe("component-level useStudioSavedGameId() propagation across Generate, Sw
     );
 
     const runButtons = await screen.findAllByRole("button", {
-      name: /Run evolution/i,
+      name: /Run optimization/i,
     });
     await user.click(runButtons[0]!);
     await waitFor(() =>

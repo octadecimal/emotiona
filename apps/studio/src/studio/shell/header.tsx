@@ -322,7 +322,19 @@ export function StageHeader<Draft>({
             {title}
           </h1>
           {details?.badge && (
-            <span className={goodBadge ? "ui-chip ui-chip-good" : "ui-chip"}>
+            <span
+              className={
+                goodBadge
+                  ? "ui-chip ui-chip-good"
+                  : details.badgeTone === "attention"
+                    ? "ui-chip ui-chip-attention"
+                    : "ui-chip"
+              }
+              title={details.badgeTitle}
+            >
+              {details.badgeLive && (
+                <span className="ui-dot ui-dot-live" aria-hidden="true" />
+              )}
               {details.badge}
             </span>
           )}
