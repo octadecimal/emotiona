@@ -169,7 +169,7 @@ Rules:
 
 ### Slice 7: Choose and name a new game
 
-- **Status:** merged in #000
+- **Status:** merged in #567
 - **Merge:** on green
 
 New game opens a chooser of every registered template plus a Minimal game, with a name field, and nothing is created until Create draft. The user asked on Dec 23, 2026 for the open choices to be decided on their behalf.
