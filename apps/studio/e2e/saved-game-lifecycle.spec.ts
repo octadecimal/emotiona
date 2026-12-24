@@ -12,6 +12,7 @@ import {
   openStage,
   saveDraft,
   utilityPanel,
+  expandManageGame,
 } from "./studio-panels";
 
 test.use({
@@ -151,7 +152,7 @@ test("completes full Studio 1.x saved-game lifecycle with bookmark reclamation a
     expect(originalId).toBeTruthy();
 
     // 2. Name a revision, publish game, and share the revision
-    const historyMenu = await openSavedHistory(page);
+    const historyMenu = await openSavedHistory(page, "Revisions");
     await historyMenu.getByLabel("Revision name").fill("Baseline");
     await historyMenu.getByRole("button", { name: "Name revision" }).click();
     await expect(
@@ -221,14 +222,12 @@ test("completes full Studio 1.x saved-game lifecycle with bookmark reclamation a
           guestPage.getByRole("heading", { name: "Game overview" }),
         ).toBeVisible();
         await expect(guestPage).toHaveURL(copyUrl);
-        const followUp = await openSavedHistory(page);
+        const followUp = await openSavedHistory(page, "Revisions");
         await followUp.getByLabel("Revision name").fill("Follow-up");
         await followUp.getByRole("button", { name: "Name revision" }).click();
         await expect(
-          followUp
-            .getByRole("combobox", { name: "Revision", exact: true })
-            .locator("option:checked"),
-        ).toHaveText("Follow-up");
+          followUp.getByRole("button", { name: /^Follow-up ?Version/u }),
+        ).toHaveAttribute("aria-expanded", "true");
         await closeDraftMenu(page);
         sharedRevisionId = (await publish("Follow-up")).searchParams.get(
           "revision",
@@ -273,7 +272,7 @@ test("completes full Studio 1.x saved-game lifecycle with bookmark reclamation a
           .first(),
       ).toBeVisible({ timeout: 30_000 });
 
-      const savedMenu = await openSavedHistory(page);
+      const savedMenu = await openSavedHistory(page, "Runs");
       const runHistory = savedMenu.getByRole("region", { name: "Run history" });
       await runHistory
         .getByRole("button", { name: "Refresh run history" })
@@ -322,7 +321,7 @@ test("completes full Studio 1.x saved-game lifecycle with bookmark reclamation a
       await expect(generated).toContainText("Kept until you release it");
       await generated.getByRole("button", { name: /^Release / }).click();
       await expect(generated).toContainText(/Expires in \d+ hours/u);
-      await openSavedHistory(page);
+      await openSavedHistory(page, "Runs");
       await historyRun.getByRole("button", { name: /^Keep / }).click();
       await expect(historyRun).toContainText("Kept until you release it");
 
@@ -336,9 +335,7 @@ test("completes full Studio 1.x saved-game lifecycle with bookmark reclamation a
       ).toBe(true);
 
       // 4. Return to Welcome, search for the game, rename, duplicate, archive, restore
-      await savedMenu
-        .getByRole("button", { name: "Open another Lines draft" })
-        .click();
+      await clickStudioHome(page);
       await expect(
         page.getByRole("heading", { name: "Your games", exact: true }),
       ).toBeVisible();
@@ -476,9 +473,8 @@ test("completes full Studio 1.x saved-game lifecycle with bookmark reclamation a
         page.getByRole("navigation", { name: "Studio stages" }),
       ).toBeVisible();
 
-      const draftMenu = isPhoneViewport(page)
-        ? await openSavedHistory(page)
-        : await openDraftMenu(page);
+      const draftMenu = await openDraftMenu(page);
+      if (isPhoneViewport(page)) await expandManageGame(draftMenu);
       const manageGroup = draftMenu.getByRole("group", {
         name: "Manage saved game",
       });

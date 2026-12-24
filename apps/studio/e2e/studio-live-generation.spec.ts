@@ -152,7 +152,7 @@ test("reopens a verified terminal result from History for its owner", async ({
   }, owner);
   await page.reload();
   await expect(resultRow).toHaveAttribute("aria-pressed", "false");
-  const draftMenu = await openSavedHistory(page);
+  const draftMenu = await openSavedHistory(page, "Runs");
   const history = draftMenu.getByRole("region", { name: "Run history" });
   const summary = history
     .locator("details", { hasText: job.id })

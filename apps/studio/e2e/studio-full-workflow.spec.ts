@@ -284,14 +284,14 @@ test("fits, forks, resumes, sweeps and exports the original feature run", async 
   await closePhonePanelSheet(page);
   await fitsViewport(page);
 
-  const historyMenu = await openSavedHistory(page);
+  const historyMenu = await openSavedHistory(page, "Revisions");
   await historyMenu.getByLabel("Revision name").fill("Original feature game");
   await historyMenu.getByRole("button", { name: "Name revision" }).click();
   await expect(
-    historyMenu
-      .getByRole("combobox", { name: "Revision", exact: true })
-      .locator("option:checked"),
-  ).toHaveText("Original feature game");
+    historyMenu.getByRole("button", {
+      name: /^Original feature game ?Version/u,
+    }),
+  ).toHaveAttribute("aria-expanded", "true");
   await historyMenu.getByLabel("Fork name").fill("Feature sweep fork");
   await historyMenu.getByRole("button", { name: "Fork revision" }).click();
   await expect(

@@ -16,6 +16,7 @@ import {
   saveDraft,
   undoDraft,
   utilityPanel,
+  openSavedHistory,
 } from "./studio-panels";
 
 test("opts in, opens contextual stages and restores a reopened editor", async ({
@@ -132,7 +133,7 @@ test("restores panel focus and keeps selection while undoing one grouped edit", 
   if (phone) await openUtilityPanel(page, "Inspector");
   await expect(inspector.getByRole("heading", { name: "Amber" })).toBeVisible();
   await closePhonePanelSheet(page);
-  const draftMenu = await openDraftMenu(page);
+  const draftMenu = await openSavedHistory(page, "Draft steps");
   await expect(
     draftMenu
       .getByRole("list", { name: "Draft revisions" })

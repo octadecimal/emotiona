@@ -630,7 +630,7 @@ test("sweeps 5-point paytable grids with deduplication, inspection, reproduction
   ).toHaveLength(2);
 
   // Verify the Run history UI renders the generalized sweep provenance.
-  const historyMenu = await openSavedHistory(page);
+  const historyMenu = await openSavedHistory(page, "Runs");
   const runHistory = historyMenu.getByRole("region", { name: "Run history" });
   const cancelledEntry = runHistory.locator("li", {
     hasText: cancelledRun!.id,
@@ -1010,7 +1010,7 @@ test("sweeps Evaluator 8 families with CRN sensitivity metrics, boundary grids a
   expect(gridEffectsUpper).toBeDefined();
 
   // Verify the Run history UI displays the child-mode sweep provenance cleanly.
-  const historyMenu = await openSavedHistory(page);
+  const historyMenu = await openSavedHistory(page, "Runs");
   const runHistory = historyMenu.getByRole("region", { name: "Run history" });
   const gridEntry = runHistory.locator("li", {
     hasText: gridEffectsUpper!.id,

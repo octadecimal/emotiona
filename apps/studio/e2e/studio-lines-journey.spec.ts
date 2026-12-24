@@ -120,14 +120,16 @@ test("edits, saves, reconnects and verifies a real Lines package", async ({
   await saveDraft(page, "Pocket Lines trial");
   const draftId = new URL(page.url()).searchParams.get("studio-draft");
   expect(draftId).toBeTruthy();
-  const historyMenu = await openSavedHistory(page);
+  const historyMenu = await openSavedHistory(page, "Revisions");
   await historyMenu
     .getByLabel("Revision name")
     .fill("Edited reels and paytable");
   await historyMenu.getByRole("button", { name: "Name revision" }).click();
   await expect(
-    historyMenu.getByRole("combobox", { name: "Revision", exact: true }),
-  ).toContainText("Edited reels and paytable");
+    historyMenu.getByRole("button", {
+      name: /^Edited reels and paytable ?Version/u,
+    }),
+  ).toBeVisible();
   await closeDraftMenu(page);
 
   await openStage(page, "Targets");

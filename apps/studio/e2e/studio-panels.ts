@@ -79,7 +79,17 @@ export function gameMenuTrigger(page: Page): Locator {
     : page.locator(".studio-shell-gsw");
 }
 
+/** Closes the Saved history or Personal library dialog over the game menu. */
+export async function closeHistoryDialog(page: Page): Promise<void> {
+  const dialog = page.locator(".studio-history-dialog");
+  if (await dialog.isVisible()) {
+    await dialog.getByRole("button", { name: "Close", exact: true }).click();
+    await dialog.waitFor({ state: "hidden" });
+  }
+}
+
 export async function openDraftMenu(page: Page): Promise<Locator> {
+  await closeHistoryDialog(page);
   const menu = gameMenuDialog(page);
   if (await menu.isVisible()) return menu;
   await closePhonePanelSheet(page);
@@ -89,6 +99,7 @@ export async function openDraftMenu(page: Page): Promise<Locator> {
 }
 
 export async function closeDraftMenu(page: Page): Promise<void> {
+  await closeHistoryDialog(page);
   const menu = gameMenuDialog(page);
   if (await menu.isVisible()) {
     if (isPhoneViewport(page)) {
@@ -167,26 +178,65 @@ export async function saveDraft(
   name?: string,
   options?: { keepOpen?: boolean },
 ): Promise<Locator> {
-  const menu =
-    name !== undefined
-      ? await openSavedHistory(page)
-      : await openDraftMenu(page);
-  if (name !== undefined) {
-    await menu.getByLabel("Draft name").fill(name);
-  }
+  if (name !== undefined) await nameUnsavedDraft(page, name);
+  const menu = await openDraftMenu(page);
   await menu.getByRole("button", { name: "Save draft", exact: true }).click();
   await expect(menu.getByText(/^(Draft saved|Saved)$/u).first()).toBeVisible();
   if (!options?.keepOpen) await closeDraftMenu(page);
   return menu;
 }
 
-export async function openSavedHistory(page: Page): Promise<Locator> {
+/** Names a never-saved draft, which the first save then uses. */
+export async function nameUnsavedDraft(
+  page: Page,
+  name: string,
+): Promise<void> {
   const menu = await openDraftMenu(page);
-  const toggle = menu.getByRole("button", { name: "Saved history" });
+  if (isPhoneViewport(page)) await expandManageGame(menu);
+  await menu.getByRole("button", { name: "Rename", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Rename game" });
+  await dialog.getByLabel("Game name").fill(name);
+  await dialog.getByRole("button", { name: "Save name" }).click();
+  await dialog.waitFor({ state: "hidden" });
+}
+
+export async function expandManageGame(menu: Locator): Promise<void> {
+  const toggle = menu.getByRole("button", { name: "Manage game" });
   if ((await toggle.getAttribute("aria-expanded")) === "false") {
     await toggle.click();
   }
-  return menu;
+}
+
+export async function openSavedHistory(
+  page: Page,
+  tab: "Draft steps" | "Revisions" | "Runs",
+): Promise<Locator> {
+  const dialog = page.getByRole("dialog", { name: "Saved history" });
+  if (!(await dialog.isVisible())) {
+    const menu = await openDraftMenu(page);
+    await menu.getByRole("button", { name: "Saved history" }).click();
+  }
+  await dialog.getByRole("tab", { name: tab, exact: true }).click();
+  return dialog;
+}
+
+export async function openPersonalLibrary(page: Page): Promise<Locator> {
+  const menu = await openDraftMenu(page);
+  await menu.getByRole("button", { name: "Personal library" }).click();
+  return page.getByRole("dialog", { name: "Personal library" });
+}
+
+/** A revision's row, opened. */
+export async function openRevision(
+  dialog: Locator,
+  name: string,
+): Promise<Locator> {
+  const literal = name.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+  const row = dialog.getByRole("button", {
+    name: new RegExp(`^${literal} ?Version`, "u"),
+  });
+  if ((await row.getAttribute("aria-expanded")) === "false") await row.click();
+  return row;
 }
 
 export async function openShareDialog(page: Page): Promise<Locator> {

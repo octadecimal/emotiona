@@ -14,6 +14,7 @@ import {
   openUtilityPanel,
   redoDraft,
   undoDraft,
+  clickStudioHome,
 } from "./studio-panels";
 
 async function openPaths(page: Page) {
@@ -362,10 +363,7 @@ test("saves a disabled line, immediate rule direction and custom theme color tog
 
   const title = `Game sections ${testInfo.project.name}`;
   await saveDraft(page, title);
-  const menu = await openSavedHistory(page);
-  await menu
-    .getByRole("button", { name: "Open another Lines draft", exact: true })
-    .click();
+  await clickStudioHome(page);
   const saved = page.getByRole("region", { name: "Saved Lines drafts" });
   await saved.getByLabel("Search saved games").fill(title);
   await saved

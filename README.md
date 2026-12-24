@@ -139,7 +139,7 @@ hours.
 Select the run in **Generate → Saved results** and choose **Analyze selected
 result** to inspect its Overview. For Pocket Free Spins, open **Features** and
 select an entry to inspect the recorded event. To experiment on a separate
-draft, name and fork a revision in **Saved history**, then open **Parameter Sweep**
+draft, name and fork a revision in **Saved history → Revisions**, then open **Parameter Sweep**
 in Analyze. Pocket Free Spins has an independent **Cherry · 3 matches** award for
 the sweep. The selected run keeps its original game and payout plan. Choose
 **Review selected run for export** to carry that selection into Export.

@@ -336,7 +336,7 @@ test("previews Draft and verified v8 Run PAR sheets, downloads formats, and trig
 
   // 3. Select the verified v8 Hold & Spin run and inspect Run PAR sheet
   await saveDraft(page);
-  const menu = await openSavedHistory(page);
+  const menu = await openSavedHistory(page, "Runs");
   const history = menu.getByRole("region", { name: "Run history" });
   const entry = history.locator("details", { hasText: v8RunId });
   await entry.locator("summary").click();
