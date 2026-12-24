@@ -232,8 +232,15 @@ Rules:
 
 ### Slice 10: Optimize before and after a run
 
-- **Status:** proposed
-- **Gates:** Owner approves the empty, running and finished Optimize mockup and terminology.
+- **Status:** in progress
+- **Merge:** on green
+
+Picked for a build by the user on Dec 23, 2026. The user delegated the open choices that day. The [Optimize mockup](mockups/studio-desktop-ux/10.html) is the result; its figures are sample data.
+
+- Before a run, one "Before you run" panel replaces the empty views. The header action stays the only primary button.
+- The heading carries Ready, Evolving, Verified or Scope blocked. Priority and verification sit in panel footers, playback in the Fitness footer.
+- The candidate hero leads the inspector and the canonical hash moves into Details.
+- Terms: Evolve (genetic), Step search, Run optimization, Adjusted values, Search budget, Custom tuning, Kept leaders, Selection pool, Verification rounds, Base weights and Free Spins weights, with precise terms on hover and focus.
 
 **Outcome** J9, X2 tuning, X7, X8, X11 Optimize. Before a run the designer sees what may change, cost and Run. Afterward they can inspect a candidate and its verification.
 
