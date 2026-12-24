@@ -39,6 +39,59 @@ const hashes = { snapshotHash: "a".repeat(64), runHash: "b".repeat(64) };
 const one = { numerator: "1", denominator: "1" };
 const zero = { numerator: "0", denominator: "1" };
 
+it.each([
+  { pick: false, selected: run.id },
+  { pick: true, selected: undefined },
+])(
+  "recovers a result linked after opening unless the member chose (chose: $pick)",
+  async ({ pick, selected }) => {
+    const history = mockMatchingRun();
+    reads.requestHistory.mockResolvedValue(history(null));
+    const runs = createDraftRuns();
+    await runs.track(run.id, () => Promise.resolve());
+    const settled: (boolean | undefined)[] = [];
+    const resolve = () => Promise.resolve(matchingIdentity);
+    const { result } = renderHook(
+      () => {
+        const selection = useGenerationSelection();
+        settled.push(selection?.settled);
+        return selection;
+      },
+      {
+        wrapper: ({ children }: { children: ReactNode }) => (
+          <DraftRunsProvider value={runs}>
+            <GenerationSelectionProvider
+              owner="reopening"
+              draftScopeKey="draft"
+              savedGameId={gameA}
+              resolveCurrentDraft={resolve}
+            >
+              {children}
+            </GenerationSelectionProvider>
+          </DraftRunsProvider>
+        ),
+      },
+    );
+    await waitFor(() => expect(result.current?.recoveryStatus).toBe("none"));
+    if (pick) act(() => result.current?.select(null));
+
+    settled.length = 0;
+    reads.requestHistory.mockResolvedValue(history(gameA));
+    await act(async () => {
+      runs.claim("reopening", gameA, () =>
+        Promise.resolve(new Map([[run.id, "linked" as const]])),
+      );
+      await Promise.resolve();
+    });
+    await waitFor(() =>
+      expect(result.current?.historyRuns?.[0]?.gameId).toBe(gameA),
+    );
+    await waitFor(() => expect(result.current?.current?.id).toBe(selected));
+    // Going back to unsettled would replace the view the member is using.
+    expect(settled).not.toContain(false);
+  },
+);
+
 it("reads history again once runs are linked and keeps the selection", async () => {
   reads.readGenerationKeptSeeds.mockRejectedValue(new Error("unavailable"));
   reads.requestHistory.mockResolvedValue({ runs: [] });
@@ -189,9 +242,21 @@ it("reopens a saved result whose splits cannot be read", async () => {
   ]);
 });
 
-it("clears active selection when switching drafts and auto-recovers a matching saved-game run", async () => {
-  const gameA = "aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa";
-  const gameB = "bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb";
+const gameA = "aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa";
+
+const matchingIdentity = {
+  mathHash: hashes.snapshotHash,
+  payoutPlan: JSON.stringify([
+    "0",
+    ["1", "1"],
+    ["1", "1"],
+    [JSON.stringify(["17000000", ["1", "1"], [0, 0, 0, 0]])],
+    [],
+  ]),
+};
+
+/** A stored result that matches the draft, and history that links it or not. */
+function mockMatchingRun() {
   const plan = {
     cap: "0",
     hitRate: one,
@@ -204,7 +269,7 @@ it("clears active selection when switching drafts and auto-recovers a matching s
     data: { driver: "lines-generation-v1", ...hashes, seedBudget: 4, plan },
   });
   reads.readGenerationKeptSeeds.mockRejectedValue(new Error("unavailable"));
-  reads.requestHistory.mockResolvedValue({
+  const history = (gameId: string | null) => ({
     runs: [
       {
         id: run.id,
@@ -219,10 +284,10 @@ it("clears active selection when switching drafts and auto-recovers a matching s
         math: hashes.snapshotHash,
         input: run.inputDigest,
         result: run.resultDigest,
-        gameId: gameA,
-        revisionGameId: gameA,
+        gameId,
+        revisionGameId: null,
         revisionId: null,
-        associatedGameId: gameA,
+        associatedGameId: gameId,
         associationConflict: false,
         target: null,
         plan: null,
@@ -237,17 +302,12 @@ it("clears active selection when switching drafts and auto-recovers a matching s
     total: 10000,
     hours: 24,
   });
+  return history;
+}
 
-  const matchingIdentity = {
-    mathHash: hashes.snapshotHash,
-    payoutPlan: JSON.stringify([
-      "0",
-      ["1", "1"],
-      ["1", "1"],
-      [JSON.stringify(["17000000", ["1", "1"], [0, 0, 0, 0]])],
-      [],
-    ]),
-  };
+it("clears active selection when switching drafts and auto-recovers a matching saved-game run", async () => {
+  const gameB = "bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb";
+  reads.requestHistory.mockResolvedValue(mockMatchingRun()(gameA));
 
   let scope = "draft-a";
   let savedId: string | undefined = gameA;

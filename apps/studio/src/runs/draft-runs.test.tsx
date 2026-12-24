@@ -273,6 +273,87 @@ describe("when linking fails", () => {
     expect(stored()).toBeNull();
   });
 
+  it("writes nothing for a run that settles after the game closed", async () => {
+    const { send } = server();
+    for (const fails of [false, true]) {
+      const draft = createDraftRuns();
+      const { work, finish, fail } = submission();
+      const tracked = draft.track(run(1), work).catch(() => undefined);
+      const release = draft.claim(owner, game, send);
+      await settled();
+      release();
+      // Closing after a permanent deletion also clears the stored list.
+      localStorage.clear();
+      if (fails) fail(new Error("offline"));
+      else finish();
+      await tracked;
+      await vi.advanceTimersByTimeAsync(600_000);
+      await draft.track(run(2), () => Promise.resolve());
+      expect(localStorage).toHaveLength(0);
+    }
+  });
+
+  it("does not store a run again after its list was cleared elsewhere", async () => {
+    const draft = createDraftRuns();
+    const { work, finish } = submission();
+    void draft.track(run(1), work);
+    const send = vi.fn<LinkRuns>().mockRejectedValue(new Error("offline"));
+    draft.claim(owner, game, send);
+    await settled();
+    localStorage.clear();
+    finish();
+    await settled();
+    expect(localStorage).toHaveLength(0);
+  });
+
+  it("lists no more runs once the game is deleted", async () => {
+    const draft = await listed(run(1));
+    const send = vi.fn<LinkRuns>().mockResolvedValue("deleted");
+    draft.claim(owner, game, send);
+    await settled();
+    // A sweep that began before the save submits its next point.
+    await draft.track(run(2), () => Promise.resolve());
+    await vi.advanceTimersByTimeAsync(600_000);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(localStorage).toHaveLength(0);
+  });
+
+  it("links no run of an earlier sweep to a new game saved from the draft", async () => {
+    const draft = await listed(run(1));
+    const { send } = server(run(1), run(2), run(3));
+    const { work, finish } = submission();
+    draft.claim(owner, game, send)();
+    void draft.track(run(2), work);
+    const next = server(run(1), run(2), run(3));
+    draft.claim(owner, otherGame, next.send);
+    finish();
+    await draft.track(run(3), () => Promise.resolve());
+    await vi.advanceTimersByTimeAsync(600_000);
+    expect(next.send).not.toHaveBeenCalled();
+    expect(stored(otherGame)).toBeNull();
+  });
+
+  it("keeps the lists of two accounts in one browser apart", async () => {
+    const offline = vi.fn<LinkRuns>().mockRejectedValue(new Error("offline"));
+    for (const [account, id] of [
+      ["ann", run(1)],
+      ["bo", run(2)],
+    ] as const) {
+      const draft = await listed(id);
+      const release = draft.claim(account, game, offline);
+      await settled();
+      release();
+    }
+    const { sent, send } = server(run(1), run(2));
+    createDraftRuns().claim("ann", game, send);
+    await settled();
+    expect(sent).toEqual([{ gameId: game, ids: [run(1)] }]);
+    expect(localStorage.getItem(unlinkedRunsKey("ann", game))).toBeNull();
+    expect(localStorage.getItem(unlinkedRunsKey("bo", game))).toBe(
+      JSON.stringify({ [run(2)]: true }),
+    );
+  });
+
   it("claims nothing for a new game saved from the same draft", async () => {
     const draft = await listed(run(1));
     const send = vi.fn<LinkRuns>().mockResolvedValue("archived");

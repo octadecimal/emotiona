@@ -274,7 +274,10 @@ test("keeps trying after failed saves and links, then deletes the runs with the 
 
   // Opening the game here again resumes. The first answer is lost on the way.
   await context.unrouteAll();
+  // It is held until the game has opened without finding a result of its own.
   let lost = 0;
+  let release = () => {};
+  const opened = new Promise<void>((resolve) => (release = resolve));
   await context.route("**/api/games", async (route) => {
     if (
       operationType(route.request().postDataJSON()) !== "linkRuns" ||
@@ -282,11 +285,28 @@ test("keeps trying after failed saves and links, then deletes the runs with the 
     )
       return route.fallback();
     lost += 1;
+    await opened;
     expect((await route.fetch()).status()).toBe(200);
     await route.abort();
   });
   const reopened = await context.newPage();
+  await expect
+    .poll(
+      async () => {
+        const job = await reopened.request.get(`${jobs}/${second}`);
+        return ((await job.json()) as { state: string }).state;
+      },
+      { timeout: 60_000 },
+    )
+    .toBe("succeeded");
   await reopened.goto(url);
+  await openStage(reopened, "Generate");
+  await expect(
+    results(reopened).getByText(/^No matching saved result for this draft/u),
+  ).toBeVisible();
+  await openStage(reopened, "Analyze");
+  await expect(reopened.locator(".sweep-locked-description")).toBeVisible();
+  release();
   await expect
     .poll(
       () =>
@@ -297,6 +317,13 @@ test("keeps trying after failed saves and links, then deletes the runs with the 
     )
     .toEqual([]);
   expect(lost).toBe(1);
+  // The late link selects the newest run and unlocks Analyze without a reload.
+  await expect(
+    reopened.getByRole("combobox", { name: "Run", exact: true }),
+  ).toHaveValue(second);
+  await expect(reopened.locator(".sweep-locked-description")).toHaveCount(0);
+  await openStage(reopened, "Export");
+  await expect(reopened.getByLabel("Generation run")).toHaveValue(second);
   await expectThisGameInHistory(reopened, first, second);
 
   const owned = async () => {

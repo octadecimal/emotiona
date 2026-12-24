@@ -89,15 +89,21 @@ export function createDraftRuns() {
   const linked = signal(0);
   const stuck = signal(false);
   let claim: Claim | undefined;
+  /** The game that could take these runs is deleted, or another replaced it. */
+  let closed = false;
 
-  function put(id: string, settled: boolean) {
-    runs.set(id, settled);
-    if (claim) changeStored(claim.key, (stored) => stored.set(id, settled));
+  /** A claim that is over leaves storage alone: its game may be deleted. */
+  function store(change: (runs: Runs) => void) {
+    if (claim && !over(claim)) changeStored(claim.key, change);
   }
 
   function settle(id: string) {
     if (runs.get(id) !== false) return;
-    put(id, true);
+    runs.set(id, true);
+    // Another tab can have linked the run or deleted the game since.
+    store((stored) => {
+      if (stored.has(id)) stored.set(id, true);
+    });
     if (claim) void attempt(claim);
   }
 
@@ -133,6 +139,7 @@ export function createDraftRuns() {
           current.stopped = true;
           stuck.set(false);
           if (answer === "deleted") {
+            closed = true;
             runs.clear();
             changeStored(current.key, (stored) => stored.clear());
           }
@@ -169,8 +176,10 @@ export function createDraftRuns() {
   }
 
   const track: TrackRun = async (id, work, source) => {
-    if (source !== undefined && !runs.has(source)) return work();
-    put(id, false);
+    // An earlier sweep can still submit points after its game is gone.
+    if (closed || (source !== undefined && !runs.has(source))) return work();
+    runs.set(id, false);
+    store((stored) => stored.set(id, false));
     try {
       const result = await work();
       settle(id);
@@ -191,11 +200,15 @@ export function createDraftRuns() {
     dismiss: () => stuck.set(false),
     /** Links the listed runs to `gameId` until released, resuming earlier work. */
     claim(owner: string, gameId: string, send: LinkRuns): () => void {
+      const key = unlinkedRunsKey(owner, gameId);
       // A game made from this draft's edits claims none of the first game's runs.
-      if (claim && claim.gameId !== gameId) runs.clear();
+      if (claim && claim.key !== key) {
+        closed = true;
+        runs.clear();
+      }
       const current: Claim = {
         gameId,
-        key: unlinkedRunsKey(owner, gameId),
+        key,
         send,
         abort: new AbortController(),
         sending: false,

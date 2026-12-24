@@ -296,6 +296,27 @@ async fn linking_repeats_safely_and_never_moves_a_run() {
 }
 
 #[tokio::test]
+async fn a_paused_search_is_linked_and_finishes_in_its_game() {
+    let site = Site::new().await;
+    site.submit(generation_submission(&id(1), None)).await;
+    let change = |action: &str| format!("/api/generation/jobs/{}/{action}", id(1));
+    let (status, paused) = site.post(&change("pause"), json!({"owner": "a"})).await;
+    assert_eq!((status, &paused["state"]), (200, &json!("paused")));
+
+    assert_eq!(site.linked(GAME, &[id(1)]).await, ["linked"]);
+    assert_eq!(site.history()["runs"][0]["state"], "paused");
+
+    let (status, resumed) = site.post(&change("resume"), json!({"owner": "a"})).await;
+    assert_eq!(status, 200, "{resumed}");
+    worker::tick(&site.store.auth, false, || true).unwrap();
+    let run = &site.history()["runs"][0];
+    assert_eq!(
+        (&run["state"], &run["gameId"]),
+        (&json!("succeeded"), &json!(GAME))
+    );
+}
+
+#[tokio::test]
 async fn linking_needs_an_owned_active_game_and_at_most_64_distinct_runs() {
     let site = Site::new().await;
     site.finish(1).await;

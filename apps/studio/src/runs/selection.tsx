@@ -335,17 +335,25 @@ export function GenerationSelectionProvider({
     hasResolveCurrentDraft,
   );
 
+  // Set once recovery selects a result, which later links must not replace.
+  const recoveredRef = useRef<string | undefined>(undefined);
+  const recoveryKey = `${draftScopeKey}:${recoveryAttempt}`;
+
   useEffect(() => {
     const resolveDraft = resolveCurrentDraftRef.current;
     if (!shouldAutoRecover || !initialSavedGameId || !resolveDraft) {
       return;
     }
-    if (deliberateScopeRef.current === draftScopeKey) {
+    if (
+      deliberateScopeRef.current === draftScopeKey ||
+      recoveredRef.current === recoveryKey
+    ) {
       return;
     }
     const request = new AbortController();
     const { signal } = request;
-    setRecoveryStatus("checking");
+    // Look again quietly after runs are linked, so the view in use stays open.
+    setRecoveryStatus((status) => (status === "none" ? status : "checking"));
 
     void (async () => {
       try {
@@ -441,6 +449,7 @@ export function GenerationSelectionProvider({
                       deliberate: false,
                     },
               );
+              recoveredRef.current = recoveryKey;
               setRecoveryStatus("matched");
               return;
             }
@@ -488,8 +497,10 @@ export function GenerationSelectionProvider({
   }, [
     draftScopeKey,
     initialSavedGameId,
+    linkedRuns,
     owner,
     recoveryAttempt,
+    recoveryKey,
     shouldAutoRecover,
   ]);
 

@@ -1478,6 +1478,8 @@ export function ParameterSweep({
       const request = new AbortController();
       active.current = request;
       const { signal } = request;
+      // A result recovered later would replace this view and stop the sweep.
+      if (selection && !selection.current) selection.select(null);
       setOperation(reproduce ? "reproduce" : "sweep");
       setRepeat(undefined);
       if (!reproduce) {

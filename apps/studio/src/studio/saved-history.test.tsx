@@ -14,9 +14,16 @@ import { ParameterSweep } from "../analysis/parameter-sweep";
 import { sweepParameters } from "../analysis/sweep";
 import { generateActionState } from "../generation/actions";
 import { Generate } from "../generation/generate";
-import { createDraftRuns, DraftRunsProvider } from "../runs/draft-runs";
+import {
+  createDraftRuns,
+  DraftRunsProvider,
+  unlinkedRunsKey,
+} from "../runs/draft-runs";
 import type { DraftRuns, LinkRuns } from "../runs/draft-runs";
-import { GenerationSelectionProvider } from "../runs/selection";
+import {
+  GenerationSelectionProvider,
+  useGenerationSelection,
+} from "../runs/selection";
 import { analyzeActionState } from "../model/analyze-actions";
 import { createStudioDraft } from "../model/draft";
 import { fitSession } from "../fit/fit-session";
@@ -2791,6 +2798,10 @@ describe("SavedHistory in-draft lifecycle and cross-tab recovery", () => {
       `emotiona:studio-preview:${OWNER}:selection:${GAME_1}`,
       "symbol\nsym-1",
     );
+    localStorage.setItem(
+      unlinkedRunsKey(OWNER, GAME_1),
+      JSON.stringify({ ["1".repeat(32)]: true }),
+    );
     const { close } = renderHistory();
 
     await user.click(
@@ -2810,6 +2821,7 @@ describe("SavedHistory in-draft lifecycle and cross-tab recovery", () => {
         `emotiona:studio-preview:${OWNER}:selection:${GAME_1}`,
       ),
     ).toBeNull();
+    expect(localStorage.getItem(unlinkedRunsKey(OWNER, GAME_1))).toBeNull();
     clearSavedDraftStorage(OWNER, GAME_1);
   });
 
@@ -3142,6 +3154,55 @@ describe("component-level useStudioSavedGameId() propagation across Generate, Sw
       );
     },
   );
+
+  it("lets no late recovery interrupt a sweep the member started", async () => {
+    const submittedBodies = stubGenerationEndpoint();
+    const draft = createStudioDraft(
+      decodeLinesDraft(orchardLines),
+      decodeLinesDraft,
+      "base",
+    );
+    const never = () => new Promise<never>(() => undefined);
+    const answer = fetch;
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) =>
+      requestUrl(input) === "/api/generation/history"
+        ? never()
+        : answer(input, init),
+    );
+    const Recovery = () => <p>{useGenerationSelection()?.recoveryStatus}</p>;
+    render(
+      <GenerationSelectionProvider
+        owner={OWNER}
+        draftScopeKey="draft"
+        savedGameId={GAME_1}
+        resolveCurrentDraft={never}
+      >
+        <Recovery />
+        <InspectorWrapper stage="analyze">
+          <ParameterSweep draft={draft} owner={OWNER} />
+        </InspectorWrapper>
+      </GenerationSelectionProvider>,
+    );
+    expect(screen.getByText("checking")).toBeInTheDocument();
+    const user = userEvent.setup();
+    const param = sweepParameters(draft.revision.get().value).find(
+      (p) =>
+        p.kind === "paytable-award" &&
+        p.label.includes("Diamond") &&
+        Number(p.amount) > Number(p.increment),
+    )!;
+    await user.selectOptions(
+      screen.getByRole("combobox", { name: "Parameter" }),
+      param.key,
+    );
+    act(() =>
+      analyzeActionState(draft)
+        .get()
+        .views?.["Parameter Sweep"]?.primary?.onClick(),
+    );
+    await waitFor(() => expect(submittedBodies).not.toHaveLength(0));
+    expect(screen.getByText("idle")).toBeInTheDocument();
+  });
 
   it("propagates useStudioSavedGameId() from FitView component and omits gameId on ephemeral runs", async () => {
     const user = userEvent.setup();
