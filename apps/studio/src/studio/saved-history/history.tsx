@@ -659,12 +659,21 @@ export function SavedHistory({
         >
           <LazyBoundary
             view={historyDialogBody}
-            loading={<Skeleton rows={4} label="Loading" />}
+            loading={
+              <div className="studio-history-state">
+                <Skeleton rows={4} label="Loading" />
+              </div>
+            }
             failure={(retry) => (
-              <ErrorState
-                title="This couldn’t load. Check your connection, then try again."
-                onRetry={retry}
-              />
+              <div className="studio-history-state">
+                <ErrorState
+                  title="This couldn’t load. Check your connection, then try again."
+                  onRetry={() => {
+                    dialogContent.current?.focus();
+                    retry();
+                  }}
+                />
+              </div>
             )}
           >
             {(Body) => (

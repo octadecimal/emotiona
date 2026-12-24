@@ -267,33 +267,35 @@ export function HistoryDialogBody({
   return view === "library" ? (
     <div className="studio-preview studio-history-body">
       <FieldError>{error}</FieldError>
-      <LibraryControls
-        client={library}
-        draft={draft}
-        name={name}
-        onBusyChange={setLibraryBusy}
-        {...(saved &&
-          recoveryMode !== "deleted" && {
-            sourceGameId: saved.id,
-            onSourceGameMissing: () => {
-              saveRetry.current = null;
-              setConflict(false);
-              setRecoveryMode("deleted");
-              onClose();
-            },
-          })}
-        onOpening={onOpening}
-        open={async (id) => {
-          const copy = await client.load(id);
-          draft.finishEdit();
-          if (draft.dirty.get() || draft.pending.get())
-            throw new Error(
-              "Your copy was created. Save your changes, then open the copy.",
-            );
-          onClose();
-          open(copy);
-        }}
-      />
+      <div className="studio-library">
+        <LibraryControls
+          client={library}
+          draft={draft}
+          name={name}
+          onBusyChange={setLibraryBusy}
+          {...(saved &&
+            recoveryMode !== "deleted" && {
+              sourceGameId: saved.id,
+              onSourceGameMissing: () => {
+                saveRetry.current = null;
+                setConflict(false);
+                setRecoveryMode("deleted");
+                onClose();
+              },
+            })}
+          onOpening={onOpening}
+          open={async (id) => {
+            const copy = await client.load(id);
+            draft.finishEdit();
+            if (draft.dirty.get() || draft.pending.get())
+              throw new Error(
+                "Your copy was created. Save your changes, then open the copy.",
+              );
+            onClose();
+            open(copy);
+          }}
+        />
+      </div>
     </div>
   ) : (
     <>

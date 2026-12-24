@@ -2693,6 +2693,86 @@ describe("SavedHistory in-draft lifecycle and cross-tab recovery", () => {
     expect(screen.queryByText("Open another Lines draft")).toBeNull();
   });
 
+  const openRevisions = async (user: ReturnType<typeof userEvent.setup>) => {
+    await user.click(screen.getByRole("button", { name: "Saved history" }));
+    await user.click(await screen.findByRole("tab", { name: "Revisions" }));
+    return screen.findByLabelText("Revision name");
+  };
+
+  it.each([
+    ["game_archived", "Restore this game to name a revision."],
+    ["game_revision_conflict", "Resolve the save conflict first."],
+  ])("says why after %s that a revision cannot be named", async (code, why) => {
+    const user = userEvent.setup();
+    const server = createMockGamesServer([makeGame(GAME_1, "My Slot")]);
+    server.setIntercept((op) =>
+      op.type === "nameRevision"
+        ? Response.json(
+            { error: { code, message: "Request rejected", path: null } },
+            { status: 409 },
+          )
+        : undefined,
+    );
+    renderHistory();
+    const name = await openRevisions(user);
+    await user.type(name, "Baseline");
+    await user.click(screen.getByRole("button", { name: "Name revision" }));
+    await waitFor(() => expect(name).toHaveAccessibleDescription(why));
+  });
+
+  it("asks for a pending edit to be settled before naming a revision", async () => {
+    const user = userEvent.setup();
+    createMockGamesServer([makeGame(GAME_1, "My Slot")]);
+    const { draft } = renderHistory();
+    const name = await openRevisions(user);
+    act(() => draft.setPending(true, "export"));
+    expect(name).toHaveAccessibleDescription(
+      "Apply or discard the pending edit first.",
+    );
+  });
+
+  it("keeps the library's styles around its dialog controls", async () => {
+    const user = userEvent.setup();
+    createMockGamesServer([makeGame(GAME_1, "My Slot")]);
+    renderHistory();
+    await user.click(screen.getByRole("button", { name: "Personal library" }));
+    const controls = await screen.findByRole("region", {
+      name: "Library controls",
+    });
+    expect(controls.closest(".studio-library")).not.toBeNull();
+  });
+
+  it("stays open while a fork runs", async () => {
+    const user = userEvent.setup();
+    const server = createMockGamesServer([makeGame(GAME_1, "My Slot")]);
+    server.setIntercept((op) => {
+      if (op.type === "revisions")
+        return Response.json({
+          revisions: [
+            {
+              gameId: GAME_1,
+              revisionId: "66666666-6666-4666-8666-666666666666",
+              name: "Baseline",
+              draftVersion: 1,
+              shareVersion: 1,
+              shared: false,
+              showOwner: false,
+            },
+          ],
+          next: null,
+        });
+      if (op.type === "revision") return new Promise<Response>(() => {});
+      return undefined;
+    });
+    renderHistory();
+    await openRevisions(user);
+    await user.click(await screen.findByRole("button", { name: /^Baseline/u }));
+    await user.click(screen.getByRole("button", { name: "Fork revision" }));
+    expect(screen.getByRole("button", { name: "Close" })).toBeDisabled();
+    await user.keyboard("{Escape}");
+    expect(screen.getByRole("dialog", { name: "Saved history" })).toBeVisible();
+  });
+
   describe("artwork when saving edits as a new game", () => {
     const ART = "a".repeat(64);
     const LOGO = "b".repeat(64);

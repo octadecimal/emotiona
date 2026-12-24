@@ -281,146 +281,148 @@ export function RunHistory({
           {!runs.some(isLinked) && (
             <p className="ui-label">No generation runs for this draft yet.</p>
           )}
-          <ul className="studio-run-history">
-            {runs.map((run) => (
-              <li key={run.id}>
-                <details>
-                  <summary>
-                    <span>{runLabels.get(run.id) ?? run.id.slice(0, 8)}</span>
-                    <span className="ui-chip">
-                      {!run.available
-                        ? "Expired"
-                        : isLinked(run)
-                          ? "This game"
-                          : "Account run"}
-                    </span>
-                  </summary>
-                  <div className="studio-run-details">
-                    <p>
-                      {!run.available
-                        ? "Evidence expired. The summary is available. Verified replay and export are unavailable."
-                        : run.result
-                          ? "Result available"
-                          : "Result pending or unavailable"}
-                    </p>
-                    <p>
-                      {!identity
-                        ? "Current draft identity unavailable"
-                        : identity.mathHash !== run.math
-                          ? "Stale · the mathematical snapshot or execution versions changed."
-                          : run.target === null
-                            ? "Math matches. This run has no saved target identity."
-                            : identity.targetHash !== run.target
-                              ? "Stale · the target identity differs."
-                              : "Math and target identities match."}
-                    </p>
-                    <p>{count.format(run.bytes)} bytes retained</p>
-                    {onVerifiedRun &&
-                      run.input &&
-                      run.result &&
-                      run.available && (
-                        <button
-                          type="button"
-                          className="button button-secondary"
-                          disabled={active !== undefined}
-                          onClick={() => void select(run)}
-                        >
-                          Select verified run
-                        </button>
-                      )}
-                    <dl>
-                      {keepable(run) && run.expires !== null && (
-                        <RunExpiryTerm
-                          run={{ ...run, expires: run.expires }}
-                          clock={clock}
-                          clockOffset={history.clockOffset}
-                        />
-                      )}
-                      <dt>Run ID</dt>
-                      <dd>{run.id}</dd>
-                      <dt>Snapshot</dt>
-                      <dd>{run.math}</dd>
-                      {run.revisionId && (
-                        <>
-                          <dt>Revision</dt>
-                          <dd>{run.revisionId}</dd>
-                        </>
-                      )}
-                      {run.plan && (
-                        <>
-                          <dt>Plan</dt>
-                          <dd>{run.plan}</dd>
-                        </>
-                      )}
-                      {run.target && (
-                        <>
-                          <dt>Target</dt>
-                          <dd>{run.target}</dd>
-                        </>
-                      )}
-                      {run.source && (
-                        <>
-                          <dt>Source run</dt>
-                          <dd>{run.source}</dd>
-                        </>
-                      )}
-                      {run.sweep && (
-                        <>
-                          <dt>Parameter sweep</dt>
-                          <dd>
-                            {run.sweep.id} · point {run.sweep.index + 1}/
-                            {run.sweep.pointCount}
-                          </dd>
-                          <dt>Parameter</dt>
-                          <dd>
-                            {run.sweep.parameterLabel}
-                            {run.sweep.modeId !== "game" &&
-                              ` · ${modeLabel(draft, run.sweep.modeId)}`}
-                            {" · "}
-                            {run.sweep.valueLabel}
-                          </dd>
-                          <dt>
-                            {run.sweep.index === run.sweep.centerPoint
-                              ? "Verified center snapshot"
-                              : "Client-reported source snapshot"}
-                          </dt>
-                          <dd>{run.sweep.math}</dd>
-                          {run.sweep.payoutOnly && (
-                            <>
-                              <dt>Study scope</dt>
-                              <dd>Payout targets only</dd>
-                            </>
-                          )}
-                        </>
-                      )}
-                      {run.failure && (
-                        <>
-                          <dt>Outcome</dt>
-                          <dd>{run.failure}</dd>
-                        </>
-                      )}
-                    </dl>
-                  </div>
-                </details>
-                <p className="ui-label studio-run-meta">
-                  {count.format(run.cursor)}/{count.format(run.seeds)} seeds ·{" "}
-                  {match(run)}
-                </p>
-                <RunKeep
-                  run={run}
-                  label={runLabels.get(run.id) ?? run.id.slice(0, 8)}
-                  clock={clock}
-                  clockOffset={history.clockOffset}
-                  keep={keep}
-                  onGone={() => {
-                    reload();
-                    shared?.refreshHistory?.();
-                  }}
-                  load={history.load}
-                />
-              </li>
-            ))}
-          </ul>
+          {runs.length > 0 && (
+            <ul className="studio-run-history">
+              {runs.map((run) => (
+                <li key={run.id}>
+                  <details>
+                    <summary>
+                      <span>{runLabels.get(run.id) ?? run.id.slice(0, 8)}</span>
+                      <span className="ui-chip">
+                        {!run.available
+                          ? "Expired"
+                          : isLinked(run)
+                            ? "This game"
+                            : "Account run"}
+                      </span>
+                    </summary>
+                    <div className="studio-run-details">
+                      <p>
+                        {!run.available
+                          ? "Evidence expired. The summary is available. Verified replay and export are unavailable."
+                          : run.result
+                            ? "Result available"
+                            : "Result pending or unavailable"}
+                      </p>
+                      <p>
+                        {!identity
+                          ? "Current draft identity unavailable"
+                          : identity.mathHash !== run.math
+                            ? "Stale · the mathematical snapshot or execution versions changed."
+                            : run.target === null
+                              ? "Math matches. This run has no saved target identity."
+                              : identity.targetHash !== run.target
+                                ? "Stale · the target identity differs."
+                                : "Math and target identities match."}
+                      </p>
+                      <p>{count.format(run.bytes)} bytes retained</p>
+                      {onVerifiedRun &&
+                        run.input &&
+                        run.result &&
+                        run.available && (
+                          <button
+                            type="button"
+                            className="button button-secondary"
+                            disabled={active !== undefined}
+                            onClick={() => void select(run)}
+                          >
+                            Select verified run
+                          </button>
+                        )}
+                      <dl>
+                        {keepable(run) && run.expires !== null && (
+                          <RunExpiryTerm
+                            run={{ ...run, expires: run.expires }}
+                            clock={clock}
+                            clockOffset={history.clockOffset}
+                          />
+                        )}
+                        <dt>Run ID</dt>
+                        <dd>{run.id}</dd>
+                        <dt>Snapshot</dt>
+                        <dd>{run.math}</dd>
+                        {run.revisionId && (
+                          <>
+                            <dt>Revision</dt>
+                            <dd>{run.revisionId}</dd>
+                          </>
+                        )}
+                        {run.plan && (
+                          <>
+                            <dt>Plan</dt>
+                            <dd>{run.plan}</dd>
+                          </>
+                        )}
+                        {run.target && (
+                          <>
+                            <dt>Target</dt>
+                            <dd>{run.target}</dd>
+                          </>
+                        )}
+                        {run.source && (
+                          <>
+                            <dt>Source run</dt>
+                            <dd>{run.source}</dd>
+                          </>
+                        )}
+                        {run.sweep && (
+                          <>
+                            <dt>Parameter sweep</dt>
+                            <dd>
+                              {run.sweep.id} · point {run.sweep.index + 1}/
+                              {run.sweep.pointCount}
+                            </dd>
+                            <dt>Parameter</dt>
+                            <dd>
+                              {run.sweep.parameterLabel}
+                              {run.sweep.modeId !== "game" &&
+                                ` · ${modeLabel(draft, run.sweep.modeId)}`}
+                              {" · "}
+                              {run.sweep.valueLabel}
+                            </dd>
+                            <dt>
+                              {run.sweep.index === run.sweep.centerPoint
+                                ? "Verified center snapshot"
+                                : "Client-reported source snapshot"}
+                            </dt>
+                            <dd>{run.sweep.math}</dd>
+                            {run.sweep.payoutOnly && (
+                              <>
+                                <dt>Study scope</dt>
+                                <dd>Payout targets only</dd>
+                              </>
+                            )}
+                          </>
+                        )}
+                        {run.failure && (
+                          <>
+                            <dt>Outcome</dt>
+                            <dd>{run.failure}</dd>
+                          </>
+                        )}
+                      </dl>
+                    </div>
+                  </details>
+                  <p className="ui-label studio-run-meta">
+                    {count.format(run.cursor)}/{count.format(run.seeds)} seeds ·{" "}
+                    {match(run)}
+                  </p>
+                  <RunKeep
+                    run={run}
+                    label={runLabels.get(run.id) ?? run.id.slice(0, 8)}
+                    clock={clock}
+                    clockOffset={history.clockOffset}
+                    keep={keep}
+                    onGone={() => {
+                      reload();
+                      shared?.refreshHistory?.();
+                    }}
+                    load={history.load}
+                  />
+                </li>
+              ))}
+            </ul>
+          )}
           <details className="studio-runs-storage">
             <summary>
               Storage details{" "}
