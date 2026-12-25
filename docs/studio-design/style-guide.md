@@ -70,6 +70,8 @@ Natural, planned and final are the same quantity at three moments, so they take 
 
 In Analyze, each range or payout chart control announces its series and values. The exact payouts chart uses a labelled log scale. Its rows use the same figures, including unavailable values, and keep the planned figure in the inspector on phone.
 
+When a run has no natural odds at all, leave Natural out of the chart, legend, columns, inspector and announcements together, and give the reason once in the panel’s footer. Phone tables then show Planned beside Final. Never leave it out for a zero or a single missing figure.
+
 ### Rule 5: One place for the next step
 
 Every stage declares one primary action and at most two secondary ones. The shell places them. While a run is in progress nothing is filled: Pause is secondary and the progress bar carries the mint.
@@ -240,7 +242,13 @@ One mint fill per screen. Height `--control-height`, radius 8, side padding 12px
 | Icon        | Square, quiet or secondary, with a title      | As its kind              |
 | Destructive | Red outline and red text, no fill, never mint |                          |
 
-Disabled is 42% opacity and takes no pointer. A disabled primary button is instead raised, with a `--color-line` border and muted text at full opacity.
+Disabled is 42% opacity and takes no pointer. A disabled primary button is instead raised, with a `--color-line` border and muted text at full opacity. When the screen does not already show why, say what it waits for beside the control that would enable it.
+
+An exact fraction or an identifier behind a figure or heading opens from a 20px quiet info icon button after it, with a 44px target on the phone. The text itself has no dotted underline.
+
+### Notes on a panel
+
+A note about a panel’s figures sits in that panel, not loose below it. A verdict on the figures goes in the header with its status icon. A method, limit or coverage note goes in a footer above a `--color-line` hairline, in muted label text.
 
 ### Tour steps
 
