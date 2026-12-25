@@ -67,11 +67,11 @@ What stays put, and why:
 
 ### Version rule
 
-The rule is a file, `apps/emotiona/release-rule.json`, read by one function that both the changelog and CI use. A merged commit counts when it changes one of these:
+The rule is a list of paths in `apps/emotiona/release-rule.json`, read by one function that both the changelog and CI use. A merged commit counts when it changes one of these:
 
 - Anything under `apps/emotiona` or `libs/emotiona`, except files that cannot ship: Markdown, `*.test.ts` and `*.test.tsx`, `apps/emotiona/studio/e2e`, Rust files under a crate's `tests` folder, `project.json`, the ESLint, Vitest and Playwright configs, and the rule file. So a change to tests alone adds no version. Test fixtures do count, because Studio and the verifier ship some of them.
 - `Cargo.toml`, `Cargo.lock` or `rust-toolchain.toml`. Emotiona is the only Rust product. The plan that adds another narrows this.
-- `pnpm-lock.yaml`, but only when a package that Studio or the consumer SDK reaches has changed. The function reads the lockfile before and after, and compares everything those two projects depend on. A lockfile it cannot read counts.
+- `apps/emotiona/runtime-packages.json`, a list of every npm package and version that Studio and the consumer SDK use at run time, 51 today. `pnpm-lock.yaml` never counts by itself. When it changes, the quick checks rebuild the list with `pnpm list --prod --lockfile-only` and fail if the file is out of date. So a new React version counts, and a site or test package does not. Build and test tools count only through Studio's own `package.json`.
 
 Paths decide, not the commit type. A pull request that touches the app and something else counts once. Changes to Node, pnpm, Nx, CI, `scripts`, `deploy` or the licence do not count. If one alters the shipped files, it ships with the next app change.
 
@@ -79,17 +79,17 @@ Paths decide, not the commit type. A pull request that touches the app and somet
 
 **Later changes to the rule.** Each commit is judged by the rule in its own tree and in its parent's, and counts if either says so. A new rule therefore applies only from its own commit. A committed checkpoint of past versions fails CI if a change to the reading code would rewrite one.
 
-**Releases.** Once the rule is on, CI on `main` builds, uploads and deploys a release exactly when the commit counts. The newest changelog entry is then always the released commit, which the packaging script, the server and open Studio tabs all require. Two checks keep the rule and CI in agreement: packaging refuses history whose newest entry is another commit, and `check` fails when a counted commit has no release or an uncounted one has.
+**Releases.** Once the rule is on, CI on `main` builds, uploads and deploys a release exactly when the commit counts. The newest changelog entry is then always the released commit, which the packaging script, the server and open Studio tabs all require. Two checks keep the rule and CI in agreement: packaging refuses history whose newest entry is another commit, and `check` fails when a counted commit has no release or an uncounted one has. While there is no rule file, CI ignores the rule and keeps today's paths, including the short one for documents.
 
 **Pull requests** still get a provisional entry, so a change to release scripts or CI rehearses a full release. The summary says "No new version" when the change will not count.
 
-**A deploy still outstanding.** Suppose app change A fails to deploy, then site change B merges. B builds no Emotiona release, so dev stays on the release before A. B's run warns and links A's run. Re-running A deploys it, and `rerun-main.yml` already tries once. Otherwise the next app change carries A along. Today a documentation merge can pick up the missed deploy. That stops.
+**A deploy still outstanding.** Suppose app change A fails to deploy, then site change B merges. B builds no Emotiona release, so dev stays on the release before A. B's run warns and links A's run. Re-running A deploys it, and `rerun-main.yml` already tries once. Otherwise the next app change carries A along. Today a documentation merge runs full CI to pick up the missed deploy. That stops, so documents always take the short path.
 
 **What members see.** Fewer changelog entries after the move, all about Emotiona. Version numbers continue from the last one.
 
 ### CI routes
 
-`check` stays the one required check and always reports. Quick checks always run: whitespace, commit titles, plans, history and the routing tests.
+`check` stays the one required check and always reports. Quick checks always run: whitespace, commit titles, plans and history, plus the routing tests when more than documents changed. A change that matches several rows runs all of them.
 
 | Changed | Also runs |
 | --- | --- |
@@ -101,9 +101,9 @@ Paths decide, not the commit type. A pull request that touches the app and somet
 | `scripts/release/` | the release script tests and the full release rehearsal |
 | `.github`, `scripts/ci`, `nx.json`, the root `package.json`, `pnpm-workspace.yaml`, `.nvmrc`, or any path no row covers | everything |
 
-- Nx decides which projects a change affects. A small table in `scripts/ci` covers paths outside every project. An error, an unknown path or a missing base runs everything. Rehearsals run on pull requests. On `main`, a commit that counts builds the real release.
-- A trial with Nx 24.1.1 settled the lockfile question. By default any lockfile change affects every project. With `projectsAffectedByDependencyUpdates: "auto"`, a site dependency affects only the site, but only if no Emotiona project lists `pnpm-lock.yaml` among its inputs. Studio and the consumer list it today, so that line goes. The trial also showed that cached results still expire when a dependency changes, and that Nx reports nothing for a file outside every project.
-- On `main`, a commit that counts runs all of Emotiona's jobs, whatever Nx says, and the `site` job only if it changed the site. This is the backstop for a routing mistake. The existing comparison with the live release still decides whether its Rust checks can be skipped. Any other push runs what changed since the previous commit.
+- Nx decides which projects a change affects. A small table in `scripts/ci` covers paths outside every project. An error, an unknown path or a missing base runs everything. Rehearsals and the release script tests run on pull requests. On `main`, a commit that counts builds the real release, and any other push builds none.
+- A trial with Nx 24.1.1 settled the lockfile question. By default any lockfile change affects every project. With `projectsAffectedByDependencyUpdates: "auto"`, a site dependency affects only the site, but only if no Emotiona project lists `pnpm-lock.yaml` among its inputs. Studio and the consumer list it today, so that line goes. Cached results still expired when a dependency changed. A file outside every project affects nothing, unless a project lists it as an input.
+- On `main`, a commit that counts runs all of Emotiona's jobs, whatever Nx says, and the `site` job only if it changed the site. This is the backstop for a routing mistake. Its Rust checks can still be skipped when no Rust path differs from the live release, and a site change no longer counts as one. Any other push runs what changed since the previous commit.
 
 CI limits, measured as in Slice 1:
 
@@ -117,7 +117,7 @@ Those plans stay as they are. From the move on:
 - [Release history](release-history.md#decisions) Decisions 3 and 4 give every merged pull request a version. Decision 12 here limits that to app changes.
 - [Frontend and Rust build isolation](frontend-rust-isolation.md#decisions) Decision 2 builds a release and runs the deploy tests for every push to `main` that is not documentation. A release now needs a counted commit. The deploy tests need a counted commit or a change in `deploy/` or CI.
 - [Hosting](hosting.md#decisions) Decision 12 deploys every merge to dev. Now every app change deploys.
-- [CI performance](ci-performance.md#decisions) Decision 3 names `octadecimal/emotiona` for the cache, which is switched off. The name follows the rename.
+- [CI performance](ci-performance.md#decisions) Decision 3 names `octadecimal/emotiona` for the cache, which is switched off. The name follows the rename. Its Slice 4 has `check` repeat the Rust comparison. From Slice 6 here, the quick checks decide the route once.
 
 ### Existing clones and branches
 
@@ -147,7 +147,7 @@ To undo, rename both back in the opposite order.
 **B. Deploy the site from its new home, after Slice 5.**
 
 1. In `apps/site`, list the database migrations and check that none is waiting. Do not open the signups.
-2. Write down the live Worker version. Run the dry run from Slice 5, then deploy.
+2. Write down the live Worker version. Run `cf deploy --dry-run`. The option exists in the pinned `cf` 1.4.0, but nobody has tried it on this project. Stop if it fails or shows a change to the name, domain or database. Then deploy.
 3. Check that slotbench.com serves the same page. Submit an invalid email address, which must be refused and stores nothing.
 4. Archive the old landing page repository.
 
@@ -157,7 +157,7 @@ To undo step 2, return to the noted version in Cloudflare. To undo step 4, unarc
 
 ## Slices
 
-Slices 1 and 2 can run together once those three Studio slices merge. Slice 3 waits for the owner's rename. The move, Slice 4, runs alone: merge nothing else while its pull request is open. After it, Slices 5 and 8 can run together, and Slices 6 and 7 follow in order.
+Slices 1 and 2 can run together once those three Studio slices merge. Both edit the CI files, so Slice 1 merges first. Slice 3 follows both and waits for the owner's rename. The move, Slice 4, runs alone: merge nothing else while its pull request is open. Slice 5 comes next. Then Slices 6 and 8 can run together, and Slice 7 follows Slice 6.
 
 Nothing starts early. Slices 1 and 2 change the CI files that every open pull request runs, and a baseline taken before the Studio slices merge would be out of date.
 
@@ -187,20 +187,19 @@ The slice covers:
 - **Merge:** after testing
 - **Depends on:** studio-desktop-ux/12, studio-desktop-ux/24, studio-desktop-ux/26
 - **Risk:** shared protocol
-- **Touches:** `scripts/release/**`, `scripts/ci/**`, `.github/workflows/ci.yml`
+- **Touches:** `scripts/release/**`, `scripts/ci/**`, `deploy/ci/README.md`, `.github/workflows/ci.yml`
 
 **Outcome** CI can apply the [version rule](#version-rule), but no rule file exists, so every merge still gets a version and deploys as today.
 
 The slice covers:
 
-- The function that decides whether a commit counts, the lockfile comparison, and the checkpoint of past versions.
-- CI and `check` acting on the result: no release or deploy for an uncounted push, the "No new version" summary, and the warning when dev is behind.
+- The function that decides whether a commit counts, the runtime package list and its check, and the checkpoint of past versions. The function needs only Git, so no job installs anything for it.
+- CI and `check` acting on the result: no release or deploy for an uncounted push, the "No new version" summary, the short path for documents, and the warning when dev is behind.
 - History that still requires a merged pull request for every commit, counted or not.
 - The independent release build, extended to prove the rule. It deletes the tests and documents the rule leaves out, changes files in the tooling folders, and must still produce identical files. Until the move it uses a draft rule for today's folders.
 - The release smoke test, extended to serve the archive from a temporary release folder and require 200 from `/api/changelog`. No deploy check reads that route today, and it answers 503 when the newest entry is not the release.
-- A root-only install in the quick checks for the YAML reader. Documentation changes must stay within 90 seconds.
 
-**Verify** Temporary Git histories cover each kind of path, a site-only and a Studio lockfile change, an unreadable lockfile, the commit that adds the rule, a later rule change, a revert of the move, and a mixed pull request. They also cover a failed app deploy followed by a site merge, and more than 100 runs without a deploy since the live release. The version list on `main` matches the record from before the change. The owner checks that the predicted version on the pull request is the next one. After the merge, dev deploys with that version.
+**Verify** Temporary Git histories cover each kind of path, a documentation push with the rule off and on, the commit that adds the rule, a later rule change, a revert of the move, and a mixed pull request. They also cover a failed app deploy followed by a site merge, and more than 100 runs without a deploy since the live release. The new checks must also fail when they should: the smoke test on a 503 or a wrong newest entry, the release build when the app imports an excluded file, and the package list when it is out of date. The version list on `main` matches the record from before the change. The owner checks that the predicted version on the pull request is the next one. After the merge, dev deploys with that version.
 
 To undo, revert the pull request. No published version depends on it yet.
 
@@ -208,7 +207,7 @@ To undo, revert the pull request. No published version depends on it yet.
 
 - **Status:** authorized on Dec 25, 2026
 - **Merge:** after testing
-- **Depends on:** Slice 1
+- **Depends on:** Slice 1, Slice 2
 - **Gates:** the owner completes part A of the owner checklist
 - **Risk:** shared protocol
 - **Touches:** `.github/workflows/ci.yml`, `scripts/**`, `apps/studio/src/**`, `apps/studio/e2e/**`, `deploy/vps/README.md`, `README.md`, `.agents/skills/promote/**`, `docs/studio-design/roadmap.md`
@@ -244,11 +243,11 @@ The slice covers three commits, so a reviewer can see what moved and what change
 
 1. **Renames only.** About 1,080 files with no edits. `git diff -M100% --summary` lists nothing but renames.
 2. **Paths rewritten by a script.** It updates imports, Rust `include_str!` paths, workflow paths, cache keys and the plans' relative links. Running it again on the first commit gives the same result. The final commit removes the script.
-3. **Edits by hand**, under about 800 lines: project files, tags, the rule file, and code that depended on folder depth.
+3. **Edits by hand**, under about 800 lines: project files, tags, the rule file, the runtime package list, and code that depended on folder depth.
 
 Details that need care:
 
-- Each crate's project declares its own inputs and the crates it uses. Nx cannot see Cargo dependencies, so a test compares those declarations with `cargo metadata`. The root `rust-workspace` project goes, because any file change affects a root project.
+- Each crate's project declares its own inputs, including the Cargo files and the JSON fixtures in `docs/emotiona`, and the crates it uses. A test checks that `nx affected` still reports the right projects for each of them. Nx cannot see Cargo dependencies, so a test compares those declarations with `cargo metadata`. The root `rust-workspace` project goes, because any file change affects a root project.
 - Crates tested alone today would use different settings from the server. Only the API enables serde_json's `float_roundtrip`, which changes how decimals are read. All four crates must share those features. A test compares each crate alone with the workspace.
 - Per-crate runs may recompile dependencies. If the `workspace` job grows by more than 60 seconds with a warm cache, CI passes Nx's list of affected crates to one Cargo command. The projects stay as they are.
 - `hashFiles` lists each moved folder separately, and the binary cache key gets a new version.
@@ -280,10 +279,11 @@ It waits for the move so that it gets no Emotiona version.
 The slice covers:
 
 - The files from the old repository's `main`, without its history. The squash commit names the source commit. Most of the lines are copied.
-- pnpm instead of npm. The site keeps its own versions of Vite, Playwright and typescript-eslint, because matching Studio's could change the build.
-- The site's contributor instructions, and a README without the commands that read signups or the notes on abuse limits, since the repository is public. The database ID in `database.ts` becomes public too. It is an identifier, not a secret.
+- A check of every file before the first push, because that push makes it public. Leave out the commands that read signups, the notes on abuse limits and anything private about the account or the owner, in READMEs, comments, configs, scripts and tests alike. The database ID in `database.ts` becomes public. It is an identifier, not a secret.
+- pnpm instead of npm. The site keeps its own versions of Vite, Playwright and typescript-eslint, because matching Studio's could change the build. A trial import linked the site's esbuild to Studio's Vite. A pnpm override (`vite@8.4.2>esbuild: "-"`) prevented that, so Studio's packages stay as they are. It names Studio's Vite version and must follow it.
+- The site's README and contributor instructions.
 - `tsconfig.base.json` with the three strict options. The site extends it and leaves `exactOptionalPropertyTypes` off until Slice 7.
-- `NOTICE.md` (Decision 10): the licence covers the code. The names Slotbench, Emotiona, Scenaria and Mechanaria, their logos and their brand artwork are not licensed, and all rights are reserved. One line in the README links it. Slice 8 owns the rest of that file. The owner approves the wording in this pull request.
+- `NOTICE.md` (Decision 10): the licence covers the code. The names Slotbench, Emotiona, Scenaria and Mechanaria, their logos and their brand artwork are not licensed, and all rights are reserved. The README links it. The owner approves the wording in this pull request.
 
 CI for the site starts here, because nothing that exists would cover it. `pnpm check` would run the site's lint, types, API tests and build, but not its signup journey. The browser shards run and count only Studio's tests. A pull request that takes the Studio-only path would skip the site altogether.
 
@@ -292,9 +292,9 @@ CI for the site starts here, because nothing that exists would cover it. `pnpm c
 - Emotiona's `workspace` job names Emotiona's projects, so it does not repeat the site's checks. Locally, `pnpm check` covers both products.
 - A site change still runs all of Emotiona's tests until Slice 6. A failed `site` job also holds back a dev deploy until then.
 
-The Worker name, domain, database name and ID, and migration files must not change, and a test pins them. CI never deploys the site and holds no Cloudflare credentials. Nobody reads, copies or migrates signups.
+The Worker name, domain, database name and ID, and migration files must not change, and a test pins them. CI never deploys the site. The build of this slice works only with the local database and without Cloudflare credentials, and leaves the deploy dry run to the owner. Nobody reads, copies or migrates signups.
 
-**Verify** Build the source commit with npm and `apps/site` with pnpm. The outputs must match file by file, or each difference is explained in the pull request. The page's files match what slotbench.com serves. The site's checks and signup journey pass against a local database. Run the deploy command's dry run. The option exists in the pinned `cf` 1.4.0, but nobody has tried it on this project. Then the owner takes part B of the checklist.
+**Verify** Build the source commit with npm and `apps/site` with pnpm. The outputs must match file by file, or each difference is explained in the pull request. The page's files match what slotbench.com serves. The site's checks and signup journey pass against a local database. Studio's part of the lockfile and its runtime package list do not change, and the merge adds no Emotiona version. After the merge, the owner takes part B of the checklist.
 
 To undo, revert the pull request. The site can still be deployed from a clone of the old repository, archived or not.
 
@@ -304,7 +304,7 @@ To undo, revert the pull request. The site can still be deployed from a clone of
 - **Merge:** after testing
 - **Depends on:** Slice 5
 - **Risk:** shared protocol
-- **Touches:** `.github/workflows/ci.yml`, `scripts/ci/**`, `nx.json`, `package.json`, `apps/**/project.json`, `libs/**/project.json`
+- **Touches:** `.github/workflows/ci.yml`, `scripts/ci/**`, `deploy/ci/**`, `nx.json`, `package.json`, `apps/**/project.json`, `libs/**/project.json`
 
 **Outcome** CI follows the [routes](#ci-routes). A site change starts only the quick checks and the `site` job, and an Emotiona change no longer starts the `site` job.
 
@@ -312,14 +312,14 @@ It needs the site as a second product to route.
 
 The slice covers:
 
-- The route, worked out once in the quick checks and read by every job.
-- `check`, which works out the route again from Git. It passes only when the two agree, every job the route names succeeded, and every other job was skipped. A failed, cancelled or missing job fails it. The browser shard checks stay.
+- The route, worked out once in the quick checks and read by every job. Re-running failed jobs keeps it, even if dev has changed since. Only changes beyond documents install Nx there.
+- `check`, which compares each job's result with that route. It passes only when the route is valid, every job it names succeeded, and every other job was skipped. A failed, cancelled or missing job fails it. The browser shard checks stay.
 - Nx's `"auto"` lockfile setting, with source analysis on and `pnpm-lock.yaml` removed from Emotiona's inputs. A lockfile change that affects no project runs everything.
-- Routing tests on real Nx in a temporary copy of the workspace, one for each table row, including "a site change does not run Emotiona". They also require that every change the version rule counts runs Emotiona.
+- Routing tests on real Nx in a temporary copy of the workspace, one for each table row, a mix of rows, and lockfile changes for the site alone and for Studio alone. They include "a site change does not run Emotiona", and require that every change the version rule counts runs Emotiona.
 - The product boundary test.
-- Removal of the old route code, including the documentation push that used to pick up a missed deploy.
+- Removal of the old route code. One list of document paths stays in `scripts/ci`. `deploy.sh` keeps its copy, and the deploy tests that read `changes.sh` and `ci.yml` follow the change.
 
-**Verify** Breaking one route in a temporary copy makes the routing tests fail. This pull request changes CI, so it runs everything. The owner reviews the route table from its run summary. After the merge, open two draft pull requests that will never merge, one for Studio and one for documents, and record which jobs ran. Slice 7 proves the site route.
+**Verify** Breaking one route in a temporary copy makes the routing tests fail. Cached Studio and consumer results still expire when only a dependency in the lockfile changes. This pull request changes CI, so it runs everything. The owner reviews the route table from its run summary. After the merge, open two draft pull requests that will never merge, one for Studio and one for documents, and record which jobs ran. Slice 7 proves the site route.
 
 To undo, revert the pull request. CI then runs everything again.
 
@@ -343,7 +343,7 @@ The slice covers:
 
 - **Status:** authorized on Dec 25, 2026
 - **Merge:** on green
-- **Depends on:** Slice 4
+- **Depends on:** Slice 5
 - **Touches:** `AGENTS.md`, `CLAUDE.md`, `README.md`, `apps/emotiona/**/*.md`, `libs/emotiona/**/*.md`, `docs/plans.md`
 
 **Outcome** Someone opening the repository, or an agent working in one product, finds the shared rules first and only that product's rules next (Decision 8).
@@ -356,14 +356,14 @@ The slice covers:
 - No rules for Hookstate beyond today's preference, because Studio does not use it. Scenaria's rules come with Scenaria.
 - A README for Slotbench that introduces the products, with Emotiona's setup under its own heading and the steps for [existing clones](#existing-clones-and-branches). `docs/plans.md` says that new plan names start with the product.
 
-**Verify** The pull request lists every rule in today's `AGENTS.md` with its new place, or says why it went. A fresh clone set up from the README runs Studio. Links and plan checks pass.
+**Verify** The pull request lists every rule in today's `AGENTS.md` with its new place, or says why it went. A fresh clone set up from the README runs Studio and the site. Links and plan checks pass.
 
 ## Considered and set aside
 
 - **Simpler options the owner declined:** moving before the rename (Decision 13), one Nx project for all of Rust (Decision 14), and a changelog that skips only other products (Decision 12).
 - **Separate the release commit from the newest changelog entry.** Open Studio tabs read the changelog strictly, so a new field would stop their update prompt.
 - **Start the version rule at a fixed commit.** The move cannot contain its own SHA.
-- **Decide versions with Nx.** Its answer changes with its settings and version, and old commits would need installing. Published versions must depend on Git alone.
+- **Decide versions with Nx or by reading the lockfile.** Nx's answer changes with its settings and version. The lockfile holds two documents, and one product's packages can change another's build tools in it. A committed list of runtime packages needs only Git.
 - **Move product documents later.** Rust tests and plans link to them by relative path, so the same files would change twice.
 
 ## Risks
