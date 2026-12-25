@@ -772,16 +772,26 @@ test("keeps a wide symbol library whole with long names, a disabled symbol and F
     .click();
   await renameSymbol(page, "Lemon", longName("W"));
   await renameSymbol(page, "Bell", longName("M"));
+  // Selecting a long name puts it in the share readout too.
+  await library
+    .getByRole("button", { name: longName("W"), exact: true })
+    .click();
   if (phone) await page.setViewportSize({ width: 390, height: 844 });
 
   const card = page.locator(".studio-symbol-catalog");
   const head = await rect(card.locator(".studio-symbol-catalog-header"));
   const table = await rect(card.locator(".studio-symbol-list"));
+  // Nothing in the header paints past its right edge.
+  expect(
+    await card
+      .locator(".studio-symbol-catalog-header")
+      .evaluate((element) => element.scrollWidth - element.clientWidth),
+  ).toBeLessThanOrEqual(0);
+  await expectNoPageScroll(page);
   if (phone) {
     expect(table.y).toBeGreaterThanOrEqual(head.bottom - 0.5);
     return;
   }
-  await expectNoPageScroll(page);
   expect(table.x).toBeGreaterThanOrEqual(head.right - 0.5);
   const whole = await rect(card);
   expect(table.right).toBeLessThanOrEqual(whole.right);
@@ -795,6 +805,21 @@ test("keeps a wide symbol library whole with long names, a disabled symbol and F
   await expect(
     page.getByRole("complementary", { name: "Inspector" }).locator(":focus"),
   ).toHaveCount(1);
+
+  // Free Spins adds a third note, which stays under the header.
+  await page
+    .getByRole("radiogroup", { name: "Game mode" })
+    .getByRole("radio", { name: "Free Spins", exact: true })
+    .click();
+  const note = card.locator(".studio-symbol-catalog-note");
+  await expect(note.locator("p")).toHaveCount(3);
+  const header = await rect(card.locator(".studio-symbol-catalog-header"));
+  const notes = await rect(note);
+  expect(notes.y).toBeGreaterThanOrEqual(header.bottom - 0.5);
+  expect(notes.right).toBeLessThanOrEqual(
+    (await rect(card.locator(".studio-symbol-list"))).x + 0.5,
+  );
+  await expectNoPageScroll(page);
 });
 
 test("grows a wide paytable past 1100px before its matrix scrolls", async ({
@@ -859,4 +884,14 @@ test("grows a wide paytable past 1100px before its matrix scrolls", async ({
     }
     if (row < height - 1) await page.keyboard.press("ArrowDown");
   }
+
+  // A row whose pays fall as matches rise lists under the matrix, at 1100px.
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await rows.first().locator("[data-tour='paytable-cell']").first().click();
+  await utilityPanel(page, "Inspector")
+    .getByRole("slider", { name: "Exact award slider" })
+    .press("End");
+  const notice = page.locator(".studio-pay-issues");
+  await expect(notice).toBeVisible();
+  expect((await rect(notice)).width).toBeCloseTo(1100, 0);
 });

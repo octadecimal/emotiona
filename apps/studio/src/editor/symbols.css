@@ -38,7 +38,9 @@
 
 .studio-symbol-catalog-header {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
+  min-width: 0;
   padding: 14px 16px 12px;
 }
 
@@ -81,6 +83,9 @@
   display: flex;
   align-items: center;
   gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 
 .studio-symbol-legend li:first-child {
@@ -92,12 +97,14 @@
 }
 
 .studio-symbol-legend i {
+  flex: none;
   width: 10px;
   height: 10px;
   border-radius: var(--radius-swatch);
 }
 
 .studio-symbol-legend b {
+  flex: none;
   color: var(--color-foreground);
   font-weight: var(--font-weight-medium);
 }
@@ -108,6 +115,7 @@
   color: var(--color-muted);
   font-size: var(--text-label);
   line-height: 17px;
+  overflow-wrap: anywhere;
 }
 
 .studio-symbol-share-readout b {
@@ -906,7 +914,7 @@
 
   .studio-preview .studio-symbol-legend {
     display: grid;
-    grid-template-columns: repeat(3, auto);
+    grid-template-columns: repeat(3, minmax(0, auto));
     justify-content: space-between;
     gap: 2px 10px;
   }

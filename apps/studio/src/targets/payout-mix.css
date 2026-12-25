@@ -889,7 +889,7 @@
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 
-  W
+  .studio-preview[data-wide="true"]
     .studio-payout-mix
     .studio-payout-shape
     :is(

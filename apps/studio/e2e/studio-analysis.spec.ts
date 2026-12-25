@@ -1186,4 +1186,17 @@ test("keeps wide charts and totals across the window and stops rows at 1100px", 
     ).toBeGreaterThan(0);
     await expectCappedRows(page, analyze.locator(".result-payout-card"));
   }
+
+  await navigation.getByRole("button", { name: "Features" }).click();
+  const features = analyze.locator('[data-tour="analyze-breakdown-features"]');
+  await expect(features).toBeVisible();
+  await expectCappedRows(page, features);
+
+  // At 1280px the chip and controls wrap instead of squeezing the title.
+  if (!phone) {
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await navigation.getByRole("button", { name: "Overview" }).click();
+    const title = page.locator(".studio-shell-shead-title");
+    expect((await rect(title)).width).toBeGreaterThanOrEqual(220);
+  }
 });

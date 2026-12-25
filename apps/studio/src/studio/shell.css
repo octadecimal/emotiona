@@ -1774,9 +1774,7 @@ button.studio-shell-ptop-mark:hover {
   overflow-y: auto;
   scrollbar-width: thin;
 }
-.studio-shell.is-desktop
-  .studio-shell-shead:is([data-badged="true"], [data-status="true"])
-  .studio-shell-shead-title {
+.studio-shell.is-desktop .studio-shell-shead-title {
   min-width: 220px;
 }
 .studio-shell.is-phone .studio-shell-shead[data-badged="true"] {

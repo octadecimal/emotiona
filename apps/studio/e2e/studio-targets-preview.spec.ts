@@ -727,6 +727,10 @@ test("keeps the left column of a wide Payout mix whole and in tab order", async 
     return;
   }
 
+  for (const profile of await shape.locator(".studio-mix-vol-profile").all()) {
+    await expect(profile).toHaveCSS("justify-content", "center");
+    await expect(profile).toHaveCSS("text-align", "center");
+  }
   expect(await clipped(shape)).toEqual([]);
   expect(await clipped(feasibility)).toEqual([]);
   expect(await clipped(table)).toEqual([]);
