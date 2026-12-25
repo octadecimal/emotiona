@@ -472,7 +472,11 @@ fn plain_not_found() -> Response {
 fn is_install_file(path: &str) -> bool {
     matches!(
         path,
-        "/manifest.webmanifest" | "/emotiona-192.png" | "/emotiona-512.png"
+        "/manifest.webmanifest"
+            | "/emotiona-192.png"
+            | "/emotiona-512.png"
+            | "/emotiona-maskable-512.png"
+            | "/emotiona-touch-192.png"
     )
 }
 
