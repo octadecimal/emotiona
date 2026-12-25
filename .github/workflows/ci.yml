@@ -89,7 +89,7 @@ jobs:
                 vars.EMOTIONA_CACHE_TAILNET_AUDIENCE != '' && 'true' || 'false' }}
         run: node scripts/ci/check.mjs workspace "$DOCS_ONLY" >> "$GITHUB_OUTPUT"
       - name: Test CI change detection and required check guards
-        run: node --test scripts/ci/changes.test.mjs scripts/ci/check.test.mjs scripts/ci/watched-paths.test.mjs
+        run: node --test scripts/ci/changes.test.mjs scripts/ci/check.test.mjs scripts/ci/watched-paths.test.mjs scripts/ci/baseline.test.mjs
       - name: Test release history and stamping offline
         run: node --test scripts/release/history.test.ts scripts/release/stamp.test.ts
       - name: Generate release history
