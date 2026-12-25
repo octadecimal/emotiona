@@ -4,6 +4,7 @@ import { createPendingBuffer, useStudioValue } from "../model/draft";
 import { useRevealField } from "../stage-kit/pending-reveal";
 import {
   changeSymbolParticipation,
+  symbolRemovalBlocker,
   clusteringRange,
   decodeSymbol,
   draftDimensions,
@@ -18,12 +19,16 @@ import type {
   SymbolSetting,
 } from "../model/lines-draft";
 import { gameView } from "../model/lines-game-view";
+import type { GameView } from "../model/lines-game-view";
 import { effectiveModeId, resolveModeDraft } from "../model/mode-overrides";
 import { payKey } from "../model/paytable-model";
 import { findOnReel, reelViewing } from "../model/reel-viewing";
 import type { EditorProps } from "../model/registry";
+import { StatusRow } from "../stage-kit/status-row";
 import { SymbolGlyph } from "../stage-kit/symbol-glyph";
+import { selectGameView } from "./select-game-view";
 import { useSelectedSymbol } from "./symbols-library";
+import "../stage-kit/attention-row.css";
 import { AssetUpload } from "./asset-upload";
 import { selectScenarioRule } from "./lines-scenario";
 import { symbolPays } from "./symbol-pays";
@@ -494,15 +499,24 @@ function SymbolFields({
   );
 }
 
-function ReferenceImpact({
+function counted(count: number, one: string) {
+  return `${count} ${one}${count === 1 ? "" : "s"}`;
+}
+
+function RemoveSymbol({
   value,
   symbol,
   draft,
+  openStage,
 }: {
   value: LinesDraft;
   symbol: LinesSymbol;
   draft: Draft;
+  openStage: EditorProps<LinesDraft>["openStage"];
 }) {
+  const whyId = useId();
+  const blocker = symbolRemovalBlocker(value, symbol.id);
+  const heading = symbol.enabled ? "Disable or delete" : "Enable or delete";
   const { awards, stopCount } = symbolReferences(value, symbol.id);
   const hasReferences = stopCount > 0 || awards.length > 0;
   const pending = useStudioValue(draft.pending);
@@ -520,6 +534,14 @@ function ReferenceImpact({
     .filter(({ count }) => targetAwards.has(count))
     .map(({ count }) => count);
 
+  function fix(section: GameView, modeId: string) {
+    if (draft.pending.get()) return;
+    draft.finishEdit();
+    draft.setMode(modeId);
+    selectGameView(draft, section);
+    openStage("game");
+  }
+
   function change() {
     if (!action) return;
     try {
@@ -535,14 +557,42 @@ function ReferenceImpact({
   }
 
   return (
-    <section className="studio-symbol-impact" aria-label="Reference impact">
-      <h4>Reference impact</h4>
+    <section className="studio-symbol-impact" aria-label={heading}>
+      <h4>{heading}</h4>
+      {blocker && (
+        <StatusRow
+          className="studio-attention-row"
+          status="attention"
+          statusLabel=""
+          label={<span id={whyId}>{blocker.message}</span>}
+          trailing={
+            blocker.section && (
+              <button
+                type="button"
+                className="button button-secondary"
+                disabled={pending}
+                onClick={() => {
+                  if (blocker.section) fix(blocker.section, blocker.modeId);
+                }}
+              >
+                Open{" "}
+                {blocker.section === "Win Rules"
+                  ? "Win rules"
+                  : blocker.section}
+              </button>
+            )
+          }
+        />
+      )}
       <p>
-        {stopCount}{" "}
-        {value.source === "independent" ? "stored cyclic stops" : "reel stops"}{" "}
-        · {awards.length} awards · {symbol.groups.length} groups
+        {counted(
+          stopCount,
+          value.source === "independent" ? "stored cyclic stop" : "reel stop",
+        )}{" "}
+        · {counted(awards.length, "award")} ·{" "}
+        {counted(symbol.groups.length, "group")}
       </p>
-      {action ? (
+      {action && !blocker ? (
         <div className="studio-symbol-form">
           {hasReferences && (
             <>
@@ -581,9 +631,10 @@ function ReferenceImpact({
             <p>Deleting {symbol.name} also removes its group memberships.</p>
           )}
           {error && <p role="alert">{error}</p>}
-          <div className="studio-preview-actions">
+          <div className="studio-symbol-actions">
             <button
               type="button"
+              className={`button ${action === "delete" ? "button-danger" : "button-secondary"}`}
               disabled={pending || (hasReferences && !target)}
               onClick={change}
             >
@@ -592,6 +643,7 @@ function ReferenceImpact({
             </button>
             <button
               type="button"
+              className="button"
               onClick={() => {
                 setAction(null);
                 setError("");
@@ -602,11 +654,13 @@ function ReferenceImpact({
           </div>
         </div>
       ) : (
-        <div className="studio-preview-actions">
+        <div className="studio-symbol-actions">
           {symbol.enabled ? (
             <button
               type="button"
-              disabled={pending}
+              className="button button-secondary"
+              disabled={pending || Boolean(blocker)}
+              aria-describedby={blocker && whyId}
               onClick={() => setAction("disable")}
             >
               Disable
@@ -614,6 +668,7 @@ function ReferenceImpact({
           ) : (
             <button
               type="button"
+              className="button button-secondary"
               disabled={pending}
               onClick={() =>
                 draft.edit(`Enable ${symbol.name}`, (current) => ({
@@ -629,7 +684,9 @@ function ReferenceImpact({
           )}
           <button
             type="button"
-            disabled={pending}
+            className="button button-danger"
+            disabled={pending || Boolean(blocker)}
+            aria-describedby={blocker && whyId}
             onClick={() => setAction("delete")}
           >
             Delete symbol
@@ -644,10 +701,12 @@ function InspectorFields({
   draft,
   symbol,
   value,
+  openStage,
 }: {
   draft: Draft;
   symbol: LinesSymbol;
   value: LinesDraft;
+  openStage: EditorProps<LinesDraft>["openStage"];
 }) {
   return (
     <>
@@ -656,7 +715,12 @@ function InspectorFields({
         symbol={symbol}
         onReset={() => draft.discardPending()}
       />
-      <ReferenceImpact value={value} symbol={symbol} draft={draft} />
+      <RemoveSymbol
+        value={value}
+        symbol={symbol}
+        draft={draft}
+        openStage={openStage}
+      />
     </>
   );
 }
@@ -980,7 +1044,7 @@ function SymbolArtworkCard({
       className="studio-symbol-artwork studio-preview-line"
       aria-labelledby={headingId}
     >
-      <h4 id={headingId}>Custom Artwork</h4>
+      <h4 id={headingId}>Custom artwork</h4>
       {artwork && (
         <>
           <div className="studio-symbol-artwork-current">
@@ -1296,6 +1360,7 @@ function SymbolDetailsBody({
             symbol={symbol}
             value={value}
             draft={draft}
+            openStage={openStage}
           />
         </div>
       </details>
