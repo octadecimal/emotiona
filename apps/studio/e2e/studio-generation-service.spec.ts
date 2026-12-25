@@ -265,7 +265,11 @@ test("reviews live runs, replays a round and downloads eligible packages", async
   if (isPhoneViewport(page))
     await expect(page.getByRole("dialog")).toHaveCount(0);
   const position = page.getByRole("slider", { name: "Event position" });
-  await expect(position).toHaveAttribute("aria-valuetext", /Event 1 of/u);
+  // The round opens on its first recorded grid.
+  await expect(position).toHaveAttribute(
+    "aria-valuetext",
+    /: (Grid|Cells) revealed$/u,
+  );
   await position.press("End");
   await expect(page.getByText(/Running total 2×/u)).toBeVisible();
   await position.press("ArrowLeft");

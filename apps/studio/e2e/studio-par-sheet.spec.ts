@@ -373,7 +373,7 @@ test("previews Draft and verified v8 Run PAR sheets, downloads formats, and trig
     await preview.focus();
     await preview.press("End");
     await expect(
-      preview.locator("summary").filter({ hasText: "Exact payout ledger" }),
+      preview.getByText(/Exact payout ledger is off\./u),
     ).toBeInViewport();
   }
 
@@ -409,6 +409,7 @@ test("previews Draft and verified v8 Run PAR sheets, downloads formats, and trig
   }
 
   // 4. Verify SHA-256 verified Markdown, CSV, and HTML downloads
+  await button(page, "Summary & Math").click();
   const runInspector = await openParSheetInspector(page);
   await runInspector.getByRole("tab", { name: "Package", exact: true }).click();
   const reportOption = runInspector.getByRole("checkbox", {
@@ -458,6 +459,26 @@ test("previews Draft and verified v8 Run PAR sheets, downloads formats, and trig
   expect(htmlText).toMatch(/<!doctype html>/iu);
   expect(htmlText).toContain('http-equiv="Content-Security-Policy"');
   expect(htmlText).not.toMatch(/<script\b/iu);
+
+  // The formats are one keyboard-reachable group; a ticked appendix adds a panel.
+  const formats = runInspector.getByRole("group", { name: "Download" });
+  await expect(formats.getByRole("button")).toHaveCount(3);
+  await formats.getByRole("button").first().focus();
+  await page.keyboard.press("Tab");
+  await expect(
+    formats.getByRole("button", { name: "Download CSV (.csv)" }),
+  ).toBeFocused();
+  await runInspector
+    .getByRole("checkbox", { name: "Exact payout ledger" })
+    .check();
+  await expect(
+    workspace.locator("summary").filter({ hasText: /\(\d+ entries\)/u }),
+  ).toBeAttached();
+  await expect(workspace.getByText(/ledger is off/u)).toHaveCount(0);
+  await runInspector
+    .getByRole("checkbox", { name: "Exact payout ledger" })
+    .uncheck();
+  await expect(workspace.getByText(/ledger is off/u)).toBeAttached();
 
   // 5. Verify off-screen blob: iframe Print / Save PDF trigger and afterprint cleanup
   await page.evaluate(() => {

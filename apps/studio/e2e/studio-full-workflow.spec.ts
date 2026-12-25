@@ -366,6 +366,17 @@ test("fits, forks, resumes, sweeps and exports the original feature run", async 
   const grid = page.getByRole("table", { name: "Revealed grid" });
   await expect(grid).toBeVisible();
   await fitsViewport(page);
+  const board = page.locator(".studio-export-grid");
+  const height = (await board.boundingBox())?.height;
+  await position.press("Home");
+  await expect(page.getByText("No grid yet")).toBeVisible();
+  await expect(page.getByText(/reveals the next one\./u)).toBeVisible();
+  expect((await board.boundingBox())?.height).toBeCloseTo(height ?? 0, 0);
+  await stream
+    .getByRole("button", { name: /Grid revealed/u })
+    .first()
+    .click();
+  await closePhonePanelSheet(page);
 
   const roundLabel = await page
     .getByRole("button", { name: /^Round #/u })

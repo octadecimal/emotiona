@@ -293,13 +293,52 @@ export function RoundFile({
   );
 }
 
+function revealsGrid({ payload }: Event) {
+  return payload.kind === "grid-revealed" || payload.kind === "cells-revealed";
+}
+
+/** A newly opened round starts where its board first has something to show. */
+export function openingEventIndex(events: readonly Event[]): number {
+  return Math.max(0, events.findIndex(revealsGrid));
+}
+
+/** The board of an event without a grid, sized from the round's first one. */
+function emptyBoard(events: Replay["events"], index: number) {
+  const first = events.find(revealsGrid);
+  const next = events.findIndex(
+    (event, position) => position > index && revealsGrid(event),
+  );
+  const columns =
+    first &&
+    (first.payload.kind === "grid-revealed" ||
+      first.payload.kind === "cells-revealed")
+      ? first.payload.columns
+      : undefined;
+  return {
+    columns: columns?.length ?? 5,
+    rows: Math.max(3, ...(columns ?? []).map((column) => column.length)),
+    title: !first
+      ? "This round recorded no grid"
+      : next < 0
+        ? "No grid at this event"
+        : "No grid yet",
+    detail: !first
+      ? "Step through its events instead."
+      : next < 0
+        ? undefined
+        : `Event ${next + 1} reveals the next one.`,
+  };
+}
+
 function ReplayGrid({
   draft,
   grid,
   positions,
   line,
   lockedValues,
+  empty,
 }: {
+  empty: ReturnType<typeof emptyBoard>;
   draft: EditorProps<LinesDraft>["draft"];
   grid: Grid | undefined;
   positions: ReadonlySet<string>;
@@ -314,16 +353,19 @@ function ReplayGrid({
       <div
         {...stage}
         className="studio-export-grid"
-        role="img"
-        aria-label="Waiting for grid reveal"
+        style={
+          {
+            ...stage.style,
+            "--export-grid-cols": empty.columns,
+            "--export-grid-rows": empty.rows,
+          } as CSSProperties
+        }
+        data-empty-board
       >
-        {Array.from({ length: 15 }, (_, slot) => (
-          <div key={slot} className="studio-export-tile empty">
-            <span className="studio-export-empty-dot" aria-hidden="true">
-              ·
-            </span>
-          </div>
-        ))}
+        <div className="studio-export-no-grid">
+          <strong>{empty.title}</strong>
+          {empty.detail && <span>{empty.detail}</span>}
+        </div>
       </div>
     );
   }
@@ -333,7 +375,13 @@ function ReplayGrid({
     <div
       {...stage}
       className="studio-export-grid"
-      style={{ ...stage.style, "--export-grid-cols": columns } as CSSProperties}
+      style={
+        {
+          ...stage.style,
+          "--export-grid-cols": columns,
+          "--export-grid-rows": rows,
+        } as CSSProperties
+      }
       data-has-win={positions.size > 0 || undefined}
       role="table"
       aria-label="Revealed grid"
@@ -625,6 +673,7 @@ export function RoundReplay({
                 positions={frameState.positions}
                 line={frameState.line}
                 lockedValues={frameState.lockedValues}
+                empty={emptyBoard(events, safeIndex)}
               />
               <div className="studio-export-replay-result">
                 <div className="studio-export-replay-result-text" role="status">

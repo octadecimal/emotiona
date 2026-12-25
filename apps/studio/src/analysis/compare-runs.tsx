@@ -25,6 +25,8 @@ import type { AllocationFraction } from "../round-contract/allocation-fraction";
 import { decimalText, multiplier, percent } from "../model/live-mix-display";
 import { analyzeSecondaryAction } from "./sample-actions";
 import { compatibility, comparisonIdentity } from "./comparison";
+import type { Analysis } from "./evidence";
+import { NaturalReason, naturalReason } from "./natural-reason";
 import { readAnalysisRun } from "./read-run";
 import { approximate, ranges } from "./report";
 
@@ -141,7 +143,7 @@ function RunDetails({
         <dd>
           {analysis.natural.method === "enumerated"
             ? `Exact enumeration · ${analysis.natural.combinations.toLocaleString()} possibilities`
-            : "Unavailable"}
+            : naturalReason(analysis.natural)}
         </dd>
       </dl>
     </section>
@@ -384,6 +386,45 @@ function ComparisonStatus({
   );
 }
 
+/** Names the run without natural odds, or both, and why. */
+function MissingNatural({
+  baseline,
+  other,
+}: {
+  baseline: Analysis["natural"];
+  other: Analysis["natural"];
+}) {
+  const left = naturalReason(baseline);
+  const right = naturalReason(other);
+  if (!left && !right) return null;
+  const both = "Natural odds are unknown for both runs.";
+  return (
+    <div className="ui-panel-footer">
+      {!left ? (
+        <NaturalReason
+          natural={other}
+          lead="Other run: natural odds are unknown."
+        />
+      ) : !right ? (
+        <NaturalReason
+          natural={baseline}
+          lead="Baseline: natural odds are unknown."
+        />
+      ) : left === right ? (
+        <NaturalReason natural={baseline} lead={both} />
+      ) : (
+        <>
+          <p>
+            <b>{both}</b>
+          </p>
+          <NaturalReason natural={baseline} lead="Baseline:" />
+          <NaturalReason natural={other} lead="Other run:" />
+        </>
+      )}
+    </div>
+  );
+}
+
 function Comparison({
   baseline,
   compared,
@@ -398,19 +439,25 @@ function Comparison({
   const exactA = a.natural.method === "enumerated" ? a.natural.summary : null;
   const exactB = b.natural.method === "enumerated" ? b.natural.summary : null;
   const compatible = match.issues.length === 0;
+  const naturalRows =
+    exactA || exactB
+      ? [
+          {
+            name: "Natural RTP",
+            left: exactA?.rtp,
+            right: exactB?.rtp,
+            delta: match.exactNatural,
+          },
+          {
+            name: "Natural hit rate",
+            left: exactA?.hit,
+            right: exactB?.hit,
+            delta: match.exactNatural,
+          },
+        ]
+      : [];
   const metrics = [
-    {
-      name: "Natural RTP",
-      left: exactA?.rtp,
-      right: exactB?.rtp,
-      delta: match.exactNatural,
-    },
-    {
-      name: "Natural hit rate",
-      left: exactA?.hit,
-      right: exactB?.hit,
-      delta: match.exactNatural,
-    },
+    ...naturalRows,
     {
       name: "Planned RTP",
       left: a.planned.rtp,
@@ -577,6 +624,7 @@ function Comparison({
             })}
           </tbody>
         </table>
+        <MissingNatural baseline={a.natural} other={b.natural} />
       </div>
     </>
   );
@@ -659,6 +707,19 @@ export function CompareRuns({
     }
   }, [baseline, onInspectorStateChange, other, owner]);
 
+  // What Compare is waiting for, shown beside it until it has both runs.
+  const waiting =
+    !draft || result || busy || (baseline && other)
+      ? undefined
+      : !baseline
+        ? selection?.saved.length
+          ? "Needs a baseline"
+          : "Needs two saved results"
+        : choices.length
+          ? "Choose a saved result first"
+          : "Needs a second saved result";
+  const waitingId = useId();
+  const describedBy = waiting ? waitingId : undefined;
   const actions = useMemo<StageActions>(
     () => ({
       primary:
@@ -668,23 +729,29 @@ export function CompareRuns({
               label: busy ? "Verifying runs…" : "Compare",
               disabled: busy || !baseline || !other,
               onClick: () => void compare(),
+              ...(describedBy && { describedBy }),
             },
       ...(review && !result ? analyzeSecondaryAction(review, "review") : {}),
       running: busy,
     }),
-    [baseline, busy, compare, other, result, review],
+    [baseline, busy, compare, describedBy, other, result, review],
   );
   useAnalyzeViewActions(draft, "Compare Runs", actions);
-  const heading = !baseline
-    ? "Choose a baseline first"
-    : !choices.length
-      ? "Nothing to compare yet"
-      : "Choose a result to compare";
-  const message = !baseline
-    ? "Select a saved result in Generate. It becomes the baseline here."
-    : !choices.length
-      ? "Save another generation result to compare it with this one."
-      : "Studio verifies both runs, checks that their payouts can be compared, then shows where return moved and which settings differ.";
+  const none = !baseline && !selection?.saved.length;
+  const heading = none
+    ? "No saved results yet"
+    : !baseline
+      ? "Choose a baseline first"
+      : !choices.length
+        ? "Nothing to compare yet"
+        : "Choose a result to compare";
+  const message = none
+    ? "Run two searches in Generate, then come back to compare them."
+    : !baseline
+      ? "Select a saved result in Generate. It becomes the baseline here."
+      : !choices.length
+        ? "Run another search in Generate, then come back to compare the two."
+        : "Studio verifies both runs, checks that their payouts can be compared, then shows where return moved and which settings differ.";
 
   return (
     <section
@@ -726,6 +793,7 @@ export function CompareRuns({
             id="analyze-other-run"
             className="ui-field"
             aria-label="Other run"
+            aria-describedby={describedBy}
             value={otherId}
             disabled={!baseline || !choices.length || busy}
             onChange={(event) => {
@@ -754,9 +822,9 @@ export function CompareRuns({
               {result ? "Compare again" : "Compare"}
             </button>
           ) : (
-            <span className="ui-label">
-              {choices.length} other saved{" "}
-              {choices.length === 1 ? "result" : "results"}
+            <span id={describedBy} className="ui-label">
+              {waiting ??
+                `${choices.length} other saved ${choices.length === 1 ? "result" : "results"}`}
             </span>
           )}
         </form>
@@ -786,7 +854,7 @@ export function CompareRuns({
           {(!baseline || !choices.length) && onOpenGenerate && (
             <button
               type="button"
-              className="button button-secondary"
+              className="button button-primary"
               onClick={onOpenGenerate}
             >
               Open Generate

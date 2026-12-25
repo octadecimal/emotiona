@@ -911,7 +911,7 @@ export const quickTourEntries: readonly QuickTourStepEntry[] = [
       target: '[data-tour="analyze-overview-panels"]',
       placement: "bottom",
       title: "Exact run statistics",
-      body: "Compare Natural odds, Planned targets, and Final pools with exact RTP, hit rate, and percentiles.",
+      body: "Compare Planned targets and Final pools with exact RTP, hit rate, and percentiles. Natural odds join them when Studio can enumerate the game.",
       allowTargetInteraction: true,
       autoPlayMs: 5200,
       preparingMessage: "Loading generated run statistics…",

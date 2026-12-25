@@ -356,7 +356,8 @@
 
 .result-inspector-series {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
   gap: 8px;
   margin: 0;
 }
@@ -386,6 +387,16 @@
   justify-content: space-between;
   min-height: 32px;
   border-top: 1px solid var(--color-line);
+}
+
+/* Every row keeps the replay column, so the payouts share one edge. */
+.result-inspector-rounds li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto var(--control-height);
+}
+
+.result-inspector-rounds strong {
+  text-align: right;
 }
 
 .result-replay {
@@ -514,7 +525,7 @@
 
   .result-kpis > div:last-child,
   .result-kpis small,
-  .result-table [data-series="Planned"],
+  .result-table[data-natural] [data-series="Planned"],
   .result-count,
   .result-delta,
   .result-card-header .ui-chip {
@@ -571,6 +582,15 @@
   .result-inspector-facts > div,
   .result-inspector-list li {
     min-height: 40px;
+  }
+
+  .result-inspector-rounds li {
+    grid-template-columns: auto minmax(0, 1fr) auto var(--control-height-phone);
+  }
+
+  .studio-preview .result-inspector-rounds .button-icon {
+    width: var(--control-height-phone);
+    height: var(--control-height-phone);
   }
 
   .analyze-run-field select {

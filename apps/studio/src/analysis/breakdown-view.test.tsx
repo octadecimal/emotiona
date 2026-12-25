@@ -1,5 +1,6 @@
 import {
   act,
+  cleanup,
   fireEvent,
   render,
   screen,
@@ -835,4 +836,275 @@ describe("BreakdownView variable-dimension heatmap and EventInspector recorded g
     expect(row0Cells[2]).not.toHaveAttribute("data-inactive");
     expect(eventTable.querySelectorAll('[data-empty="true"]')).toHaveLength(1);
   });
+});
+
+const sharedLine = "Figures count all paid rounds.";
+const rounded = { numerator: 1n, denominator: 250n };
+
+function renderBreakdown(
+  view: "Symbols & Lines" | "Features" | "Pool Diversity",
+  selection_: Partial<BreakdownSelectionState> = {},
+  payout = "",
+) {
+  function Harness() {
+    const [inspector, setInspector] = useState<BreakdownInspectorState | null>(
+      null,
+    );
+    const [selected, setSelected] = useState<BreakdownSelectionState>({
+      dimension: "symbols",
+      selectedSymbol: null,
+      selectedLine: null,
+      selectedFeature: null,
+      selectedPoolRange: 0,
+      reference: undefined,
+      ...selection_,
+    });
+    return (
+      <InspectorScope>
+        <BreakdownView
+          view={view}
+          analysis={analysis}
+          selection={selection}
+          draft={decodeLinesDraft(orchardLines)}
+          payout={payout}
+          selectPayout={noop}
+          breakdownSelection={selected}
+          onBreakdownSelectionChange={setSelected}
+          onInspectorStateChange={setInspector}
+        />
+        <aside aria-label="Inspector">
+          <BreakdownInspector
+            state={inspector}
+            analysis={analysis}
+            selection={selection}
+            draft={decodeLinesDraft(orchardLines)}
+            onDimensionChange={noop}
+            onClearEvent={noop}
+            onOpenCompare={noop}
+            onInspectPayouts={noop}
+          />
+        </aside>
+      </InspectorScope>
+    );
+  }
+  render(<Harness />);
+  return screen.getByRole("region", { name: view });
+}
+
+/** The footer of the view's last panel. */
+async function lastFooter(stage: HTMLElement) {
+  await waitFor(() =>
+    expect(stage.querySelector(".breakdown-skeleton, .ui-skeleton")).toBeNull(),
+  );
+  return stage.lastElementChild?.querySelector(":scope > .ui-panel-footer");
+}
+
+const featureReport = () => {
+  const report = makeBreakdown("middle");
+  return {
+    ...report,
+    features: [
+      {
+        path: ["base", "free-spins"],
+        entryProbability: rounded,
+        visitsPerRound: rounded,
+        retriggersPerRound: rounded,
+        resetsPerRound: { numerator: 0n, denominator: 1n },
+        rtp: report.creditedRtp,
+        entries: [],
+        retriggers: [],
+        resets: [],
+      },
+    ],
+  };
+};
+
+it.each([
+  {
+    name: "symbols",
+    view: "Symbols & Lines",
+    selected: {},
+    note: "Each credit is assigned once",
+  },
+  {
+    name: "paylines",
+    view: "Symbols & Lines",
+    selected: { dimension: "paylines" },
+    note: "Each position adds up the lines that cross it.",
+  },
+  {
+    name: "awards",
+    view: "Symbols & Lines",
+    selected: { dimension: "awards" },
+    note: "",
+  },
+  {
+    name: "features",
+    view: "Features",
+    selected: {},
+    note: "Entry rate counts each paid round once.",
+  },
+  {
+    name: "no features",
+    view: "Features",
+    selected: {},
+    note: "Entry rate counts each paid round once.",
+    empty: true,
+  },
+  {
+    name: "no line awards",
+    view: "Symbols & Lines",
+    selected: { dimension: "paylines" },
+    note: "",
+    empty: true,
+  },
+  {
+    name: "pool ranges",
+    view: "Pool Diversity",
+    selected: {},
+    note: "Different seeds can reveal the same grids.",
+  },
+  {
+    name: "experiences",
+    view: "Pool Diversity",
+    selected: { poolView: "experiences" },
+    note: "Different seeds can reveal the same grids.",
+  },
+  {
+    name: "natural play without a payout",
+    view: "Pool Diversity",
+    selected: { poolView: "natural" },
+    note: "",
+  },
+] as const)(
+  "ends $name in a panel footer with its notes",
+  async ({ name, view, selected, note, ...rest }) => {
+    vi.spyOn(breakdownModule, "loadBreakdown").mockResolvedValue(
+      name === "features"
+        ? featureReport()
+        : "empty" in rest
+          ? { ...makeBreakdown("middle"), awards: [] }
+          : makeBreakdown("middle"),
+    );
+    const stage = renderBreakdown(view, selected);
+    const footer = await waitFor(async () => {
+      const found = await lastFooter(stage);
+      expect(found).toHaveTextContent(sharedLine);
+      return found!;
+    });
+    expect(footer).toHaveTextContent(note || sharedLine);
+    expect(stage.querySelector(".breakdown-footnote")).toBeNull();
+  },
+);
+
+it("holds the shared line in a loading panel and leaves an error panel without a footer", async () => {
+  vi.spyOn(breakdownModule, "loadBreakdown").mockReturnValue(
+    new Promise(() => {}),
+  );
+  const stage = renderBreakdown("Features");
+  expect(
+    stage.lastElementChild?.querySelector(":scope > .ui-panel-footer"),
+  ).toHaveTextContent(sharedLine);
+  vi.spyOn(breakdownModule, "loadBreakdown").mockRejectedValue(
+    new Error("No breakdown."),
+  );
+  cleanup();
+  const failed = renderBreakdown("Features");
+  await within(failed).findByText("Could not read this breakdown");
+  expect(failed.querySelector(".ui-panel-footer")).toBeNull();
+});
+
+it.each([
+  { matching: 0, name: "none match" },
+  { matching: 82, name: "draws match" },
+])(
+  "splits Natural play into its own panels when $name",
+  async ({ matching }) => {
+    vi.spyOn(breakdownModule, "loadBreakdown").mockResolvedValue(
+      makeBreakdown("middle"),
+    );
+    vi.spyOn(breakdownModule, "loadComparison").mockResolvedValue({
+      repeat: { observed: matching ? 4100 : null, current: 3300 },
+      matching,
+      attempted: 1024,
+      minimumMatches: 30,
+      rows: matching
+        ? [
+            {
+              family: "multiline",
+              label: "multiline",
+              observed: 10,
+              current: 1,
+            },
+          ]
+        : [],
+      evaluatorUnclassified: 0,
+      ledgerTruncated: 0,
+      unallocatable: 0,
+      retainedTruncated: 0,
+    } as unknown as Awaited<ReturnType<typeof breakdownModule.loadComparison>>);
+    const stage = renderBreakdown(
+      "Pool Diversity",
+      { poolView: "natural" },
+      cap,
+    );
+    const user = userEvent.setup();
+    const before = await screen.findByRole("button", {
+      name: "Compare natural draws",
+    });
+    expect(await lastFooter(stage)).toHaveTextContent(sharedLine);
+    await user.click(before);
+    await within(stage).findByText("Natural matches");
+    const figures = stage.querySelector(".breakdown-natural-figures")!;
+    const footer = figures.querySelector(".ui-panel-footer");
+    expect(footer).toHaveTextContent(
+      "The first two figures are the chance that two draws show the same experience within this payout. Natural figures are estimates.",
+    );
+    expect(figures).not.toHaveClass("breakdown-panel");
+    if (matching) {
+      expect(footer).not.toHaveTextContent(sharedLine);
+      const last = await lastFooter(stage);
+      expect(last).toHaveTextContent(
+        "The characteristics overlap, so they do not add up.",
+      );
+      expect(last).toHaveTextContent(sharedLine);
+    } else {
+      expect(footer).toHaveTextContent(sharedLine);
+      expect(stage).not.toHaveTextContent("characteristics overlap");
+    }
+  },
+);
+
+it("opens an exact fraction and an identifier by mouse, Enter and Space", async () => {
+  vi.spyOn(breakdownModule, "loadBreakdown").mockResolvedValue(featureReport());
+  renderBreakdown("Features", {
+    selectedFeature: JSON.stringify(["base", "free-spins"]),
+  });
+  const user = userEvent.setup();
+  const inspector = screen.getByRole("complementary", { name: "Inspector" });
+  const toggle = await within(inspector).findByRole("button", {
+    name: "Free Spins, identifier",
+  });
+  expect(within(inspector).queryByText("base › free-spins")).toBeNull();
+  await user.click(toggle);
+  expect(within(inspector).getByText("base › free-spins")).toBeVisible();
+  toggle.focus();
+  await user.keyboard("{Enter}");
+  expect(within(inspector).queryByText("base › free-spins")).toBeNull();
+  await user.keyboard(" ");
+  expect(within(inspector).getByText("base › free-spins")).toBeVisible();
+
+  const exact = within(inspector).getAllByRole("button", {
+    name: "0.00, rounded from a nonzero value, exact fraction",
+  })[0]!;
+  // The figure is text beside its button, on one line with it.
+  expect(exact.parentElement).toHaveClass("breakdown-exact");
+  expect(exact.parentElement).toHaveTextContent(/^0\.00\*$/u);
+  await user.click(exact);
+  expect(within(exact.parentElement!).getByText("1/250")).toBeVisible();
+  exact.focus();
+  await user.keyboard("{Enter}");
+  expect(within(exact.parentElement!).queryByText("1/250")).toBeNull();
+  await user.keyboard(" ");
+  expect(within(exact.parentElement!).getByText("1/250")).toBeVisible();
 });
