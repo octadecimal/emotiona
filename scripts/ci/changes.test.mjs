@@ -511,7 +511,7 @@ const pushRun = (id, sha, jobs, overrides = {}) => ({
 // GitHub, filter=latest returns only the jobs of a run's latest attempt.
 function answerGitHub(url, runs) {
   const { pathname, searchParams } = new URL(url, 'http://localhost');
-  const prefix = '/repos/octadecimal/emotiona/actions';
+  const prefix = '/repos/octadecimal/slotbench/actions';
   if (pathname === `${prefix}/runs/${CURRENT_RUN}`) return { id: CURRENT_RUN, workflow_id: WORKFLOW };
   const size = Number(searchParams.get('per_page'));
   const start = (Number(searchParams.get('page')) - 1) * size;
@@ -533,7 +533,7 @@ function answerGitHub(url, runs) {
 }
 
 const apiEnv = {
-  GITHUB_API_URL: 'http://localhost', GITHUB_REPOSITORY: 'octadecimal/emotiona',
+  GITHUB_API_URL: 'http://localhost', GITHUB_REPOSITORY: 'octadecimal/slotbench',
   GITHUB_RUN_ID: String(CURRENT_RUN), GH_TOKEN: 'test-token',
 };
 
@@ -905,7 +905,7 @@ test('with the version rule on, only a counted push releases, and documents keep
       pushRun(41, a, [passed('check'), passed('release'), ended('deploy_dev', 'failure')], { status: 'completed' }),
       ...Array.from({ length: 150 }, (_, index) => pushRun(100 + index, 'c'.repeat(40), [passed('check')], { status: 'completed' })),
     ];
-    const link = `App change ${a} is not live yet; dev runs ${move}. Re-run its CI run to deploy it: https://github.test/octadecimal/emotiona/actions/runs/41`;
+    const link = `App change ${a} is not live yet; dev runs ${move}. Re-run its CI run to deploy it: https://github.test/octadecimal/slotbench/actions/runs/41`;
     commit({ 'README.md': 'four\n' });
     let result = await classify();
     expectFlags(result, {
@@ -996,7 +996,7 @@ printf '{"status":"ok","release":"${live}"}'\n`);
     writeFileSync(output, '');
     const result = spawnSync(bash, ['-c', 'PATH="$(cd "$STUB_DIR/bin" && pwd):$PATH" exec bash "$1" current', 'bash', deploy], { encoding: 'utf8', env: {
       ...process.env, STUB_DIR: dir.replaceAll('\\', '/'),
-      DEPLOY_INSTANCE: 'dev', GITHUB_SHA: sha, GITHUB_REPOSITORY: 'octadecimal/emotiona', GITHUB_RUN_ID: '900',
+      DEPLOY_INSTANCE: 'dev', GITHUB_SHA: sha, GITHUB_REPOSITORY: 'octadecimal/slotbench', GITHUB_RUN_ID: '900',
       GITHUB_OUTPUT: output.replaceAll('\\', '/'), ...env,
     } });
     assert.equal(result.status, 0, result.stderr);

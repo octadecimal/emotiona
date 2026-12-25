@@ -2,7 +2,7 @@ import { useId, useState } from "react";
 import type { ReleaseEntry } from "./snapshot";
 import "./release-history.css";
 
-const repository = "https://github.com/octadecimal/emotiona";
+const repository = "https://github.com/octadecimal/slotbench";
 const dateFormat = new Intl.DateTimeFormat("en-US", {
   month: "short",
   day: "numeric",

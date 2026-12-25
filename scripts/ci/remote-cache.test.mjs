@@ -98,14 +98,14 @@ async function run(dir, env = {}, args = [], target = "probe:check") {
 const claims = {
   iss: "https://token.actions.githubusercontent.com",
   aud: "emotiona-nx-cache",
-  repository: "octadecimal/emotiona",
+  repository: "octadecimal/slotbench",
   repository_id: "123456789",
   event_name: "push",
   ref: "refs/heads/main",
   ref_type: "branch",
   ref_protected: "true",
-  workflow_ref: "octadecimal/emotiona/.github/workflows/ci.yml@refs/heads/main",
-  job_workflow_ref: "octadecimal/emotiona/.github/workflows/ci.yml@refs/heads/main",
+  workflow_ref: "octadecimal/slotbench/.github/workflows/ci.yml@refs/heads/main",
+  job_workflow_ref: "octadecimal/slotbench/.github/workflows/ci.yml@refs/heads/main",
 };
 
 async function identity(t) {
@@ -139,7 +139,7 @@ async function identity(t) {
       ACTIONS_ID_TOKEN_REQUEST_URL: `${issuer}/token?original=1`,
       ACTIONS_ID_TOKEN_REQUEST_TOKEN: "test-request",
       GITHUB_EVENT_NAME: "push",
-      GITHUB_REPOSITORY: "octadecimal/emotiona",
+      GITHUB_REPOSITORY: "octadecimal/slotbench",
       GITHUB_REF: "refs/heads/main",
       GITHUB_REF_PROTECTED: "true",
     },
@@ -218,12 +218,12 @@ test("only a verified protected main push from the approved workflow can access 
   for (const invalid of [
     { event_name: "pull_request" },
     { event_name: "pull_request_target" },
-    { repository: "fork/emotiona" },
+    { repository: "fork/slotbench" },
     { repository_id: "555" },
     { ref: "refs/heads/example" },
     { ref_protected: "false" },
     { ref_protected: undefined },
-    { workflow_ref: "octadecimal/emotiona/.github/workflows/other.yml@refs/heads/main" },
+    { workflow_ref: "octadecimal/slotbench/.github/workflows/other.yml@refs/heads/main" },
     { job_workflow_ref: "another/repo/.github/workflows/ci.yml@refs/heads/main" },
     { iss: "https://example.invalid" },
     { aud: "another-service" },

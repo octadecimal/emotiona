@@ -3,7 +3,7 @@ import { github, isPr, isSha, MetadataLag, retry, type MergedPull, type Wait } f
 import { git, versionStates } from './rule.ts';
 
 const rootSha = 'df01c60a851f1d7dfe1898c0db484e25236be76c';
-const defaultRepository = 'octadecimal/emotiona';
+const defaultRepository = 'octadecimal/slotbench';
 const historicalPrs = new Map([
   ['74f783d37b555cb3034e1a385a5ef70022eaad77', 1],
   ['971d0faca70eb05560ce7ea3a7ea8cf3dab1d957', 2],

@@ -7,7 +7,7 @@ test('only configured protected main pushes in Emotiona select the trusted works
   const trusted = {
     CACHE_CONFIGURED: 'true',
     GITHUB_EVENT_NAME: 'push',
-    GITHUB_REPOSITORY: 'octadecimal/emotiona',
+    GITHUB_REPOSITORY: 'octadecimal/slotbench',
     GITHUB_REF: 'refs/heads/main',
     GITHUB_REF_PROTECTED: 'true',
   };

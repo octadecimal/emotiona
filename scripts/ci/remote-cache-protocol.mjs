@@ -1,7 +1,7 @@
 import { gunzipSync } from "node:zlib";
 
 export const audience = "emotiona-nx-cache";
-export const repository = "octadecimal/emotiona";
+export const repository = "octadecimal/slotbench";
 export const mainRef = "refs/heads/main";
 export const hashPattern = /^(?:0|[1-9][0-9]{0,19})$/;
 export const maxArtifactBytes = 1024 * 1024;

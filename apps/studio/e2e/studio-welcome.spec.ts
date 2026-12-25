@@ -112,7 +112,7 @@ test("keeps Welcome actions usable on phones and wide desktops", async ({
     footer.getByRole("link", { name: "Noncommercial License" }),
   ).toHaveAttribute(
     "href",
-    "https://github.com/octadecimal/emotiona/blob/main/LICENSE",
+    "https://github.com/octadecimal/slotbench/blob/main/LICENSE",
   );
   await expect(
     footer.getByRole("link", { name: /Built with\s*Upshot/u }),
