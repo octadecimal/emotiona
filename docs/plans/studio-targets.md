@@ -67,7 +67,7 @@ Rules:
 
 - Bind natural support and replay evidence to the resolved math, execution versions and cap. Enumerate tractable stop spaces and use conservative discrete bounds elsewhere. Distinguish impossible, unsearched and exhausted outcomes.
 - Freeze an exact allocation only when each share is explicit or the range remainder has eligible keys that can satisfy its constraints. Preserve all eligible keys at interior means and count only positive-weight keys toward coverage and diversity. Track whole-range and remainder requirements independently.
-- A plausible explicit payout can enter discovery before replay coverage exists. Export still requires coverage and pool verification. The preview performs no seed search and clears prior checks when game math or the valid allocation changes.
+- A plausible explicit payout can enter discovery before replay coverage exists. Export still requires coverage and pool verification. The preview performs no seed search and stops showing a check when game math or the valid allocation changes. [Desktop UX slice 17](studio-desktop-ux.md#slice-17-feasibility-beside-continue) shows it again when Undo or Redo returns to the checked game and mix.
 
 ### Slice 4: Feature and pattern partitions
 
