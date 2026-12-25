@@ -410,7 +410,7 @@ A newly opened round selects its first revealed grid. An event without a grid sa
 
 ### Slice 23: Stage marks backed by evidence
 
-- **Status:** merged in #0000
+- **Status:** merged in #597
 - **Merge:** on green
 
 A stage tick now says what Studio can prove about the current draft, and a visit alone never earns one. When there is no tick, the open rail shows a short note, and the tooltip and description give the full reason. A passed Optimize without a candidate shows a dash. Phones draw the tick or dash as a 14px badge on the stage icon and carry the reason in the description.
