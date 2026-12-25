@@ -249,9 +249,12 @@ pushes get a version:
 An uncounted push cannot pick up a deploy that an earlier push missed. Instead,
 `scripts/ci/undeployed.mjs` compares the live release with the newest commit that has a
 version. If that commit is not live, the run warns and links the commit's CI run.
-Re-run that run to deploy it, or let the next app change carry it along. Rule B still
-finds the live release after a long series of uncounted pushes, because it keeps
-paging until it finds a marker or reaches the limits below.
+Re-run that run to deploy it, or let the next app change carry it along.
+
+After a long series of uncounted pushes, Rule B may find no marker, because it stops
+once it has read 100 other runs. The health cross-check then decides whether the live
+release is newer. If health cannot be read either, the job goes ahead, and the
+server-side ordering guard refuses an older release.
 
 Any other push to `main` skips only the Rust checks in the workspace job, and only
 when Rust is known to match the live release. `changes.sh` sets
@@ -286,8 +289,10 @@ as soon as the next run was last updated before that time, because a run cannot
 hold a marker that completed after its own last update. A rerun that activated
 later wins by time, even when its run is older. If the latest-activated commit
 is not also the newest commit among the markers seen, the job prints a warning
-and still goes by activation time. With no marker at all (expected only before
-the first activation) the job deploys and says so.
+and still goes by activation time. With no marker in the runs it read, the job says
+so and relies on the health cross-check and the server-side ordering guard below.
+That is expected before the first activation, and after 100 or more runs that
+activated nothing.
 
 If the active commit is ahead of ours, the job skips with
 `Skipping <sha>: the active release <sha2> is newer.` Equal or behind: deploy.

@@ -892,7 +892,8 @@ test('with the version rule on, only a counted push releases, and documents keep
     commit({ 'README.md': 'three\n' });
     expectFlags(await classify(), { docs_only: 'false', version_state: 'off' }, 'documents over an outstanding deploy, rule off');
 
-    const rule = readFileSync(resolve('scripts/release/fixtures/release-rule.json'), 'utf8');
+    // A Windows checkout can have CRLF line endings, which changes.sh rejects as trailing whitespace.
+    const rule = readFileSync(resolve('scripts/release/fixtures/release-rule.json'), 'utf8').replaceAll('\r\n', '\n');
     const move = commit({ [rulePath]: rule, 'apps/emotiona/runtime-packages.json': '[]\n' });
     expectFlags(await classify(), { docs_only: 'false', version_state: 'counted', packages_changed: 'true' }, 'the commit that adds the rule');
 
@@ -964,7 +965,11 @@ test('with the version rule on, only a counted push releases, and documents keep
 });
 
 // Pushes that add no version run no deploy job, so the last activation can be older than
-// the 100 runs that deploy.sh reads. The live release then decides.
+// the 100 runs that deploy.sh reads. The live release then decides. If that can't be read
+// either, the run goes ahead, and the server refuses an older release with exit 66. These
+// cases cover that refusal:
+// - case_ordering_guard_refuses_older_and_preserves_on_failure in deploy/vps/test-activate-release.sh
+// - "order: server refuses older release (exit 66) skips cleanly with warning" in deploy/ci/test-deploy.sh
 test('deploy order holds after more than 100 runs without a deploy', () => {
   const dir = mkdtempSync(join(tmpdir(), 'ci-deploy-order-'));
   const bin = join(dir, 'bin');
@@ -983,24 +988,29 @@ test('deploy order holds after more than 100 runs without a deploy', () => {
   *) echo "unexpected request $2" >&2; exit 1 ;;
 esac
 `);
-  stub('curl', `printf '{"status":"ok","release":"${live}"}'\n`);
+  stub('curl', `[[ -z "\${HEALTH_DOWN:-}" ]] || exit 22
+printf '{"status":"ok","release":"${live}"}'\n`);
   const output = join(dir, 'output');
   const deploy = resolve('deploy/ci/deploy.sh').replaceAll('\\', '/');
-  const checkOrder = (sha) => {
+  const checkOrder = (sha, env = {}) => {
     writeFileSync(output, '');
     const result = spawnSync(bash, ['-c', 'PATH="$(cd "$STUB_DIR/bin" && pwd):$PATH" exec bash "$1" current', 'bash', deploy], { encoding: 'utf8', env: {
       ...process.env, STUB_DIR: dir.replaceAll('\\', '/'),
       DEPLOY_INSTANCE: 'dev', GITHUB_SHA: sha, GITHUB_REPOSITORY: 'octadecimal/emotiona', GITHUB_RUN_ID: '900',
-      GITHUB_OUTPUT: output.replaceAll('\\', '/'),
+      GITHUB_OUTPUT: output.replaceAll('\\', '/'), ...env,
     } });
     assert.equal(result.status, 0, result.stderr);
-    return { log: result.stdout, output: readFileSync(output, 'utf8') };
+    return { log: result.stdout, warnings: result.stderr, output: readFileSync(output, 'utf8') };
   };
   try {
     assert.equal(checkOrder(current).output, 'ok=true\n', 'a newer app change deploys');
     const skipped = checkOrder(older);
     assert.equal(skipped.output, '', 'an older app change never replaces the live release');
     assert.match(skipped.log, new RegExp(`the active release ${live} is newer`));
+    const unknown = checkOrder(older, { HEALTH_DOWN: '1' });
+    assert.equal(unknown.output, 'ok=true\n', 'with no marker and no live release, only the server can refuse an older one');
+    assert.match(unknown.log, /No earlier activation found in the recent runs/);
+    assert.match(unknown.warnings, /::warning::Cannot read the release from/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
