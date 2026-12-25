@@ -10,7 +10,7 @@ Slice 1 merged in #154. Slices 2–5 were paused on December 15, 2026 and retire
 
 ## Why
 
-The [sample](../../apps/studio/src/tour/Sample.tsx) currently generates runs, starts the search, seeks playback and selects results as cards open. A visitor can finish without doing any of that work. The [guide](../../apps/studio/src/tour/Guide.tsx) groups everything after the introduction under Midnight Valley, making an individual lesson hard to find again.
+The [sample](../../apps/emotiona/studio/src/tour/Sample.tsx) currently generates runs, starts the search, seeks playback and selects results as cards open. A visitor can finish without doing any of that work. The [guide](../../apps/emotiona/studio/src/tour/Guide.tsx) groups everything after the introduction under Midnight Valley, making an individual lesson hard to find again.
 
 Keep one story across three experiments. Better odds fill the fixed pool. A better Symbols forecast leaves the observed count unchanged. A better Reel Strips forecast takes longer in the test. Together they show why a prediction needs a run.
 
@@ -44,7 +44,7 @@ Use one ordered catalog for the menu, progress, scene selection and section boun
 
 - The workspace icon opens a menu with **Take the full tour**, a divider and the six numbered titles. Follow the adjacent account menu's keyboard conventions. Escape dismisses the menu and returns focus to the icon. Opening the menu alone leaves Studio active.
 - A launch from Welcome or the menu starts a fresh visit. Continue changes the section and Back boundary within that visit. Preserve its sample runs across section changes. Display “Section 6 of 6 · Check, keep and share” and a separate local prompt count and progress bar, for example “3 of 6”. Count actual prompts, including individual details. A single-section visit keeps its original number. Wrap long titles at phone widths.
-- On entering section 6, reuse the visit's short run and its improved variant, including their identities and source link, even after sections 4 and 5. For each missing run only, generate the corresponding tight or variant-g32 [example specification](../../apps/studio/src/tour/keeping/files.ts) through the current service, short first. Validate each result and link the variant's sourceRunId to the short run so the [workspace](../../apps/studio/src/workspace.tsx) can distinguish two 110,000-draw runs. Keep a successful short run on retry. Never replay earlier UI steps, start a search or generate the 500,000-draw reference for this shortcut.
+- On entering section 6, reuse the visit's short run and its improved variant, including their identities and source link, even after sections 4 and 5. For each missing run only, generate the corresponding tight or variant-g32 [example specification](../../apps/emotiona/studio/src/tour/keeping/files.ts) through the current service, short first. Validate each result and link the variant's sourceRunId to the short run so the [workspace](../../apps/emotiona/studio/src/workspace.tsx) can distinguish two 110,000-draw runs. Keep a successful short run on retry. Never replay earlier UI steps, start a search or generate the 500,000-draw reference for this shortcut.
 - Full mode crosses boundaries in both directions and ends on the improved sample's Checks with Return to studio, Help and Explore Solar Ridge guidance. Standalone Finish returns directly to the launcher. Continue starts the next section in standalone mode, with a new Back boundary. Section 6 offers Finish only. No exit from an early section should create a run just to show Checks.
 
 ### Exercises and history
@@ -109,7 +109,7 @@ Retired on 2026-12-17. Picked on 2026-12-15, paused the same day, and never ship
 3. Raise Cherry from 10 to 11. Confirm the estimate falls to 265 with unchanged quotas. Generate the recorded variant and show both tests kept 17.
 4. Switch the baseline to the same study's Fixed Payouts run. Confirm it kept all 20. Keep this comparison separate from the larger section 3 pool.
 
-**Verify** Restrict controls to recorded inputs. Check grid identity, stakes, award cells, quotas, baseline selection, skip and reset in the full guide. Reproduce results in the [Symbols service journey](../../apps/studio/e2e/tour-symbols-service.spec.ts).
+**Verify** Restrict controls to recorded inputs. Check grid identity, stakes, award cells, quotas, baseline selection, skip and reset in the full guide. Reproduce results in the [Symbols service journey](../../apps/emotiona/studio/e2e/tour-symbols-service.spec.ts).
 
 ### Slice 4: Move a reel stop and test the prediction
 
@@ -126,7 +126,7 @@ Retired on 2026-12-17. Picked on 2026-12-15, paused the same day, and never ship
 2. Open seed 48,365 from the grouped source run. Confirm a 1× win and Reel 2 wrapping from stop 3 to stop 0.
 3. Optimize strip order. Show the recorded estimate improving from seven draws to six for four planned wins. Generate the recorded variant. Compare its actual fill at draw ten with the source at six. Read why the forecast needed a test.
 
-**Verify** Limit the guided move to the supported arrangement, with no drag requirement. Test reset, skipped reorder, Back from Compare and correct source identity. Reproduce the forecasts, detail, search and comparison in the [Reel Strips service journey](../../apps/studio/e2e/tour-reels-service.spec.ts).
+**Verify** Limit the guided move to the supported arrangement, with no drag requirement. Test reset, skipped reorder, Back from Compare and correct source identity. Reproduce the forecasts, detail, search and comparison in the [Reel Strips service journey](../../apps/emotiona/studio/e2e/tour-reels-service.spec.ts).
 
 ### Slice 5: Practise the concepts and verify a finished pool
 
@@ -148,6 +148,6 @@ Retired on 2026-12-17. Picked on 2026-12-15, paused the same day, and never ship
 
 ## Acceptance across slices
 
-Extend the [Studio tour journey](../../apps/studio/e2e/tour.spec.ts) as each slice lands. Run the affected desktop and phone journeys and the repository checks for each implementation. At final integration walk all six sections in order, launch each independently, skip every exercise and repeat a mixed path with Back and Try again. Confirm matching subsequent sample states and no false completion messages.
+Extend the [Studio tour journey](../../apps/emotiona/studio/e2e/tour.spec.ts) as each slice lands. Run the affected desktop and phone journeys and the repository checks for each implementation. At final integration walk all six sections in order, launch each independently, skip every exercise and repeat a mixed path with Back and Try again. Confirm matching subsequent sample states and no false completion messages.
 
 Verify keyboard-only and touch use at 320 × 640, including reduced motion, a visible focus indicator, 44 px action targets, accessible status announcements and reachable Back and Skip controls. Keep the highlighted evidence readable with the card. Suppress automatic motion and retain explicit playback controls. Check exit and restoration from Welcome, a paused personal workspace and a public reader. Measure the full journey against a six-to-eight-minute pacing target without imposing a timer.

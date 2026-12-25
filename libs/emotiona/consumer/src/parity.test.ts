@@ -18,11 +18,8 @@ import {
   type VerificationStageName,
 } from "./index.js";
 
-const REPO_ROOT = resolve(import.meta.dirname, "../../..");
-const FIXTURES_DIR = resolve(
-  REPO_ROOT,
-  "crates/emotiona-export/tests/fixtures",
-);
+const REPO_ROOT = resolve(import.meta.dirname, "../../../..");
+const FIXTURES_DIR = resolve(REPO_ROOT, "libs/emotiona/export/tests/fixtures");
 const PARITY_MANIFEST_PATH = resolve(FIXTURES_DIR, "parity-manifest.json");
 
 interface ParityShare {

@@ -103,7 +103,7 @@ type Bytes = Vec<u8>;
 
 fn cyclic_lines() -> Value {
     serde_json::from_str(include_str!(
-        "../../emotiona-contract/tests/fixtures/seeded-lines-v1.json"
+        "../../contract/tests/fixtures/seeded-lines-v1.json"
     ))
     .unwrap()
 }
@@ -287,7 +287,7 @@ fn a_saturated_prefix_spanning_chunks_returns_the_selected_round() {
 fn records_filling_the_chunk_byte_budget_verify_identically() {
     // Long free-spin rounds reach the byte budget well before 256 records.
     let mut draft: Value = serde_json::from_str(include_str!(
-        "../../emotiona-contract/tests/fixtures/free-spins-v5.json"
+        "../../contract/tests/fixtures/free-spins-v5.json"
     ))
     .unwrap();
     draft["freeSpins"]["initialSpins"] = json!(90);

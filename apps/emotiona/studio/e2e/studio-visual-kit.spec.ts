@@ -16,7 +16,7 @@ import {
   projectRoundTimeline,
   verifyArchive,
   type VerifiedRunArchive,
-} from "../../../packages/emotiona-consumer/src/index";
+} from "../../../../libs/emotiona/consumer/src/index";
 import {
   closePhonePanelSheet,
   isPhoneViewport,
@@ -61,7 +61,7 @@ function fixtureImage(mimeType: string, name: string): ImageFile {
     readFileSync(
       resolve(
         import.meta.dirname,
-        "../../../crates/emotiona-export/tests/fixtures/run-v9-visual-kit.tar",
+        "../../../../libs/emotiona/export/tests/fixtures/run-v9-visual-kit.tar",
       ),
     ),
   );

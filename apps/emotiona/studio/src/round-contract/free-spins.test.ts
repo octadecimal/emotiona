@@ -1,11 +1,11 @@
-import identity from "../../../../crates/emotiona-contract/tests/fixtures/free-spins-v5-identity.json";
+import identity from "../../../../../libs/emotiona/contract/tests/fixtures/free-spins-v5-identity.json";
 import { decodeLinesDraft, linesAuthoringJson } from "../model/lines-draft";
 import { orchardLines } from "../model/lines-starter";
 import { fullLayout } from "./topology";
 import { classicWinRules } from "./win-rules";
 import { webcrypto } from "node:crypto";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import fixture from "../../../../crates/emotiona-contract/tests/fixtures/free-spins-v5.json";
+import fixture from "../../../../../libs/emotiona/contract/tests/fixtures/free-spins-v5.json";
 import { resolveLines } from "./resolution";
 
 beforeEach(() => vi.stubGlobal("crypto", webcrypto));

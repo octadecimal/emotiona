@@ -7,7 +7,7 @@ import { build } from "vite";
 import type { Manifest } from "vite";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
-const REPO_ROOT = resolve(import.meta.dirname, "../../../..").replaceAll(
+const REPO_ROOT = resolve(import.meta.dirname, "../../../../..").replaceAll(
   "\\",
   "/",
 );
@@ -120,7 +120,7 @@ describe("index.html first load", () => {
     );
 
     // Without these the checks below would pass on an empty closure.
-    expect(modules).toContain("apps/studio/src/studio/shell.tsx");
+    expect(modules).toContain("apps/emotiona/studio/src/studio/shell.tsx");
     expect(total(".css")).toBeGreaterThan(0);
 
     expect(modules.filter((id) => STUDIO_ON_DEMAND_PATTERN.test(id))).toEqual(

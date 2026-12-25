@@ -6,7 +6,7 @@
 
 1. [Product specification](product.md) defines the one-game workflow, checks, deterministic math and three reference runs.
 2. [Visual and interaction guide](style-guide.md) shows the reviewed Overview, Playback and tour screens, with layout, color, typography, accessibility and motion rules.
-3. [Solar Ridge plan](../plans/solar-ridge.md) guides implementation after authorization. The [historical implementation proposal](implementation-plan.md) records the original seven stages, ownership, contracts and verification.
+3. [Solar Ridge plan](../../plans/solar-ridge.md) guides implementation after authorization. The [historical implementation proposal](implementation-plan.md) records the original seven stages, ownership, contracts and verification.
 4. [Reference data](reference/runs.json) supplies exact generator thresholds, counts, payout totals, fill points and shuffled seed samples. Use it to check an independent implementation.
 
 ## What to preserve

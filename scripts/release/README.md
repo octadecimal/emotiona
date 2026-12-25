@@ -131,5 +131,5 @@ build against an existing executable `target/release/emotiona-api`.
 
 `smoke_plan_request` in `smoke.sh` signs in through `POST /api/auth/login`
 (with a same-origin `Origin` header) and sends the session cookie it gets back
-with the plan request. It reads `docs/solar-ridge/service/examples.json`, or the file named
+with the plan request. It reads `docs/emotiona/solar-ridge/service/examples.json`, or the file named
 by `EMOTIONA_SMOKE_EXAMPLES`.

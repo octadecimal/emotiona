@@ -15,7 +15,7 @@ import type {
 import { maxVisualKitAssets } from "./client";
 
 // Decoded artwork per game, as `MAX_GAME_ASSET_BYTES` caps it in
-// `crates/emotiona-export/src/visual_kit/types.rs`.
+// `libs/emotiona/export/src/visual_kit/types.rs`.
 const maxVisualKitBytes = 4_194_304;
 
 export interface ParSheetAsset {

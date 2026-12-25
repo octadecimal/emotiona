@@ -45,9 +45,9 @@ The linked Draft 1 files preserve the exact review copies, including their origi
 
 ## Choices and scope
 
-Choices in gated slices remain open for review. Decision references without the desktop qualifier refer to the [Studio redesign](studio-redesign.md#decisions). Keep the [style guide](../studio-design/style-guide.md), [game editing model](../studio-design/game.md), [math and export rules](../studio-design/math.md) and [revision guarantees](../studio-design/revisions.md) unless the owner explicitly resolves a conflict. Amend affected guidance with the approved change.
+Choices in gated slices remain open for review. Decision references without the desktop qualifier refer to the [Studio redesign](studio-redesign.md#decisions). Keep the [style guide](../emotiona/studio-design/style-guide.md), [game editing model](../emotiona/studio-design/game.md), [math and export rules](../emotiona/studio-design/math.md) and [revision guarantees](../emotiona/studio-design/revisions.md) unless the owner explicitly resolves a conflict. Amend affected guidance with the approved change.
 
-- Prefer shared controls with adoption at the named sites. A global restyle would also change sign-in and the verifier. Screen-by-screen variants would perpetuate the current inconsistencies. Keep tokens and public classes in `styles.css`, shared Studio controls in `stage-kit`, data in the owning model or client and assembly in `studio`. Respect [module layers](../../apps/studio/module-layers.mjs), including CSS-only reuse below the shared controls.
+- Prefer shared controls with adoption at the named sites. A global restyle would also change sign-in and the verifier. Screen-by-screen variants would perpetuate the current inconsistencies. Keep tokens and public classes in `styles.css`, shared Studio controls in `stage-kit`, data in the owning model or client and assembly in `studio`. Respect [module layers](../../apps/emotiona/studio/module-layers.mjs), including CSS-only reuse below the shared controls.
 - Slices 1–26 cover desktop Studio. Phone, keyboard-only use, live tour playback, Accounts, the offline verifier and the four showcase starters were outside the critique. Check affected paths for regressions. No general redesign of these surfaces, new gameplay, symbol creation, flow canvas redesign, payout changes, search algorithm changes or archive changes. Any required expansion returns for a separate decision.
 - Slices 27–32 add saving, sharing and the live tour, and cover their 390px states too. They stay in this plan because they change rules that slices 4, 5, 8 and 22 own. They add no save-first step, no results in links and no tour steps.
 - Text marked **Proposed** in slices 27–32 is a choice the owner has not made separately. In an ungated slice, merging this plan approves it. In a gated slice, the mockup review settles it.
@@ -82,7 +82,7 @@ Only `Depends on` expresses a required prior merge. Each slice owns its named be
 
 ## Checks
 
-Each **Verify** adds to these checks. Browser names below abbreviate [Studio specs](../../apps/studio/e2e/) as `studio-<name>.spec.ts` unless written in full.
+Each **Verify** adds to these checks. Browser names below abbreviate [Studio specs](../../apps/emotiona/studio/e2e/) as `studio-<name>.spec.ts` unless written in full.
 
 - Reproduce behavior in focused tests before changing it. Run `corepack pnpm check` and affected `corepack pnpm exec nx run studio:e2e -- <spec>` journeys, including `tour` for moved targets. Check undo, redo, save and reopen for edits. Keep draft, pending, permission, error, tour sandbox and reduced-motion behavior intact.
 - Compare approved frames at matching widths and states. Check 1280×720, 1440×900 and 1920×1080 for clipping and alignment, both rail widths, and 390px for regressions. Check focus, keyboard operation, labels, contrast and non-colour cues. Use Rules 1–7, shared controls, spacing and type roles. Document new patterns in the guide.
@@ -267,7 +267,7 @@ Rules:
 - **Status:** merged in #600
 - **Merge:** on green
 
-A confirmed empty library leads Home with templates and the tour. Every other state shows saved games first at full width, with load errors in the list's place. The [style guide](../studio-design/style-guide.md#rows) describes the result.
+A confirmed empty library leads Home with templates and the tour. Every other state shows saved games first at full width, with load errors in the list's place. The [style guide](../emotiona/studio-design/style-guide.md#rows) describes the result.
 
 Rules:
 
@@ -383,9 +383,9 @@ Rules:
 
 Rules for later slices:
 
-- [The host](../../apps/studio/src/studio/host.tsx) alone writes stage and section entries, through [`studio/route.ts`](../../apps/studio/src/studio/route.ts). Change sections with their registry’s `select`. A new section needs only a stable ID.
-- Send a section change nobody asked for through [`changeSectionAutomatically`](../../apps/studio/src/model/automatic-section.ts), so it replaces the entry.
-- Loading or creating a game for a choice on Home takes the turn’s signal and stops with it. See [`untilTurnEnds`](../../apps/studio/src/model/opening-turn.ts).
+- [The host](../../apps/emotiona/studio/src/studio/host.tsx) alone writes stage and section entries, through [`studio/route.ts`](../../apps/emotiona/studio/src/studio/route.ts). Change sections with their registry’s `select`. A new section needs only a stable ID.
+- Send a section change nobody asked for through [`changeSectionAutomatically`](../../apps/emotiona/studio/src/model/automatic-section.ts), so it replaces the entry.
+- Loading or creating a game for a choice on Home takes the turn’s signal and stops with it. See [`untilTurnEnds`](../../apps/emotiona/studio/src/model/opening-turn.ts).
 
 Known limits: entries of a draft that was closed without saving show Home, and so do an unsaved draft’s older entries after a reload. Document titles do not change.
 
@@ -424,7 +424,7 @@ Rules:
 - **Status:** merged in #599
 - **Merge:** on green
 
-At Full width from 1600px, Payout mix puts Volatility, RTP and Feasibility in a left column of at least 308px beside Planned payout mix, the Symbols library puts its header and notes beside its table, and Overview puts Payout ranges beside the planned-to-final table. Tables of rows stop at 1100px while charts, totals and toolbars keep the full width, and a paytable with many award columns grows past 1100px before its matrix scrolls. The rule is CSS, reads the window rather than the content, and changes nothing below 1600px or in Centered. The [style guide](../studio-design/style-guide.md) records it.
+At Full width from 1600px, Payout mix puts Volatility, RTP and Feasibility in a left column of at least 308px beside Planned payout mix, the Symbols library puts its header and notes beside its table, and Overview puts Payout ranges beside the planned-to-final table. Tables of rows stop at 1100px while charts, totals and toolbars keep the full width, and a paytable with many award columns grows past 1100px before its matrix scrolls. The rule is CSS, reads the window rather than the content, and changes nothing below 1600px or in Centered. The [style guide](../emotiona/studio-design/style-guide.md) records it.
 
 ### Slice 27: The first save keeps its runs
 
@@ -487,7 +487,7 @@ Rules:
 
 - The heading adds “for an earlier plan” or “for an earlier version” with the attention mark. A match reads “Matches your draft.”, and an unconfirmed or pending match keeps the checks' heading and adds a neutral row. A mismatch never blocks downloading the earlier result.
 - The main action is the first that applies: Review save conflict (Open game menu for an archived or deleted game), Review edit, Go to Generate when checks block the package, Save and download for an unsaved draft, otherwise Verify and download. Its short reason sits beside it, or above it in the phone dock.
-- Save and download fixes the run, package type and options when pressed and downloads only after the save succeeds. A failed save or check reports in the save row, the latter offering Retry download. A verification failure still [blocks the package](../studio-design/math.md#required-checks-before-download). Any edit clears the report.
+- Save and download fixes the run, package type and options when pressed and downloads only after the save succeeds. A failed save or check reports in the save row, the latter offering Retry download. A verification failure still [blocks the package](../emotiona/studio-design/math.md#required-checks-before-download). Any edit clears the report.
 - The shell passes Export a typed blocker with a callback. Only an action marked `whilePending` stays enabled during a pending edit.
 - Package, PAR sheet and Round replay show the mismatch row at the top, and the Package status panel repeats the save row without a second primary action.
 
@@ -517,7 +517,7 @@ Rules:
 
 - The Share dialog owns sharing. Saved history keeps naming, comparing and forking. The dialog says who can open the link and what it discloses before it writes anything, and canceling there changes nothing.
 - A share saves, names, makes public and shares as separate requests. A failure keeps the finished steps, and Try again or reopening the dialog resumes with the same operation and revision. While the game is public the dialog says so and offers Make private.
-- `gameTitle` and `ownerUsername` leave the server only while the revision is shared with `showOwner`. Each `setRevisionSharing` request replaces that choice, so omitting it hides both names. See [who sees a shared revision](../studio-design/revisions.md).
+- `gameTitle` and `ownerUsername` leave the server only while the revision is shared with `showOwner`. Each `setRevisionSharing` request replaces that choice, so omitting it hides both names. See [who sees a shared revision](../emotiona/studio-design/revisions.md).
 - The choice lives in a companion table, cleared by a trigger when the share changes, so the share table and schema version stay as the [previous release](../../deploy/vps/README.md) expects.
 - Earlier shares keep showing the revision name alone until the owner picks “Show names”, which shares the same link again.
 - A “Shared with you” card on Studio home replaces the banner. A revision that is not shared looks the same as one that does not exist. A copy takes the game’s name and keeps the revision name as its origin.

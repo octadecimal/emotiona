@@ -1,7 +1,7 @@
 /**
  * Exact Rust-serialization-order JSON encoders, SHA-256 identity derivation,
  * canonical executable math parsing, archive version binding, and capability rules
- * matching `crates/emotiona-contract` and `crates/emotiona-export`.
+ * matching `libs/emotiona/contract` and `libs/emotiona/export`.
  */
 
 import {

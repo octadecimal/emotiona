@@ -1,6 +1,6 @@
 # Implementation Plan · Emotiona Studio
 
-> **Historical proposal.** For implementation after authorization, follow the [Solar Ridge plan](../plans/solar-ridge.md).
+> **Historical proposal.** For implementation after authorization, follow the [Solar Ridge plan](../../plans/solar-ridge.md).
 
 **Goal** — Let a viewer create one game, explain a shortfall, test changed odds and replay the resulting pool from a file.
 

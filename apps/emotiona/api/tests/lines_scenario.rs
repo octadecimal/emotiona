@@ -10,7 +10,7 @@ const PATH: &str = "/api/studio/lines-scenario";
 fn scenario() -> Value {
     json!({
         "draft": serde_json::from_str::<Value>(include_str!(
-            "../../emotiona-contract/tests/fixtures/seeded-lines-v1.json"
+            "../../../../libs/emotiona/contract/tests/fixtures/seeded-lines-v1.json"
         )).unwrap(),
         "columns": [["a", "b", "b"], ["a", "a", "b"], ["a", "b", "b"], ["a", "b", "b"], ["a", "b", "b"]]
     })
@@ -134,7 +134,7 @@ async fn scenario_requires_json_content_type() {
 #[tokio::test]
 async fn configured_rules_use_the_same_member_gate_and_return_only_manual_evidence() {
     let fixture: Value = serde_json::from_str(include_str!(
-        "../../emotiona-contract/tests/fixtures/win-rules-v4.json"
+        "../../../../libs/emotiona/contract/tests/fixtures/win-rules-v4.json"
     ))
     .unwrap();
     let mut input = json!({

@@ -13,7 +13,7 @@ const member = process.env.EMOTIONA_E2E_AUTH_FILE;
 const list = process.argv.includes("--list");
 if (!list && (!dataDir || !staticDir || !apiBinary || !member)) {
   throw new Error(
-    "The Studio E2E needs a built API, Studio files and test accounts. Run it with `corepack pnpm nx run studio:e2e` (node e2e/run.ts), not Playwright directly.",
+    "The Studio E2E needs a built API, Studio files and test accounts. Run it with `corepack pnpm nx run emotiona-studio:e2e` (node e2e/run.ts), not Playwright directly.",
   );
 }
 
@@ -46,7 +46,7 @@ export default defineConfig({
           {
             name: "Studio API",
             command: JSON.stringify(apiBinary),
-            cwd: "../..",
+            cwd: "../../..",
             // Desktop and phone live runs may overlap on two-core CI runners.
             env: {
               EMOTIONA_ADDR: apiAddress,

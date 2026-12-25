@@ -171,8 +171,10 @@ async fn restores_symbol_inputs_and_edits_alongside_fixed_runs() {
     owner
         .ok(&router, append(&game, RUN, "fixed", 1, solar(90_000)))
         .await;
-    let examples: Vec<Value> =
-        serde_json::from_str(include_str!("../../../docs/symbol-model/v2/examples.json")).unwrap();
+    let examples: Vec<Value> = serde_json::from_str(include_str!(
+        "../../../../docs/emotiona/symbol-model/v2/examples.json"
+    ))
+    .unwrap();
     let example = |name: &str| {
         examples
             .iter()
@@ -1061,8 +1063,10 @@ fn load(game: &str, run: &str, revision: i64) -> Value {
 }
 
 fn variant() -> Value {
-    let study: Vec<Value> =
-        serde_json::from_str(include_str!("../../../docs/solar-ridge/service/study.json")).unwrap();
+    let study: Vec<Value> = serde_json::from_str(include_str!(
+        "../../../../docs/emotiona/solar-ridge/service/study.json"
+    ))
+    .unwrap();
     study
         .iter()
         .find(|case| case["name"] == "variant-g32")
@@ -1831,8 +1835,10 @@ async fn reel_run_keeps_original_playback_after_ordered_saved_edits() {
     let game = owner
         .create(&router, "create-reels", "Reel fixture", "public")
         .await;
-    let examples: Vec<Value> =
-        serde_json::from_str(include_str!("../../../docs/reel-strips/v3/examples.json")).unwrap();
+    let examples: Vec<Value> = serde_json::from_str(include_str!(
+        "../../../../docs/emotiona/reel-strips/v3/examples.json"
+    ))
+    .unwrap();
     let bundle = &examples
         .iter()
         .find(|example| example["name"] == "replay-ordered-edits")
@@ -1888,7 +1894,10 @@ async fn reel_run_keeps_original_playback_after_ordered_saved_edits() {
 }
 
 fn reel_examples() -> Vec<Value> {
-    serde_json::from_str(include_str!("../../../docs/reel-strips/v3/examples.json")).unwrap()
+    serde_json::from_str(include_str!(
+        "../../../../docs/emotiona/reel-strips/v3/examples.json"
+    ))
+    .unwrap()
 }
 
 fn named<'a>(examples: &'a [Value], name: &str) -> &'a Value {
@@ -2099,8 +2108,10 @@ async fn reel_variants_require_deliberate_same_model_links_and_keep_the_frozen_c
     owner
         .ok(&router, append(&game, UNKNOWN, "fixed-run", 1, solar(0)))
         .await;
-    let symbols: Vec<Value> =
-        serde_json::from_str(include_str!("../../../docs/symbol-model/v2/examples.json")).unwrap();
+    let symbols: Vec<Value> = serde_json::from_str(include_str!(
+        "../../../../docs/emotiona/symbol-model/v2/examples.json"
+    ))
+    .unwrap();
     let mut symbol = append(
         &game,
         SYMBOL,

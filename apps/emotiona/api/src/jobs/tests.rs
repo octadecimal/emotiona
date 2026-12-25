@@ -604,7 +604,7 @@ fn production_recovers_weighted_evidence_byte_for_byte_after_a_hard_kill() {
     let owner = store.owner("a");
     let account = account(&store.auth);
     let fixture: Value = serde_json::from_str(include_str!(
-        "../../../emotiona-contract/tests/fixtures/independent-lines.json"
+        "../../../../../libs/emotiona/contract/tests/fixtures/independent-lines.json"
     ))
     .unwrap();
     let draft = serde_json::value::to_raw_value(&fixture["authoring"]).unwrap();
@@ -670,7 +670,7 @@ fn alternating_generation_owners_keep_their_checkpoints_warm() {
     let store = Store::new();
     let auth = &store.auth;
     let fixture: Value = serde_json::from_str(include_str!(
-        "../../../emotiona-contract/tests/fixtures/independent-lines.json"
+        "../../../../../libs/emotiona/contract/tests/fixtures/independent-lines.json"
     ))
     .unwrap();
     let draft = serde_json::value::to_raw_value(&fixture["authoring"]).unwrap();
@@ -1147,7 +1147,7 @@ fn reclassifying_completed_positions_can_retain_a_previously_unweighted_seed() {
     let account = account(auth);
     // The shared reference round at ordinal zero credits 7× after the cap.
     let draft: Box<serde_json::value::RawValue> = serde_json::from_str(include_str!(
-        "../../../emotiona-contract/tests/fixtures/seeded-lines-v1.json"
+        "../../../../../libs/emotiona/contract/tests/fixtures/seeded-lines-v1.json"
     ))
     .unwrap();
     let plan = |payout: &str| {
@@ -3416,7 +3416,7 @@ async fn lines_optimizer_v2_streams_permit_free_progress_and_completes_without_w
     let router = crate::app_with_checkpoints(config, checkpoints.clone()).unwrap();
 
     let draft: serde_json::Value = serde_json::from_str(include_str!(
-        "../../../emotiona-contract/tests/fixtures/orchard-free-spins.json"
+        "../../../../../libs/emotiona/contract/tests/fixtures/orchard-free-spins.json"
     ))
     .unwrap();
     let job_id = id(901);
@@ -3601,7 +3601,7 @@ async fn lines_optimizer_v2_enforces_cancellation_fencing_and_digest_integrity()
     let router = crate::try_app(crate::Config::new(auth.clone())).unwrap();
 
     let draft: serde_json::Value = serde_json::from_str(include_str!(
-        "../../../emotiona-contract/tests/fixtures/orchard-free-spins.json"
+        "../../../../../libs/emotiona/contract/tests/fixtures/orchard-free-spins.json"
     ))
     .unwrap();
     let job_id = id(902);
@@ -3678,7 +3678,7 @@ async fn optimizer_v2_extended_real_game_genes_and_policy_run_through_worker_and
         crate::app_with_checkpoints(crate::Config::new(auth.clone()), checkpoints.clone()).unwrap();
 
     let mut draft: serde_json::Value = serde_json::from_str::<serde_json::Value>(include_str!(
-        "../../../emotiona-contract/tests/fixtures/grid-effects-v7-identity.json"
+        "../../../../../libs/emotiona/contract/tests/fixtures/grid-effects-v7-identity.json"
     ))
     .unwrap()["draft"]
         .clone();
@@ -3778,7 +3778,7 @@ async fn optimizer_v2_preserves_pre_slice2_input_bytes_and_rejects_oversized_eph
     // H1: A frozen InputV2 serialized BEFORE Slice 2 (omitting ruleAwards, ruleAwardTies,
     // ruleAwardOrder, gridCollectWeights) must still re-serialize identically and advance in evaluate_v2.
     let draft: serde_json::Value = serde_json::from_str(include_str!(
-        "../../../emotiona-contract/tests/fixtures/orchard-free-spins.json"
+        "../../../../../libs/emotiona/contract/tests/fixtures/orchard-free-spins.json"
     ))
     .unwrap();
     let draft_raw = serde_json::value::to_raw_value(&draft).unwrap();
@@ -4035,7 +4035,7 @@ async fn optimizer_v2_until_target_stop_endpoint_heartbeat_and_safety_cap() {
         crate::app_with_checkpoints(crate::Config::new(auth.clone()), checkpoints.clone()).unwrap();
 
     let draft: serde_json::Value = serde_json::from_str(include_str!(
-        "../../../emotiona-contract/tests/fixtures/orchard-free-spins.json"
+        "../../../../../libs/emotiona/contract/tests/fixtures/orchard-free-spins.json"
     ))
     .unwrap();
     let make_submission = |job_id: &str, max_seconds: u32, generations: u32| {
@@ -4911,7 +4911,7 @@ async fn job_submissions_and_followups_enforce_game_id_ownership_and_archived_gu
 
     // 2. New optimizer job targeting archived gameId -> 409 game_archived.
     let opt_draft: serde_json::Value = serde_json::from_str(include_str!(
-        "../../../emotiona-contract/tests/fixtures/orchard-free-spins.json"
+        "../../../../../libs/emotiona/contract/tests/fixtures/orchard-free-spins.json"
     ))
     .unwrap();
     let (status, body) = api_call(

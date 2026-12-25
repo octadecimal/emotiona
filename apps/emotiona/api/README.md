@@ -1,6 +1,6 @@
 # Emotiona service
 
-One binary serves the built Studio, a health check, the [v1 API](../../docs/solar-ridge/service/README.md) and [v2 symbol calculations](#symbol-calculations) on one origin.
+One binary serves the built Studio, a health check, the [v1 API](../../../docs/emotiona/solar-ridge/service/README.md) and [v2 symbol calculations](#symbol-calculations) on one origin.
 
 ## Run it
 
@@ -92,7 +92,7 @@ An account is `{"username", "role", "disabled", "createdAt", "sessions"}`. `role
 
 ## Durable generation jobs
 
-Production runs `lines-generation-v1` and `lines-optimizer-v1` in the same durable job queue. Live Generation controls are tracked in [Generation Slice 4](../../docs/plans/studio-generation.md#slice-4-live-generation).
+Production runs `lines-generation-v1` and `lines-optimizer-v1` in the same durable job queue. Live Generation controls are tracked in [Generation Slice 4](../../../docs/plans/studio-generation.md#slice-4-live-generation).
 
 | Endpoint | Behavior |
 | --- | --- |
@@ -304,7 +304,7 @@ Continuing the private game example above, send this operation in the same envel
 
 1. Expect revision 3. Inspect `detail` to see the selected run under `working.selectedRunId`. Use `runs` for summaries and `run` for the selected result. This diagnostic is 5,442 seeds short of its target.
 2. Send `replaceSwaps` with the same game, run and audience, a new operation ID, `expectedContentRevision` of 3 and `swaps` of `[{"retainedSeed":48293,"replacementSeed":138402}]`. Omit `origin` and `spec`. Each replacement takes the retained seed's exact slot. To undo, send the previous list, here `[]`, with a fresh operation ID and the latest revision.
-3. To add a variant, use `origin` of `variant` with its own spec and a `sourceRunId` in this game. To add a replay, use `origin` of `replay` with the complete [v1 bundle](../../docs/solar-ridge/service/README.md#export-and-replay) as `bundle` in place of `spec`. The game ID must match. The service verifies the exact seed order supplied by the file.
+3. To add a variant, use `origin` of `variant` with its own spec and a `sourceRunId` in this game. To add a replay, use `origin` of `replay` with the complete [v1 bundle](../../../docs/emotiona/solar-ridge/service/README.md#export-and-replay) as `bundle` in place of `spec`. The game ID must match. The service verifies the exact seed order supplied by the file.
 
 When `availability` is `available`, use the returned `run` for Playback. Apply the ordered `swaps` to its original shuffle for the edited pool. The server checks `evidence.editedOrderDigest` against SHA-256 of those edited seed IDs in sampling order, each encoded as a little-endian unsigned 32-bit integer.
 
@@ -314,7 +314,7 @@ A damaged summary can be `null` on a page. When a version is unsupported or the 
 
 Keep the games envelope at version 1. Check for `symbolDraftVersion: 1` in `GET /api/games` before saving symbol work. Without that capability, keep new symbol work in the tab and warn before leaving. Save each model's draft separately under `solar-ridge` or `symbols`. Use the same keys for `activeModel`. Drafts belong to the owner and can contain invalid field text. Plan again before generating.
 
-For a generated symbol run, add `"model": "symbols"` to the `appendRun` operation above and use the original [v2 run request](../../docs/symbol-model/v2/README.md) as `spec`. Include all algorithm versions, presentation fields, exact counts and any frozen `fitBasis`. A variant also needs its immediate same-game `sourceRunId`. Send `model` again on `replaceSwaps`, with the complete ordered list. Keep the existing v1 operation shapes for fixed payouts. Imported v2 files remain temporary.
+For a generated symbol run, add `"model": "symbols"` to the `appendRun` operation above and use the original [v2 run request](../../../docs/emotiona/symbol-model/v2/README.md) as `spec`. Include all algorithm versions, presentation fields, exact counts and any frozen `fitBasis`. A variant also needs its immediate same-game `sourceRunId`. Send `model` again on `replaceSwaps`, with the complete ordered list. Keep the existing v1 operation shapes for fixed payouts. Imported v2 files remain temporary.
 
 Symbol summaries and hydrated runs carry `model: "symbols"`, `schemaVersion: 2` and `engineVersion: 2`. The service verifies the v2 fingerprint, all five checks and digests of the submitted spec, regenerated plan and edited seed order. The order digest uses SHA-256 over big-endian unsigned 32-bit seed IDs. Use the original run for Playback and the edited order for membership. Treat unfamiliar versions as unavailable and preserve them during recovery.
 
@@ -370,7 +370,7 @@ Signed-in clients can read `GET /api/changelog` on the Studio origin. Polling th
 
 Use a same-origin fetch from Studio. The browser can omit `Origin` on a GET. If supplied, its authority must match `Host`. A supplied `Sec-Fetch-Site` must be `same-origin`, so direct address-bar navigation with `Sec-Fetch-Site: none` gets 403.
 
-The service binds the snapshot in `web/.vite/release-history.json` to the release directory resolved at startup. The first entry's SHA must match `EMOTIONA_RELEASE`. Each request also checks that `current` still selects that directory and that the [activation helper](../../deploy/vps/README.md#before-enabling-release-updates) published the exact release ID, including the artifact number.
+The service binds the snapshot in `web/.vite/release-history.json` to the release directory resolved at startup. The first entry's SHA must match `EMOTIONA_RELEASE`. Each request also checks that `current` still selects that directory and that the [activation helper](../../../deploy/vps/README.md#before-enabling-release-updates) published the exact release ID, including the artifact number.
 
 Missing or invalid history, an unverified release or a switch in progress returns 503 with `Retry-After`. Keep using the loaded build and retry later. A standalone development build has no activation marker. Public health remains available independently.
 
@@ -404,7 +404,7 @@ A request for a page or a Studio file looks up its session only when it carries 
 
 ## Symbol calculations
 
-These stateless routes use the same [session and origin checks](#sign-in) as v1. Ordinary requests allow 64 KiB and responses allow 8 MiB. A [symbol file](../../docs/symbol-model/v2/README.md#files-and-math-identity) can use up to 16 MiB as the export response or replay request.
+These stateless routes use the same [session and origin checks](#sign-in) as v1. Ordinary requests allow 64 KiB and responses allow 8 MiB. A [symbol file](../../../docs/emotiona/symbol-model/v2/README.md#files-and-math-identity) can use up to 16 MiB as the export response or replay request.
 
 | POST route | Request | Result |
 | --- | --- | --- |
@@ -422,11 +422,11 @@ Each swap replaces a currently retained seed with a discarded seed of the same e
 
 To replay an edited run, send the `export-edited` example to `export` and send its response unchanged to `replay`. The service regenerates the plan and run, applies the edits in order and verifies the file’s checks, classification, fingerprint and ordered IDs. In this example, seed 8 takes seed 1’s place in the file. Use the file’s verified order for membership and the regenerated run for Playback. Keep fixed-payout files on `/api/v1/replay`.
 
-To check a signed-in session, send the [example bodies](../../docs/symbol-model/v2/examples.json) for `fair-line-forecast`, `fair-line-plan` and `complete-with-later-discards` to their listed routes. Expect a 25% candidate hit rate, then a four-seed plan and a run that fills at draw 30 and records all 36 draws. A shortage also returns HTTP 200, with `lastFillAt` set to null.
+To check a signed-in session, send the [example bodies](../../../docs/emotiona/symbol-model/v2/examples.json) for `fair-line-forecast`, `fair-line-plan` and `complete-with-later-discards` to their listed routes. Expect a 25% candidate hit rate, then a four-seed plan and a run that fills at draw 30 and records all 36 draws. A shortage also returns HTTP 200, with `lastFillAt` set to null.
 
-For [weight search](../../docs/symbol-model/v2/math.md#weight-search-revision-1), compare the source against finalists with a non-null ordinary forecast. In `sampled-search-recheck`, trial 1 estimates 317 draws and its ordinary forecast estimates 259. Use 259 for the comparison. Send the selected spec to `plan` and `runs` to measure actual fill. Keep the first `fitBasis` and its explicit counts intact when searching again.
+For [weight search](../../../docs/emotiona/symbol-model/v2/math.md#weight-search-revision-1), compare the source against finalists with a non-null ordinary forecast. In `sampled-search-recheck`, trial 1 estimates 317 draws and its ordinary forecast estimates 259. Use 259 for the comparison. Send the selected spec to `plan` and `runs` to measure actual fill. Keep the first `fitBasis` and its explicit counts intact when searching again.
 
-For [comparison](../../docs/symbol-model/v2/README.md#search-and-comparison), use two runs from the same game. The service checks the game IDs before evaluating either run. A null quota means the return was absent from that plan. In a sampled forecast the return may still occur, as in `sampled-run-with-unseen-key`. Changes are active minus baseline. In `compare-edited-order`, a swap leaves the metrics unchanged and reduces the overlap to three of the four active seeds (75%). Matching IDs can yield different payouts.
+For [comparison](../../../docs/emotiona/symbol-model/v2/README.md#search-and-comparison), use two runs from the same game. The service checks the game IDs before evaluating either run. A null quota means the return was absent from that plan. In a sampled forecast the return may still occur, as in `sampled-run-with-unseen-key`. Changes are active minus baseline. In `compare-edited-order`, a swap leaves the metrics unchanged and reduces the overlap to three of the four active seeds (75%). Matching IDs can yield different payouts.
 
 ## Run limit
 

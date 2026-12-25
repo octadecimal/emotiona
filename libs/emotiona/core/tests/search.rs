@@ -3,7 +3,7 @@ use emotiona_core::{
     search::{SearchError, search},
 };
 
-const FIXTURE: &str = include_str!("../../../docs/solar-ridge/reference/runs.json");
+const FIXTURE: &str = include_str!("../../../../docs/emotiona/solar-ridge/reference/runs.json");
 
 fn fixture_thresholds(run: &str) -> [f64; 9] {
     let (_, run) = FIXTURE.split_once(&format!("\"{run}\"")).unwrap();

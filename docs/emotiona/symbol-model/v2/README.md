@@ -120,9 +120,9 @@ All failures return `ErrorResponse`. Branch on `error.code` and supply a recover
 Run these checks from the repository root using Python 3.11 or later in a virtual environment with the [pinned dependency](requirements.txt). Use normal assertion mode.
 
 ```sh
-python -m pip install -r docs/symbol-model/v2/requirements.txt
-python -B docs/symbol-model/v2/test_contract.py
-python -B docs/symbol-model/v2/validate.py
+python -m pip install -r docs/emotiona/symbol-model/v2/requirements.txt
+python -B docs/emotiona/symbol-model/v2/test_contract.py
+python -B docs/emotiona/symbol-model/v2/validate.py
 ```
 
 The [validator](validate.py) reads committed expectations and recomputes the exchanges with [independent arithmetic](oracle.py). It imports neither the benchmark nor the application. Its v1 comparison calculation covers the fixed, binary-exact comparison example only. The [v1 validator](../../solar-ridge/service/validate.mjs) remains authoritative for the three v1 studies. These focused checks are separate from the Nx workspace gate.

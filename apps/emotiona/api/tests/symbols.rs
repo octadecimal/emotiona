@@ -11,9 +11,10 @@ use tokio::{
     sync::oneshot,
 };
 
-const EXAMPLES: &str = include_str!("../../../docs/symbol-model/v2/examples.json");
-const VECTORS: &str = include_str!("../../../docs/symbol-model/v2/vectors.json");
-const V1_EXAMPLES: &str = include_str!("../../../docs/solar-ridge/service/examples.json");
+const EXAMPLES: &str = include_str!("../../../../docs/emotiona/symbol-model/v2/examples.json");
+const VECTORS: &str = include_str!("../../../../docs/emotiona/symbol-model/v2/vectors.json");
+const V1_EXAMPLES: &str =
+    include_str!("../../../../docs/emotiona/solar-ridge/service/examples.json");
 const WAIT: Duration = Duration::from_secs(30);
 const JSON: &str = "application/json";
 const LOCAL_ORIGIN: &str = "http://localhost";

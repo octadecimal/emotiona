@@ -13,7 +13,7 @@ import { studioRegistry } from "../studio/production";
 
 const goldenFixturePath = resolve(
   import.meta.dirname,
-  "../../../../crates/emotiona-contract/tests/fixtures/orchard-free-spins.json",
+  "../../../../../libs/emotiona/contract/tests/fixtures/orchard-free-spins.json",
 );
 
 describe("orchardFreeSpins fixture", () => {

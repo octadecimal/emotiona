@@ -7,7 +7,7 @@ use tower::ServiceExt;
 const PATH: &str = "/api/v2/compare";
 const GAME: &str = "aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa";
 const FOREIGN_GAME: &str = "bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb";
-const EXAMPLES: &str = include_str!("../../../docs/symbol-model/v2/examples.json");
+const EXAMPLES: &str = include_str!("../../../../docs/emotiona/symbol-model/v2/examples.json");
 
 fn examples() -> Vec<Value> {
     serde_json::from_str(EXAMPLES).unwrap()

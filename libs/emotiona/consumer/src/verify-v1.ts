@@ -1,6 +1,6 @@
 /**
  * Full offline verifier for `v1` (`illustrative`) consumer archives,
- * matching `crates/emotiona-export/src/{lib,wire,playback}.rs`.
+ * matching `libs/emotiona/export/src/{lib,wire,playback}.rs`.
  */
 
 import {

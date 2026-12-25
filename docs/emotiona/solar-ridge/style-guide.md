@@ -1,6 +1,6 @@
 # Emotiona Studio · Visual and interaction guide
 
-[Design packet](README.md) · [Product rules](product.md) · [Solar Ridge plan](../plans/solar-ridge.md)
+[Design packet](README.md) · [Product rules](product.md) · [Solar Ridge plan](../../plans/solar-ridge.md)
 
 **Design intent.** Start with the result, let the viewer see what changed, then let them follow a single seed all the way back to its draw. Reserve the landscape for establishing the game’s identity. Give most of the screen to the numbers.
 

@@ -1,8 +1,8 @@
 import { webcrypto } from "node:crypto";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import fixture from "../../../../crates/emotiona-contract/tests/fixtures/lines-v1.json";
-import exactCases from "../../../../crates/emotiona-contract/tests/fixtures/lines-v1-exact.json";
-import canonical from "../../../../crates/emotiona-contract/tests/fixtures/lines-v1-math.txt?raw";
+import fixture from "../../../../../libs/emotiona/contract/tests/fixtures/lines-v1.json";
+import exactCases from "../../../../../libs/emotiona/contract/tests/fixtures/lines-v1-exact.json";
+import canonical from "../../../../../libs/emotiona/contract/tests/fixtures/lines-v1-math.txt?raw";
 import { readRound, readSnapshot } from "./consumer";
 import { resolveLines } from "./resolution";
 import { readDraftJson } from "./resolution-json";

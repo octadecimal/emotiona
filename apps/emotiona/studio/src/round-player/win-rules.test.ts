@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import fixture from "../../../../crates/emotiona-contract/tests/fixtures/win-rules-v4.json";
+import fixture from "../../../../../libs/emotiona/contract/tests/fixtures/win-rules-v4.json";
 import { resolveLines } from "../round-contract/resolution";
 import { projectFrame } from "./frame";
 import { readPlayback } from "./source";

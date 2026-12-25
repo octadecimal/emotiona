@@ -1,4 +1,4 @@
-//! Exact rational distribution statistics matching `apps/studio/src/analysis/report.ts`.
+//! Exact rational distribution statistics matching `apps/emotiona/studio/src/analysis/report.ts`.
 
 use std::collections::BTreeMap;
 

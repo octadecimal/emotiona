@@ -26,7 +26,7 @@ import type { ShowcaseStarterId } from "./showcase-starters";
 
 const fixturesDir = resolve(
   import.meta.dirname,
-  "../../../../crates/emotiona-contract/tests/fixtures",
+  "../../../../../libs/emotiona/contract/tests/fixtures",
 );
 
 const pinnedMathHashes: Readonly<Record<ShowcaseStarterId, string>> = {

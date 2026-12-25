@@ -15,7 +15,7 @@ import {
 import type { BuiltBinaries } from "./bin-cache.ts";
 import { flakyLogLine, flakySummary, flakyTests } from "./flaky.ts";
 
-const repoRoot = fileURLToPath(new URL("../../../", import.meta.url));
+const repoRoot = fileURLToPath(new URL("../../../../", import.meta.url));
 const studioRoot = fileURLToPath(new URL("../", import.meta.url));
 const password = "test";
 const accounts = [

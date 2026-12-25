@@ -77,7 +77,7 @@ classify_changes() {
       continue
     fi
     case "$path" in
-      apps/studio/* | packages/emotiona-consumer/*)
+      apps/emotiona/studio/* | libs/emotiona/consumer/*)
         ;;
       deploy/*)
         deploy_changed=true

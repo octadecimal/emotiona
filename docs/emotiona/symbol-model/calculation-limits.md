@@ -1,6 +1,6 @@
 # Cost limits for symbol forecasts
 
-This study informs the [v2 contract](../plans/symbol-model.md#slice-2-publish-the-v2-contract-and-independent-examples). The [Rust benchmark](bench/src/main.rs) is a separate Cargo workspace. It uses synthetic inputs and has no path into the application, service or v1 studies.
+This study informs the [v2 contract](../../plans/symbol-model.md#slice-2-publish-the-v2-contract-and-independent-examples). The [Rust benchmark](bench/src/main.rs) is a separate Cargo workspace. It uses synthetic inputs and has no path into the application, service or v1 studies.
 
 ## Results
 
@@ -27,7 +27,7 @@ Each case filled 100,000 places and recorded every draw, including the extra key
 From the repository root, use the pinned Rust toolchain with the benchmark's own lockfile. Run these checks explicitly. The root workspace checks do not enter the benchmark.
 
 ```powershell
-$manifest = 'docs/symbol-model/bench/Cargo.toml'
+$manifest = 'docs/emotiona/symbol-model/bench/Cargo.toml'
 $target = 'target/symbol-model-bench'
 cargo fmt --manifest-path $manifest --check
 cargo clippy --manifest-path $manifest --locked --target-dir $target --all-targets -- -D warnings

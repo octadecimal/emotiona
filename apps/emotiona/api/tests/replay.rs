@@ -259,7 +259,7 @@ async fn does_not_carry_tight_run_swap_to_variant_odds_even_with_recomputed_fing
     assert_eq!(status, StatusCode::OK);
 
     let reference: Value = serde_json::from_str(include_str!(
-        "../../../docs/solar-ridge/reference/runs.json"
+        "../../../../docs/emotiona/solar-ridge/reference/runs.json"
     ))
     .unwrap();
     let odds = &reference["runs"][2]["thresholds"];

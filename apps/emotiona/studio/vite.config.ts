@@ -49,7 +49,7 @@ function inlineTarBase64(): Plugin {
   const suffix = ".tar?base64";
   const fixturesRoot = resolve(
     import.meta.dirname,
-    "../../crates/emotiona-export/tests/fixtures",
+    "../../../libs/emotiona/export/tests/fixtures",
   );
   let fixturesDir: string | undefined;
   return {
@@ -63,7 +63,7 @@ function inlineTarBase64(): Plugin {
       const rel = relative(fixturesDir, resolved);
       if (rel === "" || rel.startsWith("..") || isAbsolute(rel)) {
         throw new Error(
-          `Refusing to inline .tar outside crates/emotiona-export/tests/fixtures: ${filePath}`,
+          `Refusing to inline .tar outside libs/emotiona/export/tests/fixtures: ${filePath}`,
         );
       }
       const { size } = statSync(resolved);

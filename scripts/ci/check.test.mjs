@@ -230,7 +230,7 @@ test('ci.yml workflow contract keeps release clean from source and isolates rele
   assert.match(preview, /bash scripts\/release\/test-smoke\.sh/);
   assert.match(preview, /bash scripts\/release\/build\.sh --studio-only \./);
   assert.match(preview, /bash scripts\/release\/reproducibility\.sh --studio-only \./);
-  assert.match(preview, /bash scripts\/release\/package\.sh target\/release\/emotiona-api apps\/studio\/dist/);
+  assert.match(preview, /bash scripts\/release\/package\.sh target\/release\/emotiona-api apps\/emotiona\/studio\/dist/);
   assert.match(preview, /node scripts\/release\/stamp\.ts verify/);
   assert.match(preview, /bash scripts\/release\/smoke\.sh/);
 

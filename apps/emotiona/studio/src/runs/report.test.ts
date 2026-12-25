@@ -256,7 +256,7 @@ describe("the latest kept seeds of a run", () => {
     JSON.parse(
       readFileSync(
         new URL(
-          `../../../../crates/emotiona-contract/tests/fixtures/${name}`,
+          `../../../../../libs/emotiona/contract/tests/fixtures/${name}`,
           import.meta.url,
         ),
         "utf8",

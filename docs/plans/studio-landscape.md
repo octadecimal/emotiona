@@ -24,7 +24,7 @@ Both slices can start together. Slice 1 owns a new artwork module and its tests.
 - **Status:** merged in #88
 - **Merge:** on green
 
-The [SkylineArt renderer](../../apps/studio/src/showcase/skyline-art.tsx) draws C2, uninterrupted 03C-1b and plain particles in compact and tall frames. Studio keeps its existing scene until Slice 2 connects the renderer.
+The [SkylineArt renderer](../../apps/emotiona/studio/src/showcase/skyline-art.tsx) draws C2, uninterrupted 03C-1b and plain particles in compact and tall frames. Studio keeps its existing scene until Slice 2 connects the renderer.
 
 Rules:
 
@@ -37,7 +37,7 @@ Rules:
 - **Status:** merged in #101
 - **Merge:** on green
 
-[Landscape](../../apps/studio/src/showcase/landscape.tsx) now shows the static C2 skyline on Welcome, in the workspace, on standalone Overview and in the Playback preview. The original mountain scene, uninterrupted 03C-1b skyline and plain particles remain available.
+[Landscape](../../apps/emotiona/studio/src/showcase/landscape.tsx) now shows the static C2 skyline on Welcome, in the workspace, on standalone Overview and in the Playback preview. The original mountain scene, uninterrupted 03C-1b skyline and plain particles remain available.
 
 Rules:
 

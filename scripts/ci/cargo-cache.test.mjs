@@ -46,13 +46,13 @@ test("Nx reuses Cargo verdicts and reruns them when their inputs change", (t) =>
   const integration = "crates/probe/tests/reference.rs";
   write(
     integration,
-    'const REFERENCE: &str = include_str!("../../../docs/solar-ridge/reference/runs.json");\n'
-      + 'const REELS: &str = include_str!("../../../docs/reel-strips/v3/examples.json");\n\n'
+    'const REFERENCE: &str = include_str!("../../../../docs/emotiona/solar-ridge/reference/runs.json");\n'
+      + 'const REELS: &str = include_str!("../../../../docs/emotiona/reel-strips/v3/examples.json");\n\n'
       + "#[test]\nfn has_reference() {\n    assert!(!REFERENCE.is_empty());\n    assert!(!REELS.is_empty());\n}\n",
   );
-  const fixture = "docs/solar-ridge/reference/runs.json";
+  const fixture = "docs/emotiona/solar-ridge/reference/runs.json";
   write(fixture, "{}\n");
-  const reelFixture = "docs/reel-strips/v3/examples.json";
+  const reelFixture = "docs/emotiona/reel-strips/v3/examples.json";
   write(reelFixture, "{}\n");
 
   function run(target, expected, { args = [], env = {} } = {}) {

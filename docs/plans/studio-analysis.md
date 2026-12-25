@@ -2,9 +2,9 @@
 
 **Status:** complete
 
-Part of the [Studio 1.x design](../studio-design/README.md).
+Part of the [Studio 1.x design](../emotiona/studio-design/README.md).
 
-[Planning index](../plans.md) · [Integration and ownership](../studio-design/roadmap.md)
+[Planning index](../plans.md) · [Integration and ownership](../emotiona/studio-design/roadmap.md)
 
 **Goal** Compare natural, planned and final outcomes through one grouped navigation.
 

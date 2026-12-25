@@ -27,14 +27,14 @@ import {
   type PatternPins,
 } from "./index.js";
 
-const REPO_ROOT = resolve(import.meta.dirname, "../../..");
+const REPO_ROOT = resolve(import.meta.dirname, "../../../..");
 const V1_FIXTURE = resolve(
   REPO_ROOT,
-  "crates/emotiona-export/examples/fixtures/lines-v1.tar",
+  "libs/emotiona/export/examples/fixtures/lines-v1.tar",
 );
 const RUN_FIXTURES_DIR = resolve(
   REPO_ROOT,
-  "crates/emotiona-export/tests/fixtures",
+  "libs/emotiona/export/tests/fixtures",
 );
 
 function loadFixture(path: string): Uint8Array {

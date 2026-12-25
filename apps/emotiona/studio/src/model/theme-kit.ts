@@ -2,7 +2,7 @@ import type { CSSProperties } from "react";
 import type { LinesDraft, LinesSymbol } from "./lines-draft";
 
 // Presentation-only types. The JSON field names, preset tokens, and limits match
-// `crates/emotiona-export/src/visual_kit/types.rs`. Nothing here may reach
+// `libs/emotiona/export/src/visual_kit/types.rs`. Nothing here may reach
 // `linesAuthoringJson` or the math hash.
 
 export const assetMimeTypes = [

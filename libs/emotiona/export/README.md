@@ -168,11 +168,11 @@ The Rust reader accepts a byte stream and optionally returns one round for playb
 From the repository root, run the example against the checked-in [golden archive](examples/fixtures/lines-v1.tar).
 
 ~~~sh
-cargo run --locked -p emotiona-export --example inspect -- crates/emotiona-export/examples/fixtures/lines-v1.tar win
-cargo run --locked -p emotiona-export --example inspect -- crates/emotiona-export/examples/fixtures/lines-v1.tar loss
+cargo run --locked -p emotiona-export --example inspect -- libs/emotiona/export/examples/fixtures/lines-v1.tar win
+cargo run --locked -p emotiona-export --example inspect -- libs/emotiona/export/examples/fixtures/lines-v1.tar loss
 ~~~
 
-Omit the round ID to inspect only the package and odds. The example works with the same 5×3 grid and two rounds as the [Foundation Lines vectors](../emotiona-contract/tests/fixtures/README.md). Expect a hit probability of 1/4 and mean gross return of 2,750,000/4 millionths of the wager (68.75%). The winning grid starts with five amber symbols across the top. The example prints credits of 2,000,000 and 750,000, then a gross return of 2,750,000. The losing round has a gross return of 0.
+Omit the round ID to inspect only the package and odds. The example works with the same 5×3 grid and two rounds as the [Foundation Lines vectors](../contract/tests/fixtures/README.md). Expect a hit probability of 1/4 and mean gross return of 2,750,000/4 millionths of the wager (68.75%). The winning grid starts with five amber symbols across the top. The example prints credits of 2,000,000 and 750,000, then a gross return of 2,750,000. The losing round has a gross return of 0.
 
 ## Container
 
@@ -218,6 +218,6 @@ Each pool record carries `roundId`, `seed`, `weight`, and `return`. The pool has
 
 The target section requires `version: 1`, `kind: "illustrative"`, and `payouts`. Each element of `payouts` contains `return` and `weight`, with returns in strictly ascending numeric order. This example binds the target rows to the illustrative pool distribution. The next slice owns the frozen allocation schema, required tolerances, and checks against the trusted run.
 
-Each event record is a [Foundation Lines round](../emotiona-contract/tests/fixtures/README.md), in the same order as its matching pool record. For v1 the definition allows 1 to 256 symbols, five nonempty strips with at most 8,192 stops each, at most 243 lines, and at most 1,280 paytable entries. The reader checks unique IDs, mode paths, grid and win references, award credits in recorded win order, and the running sum of the award ledger. It also checks the round's gross return against the pool. To render, display the recorded columns and apply the recorded credits. Determining which wins should have been emitted and replaying random draws are release-gate responsibilities.
+Each event record is a [Foundation Lines round](../contract/tests/fixtures/README.md), in the same order as its matching pool record. For v1 the definition allows 1 to 256 symbols, five nonempty strips with at most 8,192 stops each, at most 243 lines, and at most 1,280 paytable entries. The reader checks unique IDs, mode paths, grid and win references, award credits in recorded win order, and the running sum of the award ledger. It also checks the round's gross return against the pool. To render, display the recorded columns and apply the recorded credits. Determining which wins should have been emitted and replaying random draws are release-gate responsibilities.
 
 The golden archive contains the unmodified snapshot and round values from the Foundation vectors, encoded as canonical JSON. Its added pool inputs are weights 1 and 3 and example seeds 0 and 1. `read_package` can also be called directly with any Rust `Read` implementation, as shown in the [integration tests](tests/consumer.rs).

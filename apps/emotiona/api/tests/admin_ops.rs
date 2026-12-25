@@ -1357,7 +1357,7 @@ async fn live_worker_checkpoints_rates_heartbeats_and_concurrent_ops_no_deadlock
     // Also submit a real lines-optimizer-v2 job so heartbeat & evals/s telemetry are populated.
     let opt_id = "00000000000000000000000000000012";
     let opt_draft: Value = serde_json::from_str(include_str!(
-        "../../emotiona-contract/tests/fixtures/orchard-free-spins.json"
+        "../../../../libs/emotiona/contract/tests/fixtures/orchard-free-spins.json"
     ))
     .unwrap();
     let opt_submission = json!({

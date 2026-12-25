@@ -8,7 +8,7 @@ use axum::{
 use serde_json::Value;
 use tower::ServiceExt;
 
-const EXAMPLES: &str = include_str!("../../../docs/reel-strips/v3/examples.json");
+const EXAMPLES: &str = include_str!("../../../../docs/emotiona/reel-strips/v3/examples.json");
 
 async fn post(router: Router, path: &str, body: impl Into<Body>) -> (StatusCode, Value) {
     read(

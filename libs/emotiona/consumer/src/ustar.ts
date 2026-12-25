@@ -1,5 +1,5 @@
 /**
- * Strict POSIX USTAR reader matching `crates/emotiona-export/src/archive.rs` byte-for-byte.
+ * Strict POSIX USTAR reader matching `libs/emotiona/export/src/archive.rs` byte-for-byte.
  * Reads fixed 512-byte headers directly so no TAR extension (PAX, GNU, sparse, symlink) can
  * rename an entry, bypass bounds, or hide bytes behind a declared size.
  */

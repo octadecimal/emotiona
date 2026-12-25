@@ -274,7 +274,7 @@ mod tests {
     #[test]
     fn natural_batch_enforces_aggregate_response_byte_budget() {
         let draft: serde_json::Value = serde_json::from_str(include_str!(
-            "../../emotiona-contract/tests/fixtures/free-spins-v5.json"
+            "../../../../libs/emotiona/contract/tests/fixtures/free-spins-v5.json"
         ))
         .unwrap();
         let body = json!({

@@ -46,9 +46,9 @@ test('every watched path in this repository matches a tracked file', () => {
 for (const [folder, expected] of [
   ['crates', [/ci\.yml: hashFiles.*'crates\/\*\*'/, /project\.json: .*crates/, /bin-cache\.ts.*crates/]],
   // Its own project.json moves with it; only the routing table goes stale.
-  ['apps/studio', [/changes\.sh: .*apps\/studio/]],
-  ['packages/emotiona-consumer', [/changes\.sh: .*packages\/emotiona-consumer/]],
-  ['docs/solar-ridge', [/project\.json: .*docs\/solar-ridge/]],
+  ['apps/emotiona/studio', [/changes\.sh: .*apps\/emotiona\/studio/]],
+  ['libs/emotiona/consumer', [/changes\.sh: .*libs\/emotiona\/consumer/]],
+  ['docs/emotiona/solar-ridge', [/project\.json: .*docs\/emotiona\/solar-ridge/]],
   ['deploy', [/changes\.sh: .*deploy/]],
   ['scripts/release', [/changes\.sh: .*scripts\/release/]],
 ]) {
@@ -80,7 +80,7 @@ test('the guard fails closed on what it cannot read', () => {
   withFile('scripts/ci/changes.sh', '#!/usr/bin/env bash\n', (problems) => {
     assert.match(problems.join('\n'), /changes\.sh: found no watched folders/);
   });
-  withFile('apps/studio/e2e/bin-cache.ts', 'export {};\n', (problems) => {
+  withFile('apps/emotiona/studio/e2e/bin-cache.ts', 'export {};\n', (problems) => {
     assert.match(problems.join('\n'), /bin-cache\.ts: found no folder/);
   });
   withFile('project.json', JSON.stringify({ namedInputs: { a: ['missingInput'] } }), (problems) => {
@@ -97,10 +97,10 @@ test('Nx inputs are resolved against their project and workspace roots', () => {
     '!{projectRoot}/dist/**/*',
     '!{workspaceRoot}/no-such-exclusion/**',
   ];
-  withFile('apps/studio/project.json', JSON.stringify({ targets: { build: { inputs } } }), (problems) => {
-    const own = problems.filter((problem) => problem.startsWith('apps/studio/project.json'));
+  withFile('apps/emotiona/studio/project.json', JSON.stringify({ targets: { build: { inputs } } }), (problems) => {
+    const own = problems.filter((problem) => problem.startsWith('apps/emotiona/studio/project.json'));
     assert.equal(own.length, 3, own.join('\n'));
-    assert.match(own.join('\n'), /apps\/studio\/no-such/);
+    assert.match(own.join('\n'), /apps\/emotiona\/studio\/no-such/);
     assert.match(own.join('\n'), /scripts\/ci\/no-such\.mjs/);
     assert.match(own.join('\n'), /no-such-exclusion/);
   });

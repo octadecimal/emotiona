@@ -1,7 +1,7 @@
 /**
  * Full offline verifier for `v2`–`v9` (`verified` | `development`) run packages,
- * matching `crates/emotiona-export/src/{run,run/capabilities,wire}.rs` and
- * `crates/emotiona-contract/src/{feasibility,generation,round}.rs`.
+ * matching `libs/emotiona/export/src/{run,run/capabilities,wire}.rs` and
+ * `libs/emotiona/contract/src/{feasibility,generation,round}.rs`.
  */
 
 import {

@@ -5,9 +5,10 @@ use serde_json::{Value, json};
 use tower::ServiceExt;
 
 const PATH: &str = "/api/studio/lines-feasibility";
-const FIXTURE: &str = include_str!("../../emotiona-contract/tests/fixtures/seeded-lines-v1.json");
+const FIXTURE: &str =
+    include_str!("../../../../libs/emotiona/contract/tests/fixtures/seeded-lines-v1.json");
 const ORCHARD: &str =
-    include_str!("../../emotiona-contract/tests/fixtures/orchard-free-spins.json");
+    include_str!("../../../../libs/emotiona/contract/tests/fixtures/orchard-free-spins.json");
 
 async fn check(router: Router, input: &Value) -> (StatusCode, Value) {
     let response = router

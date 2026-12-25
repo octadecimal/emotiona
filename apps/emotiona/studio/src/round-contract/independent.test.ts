@@ -1,6 +1,6 @@
 import { webcrypto } from "node:crypto";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import fixture from "../../../../crates/emotiona-contract/tests/fixtures/independent-lines.json";
+import fixture from "../../../../../libs/emotiona/contract/tests/fixtures/independent-lines.json";
 import { resolveLines } from "./resolution";
 import { readSeededLedger } from "./seeded";
 import { readPlayback } from "../round-player/source";

@@ -310,10 +310,10 @@ test('PR path classification scopes rust_changed, deploy_changed, and release_ch
     const base = commitFiles(
       {
         'README.md': 'initial\n',
-        'apps/studio/src/main.tsx': 'export const app = 1;\n',
-        'apps/studio/src/a.ts': 'export const a = 1;\n',
-        'packages/emotiona-consumer/src/index.ts': 'export const sdk = 1;\n',
-        'crates/emotiona-api/src/lib.rs': 'pub fn api() {}\n',
+        'apps/emotiona/studio/src/main.tsx': 'export const app = 1;\n',
+        'apps/emotiona/studio/src/a.ts': 'export const a = 1;\n',
+        'libs/emotiona/consumer/src/index.ts': 'export const sdk = 1;\n',
+        'apps/emotiona/api/src/lib.rs': 'pub fn api() {}\n',
         'deploy/ci/helper.sh': 'echo deploy\n',
         'scripts/release/helper.sh': 'echo release\n',
         'scripts/ci/helper.sh': 'echo ci\n',
@@ -354,8 +354,8 @@ test('PR path classification scopes rust_changed, deploy_changed, and release_ch
     // Frontend-only PR (with docs, mockup, and studio assets)
     assert.deepEqual(
       runPrCase('frontend only', () => {
-        writeRepoFile('apps/studio/src/main.tsx', 'export const app = 2;\n');
-        writeRepoFile('apps/studio/public/icon.png', 'png\n');
+        writeRepoFile('apps/emotiona/studio/src/main.tsx', 'export const app = 2;\n');
+        writeRepoFile('apps/emotiona/studio/public/icon.png', 'png\n');
         writeRepoFile('docs/plans/frontend-rust-isolation.md', '# plan\n');
         writeRepoFile('docs/plans/mockups/plan-a/1.html', '<html></html>\n');
         writeRepoFile('docs/diagrams/flow.png', 'png\n');
@@ -366,8 +366,8 @@ test('PR path classification scopes rust_changed, deploy_changed, and release_ch
     // Consumer SDK-only PR stays on the non-Rust fast path
     assert.deepEqual(
       runPrCase('consumer sdk only', () => {
-        writeRepoFile('packages/emotiona-consumer/src/index.ts', 'export const sdk = 2;\n');
-        writeRepoFile('packages/emotiona-consumer/README.md', '# sdk\n');
+        writeRepoFile('libs/emotiona/consumer/src/index.ts', 'export const sdk = 2;\n');
+        writeRepoFile('libs/emotiona/consumer/README.md', '# sdk\n');
       }),
       { docs_only: 'false', rust_changed: 'false', deploy_changed: 'false', release_changed: 'false' },
     );
@@ -391,7 +391,7 @@ test('PR path classification scopes rust_changed, deploy_changed, and release_ch
     // Rust PR
     assert.deepEqual(
       runPrCase('rust crate', () => {
-        writeRepoFile('crates/emotiona-api/src/lib.rs', 'pub fn api() -> u32 { 1 }\n');
+        writeRepoFile('apps/emotiona/api/src/lib.rs', 'pub fn api() -> u32 { 1 }\n');
       }),
       { docs_only: 'false', rust_changed: 'true', deploy_changed: 'false', release_changed: 'true' },
     );
@@ -399,7 +399,7 @@ test('PR path classification scopes rust_changed, deploy_changed, and release_ch
     // Shared fixture PR under docs/
     assert.deepEqual(
       runPrCase('shared fixture', () => {
-        writeRepoFile('docs/reel-strips/v3/base.json', '{}\n');
+        writeRepoFile('docs/emotiona/reel-strips/v3/base.json', '{}\n');
       }),
       { docs_only: 'false', rust_changed: 'true', deploy_changed: 'false', release_changed: 'true' },
     );
@@ -437,38 +437,38 @@ test('PR path classification scopes rust_changed, deploy_changed, and release_ch
     // Cross-boundary git mv renames must trigger the removed path's flags via --no-renames
     assert.deepEqual(
       runPrCase('git mv rust to studio', () => {
-        git('mv', 'crates/emotiona-api/src/lib.rs', 'apps/studio/src/moved.rs');
+        git('mv', 'apps/emotiona/api/src/lib.rs', 'apps/emotiona/studio/src/moved.rs');
       }),
       { docs_only: 'false', rust_changed: 'true', deploy_changed: 'false', release_changed: 'true' },
     );
     assert.deepEqual(
       runPrCase('git mv deploy to studio', () => {
-        git('mv', 'deploy/ci/helper.sh', 'apps/studio/src/moved-deploy.sh');
+        git('mv', 'deploy/ci/helper.sh', 'apps/emotiona/studio/src/moved-deploy.sh');
       }),
       { docs_only: 'false', rust_changed: 'false', deploy_changed: 'true', release_changed: 'false' },
     );
     assert.deepEqual(
       runPrCase('git mv release script to studio', () => {
-        git('mv', 'scripts/release/helper.sh', 'apps/studio/src/moved-release.sh');
+        git('mv', 'scripts/release/helper.sh', 'apps/emotiona/studio/src/moved-release.sh');
       }),
       { docs_only: 'false', rust_changed: 'false', deploy_changed: 'false', release_changed: 'true' },
     );
     assert.deepEqual(
       runPrCase('git mv ci script to studio', () => {
-        git('mv', 'scripts/ci/helper.sh', 'apps/studio/src/moved-ci.sh');
+        git('mv', 'scripts/ci/helper.sh', 'apps/emotiona/studio/src/moved-ci.sh');
       }),
       { docs_only: 'false', rust_changed: 'true', deploy_changed: 'true', release_changed: 'true' },
     );
     assert.deepEqual(
       runPrCase('git mv within studio', () => {
-        git('mv', 'apps/studio/src/a.ts', 'apps/studio/src/b.ts');
+        git('mv', 'apps/emotiona/studio/src/a.ts', 'apps/emotiona/studio/src/b.ts');
       }),
       { docs_only: 'false', rust_changed: 'false', deploy_changed: 'false', release_changed: 'false' },
     );
 
-    // Push to main touching only apps/studio/ still forces all flags true (defense-in-depth)
+    // Push to main touching only apps/emotiona/studio/ still forces all flags true (defense-in-depth)
     git('checkout', '-q', 'main');
-    commitFiles({ 'apps/studio/src/main.tsx': 'export const app = 3;\n' }, 'feat: studio on main');
+    commitFiles({ 'apps/emotiona/studio/src/main.tsx': 'export const app = 3;\n' }, 'feat: studio on main');
     let result = run('push', base, '');
     assert.equal(result.status, 0, result.stderr);
     assert.deepEqual(
@@ -643,8 +643,8 @@ test('a push to main skips Rust only when nothing but listed paths differ from a
     git('commit', '-qm', subject);
     return git('rev-parse', 'HEAD');
   };
-  const studio = (content) => commit({ 'apps/studio/src/main.tsx': `${content}\n` });
-  const rust = (content) => commit({ 'crates/emotiona-api/src/lib.rs': `${content}\n` });
+  const studio = (content) => commit({ 'apps/emotiona/studio/src/main.tsx': `${content}\n` });
+  const rust = (content) => commit({ 'apps/emotiona/api/src/lib.rs': `${content}\n` });
 
   let live = '';
   let runs = [];
@@ -695,10 +695,10 @@ test('a push to main skips Rust only when nothing but listed paths differ from a
     git('config', 'user.name', 'Test');
     git('config', 'core.autocrlf', 'false');
     const base = commit({
-      'apps/studio/src/main.tsx': 'one\n',
-      'crates/emotiona-api/src/lib.rs': 'one\n',
-      'crates/emotiona-contract/tests/fixtures/a.json': '{}\n',
-      'docs/reel-strips/v3/examples.json': '{}\n',
+      'apps/emotiona/studio/src/main.tsx': 'one\n',
+      'apps/emotiona/api/src/lib.rs': 'one\n',
+      'libs/emotiona/contract/tests/fixtures/a.json': '{}\n',
+      'docs/emotiona/reel-strips/v3/examples.json': '{}\n',
     });
     const confirmedRuns = [pushRun(1, base, [passed('check'), passed('release')])];
     live = base;
@@ -775,7 +775,7 @@ test('a push to main skips Rust only when nothing but listed paths differ from a
     commit({ 'README.md': 'docs\n' });
     assert.deepEqual(await classify(), skipsRust(base), 'docs push over an undeployed Studio change');
     commit({
-      'deploy/ci/a.sh': 'a\n', 'scripts/release/a.sh': 'a\n', 'packages/emotiona-consumer/src/a.ts': 'a\n', 'docs/a.svg': 'a\n',
+      'deploy/ci/a.sh': 'a\n', 'scripts/release/a.sh': 'a\n', 'libs/emotiona/consumer/src/a.ts': 'a\n', 'docs/a.svg': 'a\n',
     });
     assert.deepEqual(await classify(), skipsRust(base), 'every listed area');
 
@@ -808,16 +808,16 @@ test('a push to main skips Rust only when nothing but listed paths differ from a
     assert.deepEqual(await classify(), everything, 'revert back to the live release');
 
     for (const path of [
-      'crates/emotiona-contract/tests/fixtures/a.json', 'docs/reel-strips/v3/examples.json', 'new-area/file.txt',
+      'libs/emotiona/contract/tests/fixtures/a.json', 'docs/emotiona/reel-strips/v3/examples.json', 'new-area/file.txt',
       '.github/workflows/ci.yml', 'scripts/ci/changes.sh', 'Cargo.lock', 'package.json',
     ]) {
       git('checkout', '-qB', 'path', base);
-      commit({ [path]: 'changed\n', 'apps/studio/src/main.tsx': 'changed\n' });
+      commit({ [path]: 'changed\n', 'apps/emotiona/studio/src/main.tsx': 'changed\n' });
       assert.deepEqual(await classify(), everything, path);
     }
     // A rename out of crates/ counts both names.
     git('checkout', '-qB', 'path', base);
-    git('mv', 'crates/emotiona-api/src/lib.rs', 'apps/studio/src/lib.rs');
+    git('mv', 'apps/emotiona/api/src/lib.rs', 'apps/emotiona/studio/src/lib.rs');
     commit({});
     assert.deepEqual(await classify(), everything, 'rename out of crates/');
   } finally {

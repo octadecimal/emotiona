@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
-import draft from "../../../../crates/emotiona-contract/tests/fixtures/free-spins-v5.json";
+import draft from "../../../../../libs/emotiona/contract/tests/fixtures/free-spins-v5.json";
 import { RoundPlayer } from "../../src/round-player/player";
 import { readPlayback } from "../../src/round-player/source";
 import type { RoundPlayback } from "../../src/round-player/source";

@@ -1,6 +1,6 @@
 import { webcrypto } from "node:crypto";
 import { afterEach, expect, it, vi } from "vitest";
-import identity from "../../../../crates/emotiona-contract/tests/fixtures/grid-effects-v7-identity.json";
+import identity from "../../../../../libs/emotiona/contract/tests/fixtures/grid-effects-v7-identity.json";
 import { decodeLinesDraft } from "../model/lines-draft";
 import { orchardLines } from "../model/lines-starter";
 import {

@@ -18,14 +18,14 @@ const JOBS_PATH: &str = "/api/generation/jobs";
 
 fn free_spins_draft() -> Value {
     serde_json::from_str(include_str!(
-        "../../emotiona-contract/tests/fixtures/free-spins-v5.json"
+        "../../../../libs/emotiona/contract/tests/fixtures/free-spins-v5.json"
     ))
     .unwrap()
 }
 
 fn independent_fixture() -> Value {
     serde_json::from_str(include_str!(
-        "../../emotiona-contract/tests/fixtures/independent-lines.json"
+        "../../../../libs/emotiona/contract/tests/fixtures/independent-lines.json"
     ))
     .unwrap()
 }

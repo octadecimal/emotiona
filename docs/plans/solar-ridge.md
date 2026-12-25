@@ -4,7 +4,7 @@
 
 All 18 Studio slices have merged. The [saved games plan](saved-games.md) covers persistence added after the original in-memory workflow.
 
-[Planning index](../plans.md) · [Design packet](../solar-ridge/README.md) · [Product specification](../solar-ridge/product.md) · [Visual and interaction guide](../solar-ridge/style-guide.md) · [Reference runs](../solar-ridge/reference/runs.json)
+[Planning index](../plans.md) · [Design packet](../emotiona/solar-ridge/README.md) · [Product specification](../emotiona/solar-ridge/product.md) · [Visual and interaction guide](../emotiona/solar-ridge/style-guide.md) · [Reference runs](../emotiona/solar-ridge/reference/runs.json)
 
 **Goal** A viewer can create a game, explain why a draw budget falls short, test a change in generator odds, and reproduce the resulting pool from a file.
 
@@ -28,7 +28,7 @@ The Solar Ridge study retains 94,558 of the requested 100,000 seeds at a 110,000
 12. Open a valid file from another game read-only in isolation. Returning restores the unchanged active game. Match game IDs independently of titles and keep foreign runs out of active comparisons. Confirmed 2026-12-14.
 13. When a viewer chooses Optimize on an edited run, offer **Use original run for search**. Wait for explicit selection, search from the original inputs and generate a separate variant without swaps. Keep the edited run intact. Confirmed 2026-12-14.
 
-The [original design proposal](../solar-ridge/implementation-plan.md) records possible module and interface shapes. The confirmed decisions above govern implementation.
+The [original design proposal](../emotiona/solar-ridge/implementation-plan.md) records possible module and interface shapes. The confirmed decisions above govern implementation.
 
 - Only `POST /api/v1/replay` accepts a JSON file up to 8 MiB. Keep the 64 KiB request limit for other v1 operations, including export, and the 8 MiB response limit for all operations. [#46](https://github.com/octadecimal/emotiona/pull/46)
 
@@ -47,7 +47,7 @@ Slice 10 initializes frontend manifests, the lockfile, routing, theme and sessio
 
 When ready branches overlap in a manifest, lockfile, Rust module list, service registry or route table, merge those PRs in this priority order, skipping absent or blocked branches: 1, 10, 11, 2, 12, 13, 4, 14, 15, 3, 5, 7, 16, 6, 8, 17, 9. This breaks ties between eligible PRs without holding up unrelated work. After each overlapping merge, verify the combined registrations and rerun affected checks. Each PR edits only its own slice section.
 
-Use [reference runs](../solar-ridge/reference/runs.json) for summary values. They contain shuffled prefixes, not complete histories. Use small, explicit test histories with known order for chart and cursor behavior. Keep fixtures out of production paths. Never synthesize missing draws from totals. Live acceptance uses Rust results. Apply decisions 3, 4 and 6 throughout.
+Use [reference runs](../emotiona/solar-ridge/reference/runs.json) for summary values. They contain shuffled prefixes, not complete histories. Use small, explicit test histories with known order for chart and cursor behavior. Keep fixtures out of production paths. Never synthesize missing draws from totals. Live acceptance uses Rust results. Apply decisions 3, 4 and 6 throughout.
 
 ## Slices
 
@@ -56,7 +56,7 @@ Use [reference runs](../solar-ridge/reference/runs.json) for summary values. The
 - **Status:** merged in #8
 - **Merge:** after testing
 
-`emotiona-core` now plans quotas, estimates supply and evaluates seeded draws. Its tests reproduce all three [reference runs](../solar-ridge/reference/runs.json), including the 5,442-seed shortfall and the changed generator’s fill at draw 101,960.
+`emotiona-core` now plans quotas, estimates supply and evaluates seeded draws. Its tests reproduce all three [reference runs](../emotiona/solar-ridge/reference/runs.json), including the 5,442-seed shortfall and the changed generator’s fill at draw 101,960.
 
 Rules:
 
@@ -70,7 +70,7 @@ Rules:
 - **Depends on:** Slice 1, Slice 11
 - **Merge:** on green
 
-`emotiona-api` serves the [v1 contract](../solar-ridge/service/README.md) at `POST /api/v1/plan` and `POST /api/v1/runs`. The stateless service binds to `EMOTIONA_ADDR`, defaults to `127.0.0.1:8080` and rejects invalid addresses.
+`emotiona-api` serves the [v1 contract](../emotiona/solar-ridge/service/README.md) at `POST /api/v1/plan` and `POST /api/v1/runs`. The stateless service binds to `EMOTIONA_ADDR`, defaults to `127.0.0.1:8080` and rejects invalid addresses.
 
 Rules:
 
@@ -99,7 +99,7 @@ Rules:
 - **Depends on:** Slice 10
 - **Merge:** on green
 
-The isolated [Overview preview](../../apps/studio/overview.html) compares candidates and retained outcomes, explains RTP contribution and convergence, and lists missing seeds by payout range. The tight run shows 5,442 missing across seven buckets.
+The isolated [Overview preview](../../apps/emotiona/studio/overview.html) compares candidates and retained outcomes, explains RTP contribution and convergence, and lists missing seeds by payout range. The tight run shows 5,442 missing across seven buckets.
 
 Rules:
 
@@ -127,7 +127,7 @@ Rules:
 - **Depends on:** Slice 5
 - **Merge:** on green
 
-Checks shows each observed value, target, tolerance and verdict. Save a passing pool or a diagnostic as [Emotiona JSON](../solar-ridge/service/README.md#export-and-replay) and reopen it from Checks or Welcome.
+Checks shows each observed value, target, tolerance and verdict. Save a passing pool or a diagnostic as [Emotiona JSON](../emotiona/solar-ridge/service/README.md#export-and-replay) and reopen it from Checks or Welcome.
 
 Rules:
 
@@ -141,7 +141,7 @@ Rules:
 - **Depends on:** Slice 3, Slice 12
 - **Merge:** on green
 
-Studio shows the estimated draws and payout odds for each generation returned by [the search service](../solar-ridge/service/README.md#search-response). Viewers can pause, select a generation and generate a separate run to measure actual fill.
+Studio shows the estimated draws and payout odds for each generation returned by [the search service](../emotiona/solar-ridge/service/README.md#search-response). Viewers can pause, select a generation and generate a separate run to measure actual fill.
 
 Rules:
 
@@ -160,7 +160,7 @@ Compare shows what changed between two runs in the same game. The Solar Ridge va
 Rules:
 
 - Default only to a variant’s same-game `sourceRunId`. When the source is missing, wait for the viewer to select another run from that game. Same-game imports get a new local ID and no source. Keep foreign replays outside the workspace.
-- Send each run’s game ID, original inputs and complete ordered swaps to [`POST /api/v1/compare`](../solar-ridge/service/README.md#compare). Check that the IDs match before evaluating either run.
+- Send each run’s game ID, original inputs and complete ordered swaps to [`POST /api/v1/compare`](../emotiona/solar-ridge/service/README.md#compare). Check that the IDs match before evaluating either run.
 - Subtract the baseline from the active run before rounding. Keep estimates separate from observed fill and measure each bucket against its own quota. Divide shared IDs by the active run’s retained count after edits, leaving the percentage unavailable for an empty selection.
 
 ### Slice 9: Finish the isolated guided tour
@@ -169,7 +169,7 @@ Rules:
 - **Depends on:** Slice 6, Slice 8, Slice 16, Slice 17
 - **Merge:** on green
 
-Start the [guided tour](../../apps/studio/src/tour/Guide.tsx) from Welcome or a workspace. Thirteen stops follow Midnight Valley from the planned payout mix through seed inspection, the 5,442-seed shortfall and the changed generator’s fill at draw 101,960.
+Start the [guided tour](../../apps/emotiona/studio/src/tour/Guide.tsx) from Welcome or a workspace. Thirteen stops follow Midnight Valley from the planned payout mix through seed inspection, the 5,442-seed shortfall and the changed generator’s fill at draw 101,960.
 
 Rules:
 
@@ -196,7 +196,7 @@ Rules:
 - **Status:** merged in #20
 - **Merge:** on green
 
-The [v1 service contract](../solar-ridge/service/README.md) defines the planning and generation requests, responses and recoverable errors. Its validator checks the [HTTP examples](../solar-ridge/service/examples.json) and [study summaries](../solar-ridge/service/study.json) against the schema and reference vectors.
+The [v1 service contract](../emotiona/solar-ridge/service/README.md) defines the planning and generation requests, responses and recoverable errors. Its validator checks the [HTTP examples](../emotiona/solar-ridge/service/examples.json) and [study summaries](../emotiona/solar-ridge/service/study.json) against the schema and reference vectors.
 
 Rules:
 
@@ -252,7 +252,7 @@ Rules:
 - **Depends on:** Slice 10, Slice 11
 - **Merge:** on green
 
-The Targets sheet previews the planned payout mix, keep fraction, limiting bucket and estimated draws for fitted or explicit quotas. The typed client validates [v1 service](../solar-ridge/service/README.md) responses and passes the submitted inputs and validated run to the host.
+The Targets sheet previews the planned payout mix, keep fraction, limiting bucket and estimated draws for fitted or explicit quotas. The typed client validates [v1 service](../emotiona/solar-ridge/service/README.md) responses and passes the submitted inputs and validated run to the host.
 
 Rules:
 
@@ -293,11 +293,11 @@ Rules:
 - **Status:** merged in #67
 - **Merge:** on green
 
-The [original probability table](../solar-ridge/product.md#reference-run-for-acceptance) now matches all nine buckets in both the initial and tight runs. The probabilities for 10–20×, 20–50× and 50–100× are 0.90%, 0.36% and 0.11%, respectively.
+The [original probability table](../emotiona/solar-ridge/product.md#reference-run-for-acceptance) now matches all nine buckets in both the initial and tight runs. The probabilities for 10–20×, 20–50× and 50–100× are 0.90%, 0.36% and 0.11%, respectively.
 
 Rules:
 
-- Derive each original probability by subtracting the previous cumulative threshold from the current one in the [reference runs](../solar-ridge/reference/runs.json), starting at zero. Check each bucket individually because errors can cancel out in the total.
+- Derive each original probability by subtracting the previous cumulative threshold from the current one in the [reference runs](../emotiona/solar-ridge/reference/runs.json), starting at zero. Check each bucket individually because errors can cancel out in the total.
 
 ## Delivery
 

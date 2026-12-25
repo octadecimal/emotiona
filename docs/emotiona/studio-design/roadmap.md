@@ -13,18 +13,18 @@ The owner explicitly retired Unified Game Math on 15 December 2026. It entered h
 | A static grid with a limited evaluator | Deterministic whole rounds, composable rules, modes, triggers and state |
 | One plan covering schema, UI and cutover | Shared vision, focused plans and separately verified slices |
 
-Studio runs on 1.x. 0.x, including its [tour](../plans/interactive-tour.md), is retired under the [retirement plan](../plans/retire-studio-0x.md). All ten planning areas grow incrementally across 1.x. There is no fixed final minor version or requirement for the whole workflow to be ready. Features and fixes follow the [release history rules](../plans/release-history.md). Data formats evolve independently. No tag or deployment is part of this design.
+Studio runs on 1.x. 0.x, including its [tour](../../plans/interactive-tour.md), is retired under the [retirement plan](../../plans/retire-studio-0x.md). All ten planning areas grow incrementally across 1.x. There is no fixed final minor version or requirement for the whole workflow to be ready. Features and fixes follow the [release history rules](../../plans/release-history.md). Data formats evolve independently. No tag or deployment is part of this design.
 
 ## Approved rollout and first game
 
-- Studio 1.x is the only interface. The first integrated journey connected the editors that were already available. The [preview contract](../plans/studio-shell.md#preview-contract) records how that rollout protected existing saves and public links.
+- Studio 1.x is the only interface. The first integrated journey connected the editors that were already available. The [preview contract](../../plans/studio-shell.md#preview-contract) records how that rollout protected existing saves and public links.
 - Start with editable 5×3 Lines using the highest qualifying award per enabled line, summed across lines. Include both broad ranges and exact payout targets. Keep scatter (studio-game/8) and Free Spins (studio-features/2) in later 1.x work.
 
 ## Proposals for review
 
 - The default example catalog and landing routes belong to studio-shell/1.
 - Propose independent library copies (studio-experiments/4). Set storage defaults from measured fixture sizes and available server capacity in studio-generation/2. Revisit them in studio-experiments/2.
-- [Visual configuration slice 5](../plans/visual-configuration.md#slice-5-author-a-standalone-symbol-design-and-paytable) stays gated because it describes a separate, unlinked sketch for review or sharing. Studio-game/2 and studio-game/5 own executable symbol and paytable editing. They neither require nor authorize that sketch.
+- [Visual configuration slice 5](../../plans/visual-configuration.md#slice-5-author-a-standalone-symbol-design-and-paytable) stays gated because it describes a separate, unlinked sketch for review or sharing. Studio-game/2 and studio-game/5 own executable symbol and paytable editing. They neither require nor authorize that sketch.
 
 ## Proposed seams
 
@@ -38,16 +38,16 @@ Each plan owns the interfaces in its row. The dependency lists govern when work 
 
 | Area | Owns | Inputs and integration evidence |
 | --- | --- | --- |
-| 1. [Foundation](../plans/studio-foundation.md) | Definition, exact keys, RNG, deterministic execution, events, validators, versioning and migration | Existing saved data and replay fixtures. Contract tests, stable IDs and import errors |
-| 2. [Studio](../plans/studio-shell.md) | Guided shell, responsive editors, parameter controls, inspector, player and navigation | Enable ready editors individually with real drafts. Verify shared selection, stale states and phone layouts |
-| 3. [Game configuration](../plans/studio-game.md) | Sources, symbols, layouts, clustering, awards, path geometry and rule evaluation | Foundation and Studio. Test short wraps, locks, line conflicts and rule arithmetic |
-| 4. [Features](../plans/studio-features.md) | Modes, inheritance, variables, triggers, structured behaviors, diagrams and traces | Game events and evaluation. Replay nested rounds, caps and last-spin retriggers |
-| 5. [Targets](../plans/studio-targets.md) | Mix hierarchy, probability partitions, constraints, contribution editing and diagnostics | Exact keys, reachability and feature semantics. Show residuals and prove conservation |
-| 6. [Optimization](../plans/studio-optimize.md) | Allowed parameters, algorithms, candidate comparison and local actions | Targets and evaluator. Demonstrate deterministic candidates respecting locks |
-| 7. [Generation](../plans/studio-generation.md) | Worker lifecycle, discovery, pool fitting, weights, diversity, outcome library and live charts | Frozen definitions and plan. Test resume, exhaustion, replay, sampling and exact mass |
-| 8. [Analysis](../plans/studio-analysis.md) | Natural and pool statistics, verification evidence, simulations, sessions and inspection | Execution traces and methods. Validate independent fixtures, labels and uncertainty |
-| 9. [Experimentation](../plans/studio-experiments.md) | History UI, comparison, parameter sweeps, reusable templates, components and imports | Snapshot identity must exist before jobs. Confirm compatibility, retention and rollback |
-| 10. [Export](../plans/studio-export.md) | Development and verified packages, event contracts and manifests | Define consumer needs with Foundation. [Verify serialized packages](math.md#required-checks-before-download), reject missing coverage and prove exact totals |
+| 1. [Foundation](../../plans/studio-foundation.md) | Definition, exact keys, RNG, deterministic execution, events, validators, versioning and migration | Existing saved data and replay fixtures. Contract tests, stable IDs and import errors |
+| 2. [Studio](../../plans/studio-shell.md) | Guided shell, responsive editors, parameter controls, inspector, player and navigation | Enable ready editors individually with real drafts. Verify shared selection, stale states and phone layouts |
+| 3. [Game configuration](../../plans/studio-game.md) | Sources, symbols, layouts, clustering, awards, path geometry and rule evaluation | Foundation and Studio. Test short wraps, locks, line conflicts and rule arithmetic |
+| 4. [Features](../../plans/studio-features.md) | Modes, inheritance, variables, triggers, structured behaviors, diagrams and traces | Game events and evaluation. Replay nested rounds, caps and last-spin retriggers |
+| 5. [Targets](../../plans/studio-targets.md) | Mix hierarchy, probability partitions, constraints, contribution editing and diagnostics | Exact keys, reachability and feature semantics. Show residuals and prove conservation |
+| 6. [Optimization](../../plans/studio-optimize.md) | Allowed parameters, algorithms, candidate comparison and local actions | Targets and evaluator. Demonstrate deterministic candidates respecting locks |
+| 7. [Generation](../../plans/studio-generation.md) | Worker lifecycle, discovery, pool fitting, weights, diversity, outcome library and live charts | Frozen definitions and plan. Test resume, exhaustion, replay, sampling and exact mass |
+| 8. [Analysis](../../plans/studio-analysis.md) | Natural and pool statistics, verification evidence, simulations, sessions and inspection | Execution traces and methods. Validate independent fixtures, labels and uncertainty |
+| 9. [Experimentation](../../plans/studio-experiments.md) | History UI, comparison, parameter sweeps, reusable templates, components and imports | Snapshot identity must exist before jobs. Confirm compatibility, retention and rollback |
+| 10. [Export](../../plans/studio-export.md) | Development and verified packages, event contracts and manifests | Define consumer needs with Foundation. [Verify serialized packages](math.md#required-checks-before-download), reject missing coverage and prove exact totals |
 
 ## Start and integration order
 
@@ -55,7 +55,7 @@ Each plan owns the interfaces in its row. The dependency lists govern when work 
 2. Start canonical resolution (studio-foundation/2), the workspace (studio-shell/1) and the consumer reader (studio-export/1) independently against those vectors. Foundation owns versioned identifiers. Shell owns navigation and selection. Export owns the archive format.
 3. With resolved identity, independent work can proceed on the engine, migration adapter, allocation ledger, persistent jobs and revision storage. Generation owns the job protocol and persists canonical input bytes so recovery does not depend on a named revision. Experiments owns saved revision access. Game owns win evaluation. Features owns mode state. Targets owns the frozen allocation. Optimization consumes that allocation without changing it.
 4. Join execution and feasibility in studio-generation/1. Join search and durable storage in studio-generation/3. Analysis owns statistical definitions and grouped navigation. Experiment views register there. The package verifier reads the same run independently of the UI. Studio-features/5 extends the baseline hard stop to configurable maximum-win policies.
-5. [First complete journey](../plans/studio-shell.md#slice-3-first-complete-journey) proves the early milestone. Advanced workflow integration follows in studio-shell/5. Keep synthetic fixtures separate from operator data.
+5. [First complete journey](../../plans/studio-shell.md#slice-3-first-complete-journey) proves the early milestone. Advanced workflow integration follows in studio-shell/5. Keep synthetic fixtures separate from operator data.
 
 ## First integration milestone
 

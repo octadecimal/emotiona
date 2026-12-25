@@ -9,9 +9,9 @@ use serde_json::{Value, json};
 use std::{collections::BTreeSet, time::Instant};
 use tower::ServiceExt;
 
-const EXAMPLES: &str = include_str!("../../../docs/solar-ridge/service/examples.json");
-const STUDY: &str = include_str!("../../../docs/solar-ridge/service/study.json");
-const REFERENCE: &str = include_str!("../../../docs/solar-ridge/reference/runs.json");
+const EXAMPLES: &str = include_str!("../../../../docs/emotiona/solar-ridge/service/examples.json");
+const STUDY: &str = include_str!("../../../../docs/emotiona/solar-ridge/service/study.json");
+const REFERENCE: &str = include_str!("../../../../docs/emotiona/solar-ridge/reference/runs.json");
 const GAME_ID: &str = "12345678-1234-4321-8abc-123456789abc";
 const OTHER_GAME_ID: &str = "12345678-1234-4321-8abc-123456789abd";
 

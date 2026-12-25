@@ -1,6 +1,6 @@
 # Reel-strip forecast costs and limits
 
-This [isolated Rust study](bench/src/main.rs) supplies the admission rules for [the reel contract](../plans/reel-strips.md#slice-2-freeze-the-reel-contract-and-independent-vectors). It uses synthetic strips. Studio, the service and the existing independent-symbol model have no dependency on it.
+This [isolated Rust study](bench/src/main.rs) supplies the admission rules for [the reel contract](../../plans/reel-strips.md#slice-2-freeze-the-reel-contract-and-independent-vectors). It uses synthetic strips. Studio, the service and the existing independent-symbol model have no dependency on it.
 
 ## Findings for the contract
 
@@ -168,7 +168,7 @@ The [tests](bench/src/tests.rs) exercise acceptance at the limits and refusal be
 From the repository root, use the pinned Rust toolchain and the study's own lockfile. The root Nx targets do not enter this independent Cargo workspace.
 
 ```powershell
-$manifest = 'docs/reel-strips/bench/Cargo.toml'
+$manifest = 'docs/emotiona/reel-strips/bench/Cargo.toml'
 $target = 'target/reel-study'
 cargo fmt --manifest-path $manifest --check
 if ($LASTEXITCODE) { exit $LASTEXITCODE }

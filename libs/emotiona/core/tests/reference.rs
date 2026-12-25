@@ -3,7 +3,7 @@ use emotiona_core::{
 };
 use std::{fmt::Debug, str::FromStr};
 
-const FIXTURE: &str = include_str!("../../../docs/solar-ridge/reference/runs.json");
+const FIXTURE: &str = include_str!("../../../../docs/emotiona/solar-ridge/reference/runs.json");
 
 // Only the known scalar and flat-array fields of the checked-in fixture are needed.
 fn field<'a>(source: &'a str, name: &str) -> &'a str {

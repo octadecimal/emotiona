@@ -1,6 +1,6 @@
 # Studio 1.x guided tour
 
-Future design accompanying [Studio Shell Slice 5](../plans/studio-shell.md#slice-5-guidance-and-full-workflow).
+Future design accompanying [Studio Shell Slice 5](../../plans/studio-shell.md#slice-5-guidance-and-full-workflow).
 
 ## Names
 

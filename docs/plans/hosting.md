@@ -53,7 +53,7 @@ The pipeline adapts Folkstead's `production` and `deploy` jobs. Folkstead builds
 - **Depends on:** solar-ridge/2
 - **Merge:** on green
 
-`emotiona-api` serves the built Studio from `EMOTIONA_STATIC_DIR`, `GET /api/health` and the v1 API on one origin. It caps concurrent runs and drains in-flight work on SIGTERM. A 500,000-draw run took 9–35 ms on two cores, far inside Cloudflare's 100-second proxy timeout. The [service README](../../crates/emotiona-api/README.md) documents the environment.
+`emotiona-api` serves the built Studio from `EMOTIONA_STATIC_DIR`, `GET /api/health` and the v1 API on one origin. It caps concurrent runs and drains in-flight work on SIGTERM. A 500,000-draw run took 9–35 ms on two cores, far inside Cloudflare's 100-second proxy timeout. The [service README](../../apps/emotiona/api/README.md) documents the environment.
 
 Rules:
 
@@ -116,7 +116,7 @@ Rules:
 - **Depends on:** Slice 1, solar-ridge/3
 - **Merge:** after testing
 
-Emotiona requires a signed-in account. Accounts (argon2id hashes) and sessions (SHA-256 token hashes) live in SQLite in `EMOTIONA_DATA_DIR`. Signed-out visitors get only a separate sign-in page and its own files, and Studio's pages, code and API need a session. The [service README](../../crates/emotiona-api/README.md) documents sign-in, the account commands and the static-file rules.
+Emotiona requires a signed-in account. Accounts (argon2id hashes) and sessions (SHA-256 token hashes) live in SQLite in `EMOTIONA_DATA_DIR`. Signed-out visitors get only a separate sign-in page and its own files, and Studio's pages, code and API need a session. The [service README](../../apps/emotiona/api/README.md) documents sign-in, the account commands and the static-file rules.
 
 Rules:
 
@@ -135,7 +135,7 @@ Rules:
 - **Depends on:** Slice 5
 - **Merge:** after testing
 
-The root account manages accounts from Studio's **Accounts** page: it lists them, adds members with an initial password, disables and enables them, resets passwords and signs them out everywhere. Every account changes its own password from **Your account**. The routes sit under `/api`, so Slice 5's session gate and origin rule cover them. The [service README](../../crates/emotiona-api/README.md#account-management) documents the endpoints.
+The root account manages accounts from Studio's **Accounts** page: it lists them, adds members with an initial password, disables and enables them, resets passwords and signs them out everywhere. Every account changes its own password from **Your account**. The routes sit under `/api`, so Slice 5's session gate and origin rule cover them. The [service README](../../apps/emotiona/api/README.md#account-management) documents the endpoints.
 
 Rules:
 

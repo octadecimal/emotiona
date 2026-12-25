@@ -50,7 +50,7 @@ test("fits losing-grid diversity without moving payout mass", async ({
   ).toBeVisible();
   const draft: unknown = JSON.parse(
     await readFile(
-      "../../crates/emotiona-contract/tests/fixtures/seeded-lines-v1.json",
+      "../../../libs/emotiona/contract/tests/fixtures/seeded-lines-v1.json",
       "utf8",
     ),
   );

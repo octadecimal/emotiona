@@ -15,8 +15,8 @@ import {
 
 /**
  * Rebuilds per-cell motion from playback traces. Cascades mirror Rust
- * `drop_symbols` (`crates/emotiona-contract/src/composed/engine.rs` and
- * `crates/emotiona-contract/src/grid_effects.rs`): per column, bottom-up,
+ * `drop_symbols` (`libs/emotiona/contract/src/composed/engine.rs` and
+ * `libs/emotiona/contract/src/grid_effects.rs`): per column, bottom-up,
  * survivors compact toward the floor and every barrier resets the floor.
  * Nothing here throws; a trace that does not fit yields a safe plan with
  * `exactMatch: false`.

@@ -1,6 +1,6 @@
 # Reel service v3
 
-The [Rust service](../../../crates/emotiona-api/src/v3/mod.rs) accepts authenticated reel requests for the operations below. Each request supplies its own inputs. These routes do not read or update saved games.
+The [Rust service](../../../../apps/emotiona/api/src/v3/mod.rs) accepts authenticated reel requests for the operations below. Each request supplies its own inputs. These routes do not read or update saved games.
 
 The [schema](schema.json) fixes the shapes, [engine rules](math.md) fix the calculations and [calculation study](../calculation-limits.md) supplies the admission bounds. Validate the relationships below as well as the schema. Keep the [fixed-payout](../../solar-ridge/service/README.md) and [independent-symbol](../../symbol-model/v2/README.md) readers, streams, files and fingerprints unchanged.
 
@@ -150,11 +150,11 @@ Look up exchanges by unique `name`. Encode `request.body` as compact UTF-8 JSON 
 Run from the repository root with Python 3.11 or later, assertions enabled and the existing [pinned dependency](../../symbol-model/v2/requirements.txt) installed in a virtual environment.
 
 ```sh
-python -B docs/reel-strips/v3/test_contract.py
-python -B docs/reel-strips/v3/validate.py
-python -B docs/symbol-model/v2/test_contract.py
-python -B docs/symbol-model/v2/validate.py
-node docs/solar-ridge/service/validate.mjs
+python -B docs/emotiona/reel-strips/v3/test_contract.py
+python -B docs/emotiona/reel-strips/v3/validate.py
+python -B docs/emotiona/symbol-model/v2/test_contract.py
+python -B docs/emotiona/symbol-model/v2/validate.py
+node docs/emotiona/solar-ridge/service/validate.mjs
 ```
 
 The [validator](validate.py) recomputes the checked-in expectations using the [reel oracle](reel_oracle.py) and [run oracle](run_oracle.py). They import no Rust or Studio code. They reuse the v2 reference's shared award, fitter, metric and edit rules. The v1 side of the comparison oracle covers the binary-exact fixed-quota fixture. Use the v1 validator for the complete fixed studies. These focused checks run separately from the workspace gate.

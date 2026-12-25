@@ -1,7 +1,7 @@
 /**
  * Visual Kit (`visual-kit.json` plus `assets/<sha256>.<ext>`) verification and
- * extraction for `v9` archives, matching `crates/emotiona-export/src/visual_kit`
- * and `read_visual_kit` in `crates/emotiona-export/src/run.rs`.
+ * extraction for `v9` archives, matching `libs/emotiona/export/src/visual_kit`
+ * and `read_visual_kit` in `libs/emotiona/export/src/run.rs`.
  */
 
 import {

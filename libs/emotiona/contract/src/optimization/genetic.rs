@@ -165,7 +165,7 @@ impl DeterministicRng {
     }
 }
 
-/// Priority weights matching `apps/studio/src/studio-preview/fit-ranking.ts`.
+/// Priority weights matching `apps/emotiona/studio/src/studio-preview/fit-ranking.ts`.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PriorityWeights {

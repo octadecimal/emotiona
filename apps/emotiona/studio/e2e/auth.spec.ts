@@ -380,7 +380,7 @@ test.describe("release server", () => {
     const studioEntry = manifest["index.html"]?.file;
     expect(studioEntry).toBeTruthy();
 
-    // Walk sign-in.html's static import closure identically to crates/emotiona-api/src/site.rs.
+    // Walk sign-in.html's static import closure identically to apps/emotiona/api/src/site.rs.
     const signInEntry = manifest["sign-in.html"];
     expect(signInEntry).toBeTruthy();
     const visitedKeys = new Set<string>(["sign-in.html"]);

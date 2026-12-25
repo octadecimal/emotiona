@@ -12,10 +12,10 @@
     ],
     "cargoCompile": [
       "cargoWorkspace",
-      "{projectRoot}/docs/solar-ridge/reference/*.json",
-      "{projectRoot}/docs/solar-ridge/service/*.json",
-      "{projectRoot}/docs/symbol-model/v2/*.json",
-      "{projectRoot}/docs/reel-strips/v3/*.json"
+      "{projectRoot}/docs/emotiona/solar-ridge/reference/*.json",
+      "{projectRoot}/docs/emotiona/solar-ridge/service/*.json",
+      "{projectRoot}/docs/emotiona/symbol-model/v2/*.json",
+      "{projectRoot}/docs/emotiona/reel-strips/v3/*.json"
     ]
   },
   "targets": {

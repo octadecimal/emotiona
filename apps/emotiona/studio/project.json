@@ -1,5 +1,5 @@
 {
-  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "$schema": "../../../node_modules/nx/schemas/project-schema.json",
   "name": "studio",
   "implicitDependencies": ["rust-workspace"],
   "namedInputs": {
@@ -18,12 +18,12 @@
       "!{projectRoot}/e2e/.auth/**/*"
     ],
     "studioFixtures": [
-      "{workspaceRoot}/crates/emotiona-contract/tests/fixtures/**/*",
-      "{workspaceRoot}/crates/emotiona-export/tests/fixtures/**/*",
-      "{workspaceRoot}/docs/solar-ridge/reference/*.json",
-      "{workspaceRoot}/docs/solar-ridge/service/*.json",
-      "{workspaceRoot}/docs/symbol-model/v2/*.json",
-      "{workspaceRoot}/docs/reel-strips/v3/*.json",
+      "{workspaceRoot}/libs/emotiona/contract/tests/fixtures/**/*",
+      "{workspaceRoot}/libs/emotiona/export/tests/fixtures/**/*",
+      "{workspaceRoot}/docs/emotiona/solar-ridge/reference/*.json",
+      "{workspaceRoot}/docs/emotiona/solar-ridge/service/*.json",
+      "{workspaceRoot}/docs/emotiona/symbol-model/v2/*.json",
+      "{workspaceRoot}/docs/emotiona/reel-strips/v3/*.json",
       "{workspaceRoot}/scripts/ci/cargo-cache-input.mjs",
       "{workspaceRoot}/scripts/ci/cargo-cache-input.d.ts"
     ],
@@ -31,8 +31,8 @@
       "studioWorkspace",
       "studioSources",
       "studioFixtures",
-      "{workspaceRoot}/packages/emotiona-consumer/src/**/*",
-      "{workspaceRoot}/packages/emotiona-consumer/package.json"
+      "{workspaceRoot}/libs/emotiona/consumer/src/**/*",
+      "{workspaceRoot}/libs/emotiona/consumer/package.json"
     ]
   },
   "targets": {
@@ -41,43 +41,43 @@
       "cache": true,
       "inputs": ["studioWorkspace", "studioSources"],
       "outputs": [],
-      "options": { "cwd": "apps/studio" }
+      "options": { "cwd": "apps/emotiona/studio" }
     },
     "lint": {
       "command": "eslint .",
       "cache": true,
       "inputs": ["studioCheck"],
       "outputs": [],
-      "options": { "cwd": "apps/studio" }
+      "options": { "cwd": "apps/emotiona/studio" }
     },
     "typecheck": {
       "command": "tsc --noEmit",
       "cache": true,
       "inputs": ["studioCheck"],
       "outputs": [],
-      "options": { "cwd": "apps/studio" }
+      "options": { "cwd": "apps/emotiona/studio" }
     },
     "test": {
       "command": "vitest run",
       "cache": true,
       "inputs": ["studioCheck"],
       "outputs": [],
-      "options": { "cwd": "apps/studio" }
+      "options": { "cwd": "apps/emotiona/studio" }
     },
     "build": {
       "command": "vite build",
       "cache": false,
-      "options": { "cwd": "apps/studio" }
+      "options": { "cwd": "apps/emotiona/studio" }
     },
     "dev": {
       "command": "vite --strictPort",
       "cache": false,
-      "options": { "cwd": "apps/studio" }
+      "options": { "cwd": "apps/emotiona/studio" }
     },
     "e2e": {
       "command": "node e2e/run.ts",
       "cache": false,
-      "options": { "cwd": "apps/studio" }
+      "options": { "cwd": "apps/emotiona/studio" }
     }
   }
 }

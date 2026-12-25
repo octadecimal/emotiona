@@ -12,7 +12,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-const STUDY: &str = include_str!("../../../docs/solar-ridge/service/study.json");
+const STUDY: &str = include_str!("../../../../docs/emotiona/solar-ridge/service/study.json");
 const STEP: Duration = Duration::from_millis(25);
 
 /// A running service. The process is killed if a test fails before it exits.

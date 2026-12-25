@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import vectors from "../../../../crates/emotiona-contract/tests/fixtures/lines-v1.json";
+import vectors from "../../../../../libs/emotiona/contract/tests/fixtures/lines-v1.json";
 import { readRound, readSnapshot } from "./consumer";
 
 function read({ snapshot, rounds }: typeof vectors) {

@@ -1,6 +1,6 @@
 /**
  * Structural PNG and WebP validators matching
- * `crates/emotiona-export/src/visual_kit/{png,webp}.rs`. They check container
+ * `libs/emotiona/export/src/visual_kit/{png,webp}.rs`. They check container
  * framing only: browsers still decode the compressed pixels themselves.
  */
 

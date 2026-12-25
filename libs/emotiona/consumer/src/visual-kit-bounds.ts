@@ -1,6 +1,6 @@
 /**
  * Artwork bounds shared by the PNG, WebP, SVG, and `visual-kit.json` validators,
- * matching `crates/emotiona-export/src/visual_kit/types.rs`.
+ * matching `libs/emotiona/export/src/visual_kit/types.rs`.
  */
 
 /** Maximum size of one embedded asset (256 KiB). */

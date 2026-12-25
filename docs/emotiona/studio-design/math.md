@@ -76,7 +76,7 @@ Always enter Export on **Readiness**, including for a completed run. Keep the se
 | 197 of 200 required 900× seeds, full 0.01% probability represented | Blocked | Available with the missing count disclosed |
 | Deterministic replay mismatch | Blocked | Blocked for this run |
 
-Package previews the manifest, resolved definition, frozen targets, weighted pool and complete rounds. Keep identity, verification status, gaps, exact odds and essential math in the core package. Allow omitting the detailed math report and supporting replay evidence. See the [consumer archive format](../../crates/emotiona-export/README.md) for the released files.
+Package previews the manifest, resolved definition, frozen targets, weighted pool and complete rounds. Keep identity, verification status, gaps, exact odds and essential math in the core package. Allow omitting the detailed math report and supporting replay evidence. See the [consumer archive format](../../../libs/emotiona/export/README.md) for the released files.
 
 Round replay pairs the grid and running total with the ordered events and selected event payload. A newly opened round starts at its first recorded grid. An event without a grid says so, and the board never fills one in. In the sample, the paid spin awards 2× and two free spins add 1× and 2×. A consumer should reconstruct the 5× result using the delivered events alone. Keep these events even when the optional replay evidence is omitted.
 

@@ -278,7 +278,7 @@ function compileLinesModel(draft: LinesDraft): CompiledLinesModel {
   const lines = activeLines(draft.lines);
   const lineRows = lines.map((line) => line.rows);
 
-  // Build highest-award-per-prefix lookup matching crates/emotiona-contract/src/lines.rs.
+  // Build highest-award-per-prefix lookup matching libs/emotiona/contract/src/lines.rs.
   const awardsBySymbol: { count: number; amount: bigint }[][] = Array.from(
     { length: symbolCount },
     () => [],

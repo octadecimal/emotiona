@@ -145,7 +145,7 @@ fn dropped_request_cancels_before_the_search_can_publish_partial_evidence() {
     use std::cell::Cell;
 
     let fixture: Vec<Value> = serde_json::from_str(include_str!(
-        "../../../../docs/reel-strips/v3/examples.json"
+        "../../../../../docs/emotiona/reel-strips/v3/examples.json"
     ))
     .unwrap();
     let input = fixture

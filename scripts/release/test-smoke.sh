@@ -6,7 +6,7 @@ set -uo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo="$(cd "$here/../.." && pwd)"
-examples="${EMOTIONA_SMOKE_EXAMPLES:-$repo/docs/solar-ridge/service/examples.json}"
+examples="${EMOTIONA_SMOKE_EXAMPLES:-$repo/docs/emotiona/solar-ridge/service/examples.json}"
 sha="0123456789abcdef0123456789abcdef01234567"
 work="$(mktemp -d)"
 failures=0
@@ -403,9 +403,9 @@ set -euo pipefail
 printf 'corepack %s\n' "$*" >>"$STUB_BUILD_LOG"
 printf 'env NX_DAEMON=%s SOURCE_DATE_EPOCH=%s TZ=%s LC_ALL=%s\n' \
   "${NX_DAEMON:-}" "${SOURCE_DATE_EPOCH:-}" "${TZ:-}" "${LC_ALL:-}" >>"$STUB_BUILD_LOG"
-if [[ "$*" == "pnpm nx run studio:build --skip-nx-cache" && -n "${STUB_WRITE_DIST:-}" ]]; then
+if [[ "$*" == "pnpm nx run emotiona-studio:build --skip-nx-cache" && -n "${STUB_WRITE_DIST:-}" ]]; then
   for probe in "docs/plans.md:z-[741]" ".github/workflows/ci.yml:z-[742]" "scripts/release/rule.ts:z-[742]" "deploy/ci/deploy.sh:z-[742]" \
-    "apps/studio/src/left-out.test.tsx:z-[743]" "apps/studio/e2e/left-out.spec.ts:z-[744]" "apps/studio/project.json:z-[745]"; do
+    "apps/emotiona/studio/src/left-out.test.tsx:z-[743]" "apps/emotiona/studio/e2e/left-out.spec.ts:z-[744]" "apps/emotiona/studio/project.json:z-[745]"; do
     file="${probe%%:*}"
     needle="${probe#*:}"
     if ! grep -qF "$needle" "$file"; then
@@ -413,7 +413,7 @@ if [[ "$*" == "pnpm nx run studio:build --skip-nx-cache" && -n "${STUB_WRITE_DIS
       exit 1
     fi
   done
-  for left_out in docs/guide.md apps/studio/src/studio.test.tsx apps/studio/e2e/studio.spec.ts crates/api/tests/http.rs; do
+  for left_out in docs/guide.md apps/emotiona/studio/src/studio.test.tsx apps/emotiona/studio/e2e/studio.spec.ts crates/api/tests/http.rs; do
     if [[ -e "$left_out" ]]; then
       echo "$left_out adds no version, but the independent build has it" >&2
       exit 1
@@ -421,16 +421,16 @@ if [[ "$*" == "pnpm nx run studio:build --skip-nx-cache" && -n "${STUB_WRITE_DIS
   done
   # Fail like a bundler when the app imports a file that is not there.
   while IFS= read -r import; do
-    [[ -f "apps/studio/src/$import" ]] || { echo "cannot resolve $import" >&2; exit 1; }
-  done < <(sed -n 's/^import "\.\/\(.*\)";$/\1/p' apps/studio/src/main.tsx)
-  mkdir -p apps/studio/dist
+    [[ -f "apps/emotiona/studio/src/$import" ]] || { echo "cannot resolve $import" >&2; exit 1; }
+  done < <(sed -n 's/^import "\.\/\(.*\)";$/\1/p' apps/emotiona/studio/src/main.tsx)
+  mkdir -p apps/emotiona/studio/dist
   if [[ "${STUB_MISMATCH:-0}" == 1 ]]; then
-    printf '<html><body>Changed Studio</body></html>\n' >apps/studio/dist/index.html
+    printf '<html><body>Changed Studio</body></html>\n' >apps/emotiona/studio/dist/index.html
   else
-    printf '<html><body>Studio</body></html>\n' >apps/studio/dist/index.html
+    printf '<html><body>Studio</body></html>\n' >apps/emotiona/studio/dist/index.html
   fi
-  printf '<html><body>Sign in</body></html>\n' >apps/studio/dist/sign-in.html
-  printf '<html><body>Verify</body></html>\n' >apps/studio/dist/verify.html
+  printf '<html><body>Sign in</body></html>\n' >apps/emotiona/studio/dist/sign-in.html
+  printf '<html><body>Verify</body></html>\n' >apps/emotiona/studio/dist/verify.html
 fi
 EOF
 chmod 0755 "$bdir/bin/corepack"
@@ -458,7 +458,7 @@ expect_bad_args "build.sh rejects lone flag" build.sh --bogus
 : >"$bdir/studio-only.log"
 if PATH="$bdir/bin:$PATH" STUB_FORBID_CARGO=1 STUB_BUILD_LOG="$bdir/studio-only.log" \
    bash "$here/build.sh" --studio-only "$bdir/repo" >"$bdir/studio-only.out" 2>&1 &&
-   grep -qxF "corepack pnpm nx run studio:build --skip-nx-cache" "$bdir/studio-only.log" &&
+   grep -qxF "corepack pnpm nx run emotiona-studio:build --skip-nx-cache" "$bdir/studio-only.log" &&
    grep -qxF "env NX_DAEMON=false SOURCE_DATE_EPOCH=0 TZ=UTC LC_ALL=C" "$bdir/studio-only.log" &&
    ! grep -q '^cargo ' "$bdir/studio-only.log"; then
   pass "build.sh --studio-only skips Cargo and preserves reproducible Studio env"
@@ -472,7 +472,7 @@ if PATH="$bdir/bin:$PATH" STUB_FORBID_CARGO=0 STUB_BUILD_LOG="$bdir/full.log" \
    bash "$here/build.sh" "$bdir/repo" >"$bdir/full.out" 2>&1 &&
    grep -qxF "cargo build --release --locked -p emotiona-api" "$bdir/full.log" &&
    grep -qxF "env CARGO_INCREMENTAL=0 CC=gcc-13 AR=gcc-ar-13 SOURCE_DATE_EPOCH=0 TZ=UTC LC_ALL=C" "$bdir/full.log" &&
-   grep -qxF "corepack pnpm nx run studio:build --skip-nx-cache" "$bdir/full.log" &&
+   grep -qxF "corepack pnpm nx run emotiona-studio:build --skip-nx-cache" "$bdir/full.log" &&
    grep -qxF "env NX_DAEMON=false SOURCE_DATE_EPOCH=0 TZ=UTC LC_ALL=C" "$bdir/full.log"; then
   pass "build.sh default invocation keeps Cargo and Studio builds unchanged"
 else
@@ -517,34 +517,34 @@ fi
 
 # End-to-end offline --studio-only reproducibility pass and mismatch checks.
 repro="$work/repro-repo"
-mkdir -p "$repro/docs" "$repro/.github/workflows" "$repro/apps/studio/src" \
-  "$repro/apps/studio/e2e" "$repro/apps/studio/dist" "$repro/scripts/release" \
+mkdir -p "$repro/docs" "$repro/.github/workflows" "$repro/apps/emotiona/studio/src" \
+  "$repro/apps/emotiona/studio/e2e" "$repro/apps/emotiona/studio/dist" "$repro/scripts/release" \
   "$repro/crates/api/tests" "$repro/deploy/ci" \
   "$repro/target/release"
 printf '# Plans\n' >"$repro/docs/plans.md"
 printf '# Guide\n' >"$repro/docs/guide.md"
 printf 'echo deploy\n' >"$repro/deploy/ci/deploy.sh"
 printf '// test\n' >"$repro/crates/api/tests/http.rs"
-printf '{"name":"studio"}\n' >"$repro/apps/studio/project.json"
-printf 'import "./app.tsx";\n' >"$repro/apps/studio/src/main.tsx"
-printf '// app\n' >"$repro/apps/studio/src/app.tsx"
+printf '{"name":"studio"}\n' >"$repro/apps/emotiona/studio/project.json"
+printf 'import "./app.tsx";\n' >"$repro/apps/emotiona/studio/src/main.tsx"
+printf '// app\n' >"$repro/apps/emotiona/studio/src/app.tsx"
 printf 'name: CI\n' >"$repro/.github/workflows/ci.yml"
-printf '// test\n' >"$repro/apps/studio/src/studio.test.tsx"
-printf '// e2e\n' >"$repro/apps/studio/e2e/studio.spec.ts"
+printf '// test\n' >"$repro/apps/emotiona/studio/src/studio.test.tsx"
+printf '// e2e\n' >"$repro/apps/emotiona/studio/e2e/studio.spec.ts"
 cp "$here/build.sh" "$here/reproducibility.sh" "$here/stamp.ts" "$here/history-github.ts" \
   "$here/rule.ts" "$here/draft-rule.json" "$repro/scripts/release/"
 (
   cd "$repro" || exit 1
   git init --quiet
-  git add docs .github apps/studio/src apps/studio/e2e apps/studio/project.json crates deploy scripts
+  git add docs .github apps/emotiona/studio/src apps/emotiona/studio/e2e apps/emotiona/studio/project.json crates deploy scripts
   git -c user.name='Release fixture' -c user.email=release@example.invalid -c commit.gpgSign=false \
     commit --quiet -m 'chore: initial fixture'
 )
 printf '#!/bin/sh\necho api\n' >"$repro/target/release/emotiona-api"
 chmod 0755 "$repro/target/release/emotiona-api"
-printf '<html><body>Studio</body></html>\n' >"$repro/apps/studio/dist/index.html"
-printf '<html><body>Sign in</body></html>\n' >"$repro/apps/studio/dist/sign-in.html"
-printf '<html><body>Verify</body></html>\n' >"$repro/apps/studio/dist/verify.html"
+printf '<html><body>Studio</body></html>\n' >"$repro/apps/emotiona/studio/dist/index.html"
+printf '<html><body>Sign in</body></html>\n' >"$repro/apps/emotiona/studio/dist/sign-in.html"
+printf '<html><body>Verify</body></html>\n' >"$repro/apps/emotiona/studio/dist/verify.html"
 
 : >"$bdir/repro-ok.log"
 if PATH="$bdir/bin:$PATH" STUB_FORBID_CARGO=1 STUB_WRITE_DIST=1 STUB_BUILD_LOG="$bdir/repro-ok.log" \
@@ -582,14 +582,14 @@ repro_fails() {
   fi
 }
 repro_commit() {
-  git -C "$repro" add apps/studio/src scripts
+  git -C "$repro" add apps/emotiona/studio/src scripts
   git -C "$repro" -c user.name='Release fixture' -c user.email=release@example.invalid -c commit.gpgSign=false \
     commit --quiet -m 'test: change the fixture'
 }
-printf 'import "./app.tsx";\nimport "./studio.test.tsx";\n' >"$repro/apps/studio/src/main.tsx"
+printf 'import "./app.tsx";\nimport "./studio.test.tsx";\n' >"$repro/apps/emotiona/studio/src/main.tsx"
 repro_commit
 repro_fails "reproducibility.sh fails when the app imports a file that adds no version" "cannot resolve studio.test.tsx"
-printf 'import "./app.tsx";\n' >"$repro/apps/studio/src/main.tsx"
+printf 'import "./app.tsx";\n' >"$repro/apps/emotiona/studio/src/main.tsx"
 printf '{"include":["**"],"exclude":[]}\n' >"$repro/scripts/release/draft-rule.json"
 repro_commit
 repro_fails "reproducibility.sh fails when the version rule leaves nothing out" "leaves out no test or document"

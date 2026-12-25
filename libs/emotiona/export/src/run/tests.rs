@@ -575,7 +575,7 @@ fn core_layout_rejects_the_supplemented_version() {
 #[test]
 fn replays_the_versioned_win_rules_fixture_from_packaged_math() {
     let fixture: Value = serde_json::from_str(include_str!(
-        "../../../emotiona-contract/tests/fixtures/win-rules-v4.json"
+        "../../../contract/tests/fixtures/win-rules-v4.json"
     ))
     .unwrap();
     let snapshot = resolve_lines(&fixture["draft"].to_string()).unwrap();
@@ -712,11 +712,11 @@ fn bounds_a_real_large_ledger_at_the_reserved_size() {
 #[test]
 fn reads_feature_evaluators_only_in_capability_archives() {
     let free_spins = resolve_lines(include_str!(
-        "../../../emotiona-contract/tests/fixtures/free-spins-v5.json"
+        "../../../contract/tests/fixtures/free-spins-v5.json"
     ))
     .unwrap();
     let mut ways: Value = serde_json::from_str(include_str!(
-        "../../../emotiona-contract/tests/fixtures/seeded-lines-v1.json"
+        "../../../contract/tests/fixtures/seeded-lines-v1.json"
     ))
     .unwrap();
     ways["evaluatorVersion"] = json!(6);
@@ -794,7 +794,7 @@ fn reads_feature_evaluators_only_in_capability_archives() {
 }
 
 const FEATURE_STUDY: &str =
-    include_str!("../../../emotiona-contract/tests/fixtures/free-spins-export-v7.json");
+    include_str!("../../../contract/tests/fixtures/free-spins-export-v7.json");
 
 fn feature_archive(
     draft: &str,
@@ -1086,7 +1086,7 @@ fn free_spins_preserve_an_in_feature_cap_stop_and_a_complete_capped_continuation
 
 #[test]
 fn reads_a_final_spin_retrigger_and_the_feature_boundary() {
-    let draft = include_str!("../../../emotiona-contract/tests/fixtures/free-spins-v5.json");
+    let draft = include_str!("../../../contract/tests/fixtures/free-spins-v5.json");
     let bytes = feature_archive(draft, 17_000_000, 20_000_000, 4, false).unwrap();
     let package = read_run_package(bytes.as_slice(), Some(3)).unwrap();
     let round = package.round.unwrap();
@@ -1311,7 +1311,7 @@ fn rejects_rehashed_definition_weight_round_and_award_changes() {
 fn policy_package_binds_observed_statistics_and_credits_to_seeded_replay() {
     let package = |policy: &str, exact: &str, budget: u32, supplements| {
         let mut draft: Value = serde_json::from_str(include_str!(
-            "../../../emotiona-contract/tests/fixtures/seeded-lines-v1.json"
+            "../../../contract/tests/fixtures/seeded-lines-v1.json"
         ))
         .unwrap();
         draft["maximumReturnPolicy"] = json!({"version": 1, "kind": policy});

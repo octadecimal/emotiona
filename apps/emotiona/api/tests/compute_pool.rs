@@ -580,7 +580,7 @@ async fn thread_counts_never_change_jobs_packages_or_samples() {
 /// 500,000 events at a known round beyond the first 256-round chunk.
 fn long_free_spins() -> Value {
     let mut draft: Value = serde_json::from_str(include_str!(
-        "../../emotiona-contract/tests/fixtures/free-spins-v5.json"
+        "../../../../libs/emotiona/contract/tests/fixtures/free-spins-v5.json"
     ))
     .unwrap();
     draft["freeSpins"]["initialSpins"] = json!(75);

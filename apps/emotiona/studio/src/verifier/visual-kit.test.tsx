@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { verifyArchive, type VerificationResult } from "@emotiona/consumer";
-import runV9Base64 from "../../../../crates/emotiona-export/tests/fixtures/run-v9-visual-kit.tar?base64";
+import runV9Base64 from "../../../../../libs/emotiona/export/tests/fixtures/run-v9-visual-kit.tar?base64";
 import { Scorecard } from "./scorecard";
 import { VerifierApp } from "./verifier-app";
 

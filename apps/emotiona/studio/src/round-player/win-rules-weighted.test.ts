@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import weighted from "../../../../crates/emotiona-contract/tests/fixtures/independent-lines.json";
+import weighted from "../../../../../libs/emotiona/contract/tests/fixtures/independent-lines.json";
 import { resolveLines } from "../round-contract/resolution";
 import { projectFrame } from "./frame";
 import { readPlayback } from "./source";

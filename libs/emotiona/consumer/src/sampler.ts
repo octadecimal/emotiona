@@ -1,6 +1,6 @@
 /**
  * Exact BigInt rational weighted pool sampling and summary statistics matching
- * `crates/emotiona-contract/src/generation/sampling.rs`.
+ * `libs/emotiona/contract/src/generation/sampling.rs`.
  *
  * Uses single-stage common-denominator cumulative tables and bit-masked
  * rejection sampling (no modulo bias, no IEEE-754 floating-point drift).
@@ -184,7 +184,7 @@ export function deriveSeedFromString(label: string): Uint8Array {
 
 /**
  * Exact bit-masked rejection sampling over `[0, bound)` matching
- * `crates/emotiona-contract/src/generation/sampling.rs::bounded`.
+ * `libs/emotiona/contract/src/generation/sampling.rs::bounded`.
  */
 export function boundedRejectionSample(
   bound: bigint,

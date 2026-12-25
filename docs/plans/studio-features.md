@@ -2,9 +2,9 @@
 
 **Status:** complete
 
-Part of the [Studio 1.x design](../studio-design/README.md).
+Part of the [Studio 1.x design](../emotiona/studio-design/README.md).
 
-[Planning index](../plans.md) · [Integration and ownership](../studio-design/roadmap.md)
+[Planning index](../plans.md) · [Integration and ownership](../emotiona/studio-design/roadmap.md)
 
 **Goal** Build and test multi-step paid rounds with structured rules.
 
@@ -29,7 +29,7 @@ A feature can retrigger on its last spin. Evaluating a static winning grid misse
 - **Depends on:** studio-foundation/3
 - **Merge:** on green
 
-Added [bounded mode programs](../../crates/emotiona-contract/MODES.md) to the seeded round driver. Synthetic rounds pin nested returns, reset, stable trigger order and fresh paid-round state.
+Added [bounded mode programs](../../libs/emotiona/contract/MODES.md) to the seeded round driver. Synthetic rounds pin nested returns, reset, stable trigger order and fresh paid-round state.
 
 Rules:
 
@@ -44,7 +44,7 @@ Rules:
 - **Depends on:** Slice 1, studio-game/8
 - **Merge:** on green
 
-Evaluator 5 runs [seeded Free Spins](../../crates/emotiona-contract/FREE-SPINS.md) with an inherited feature mode and configurable scatter thresholds. The replay fixture checks a two-spin award plus a three-spin retrigger, a 17× complete round, exact hard-cap settlement and an interrupted trace.
+Evaluator 5 runs [seeded Free Spins](../../libs/emotiona/contract/FREE-SPINS.md) with an inherited feature mode and configurable scatter thresholds. The replay fixture checks a two-spin award plus a three-spin retrigger, a 17× complete round, exact hard-cap settlement and an interrupted trace.
 
 Rules:
 

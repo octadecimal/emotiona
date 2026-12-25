@@ -35,4 +35,4 @@ if [[ "$studio_only" != true ]]; then
   cargo build --release --locked -p emotiona-api
 fi
 
-NX_DAEMON=false corepack pnpm nx run studio:build --skip-nx-cache
+NX_DAEMON=false corepack pnpm nx run emotiona-studio:build --skip-nx-cache

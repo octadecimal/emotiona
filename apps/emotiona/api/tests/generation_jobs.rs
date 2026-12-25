@@ -271,7 +271,7 @@ async fn production_admits_optimizer_and_rejects_an_unsupported_source() {
     });
     let mut unsupported = input.clone();
     let weighted: Value = serde_json::from_str(include_str!(
-        "../../emotiona-contract/tests/fixtures/independent-lines.json"
+        "../../../../libs/emotiona/contract/tests/fixtures/independent-lines.json"
     ))
     .unwrap();
     unsupported["draft"] = weighted["authoring"].clone();
@@ -347,7 +347,7 @@ async fn an_unfinished_search_cannot_create_a_refinement() {
 fn free_spins_submission() -> Value {
     let mut input = real_submission();
     input["draft"] = serde_json::from_str(include_str!(
-        "../../emotiona-contract/tests/fixtures/free-spins-v5.json"
+        "../../../../libs/emotiona/contract/tests/fixtures/free-spins-v5.json"
     ))
     .unwrap();
     input["plan"]["cap"] = json!("10000000000");
@@ -1016,7 +1016,7 @@ async fn per_bucket_lifecycle_pause_resume_extend_reclassify_and_slim_progress()
     ));
 
     let fixture: Value = serde_json::from_str(include_str!(
-        "../../emotiona-contract/tests/fixtures/independent-lines.json"
+        "../../../../libs/emotiona/contract/tests/fixtures/independent-lines.json"
     ))
     .unwrap();
     let plan = json!({

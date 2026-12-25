@@ -15,7 +15,7 @@ test('the check fails exactly when a runtime package changes in the lockfile', (
   // No packages are installed here, as in CI's quick checks.
   const cwd = mkdtempSync(join(tmpdir(), 'emotiona-packages-'));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
-  for (const path of ['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'apps/studio/package.json', 'packages/emotiona-consumer/package.json']) {
+  for (const path of ['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'apps/emotiona/studio/package.json', 'libs/emotiona/consumer/package.json']) {
     mkdirSync(dirname(join(cwd, path)), { recursive: true });
     cpSync(join(checkout, path), join(cwd, path));
   }
@@ -32,7 +32,7 @@ test('the check fails exactly when a runtime package changes in the lockfile', (
 
   const written: string[] = JSON.parse(readFileSync(join(cwd, listPath), 'utf8'));
   const lockfile = readFileSync(join(cwd, 'pnpm-lock.yaml'), 'utf8');
-  const { dependencies, devDependencies } = JSON.parse(readFileSync(join(checkout, 'apps/studio/package.json'), 'utf8'));
+  const { dependencies, devDependencies } = JSON.parse(readFileSync(join(checkout, 'apps/emotiona/studio/package.json'), 'utf8'));
   assert.ok(written.includes(`react@${dependencies.react}`));
   assert.ok(written.some((entry) => entry.startsWith('scheduler@')), 'a package that only another package uses');
   assert.ok(!written.some((entry) => /^(?:vite|vitest|typescript|nx|@emotiona\/)/.test(entry)), 'build tools and our own packages');

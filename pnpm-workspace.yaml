@@ -1,6 +1,6 @@
 packages:
-  - apps/*
-  - packages/*
+  - apps/*/*
+  - libs/*/*
 
 allowBuilds:
   nx@24.1.1: true

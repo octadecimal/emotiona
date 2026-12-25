@@ -20,7 +20,7 @@ The URL carries the API version. An unsupported version returns a JSON error. Se
 
 The service stores accounts and sessions, but a v1 exchange stays stateless: the request body and the response never depend on the session. A client signs in with `POST /api/auth/login` and then sends the `__Host-emotiona_session` cookie it received with every v1 request. A request without a valid session gets 401 `unauthenticated`, before any validation of the body. Because the cookie is `Secure`, a client that is not a browser must send it explicitly.
 
-Every POST must also carry exactly one `Origin` header, `http://` or `https://` plus the same authority as its `Host` header, and no `Sec-Fetch-Site` other than `same-origin`. Otherwise the service answers 403 `forbidden_origin`. The [service README](../../../crates/emotiona-api/README.md#sign-in) has the full rules. The examples below show the exchange after sign-in.
+Every POST must also carry exactly one `Origin` header, `http://` or `https://` plus the same authority as its `Host` header, and no `Sec-Fetch-Site` other than `same-origin`. Otherwise the service answers 403 `forbidden_origin`. The [service README](../../../../apps/emotiona/api/README.md#sign-in) has the full rules. The examples below show the exchange after sign-in.
 
 ## Request
 
@@ -94,7 +94,7 @@ Send the original `RunSpec` in `spec` and the complete ordered list of edits in 
 
 Rust regenerates the pool and applies each edit to the selection left by the preceding edits. The retained seed must still be selected. Its replacement must be a discarded candidate in the same payout bucket. It takes the same position in the shuffled pool, preserving quotas, payouts and checks. A failed request returns no partial selection.
 
-The response contains the updated `shuffledSeeds` and a lowercase hexadecimal `fingerprint`. The [core encoding](../../../crates/emotiona-core/src/swaps.rs) hashes the typed generation inputs and ordered edits with SHA-256, independent of JSON field order, whitespace and session identity. To undo, omit the last pair and resubmit. An empty list gives the original order and fingerprint.
+The response contains the updated `shuffledSeeds` and a lowercase hexadecimal `fingerprint`. The [core encoding](../../../../libs/emotiona/core/src/swaps.rs) hashes the typed generation inputs and ordered edits with SHA-256, independent of JSON field order, whitespace and session identity. To undo, omit the last pair and resubmit. An empty list gives the original order and fingerprint.
 
 ## Compare
 
@@ -156,7 +156,7 @@ Slice 2 can run each exchange and study request through the real handler. For th
 Run the validator from the repository root.
 
 ```sh
-node docs/solar-ridge/service/validate.mjs
+node docs/emotiona/solar-ridge/service/validate.mjs
 ```
 
 The check uses npm to install pinned Ajv into a temporary directory, then removes that directory. It validates request and response shapes, checks representative transport and semantic errors, reconstructs retention from the draw indices, verifies fill positions and totals, checks exact numeric round trips, and compares study projections to the reference vectors. The real-handler tests in Slice 2 cover HTTP byte limits, maximum response size and latency, and exact agreement with the core and its retained seed order.

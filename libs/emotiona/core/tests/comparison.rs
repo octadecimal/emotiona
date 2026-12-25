@@ -4,7 +4,7 @@ use emotiona_core::{
     evaluate,
 };
 
-// Tight and variant-g32 inputs from docs/solar-ridge/reference/runs.json.
+// Tight and variant-g32 inputs from docs/emotiona/solar-ridge/reference/runs.json.
 const TIGHT: RunSpec = RunSpec {
     seed: 48291,
     budget: 110_000,

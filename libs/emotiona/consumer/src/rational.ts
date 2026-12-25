@@ -1,6 +1,6 @@
 /**
  * Exact nonnegative reduced BigInt rational arithmetic matching
- * `crates/emotiona-contract/src/feasibility/exact.rs::Share`.
+ * `libs/emotiona/contract/src/feasibility/exact.rs::Share`.
  */
 
 export interface Share {

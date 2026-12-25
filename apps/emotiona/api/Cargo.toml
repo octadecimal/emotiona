@@ -9,9 +9,9 @@ publish = false
 argon2 = "0.5"
 axum = "0.8"
 base64 = "0.22"
-emotiona-contract = { path = "../emotiona-contract" }
-emotiona-core = { path = "../emotiona-core" }
-emotiona-export = { path = "../emotiona-export" }
+emotiona-contract = { path = "../../../libs/emotiona/contract" }
+emotiona-core = { path = "../../../libs/emotiona/core" }
+emotiona-export = { path = "../../../libs/emotiona/export" }
 getrandom = "0.3"
 http-body-util = "0.1"
 mime = "0.3"

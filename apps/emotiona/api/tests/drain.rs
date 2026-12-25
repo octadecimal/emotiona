@@ -141,7 +141,7 @@ async fn drain_gives_up_on_a_run_that_outlasts_the_bound() {
 #[tokio::test(flavor = "multi_thread")]
 async fn drain_includes_a_forecast_whose_client_disconnected() {
     verify_forecast_drain(
-        include_str!("../../../docs/symbol-model/v2/examples.json"),
+        include_str!("../../../../docs/emotiona/symbol-model/v2/examples.json"),
         "sampled-sparse-forecast",
     )
     .await;
@@ -150,7 +150,7 @@ async fn drain_includes_a_forecast_whose_client_disconnected() {
 #[tokio::test(flavor = "multi_thread")]
 async fn drain_includes_a_reel_forecast_whose_client_disconnected() {
     verify_forecast_drain(
-        include_str!("../../../docs/reel-strips/v3/examples.json"),
+        include_str!("../../../../docs/emotiona/reel-strips/v3/examples.json"),
         "lines-aabb",
     )
     .await;

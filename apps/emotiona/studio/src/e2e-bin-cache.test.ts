@@ -58,8 +58,10 @@ async function createFixtureRepo(): Promise<FixtureRepo> {
   const root = join(base, "repo");
   const home = join(base, "home");
   const cacheRoot = join(base, "cache");
-  await mkdir(join(root, "crates", "emotiona-api", "src"), { recursive: true });
-  await mkdir(join(root, "crates", "emotiona-export", "examples"), {
+  await mkdir(join(root, "apps", "emotiona", "api", "src"), {
+    recursive: true,
+  });
+  await mkdir(join(root, "libs", "emotiona", "export", "examples"), {
     recursive: true,
   });
   await mkdir(home, { recursive: true });
@@ -75,12 +77,12 @@ async function createFixtureRepo(): Promise<FixtureRepo> {
     "utf8",
   );
   await writeFile(
-    join(root, "crates", "emotiona-api", "src", "main.rs"),
+    join(root, "apps", "emotiona", "api", "src", "main.rs"),
     "fn main() {}\n",
     "utf8",
   );
   await writeFile(
-    join(root, "crates", "emotiona-export", "examples", "inspect.rs"),
+    join(root, "libs", "emotiona", "export", "examples", "inspect.rs"),
     "fn main() {}\n",
     "utf8",
   );
@@ -260,7 +262,7 @@ describe("E2E binary cache", () => {
 
     // Crate source edit invalidates key.
     await writeFile(
-      join(repo.root, "crates", "emotiona-api", "src", "main.rs"),
+      join(repo.root, "apps", "emotiona", "api", "src", "main.rs"),
       'fn main() { println!("v2"); }\n',
       "utf8",
     );
@@ -557,7 +559,7 @@ describe("E2E binary cache", () => {
           "inspect-mid",
         );
         await writeFile(
-          join(repo.root, "crates", "emotiona-api", "src", "main.rs"),
+          join(repo.root, "apps", "emotiona", "api", "src", "main.rs"),
           "fn main() { /* edited during build */ }\n",
           "utf8",
         );

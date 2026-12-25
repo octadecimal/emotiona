@@ -7,7 +7,7 @@ import {
   deriveSeedFromString,
   projectRoundTimeline,
   verifyArchive,
-} from "../../../packages/emotiona-consumer/src/index";
+} from "../../../../libs/emotiona/consumer/src/index";
 import { linesAuthoringJson } from "../src/model/lines-draft";
 import { prismClusters } from "../src/model/starters/prism-clusters";
 import { feasibilityPlan } from "../src/runs/feasibility-client";
@@ -20,7 +20,7 @@ const PHONE_VIEWPORT = { width: 390, height: 844 } as const;
 
 const V8_FIXTURE_PATH = resolve(
   import.meta.dirname,
-  "../../../crates/emotiona-export/tests/fixtures/run-v8-composed-per-bucket.tar",
+  "../../../../libs/emotiona/export/tests/fixtures/run-v8-composed-per-bucket.tar",
 );
 
 function releaseOrigin(): string | null {
@@ -547,7 +547,7 @@ test("keeps a late archive image in view and explains an image decode error", as
     .setInputFiles(
       resolve(
         import.meta.dirname,
-        "../../../crates/emotiona-export/tests/fixtures/run-v9-visual-kit.tar",
+        "../../../../libs/emotiona/export/tests/fixtures/run-v9-visual-kit.tar",
       ),
     );
   await page.getByRole("tab", { name: "Files" }).click();

@@ -2,9 +2,9 @@
 
 **Status:** complete
 
-Part of the [Studio 1.x design](../studio-design/README.md).
+Part of the [Studio 1.x design](../emotiona/studio-design/README.md).
 
-[Planning index](../plans.md) · [Integration and ownership](../studio-design/roadmap.md)
+[Planning index](../plans.md) · [Integration and ownership](../emotiona/studio-design/roadmap.md)
 
 **Goal** Edit a payout mix from broad ranges down to exact returns while conserving probability.
 
@@ -30,7 +30,7 @@ A count of retained seeds alone cannot express a rare award. A designer also nee
 - **Depends on:** studio-foundation/2
 - **Merge:** on green
 
-Added an [exact Lines allocation ledger](../../apps/studio/src/model/lines-allocation.ts) for zero, positive payout ranges and exact payouts. The six published ranges reproduce 96% RTP exactly.
+Added an [exact Lines allocation ledger](../../apps/emotiona/studio/src/model/lines-allocation.ts) for zero, positive payout ranges and exact payouts. The six published ranges reproduce 96% RTP exactly.
 
 Rules:
 
@@ -45,7 +45,7 @@ Rules:
 - **Depends on:** Slice 1, studio-shell/1
 - **Merge:** on green
 
-Added the [live Lines mix editor](../../apps/studio/src/targets/live-mix-view.tsx). Quick start and game-first configuration share one validated Lines draft with payout ranges, exact returns, and probability, hit and RTP metrics.
+Added the [live Lines mix editor](../../apps/emotiona/studio/src/targets/live-mix-view.tsx). Quick start and game-first configuration share one validated Lines draft with payout ranges, exact returns, and probability, hit and RTP metrics.
 
 Rules:
 
@@ -59,7 +59,7 @@ Rules:
 - **Depends on:** Slice 1, studio-game/1
 - **Merge:** on green
 
-Added the [Lines feasibility contract](../../crates/emotiona-contract/ROUND.md#target-feasibility) and a [check in the Targets preview](../../apps/studio/src/targets/feasibility-check.tsx).
+Added the [Lines feasibility contract](../../libs/emotiona/contract/ROUND.md#target-feasibility) and a [check in the Targets preview](../../apps/emotiona/studio/src/targets/feasibility-check.tsx).
 
 **Changes for members** Check the current payout mix for reachability, RTP and coverage conflicts while keeping pending editor input.
 
@@ -75,7 +75,7 @@ Rules:
 - **Depends on:** Slice 3, studio-features/2
 - **Merge:** on green
 
-Added [complete-round partitions](../../apps/studio/src/targets/round-partition-view.tsx) to Targets. Inspect mutually exclusive award compositions, credited patterns and individual seeds within a payout, and save joint constraints with the planned draft.
+Added [complete-round partitions](../../apps/emotiona/studio/src/targets/round-partition-view.tsx) to Targets. Inspect mutually exclusive award compositions, credited patterns and individual seeds within a payout, and save joint constraints with the planned draft.
 
 **Changes for members** Inspect feature shares and pattern constraints within a payout and keep them in the planned draft.
 

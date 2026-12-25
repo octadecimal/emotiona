@@ -211,7 +211,7 @@ jobs:
             corepack pnpm check
           fi
       - name: List unsharded Studio browser test IDs
-        working-directory: apps/studio
+        working-directory: apps/emotiona/studio
         env:
           EMOTIONA_E2E_MANIFEST: ${{ runner.temp }}/studio-inventory.json
         run: corepack pnpm exec playwright test --list
@@ -319,10 +319,10 @@ jobs:
           path: target/release
       - run: chmod +x target/release/emotiona-api target/release/examples/inspect
       - name: Install Chromium
-        working-directory: apps/studio
+        working-directory: apps/emotiona/studio
         run: corepack pnpm exec playwright install --with-deps --only-shell chromium
       - name: Run Studio browser shard
-        working-directory: apps/studio
+        working-directory: apps/emotiona/studio
         env:
           EMOTIONA_E2E_PREBUILT_API: 'true'
           SHARD: ${{ matrix.shard }}
@@ -464,7 +464,7 @@ jobs:
         run: bash scripts/release/reproducibility.sh .
       - name: Package the release
         run: |
-          bash scripts/release/package.sh target/release/emotiona-api apps/studio/dist \
+          bash scripts/release/package.sh target/release/emotiona-api apps/emotiona/studio/dist \
             "$GITHUB_SHA" "$RUNNER_TEMP/emotiona-release.tar.gz" "$RUNNER_TEMP/history/history.json" "$BUILD_KIND"
       - name: Smoke-test the extracted release
         run: |
@@ -560,7 +560,7 @@ jobs:
         run: bash scripts/release/reproducibility.sh --studio-only .
       - name: Package the release preview
         run: |
-          bash scripts/release/package.sh target/release/emotiona-api apps/studio/dist \
+          bash scripts/release/package.sh target/release/emotiona-api apps/emotiona/studio/dist \
             "$GITHUB_SHA" "$RUNNER_TEMP/emotiona-release.tar.gz" "$RUNNER_TEMP/history/history.json" "$BUILD_KIND"
       - name: Smoke-test the extracted release preview
         run: |

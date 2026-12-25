@@ -1,6 +1,6 @@
 /**
  * Strict UTF-8 canonical JSON and NDJSON decoder/encoder matching
- * `crates/emotiona-export/src/wire.rs`.
+ * `libs/emotiona/export/src/wire.rs`.
  */
 
 export const MAX_RECORD = 256 * 1024;

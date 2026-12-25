@@ -1,5 +1,5 @@
-import runV2CoreBase64 from "../../../../crates/emotiona-export/tests/fixtures/run-v2-core.tar?base64";
-import runV8ComposedBase64 from "../../../../crates/emotiona-export/tests/fixtures/run-v8-composed-per-bucket.tar?base64";
+import runV2CoreBase64 from "../../../../../libs/emotiona/export/tests/fixtures/run-v2-core.tar?base64";
+import runV8ComposedBase64 from "../../../../../libs/emotiona/export/tests/fixtures/run-v8-composed-per-bucket.tar?base64";
 
 export interface BundledSample {
   readonly id: "v2-core" | "v8-composed";

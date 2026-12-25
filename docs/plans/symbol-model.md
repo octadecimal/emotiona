@@ -4,7 +4,7 @@
 
 All 14 slices have merged. They address the [executable authoring question](visual-configuration.md#decisions-needed-for-executable-authoring).
 
-[Planning index](../plans.md) · [Studio plan](solar-ridge.md) · [Product rules](../solar-ridge/product.md) · [Service v1](../solar-ridge/service/README.md) · [Visual guide](../solar-ridge/style-guide.md)
+[Planning index](../plans.md) · [Studio plan](solar-ridge.md) · [Product rules](../emotiona/solar-ridge/product.md) · [Service v1](../emotiona/solar-ridge/service/README.md) · [Visual guide](../emotiona/solar-ridge/style-guide.md)
 
 **Goal** A member can change a symbol's frequency or award, explain the resulting payout odds, generate a pool, and follow any seed back to the symbols that earned its payout. Reopening the file reproduces that explanation.
 
@@ -29,7 +29,7 @@ Today the Rust engine picks one of nine fixed payouts directly. The Targets clie
 
 ## Compatibility and scope
 
-Keep fixed payouts as the default for existing games, Solar Ridge and the isolated Midnight Valley tour. Preserve v1 routes, schemas, thresholds, mixer, fitted weights, search, checks, fingerprints and supported files. Never infer a symbol model from a threshold array or silently upgrade an import. Keep the [three study vectors](../solar-ridge/reference/runs.json) authoritative, including the full-precision generation 32 thresholds. The table correction in `solar-ridge/18` is independent.
+Keep fixed payouts as the default for existing games, Solar Ridge and the isolated Midnight Valley tour. Preserve v1 routes, schemas, thresholds, mixer, fitted weights, search, checks, fingerprints and supported files. Never infer a symbol model from a threshold array or silently upgrade an import. Keep the [three study vectors](../emotiona/solar-ridge/reference/runs.json) authoritative, including the full-precision generation 32 thresholds. The table correction in `solar-ridge/18` is independent.
 
 Offer symbol generation as an explicit choice in a personal game's Targets. Keep separate drafts per game and model in the existing in-memory session. Switching models restores that draft or opens a labeled starter on first use. Show any reset before applying it. Reopening a run restores its submitted model and settings. A new generation adds a run. It leaves earlier drafts of other models, submitted runs and their edits intact.
 
@@ -96,7 +96,7 @@ Compute RTP as 100 times mean payout, hit rate as the percentage paying above ze
 
 ## Integration and ownership
 
-Use a separate symbol spec and `/api/v2` routes alongside [v1](../solar-ridge/service/README.md). The browser owns session identity, interaction and immutable run snapshots. Rust owns all authoritative calculations. Preserve Studio's same-origin access controls and service limits. This is a version boundary for symbol inputs, with no rewrite of the running v1 work.
+Use a separate symbol spec and `/api/v2` routes alongside [v1](../emotiona/solar-ridge/service/README.md). The browser owns session identity, interaction and immutable run snapshots. Rust owns all authoritative calculations. Preserve Studio's same-origin access controls and service limits. This is a version boundary for symbol inputs, with no rewrite of the running v1 work.
 
 | Work that can overlap | Ownership and join |
 | --- | --- |
@@ -115,11 +115,11 @@ Keep new work under `crates/emotiona-core/src/symbols`, `crates/emotiona-api/src
 - **Depends on:** solar-ridge/1
 - **Merge:** on green
 
-The [isolated benchmark and measurements](../symbol-model/calculation-limits.md) cover 25 and 32 overlapping lines in Both, a 448-tier Any Pays table and two exact cross-checks. The study leaves v1 and the live application unchanged.
+The [isolated benchmark and measurements](../emotiona/symbol-model/calculation-limits.md) cover 25 and 32 overlapping lines in Both, a 448-tier Any Pays table and two exact cross-checks. The study leaves v1 and the live application unchanged.
 
 Rules:
 
-- Apply the [work, key and arithmetic bounds](../symbol-model/calculation-limits.md#admission-before-simulation) before allocation. Reject excess work explicitly. Count planned and run-only keys together against 1,024.
+- Apply the [work, key and arithmetic bounds](../emotiona/symbol-model/calculation-limits.md#admission-before-simulation) before allocation. Reject excess work explicitly. Count planned and run-only keys together against 1,024.
 - Select exact evaluation by input size, up to 250,000 states and 20 million work units. Keep marginal candidate RTP exact in either mode.
 - Forecast on 100,000 complete grids and test search proposals on 25,000 in separate domains when estimating. Flag counts 1–29, treat zero observations as unseen and recheck finalists with the ordinary forecast.
 
@@ -129,13 +129,13 @@ Rules:
 - **Depends on:** Slice 1, solar-ridge/11
 - **Merge:** on green
 
-The [v2 contract](../symbol-model/v2/README.md) defines symbol exchanges, calculations and file identity. Independent [examples](../symbol-model/v2/examples.json) and [vectors](../symbol-model/v2/vectors.json) cover both starters and the path from forecast to replay.
+The [v2 contract](../emotiona/symbol-model/v2/README.md) defines symbol exchanges, calculations and file identity. Independent [examples](../emotiona/symbol-model/v2/examples.json) and [vectors](../emotiona/symbol-model/v2/vectors.json) cover both starters and the path from forecast to replay.
 
 Rules:
 
 - Use the shared v2 schema, exchanges and arithmetic vectors for both Rust and Studio. Dispatch by version and leave v1 readers and fixtures unchanged.
 - Preserve exact, reduced return keys and exact marginal RTP. Keep sampled evidence distinct from observed draws, including run-only amounts at zero quota.
-- Apply the [admission and arithmetic limits](../symbol-model/v2/math.md#admission-and-arithmetic) before simulation. Keep the submitted plan separate from the sorted run union and verify the full trace and edited order.
+- Apply the [admission and arithmetic limits](../emotiona/symbol-model/v2/math.md#admission-and-arithmetic) before simulation. Keep the submitted plan separate from the sorted run union and verify the full trace and edited order.
 
 ### Slice 3: Derive awards and probabilities in Rust
 
@@ -143,7 +143,7 @@ Rules:
 - **Depends on:** Slice 2
 - **Merge:** on green
 
-The [Rust symbol engine](../../crates/emotiona-core/src/symbols/mod.rs) validates models, draws deterministic grids and forecasts Lines and Any Pays returns. It reconstructs winning cells and paid tiers on demand.
+The [Rust symbol engine](../../libs/emotiona/core/src/symbols/mod.rs) validates models, draws deterministic grids and forecasts Lines and Any Pays returns. It reconstructs winning cells and paid tiers on demand.
 
 Rules:
 
@@ -157,7 +157,7 @@ Rules:
 - **Depends on:** Slice 2, solar-ridge/15
 - **Merge:** on green
 
-The [symbol library](../../apps/studio/src/symbols/index.ts) keeps editable drafts separate from submitted snapshots. It validates v2 forecasts, plans and runs against the [shared contract](../symbol-model/v2/README.md), including exact marginal RTP, fills and shuffled seed order.
+The [symbol library](../../apps/emotiona/studio/src/symbols/index.ts) keeps editable drafts separate from submitted snapshots. It validates v2 forecasts, plans and runs against the [shared contract](../emotiona/symbol-model/v2/README.md), including exact marginal RTP, fills and shuffled seed order.
 
 Rules:
 
@@ -184,7 +184,7 @@ Rules:
 - **Depends on:** Slice 3
 - **Merge:** on green
 
-The [Rust symbol engine](../../crates/emotiona-core/src/symbols/mod.rs) fits quotas, estimates supply and generates reproducible pools. It reports projected and observed metrics and keeps the complete draw history even when a pool fills early or runs short.
+The [Rust symbol engine](../../libs/emotiona/core/src/symbols/mod.rs) fits quotas, estimates supply and generates reproducible pools. It reports projected and observed metrics and keeps the complete draw history even when a pool fills early or runs short.
 
 Rules:
 
@@ -198,7 +198,7 @@ Rules:
 - **Depends on:** Slice 4, Slice 5, visual-configuration/2
 - **Merge:** on green
 
-The [symbol editor](../../apps/studio/src/symbols/editor/index.ts) combines Lines and Any Pays authoring with grid examples, read-only payout odds and quota review. The [isolated fixture](../../apps/studio/src/symbols/editor/fixture.tsx) uses illustrative projections and leaves the live workspace unchanged.
+The [symbol editor](../../apps/emotiona/studio/src/symbols/editor/index.ts) combines Lines and Any Pays authoring with grid examples, read-only payout odds and quota review. The [isolated fixture](../../apps/emotiona/studio/src/symbols/editor/fixture.tsx) uses illustrative projections and leaves the live workspace unchanged.
 
 Rules:
 
@@ -212,7 +212,7 @@ Rules:
 - **Depends on:** Slice 6, solar-ridge/2
 - **Merge:** on green
 
-The [symbol service](../../crates/emotiona-api/README.md#symbol-calculations) serves authenticated forecasts, plans and runs under `/api/v2`. The [shared exchanges](../symbol-model/v2/examples.json) cover complete pools, shortages, empty runs and payouts unseen in the forecast.
+The [symbol service](../../apps/emotiona/api/README.md#symbol-calculations) serves authenticated forecasts, plans and runs under `/api/v2`. The [shared exchanges](../emotiona/symbol-model/v2/examples.json) cover complete pools, shortages, empty runs and payouts unseen in the forecast.
 
 Rules:
 
@@ -227,12 +227,12 @@ Rules:
 - **Depends on:** Slice 7, Slice 8, visual-configuration/3, solar-ridge/16
 - **Merge:** on green
 
-Personal games can switch between Fixed payouts and Symbols in [Targets](../../apps/studio/src/targets/symbol-targets.tsx). The [workspace](../../apps/studio/src/workspace.tsx) keeps separate drafts and immutable run snapshots. Playback and Overview show grouped results, exact payouts and shortfall recovery for both symbol modes.
+Personal games can switch between Fixed payouts and Symbols in [Targets](../../apps/emotiona/studio/src/targets/symbol-targets.tsx). The [workspace](../../apps/emotiona/studio/src/workspace.tsx) keeps separate drafts and immutable run snapshots. Playback and Overview show grouped results, exact payouts and shortfall recovery for both symbol modes.
 
 Rules:
 
 - Scope each editing session to its game and client. Abort superseded requests, honor `Retry-After` and generate from the displayed plan’s original submission only.
-- Use the [symbol adapters](../../apps/studio/src/symbols/live-run.ts) to join quotas by exact return. Give run-only keys zero quota. Use integer award totals for chart calculations and keep grouped ranges for display.
+- Use the [symbol adapters](../../apps/emotiona/studio/src/symbols/live-run.ts) to join quotas by exact return. Give run-only keys zero quota. Use integer award totals for chart calculations and keep grouped ranges for display.
 - Read draw indices against the run’s keys. Follow draw order in Playback and shuffled retained IDs in Overview convergence.
 - Preserve run numbering across models. Keep symbol work in memory and signal it with `onSessionOnlyChange`. Enable actions only for versions they support.
 
@@ -242,13 +242,13 @@ Rules:
 - **Depends on:** Slice 9, solar-ridge/5
 - **Merge:** on green
 
-[Buckets](../../apps/studio/src/symbols/symbol-buckets.tsx) shows the grid, winning components and retention reason for a symbol draw. Members can swap seeds with the same exact return and undo edits without changing Playback or aggregate metrics.
+[Buckets](../../apps/emotiona/studio/src/symbols/symbol-buckets.tsx) shows the grid, winning components and retention reason for a symbol draw. Members can swap seeds with the same exact return and undo edits without changing Playback or aggregate metrics.
 
 Rules:
 
 - Send the immutable spec and one in-budget seed to `/api/v2/detail`. Check the evidence against the run's exact key and ignore late responses after a game or run change.
-- Submit the entire ordered history to `/api/v2/swaps`. Apply [`edited_order`](../../crates/emotiona-core/src/symbols/edits.rs) to the original run. Each valid replacement takes the current retained seed's shuffled slot. An empty history restores the original order and fingerprint.
-- Keep the session run ID and original Playback. Use the edited order for membership and the [v2 fingerprint](../../crates/emotiona-api/src/v2/edits.rs) for the ordered edits. Show Edited and pre-swap Playback while the history is nonempty.
+- Submit the entire ordered history to `/api/v2/swaps`. Apply [`edited_order`](../../libs/emotiona/core/src/symbols/edits.rs) to the original run. Each valid replacement takes the current retained seed's shuffled slot. An empty history restores the original order and fingerprint.
+- Keep the session run ID and original Playback. Use the edited order for membership and the [v2 fingerprint](../../apps/emotiona/api/src/v2/edits.rs) for the ordered edits. Show Edited and pre-swap Playback while the history is nonempty.
 
 ### Slice 11: Export and verify versioned symbol runs
 
@@ -256,12 +256,12 @@ Rules:
 - **Depends on:** Slice 10, solar-ridge/6
 - **Merge:** on green
 
-Members can review all five checks and export a symbol pool or diagnostic. [Replay](../../crates/emotiona-api/src/v2/bundle.rs) regenerates the run from the file and verifies its evidence before [Studio](../../apps/studio/src/symbols/files.ts) opens it.
+Members can review all five checks and export a symbol pool or diagnostic. [Replay](../../apps/emotiona/api/src/v2/bundle.rs) regenerates the run from the file and verifies its evidence before [Studio](../../apps/emotiona/studio/src/symbols/files.ts) opens it.
 
 Rules:
 
 - Dispatch by the file version. Send the original JSON to the matching reader. Only v2 replay accepts a 16 MiB request. Keep the v2 export request within 64 KiB and the replay response within 8 MiB.
-- Preserve the submitted spec, including explicit counts and the original fit basis. Hash it with the current plan’s resolved quotas and ordered swaps using the [v2 fingerprint](../symbol-model/v2/README.md#files-and-math-identity). Keep presentation and session identifiers outside the hash.
+- Preserve the submitted spec, including explicit counts and the original fit basis. Hash it with the current plan’s resolved quotas and ordered swaps using the [v2 fingerprint](../emotiona/symbol-model/v2/README.md#files-and-math-identity). Keep presentation and session identifiers outside the hash.
 - Use the regenerated run for Playback and the verified edited order for membership. Match games by UUID. Give a same-game import a fresh session-only run ID without inferring a source. Keep foreign replays read-only.
 
 ### Slice 12: Search symbol frequencies without moving the goal
@@ -270,7 +270,7 @@ Rules:
 - **Depends on:** Slice 9, solar-ridge/7, solar-ridge/17
 - **Merge:** on green
 
-Studio can [search symbol weights](../../apps/studio/src/symbols/search/symbol-search.tsx) and generate a separate variant from the source or a rechecked alternative. The [search service](../../crates/emotiona-api/README.md#symbol-calculations) ranks proposals by the unrounded supply estimate and keeps the source unless an alternative strictly improves it.
+Studio can [search symbol weights](../../apps/emotiona/studio/src/symbols/search/symbol-search.tsx) and generate a separate variant from the source or a rechecked alternative. The [search service](../../apps/emotiona/api/README.md#symbol-calculations) ranks proposals by the unrounded supply estimate and keeps the source unless an alternative strictly improves it.
 
 Rules:
 
@@ -284,7 +284,7 @@ Rules:
 - **Depends on:** Slice 9, solar-ridge/8
 - **Merge:** on green
 
-[Compare](../../apps/studio/src/compare/compare.tsx) shows how two runs from the same game differ in settings, estimated and observed fill, candidate and retained results, and shared seed IDs. Fixed-payout pairs stay on v1. The [v2 comparison service](../../crates/emotiona-api/README.md#symbol-calculations) handles pairs that include a symbol run.
+[Compare](../../apps/emotiona/studio/src/compare/compare.tsx) shows how two runs from the same game differ in settings, estimated and observed fill, candidate and retained results, and shared seed IDs. Fixed-payout pairs stay on v1. The [v2 comparison service](../../apps/emotiona/api/README.md#symbol-calculations) handles pairs that include a symbol run.
 
 Rules:
 
@@ -298,12 +298,12 @@ Rules:
 - **Depends on:** Slice 11, Slice 12, Slice 13, solar-ridge/9, visual-configuration/4
 - **Merge:** on green
 
-The [member guide](../symbol-model/README.md) and [desktop and phone journeys](../../apps/studio/e2e/symbol-workflow.spec.ts) follow a short pool through inspection, a swap, search, comparison, replay and Undo. Studio Help explains both symbol modes, and the baseline picker fits a 320px screen with an edited source selected.
+The [member guide](../emotiona/symbol-model/README.md) and [desktop and phone journeys](../../apps/emotiona/studio/e2e/symbol-workflow.spec.ts) follow a short pool through inspection, a swap, search, comparison, replay and Undo. Studio Help explains both symbol modes, and the baseline picker fits a 320px screen with an edited source selected.
 
 Rules:
 
-- Use the [study inputs](../../apps/studio/e2e/symbol-workflow-study.ts) to check exact and estimated odds in both modes. Trial 2 lowers the estimate from 334 to 265 draws. Both runs retain 17 of 20 seeds and share 16 after the swap.
-- Keep the [13-stop tour](../../apps/studio/e2e/tour.spec.ts) on its [v1 inputs](../solar-ridge/reference/runs.json). Check that leaving the tour or a foreign replay restores the personal run and its paused draw.
+- Use the [study inputs](../../apps/emotiona/studio/e2e/symbol-workflow-study.ts) to check exact and estimated odds in both modes. Trial 2 lowers the estimate from 334 to 265 draws. Both runs retain 17 of 20 seeds and share 16 after the swap.
+- Keep the [13-stop tour](../../apps/emotiona/studio/e2e/tour.spec.ts) on its [v1 inputs](../emotiona/solar-ridge/reference/runs.json). Check that leaving the tour or a foreign replay restores the personal run and its paused draw.
 
 ## Considered and set aside
 

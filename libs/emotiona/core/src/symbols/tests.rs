@@ -11,14 +11,14 @@ mod run_tests;
 
 fn vectors() -> Value {
     serde_json::from_str(include_str!(
-        "../../../../docs/symbol-model/v2/vectors.json"
+        "../../../../../docs/emotiona/symbol-model/v2/vectors.json"
     ))
     .unwrap()
 }
 
 fn examples() -> Value {
     serde_json::from_str(include_str!(
-        "../../../../docs/symbol-model/v2/examples.json"
+        "../../../../../docs/emotiona/symbol-model/v2/examples.json"
     ))
     .unwrap()
 }

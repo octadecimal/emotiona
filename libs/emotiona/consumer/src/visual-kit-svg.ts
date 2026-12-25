@@ -1,6 +1,6 @@
 /**
  * Fail-closed SVG validator matching the canonical form that
- * `crates/emotiona-export/src/visual_kit/svg.rs` writes. Rust sanitizes uploads;
+ * `libs/emotiona/export/src/visual_kit/svg.rs` writes. Rust sanitizes uploads;
  * an archive must already hold the sanitized bytes. This parser therefore has no
  * stripping rules: a BOM, XML declaration, comment, or metadata element is an
  * error, and the parsed tree must serialize back to the exact input bytes.

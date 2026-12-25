@@ -54,8 +54,10 @@ fn block(domain: u8, counter: u64, lane: u32, attempt: u8) -> [u8; 32] {
 #[test]
 fn reel_stream_matches_independent_stop_vectors() {
     use serde_json::Value;
-    let vectors: Value =
-        serde_json::from_str(include_str!("../../../../docs/reel-strips/v3/vectors.json")).unwrap();
+    let vectors: Value = serde_json::from_str(include_str!(
+        "../../../../../docs/emotiona/reel-strips/v3/vectors.json"
+    ))
+    .unwrap();
     for vector in vectors["stops"].as_array().unwrap() {
         let domain = match vector["domain"].as_u64().unwrap() {
             0 => Domain::Generation,

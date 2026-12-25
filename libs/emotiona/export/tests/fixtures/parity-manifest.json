@@ -2,7 +2,7 @@
   "fixtures": [
     {
       "id": "lines-v1",
-      "path": "crates/emotiona-export/examples/fixtures/lines-v1.tar",
+      "path": "libs/emotiona/export/examples/fixtures/lines-v1.tar",
       "version": 1,
       "kind": "v1-illustrative",
       "mathHash": null,
@@ -25,7 +25,7 @@
     },
     {
       "id": "run-v2-core",
-      "path": "crates/emotiona-export/tests/fixtures/run-v2-core.tar",
+      "path": "libs/emotiona/export/tests/fixtures/run-v2-core.tar",
       "version": 2,
       "kind": "verified",
       "mathHash": "5b330476df4fdc4f754cd24e2bd8c2ec2361a62e77b8e3b77144982c89c2dadd",
@@ -48,7 +48,7 @@
     },
     {
       "id": "run-v3-supplemented",
-      "path": "crates/emotiona-export/tests/fixtures/run-v3-supplemented.tar",
+      "path": "libs/emotiona/export/tests/fixtures/run-v3-supplemented.tar",
       "version": 3,
       "kind": "verified",
       "mathHash": "5b330476df4fdc4f754cd24e2bd8c2ec2361a62e77b8e3b77144982c89c2dadd",
@@ -71,7 +71,7 @@
     },
     {
       "id": "run-v4-max-return",
-      "path": "crates/emotiona-export/tests/fixtures/run-v4-max-return.tar",
+      "path": "libs/emotiona/export/tests/fixtures/run-v4-max-return.tar",
       "version": 4,
       "kind": "verified",
       "mathHash": "90b5acca79c5987e7b0917e2b00978c95fdf79651a9199b9127bee0f3295fa85",
@@ -94,7 +94,7 @@
     },
     {
       "id": "run-v5-pinned",
-      "path": "crates/emotiona-export/tests/fixtures/run-v5-pinned.tar",
+      "path": "libs/emotiona/export/tests/fixtures/run-v5-pinned.tar",
       "version": 5,
       "kind": "verified",
       "mathHash": "b250d6e2552466ba1da2ba3beaebee87b5c89bd608defb35f388cd9f538a336c",
@@ -117,7 +117,7 @@
     },
     {
       "id": "run-v6-fitted",
-      "path": "crates/emotiona-export/tests/fixtures/run-v6-fitted.tar",
+      "path": "libs/emotiona/export/tests/fixtures/run-v6-fitted.tar",
       "version": 6,
       "kind": "verified",
       "mathHash": "b250d6e2552466ba1da2ba3beaebee87b5c89bd608defb35f388cd9f538a336c",
@@ -140,7 +140,7 @@
     },
     {
       "id": "run-v7-free-spins",
-      "path": "crates/emotiona-export/tests/fixtures/run-v7-free-spins.tar",
+      "path": "libs/emotiona/export/tests/fixtures/run-v7-free-spins.tar",
       "version": 7,
       "kind": "verified",
       "mathHash": "7ffa6dbe8dbb64ad401b4d14c14c66a5b7102f5a34cf40487ac7456a7f38097e",
@@ -166,7 +166,7 @@
     },
     {
       "id": "run-v7-topology",
-      "path": "crates/emotiona-export/tests/fixtures/run-v7-topology.tar",
+      "path": "libs/emotiona/export/tests/fixtures/run-v7-topology.tar",
       "version": 7,
       "kind": "verified",
       "mathHash": "75f1535c3a5a247d50294a1787c1a449e5e23cc7656e98684f452cc1cae1aa61",
@@ -191,7 +191,7 @@
     },
     {
       "id": "run-v7-grid-effects",
-      "path": "crates/emotiona-export/tests/fixtures/run-v7-grid-effects.tar",
+      "path": "libs/emotiona/export/tests/fixtures/run-v7-grid-effects.tar",
       "version": 7,
       "kind": "verified",
       "mathHash": "2c0f7410ef88703d2a725ed50a2a354ef6857b44d6d7327716eff5a4c1172dcf",
@@ -217,7 +217,7 @@
     },
     {
       "id": "run-v8-composed-per-bucket",
-      "path": "crates/emotiona-export/tests/fixtures/run-v8-composed-per-bucket.tar",
+      "path": "libs/emotiona/export/tests/fixtures/run-v8-composed-per-bucket.tar",
       "version": 8,
       "kind": "verified",
       "mathHash": "ac60824308f5d121142bcd14f4abc32b57d8f6097b099af559e147d61e16da7c",
@@ -245,7 +245,7 @@
     },
     {
       "id": "run-v8-alternate-wager",
-      "path": "crates/emotiona-export/tests/fixtures/run-v8-alternate-wager.tar",
+      "path": "libs/emotiona/export/tests/fixtures/run-v8-alternate-wager.tar",
       "version": 8,
       "kind": "verified",
       "mathHash": "99be5903f151f3ac2c68fcaa61b5920d78f40ffce96407c18fd78c596f42299f",
@@ -270,7 +270,7 @@
     },
     {
       "id": "run-v9-visual-kit",
-      "path": "crates/emotiona-export/tests/fixtures/run-v9-visual-kit.tar",
+      "path": "libs/emotiona/export/tests/fixtures/run-v9-visual-kit.tar",
       "version": 9,
       "kind": "verified",
       "mathHash": "9c3932cb1496510f95d336f8525c686f7e6563ed237d31c41f055b481ba0d2b8",

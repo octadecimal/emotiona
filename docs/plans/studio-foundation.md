@@ -2,9 +2,9 @@
 
 **Status:** complete
 
-Part of the [Studio 1.x design](../studio-design/README.md).
+Part of the [Studio 1.x design](../emotiona/studio-design/README.md).
 
-[Planning index](../plans.md) · [Integration and ownership](../studio-design/roadmap.md)
+[Planning index](../plans.md) · [Integration and ownership](../emotiona/studio-design/roadmap.md)
 
 **Goal** Resolve one versioned game and reproduce its paid rounds across tools.
 
@@ -29,7 +29,7 @@ The existing Rust symbols and reels modules have separate inputs. New authoring 
 - **Status:** merged in #165
 - **Merge:** on green
 
-Added a pure Rust contract and a strict TypeScript reader for the same [5×3 cyclic Lines vectors](../../crates/emotiona-contract/tests/fixtures/README.md). The two rounds pin a 2.75× return and a loss. Version 1.0.0 lays the groundwork for Studio while keeping the existing workspace available.
+Added a pure Rust contract and a strict TypeScript reader for the same [5×3 cyclic Lines vectors](../../libs/emotiona/contract/tests/fixtures/README.md). The two rounds pin a 2.75× return and a loss. Version 1.0.0 lays the groundwork for Studio while keeping the existing workspace available.
 
 Rules:
 
@@ -43,7 +43,7 @@ Rules:
 - **Depends on:** Slice 1
 - **Merge:** on green
 
-Added [v1 Lines resolution](../../crates/emotiona-contract/RESOLUTION.md) in Rust and TypeScript. Shared vectors pin the exact arithmetic, canonical bytes, SHA-256 identity and compatibility with the original two round ledgers.
+Added [v1 Lines resolution](../../libs/emotiona/contract/RESOLUTION.md) in Rust and TypeScript. Shared vectors pin the exact arithmetic, canonical bytes, SHA-256 identity and compatibility with the original two round ledgers.
 
 Rules:
 
@@ -57,7 +57,7 @@ Rules:
 - **Depends on:** Slice 2
 - **Merge:** on green
 
-Added the [v1 seeded round protocol](../../crates/emotiona-contract/ROUND.md) and fixed stream and ledger vectors. The round driver applies typed effects to scoped state and credits 200× of a 700× award after 4,800× at a 5,000× hard cap.
+Added the [v1 seeded round protocol](../../libs/emotiona/contract/ROUND.md) and fixed stream and ledger vectors. The round driver applies typed effects to scoped state and credits 200× of a 700× award after 4,800× at a 5,000× hard cap.
 
 Rules:
 
@@ -71,7 +71,7 @@ Rules:
 - **Depends on:** Slice 2
 - **Merge:** on green
 
-Added a Studio adapter that verifies Fixed Payouts v1, Symbols v2 and Reel Strips v3 with their original readers and creates a separate authoring draft and report. The [synthetic fixtures](../../apps/studio/src/legacy-conversion/fixtures/README.md) pin legacy units, short cyclic reels and an unsupported rule.
+Added a Studio adapter that verifies Fixed Payouts v1, Symbols v2 and Reel Strips v3 with their original readers and creates a separate authoring draft and report. The [synthetic fixtures](../../apps/emotiona/studio/src/legacy-conversion/fixtures/README.md) pin legacy units, short cyclic reels and an unsupported rule.
 
 Rules:
 

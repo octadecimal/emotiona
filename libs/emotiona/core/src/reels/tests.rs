@@ -8,12 +8,15 @@ use super::*;
 
 static EXAMPLES: LazyLock<Vec<Value>> = LazyLock::new(|| {
     serde_json::from_str(include_str!(
-        "../../../../docs/reel-strips/v3/examples.json"
+        "../../../../../docs/emotiona/reel-strips/v3/examples.json"
     ))
     .unwrap()
 });
 pub(super) static VECTORS: LazyLock<Value> = LazyLock::new(|| {
-    serde_json::from_str(include_str!("../../../../docs/reel-strips/v3/vectors.json")).unwrap()
+    serde_json::from_str(include_str!(
+        "../../../../../docs/emotiona/reel-strips/v3/vectors.json"
+    ))
+    .unwrap()
 });
 
 fn example(name: &str) -> (&'static Value, &'static Value) {

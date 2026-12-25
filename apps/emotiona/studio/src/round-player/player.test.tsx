@@ -1,8 +1,8 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { resetPreferences, updatePreferences } from "../preferences/store";
-import seeded from "../../../../crates/emotiona-contract/tests/fixtures/seeded-cap-v1.json";
-import lines from "../../../../crates/emotiona-contract/tests/fixtures/lines-v1.json";
+import seeded from "../../../../../libs/emotiona/contract/tests/fixtures/seeded-cap-v1.json";
+import lines from "../../../../../libs/emotiona/contract/tests/fixtures/lines-v1.json";
 import { RoundPlayer } from "./player";
 import { readPlayback } from "./source";
 

@@ -22,7 +22,7 @@ ID. A successful retry returns the original receipt. A stale version returns
 409 with `game_revision_conflict`. Read the latest draft, preserve the local
 edit for reconciliation, and use a fresh operation ID when sending the
 reconciled change. Arbitrary source text up to 256 KiB can be saved while the
-author is editing. Naming requires a valid [Lines definition](../../crates/emotiona-contract/RESOLUTION.md).
+author is editing. Naming requires a valid [Lines definition](../../../libs/emotiona/contract/RESOLUTION.md).
 Each game can hold 128 immutable named revisions. Each revision after the
 first points to the previous named revision in the same game.
 

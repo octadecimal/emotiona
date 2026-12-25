@@ -4,7 +4,7 @@
 
 Proposed on Dec 19, 2026, from the approved design study `studio-redesign@4`. All 30 slices (Slices 1–29 and 13a) merged.
 
-[Planning index](../plans.md) · [Studio design](../studio-design/README.md) · [Retire Studio 0.x](retire-studio-0x.md) · [Visual fidelity](studio-visual-fidelity.md) · [Guided tour](studio-tour.md)
+[Planning index](../plans.md) · [Studio design](../emotiona/studio-design/README.md) · [Retire Studio 0.x](retire-studio-0x.md) · [Visual fidelity](studio-visual-fidelity.md) · [Guided tour](studio-tour.md)
 
 **Goal** Every Studio screen, at 1280px and at 390px, answers the same three questions in the same place: where am I, what is selected, and what do I do next. Studio keeps its navy, mint, Inter and dark-only identity. Contributors get one token set and a committed style guide that later plans build from.
 
@@ -204,7 +204,7 @@ Slice 1 can start at merge. Slices 2 to 4 run in order, and Slice 5 can run besi
 - **Status:** merged in #480
 - **Merge:** on green
 
-Added [the Studio style guide](../studio-design/style-guide.md) with the numbered rules, colour and type roles with their token names, size and space, the component sheet, the four status values, the shared states and the measured contrast ratios. The Studio design README links it and lists what the redesign supersedes.
+Added [the Studio style guide](../emotiona/studio-design/style-guide.md) with the numbered rules, colour and type roles with their token names, size and space, the component sheet, the four status values, the shared states and the measured contrast ratios. The Studio design README links it and lists what the redesign supersedes.
 
 Rules:
 
@@ -218,7 +218,7 @@ Rules:
 - **Merge:** on green
 - **Depends on:** Slice 1, retire-studio-0x/3 and retire-studio-0x/8
 
-Studio, sign-in and the verifier now share the theme and component classes in `styles.css`. The [style guide](../studio-design/style-guide.md#components) lists the classes and their states. Targets, Generate and the weight inspector use one payout colour ramp.
+Studio, sign-in and the verifier now share the theme and component classes in `styles.css`. The [style guide](../emotiona/studio-design/style-guide.md#components) lists the classes and their states. Targets, Generate and the weight inspector use one payout colour ramp.
 
 Rules:
 

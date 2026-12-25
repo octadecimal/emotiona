@@ -1,10 +1,10 @@
 # Studio style guide
 
-The design language for Studio, sign-in and the verifier. Build screens from it, and cite rules by number. It comes from the [Studio redesign plan](../plans/studio-redesign.md). When you add a pattern, add it here in the same pull request.
+The design language for Studio, sign-in and the verifier. Build screens from it, and cite rules by number. It comes from the [Studio redesign plan](../../plans/studio-redesign.md). When you add a pattern, add it here in the same pull request.
 
 [Rules](#rules) · [Colour](#colour-roles) · [Type](#type-roles) · [Size and space](#size-and-space) · [Components](#components) · [Status](#status-values) · [States](#shared-states) · [Contrast](#contrast)
 
-**Token values live in [`styles.css`](../../apps/studio/src/styles.css), which is the single source.** The values quoted here show what each role is meant to be. If they differ from `styles.css`, `styles.css` wins. Use its shared classes on all three entry points.
+**Token values live in [`styles.css`](../../../apps/emotiona/studio/src/styles.css), which is the single source.** The values quoted here show what each role is meant to be. If they differ from `styles.css`, `styles.css` wins. Use its shared classes on all three entry points.
 
 "Desktop" is the 1280px form and "phone" is the 390px form. Studio is dark only, set in Inter, with tabular numerals.
 
@@ -116,7 +116,7 @@ When a phone inspector sheet opens, focus starts on the active utility tab. A ke
 
 ### Rule 7: The workflow is the navigation
 
-Six stages with state (done, current, optional, locked) are the only primary navigation. A tick says what Studio can prove about the current draft, so a visit alone never earns one. The rail numbers the stages, and [stage marks](#selection-and-position) shows how each state is drawn. A stage's sections belong to it, not to a second tab row. [Stage state](../plans/studio-redesign.md#stage-state) says when each state applies.
+Six stages with state (done, current, optional, locked) are the only primary navigation. A tick says what Studio can prove about the current draft, so a visit alone never earns one. The rail numbers the stages, and [stage marks](#selection-and-position) shows how each state is drawn. A stage's sections belong to it, not to a second tab row. [Stage state](../../plans/studio-redesign.md#stage-state) says when each state applies.
 
 - **Desktop:** A 216px left rail: stages, with the current stage's sections nested beneath. It collapses to 56px. Content starts 48px from the top. The footer is the one persistent place for the target RTP and hit rate. Open, it shows at most two decimals. Collapsed, it stacks “RTP” and “Hit” with whole percentages above the toggle, labels at 11px and values at 12px bold. A shortened name or figure is read out in full. Pointing at the figures, or keyboard focus on the toggle, shows both in full in the rail tooltip, always when collapsed and only when a figure is rounded when open.
 - **Phone:** The six stages stay in the bottom bar, as icons and names, with a tick or dash badge. Sections become one horizontally scrolling strip, 56px tall.
@@ -387,7 +387,7 @@ The icon carries the colour (Rule 3a). Each icon sits in a 20px circle, and the 
 
 ## Shared states
 
-[Slice 5](../plans/studio-redesign.md#slice-5-shared-states) builds these as components.
+[Slice 5](../../plans/studio-redesign.md#slice-5-shared-states) builds these as components.
 
 | State                | What it is                                                                                                    | Rules                                                                                                                                             |
 | -------------------- | ------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -402,7 +402,7 @@ The icon carries the colour (Rule 3a). Each icon sits in a 20px circle, and the 
 | **Locked stage**     | Muted label (`--color-locked`), dashed circle and a lock mark                                                 | See below                                                                                                                                         |
 | **Running action**   | Searching chip, Pause (secondary) and Stop (quiet), mint progress bar, count and time left                    | Nothing is filled while work runs. The rail shows the percentage on the stage                                                                     |
 
-**Locked stage.** Analyze and Export carry the lock mark while the game has no generation result, but both stay enterable. Only the sections that need a result are locked. The lock mark and each locked section show the tooltip "Generate or select a result first" on hover, focus or tap. Parameter sweep, Compare runs, Readiness and the draft PAR sheet stay open. [Stage state](../plans/studio-redesign.md#stage-state) lists every section and says what happens on a link to a locked one. While Studio is still checking for a result, those sections show four skeleton rows labelled "Checking the result".
+**Locked stage.** Analyze and Export carry the lock mark while the game has no generation result, but both stay enterable. Only the sections that need a result are locked. The lock mark and each locked section show the tooltip "Generate or select a result first" on hover, focus or tap. Parameter sweep, Compare runs, Readiness and the draft PAR sheet stay open. [Stage state](../../plans/studio-redesign.md#stage-state) lists every section and says what happens on a link to a locked one. While Studio is still checking for a result, those sections show four skeleton rows labelled "Checking the result".
 
 ## Payout mix
 

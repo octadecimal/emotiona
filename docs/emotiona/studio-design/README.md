@@ -8,7 +8,7 @@ Use this as the entry point for continuing design. The owner approved one produc
 2. Read [Mathematics and execution](math.md) for constraints, outcomes, analysis and delivery.
 3. Read [Planning map](roadmap.md) for ownership, prerequisites, overlap with existing work and proposals for review.
 4. Use the [approved first integration milestone](roadmap.md#first-integration-milestone) when sequencing the plans.
-5. Build screens from the [style guide](style-guide.md). It holds the design rules, colour and type roles, components and shared states of the [Studio redesign](../plans/studio-redesign.md).
+5. Build screens from the [style guide](style-guide.md). It holds the design rules, colour and type roles, components and shared states of the [Studio redesign](../../plans/studio-redesign.md).
 
 ## Product direction
 
@@ -20,30 +20,30 @@ Separate editing, game optimization, generation and pool optimization. Give ever
 
 ## Evidence and review sequence
 
-Open the linked HTML studies in a browser. Use **Reset sample** or reload to restore the fixture. They contain sample math and partial interactions. Later studies build on earlier ones. For retired studies, follow the linked slice summary. Their sample data, counts and algorithms alone do not establish a requirement. An approved mockup does set the visual design; follow [approved mockups](../../AGENTS.md#approved-mockups).
+Open the linked HTML studies in a browser. Use **Reset sample** or reload to restore the fixture. They contain sample math and partial interactions. Later studies build on earlier ones. For retired studies, follow the linked slice summary. Their sample data, counts and algorithms alone do not establish a requirement. An approved mockup does set the visual design; follow [approved mockups](../../../AGENTS.md#approved-mockups).
 
 | Study | What to try | Decision carried forward |
 | --- | --- | --- |
-| [01 · Shell](../plans/studio-shell.md#slice-1-workspace-and-history) | Read the delivered workspace and history summary. | Keep contextual landing, shared selection and grouped undo. |
-| [02 · Generate](../plans/studio-generation.md#slice-4-live-generation) | Select a filling bucket, seek, pause playback and pause the live job. | Keep animated charts, visible progress and independent playback controls. |
-| [03 · Editors](../plans/studio-game.md#slice-2-symbols-and-parameter-inspector) | Follow Diamond from Symbols to its reel and paytable references. | Shared selection and inspector. Symbols table stays read-only. |
-| [04 · Reel scrolling](../plans/studio-game.md#slice-3-live-reel-manipulation) | Drag through a cyclic boundary in Reels. | Update the visible rows live and keep viewing offsets outside game math. |
-| [05 · Mixed lengths](../plans/studio-game.md#slice-4-mixed-lengths-and-constraints) | Move the 6-stop strip beside 72, 100, 48 and 120-stop neighbors. | Independent lengths and positions. One-reel and linked movement. Add per-reel bounds and locks. |
-| [06 · Paytable](../plans/studio-game.md#slice-5-paytable-authoring) | Lock an award, bound another, preview a steep progression and undo. | Inspector editing. Suggestions preserve locks. No inline editing yet. |
-| [07 · Paylines and rules](../plans/studio-game.md#slice-6-paths-and-scenario-testing) | Disable line 4 and test the same painted grid. The Studio preview return changes from 26× to 1×. | Keep path authoring separate from rule evaluation. Test on a manual grid. |
-| [08 · Features](../plans/studio-features.md#slice-3-structured-feature-editor) | Award two spins and step through the last-spin retrigger. In [Grid Effects](../plans/studio-features.md#slice-4-grid-effects-and-respins), follow a held cell across a respin and inspect the cells refilled by a cascade. | Flow, Rules and Test share one definition. Save freeform graph authoring for later. |
-| [09 · Targets](../plans/studio-targets.md#slice-2-live-mix-editor) | Edit 2× from 7% to 8%, inspect the amber changes and undo. | Valid edits apply immediately. One undo restores the entire gesture and rebalance. |
-| [10 · Optimize](../plans/studio-optimize.md#slice-2-comparison-and-adoption) | Compare natural estimates, inspect a candidate, apply and undo. | Preserve convergence charts and explicit acceptance. |
-| [11 · Priorities](../plans/studio-optimize.md#slice-3-priority-controls) | Switch from Basic to Advanced, raise Fewer edits and return to Basic. | Presets and sliders share settings. Live ranking leaves the game untouched. |
-| [Arrangement and distribution fitting](../plans/studio-optimize.md#slice-4-arrangement-and-distribution-fitting) | Fit a constrained short reel or an explicit Free Spins cell-weight override, then apply and undo the change. | Compare sampled complete rounds and preserve game settings outside the chosen scope. |
-| [12 · Generate inspector](../plans/studio-generation.md#slice-5-conditional-weight-inspector) | Inspect an exact payout, pin a conditional share and save the new result. | Preserve payout chance and count diversity independently of weight. |
-| [13 · Analyze](../plans/studio-analysis.md#slice-1-overview-and-distribution) | Compare distributions, change metrics and inspect exact returns. | Keep Overview concise. |
+| [01 · Shell](../../plans/studio-shell.md#slice-1-workspace-and-history) | Read the delivered workspace and history summary. | Keep contextual landing, shared selection and grouped undo. |
+| [02 · Generate](../../plans/studio-generation.md#slice-4-live-generation) | Select a filling bucket, seek, pause playback and pause the live job. | Keep animated charts, visible progress and independent playback controls. |
+| [03 · Editors](../../plans/studio-game.md#slice-2-symbols-and-parameter-inspector) | Follow Diamond from Symbols to its reel and paytable references. | Shared selection and inspector. Symbols table stays read-only. |
+| [04 · Reel scrolling](../../plans/studio-game.md#slice-3-live-reel-manipulation) | Drag through a cyclic boundary in Reels. | Update the visible rows live and keep viewing offsets outside game math. |
+| [05 · Mixed lengths](../../plans/studio-game.md#slice-4-mixed-lengths-and-constraints) | Move the 6-stop strip beside 72, 100, 48 and 120-stop neighbors. | Independent lengths and positions. One-reel and linked movement. Add per-reel bounds and locks. |
+| [06 · Paytable](../../plans/studio-game.md#slice-5-paytable-authoring) | Lock an award, bound another, preview a steep progression and undo. | Inspector editing. Suggestions preserve locks. No inline editing yet. |
+| [07 · Paylines and rules](../../plans/studio-game.md#slice-6-paths-and-scenario-testing) | Disable line 4 and test the same painted grid. The Studio preview return changes from 26× to 1×. | Keep path authoring separate from rule evaluation. Test on a manual grid. |
+| [08 · Features](../../plans/studio-features.md#slice-3-structured-feature-editor) | Award two spins and step through the last-spin retrigger. In [Grid Effects](../../plans/studio-features.md#slice-4-grid-effects-and-respins), follow a held cell across a respin and inspect the cells refilled by a cascade. | Flow, Rules and Test share one definition. Save freeform graph authoring for later. |
+| [09 · Targets](../../plans/studio-targets.md#slice-2-live-mix-editor) | Edit 2× from 7% to 8%, inspect the amber changes and undo. | Valid edits apply immediately. One undo restores the entire gesture and rebalance. |
+| [10 · Optimize](../../plans/studio-optimize.md#slice-2-comparison-and-adoption) | Compare natural estimates, inspect a candidate, apply and undo. | Preserve convergence charts and explicit acceptance. |
+| [11 · Priorities](../../plans/studio-optimize.md#slice-3-priority-controls) | Switch from Basic to Advanced, raise Fewer edits and return to Basic. | Presets and sliders share settings. Live ranking leaves the game untouched. |
+| [Arrangement and distribution fitting](../../plans/studio-optimize.md#slice-4-arrangement-and-distribution-fitting) | Fit a constrained short reel or an explicit Free Spins cell-weight override, then apply and undo the change. | Compare sampled complete rounds and preserve game settings outside the chosen scope. |
+| [12 · Generate inspector](../../plans/studio-generation.md#slice-5-conditional-weight-inspector) | Inspect an exact payout, pin a conditional share and save the new result. | Preserve payout chance and count diversity independently of weight. |
+| [13 · Analyze](../../plans/studio-analysis.md#slice-1-overview-and-distribution) | Compare distributions, change metrics and inspect exact returns. | Keep Overview concise. |
 | [14 · Analyze navigation](math.md#analyze-experiment-and-deliver) | Use the grouped list to explore the available views. | One navigation component, with no separate dropdown for advanced analysis. |
 | [15 · Export](math.md#export-review) | Switch retained runs, expand checks, inspect package files and step through a round. | Always open on Readiness. Keep Package and Round replay directly accessible. |
 
 ## Superseded by the redesign
 
-The [Studio redesign](../plans/studio-redesign.md#supersedes) replaces these decisions from the studies and earlier plans. The rest of each decision stands.
+The [Studio redesign](../../plans/studio-redesign.md#supersedes) replaces these decisions from the studies and earlier plans. The rest of each decision stands.
 
 - **Shell and navigation:** Top stage tabs, section tab rows and the bottom status bar give way to a rail, stage header and phone bars. The landscape band leaves the stages.
 - **Single inspector rail (visual fidelity):** It stays, 320px wide with tabs.
@@ -56,4 +56,4 @@ The [Studio redesign](../plans/studio-redesign.md#supersedes) replaces these dec
 
 ## Design handoff
 
-The visual reviews are complete. Use the [planning index](../plans.md) to open the ten proposed plans. When a study retires with its slice, replace its link here with the merged slice summary. The detailed Flow canvas gets its own later brainstorm.
+The visual reviews are complete. Use the [planning index](../../plans.md) to open the ten proposed plans. When a study retires with its slice, replace its link here with the merged slice summary. The detailed Flow canvas gets its own later brainstorm.

@@ -155,7 +155,7 @@ fn v1_draft() -> Value {
 
 fn v3_draft() -> Value {
     let fixture: Value = serde_json::from_str(include_str!(
-        "../../emotiona-contract/tests/fixtures/independent-lines.json"
+        "../../../../libs/emotiona/contract/tests/fixtures/independent-lines.json"
     ))
     .unwrap();
     fixture["authoring"].clone()
@@ -163,7 +163,7 @@ fn v3_draft() -> Value {
 
 fn v4_draft() -> Value {
     let fixture: Value = serde_json::from_str(include_str!(
-        "../../emotiona-contract/tests/fixtures/win-rules-v4.json"
+        "../../../../libs/emotiona/contract/tests/fixtures/win-rules-v4.json"
     ))
     .unwrap();
     fixture["draft"].clone()
@@ -171,7 +171,7 @@ fn v4_draft() -> Value {
 
 fn v5_draft() -> Value {
     serde_json::from_str(include_str!(
-        "../../emotiona-contract/tests/fixtures/free-spins-v5.json"
+        "../../../../libs/emotiona/contract/tests/fixtures/free-spins-v5.json"
     ))
     .unwrap()
 }
@@ -217,7 +217,7 @@ fn v6_draft() -> Value {
 
 fn v7_draft() -> Value {
     let fixture: Value = serde_json::from_str(include_str!(
-        "../../emotiona-contract/tests/fixtures/grid-effects-v7-identity.json"
+        "../../../../libs/emotiona/contract/tests/fixtures/grid-effects-v7-identity.json"
     ))
     .unwrap();
     fixture["draft"].clone()

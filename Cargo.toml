@@ -1,9 +1,9 @@
 [workspace]
 members = [
-    "crates/emotiona-core",
-    "crates/emotiona-api",
-    "crates/emotiona-contract",
-    "crates/emotiona-export",
+    "libs/emotiona/core",
+    "apps/emotiona/api",
+    "libs/emotiona/contract",
+    "libs/emotiona/export",
 ]
 resolver = "3"
 

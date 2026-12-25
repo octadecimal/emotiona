@@ -127,7 +127,7 @@ fn pseudo_random_prefix(index: u32) -> [u8; 24] {
 #[test]
 fn orchard_free_spins_exhaustive_base_bound_and_natural_probabilities() {
     let snapshot = resolve_lines(include_str!(
-        "../../emotiona-contract/tests/fixtures/orchard-free-spins.json"
+        "../../contract/tests/fixtures/orchard-free-spins.json"
     ))
     .unwrap();
     let definition = &snapshot.snapshot().definition;
@@ -278,7 +278,7 @@ fn orchard_free_spins_exhaustive_base_bound_and_natural_probabilities() {
 fn orchard_free_spins_preview_verified_over_200_random_prefixes() {
     let started = Instant::now();
     let snapshot = resolve_lines(include_str!(
-        "../../emotiona-contract/tests/fixtures/orchard-free-spins.json"
+        "../../contract/tests/fixtures/orchard-free-spins.json"
     ))
     .unwrap();
     let plan = orchard_free_spins_plan();

@@ -33,18 +33,20 @@ use super::{Store, account, checkpoint, id, result};
 /// One Free Spins run, recorded before progress listed kept seeds: its frozen
 /// input, the checkpoint and progress at 4,096 seeds, the finished result, and
 /// the SHA-256 of the archive exported from it.
-const SAVED: &str =
-    include_str!("../../../../emotiona-contract/tests/fixtures/saved-free-spins-run.json");
+const SAVED: &str = include_str!(
+    "../../../../../../libs/emotiona/contract/tests/fixtures/saved-free-spins-run.json"
+);
 /// What the API reports for that run now: the lists in progress at 4,096 seeds
 /// and the kept-seeds document. Studio's decoder reads the same file.
-const REPORTED: &str =
-    include_str!("../../../../emotiona-contract/tests/fixtures/kept-seeds-free-spins-run.json");
+const REPORTED: &str = include_str!(
+    "../../../../../../libs/emotiona/contract/tests/fixtures/kept-seeds-free-spins-run.json"
+);
 const JOB: usize = 1;
 
 /// Random entries and retriggers, so rounds range from one spin to many.
 fn free_spins() -> Value {
     let mut draft: Value = serde_json::from_str(include_str!(
-        "../../../../emotiona-contract/tests/fixtures/free-spins-v5.json"
+        "../../../../../../libs/emotiona/contract/tests/fixtures/free-spins-v5.json"
     ))
     .unwrap();
     draft["modes"][0]["independentWeights"] = json!([["a", 3], ["star", 2]]);

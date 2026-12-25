@@ -6,11 +6,11 @@
 - The root `package.json` `scripts.upshot` entry is the sole Upshot pin and must use a full 40-character commit SHA.
 - Use the [planning index](docs/plans.md) to find active Upshot plans and build slices. To validate the plans, run `npm run upshot -- plans check` from the repository root.
 - The [README](README.md) covers setup, workspace checks, and local Studio startup.
-- [Studio](apps/studio) is the web UI. The Rust crates cover [game math and execution](crates/emotiona-core), [shared contracts](crates/emotiona-contract), the [HTTP service](crates/emotiona-api), and [export](crates/emotiona-export).
+- [Studio](apps/emotiona/studio) is the web UI. The Rust crates cover [game math and execution](libs/emotiona/core), [shared contracts](libs/emotiona/contract), the [HTTP service](apps/emotiona/api), and [export](libs/emotiona/export).
 
 ## Implementation
 
-- Follow the one-way [Studio module layers](apps/studio/module-layers.mjs) when adding folders or cross-folder imports.
+- Follow the one-way [Studio module layers](apps/emotiona/studio/module-layers.mjs) when adding folders or cross-folder imports.
 - Use Nx and pnpm through Corepack for the workspace. Use Cargo for Rust. Prefer React 19 with Tailwind CSS, shadcn/ui, Radix, Hookstate, TanStack Router, and React Joyride.
 - Write frontend code and tests in TypeScript with `strict`, `noUncheckedIndexedAccess`, and `exactOptionalPropertyTypes`. Use type-aware linting and validate external inputs at trust boundaries before using them as application types.
 - Design and compose React components to minimize unnecessary re-renders. Keep state close to where it is used and scope subscriptions so updates only re-render the components that depend on them. Use memoization when profiling shows that it helps.
@@ -29,9 +29,9 @@ An approved mockup is the visual specification for the change it covers.
 ## Verification
 
 - Run `corepack pnpm check` before pushing implementation changes. It runs formatting, linting, type checking, tests, and a build.
-- Before pushing Studio flow changes, run the affected browser specs with `corepack pnpm exec nx run studio:e2e -- <spec>`. For changes under `deploy/`, run the relevant ShellCheck and shell tests listed in the [CI workflow](.github/workflows/ci.yml).
-- Exercise the affected user paths in Studio. The [Studio design guide](docs/studio-design/README.md) describes expected flows. For editing changes, check undo and redo where supported, and save and reopen if the game is persisted. For math or contract changes, trace the result through the affected Rust, API, and Studio paths, including replay or export when affected.
-- For changes to payout calculations, weights, or replay, check known inputs against independently derived expected results. See the [symbol model](docs/symbol-model/README.md) for math and reference fixtures. For changes that produce export packages, reopen the package with the reader and apply the [required checks before download](docs/studio-design/math.md#required-checks-before-download).
+- Before pushing Studio flow changes, run the affected browser specs with `corepack pnpm exec nx run emotiona-studio:e2e -- <spec>`. For changes under `deploy/`, run the relevant ShellCheck and shell tests listed in the [CI workflow](.github/workflows/ci.yml).
+- Exercise the affected user paths in Studio. The [Studio design guide](docs/emotiona/studio-design/README.md) describes expected flows. For editing changes, check undo and redo where supported, and save and reopen if the game is persisted. For math or contract changes, trace the result through the affected Rust, API, and Studio paths, including replay or export when affected.
+- For changes to payout calculations, weights, or replay, check known inputs against independently derived expected results. See the [symbol model](docs/emotiona/symbol-model/README.md) for math and reference fixtures. For changes that produce export packages, reopen the package with the reader and apply the [required checks before download](docs/emotiona/studio-design/math.md#required-checks-before-download).
 
 ## Local previews
 

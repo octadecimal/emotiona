@@ -328,7 +328,7 @@ fn build_v6_fitted() -> Vec<u8> {
 }
 
 fn build_v7_free_spins() -> Vec<u8> {
-    let draft = include_str!("../../emotiona-contract/tests/fixtures/free-spins-v5.json");
+    let draft = include_str!("../../contract/tests/fixtures/free-spins-v5.json");
     let snapshot = resolve_lines(draft).unwrap();
     let plan: PlanInput = serde_json::from_value(json!({
         "cap": "20000000",
@@ -522,7 +522,7 @@ fn build_composed_per_bucket(
 
 fn build_v7_topology() -> Vec<u8> {
     let mut draft: Value = serde_json::from_str(include_str!(
-        "../../emotiona-contract/tests/fixtures/seeded-lines-v1.json"
+        "../../contract/tests/fixtures/seeded-lines-v1.json"
     ))
     .unwrap();
     draft["id"] = json!("sdk-v7-topology");
@@ -589,7 +589,7 @@ fn build_v7_topology() -> Vec<u8> {
 
 fn build_v7_grid_effects() -> Vec<u8> {
     let mut draft: Value = serde_json::from_str(include_str!(
-        "../../emotiona-contract/tests/fixtures/seeded-lines-v1.json"
+        "../../contract/tests/fixtures/seeded-lines-v1.json"
     ))
     .unwrap();
     draft["id"] = json!("sdk-v7-grid-effects");
@@ -923,7 +923,7 @@ fn sdk_golden_fixtures_stay_valid_and_compact() {
     .unwrap();
     manifest_entries.push(ParityFixtureEntry {
         id: "lines-v1".into(),
-        path: "crates/emotiona-export/examples/fixtures/lines-v1.tar".into(),
+        path: "libs/emotiona/export/examples/fixtures/lines-v1.tar".into(),
         version: 1,
         kind: "v1-illustrative".into(),
         math_hash: None,
@@ -976,7 +976,7 @@ fn sdk_golden_fixtures_stay_valid_and_compact() {
 
         manifest_entries.push(ParityFixtureEntry {
             id: spec.filename.trim_end_matches(".tar").into(),
-            path: format!("crates/emotiona-export/tests/fixtures/{}", spec.filename),
+            path: format!("libs/emotiona/export/tests/fixtures/{}", spec.filename),
             version: parsed.version,
             kind: match parsed.kind {
                 Kind::Verified => "verified".into(),

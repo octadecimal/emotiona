@@ -2,7 +2,7 @@
 
 **Initial design approved · Build pending.** Solar Ridge is the example game. Midnight Valley is the guided sample. Users can name their own game.
 
-[Visual and interaction guide](style-guide.md) · [Solar Ridge plan](../plans/solar-ridge.md)
+[Visual and interaction guide](style-guide.md) · [Solar Ridge plan](../../plans/solar-ridge.md)
 
 ## What a viewer should understand
 

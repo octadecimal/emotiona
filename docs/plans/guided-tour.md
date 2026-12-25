@@ -10,7 +10,7 @@ Expanded Dec 15, 2026 after the owner approved a three-section outline and asked
 
 ## Why
 
-The [current tour](../../apps/studio/src/tour/Guide.tsx) introduces Midnight Valley on the first card, reaches a 5,442-result shortfall on the fourth and defines a seed on the twelfth. [Help](../../apps/studio/src/help/studio-help.tsx) starts with how often a spin pays and how much. Give the first two sections that same plain-language starting point and let the example apply those ideas.
+The [current tour](../../apps/emotiona/studio/src/tour/Guide.tsx) introduces Midnight Valley on the first card, reaches a 5,442-result shortfall on the fourth and defines a seed on the twelfth. [Help](../../apps/emotiona/studio/src/help/studio-help.tsx) starts with how often a spin pays and how much. Give the first two sections that same plain-language starting point and let the example apply those ideas.
 
 Studio also supports Symbols, mixed run histories, portable replays, and shared games. A longer Midnight Valley example can show where these fit after the visitor understands the purpose of a pool.
 
@@ -110,7 +110,7 @@ Midnight Valley shows how a designer collects a planned mix of payouts. The firs
 Rules:
 
 - Keep the first eight stops read-only and move the optional 100×+ odds exercise to stop 9. This supersedes the earlier placement at stop 2 in solar-ridge/9 and visual-configuration/4.
-- Keep one ordered list of stops with stable identities. Reuse the three [reference runs](../solar-ridge/reference/runs.json) and one search on Back. Discard exercise edits on every exit and keep replay within stop 12.
+- Keep one ordered list of stops with stable identities. Reuse the three [reference runs](../emotiona/solar-ridge/reference/runs.json) and one search on Back. Discard exercise edits on every exit and keep replay within stop 12.
 - Distinguish the 100,348-draw estimate from the observed fill at 101,960. Compare the two 110,000-draw runs with the original short run as baseline. Explain that the all-draw percentage includes discards and the planned payouts stay fixed.
 - Keep the sample isolated. Restore the entry workspace, scroll and focus on exit. Finish reveals only the sample’s navigation with Checks selected. Export only on request.
 
@@ -119,7 +119,7 @@ Rules:
 - **Status:** merged in #125
 - **Merge:** on green
 
-The [practice slider](../../apps/studio/src/tour/PlannedMixExercise.tsx) explains how the odds affect the estimated draws needed for the same payout counts. Its readout labels candidate RTP for all draws and retained RTP for kept results.
+The [practice slider](../../apps/emotiona/studio/src/tour/PlannedMixExercise.tsx) explains how the odds affect the estimated draws needed for the same payout counts. Its readout labels candidate RTP for all draws and retained RTP for kept results.
 
 Rules:
 
@@ -132,12 +132,12 @@ Rules:
 - **Merge:** on green
 - **Depends on:** Slice 3, Slice 4
 
-Seven short examples introduce payout pools, seeds, buckets, odds and genetic search. Midnight Valley then follows a shortfall through optimization, comparison, replay, a reversible swap and Checks. The [guide](../../apps/studio/src/tour/Guide.tsx) uses a shared [scene contract](../../apps/studio/src/tour/scene.ts) for ordered targets and section progress.
+Seven short examples introduce payout pools, seeds, buckets, odds and genetic search. Midnight Valley then follows a shortfall through optimization, comparison, replay, a reversible swap and Checks. The [guide](../../apps/emotiona/studio/src/tour/Guide.tsx) uses a shared [scene contract](../../apps/emotiona/studio/src/tour/scene.ts) for ordered targets and section progress.
 
 Rules:
 
 - Use stable card IDs. Prepare each target inside its scene root before focusing the guide. Cancel pending work on exit and ignore late responses.
-- Reuse the three [reference runs](../solar-ridge/reference/runs.json) and one search on Back. The short 110,000-draw run supplies the first Playback, Overview, failed Checks, search source and comparison baseline. The new odds predict 100,348 draws and fill the pool at draw 101,960 under the same limit.
+- Reuse the three [reference runs](../emotiona/solar-ridge/reference/runs.json) and one search on Back. The short 110,000-draw run supplies the first Playback, Overview, failed Checks, search source and comparison baseline. The new odds predict 100,348 draws and fill the pool at draw 101,960 under the same limit.
 - Introduce the 500,000-draw run for seed 50,430. Practice swaps on a temporary copy. Keep the odds slider and swap optional and discard edits whenever the visitor leaves their card.
 - Finish opens the optimized run’s Checks. Return restores the prior workspace.
 
@@ -147,13 +147,13 @@ Rules:
 - **Merge:** on green
 - **Depends on:** symbol-model/14
 
-The four [Symbols cards](../../apps/studio/src/tour/symbols/cards.ts) use a smaller Midnight Valley study with 20 places and 100 draws. The [standalone scene](../../apps/studio/src/tour/symbols/SymbolsScene.tsx) shows how the rules score one grid, then compares a new set of weights with the original Symbols run and a fixed-payout run.
+The four [Symbols cards](../../apps/emotiona/studio/src/tour/symbols/cards.ts) use a smaller Midnight Valley study with 20 places and 100 draws. The [standalone scene](../../apps/emotiona/studio/src/tour/symbols/SymbolsScene.tsx) shows how the rules score one grid, then compares a new set of weights with the original Symbols run and a fixed-payout run.
 
 Rules:
 
 - Prepare each ordered target inside the scene root before moving guide focus. Cancel pending preparation and discard temporary editor changes on exit. Keep the preview entry out of release builds and personal games untouched.
 - Use seed 48,362 for Lines and Any Pays. Three lemons pay 10× across two stakes on Lines. Four lemons on the same grid pay 20× on one stake in Any Pays.
-- Keep the planned payout counts fixed when Cherry’s weight rises from 10 to 11. The estimate falls from 334 to 265 draws, while both runs keep 17 results. Verify the study and both same-game comparisons against the [shipped services](../../apps/studio/e2e/tour-symbols-service.spec.ts).
+- Keep the planned payout counts fixed when Cherry’s weight rises from 10 to 11. The estimate falls from 334 to 265 draws, while both runs keep 17 results. Verify the study and both same-game comparisons against the [shipped services](../../apps/emotiona/studio/e2e/tour-symbols-service.spec.ts).
 
 ### Slice 7: Teach replay files, saving and sharing in a temporary sample
 
@@ -161,7 +161,7 @@ Rules:
 - **Merge:** on green
 - **Depends on:** saved-games/5, studio-navigation/3
 
-The [standalone scene](../../apps/studio/src/tour/keeping/KeepingScene.tsx) teaches replay files, autosave and sharing in three Midnight Valley cards. Its [test preview](../../apps/studio/tour-keeping.html) stays outside release builds. Slice 8 connects the scene to the guide.
+The [standalone scene](../../apps/emotiona/studio/src/tour/keeping/KeepingScene.tsx) teaches replay files, autosave and sharing in three Midnight Valley cards. Its [test preview](../../apps/emotiona/studio/tour-keeping.html) stays outside release builds. Slice 8 connects the scene to the guide.
 
 Rules:
 
@@ -176,14 +176,14 @@ Rules:
 - **Merge:** on green
 - **Depends on:** Slice 5, Slice 6, Slice 7
 
-The [guided sample](../../apps/studio/src/tour/Sample.tsx) takes Midnight Valley from fixed payouts through Symbols, Checks, replay files, saved games and sharing. Finish opens the optimized run’s Checks and points visitors to Help and Explore Solar Ridge.
+The [guided sample](../../apps/emotiona/studio/src/tour/Sample.tsx) takes Midnight Valley from fixed payouts through Symbols, Checks, replay files, saved games and sharing. Finish opens the optimized run’s Checks and points visitors to Help and Explore Solar Ridge.
 
 Rules:
 
-- Insert new examples after Symbols and before Checks. Route stable card IDs through [TourScene](../../apps/studio/src/tour/scene.ts) and keep the fixed workspace mounted so Back and Finish reuse its runs and search.
+- Insert new examples after Symbols and before Checks. Route stable card IDs through [TourScene](../../apps/emotiona/studio/src/tour/scene.ts) and keep the fixed workspace mounted so Back and Finish reuse its runs and search.
 - Keep the background inert while guiding. Put replay controls and verification inside the guide. Opening the chooser alone makes no request and downloads nothing.
-- Keep each target and its explanation readable together at 320 × 640. Check both directions across scene boundaries in the [tour journey](../../apps/studio/e2e/tour.spec.ts).
-- Skip and Return restore the original URL, run, paused draw, draft, scroll and focus without account writes. Cover Welcome, a personal game and a [public reader](../../apps/studio/e2e/saved-games.spec.ts).
+- Keep each target and its explanation readable together at 320 × 640. Check both directions across scene boundaries in the [tour journey](../../apps/emotiona/studio/e2e/tour.spec.ts).
+- Skip and Return restore the original URL, run, paused draw, draft, scroll and focus without account writes. Cover Welcome, a personal game and a [public reader](../../apps/emotiona/studio/e2e/saved-games.spec.ts).
 
 ### Slice 9: Add a reel-strip version of Midnight Valley
 
@@ -191,10 +191,10 @@ Rules:
 - **Merge:** on green
 - **Depends on:** Slice 8, reel-strips/10
 
-Five [Reel strips cards](../../apps/studio/src/tour/reels/cards.ts) follow Symbols. Grouping the cherries on Reel 1 lowers the forecast hit rate from 68.75% to 65.625% with the same symbol counts. Seed 48,365 shows how Reel 2 wraps from stop 3 to stop 0.
+Five [Reel strips cards](../../apps/emotiona/studio/src/tour/reels/cards.ts) follow Symbols. Grouping the cherries on Reel 1 lowers the forecast hit rate from 68.75% to 65.625% with the same symbol counts. Seed 48,365 shows how Reel 2 wraps from stop 3 to stop 0.
 
 Rules:
 
 - Keep the reorder temporary and its controls inside the guide. Clear edits on exit. Return to fixed payouts for Checks, replay and saving.
 - Keep the four planned wins fixed. Optimize strip order predicts six draws instead of seven. The separate variant fills at draw 10 and its source at draw 6.
-- Reproduce the recorded forecasts, seed, search, runs and comparison through the [shipped services](../../apps/studio/e2e/tour-reels-service.spec.ts). Keep the sample independent of personal games.
+- Reproduce the recorded forecasts, seed, search, runs and comparison through the [shipped services](../../apps/emotiona/studio/e2e/tour-reels-service.spec.ts). Keep the sample independent of personal games.

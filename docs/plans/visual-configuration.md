@@ -4,7 +4,7 @@
 
 Slices 1–4 merged in #37, #42, #52, and #76. Slice 5 was retired on December 17, 2026 after executable symbol and paytable authoring shipped in [Symbol-driven generation](symbol-model.md) and [Studio game configuration](studio-game.md).
 
-[Planning index](../plans.md) · [Studio plan](solar-ridge.md) · [Visual guide](../solar-ridge/style-guide.md) · [Service contract](../solar-ridge/service/README.md)
+[Planning index](../plans.md) · [Studio plan](solar-ridge.md) · [Visual guide](../emotiona/solar-ridge/style-guide.md) · [Service contract](../emotiona/solar-ridge/service/README.md)
 
 **Goal** Configure the current generator visually, see the math respond while dragging, and generate a reproducible run using the reviewed settings. Define the decisions needed to extend authoring to symbols and custom payout values.
 
@@ -29,7 +29,7 @@ The proposed entry point is **Configure payouts** in Targets. It opens a wide ed
 - **Depends on:** solar-ridge/15
 - **Merge:** on green
 
-The [Targets payout draft](../../apps/studio/src/targets/payout-draft.ts) supports edits to odds and retained quotas, scoped undo and provisional projections. The [fixture tests](../../apps/studio/src/targets/payout-draft.test.ts) cover the saved study inputs and the v1 planning and generation requests.
+The [Targets payout draft](../../apps/emotiona/studio/src/targets/payout-draft.ts) supports edits to odds and retained quotas, scoped undo and provisional projections. The [fixture tests](../../apps/emotiona/studio/src/targets/payout-draft.test.ts) cover the saved study inputs and the v1 planning and generation requests.
 
 Rules:
 
@@ -43,7 +43,7 @@ Rules:
 - **Depends on:** Slice 1
 - **Merge:** on green
 
-The [payout editor](../../apps/studio/src/targets/payout-editor.tsx) pairs precise odds and quota fields with sliders and live projections for nine fixed payouts. The [isolated preview](../../apps/studio/e2e/payout-editor/preview.tsx) and [browser tests](../../apps/studio/e2e/payout-editor.spec.ts) use the reference and high-precision study fixtures.
+The [payout editor](../../apps/emotiona/studio/src/targets/payout-editor.tsx) pairs precise odds and quota fields with sliders and live projections for nine fixed payouts. The [isolated preview](../../apps/emotiona/studio/e2e/payout-editor/preview.tsx) and [browser tests](../../apps/emotiona/studio/e2e/payout-editor.spec.ts) use the reference and high-precision study fixtures.
 
 Rules:
 
@@ -57,7 +57,7 @@ Rules:
 - **Depends on:** Slice 2, solar-ridge/3
 - **Merge:** on green
 
-[Targets](../../apps/studio/src/targets/targets-sheet.tsx) opens **Configure payouts** for the current game or selected run. Members can review changes to odds and quotas, including automatic 0× adjustments, and generate a separate run that opens in Playback.
+[Targets](../../apps/emotiona/studio/src/targets/targets-sheet.tsx) opens **Configure payouts** for the current game or selected run. Members can review changes to odds and quotas, including automatic 0× adjustments, and generate a separate run that opens in Playback.
 
 Rules:
 
@@ -72,7 +72,7 @@ Rules:
 - **Depends on:** Slice 3, solar-ridge/9
 - **Merge:** on green
 
-At stop 2 of the Midnight Valley tour, members can [try the 100×+ odds slider](../../apps/studio/src/tour/PlannedMixExercise.tsx) and see how the draw estimate and candidate RTP change while the retained quotas stay fixed.
+At stop 2 of the Midnight Valley tour, members can [try the 100×+ odds slider](../../apps/emotiona/studio/src/tour/PlannedMixExercise.tsx) and see how the draw estimate and candidate RTP change while the retained quotas stay fixed.
 
 Rules:
 

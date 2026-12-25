@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import seeded from "../../../../crates/emotiona-contract/tests/fixtures/seeded-cap-v1.json";
-import lines from "../../../../crates/emotiona-contract/tests/fixtures/lines-v1.json";
+import seeded from "../../../../../libs/emotiona/contract/tests/fixtures/seeded-cap-v1.json";
+import lines from "../../../../../libs/emotiona/contract/tests/fixtures/lines-v1.json";
 import { readSeededEvents } from "../round-contract/seeded";
 import { projectFrame } from "./frame";
 import { readPlayback } from "./source";

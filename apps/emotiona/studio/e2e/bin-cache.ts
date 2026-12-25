@@ -26,11 +26,11 @@ import {
   parseRustcHost,
   probeNativeTools,
   readToolVersion,
-} from "../../../scripts/ci/cargo-cache-input.mjs";
+} from "../../../../scripts/ci/cargo-cache-input.mjs";
 import type {
   EnvRecord,
   ToolVersionRunner,
-} from "../../../scripts/ci/cargo-cache-input.mjs";
+} from "../../../../scripts/ci/cargo-cache-input.mjs";
 
 const CACHE_FORMAT_VERSION = "emotiona-e2e-bin-cache-v1";
 const DEFAULT_MAX_ENTRIES = 5;

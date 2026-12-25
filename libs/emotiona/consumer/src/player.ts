@@ -2,8 +2,8 @@
  * Pure, framework-agnostic round event frame projector and playback controller
  * supporting both `v1` illustrative and `v2`–`v8` seeded/feature/composed rounds.
  *
- * Matches frame projection semantics in `apps/studio/src/round-player/frame.ts`
- * and `apps/studio/src/export/round.tsx` with immutable per-event snapshots.
+ * Matches frame projection semantics in `apps/emotiona/studio/src/round-player/frame.ts`
+ * and `apps/emotiona/studio/src/export/round.tsx` with immutable per-event snapshots.
  */
 
 import {
@@ -1048,7 +1048,7 @@ export function projectRawRoundTimeline(
         featureHeld.clear();
         lockedValues.clear();
         // Departing scope remains visible on the feature-exited frame itself,
-        // matching `apps/studio/src/round-player/frame.ts`, then pops after emission.
+        // matching `apps/emotiona/studio/src/round-player/frame.ts`, then pops after emission.
         shouldPopFeatureAfterFrame = true;
         break;
       case "variable-set": {

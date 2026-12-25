@@ -50,7 +50,7 @@ async function onDropTarFile(file: File) {
 
 ## Unbiased weighted sampling (`PoolSampler` & `computePoolStats`)
 
-`PoolSampler` constructs exact single-stage common-denominator `BigInt` cumulative tables (enforcing Rust's `MAX_INTEGER_BITS = 16_384` cap) and uses bit-masked rejection sampling (`MAX_ATTEMPTS = 64`) matching `crates/emotiona-contract/src/generation/sampling.rs::bounded`—eliminating IEEE-754 floating-point drift and modulo bias.
+`PoolSampler` constructs exact single-stage common-denominator `BigInt` cumulative tables (enforcing Rust's `MAX_INTEGER_BITS = 16_384` cap) and uses bit-masked rejection sampling (`MAX_ATTEMPTS = 64`) matching `libs/emotiona/contract/src/generation/sampling.rs::bounded`—eliminating IEEE-754 floating-point drift and modulo bias.
 
 ### Node.js RGS server (CSPRNG or deterministic audit seed)
 
@@ -216,5 +216,5 @@ Every `verifyArchive` result includes `report.offlineBoundary` describing the ex
   6. Byte-exact `math-report.json` and `replay-evidence.json` supplement verification.
   7. Visual Kit manifest, symbol and asset references, content-addressed digests, and PNG, WebP, and canonical SVG artwork.
   8. Complete round event ledger invariants, running totals, capability bindings, and settlement consistency.
-- **Rust release gate only (`crates/emotiona-export::read_run_package`):**
+- **Rust release gate only (`libs/emotiona/export::read_run_package`):**
   - Deterministic producer RNG seed-to-event re-execution against the Rust evaluators remains the Rust release gate's responsibility.

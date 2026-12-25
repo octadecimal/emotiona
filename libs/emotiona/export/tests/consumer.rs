@@ -8,10 +8,8 @@ const GOLDEN: &[u8] = include_bytes!("../examples/fixtures/lines-v1.tar");
 
 #[test]
 fn plays_foundation_rounds_and_checks_exact_odds() {
-    let vectors: Value = serde_json::from_str(include_str!(
-        "../../emotiona-contract/tests/fixtures/lines-v1.json"
-    ))
-    .unwrap();
+    let vectors: Value =
+        serde_json::from_str(include_str!("../../contract/tests/fixtures/lines-v1.json")).unwrap();
     let repacked = Repacked::golden();
     assert_eq!(repacked.parts[1].1, encode(&vectors["snapshot"]));
     assert_eq!(
