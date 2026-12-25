@@ -1,4 +1,4 @@
-import { useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import { usePreference } from "../preferences/store";
 import { useStudioValue } from "../model/draft";
 import { gameView } from "../model/lines-game-view";
@@ -16,6 +16,7 @@ import {
   type AllocationFraction,
 } from "../round-contract/allocation-fraction";
 import { LinesFeasibility } from "./feasibility-check";
+import { abortFeasibilityCheck } from "./feasibility-state";
 import { feasibilityPlan } from "../runs/feasibility-client";
 import { GameSynthesisPanel } from "./game-synthesis-panel";
 import { buildAllocationLedger } from "../model/lines-allocation";
@@ -237,6 +238,8 @@ export function LiveMix({
   shellSections,
 }: EditorProps<LinesDraft>) {
   const { percent, multiplier } = useMixDisplay();
+  // Both Targets sections keep this mounted, so only leaving the stage aborts.
+  useEffect(() => () => abortFeasibilityCheck(draft), [draft]);
   const revision = useStudioValue(draft.revision);
   const pending = useStudioValue(draft.pending);
   const viewSignal = targetView(draft);
@@ -451,6 +454,7 @@ export function LiveMix({
             activeProfile={profile}
             condensed={Boolean(shellSections)}
           />
+          <LinesFeasibility draft={draft} />
           <section
             className="ui-panel studio-payout-panel"
             data-tour="targets-mix"
@@ -660,13 +664,6 @@ export function LiveMix({
               <MaximumReturnControl draft={draft} disabled={pending} />
             </>
           )}
-          <LinesFeasibility
-            draft={draft}
-            authoring={authoring}
-            independent={revision.value.source === "independent"}
-            ledger={ledger}
-            payoutOnly={Boolean(activeTarget.mix.roundTargets?.length)}
-          />
         </div>
       )}
       {!shellSections &&

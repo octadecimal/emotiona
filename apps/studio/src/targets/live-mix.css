@@ -112,34 +112,6 @@
   font-size: inherit;
 }
 
-.studio-mix-feasibility {
-  padding: 13px;
-}
-
-.studio-mix-feasibility .studio-preview-actions {
-  justify-content: space-between;
-}
-
-.studio-mix-feasibility [role="status"]:not(:empty) {
-  display: grid;
-  gap: 6px;
-  margin-top: 8px;
-  padding: 9px 10px;
-  border-radius: var(--radius-control);
-  background: var(--color-raised);
-  color: var(--color-action);
-  font-size: var(--text-label);
-}
-
-.studio-mix-feasibility ul {
-  margin: 0;
-  padding-inline-start: 18px;
-}
-
-.studio-mix-feasibility li + li {
-  margin-top: 4px;
-}
-
 .studio-mix-inspector {
   gap: 8px;
   padding-top: 10px;
@@ -738,8 +710,7 @@
     font-size: var(--text-heading);
   }
 
-  .studio-maximum-return,
-  .studio-mix-feasibility {
+  .studio-maximum-return {
     padding: 10px;
   }
 }

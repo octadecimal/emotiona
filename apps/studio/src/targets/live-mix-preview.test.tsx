@@ -114,6 +114,10 @@ it("offers feasibility on the production Targets draft without clearing invalid 
     <StudioHost registry={studioRegistry} viewer="targets-feasibility-test" />,
   );
   await user.click(screen.getByRole("button", { name: "Quick start" }));
+  // One chip beside the actions and one under the title; CSS shows one.
+  const chips = () =>
+    screen.getAllByText("Feasibility not checked", { exact: true });
+  expect(chips()).toHaveLength(2);
   await user.click(screen.getByRole("button", { name: "2× payout" }));
   const chance = screen.getByRole("textbox", {
     name: "Chance (% of paid rounds)",
@@ -122,6 +126,8 @@ it("offers feasibility on the production Targets draft without clearing invalid 
   await user.paste("8x");
   const check = screen.getByRole("button", { name: "Check feasibility" });
   expect(check).toBeEnabled();
+  // A pending edit swaps the actions for Discard, so only the title chip stays.
+  expect(chips()).toHaveLength(1);
   await user.tab();
   expect(chance).toHaveValue("8x");
   expect(screen.getByRole("alert")).toHaveTextContent("last valid mix");
@@ -145,6 +151,10 @@ it("holds invalid Targets text and the last valid mix when Targets is withdrawn"
 
   const { rerender } = render(host(true));
   await user.click(screen.getByRole("button", { name: "Quick start" }));
+  // One chip beside the actions and one under the title; CSS shows one.
+  const chips = () =>
+    screen.getAllByText("Feasibility not checked", { exact: true });
+  expect(chips()).toHaveLength(2);
   await user.click(screen.getByRole("button", { name: "2× payout" }));
   const chance = screen.getByRole("textbox", {
     name: "Chance (% of paid rounds)",

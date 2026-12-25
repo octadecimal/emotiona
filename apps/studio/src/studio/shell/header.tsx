@@ -399,7 +399,12 @@ export function StageHeader<Draft>({
       : "";
 
   return (
-    <div ref={setHeader} className="studio-shell-shead" data-badged={goodBadge}>
+    <div
+      ref={setHeader}
+      className="studio-shell-shead"
+      data-badged={goodBadge}
+      data-status={details?.status ? true : undefined}
+    >
       <div className="studio-shell-shead-title">
         <div className="studio-shell-shead-row">
           <h1 ref={heading} tabIndex={-1} className="ui-title">
@@ -434,6 +439,9 @@ export function StageHeader<Draft>({
             {baseSubtitle}
             {runSuffix}
           </div>
+        )}
+        {details?.status && (
+          <div className="studio-shell-shead-status">{details.status}</div>
         )}
       </div>
       {tool && (

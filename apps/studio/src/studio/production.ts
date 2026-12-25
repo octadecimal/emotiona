@@ -1,4 +1,4 @@
-import { createElement } from "react";
+import { createElement, Fragment } from "react";
 import { generateActionState } from "../generation/actions";
 import { resolveActiveTargets } from "../model/active-targets";
 import { analyzeActions, analyzeActionState } from "../model/analyze-actions";
@@ -18,7 +18,12 @@ import {
 } from "../fit/optimize-action-state";
 import { LiveMix } from "../targets/live-mix-view";
 import { TargetTools } from "../targets/tools";
-import { targetFeasibilityAction } from "../targets/tools-state";
+import { FeasibilityChip } from "../targets/feasibility-chip";
+import {
+  feasibilityLabel,
+  feasibilityRecord,
+  runFeasibilityCheck,
+} from "../targets/feasibility-state";
 import { decodeLinesDraft, draftDimensions } from "../model/lines-draft";
 import type { LinesDraft } from "../model/lines-draft";
 import { LinesInspector } from "./lines-inspector";
@@ -127,15 +132,22 @@ const symbolsEditor = {
 const targetsEditor = {
   requires: ["lines-targets"],
   View: LiveMix,
-  actionState: targetFeasibilityAction,
+  actionState: feasibilityRecord,
+  heading: (draft) => ({
+    status: createElement(FeasibilityChip, { draft }),
+  }),
   actions: (props) => {
     const { draft, available, openStage } = props;
     if (!available.includes("generate")) {
       return undefined;
     }
-    const feasibility =
+    const feasibility: StageAction | undefined =
       targetView(draft).get() === "mix"
-        ? targetFeasibilityAction(draft).get()
+        ? {
+            label: feasibilityLabel(draft.revision.get().value),
+            disabled: Boolean(feasibilityRecord(draft).get().running),
+            onClick: () => runFeasibilityCheck(draft),
+          }
         : undefined;
     return {
       primary: {
@@ -144,7 +156,16 @@ const targetsEditor = {
         onClick: () => openStage("generate"),
       },
       accessory: ({ phone, disabled }) =>
-        createElement(TargetTools, { ...props, phone, disabled }),
+        createElement(
+          Fragment,
+          null,
+          createElement(TargetTools, { ...props, phone, disabled }),
+          createElement(
+            "span",
+            { className: "studio-shell-action-status" },
+            createElement(FeasibilityChip, { draft }),
+          ),
+        ),
       ...(feasibility ? { palette: [feasibility] } : {}),
     };
   },
