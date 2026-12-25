@@ -21,6 +21,7 @@ import type { TourStepContext } from "../stage-kit/signals";
 import { exportReplaySteps } from "../tour/export-tours";
 import type { Readiness, Replay } from "./client";
 import { Export } from "./export";
+import { openingEventIndex } from "./round";
 import type { ParSheet } from "./par-sheet-client";
 
 const digest = "a".repeat(64);
@@ -724,7 +725,7 @@ describe("Export single right-rail, Readiness split, Package cards, and SVG Roun
       name: "Event position",
     });
     const next = screen.getByRole("button", { name: "Next →" });
-    for (let step = 1; step < makeReplay().events.length; step++)
+    for (let step = 2; step < makeReplay().events.length; step++)
       await user.click(next);
     const ctx = {
       resolveTarget: (selector: string) =>
@@ -774,9 +775,8 @@ describe("Export single right-rail, Readiness split, Package cards, and SVG Roun
       await screen.findByRole("button", { name: /^Round #18492/u }),
     ).toBeVisible();
 
-    // Stepping with Next -> updates active event without opening the phone modal sheet.
+    // The round opens on its first grid. Stepping does not open the phone sheet.
     const nextButton = screen.getByRole("button", { name: "Next →" });
-    await user.click(nextButton);
     expect(screen.queryByRole("dialog")).toBeNull();
     const grid = screen.getByRole("table", { name: "Revealed grid" });
     expect(grid.querySelectorAll("svg")).toHaveLength(15);
@@ -931,8 +931,7 @@ describe("Export single right-rail, Readiness split, Package cards, and SVG Roun
     await user.click(
       await screen.findByRole("button", { name: "Round replay" }),
     );
-    await user.click(await screen.findByRole("button", { name: "Next →" }));
-    const plain = screen.getByRole("table", { name: "Revealed grid" });
+    const plain = await screen.findByRole("table", { name: "Revealed grid" });
     expect(plain).not.toHaveAttribute("data-symbol-frame");
     expect(plain).not.toHaveAttribute("data-badge-style");
     unmount();
@@ -952,7 +951,11 @@ describe("Export single right-rail, Readiness split, Package cards, and SVG Roun
       await screen.findByRole("button", { name: "Round replay" }),
     );
     expect(
-      await screen.findByRole("img", { name: "Waiting for grid reveal" }),
+      await screen.findByRole("table", { name: "Revealed grid" }),
+    ).toHaveAttribute("data-symbol-frame", "sharp");
+    await user.click(screen.getByRole("button", { name: "Restart" }));
+    expect(
+      screen.getByText("No grid yet").closest(".studio-export-grid"),
     ).toHaveAttribute("data-symbol-frame", "sharp");
     await user.click(screen.getByRole("button", { name: "Next →" }));
     const themed = screen.getByRole("table", { name: "Revealed grid" });
@@ -1439,5 +1442,188 @@ describe("Export single right-rail, Readiness split, Package cards, and SVG Roun
       vi.mocked(currentRunDraft).mockImplementation(actual);
       vi.mocked(readRunDraft).mockImplementation(read);
     }
+  });
+});
+
+type ReplayPayload = Replay["events"][number]["payload"];
+
+function replayOf(...payloads: readonly ReplayPayload[]): Replay {
+  return {
+    raw: { events: [] },
+    events: payloads.map((payload, sequence) => ({
+      sequence,
+      modePath: ["base"],
+      delta: 0n,
+      runningTotal: 0n,
+      payload,
+    })),
+  };
+}
+
+const started: ReplayPayload = { kind: "round-started" };
+const completed: ReplayPayload = {
+  kind: "round-completed",
+  reason: "finished",
+};
+const draw: ReplayPayload = { kind: "spin-started" };
+const reveal = (reels = 5, rows = 3, symbol: string | null = "cherry") =>
+  ({
+    kind: "grid-revealed",
+    stops: [],
+    columns: Array.from({ length: reels }, () =>
+      Array.from({ length: rows }, () => symbol),
+    ),
+  }) as ReplayPayload;
+const cells = () => ({ ...reveal(), kind: "cells-revealed" }) as ReplayPayload;
+const feature = { kind: "feature-entered" } as ReplayPayload;
+
+/** Seven events, so the reveal is event 8. */
+const lateReveal = () =>
+  replayOf(
+    started,
+    draw,
+    draw,
+    draw,
+    draw,
+    draw,
+    draw,
+    reveal(),
+    feature,
+    completed,
+  );
+
+async function openReplay() {
+  const user = userEvent.setup();
+  renderExportShell();
+  await screen.findByRole("heading", { name: "Verified" });
+  await user.click(screen.getByRole("button", { name: "Round replay" }));
+  await screen.findByRole("slider", { name: "Event position" });
+  return user;
+}
+
+/** The counter, list, slider and inspector name one event. */
+function expectEvent(number: number, total: number) {
+  expect(screen.getByText(`Event ${number} / ${total}`)).toBeVisible();
+  expect(screen.getByRole("slider", { name: "Event position" })).toHaveValue(
+    String(number - 1),
+  );
+  const list = screen.getByRole("group", { name: "Event stream" });
+  expect(within(list).getByRole("button", { pressed: true })).toHaveTextContent(
+    String(number).padStart(2, "0"),
+  );
+  expect(
+    screen.getByText(new RegExp(`Event ${number} of ${total}`, "u")),
+  ).toBeVisible();
+}
+
+const revealedTiles = () =>
+  screen.queryByRole("table", { name: "Revealed grid" });
+const board = () => document.querySelector<HTMLElement>(".studio-export-grid")!;
+
+describe("Round replay opens on the first recorded grid", () => {
+  it.each([
+    ["a late reveal", lateReveal().events, 7],
+    ["cells only", replayOf(started, draw, cells(), completed).events, 2],
+    ["no grid", replayOf(started, completed).events, 0],
+    ["no events", [], 0],
+  ] as const)("finds the opening event of %s", (_, events, index) => {
+    expect(openingEventIndex(events)).toBe(index);
+  });
+
+  it("opens a new round there and keeps a chosen event while the round stays open", async () => {
+    mocks.readReplay.mockResolvedValue(lateReveal());
+    const user = await openReplay();
+    expectEvent(8, 10);
+    expect(revealedTiles()).toBeVisible();
+
+    await user.click(screen.getByRole("button", { name: "← Back" }));
+    expectEvent(7, 10);
+    expect(revealedTiles()).toBeNull();
+    expect(screen.getByText("No grid yet")).toBeVisible();
+    expect(screen.getByText("Event 8 reveals the next one.")).toBeVisible();
+    expect(board().querySelector(".studio-export-tile")).toBeNull();
+    expect(board().style.getPropertyValue("--export-grid-cols")).toBe("5");
+    expect(board().style.getPropertyValue("--export-grid-rows")).toBe("3");
+
+    await user.click(screen.getByRole("button", { name: "Next →" }));
+    await user.click(screen.getByRole("button", { name: "Next →" }));
+    expectEvent(9, 10);
+    expect(screen.getByText("No grid at this event")).toBeVisible();
+
+    await user.click(screen.getByRole("button", { name: "Restart" }));
+    expectEvent(1, 10);
+
+    await user.click(screen.getByRole("button", { name: "PAR sheet" }));
+    await user.click(screen.getByRole("button", { name: "Round replay" }));
+    await screen.findByRole("slider", { name: "Event position" });
+    expectEvent(1, 10);
+  });
+
+  it("starts over at the reveal after another round and after Step through", async () => {
+    mocks.readReplay.mockResolvedValue(lateReveal());
+    const user = await openReplay();
+    await user.click(screen.getByRole("button", { name: "Restart" }));
+    expectEvent(1, 10);
+
+    await user.click(screen.getByRole("button", { name: /^Round #18492/u }));
+    await user.click(screen.getByRole("button", { name: /^#00000/u }));
+    await screen.findByRole("slider", { name: "Event position" });
+    expectEvent(8, 10);
+
+    await user.click(screen.getByRole("button", { name: "Restart" }));
+    await user.click(screen.getByRole("button", { name: "Package" }));
+    await user.click(
+      within(screen.getByRole("group", { name: "Package files" })).getByRole(
+        "button",
+        { name: /events\.ndjson/u },
+      ),
+    );
+    await user.click(screen.getByRole("button", { name: /Step through/u }));
+    await screen.findByRole("slider", { name: "Event position" });
+    expectEvent(8, 10);
+  });
+
+  it("opens at the reveal after a failed replay is retried", async () => {
+    mocks.readReplay.mockRejectedValueOnce(new Error("lost"));
+    mocks.readReplay.mockResolvedValue(lateReveal());
+    const user = userEvent.setup();
+    renderExportShell();
+    await screen.findByRole("heading", { name: "Verified" });
+    await user.click(screen.getByRole("button", { name: "Round replay" }));
+    await user.click(
+      await screen.findByRole("button", { name: "Retry round" }),
+    );
+    await screen.findByRole("slider", { name: "Event position" });
+    expectEvent(8, 10);
+  });
+
+  it("keeps the board for a round that recorded no grid", async () => {
+    mocks.readReplay.mockResolvedValue(replayOf(started, completed));
+    await openReplay();
+    expectEvent(1, 2);
+    expect(screen.getByText("This round recorded no grid")).toBeVisible();
+    expect(screen.getByText("Step through its events instead.")).toBeVisible();
+    expect(revealedTiles()).toBeNull();
+    expect(board().style.getPropertyValue("--export-grid-cols")).toBe("5");
+  });
+
+  it("keeps five columns when the recorded grid has none", async () => {
+    mocks.readReplay.mockResolvedValue(replayOf(started, reveal(0), completed));
+    const user = await openReplay();
+    await user.click(screen.getByRole("button", { name: "← Back" }));
+    expect(board().style.getPropertyValue("--export-grid-cols")).toBe("5");
+  });
+
+  it("sizes an empty board from the first recorded grid and keeps empty cells as tiles", async () => {
+    mocks.readReplay.mockResolvedValue(
+      replayOf(started, reveal(6, 4, null), completed),
+    );
+    const user = await openReplay();
+    expect(
+      revealedTiles()!.querySelectorAll(".studio-export-tile.empty"),
+    ).toHaveLength(24);
+    await user.click(screen.getByRole("button", { name: "← Back" }));
+    expect(board().style.getPropertyValue("--export-grid-cols")).toBe("6");
+    expect(board().style.getPropertyValue("--export-grid-rows")).toBe("4");
   });
 });
