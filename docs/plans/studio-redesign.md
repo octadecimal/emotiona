@@ -54,7 +54,7 @@ The owner confirmed every decision on Dec 19, 2026. Decisions 1 to 16 approve th
     - **Rule 7:** The workflow is the navigation.
 20. The Jump to palette and the shortcut set are part of this plan.
 21. The Math, Issues and Jobs panels stay reachable as further inspector tabs beside Inspector and Preview.
-22. Preferences and Help are restyled in the shell slice on the drawn menu and sheet patterns, with unchanged content and no mockup of their own. That slice's pull request shows before-and-after captures of both.
+22. Preferences and Help are restyled in the shell slice on the drawn menu and sheet patterns, with unchanged content and no mockup of their own. That slice's pull request shows before-and-after captures of both. [Desktop UX Decision 15](studio-desktop-ux.md#decisions) replaces Help with a labelled Tour entry (Dec 24, 2026).
 23. Home keeps the columns as drawn. Where the saved-games response already carries the data, the list derives the column. Where it does not, the Home slice may add a small read-only field to that response. Anything that needs a migration or new stored state goes to the owner before the pull request opens.
 24. Analyze and Export show the lock mark while the game has no generation result, but they stay enterable. Only the sections that need a result are locked, so Analyze › Parameter sweep and the Export draft PAR sheet open as today. Decision 27 keeps both flows there. This refines Decision 6.
 25. Generate's Bucket tab shows the latest kept seeds per bucket, with the base and feature split and "Replay seed", live during a search, as the mockup draws it.
@@ -64,7 +64,7 @@ The owner confirmed every decision on Dec 19, 2026. Decisions 1 to 16 approve th
 29. Convergence loses its checkpoint slider, because every checkpoint is a row. Sessions loses "Playtest interactively", because Playtest is always in the top bar. (Slice 17, Dec 19, 2026)
 30. A sweep starts in one step. The points and the cost show as it is set up, so "Preview sweep" goes away. (Slice 17, Dec 19, 2026)
 31. A finished sweep keeps the figures that Slice 16's mockup leaves out. Final RTP, volatility, feature entry and coverage go in a "More" menu on the chart, and "Reproduce" for the current value goes in the inspector's Sweep tab. (Slice 17, Dec 19, 2026)
-32. The account pages keep the open game's name and save state, Jump to, Help and the account menu in the top bar. Undo, Redo and Playtest are left out, because they act on a game that is not on screen. (Slice 27, Dec 19, 2026)
+32. The account pages keep the open game's name and save state, Jump to, Help and the account menu in the top bar. Undo, Redo and Playtest are left out, because they act on a game that is not on screen. (Slice 27, Dec 19, 2026) [Desktop UX Decision 15](studio-desktop-ux.md#decisions) replaces Help with Tour here too (Dec 24, 2026).
 33. On Accounts, selecting a row opens that account's actions and recent sessions in the inspector, or in a sheet on the phone. (Slice 27, Dec 19, 2026)
 34. "Add member" is the filled button on Accounts. It opens the form in the inspector or a sheet, so the list comes first. (Slice 27, Dec 19, 2026)
 35. Operations gets one overall status: amber for a full limit or a locked sign-in, red for a failed job. A search that runs out of seeds or retained outcomes shows amber in the lists and leaves the overall status alone. (Slice 27, Dec 19, 2026)
@@ -173,13 +173,14 @@ Tours find their targets by `data-tour` name. Those names are the contract:
 The rail and the stage bar show one state per stage, derived from the draft and its runs. The study names the states but not every rule, so these are proposed:
 
 - **Lock mark:** Analyze and Export while no generation result is selected (Decisions 6 and 24). A marked stage stays enterable.
-- **Why "selected":** It is the only test Studio can make without an API change, and it is the test today's Analyze and Export already use. The run selection is account-wide and carries no game, and the generation history response has no game id, so "this game has a run" can't be computed for draft runs. A member who has saved results but none selected picks one from Generate's saved results, as today.
+- **Why "selected":** It is the only test Studio can make without an API change, and it is the test today's Analyze and Export already use. The run selection is account-wide and carries no game, and the generation history response has no game id, so "this game has a run" can't be computed for draft runs. A member who has saved results but none selected picks one from Generate's saved results, as today. Desktop UX slices [4](studio-desktop-ux.md#slice-4-identify-saved-game-runs-reliably), [5](studio-desktop-ux.md#slice-5-reopen-on-a-usable-result) and [27](studio-desktop-ux.md#slice-27-the-first-save-keeps-its-runs) have since added the game ID to history, a selection per open draft, and links for runs made before the first save. The locks still depend only on whether a result is selected.
 - **Locked sections:** A section is locked when it reads the selected result and none is selected. On Analyze that is Overview and Distribution, which open to a "choose a result" prompt today, and Sessions, Symbols & lines, Features, Pool diversity and Convergence, which are disabled today. Parameter sweep and Compare runs stay open, as today. On Export, Readiness stays open and says what is missing, PAR sheet stays open and shows the draft sheet marked unverified, and Package and Round replay are locked, as they are disabled today. A new section declares which kind it is in the stage registry.
 - **Tooltip:** A locked section, and the stage's lock mark, name the missing step: "Generate or select a result first".
 - **Never locked while unknown:** The run selection restores and verifies a saved run after the page opens. Until that settles, nothing is marked, locked or redirected, so a link or a restored position waits for the answer. A tour sandbox is exempt, because the live tour opens on Export before its sandbox run exists.
+- **Section links:** [Desktop UX slice 24](studio-desktop-ux.md#slice-24-section-links-and-browser-history) adds the section to a link and to browser history (Dec 24, 2026, chosen under the owner’s Dec 23 delegation). A remembered position still names only the stage.
 - **Redirects:** Once the selection has settled, a saved position or a link that points at a locked section opens that stage's first open section (Parameter sweep, or Readiness) and shows the tooltip's sentence as a notice. Entering a marked stage from the rail does the same.
-- **Optional:** Optimize.
-- **Done:** Game and Targets once the member has moved past them with no blocking issue, Optimize once a candidate is applied, and Generate once the selected result matches the current draft. Export is never marked done, because Studio keeps no lasting record of a verified export.
+- **Optional:** Optimize. It shows a dash once the member has moved past it with no applied candidate that still matches the draft.
+- **Done:** Only what Studio can prove about the current draft (amended Dec 24, 2026, chosen under the owner’s Dec 23 delegation). Game and Targets once the member has moved past them, or a matching result proves them, with no unapplied edit and a valid committed revision. Optimize while an applied candidate still matches the draft. Generate once a verified result that belongs to the draft matches it with no gaps. [Desktop UX slice 23](studio-desktop-ux.md#slice-23-stage-marks-backed-by-evidence) has the exact rules and wording. Analyze and Export are never marked done, because Studio keeps no lasting record of a verified export.
 
 ### Standard checks
 
@@ -421,7 +422,7 @@ Analyze adds a verified run picker, Review for export in the stage header and ph
 Rules:
 
 - Register a view's primary action through `useAnalyzeViewActions` in `model/analyze-actions.ts`. The view can supply its own action, with Review for export and the run picker provided by the Analyze frame.
-- Use the same metric values for a chart and its rows. Announce the series and value for each chart control, and keep unavailable values distinct from zero.
+- Use the same metric values for a chart and its rows. Announce the series and value for each chart control, and keep unavailable values distinct from zero. A run with no natural odds at all leaves Natural out and gives the reason instead (Dec 24, 2026, [desktop UX slice 21](studio-desktop-ux.md#slice-21-analyze-evidence-and-next-steps)).
 - Use the range colour for Natural, Planned and Final. Distinguish them with a faded fill, a dashed mark and a solid fill respectively.
 
 ### Slice 16: Analyze › Parameter sweep

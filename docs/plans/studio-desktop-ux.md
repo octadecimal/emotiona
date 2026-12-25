@@ -40,6 +40,8 @@ The linked Draft 1 files preserve the exact review copies, including their origi
 12. **Leaving before the first save** (Dec 23, 2026). Leaving for Home before the first save ends the draft’s claim to its runs. They stay selectable as account runs until they expire.
 13. **Home for an empty library** (Dec 24, 2026, chosen under the owner’s Dec 23 delegation). When the saved-games list has loaded and holds no active or archived games, templates and the tour come first. Every other state, including loading and failure, keeps saved games first. This amends redesign Decision 3 for confirmed empty libraries only. Leading with templates for everyone was rejected because returning designers come to reopen a game, and leading with an empty list was rejected because it offers nothing to open.
 14. **Overview stays, with one Game summary** (Dec 24, 2026, chosen under the owner’s Dec 23 delegation). Overview keeps its landing and themed grid, and one shared summary replaces its section list. Removing Overview was rejected because the landing, the tours and saved links depend on it. The rail footer is the one persistent place for the target RTP and hit rate, open or collapsed, so the rail’s Targets percentage and the summary’s two cards go. The symbol bar is labelled as a share of weight, which is what it draws. Actual reel stops appear beside it in words.
+15. **Tour instead of Help** (Dec 24, 2026, chosen under the owner’s Dec 23 delegation). The “?” button becomes a labelled Tour button, because everything behind it starts a tour. It offers the live tour and the tour for the current section, and keeps the full list closed under All tours. This amends redesign Decisions 22 and 32. Keeping Help and writing guidance for each section was rejected: that is new content nobody asked for, and tours would still need their own entry.
+16. **Full width adds columns** (Dec 24, 2026, chosen under the owner’s Dec 23 delegation). From 1600px, Full width puts related panels side by side and stops tables of rows at 1100px. Centered always stacks them in its narrower column. The preference and its Full width default stay, as [Preferences Decision 2](studio-preferences.md#decisions) says. One cap on the whole workspace was rejected because Full width would then look like Centered. Capping only the space between columns was rejected because it leaves the rest of a wide window empty.
 
 ## Choices and scope
 
@@ -550,79 +552,376 @@ Rules:
 
 ### Slice 21: Analyze evidence and next steps
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
-- **Gates:** Owner approves conditional Natural display, disabled Compare treatment and the Analyze mockup.
+
+Picked for a build by the user on Dec 24, 2026. The user delegated the gated choices on Dec 23, 2026. The [Analyze mockup](mockups/studio-desktop-ux/21.html) is the result, chosen Dec 24, 2026; its games, figures and samples are sample data.
+
+When Natural is hidden:
+
+- Hide Natural only when the whole run has no natural odds: `analysis.natural.method` is `unavailable` (over the enumeration limit) or `unsupported` (complete-round enumeration does not cover the evaluator). A column of dashes there says nothing about any row, and one sentence does.
+- Never hide it for an `enumerated` run. A real 0% stays 0%. A single figure that is missing, such as Variance share for a provisional pool, stays “—” and is announced as “unavailable”.
+- On Overview and Distribution it leaves the bars, legend, table columns, range and payout inspector, Round statistics and chart announcements together.
+- With it hidden, the small lines under Hit rate and Std. deviation read “planned 35%” and “planned 2.4553×”. The card is “Planned to final”, its phone label is “planned → final”, and the Overview subtitle is “The retained pool against your plan.”
+- Phone tables show two series. They are Natural and Final today, and Planned and Final when Natural is hidden.
+
+How its absence is explained, using the same two sentences as Run details:
+
+- Over the limit: “Natural odds are unknown. 248,832 possibilities exceed the enumeration limit of 10,000. Search observations do not estimate natural odds.”
+- Unsupported: “Natural odds are unknown. Complete-round enumeration is unavailable for this game’s evaluator.”
+- Overview shows it in the footer of Payout ranges, and Distribution in the footer of Exact payouts. Run details keeps its method line and Round statistics keeps “Provable uncapped maximum: Unknown”.
+- The Selected run facts on Sessions and Convergence drop the Natural RTP row and show the reason under the list.
+- A Convergence sample of Natural with no known RTP drops the Error column and the Error figure. The table footer reads “No error column, because natural RTP is unknown.” and the reason. “Known RTP” and “Expected at this size” stay “Not available”.
+- In Compare runs the two Natural rows stay while either run has them. The missing side and its change show “—”, and the table footer names the run: “Other run: natural odds are unknown.” or “Baseline: natural odds are unknown.”, then the reason. The rows go only when neither run has them, with “Natural odds are unknown for both runs.” and the reason. If the reasons differ, two lines follow it: “Baseline: ” and “Other run: ”, each with its own reason. Provenance gives the reason instead of “Unavailable”.
+- Drawing a sample from Natural rules still works when enumeration does not, so Sessions, Convergence and Parameter sweep keep their Natural choices and results. Pool diversity’s Natural play comparison is a labelled estimate and stays too.
+
+Disabled Compare:
+
+- It keeps the guide’s disabled primary: raised, `--color-line` border, muted text, full opacity. The app already does this. The critique read the page as having no main action, because nothing says what Compare is waiting for. The reason now sits at the right of the setup row in place of “0 other saved results”.
+- The reasons are “Needs two saved results”, “Needs a baseline” when results are saved but none is selected, “Needs a second saved result” and “Choose a saved result first”. Once a result is chosen, or while the runs are verified, the count of other saved results returns.
+- The Other run select and Compare are described by the reason only while it is on screen. The count and “Compare again” describe nothing.
+- While the runs are verified the button is the secondary “Verifying runs…”, disabled, as today. No button is filled then.
+- When there is nothing to compare, “Open Generate” in the panel below becomes the filled button. Compare is not mint then, so one filled button remains. The [style guide](../studio-design/style-guide.md#rule-3-mint-means-forward) records this exception. With results to choose from the panel has no button.
+- The panel says “No saved results yet” and “Run two searches in Generate, then come back to compare them.” With one result it says “Nothing to compare yet” and “Run another search in Generate, then come back to compare the two.” Finished searches are already saved, so the old “Save another generation result” asked for a step that does not exist. The other two messages stay.
+- Studio does not choose a run for the designer. Redesign Decision 28 is unchanged: Compare is the main action until there is a comparison, then Review for export.
+
+Seed:
+
+- The desktop Seed field in Sessions and Convergence is 160px wide at most. It still holds all 64 characters, so typing, arrow keys, Home and End, Select all and Copy work on the full value. The phone field stays full width.
+
+Breakdowns and inspector:
+
+- Each breakdown’s own note and the shared “Figures count all paid rounds…” line move into a footer inside the view’s last panel. When an empty panel or a loading panel is last, it holds the shared line. An error panel has no footer. Notes about a provisional pool or unexamined rounds stay at the top.
+- In Natural play the four figures get their own panel, with this footer: “The first two figures are the chance that two draws show the same experience within this payout. Natural figures are estimates.”
+- When natural draws match the payout, the table panel follows, and its footer holds “The characteristics overlap, so they do not add up.” and the shared line. When none match there is no table, so the overlap sentence goes and the figures panel’s footer ends with the shared line. Notices about skipped draws or few matches stay between the two panels, or after the figures when there is no table.
+- Dotted underlines go. A figure with an exact fraction is plain text with a 20px info button after it, on the same line. The button keeps the figure’s current name, such as “32.16, exact fraction”, and opens the same “Exact fraction” line. The `*` for a value rounded to zero stays with the figure.
+- A figure and its button never overflow or wrap. In a strip or a row of wells, a cell is at least as wide as they are, and the others share the rest. On phones, the three Features figures are 15px with 10px side padding, so equal cells hold `100.00%*`. Strips of four stay two by two at 20px.
+- An open “Exact fraction” line shows on phones too. Today a phone rule for the small print hides it in the figures above each breakdown.
+- An inspector heading with an ID gets the same button, named “Cherry, identifier”. The ID was only in a tooltip before.
+- Heaviest rounds keeps a replay column in every row, so payouts line up. The round that has the full “Replay #0” button leaves its cell empty.
 
 **Outcome** J12 Natural, Seed and Compare, X7 and X11 Analyze and inspector polish. Evidence remains aligned and unavailable actions explain what is missing.
 
-**Changes for members** In `analysis`, propose hiding a wholly unavailable Natural series across affected charts, legends, columns, inspector and announcements together. Rule 4a and redesign slice 15 show unavailable values explicitly. Retain a visible method/reason, including enumeration limits versus unsupported rounds. Keep real zeros, partial figures and legitimate sampling results. Preserve breakdown footnotes in panel footers, replace dotted underlines with accessible info affordances retaining exact fractions and IDs, and reserve the replay column even for Heaviest rounds without a play action.
+**Changes for members** In `analysis/view.tsx`, leave Natural out of the shared `sources` list when the run has none, and drive the legend, bars, columns, inspector wells and statistics from that list. Three places assume three series: `values[2]` under each range, `colSpan={4}` in the empty payout row, and `repeat(3, …)` for `result-inspector-series`. In `results.css`, the phone rule that hides Planned columns applies only when Natural is shown. Export one component for the reason from the sentences in `NaturalMethod`, and use it in `sampling-view.tsx` and `compare-runs.tsx`. `studio/production.ts` does not know the run’s method, so Overview has to set its own subtitle. `useAnalyzeViewActions` cannot do that, because it returns early without actions and Overview has none. In `model/analyze-actions.ts`, add `useAnalyzeViewSubtitle(draft, view, subtitle)`. With a draft and a subtitle, its layout effect writes `presentation[view]` and leaves `views` alone, so the shared Review for export and run picker stay. Its cleanup removes the entry only if it is still the object the effect wrote. Overview calls it with “The retained pool against your plan.” when Natural is hidden and with nothing otherwise, so the subtitle returns to today’s line for an enumerated run, while evidence loads and after leaving Overview.
 
-Cap Sessions and Convergence Seed at 160px while allowing full editing and copying. Disabled Compare follows the guide’s muted primary style. Explain the missing second eligible result beside setup and point to Generate. Keep Decision 28’s action transition unless the owner changes it.
+In `compare-runs.tsx`, compute the reason once. It exists when there is a draft, no result, nothing running, and no baseline or no chosen run. While it exists, render it with an ID and point the Other run select’s `aria-describedby` and the action’s `describedBy` at it. Otherwise leave both unset, because the element is gone or shows the count. Keep `running` on the action, which makes the button secondary.
 
-**Verify** Compare [51-an-overview](evidence/studio-desktop-ux/shots/51-an-overview.png), [51-an-distribution](evidence/studio-desktop-ux/shots/51-an-distribution.png), [51-an-symbols-lines](evidence/studio-desktop-ux/shots/51-an-symbols-lines.png), [51-an-features](evidence/studio-desktop-ux/shots/51-an-features.png), [51-an-sessions](evidence/studio-desktop-ux/shots/51-an-sessions.png), [51-an-convergence](evidence/studio-desktop-ux/shots/51-an-convergence.png) and [51-an-compare-runs](evidence/studio-desktop-ux/shots/51-an-compare-runs.png). In `analysis` test exact, unavailable and mixed evidence, replay alignment, long seeds and zero, one or two usable runs through Compare and Review for export.
+In `sample-views.css`, `.sample-view:not([hidden]) .sample-seed` has `flex: 1 0 172px`, which beats a width on the input. On desktop make it `flex: none` and the input 160px wide. Phones keep the full width. `.sample-wells .analysis-kv-list` always makes three columns. Use `grid-auto-flow: column` with `grid-auto-columns: minmax(0, 1fr)`, so Lower and Upper fill the row when Error is gone.
+
+In `breakdown-view/parts.tsx`, change `Exact` inside `Facts`, and add an info icon button that `InspectorHeading` shares. The figure is text in `.breakdown-exact`, and the button and the open `<small>` are its direct children. Do not wrap the figure and button together, because `breakdown-view.test.tsx` looks for “1/250” in the button’s parent. Outside `Facts`, `Exact` keeps its title and description. In `breakdowns.css`, delete the dotted underline, set `.breakdown-exact` to `white-space: nowrap` and its `<small>` back to `normal`, and give `.breakdown-figures` `grid-auto-columns: minmax(min-content, 1fr)`. Keep the phone rule that hides small print in the figures away from `.breakdown-exact > small`.
+
+Pass the shared line from `breakdown-view.tsx` into each view as its last footer. The Natural play figures panel needs its own class, not `breakdown-panel`, which slice 26 stops at 1100px. Give the heaviest-rounds list its own class, because “How rounds earn it” shares `result-inspector-list`. Give info buttons and replay buttons a 44px target on phones. Math, the API, sampling and replay do not change.
+
+Keep every `data-tour` target. Two tour texts promise natural odds that may not exist. In `tour/analyze-tours.ts`, say “comparing Planned targets with the Final weighted pool, and with Natural odds when Studio can enumerate them”. In `tour/quick-tour.ts`, say “Compare Planned targets and Final pools with exact RTP, hit rate, and percentiles. Natural odds join them when Studio can enumerate the game.” Slice 13 owns the rail and slice 26 the wide layout. In slice 26’s side-by-side Overview, the reason stays in the Payout ranges footer, and “Planned to final” takes the place of “Natural to final” at the same widths. Tables keep their footers inside the 1100px limit, and the Natural play figures panel keeps the full width, like other totals.
+
+**Verify** Compare [51-an-overview](evidence/studio-desktop-ux/shots/51-an-overview.png), [51-an-distribution](evidence/studio-desktop-ux/shots/51-an-distribution.png), [51-an-symbols-lines](evidence/studio-desktop-ux/shots/51-an-symbols-lines.png), [51-an-features](evidence/studio-desktop-ux/shots/51-an-features.png), [51-an-sessions](evidence/studio-desktop-ux/shots/51-an-sessions.png), [51-an-convergence](evidence/studio-desktop-ux/shots/51-an-convergence.png) and [51-an-compare-runs](evidence/studio-desktop-ux/shots/51-an-compare-runs.png).
+
+In `evidence.test.tsx` and `analyze.test.tsx`, test an enumerated run, a run over the limit, an unsupported evaluator and a provisional pool with exact natural odds, on all three metrics. Check that no legend, column, well or description names Natural when it is hidden, that zeros and single missing figures stay, and that the reason appears once on each section. Check the Overview subtitle when switching between an enumerated run and one without natural odds, and after leaving Overview, and that Review for export stays. Two tests in `evidence.test.tsx` change with this. The one that opens Run details for an unsupported evaluator finds “complete-round enumeration is unavailable” once, and now finds it in the footer too. The one that reads the 142× bar expects “Natural Chance, unavailable” before Planned and Final, and that series is gone. In `sampling-view.test.tsx`, run Natural and Final samples with and without a known RTP, and paste, edit, clear and copy a 64-character seed. For Compare runs, test no saved result, results with no baseline, one, two unchosen, two chosen, verifying, failed, and compared with both, one and neither run enumerated, and neither for two different reasons. Check that the select and the button name a reason only while it shows, and that no `aria-describedby` points at a missing element. Follow it through Compare to Review for export, and check that at most one enabled button is filled in each state.
+
+In `breakdown-view.test.tsx`, open an exact fraction and an ID by mouse, Enter and Space, including a value rounded to zero, and check each note in every breakdown, empty states included, and in Natural play before a comparison, with matches and with none. The existing check that opens “1/250” still passes. In the browser at 390px, put `100.00%*` in every Features figure and in the Pool diversity Chance well, and check that no button leaves its cell and that the open fraction shows. Repeat the well at 1280px. Check that payouts in Heaviest rounds share one right edge. Run the browser specs `studio-analysis`, `studio-generation-service` and `studio-grid-dimensions`, and `analyze-export-tours.test.tsx` and `tour/catalog.test.ts`. Queries for “exact fraction” and “Natural to final” on enumerated runs still pass. Check 1440×900, 1280×720 and 390px.
 
 ### Slice 22: Export details and first visible replay
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
-- **Gates:** Owner approves the Export mockup, initial event selection and placement of Copy Markdown.
+
+Picked for a build by the user on Dec 24, 2026. The user delegated the gated choices on Dec 23, 2026. The [Export mockup](mockups/studio-desktop-ux/22.html) is the result, chosen Dec 24, 2026; its game, figures, rounds and events are sample data.
+
+Export layout:
+
+- Slice 29 already removed the box that said a run matches. Nothing shows for a match, and a mismatch keeps its panel at the top of Package, PAR sheet and Round replay. That does not change here, and neither do Readiness and Package.
+- In the PAR sheet’s Summary & Math, one “Distribution metrics” panel replaces the table and the three pieces around it. The verdict is evidence about these figures, so it sits in the header with its status icon: “Verification: Verified · 2,048 retained · 6,485/10,000 searched · 5/5 buckets”. Development uses the attention icon and Blocked the failed icon. A draft has no verification, so its header has only the title. On phones the line wraps under the title.
+- The panel’s footer holds the natural method line when natural odds were not enumerated. It keeps its current words, including the enumeration limit. When no distribution exists, the panel shows that line in place of the table, and nothing about the ledger, because there are no payouts to list.
+- With Exact payout ledger unticked, the footer adds “Exact payout ledger is off. Turn it on under Include appendices in the inspector.” With it ticked, “Exact payout ledger (5 entries)” keeps its own panel. An empty panel that opens to say it is empty goes. The checkbox decides which one shows, never a missing ledger in the sheet, so the note cannot say “off” about an option that is on.
+- In Modes & Reels, a “Symbols by reel” panel does the same. Strip lengths and total cycle move into its header. Independent cells get “Symbols by weight” with Source and Total weight there. For strips with the option unticked, the footer says “Ordered reel strips are off. Turn on Full reel strips under Include appendices in the inspector.” Independent cells have no strips, so they get no footer. Phone footers say “in Export & Print”.
+
+Downloads:
+
+- The PAR inspector groups three equal buttons, “Markdown”, “CSV” and “HTML”, in one row under a “Download” heading. A menu was rejected because it hides the formats behind a click and saves one row.
+- Copy Markdown sits below that group as a quiet button with a copy icon. It fills the clipboard and saves no file, so it is not one of the downloads.
+- Status messages drop “verified”: “Download started (…).”, “Markdown copied to clipboard.” and “Print dialog opened.” They also appear for draft and Development sheets, where the word is wrong. The chip and the header carry the verdict.
+- Print / Save PDF, a draft’s Go to Generate and Print, appendices, digests, evidence chip and Package settings stay as they are (redesign Decision 52).
+
+Opening event for a round:
+
+- A newly opened round selects its first `grid-revealed` or `cells-revealed` event. That is the first moment the board can show something true. Selecting the last event or the biggest win was rejected, because it starts the round at its end.
+- If the round recorded no grid, it opens on event 1 and the board says “This round recorded no grid” and “Step through its events instead.”
+- “Newly opened” means entering Round replay for a run, choosing a round in the picker, or “Step through →” on Package. A choice of event, by row, slider, Back, Next or Restart, holds while the round stays open, through other Export sections and Retry. Restart always goes to event 1.
+- Where an event has no grid, the board keeps its size and says “No grid yet” and “Event 8 reveals the next one.”, or “No grid at this event” when none follows. It draws no tiles. Today it shows 15 dotted tiles, which read as an empty grid. A recorded empty cell still shows as an empty tile.
+- The event list, counter, slider and inspector all show the opening event, and the list scrolls to it.
 
 **Outcome** J12 replay and PAR sheet, X7 Export ([60-export](evidence/studio-desktop-ux/shots/60-export.png), [62-ex-package](evidence/studio-desktop-ux/shots/62-ex-package.png), [62-ex-par-sheet](evidence/studio-desktop-ux/shots/62-ex-par-sheet.png), [62-ex-round-replay](evidence/studio-desktop-ux/shots/62-ex-round-replay.png)). The first visible frame contains evidence and downloads are grouped.
 
-**Changes for members** Move run-match and PAR verification, method and ledger notes into relevant panel headers or footers. Keep mismatches conspicuous. In the PAR inspector group Markdown, CSV and HTML under Download and distinguish Copy Markdown. Preserve appendices, package settings, Print / Save PDF and draft Go to Generate under Decision 52.
+**Changes for members** In `export/par-sheet-view.tsx`, change `SummaryMathSection`, `ModesReelsSection`, `ParSheetInspector` and the messages in `runExportAction`. Pass `options.includePayoutLedger` and `options.includeReelStrips` into the two sections, which today infer them from the sheet. While a newly ticked option loads, show neither the note nor an empty panel. Reuse `ui-panel`, its header, and `StatusIcon`. Give the panel footer the look slice 21 gives breakdown footers. Remove `studio-par-verification`, `studio-par-meta-line` and `studio-par-download-grid` from `export.css` once nothing uses them. Download buttons keep the accessible names “Download Markdown (.md)”, “Download CSV (.csv)” and “Download HTML (.html)” while idle. Drop the `aria-label` from the one that is running, so its name is the “Downloading…” it shows. The group is a `role="group"` named by its heading, with Copy Markdown outside it. Printed, downloaded and copied documents come from the server and do not change.
 
-For a newly opened round select its first recorded grid or cell reveal, falling back to the first event with an explanation if none exists. Preserve explicit event choices, reset to event one, earlier steps, seed filters and synchronized scrubbing. Never synthesize a grid.
+In `export/export.tsx`, hold `number | null` for the event, with null meaning not chosen, and set null where `openSampleReplay` and `onSelectOrdinal` set 0 today. Add one tested function in `export/round.tsx` that finds the opening index, and resolve the index once for `RoundReplay` and `EventInspector`. In `ReplayGrid`, replace the dotted fallback with one message, sized from the round’s first recorded grid, or 5×3 without one. Only tiles give the board its height today, so an empty board needs row tracks. Set `--export-grid-rows` beside `--export-grid-cols`, as the larger of 3 and the longest column. In `export.css`, move the replay tile height into `--export-tile`: 96px, and `min(64px, 16.5vw)` on phones. The empty board uses `grid-template-rows: repeat(var(--export-grid-rows), var(--export-tile))`, and the message spans every row and column. Keep the theme attributes on the board. Never fill it from strips, seeds or another event. Give the slider a 44px target on phones.
 
-**Verify** In `par-sheet`, `feature-export` and `full-workflow`, test draft, retained, stale and development-only states, downloads, copy and print. Step backward and forward across a reveal and switch rounds. Reopen generated packages and apply the [download checks](../studio-design/math.md#required-checks-before-download).
+The tour step `export-replay-step` keeps its targets and text. Next is enabled at the opening event, because a round goes on after its first reveal. Slice 29 owns the verdict, save row, download and mismatch, slice 31 Send this result, slice 1 the evidence chip and slice 26 the wide layout.
+
+**Verify** In `par-sheet-view.test.tsx` and `studio-par-sheet`, test draft, Verified, Development, Blocked and earlier-plan sheets, natural odds enumerated and not, a sheet with no distribution with the ledger on and off, independent cells with strips on and off, each appendix on and off, all three downloads, copy, print, busy and failed states. Three checks change: the ledger summary that `studio-par-sheet` expects while it is off, and the “Verified Markdown copied” and “Print dialog opened for verified PAR sheet” messages.
+
+In `export.test.tsx`, open a round that starts with a reveal at event 8, one with cells only, one on a 6×4 board, and one with no grid. The board keeps one height at every event of a round. Step back and forward across a reveal, across a feature entry that clears the grid, and to both ends. Restart, scrub, search for a seed, switch rounds and return, retry a failed replay, leave for Package and come back, and use “Step through →”. After each, the counter, list, slider and inspector agree, and the board shows only that event’s recorded grid. The tests that expect “Waiting for grid reveal” or “Event 1 of” on opening change, in `export.test.tsx` and `studio-generation-service`. Tests that press Next to reach the first grid no longer need to.
+
+Run `studio-feature-export`, `studio-full-workflow`, `studio-visual-kit`, `studio-lines-journey`, `studio-showcase-starters` and the Export tour tests. Check 1440×900, 1280×720 and 390px, and the keyboard on the downloads, slider and event list. Reopen generated packages and apply the [download checks](../studio-design/math.md#required-checks-before-download).
 
 ### Slice 23: Stage marks backed by evidence
 
-- **Status:** proposed
+- **Status:** in progress
+- **Depends on:** Slice 13
 - **Merge:** on green
-- **Gates:** Owner approves the blocker definitions, default and skipped marks, selection scope from 5 and the rail mockup.
 
-**Outcome** X10 ([70-playtest](evidence/studio-desktop-ux/shots/70-playtest.png), [80-1920-targets](evidence/studio-desktop-ux/shots/80-1920-targets.png)). Visits alone cannot claim work is complete.
+Picked for a build by the user on Dec 24, 2026. The user delegated the gated choices on Dec 23, 2026. The [stage marks mockup](mockups/studio-desktop-ux/23.html) is the result; its game and runs are sample data.
 
-**Changes for members** [Stage state](../../apps/studio/src/studio/shell/stage-state.ts) uses the furthest visit and an optional issue count for Game and Targets, and active Apply history for Optimize. [Production](../../apps/studio/src/studio/production.ts) registers no `issueCount`, so the fallback zero proves nothing. Propose amending the [redesign rule](studio-redesign.md#stage-state) with a new per-stage evidence selector in the production registry. Derive it from the current revision, active wager and pending editor. Show no tick for absent, stale or unknown evidence. Propose counting valid untouched defaults.
+**Outcome** X10 ([70-playtest](evidence/studio-desktop-ux/shots/70-playtest.png), [80-1920-targets](evidence/studio-desktop-ux/shots/80-1920-targets.png)). A tick says what Studio can prove about the current draft. A visit alone never earns one.
 
-| Stage | Proposed evidence outside the current stage |
-| --- | --- |
-| Game | Require a committed definition passing existing [draft and mode validation](../../apps/studio/src/model/lines-draft/decode.ts) with no pending Game edit. Invalid symbols, reel or rule references and unresolved math block. J3’s row-suggestion warning alone stays advisory while the game is playable. |
-| Targets | Reuse the [active mix](../../apps/studio/src/targets/live-mix-view.tsx) balance test. Pending target edits, invalid partition, unresolved shares, unknown contribution or invalid feature allocation block. This tick means configured, independent of discovery, export or an optional feasibility check. |
-| Optimize | Tick only with evidence of Apply. Show optional before passing it and a labelled dash afterward without Apply. A reopened game lacking history has unknown provenance. Never assert that optimization was applied or deliberately skipped without evidence. |
-| Generate | Require a settled, verified frozen draft match. With 5, also require the saved-game association on reopen. A manual unrelated pick can expose evidence without earning a tick. |
-| Analyze and Export | Preserve result-based section locks, open exceptions and delayed resolution. No inferred completion or durable verification. |
+Choices, made Dec 24, 2026 under that delegation. They amend the [redesign’s Done rule](studio-redesign.md#stage-state):
 
-Keep the current number, collapsed cues, phone equivalents and visit tracking needed to retain mounted stages. Do not persist new milestones without a separate decision.
+- **Untouched defaults count.** A valid default is a real choice once the designer has moved past the stage. Requiring an edit would leave a good starter unticked for good.
+- **A matching result also counts as passing Game, Targets and Optimize.** The result was made from this exact game and mix, so it proves the first two. A reopened game then agrees with itself, which X10 asked for, and Studio saves no new milestones.
+- **A skipped Optimize shows a dash.** Studio never says “skipped”, because a reopened game has no edit history to tell it so.
+- **Blockers are an unapplied edit or something that stops the stage’s own output being usable.** Paytable suggestions and feasibility stay advice.
+- **A result ticks Generate only when it belongs to this draft.** Any selected result still opens Analyze and Export.
 
-**Verify** In `shell` and `full-workflow`, test valid defaults, missing evidence, J3 warnings, invalid rules, unallocated targets, pending edits, wager changes, Skip, unapplied completion, Apply, Undo/Redo, stale results and reload with and without selection. Use injected selections independently of 5, then verify automatic reopen.
+| Stage | Tick | Says when ticked |
+| --- | --- | --- |
+| Game | Passed, with no unapplied Game edit | Done: the game is valid |
+| Targets | Passed, with no unapplied Targets edit, and the active wager’s mix adds up | Done: the payout mix adds up |
+| Optimize | An “Apply candidate fit” step is in the active history, and the current game, mix and feature targets equal one an Apply produced in this session | Done: candidate applied |
+| Generate | The selected result is verified, belongs to this draft, matches it and has no gaps | Done: the result matches this game |
+| Analyze, Export | Never | Locks and their reason stay as they are |
+
+When there is no tick, the badge keeps its number unless the table says dash, and the open rail shows a short note where “optional” sits. The Targets rows apply once Targets is passed:
+
+| Situation | Note | Tooltip and description |
+| --- | --- | --- |
+| Unapplied edit, passed or not | unapplied edit, amber | Not done: unapplied edit |
+| Feature target above the overall RTP | needs attention, amber | Not done: the feature target is above the overall RTP |
+| Feature target, but no feature | needs attention, amber | Not done: the feature target has no feature |
+| The wager’s default mix can’t be built | needs attention, amber | Not done: this wager has no valid targets |
+| The mix throws, is unresolved or has no contribution | needs attention, amber | Not done: the payout mix does not add up |
+| Optimize, not passed | optional | Optional |
+| Optimize, passed without Apply, Apply undone, or reopened | optional, with a dash badge | Optional: no candidate applied in this session |
+| Optimize, game, any target or wager changed after Apply | optional, with a dash badge | Optional: changed after a candidate was applied |
+| No result selected, once that is known | none | none |
+| Result, link or comparison still being checked | none | Checking the result |
+| Result belongs to another game | other game | Not done: this result belongs to another game |
+| Result is linked to no game | account run | Not done: this result is not linked to this game |
+| Draft changed since the result | earlier version | Not done: the game, targets or wager changed after this result |
+| Link, payout plan or comparison unknown | not confirmed | Not done: Studio could not confirm this result for this game |
+| Matching result with missing keys or shortfalls | shortfall, amber | Not done: this result has a shortfall |
+
+For Generate, use the first row that applies. The words match the badges in Generate’s Saved results.
+
+The open stage shows its number and none of this, because its own page says it. Two things stay as they are today: Optimize keeps “optional” while it has no tick, and a locked stage keeps its reason.
+
+**Changes for members**
+
+Evidence:
+
+- Add an optional `evidence(draft)` to `StudioEditor` in [the registry types](../../apps/studio/src/model/registry.ts). It returns `{ done, note?, tone?, detail }` for the committed draft. Register it for Game and Targets in [production](../../apps/studio/src/studio/production.ts). A stage without it never ticks. Stop reading `issueCount` in [stage state](../../apps/studio/src/studio/shell/stage-state.ts), and leave it to the Issues badge.
+- Game’s evidence is the committed revision itself. `createStudioDraft` decodes every edit, and [decoding](../../apps/studio/src/model/lines-draft/decode.ts) already rejects invalid symbols, strips and rules and math that does not resolve, for the base game and every enabled wager. Add tests that prove those rejections instead of resolving again.
+- Targets’ evidence reuses `resolveActiveTargets`, `buildAllocationLedger`, `targetFeatures` and `featureContributionSummary`. Catch a throwing ledger. Move the `over` and no-feature tests out of [feature contributions](../../apps/studio/src/targets/feature-contributions.tsx) into one shared function, so the panel and the rail cannot disagree.
+- An unapplied edit marks only the stage `draft.pendingEditor()` names, whether or not that stage is passed. It never changes another stage’s mark, so Generate keeps its tick until the edit is applied. The owner’s tick goes as soon as the edit starts and returns on Discard, or on Apply if the evidence holds.
+- “Passed” means a later stage has been opened in this session, as `visited` records today, or a Generate tick has shown in this session. Once passed, a stage stays passed until the draft closes.
+- Compute the current identity once with `currentRunDraft` and share it between Optimize and Generate. Until it resolves for this exact revision, neither ticks: Generate says “Checking the result”, and Optimize says “Optional” with a dash once passed. If it cannot be resolved, Generate is “not confirmed” and Optimize loses its tick and says “Optional”.
+- For Optimize, have the [fit session](../../apps/studio/src/fit/fit-session.ts) keep the drafts its Applies produced, and compare their math hash, payout plan and active wager’s `roundTargets` with the current ones. `currentRunDraft` leaves out `roundTargets`, which hold the feature targets. Compare them for Optimize only, so Generate keeps agreeing with slice 28. Theme and name edits therefore keep the tick. Undo removes it and Redo restores it.
+- For Generate, require both payout plans to be known, as [the run comparison](../../apps/studio/src/runs/draft-notice.tsx) does. Remove the looser `identitiesMatch`, which passes when a plan is unknown.
+- A result belongs to a saved game when its history row’s `associatedGameId` is that game, which keeps Decision 5. Before the first save, and until those runs are linked, it belongs when the draft’s [own run list](../../apps/studio/src/runs/draft-runs.ts) holds it. A tour’s in-memory runs always belong to its sandbox.
+- Expose the run list as `has(id)`. Today a run leaves the list as soon as the server links it, before history reloads. Keep the IDs the server answered “linked” in a second set, and let `has` read both. Clear that set when the game is deleted or the draft is saved as another game. An ID the server refused is in neither.
+- Searches on a saved game never enter that list, so they depend on history. In the [selection provider](../../apps/studio/src/runs/selection.tsx), load history quietly when the selected run has no row, once per run, and expose whether that run’s link is still loading. It counts as loading from the moment the run is selected, so no frame says “not confirmed” first.
+- Read the link in this order: `has(id)` or a row for this game belongs, a row that is still loading is “Checking the result”, any other row says what it says, and a finished or failed load with no row is “not confirmed”. A quiet reload never takes away a link already known.
+
+Rail and phone bar:
+
+- Keep the number on the current stage, the current tick and lock drawings, the 20px badge and slice 13’s footer. For the dash, add a 14px `ShellDashIcon` with the path `M6 12h12` to `shell/icons.tsx`, in `--color-muted` inside the plain `--color-line-strong` ring. Do not nest `StatusIcon`, which draws its own 20px circle.
+- Notes are 11px. Amber ones use `--color-warning`, the rest `--color-muted`. Set `flex: none` on `.studio-shell-stage-label`, and `min-width: 0` with an ellipsis on `.studio-shell-stage-meta`, so the note shortens and the stage name never does.
+- Show the tooltip on hover and keyboard focus whenever a stage has a description, with the rail open or collapsed. Collapsed keeps the stage name and its keys, and says “current” for the open stage and “ready” with no description, as today.
+- Give stage buttons that text as `aria-description`, in the rail and the phone bar. Locked stages use only `aria-describedby`, as today, including while open. Button names stay as they are, because tests and tours find them by name. Hide the note from screen readers so it is not read twice.
+- On phones, replace the 6px dot with a 14px circle at the icon’s upper right: a tick in `--color-action-ink` on `--color-action`, or a dash in `--color-foreground` on `--color-line-strong`. Both have a 2px `--color-chrome` ring. Notes have no room there, so only the description carries them.
+- Marks change silently. Do not add a live region or an animation.
+- While Playtest is open no stage is current, so every stage shows its mark, as today.
+- Update Rule 7 and the stage mark table in the [style guide](../studio-design/style-guide.md#selection-and-position).
+
+**Verify**
+
+- In `shell.test`, give the test registry injected evidence and selections. Cover every row of both tables, plus: a new game, defaults passed by a direct link to Generate, Discard and Apply, Undo and Redo across Apply, two Applies, a wager change and back, a theme edit after Apply, a feature target changed after Apply, and a registry with no `evidence`. Open each stage in turn and check that its note and text go, except “optional” and the lock reason. Check that a locked button has one description. Assert no tick at every step while a comparison is unresolved.
+- Unit-test the shared Targets function, and `has(id)` before linking, after it, after a refusal, after a delete and after saving as another game.
+- In `selection.test`, delay and fail the history load for a first save, a new search on a saved game, and a run picked in Analyze or Export on an unsaved draft. Generate says “Checking the result” until the load ends, then the right state. It never says “not confirmed” in between.
+- In `studio-full-workflow`, go from defaults through Apply, Generate and save, then edit and undo. Reload with a result and without one. In `studio-shell`, check the rail open and collapsed, a tooltip by keyboard, and phone descriptions.
+- Run `studio-tour` and `tour`’s unit tests. `stage-*` targets do not move, and the sandbox still ticks Generate after its own run.
+- Compare the mockup’s “No colour” view with the build in greyscale.
 
 ### Slice 24: Section links and browser history
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
-- **Gates:** Owner approves the navigation mockup, browser history behavior and explicit Export link precedence.
 
-**Outcome** X12 ([13-jump](evidence/studio-desktop-ux/shots/13-jump.png), [11-symbols](evidence/studio-desktop-ux/shots/11-symbols.png)). Back returns to a section and saved game links restore the intended view.
+Picked for a build by the user on Dec 24, 2026. The user delegated the gated choices on Dec 23, 2026. The [section history mockup](mockups/studio-desktop-ux/24.html) is the result; its games are sample data. It shows the browser’s address and entries beside Studio.
 
-**Changes for members** [Host routing](../../apps/studio/src/studio/host.tsx) pushes explicit stage changes and replaces the entry during stage synchronization. [Section selection](../../apps/studio/src/studio/shell/stage-state.ts) uses the registry’s per-draft signal outside `writeRoute`. Add a validated section query keyed to registry IDs alongside `studio-preview` and `studio-draft`. Preserve draft identity in history state and unrelated query values.
+**Outcome** X12 ([13-jump](evidence/studio-desktop-ux/shots/13-jump.png), [11-symbols](evidence/studio-desktop-ux/shots/11-symbols.png)). Back returns to the last section, and a game’s link opens the section it names. The layout does not change.
 
-Observe the active section and make one history entry per explicit navigation, including a combined stage and section jump. Replace automatic corrections. Avoid duplicating a stage push or overwriting an incoming section during restoration. Back and Forward select the corresponding section even within one stage, without pushing again. Wait for the target draft’s settled selection under 5 before resolving result links. Keep normal Export entry on Readiness. Propose honoring explicit section links after restoration and eligibility checks. Fall back safely on unknown, unauthorized or locked destinations with the existing lock notice. Preserve dirty/pending guards and tour isolation. URLs cannot reconstruct unsaved work.
+Choices, made Dec 24, 2026 under that delegation:
 
-**Verify** In `shell` and `jump`, cover rail, palette, in-editor links, saved reload, old URLs, Back/Forward, locked links during delayed selection, blocked edits and tour exit. Verify both the address and active content after each transition, including consecutive same-stage choices and a cross-stage jump that takes one Back to undo.
+- **One entry per action.** Back undoes one click, whether it changed the stage, the section or both. An entry per signal change would make a cross-stage jump take two Backs. No section entries at all is X12.
+- **The query is `studio-section`.** Its value is the registry ID in lowercase with each run of other characters as one hyphen: `win-rules`, `symbols-lines`, `par-sheet`. IDs are stable, while labels are copy. The first section of a stage is left out, so existing links and addresses stay the same.
+- **An explicit Export link wins.** `studio-section=package` opens Package once the result check ends, if a result is selected. Every other way into Export starts on Readiness, which today fails when a result is selected. The link does not name a run; the game’s selected result decides what it shows.
+- **An open draft is never replaced without asking.** Today, after a reload, Back to an older entry reloads the saved game and drops unsaved edits, because Home keeps `studio-draft` in the address. The same happens when Back reaches another game’s entry. Choosing a game on Home also replaces a draft left open behind it. All three stop.
+
+What each navigation does to history:
+
+| Navigation | Entry |
+| --- | --- |
+| Rail stage or section, phone tabs and section strip, Jump to, G then a number, Continue, links inside editors, going to a pending edit | Push one, if the stage or section changes |
+| Start a new draft from Home or New game | Push, as today |
+| Open a saved game from Home, or a copy from the game menu: Duplicate, Fork, or a Personal library copy | Push. Today it replaces, so Back skips Home |
+| Choose the game that is already open behind Home, or “Reopen draft” for an unsaved one | Push the open draft’s stage and section. Nothing loads |
+| Open a game or section from an address or a reload | Replace |
+| First save | Replace: adds `studio-draft` to the current entry |
+| Locked section, unknown section, unavailable stage | Replace with the section that opened |
+| Analyze and Export changing section because the selected result changed | Replace |
+| Studio home, closing or deleting the game | Replace with Home, as today |
+| Choosing the section that is already open | None |
+| Playtest, inspector, menus, dialogs, wager and mode choices, starting or ending a tour | None |
+| Account pages | Unchanged: they set `account-page` on the current entry |
+
+What Back and Forward restore, using the first row that applies:
+
+| Situation | Result |
+| --- | --- |
+| A tour is running | End the tour and return to the entry it covered. No entry changes |
+| The phone inspector sheet holds an unapplied edit | Stay, as today |
+| The entry belongs to the open draft, but would change the section of a stage while an edit is unapplied | Stay and show the toast “Apply or discard the unapplied win rule edit first.” From Home, open the entry’s stage on that stage’s current section, and replace the entry |
+| The entry belongs to the open draft | Show its stage and section in place. Nothing reloads |
+| No game is open and the entry names a saved game | Load it at that stage and section, with today’s archived and no-access messages |
+| Anything else: Home, an unsaved draft that was closed, or another game while one is open | Show Home and remove `studio-preview`, `studio-section` and `studio-draft` from that entry. Keep `account-page` and unrelated values. An open draft stays open behind Home, as today |
+
+An entry belongs to the open draft when its history state holds that draft’s ID, or its `studio-draft` is that saved game. The second test covers entries from before a reload.
+
+Choosing on Home while a draft is open behind it:
+
+- The same saved game returns to the open draft with its edits, undo history, stage and section. Check the ID before loading, so it also works offline. For an unsaved draft, “Reopen draft” does the same. Without one, that button works as [slice 12](#slice-12-home-for-new-and-returning-designers) leaves it.
+- Anything else replaces the draft: another saved game, a template, New game, Quick start, a copy from Home’s actions, Personal library, or a shared or archived-link card. If the draft has unsaved or unapplied edits, ask first with the existing dialog. Its titles stay “Discard unsaved changes?” and “Discard session-only changes?”. The text is “Opening another game clears unsaved changes in this tab.”, and the buttons are “Cancel” and “Discard and open”. With no such edits, open at once.
+- Cancel and Escape keep Home and the open draft, and return focus to the button that was used. A copy the server already made stays in the list.
+
+**Changes for members**
+
+Land first, as its own commit with its regression tests, because it fixes lost work: the Home rules above, removing all three parameters when Back or Forward shows Home, and restoring an older entry of the open saved game in place.
+
+- Put the check in the host’s `openSaved` and `start`, which every path uses, after `finishEdit` as `requestExit` does. Skip it only when no draft is open. The game menu already blocks Duplicate, Fork and library copies while edits are unsaved, so it never asks twice.
+- `SavedChooser` loads a game before it calls `open`. Give it a function from the host that returns to the open draft for a matching ID, and call it in `openById` first. Drop a load that finishes after Home has closed.
+- Render the dialog outside the hidden draft, so Home can show it.
+
+Writing history:
+
+- Keep [the host](../../apps/studio/src/studio/host.tsx) as the only writer of stage and section entries. Move reading, slugs and writing into a small `studio/route.ts`. Read `studio-section` only against the items of the stage that opened. Drop it for a stage without sections, an unknown value and Home. Leave unrelated query values alone.
+- Write once per action, from one queued commit. `onStage` records the requested stage in a ref at once, and a user change to a section signal of the open draft only asks for a commit. The first request queues a microtask. The commit reads the recorded stage and that stage’s section, compares them with the address, and pushes once if they differ. `jumpToSection` sets the stage and then the section before React renders, and some editor links do the reverse, so both end in one final entry. A section change on a stage that is not open therefore adds nothing by itself.
+- The host’s stage effect stops writing entries for a change that has a commit queued. It still remembers the stage.
+- Mark automatic changes so they replace. Shell redirects already pass `automatic: true` to `select`. The result resets in [Analyze](../../apps/studio/src/analysis/analyze.tsx) and [Export](../../apps/studio/src/export/export.tsx) set their signal directly, so send them through one shared helper that does the same.
+- Export’s effect cannot reset the section on leaving, because React stops the effects of a hidden stage. Remove that branch. In `openStage`, set Readiness as an automatic change when Export opens from another stage. `jumpToSection` sets its own section afterwards, and addresses and Back do not use `openStage`, so they keep theirs.
+- Never watch the tour’s sandbox draft. While a tour runs, the address belongs to the draft or Home beneath it.
+- Browsers can refuse `pushState` when it is called too often. Catch that: the view still changes and the address catches up on the next write. Change `routePosition` only after the call succeeds.
+
+Restoring:
+
+- Set the section and stage together, with history writing off until both are applied. Then rewrite the entry’s draft ID, `studio-draft` and position, so older entries match from then on.
+- Read `routePosition` from `history.state` at startup. Showing Home after Back or Forward always writes that entry’s position, 0 if it had none, so Studio can find its way back to it.
+- To stay, first read `window.history.state`. If its position already equals `routePosition`, the browser never moved: do nothing. Otherwise call `history.go` once with the difference. For an entry with no position, use `routePosition` as the difference, or 1 when that is 0. Never call `history.go(0)`, which reloads the page.
+- Then hold a guard with the expected position, and write no entries while it is held. The `popstate` that lands on that position ends the guard and changes nothing else. If a different entry arrives first, the person pressed Back again: wait until 100ms pass without a `popstate`, then correct once more from `history.state`. The guard also ends on the next explicit navigation, or after one second, so a refused `history.go` cannot leave it held.
+- Ending a tour today lets the layout effect overwrite the entry the browser moved to. The same guard prevents that.
+- Check for an unapplied edit before `finishEdit`. Compare the entry’s section with that stage’s own current section, not the visible one. A change of stage alone stays allowed, as it is from the rail. Take the toast’s name from `pendingEdit`; without one say “Apply or discard the unapplied edit first.”
+- Loading a saved game from Home depends on `surface`, which does not change between two Home entries. Make it follow the address as well. When a load ends, use the stage and section the address names now, and drop the result if it names another game or none.
+- Decide locks only after the selection settles, as `lockActive` does. Until then the linked section stays open. If nothing is selected, open the stage’s `defaultUnlockedId` with “Generate or select a result first”, and replace that one entry. Back then goes to the entry before it, so it cannot loop.
+- Neither stage has a loading state for that wait today: Export shows Readiness’s content under a Package heading, and Analyze asks for a result. While `settled` is false and no run is selected, show `Skeleton` with four rows and the label “Checking the result” in place of the content of every section with `requiresResult`. Readiness, PAR sheet, Compare runs and Parameter sweep stay as they are.
+- The section in an address wins over the remembered stage. With no section, open the first one, including on Back. Do not remember sections anywhere else.
+- Close Playtest only when Back or Forward changes the stage or section. Going to Home and back keeps it, as today.
+- Focus the `h1` after Back or Forward changes the stage or section, and “Your games” on Home. A section picked in the rail keeps focus where it is, as today.
+
+Known limits: entries of a draft that was closed without saving each show Home. So do an unsaved draft’s older entries after a reload, because Studio cannot rebuild its edits. Document titles do not change.
+
+**Verify**
+
+- Regression tests for the first commit. The first three, and asking in the fourth, fail on today’s code:
+  - Save a game, open another stage, reload, edit, then press Back to the entry from before the reload. The edit survives, the stage changes and no draft request is sent.
+  - Open a saved game, open another stage, use Studio home, start a template, edit it, then press Back twice to reach the saved game’s entry. Home shows, the address has none of the three parameters, and going Forward to the template’s entry shows the edited draft.
+  - Start a template from Home, save it, edit it and press Back to Home, then choose it in the list. The edits and undo history are there and nothing loads. Repeat offline, and with an unsaved draft and “Reopen draft”.
+  - From the same Home, choose another game, a template, New game and a Personal library copy. Each asks. Cancel keeps the edit and the focus, and “Discard and open” opens the new game. Repeat with an unapplied edit, and with no edits, which does not ask.
+- Unit-test `route.ts`: every registry ID’s slug is unique and round-trips, the first section is omitted, unknown and wrong-stage values open the first section, a repeated parameter uses its first value, and unrelated parameters survive.
+- In `shell.test` and a host test, check the address, history length and visible section after every row of both tables. Include two sections in one stage, a jump that changes both in each order, the same section twice, a refused `pushState` followed by Back, and a synthetic `popstate` that moves nothing. After each of the last two, the next navigation still writes an entry.
+- In `studio-shell` and `studio-jump`, use real Back and Forward at 1440px and 390px. A cross-stage jump takes one Back. Forward returns after a stay. Two quick Back presses against an unapplied edit still end on its entry. A locked entry followed by Back never returns to itself.
+- With a result selected, leave Export on Package and return from the rail, Continue and G then 6. Each opens Readiness. Back to the earlier entry opens Package.
+- In `studio-loading`, delay the result check for a Package and a Sessions link, with and without a result. Both show the loading rows, never another section’s content. Press Back during the check and during a slow game load.
+- Repeat the first regression test with a second game open. With no game open, go Back to an archived and an inaccessible game.
+- In `studio-tour`, press Back in a tour started from Home and from a draft. The address, entries and draft match those from before, and the next Back works. Keep the `controller.test` case that sends `popstate` with no state.
+- Update tests that counted stage entries only. In `studio-symbols-preview`, Back with an unapplied symbol name used to reach Home; it now stays, so jump to the Home entry to test that the edit survives there. `studio-paths-preview` compares whole addresses and needs the Win rules section.
 
 ### Slice 24a: Tour entry without a second rail
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
-- **Gates:** Owner chooses Tour or contextual Help and approves the launcher mockup.
 
-**Outcome** J7 ([13-help](evidence/studio-desktop-ux/shots/13-help.png)). Tour entry is distinct from workflow navigation.
+Picked for a build by the user on Dec 24, 2026. The user delegated the gated choices on Dec 23, 2026, and [Decision 15](#decisions) records them. The [tour entry mockup](mockups/studio-desktop-ux/24a.html) is the result; its game, figures and page contents are sample data.
 
-**Changes for members** [Help](../../apps/studio/src/studio/workflow-help.tsx) lists actual tour launchers. Prefer a labelled Tour entry, live and current-section starts and an expandable tour chooser, keeping all launch IDs available without duplicating the rail at first glance. This would revise Decision 22. Alternatively keep Help and show contextual guidance. Keep Continue unobscured and launchers secondary.
+Entry:
 
-**Verify** In `shell` and `tour`, cover live and specific launches, pending edits, dismissal, focus return and tour exit. Check every tour remains reachable without polluting history.
+- On desktop, a quiet button with the 16px `LiveTourIcon` and the word “Tour” replaces the “?” icon, in the same place before the avatar. Below 1100px the word hides, as Share’s does. Its accessible name is always “Tour”. Its title is “Tour”, or “Loading tour…” while a tour loads. Keep `aria-busy` and `data-tour="help-trigger"`.
+- On phones, the More row “Help for this stage” becomes “Tour”, with the same icon at 18px. The sheet is titled “Tour”, and its button is “Close” instead of “Close help”.
+- On account pages, desktop shows the same button. Phones have no More there, so the account bar shows it as a 44px `button button-icon` with the 18px icon and no visible word, between Jump to and the account menu. Its name, title, `aria-busy` and `data-tour` are the same as on desktop.
+- The “?” shortcut still opens Keyboard shortcuts.
+
+The popover and the sheet hold the same things, in this order:
+
+1. The heading “Tour”. The dialog’s name is “Tour” too. While a tour runs, the chip “Tour active” and a line such as “Reels tour is running.”, from `tourName`.
+2. “Start live tour” with “Hands-free · ~2m”, or “Restart live tour” while the live tour runs. It is `button-secondary`, not mint, because Continue is the page’s one primary action. Under it stays “Drives all 6 stages inside Studio. Pause or take over anytime.”
+3. “End tour”, only while a tour runs. It becomes a quiet `button`, full width, as Decision 1 asks. Today it has a border.
+4. The notice for an unapplied edit, with today’s text and `role="status"`. Every launcher is disabled at 42% opacity, “Start live tour” included, and All tours still opens. On account pages the edit’s buttons are out of reach, so the text starts “Go back to Studio, then use Apply & lock or Discard…”.
+5. The eyebrow “This section” over one button, such as “Start Symbols tour”. The eyebrow reads “This stage” when only the stage has a tour. Hide this part while a tour runs.
+6. A hairline, then “All tours”, a disclosure button with `aria-expanded` and `aria-controls`. It is closed each time Tour opens. Its list is named “All tours” and shows the 6 stage tours, with the 13 section tours indented under their stage. Each name ends in “tour”, such as “Game tour” and “Win rules tour”. The tour from part 5 has `aria-current="location"` and the “Current” chip, except while a tour runs.
+
+This replaces both “Jump to a stage” lists and the arrow button beside each stage. The live tour, 6 stage and 13 section launch IDs all stay in the launcher. `full` is not in it today and still starts only from the live tour’s last card, as the [live tour plan](welcome-live-tour.md) decided.
+
+| Section open | Tour offered |
+| --- | --- |
+| Game: Overview, Symbols, Reels, Paytable, Paylines, Win rules, Features | That section’s tour |
+| Game: Theme | Game tour, “This stage” |
+| Targets (both sections), Optimize, Generate | The stage’s tour, “This stage” |
+| Analyze: Overview, Distribution, Sessions | Results tour |
+| Analyze: Symbols & lines, Features, Pool diversity | Breakdowns tour |
+| Analyze: Convergence, Compare runs, Parameter sweep | Experiments tour |
+| Export: Readiness, Package, Round replay | That section’s tour |
+| Export: PAR sheet | Export tour, “This stage” |
+| Account pages, or no stage | None. Leave part 5 and “Current” out |
+
+Position and size, on desktop:
+
+- The popover is 312px wide. Its right edge sits 12px from the window’s edge and its top 8px under the Tour button.
+- If it would cover a visible action button there, open it 8px under the lowest one it would cover. Check the buttons in `.studio-shell-actions`, `.studio-pending-rule-actions` and `.studio-preview-notice`, whatever their style and whether or not the inspector is open. That covers Continue, Pause and Budget during a run, a Targets edit that offers only Discard, and the notice for an edit made on another stage.
+- With the inspector open above 1000px, nothing is in the way: at 1440px the popover starts at 1116px and Continue ends at 1096px. From 641px to 1000px the inspector floats below the header, so Continue is in the way even when it is open.
+- It is never above 8px under the Tour button, even when those rows have scrolled away. Its height is at most `min(74vh, 460px, 100vh - top - 12px)`, and it scrolls inside.
+- Measure when it opens, when the window resizes, and when an edit or run starts or ends while it is open. Opening All tours changes only the height, never the position.
+- On phones the sheet is at most 85dvh tall and scrolls inside. Every control is at least 44px tall.
+
+**Outcome** J7 ([13-help](evidence/studio-desktop-ux/shots/13-help.png)). The button says what it opens, one click starts the tour for the section on screen, and the list no longer looks like the workflow rail.
+
+**Changes for members** Rework [the launcher](../../apps/studio/src/studio/workflow-help.tsx) and its CSS. On desktop, replace the Radix Popover with a fixed, non-modal Radix Dialog like [the account menu](../../apps/studio/src/studio/shell/account-menu.tsx), with the same handling of clicks on the trigger and outside. Popover aligns to the button instead of the window, and it moves when All tours changes its height. In [the tour menu](../../apps/studio/src/tour/menu.ts), add `sectionTour(stage, sectionId)` for the table above, keyed by registry section IDs such as `"Win Rules"` and `"Symbols & Lines"`, falling back to the stage. That file must not import tour steps. Change its label “Win Rules” to “Win rules”, to match the rail. The Game and full tours build their linking step from that label, so its title becomes “Open Win rules”. In `tour/quick-tour.ts`, change the stage label “Game · Win Rules” the same way. Name every button with `tourName`.
+
+Pass `activeSectionId` from [stage state](../../apps/studio/src/studio/shell/stage-state.ts) through `studio/shell.tsx` to `shell/header.tsx` and the phone sheet, and make `stage` optional. [The account bar](../../apps/studio/src/studio/account-top-bar.tsx) passes neither, because it falls back to Game today and marks it Current on a page with no stage. Change the row in `shell/draft-menu.tsx`. Remove `HelpIcon` and `ShellHelpIcon` once nothing uses them.
+
+On account pages, add an optional `tourBlockedMessage` to `AccountGameContext`. `studio/shell.tsx` sets it while an edit is unapplied, and the bar passes it on, so the launcher blocks there instead of closing the page and showing an alert in Studio. A launch from there closes the account page first, as today. The button that started it is then gone, so when the tour ends today, focus is lost. In `studio/host.tsx`, when the stored control is no longer in the page, focus Studio’s Tour button, More on phones, or “Your games” on Home.
+
+Keep Arrow Up, Arrow Down, Home and End across the enabled buttons, Escape, and focus returning to Tour or to More. A launch still closes the popover first and does nothing while an edit is unapplied. Launching and ending a tour write no history, and the sandbox stays separate from the draft. In `tour/catalog.ts`, the full tour’s last card says “reopen any section anytime from the ? Help menu”. Change the end to “from Tour”. Other tour wording, the steps and the tour card on Home do not change.
+
+In the same PR, replace Help with Tour in the [tour names](../studio-design/guided-tour.md#names), the [design guide](../studio-design/README.md) and the [README](../../README.md), which says Help “describes the current stage”. Record the Tour entry in the [style guide](../studio-design/style-guide.md).
+
+**Verify**
+
+- Unit-test `sectionTour` for every section in the production registry, so a new section cannot be missed. In `workflow-help.test.tsx`, collect the launch IDs from the open launcher and compare them with `quick` plus every ID in `tourMenu`.
+- In the same file, cover the idle, live, section-tour and unapplied-edit states, the account page, All tours closing again on reopen, arrow keys with the list open and closed, and focus after Escape, a launch and End tour. For account pages, cover the phone and desktop button, a loading tour, an unapplied edit, which must keep the page open, and where focus lands when a tour started there ends, in a game and on Home.
+- Update the queries for “Help”, “Help for this stage”, “Close help”, “Live tour”, “Stage tours”, “Switch tour” and “… subsections” in `loading`, `pending-edits`, `production`, `saved-history`, `shell` and `tour/controller` tests, and in `studio-tour.spec.ts`, which also asks for bare names such as “Paytable” and “Breakdowns”, and `admin.spec.ts`. In the helpers `tour/test-helpers.ts` and `e2e/tour-steps.ts`, open All tours before choosing a stage or section tour, also while a tour runs. Use exact names, because “Tour”, “End tour” and “Start live tour” overlap.
+- Run `studio-tour`, `studio-full-workflow`, `studio-loading`, `studio-shell`, `studio-pending-edits` and `admin.spec.ts`. `studio-full-workflow` looks for “Game Current” and “Generate Current”, which become the section button and the chip in All tours. `studio-tour.spec.ts` expects “Open Win Rules” twice and `tour/catalog.test.ts` “Game · Win Rules” once.
+- In `studio-shell`, at 1440×900, 1280×720 and 900×800, with the inspector open and closed and in both layout widths, compare the popover’s box with every visible action button. Cover Continue, a running search, an unapplied Paytable award, the same award seen from Targets, and an invalid Targets mix (Discard only). Then scroll the edit’s row away, open All tours and resize the window. The popover may not cover a button, leave the window or, when All tours opens, move.
+- Check the top bar at 1099px, 1100px and 641px, and the account bar at 320px, for overflow with a long game name.
+- In `studio-tour`, start a tour from Tour, end it, and check that the address, history length, stage, section and draft are what they were.
+- Compare the mockup at 1440×900, 1280×720, 900×800 and 390×844.
 
 ### Slice 25: Playtest Space shortcut
 
@@ -640,15 +939,68 @@ Rules:
 
 ### Slice 26: Use wide desktops without stretching rows
 
-- **Status:** proposed
+- **Status:** in progress
+- **Depends on:** Slice 13, Slice 17, Slice 18
 - **Merge:** on green
-- **Gates:** Owner resolves the Full width conflict and approves both preference mockups, panel widths and transitions.
 
-**Outcome** X5 ([80-1920-targets](evidence/studio-desktop-ux/shots/80-1920-targets.png), [80-1280-targets](evidence/studio-desktop-ux/shots/80-1280-targets.png), [11-symbols](evidence/studio-desktop-ux/shots/11-symbols.png), [11-paytable](evidence/studio-desktop-ux/shots/11-paytable.png), [51-an-overview](evidence/studio-desktop-ux/shots/51-an-overview.png)). Labels and values stay near each other as the workspace grows.
+Picked for a build by the user on Dec 24, 2026. The user delegated the gated choices on Dec 23, 2026, and [Decision 16](#decisions) records them. The [wide layout mockup](mockups/studio-desktop-ux/26.html) is the result; its game and figures are sample data.
 
-**Changes for members** Try a roughly 1100px reading width for wide tables and forms in Targets, Symbols, Paytable and Analyze. Starting around 1600px viewport width, use available workspace width after rail, inspector and gutters to place presets and feasibility beside the mix, or share bar and notes beside Symbols. Stack when either panel would crowd its content. [Preferences Decision 2](studio-preferences.md#decisions) preserves Full width as the default. A fixed panel cap could make that choice indistinguishable from Centered. Compare a cap on individual panels inside a full-width workspace with limiting only the span between columns. Preserve the saved preference and default, local scrolling in wide matrices and chart/table alignment. Avoid a global shell cap.
+One rule covers everything here: `@media (min-width: 1600px)` with `.studio-preview[data-wide="true"]`, which is Full width.
 
-**Verify** Check the transition on either side of 1600px as well as the common widths, both rail states and both preferences. Run `preferences`, `targets-preview`, `symbols-preview` and `analysis` with long labels, expanded checks and high precision. Confirm logical reading order, no page overflow or inaccessible actions and no duplicated controls.
+- Below 1600px, and in Centered at any width, nothing changes. The saved preference, its default, the shell, the header, the toolbars and the inspector do not change either.
+- The rule looks at the window, not at the space left for content. Opening the rail or the inspector resizes the panels but never moves them between stacked and side by side. With both open at 1600px the content is 1016px wide, which still fits.
+- It is CSS only. Nothing animates, nothing is duplicated and the order in the page stays the same, so tab and reading order do too.
+
+Widths of the left column and the table in Payout mix, at Full width:
+
+| Window | Rail and inspector open | Rail collapsed | Inspector closed | Both |
+| --- | --- | --- | --- | --- |
+| 1600px | 308 + 696 | 308 + 856 | 308 + 1016 | 384 + 1100 |
+| 1920px | 308 + 1016 | 384 + 1100 | 544 + 1100 | 704 + 1100 |
+
+At 1600px the narrowest table is 696px, the width it already has at 1280px. Tables stop at 1100px, and wider windows widen the left column.
+
+**Payout mix**
+
+- The grid is `minmax(308px, 1fr) minmax(0, 1100px)`, with a 12px gap, `align-items: start` and rows `auto auto minmax(0, 1fr)`. The four totals span both columns. Volatility and RTP sit in column 1, row 2, and Feasibility in column 1, row 3. Planned payout mix takes column 2, rows 2 and 3.
+- The controls go on the left because they already come first in the page. The table then sits beside the inspector that edits its rows.
+- In the left column, Volatility and RTP each put the label above the options, and the options are at most 640px wide. The panel and both `.studio-payout-shape-control` groups become grids with one `minmax(0, 1fr)` column, or the options overflow. Presets keep “hits”.
+- Volatility: `.studio-mix-vol-profiles` is a grid of `repeat(auto-fit, minmax(118px, 1fr))`, which is two by two at 308px.
+- RTP: `.studio-payout-rtp-options` has two children, the preset group and Custom. Make it a grid of `minmax(0, 4fr) minmax(max-content, 1fr)`, and make `.studio-mix-vol-rtp-presets` inside it a grid of `repeat(4, minmax(0, 1fr))`. Keep both 2px gaps and the 6px button padding, and centre the text. The group keeps its role and name. At 308px, each preset is 51px wide and Custom 57px, all on one row.
+- Feasibility stacks its heading, sentence and buttons, and Details puts each label above its value, as on phones.
+- Set all this inside the 1600px rule. Slices 17 and 18 use container rules on the whole of `.studio-payout-mix`, which stays wide here, so theirs do not apply to the left column.
+
+**Feature contributions** The totals keep the full width. The contributions panel, Round targets and Round check stay stacked and stop at 1100px.
+
+**Symbols** The library stays one card with the same two columns. Its header (title, count, share bar, legend and comparison line) goes on the left. The table goes on the right across both rows, and the notes, which follow the table in the page, sit under the header. They hold no controls, so tab order does not change. The table has a 1px `--color-line` left border. Inside one card the columns have no gap.
+
+**Paytable** The panel is `width: fit-content; min-width: min(100%, 1100px); max-width: 100%`. It stops at 1100px unless its columns need more, and then grows before it scrolls. The matrix keeps its own scrolling. The suggestions below stop at 1100px.
+
+**Analyze**
+
+- In Overview, Payout ranges sits beside Natural to final, or Planned to final when slice 21 hides Natural, at `minmax(0, 5fr) minmax(0, 6fr)`, at equal heights. The table uses 12px of cell padding, and 16px at the outer edges, so all five columns stay on one line in high precision at 1600px.
+- Everywhere else, charts, totals and toolbars keep the full width, because more width gives a chart more detail. Tables of rows stop at 1100px and align left: Distribution’s payout table, the Symbols & lines, Features and Pool diversity panels, the rows in Sessions, Convergence and Compare runs, and the Parameter sweep points. A chart’s bars and its table’s rows do not line up by position today, so nothing is lost.
+
+**Full width and Centered** At 1920px with the rail and inspector open, Full width has 1336px for content and Centered 792px. Full width puts panels side by side from 1600px, and Centered always stacks them. Where a section has a single table, such as Paytable, the difference is smaller: Full width keeps the header and toolbar across the window with the table at the left, and Centered centres all of it.
+
+**Known limit** At 1599px, panels still stack at up to 1495px wide with the rail collapsed and the inspector closed, as today. A second breakpoint for that case would make panels jump when the rail toggles.
+
+**Outcome** X5 ([80-1920-targets](evidence/studio-desktop-ux/shots/80-1920-targets.png), [80-1280-targets](evidence/studio-desktop-ux/shots/80-1280-targets.png), [11-symbols](evidence/studio-desktop-ux/shots/11-symbols.png), [11-paytable](evidence/studio-desktop-ux/shots/11-paytable.png), [51-an-overview](evidence/studio-desktop-ux/shots/51-an-overview.png)). Labels and values stay near each other as the window grows, and Full width still shows more at once than Centered.
+
+**Changes for members** Add the rule to the CSS file that owns each panel: `targets/payout-mix.css`, `feature-contributions.css` and `round-partition-view.css`; `editor/symbols.css` and `paytable.css`; `analysis/analysis.css`, `results.css`, `breakdowns.css`, `sample-views.css` and `parameter-sweep.css`. The selectors are `.studio-payout-mix`, `.studio-payout-vitals`, `.studio-payout-shape`, `.studio-payout-shape-control`, `.studio-mix-vol-profiles`, `.studio-payout-rtp-options`, `.studio-mix-vol-rtp-presets`, `.studio-mix-feasibility`, `.studio-payout-panel`, `.studio-feature-panel`, `.studio-round-targets`, `.studio-round-check`, `.studio-symbol-catalog`, `.studio-symbol-list`, `.studio-pay-table-panel`, `.studio-pay-issues`, `.analysis-overview-panels`, `.breakdown-panel`, `.sample-rows` and `.sweep-point-rows`. Distribution’s table card has no class of its own, so add one in `analysis/view.tsx`. The only other markup change allowed is a wrapper in Symbols, if slice 13’s notes need one to share a grid cell. The header, table and notes keep that order in the page.
+
+Record the 1600px rule, the 308px and 1100px widths and the chart exception in the [style guide](../studio-design/style-guide.md), beside the shell sizes. Slice 21 changes what Analyze shows: it hides Natural in some runs and moves notes into panel footers. Leave its content alone. The rules here work with and without it. Whichever merges second repeats the 1600px check for Overview and the breakdowns.
+
+**Verify**
+
+- In `studio-preferences`, at 1599, 1600 and 1920px, check Payout mix, Symbols, Paytable and Overview in both layout widths with the rail and inspector each open and closed. Compare bounding boxes: stacked at 1599px and in Centered, side by side at 1600px in Full width, tables at most 1100px wide, and no horizontal page scrolling. Toggle the rail and the inspector and check that no panel changes column. Confirm that Full width stays the default and that the saved preference keeps its format.
+- Keep the 1280×720 and 1440×900 captures identical to those before this slice, apart from other slices’ changes.
+- In `studio-targets-preview` at 1600×900, use the longest profile names, a custom RTP, which no preset matches, “Not feasible” with Details open and several conflicts, a range at 0% and high precision. Nothing may clip, and the table may not move when Details opens. Tab goes from the presets to RTP, Check feasibility, View feature contributions and then the rows.
+- In `studio-symbols-preview`, use the longest symbol names the editor allows, a disabled symbol and Free Spins. Tab goes from the rows to the inspector.
+- In a game with many award columns, check that the Paytable panel grows past 1100px before the matrix scrolls, and that arrow keys still reach every cell.
+- In `studio-analysis` and `studio-round-targets`, check high precision with and without natural odds, a wide Distribution chart that scrolls, and the 1100px limit in every section listed.
+- Run `studio-tour` at 1600×900. No target is renamed, but these move or shrink: `targets-mix`, `targets-table`, `targets-row-*`, `targets-features-card`, `targets-feature-row`, `symbols-card`, `symbols-list`, `symbol-row-*`, `paytable-matrix`, `paytable-cell`, `analyze-overview-panels`, `analyze-metric-switch`, `analyze-range-*` and `analyze-breakdown-features`. Check that the spotlight fits each one and the card stays on screen.
+- Compare the mockup at 1280×720, 1440×900, 1599×900, 1600×900 and 1920×1080.
 
 ### Slice 27: The first save keeps its runs
 
