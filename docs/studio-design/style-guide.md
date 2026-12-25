@@ -44,6 +44,7 @@ Mint fill is for one thing per screen: the action that moves the game on. Mint l
 - **Desktop:** The filled button is always top right of the stage header.
 - **Phone:** The filled button is always in the dock above the stage bar.
 - **In a tour:** The card's Next is the one filled button. The target is spotlit and the rest dims.
+- **When it cannot run yet:** If the stage's own button is disabled until something is made on another screen, the button that goes there may be filled inside the empty panel. The disabled button is not mint, so one filled button remains. An example is Open Generate in Compare runs.
 
 ### Rule 3a: Status is an icon that carries the colour
 

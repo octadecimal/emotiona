@@ -514,7 +514,7 @@
         font-weight: 550;
         line-height: 16px;
       }
-      .seg [aria-checked="true"] {
+      .seg [aria-pressed="true"] {
         background: var(--raised);
         color: var(--fg);
         box-shadow: inset 0 -2px var(--action);
@@ -1257,8 +1257,8 @@
         --tile: 96px;
         --gap: 8px;
         display: grid;
-        grid-template-rows: repeat(3, var(--tile));
-        grid-template-columns: repeat(5, minmax(0, 1fr));
+        grid-template-rows: repeat(var(--rows), var(--tile));
+        grid-template-columns: repeat(var(--cols), minmax(0, 1fr));
         gap: var(--gap);
         padding: var(--gap);
         border-radius: 8px;
@@ -1284,6 +1284,10 @@
       .tile svg {
         width: 34px;
         height: 34px;
+      }
+      .absent {
+        padding: 0 16px 12px;
+        color: var(--muted);
       }
       .none {
         display: grid;
@@ -1766,7 +1770,38 @@
           detail: "Snapshot-only specification prior to pool verification.",
           draft: true,
         },
+        none: {
+          label: "Draft, no distribution",
+          ...orchard,
+          kpis: ["—", "—", "—", "10×"],
+          columns: [],
+          rows: [],
+          natural:
+            "Multi-spin evaluator (v8); single-spin natural enumeration does not apply.",
+          chip: ["", "Draft Math Spec — unverified"],
+          detail: "Snapshot-only specification prior to pool verification.",
+          draft: true,
+        },
+        cells: {
+          label: "Verified, independent cells",
+          ...orchard,
+          game: "Orchard Cells",
+          chip: ["good", "Verified Run"],
+          state: [
+            "passed",
+            "Verified",
+            "2,048 retained · 6,485/10,000 searched · 5/5 buckets",
+          ],
+          cells: true,
+        },
       };
+      const weights = [
+        ["bell", 3],
+        ["cherry", 4],
+        ["diamond", 1],
+        ["lemon", 3],
+        ["seven", 1],
+      ];
       const strips = [
         ["bell", 2, 3, 3, 3, 3],
         ["cherry", 4, 3, 3, 3, 3],
@@ -1870,6 +1905,21 @@
             step("round-completed", "Round completed", { delta: "0× total" }),
           ],
         },
+        42: {
+          label: "#00042 · 0×",
+          events: [
+            step("round-started", "Round started"),
+            step("spin-started", "Spin started"),
+            ...draws(6),
+            step("grid-revealed", "Grid revealed", {
+              grid: columns(
+                "lemon bell star cherry/cherry star bell lemon/lemon cherry bell star/diamond cherry lemon bell/bell cherry star lemon/star lemon cherry bell",
+              ),
+            }),
+            step("win-rules-evaluated", "Win rules evaluated"),
+            step("round-completed", "Round completed", { delta: "0× total" }),
+          ],
+        },
         17: {
           label: "#00017 · 0×",
           events: [
@@ -1936,8 +1986,8 @@
           ? `<div class="evidence"><span class="state ${data.state[0]}">${stroke(icons[data.state[0] === "failed" ? "close" : data.state[0]], 12)}</span><span><b>Verification: ${data.state[1]}</b> · ${data.state[2]}</span></div>`
           : "";
         return `<dl class="panel kpis four">${["RTP", "Hit rate", "Volatility index", "Max win"].map((name, i) => `<div><dt>${name}</dt><dd>${data.kpis[i]}</dd></div>`).join("")}</dl>
-    <section class="panel" aria-label="Distribution metrics"><div class="phead stacked"><h2>Distribution metrics</h2>${state}</div>${table(["Metric", ...data.columns], rows)}${foot(data.natural, include.ledger ? "" : `Exact payout ledger is off. Turn it on under Include appendices${phone() ? " in Export &amp; Print" : " in the inspector"}.`)}</section>
-    ${include.ledger ? `<details class="panel" open><summary>Exact payout ledger <span class="soft">(5 entries)</span></summary><div class="scroll-x" data-hscroll>${table(["Payout", "Probability", "1 in N", "RTP", "Var. share"], ledger, 'class="wide"')}</div></details>` : ""}`;
+    <section class="panel" aria-label="Distribution metrics"><div class="phead stacked"><h2>Distribution metrics</h2>${state}</div>${data.columns.length ? table(["Metric", ...data.columns], rows) : `<p class="absent">${data.natural}</p>`}${!data.columns.length ? "" : foot(data.natural, include.ledger ? "" : `Exact payout ledger is off. Turn it on under Include appendices${phone() ? " in Export &amp; Print" : " in the inspector"}.`)}</section>
+    ${include.ledger && data.columns.length ? `<details class="panel" open><summary>Exact payout ledger <span class="soft">(5 entries)</span></summary><div class="scroll-x" data-hscroll>${table(["Payout", "Probability", "1 in N", "RTP", "Var. share"], ledger, 'class="wide"')}</div></details>` : ""}`;
       }
       function modes(data) {
         const single = data.game === "Pocket Lines";
@@ -1947,19 +1997,35 @@
               ["base", "Base Game"],
               ["free", "Free Spins"],
             ];
-        return `<div class="panel" style="padding: 2px"><div class="seg" role="group" aria-label="PAR sheet modes" style="border: 0">${names.map(([id, name]) => `<button type="button" data-mode="${id}" aria-checked="${id === mode}" aria-pressed="${id === mode}">${name}</button>`).join("")}</div></div>
-    <section class="panel" aria-label="Symbols by reel"><div class="phead stacked"><h2>Symbols by reel</h2><div class="evidence"><span>Strip lengths: <b>12 · 12 · 12 · 12 · 12</b></span><span>Total cycle: <code>248832</code></span></div></div><div class="scroll-x" data-hscroll>${table(
-      ["Symbol", ...[1, 2, 3, 4, 5].map((reel) => `R${reel} (12)`), "Total"],
-      strips.map(([name, ...counts]) => [
-        name,
-        ...counts.map(
-          (count) => `${count} (${((100 * count) / 12).toFixed(1)}%)`,
-        ),
-        counts.reduce((a, b) => a + b, 0),
-      ]),
-      'class="wide"',
-    )}</div>${foot(include.strips ? "" : `Ordered reel strips are off. Turn on Full reel strips under Include appendices${phone() ? " in Export &amp; Print" : " in the inspector"}.`)}</section>
-    ${include.strips ? `<details class="panel" open><summary>Ordered reel strips <span class="soft">(5 reels)</span></summary><div class="strips">${[1, 2, 3, 4, 5].map((reel) => `<div><b>Reel ${reel}</b><br /><code>cherry, lemon, bell, cherry, star, lemon, bell, cherry, seven, lemon, bell, diamond</code></div>`).join("")}</div></details>` : ""}`;
+        return `<div class="panel" style="padding: 2px"><div class="seg" role="group" aria-label="PAR sheet modes" style="border: 0">${names.map(([id, name]) => `<button type="button" data-mode="${id}" aria-pressed="${id === mode}">${name}</button>`).join("")}</div></div>
+    ${
+      data.cells
+        ? `<section class="panel" aria-label="Symbols by weight"><div class="phead stacked"><h2>Symbols by weight</h2><div class="evidence"><span>Source: <b>Independent cell weights</b></span><span>Total weight: <b>12</b></span></div></div><div class="scroll-x" data-hscroll>${table(
+            ["Symbol", "Weight", "Probability", "1 in N"],
+            weights.map(([name, weight]) => [
+              name,
+              weight,
+              `${((100 * weight) / 12).toFixed(2)}%`,
+              (12 / weight).toFixed(2),
+            ]),
+          )}</div></section>`
+        : `<section class="panel" aria-label="Symbols by reel"><div class="phead stacked"><h2>Symbols by reel</h2><div class="evidence"><span>Strip lengths: <b>12 · 12 · 12 · 12 · 12</b></span><span>Total cycle: <code>248832</code></span></div></div><div class="scroll-x" data-hscroll>${table(
+            [
+              "Symbol",
+              ...[1, 2, 3, 4, 5].map((reel) => `R${reel} (12)`),
+              "Total",
+            ],
+            strips.map(([name, ...counts]) => [
+              name,
+              ...counts.map(
+                (count) => `${count} (${((100 * count) / 12).toFixed(1)}%)`,
+              ),
+              counts.reduce((a, b) => a + b, 0),
+            ]),
+            'class="wide"',
+          )}</div>${foot(include.strips ? "" : `Ordered reel strips are off. Turn on Full reel strips under Include appendices${phone() ? " in Export &amp; Print" : " in the inspector"}.`)}</section>
+    ${include.strips ? `<details class="panel" open><summary>Ordered reel strips <span class="soft">(5 reels)</span></summary><div class="strips">${[1, 2, 3, 4, 5].map((reel) => `<div><b>Reel ${reel}</b><br /><code>cherry, lemon, bell, cherry, star, lemon, bell, cherry, seven, lemon, bell, diamond</code></div>`).join("")}</div></details>` : ""}`
+    }`;
       }
       function par() {
         const data = runs[run];
@@ -1976,13 +2042,13 @@
               ? modes(data)
               : '<div class="panel ctx" data-own="Unchanged"><h2>Unchanged</h2><p>This section keeps its tables and headings.</p></div>';
         return `<div class="par-head"><h2>${data.game} ${chip(data.chip)}</h2><span class="small">${data.meta}</span></div>
-    <div class="seg sections" role="group" aria-label="PAR sheet sections">${names.map(([id, name, short]) => `<button type="button" data-section="${id}" aria-label="${name}" aria-checked="${id === section}" aria-pressed="${id === section}">${phone() ? short : name}</button>`).join("")}</div>
+    <div class="seg sections" role="group" aria-label="PAR sheet sections">${names.map(([id, name, short]) => `<button type="button" data-section="${id}" aria-label="${name}" aria-pressed="${id === section}">${phone() ? short : name}</button>`).join("")}</div>
     <div class="par" role="region" aria-label="PAR sheet preview" tabindex="0" style="max-height: ${Math.max(240, sizes[size][1] - 336)}px">${body}</div>`;
       }
       function parInspector() {
         const data = runs[run];
         const file = (id, name, extension) =>
-          `<button type="button" class="button outline" data-file="${id}" aria-label="Download ${name} (.${extension})" ${busy ? "disabled" : ""}>${busy === id ? "Downloading…" : name}</button>`;
+          `<button type="button" class="button outline" data-file="${id}" ${busy === id ? "" : `aria-label="Download ${name} (.${extension})"`} ${busy ? "disabled" : ""}>${busy === id ? "Downloading…" : name}</button>`;
         const digests = data.draft
           ? [
               ["Math", "f9eabe31cc49"],
@@ -2022,9 +2088,24 @@
         return { events, index, event: events[index], grid };
       };
       function board({ events, index, event, grid }) {
+        // An empty board takes its size from the round's first recorded grid.
+        const shape =
+          grid ??
+          events.find(reveals)?.grid ??
+          Array.from({ length: 5 }, () => []);
+        const count = Math.max(3, ...shape.map(({ length }) => length));
+        const measure = `style="--cols: ${shape.length}; --rows: ${count}"`;
         if (grid) {
           const wins = new Set(event.wins);
-          return `<div class="grid ${wins.size ? "won" : ""}" role="table" aria-label="Revealed grid">${[0, 1, 2].map((row) => `<div role="row" style="display: contents">${grid.map((reel, i) => `<div role="cell" class="tile ${wins.has(`${i},${row}`) ? "win" : ""}"><svg viewBox="0 0 48 48" aria-hidden="true">${art[reel[row]]}</svg><span class="sr">${reel[row]}${wins.has(`${i},${row}`) ? " Win" : ""}</span></div>`).join("")}</div>`).join("")}</div>`;
+          return `<div class="grid ${wins.size ? "won" : ""}" ${measure} role="table" aria-label="Revealed grid">${Array.from(
+            { length: count },
+            (_, row) => row,
+          )
+            .map(
+              (row) =>
+                `<div role="row" style="display: contents">${grid.map((reel, i) => `<div role="cell" class="tile ${wins.has(`${i},${row}`) ? "win" : ""}"><svg viewBox="0 0 48 48" aria-hidden="true">${art[reel[row]]}</svg><span class="sr">${reel[row]}${wins.has(`${i},${row}`) ? " Win" : ""}</span></div>`).join("")}</div>`,
+            )
+            .join("")}</div>`;
         }
         const next = events.findIndex((item, i) => i > index && item.grid);
         const text = events.some(reveals)
@@ -2032,7 +2113,7 @@
             ? "<b>No grid at this event</b>"
             : `<b>No grid yet</b><span>Event ${next + 1} reveals the next one.</span>`
           : "<b>This round recorded no grid</b><span>Step through its events instead.</span>";
-        return `<div class="grid"><div class="none">${text}</div></div>`;
+        return `<div class="grid" ${measure}><div class="none">${text}</div></div>`;
       }
       function replay() {
         const state = current();
@@ -2250,6 +2331,7 @@
         [
           ["4", "Win, first grid at event 8"],
           ["0", "No win, first grid at event 8"],
+          ["42", "6×4 board, first grid at event 9"],
           ["17", "No recorded grid"],
         ],
         round,

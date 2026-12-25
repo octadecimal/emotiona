@@ -514,7 +514,7 @@
         font-weight: 550;
         line-height: 16px;
       }
-      .seg [aria-checked="true"] {
+      .seg [aria-pressed="true"] {
         background: var(--raised);
         color: var(--fg);
         box-shadow: inset 0 -2px var(--action);
@@ -1284,7 +1284,15 @@
         position: absolute;
         inset: -12px;
       }
-      .fig small.frac,
+      .exact {
+        white-space: nowrap;
+      }
+      .exact .info {
+        margin-left: 2px;
+      }
+      .exact .frac {
+        white-space: normal;
+      }
       .frac {
         display: block;
         color: var(--muted);
@@ -1294,11 +1302,56 @@
         letter-spacing: 0;
         overflow-wrap: anywhere;
       }
-      .figure {
-        display: inline-flex;
-        align-items: center;
-        gap: 2px;
-        white-space: nowrap;
+      sup {
+        line-height: 0;
+      }
+      /* A cell is never narrower than its figure and button. */
+      .kpis[class*="strip"],
+      .wells {
+        grid-auto-columns: minmax(min-content, 1fr);
+      }
+      .phone .kpis[class*="strip"] > div {
+        padding: 10px 14px;
+      }
+      .phone .kpis[class*="strip"] dd {
+        font-size: 20px;
+      }
+      .phone .setup .seg.wide {
+        flex: 1 1 100%;
+      }
+      .phone .kpis.strip-3 > div {
+        padding-inline: 10px;
+      }
+      .phone .kpis.strip-3 dd {
+        font-size: 15px;
+      }
+      .phone .strip-4 {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        grid-auto-flow: row;
+      }
+      .phone .strip-4 > :nth-child(3) {
+        border-left: 0;
+      }
+      .phone .strip-4 > :nth-child(n + 3) {
+        border-top: 1px solid var(--line);
+      }
+      .pair {
+        display: grid;
+        gap: 3px;
+      }
+      .pair i {
+        height: 6px;
+        border-radius: 3px;
+      }
+      .phone .pair {
+        grid-column: 1 / -1;
+      }
+      .brow.contain {
+        min-height: 44px;
+      }
+      .phone .brow.contain {
+        gap: 8px;
+        padding-block: 10px 12px;
       }
       .phone .kpis > div {
         padding-inline: 11px;
@@ -1541,6 +1594,9 @@
         >Compare state
         <select id="compare"></select
       ></label>
+      <label id="longest-label"
+        ><input type="checkbox" id="longest" /> Longest figures</label
+      >
       <label><input type="checkbox" id="owners" /> Show context</label>
     </div>
     <p class="said" role="status" id="said"></p>
@@ -1849,6 +1905,7 @@
         exact: "Compared: both exact",
         mixed: "Compared: one exact",
         unknown: "Compared: neither exact",
+        differs: "Compared: neither exact, two reasons",
       };
       let view = pick(
         "view",
@@ -1867,6 +1924,10 @@
       let seed = wanted.get("seed") ?? "";
       let part = 0;
       let stats = wanted.has("stats");
+      let longest = wanted.has("longest");
+      let pool = pick("pool", ["ranges", "experiences", "natural"], "ranges");
+      let within = pick("within", ["", "1", "10"], "");
+      let drawn = wanted.has("drawn");
       const shown = new Set(
         (wanted.get("shown") ?? "").split(",").filter(Boolean),
       );
@@ -1960,7 +2021,7 @@
         ]
           .map(
             ([id, name]) =>
-              `<button type="button" data-metric="${id}" aria-pressed="${id === metric}" aria-checked="${id === metric}">${name}</button>`,
+              `<button type="button" data-metric="${id}" aria-pressed="${id === metric}">${name}</button>`,
           )
           .join("")}</div>`;
       const described = (sources, read) =>
@@ -2217,8 +2278,11 @@
       }
 
       // Rounded figure with its exact fraction behind an info button.
-      const exact = (key, value, fraction) =>
-        `<span class="fig"><span class="figure">${value}<button type="button" class="info" data-shown="${key}" aria-expanded="${shown.has(key)}" aria-label="${value}, exact fraction" title="${fraction}">${stroke(icons.info)}</button></span>${shown.has(key) ? `<small class="frac">Exact fraction <bdi>${fraction}</bdi></small>` : ""}</span>`;
+      // “Longest figures” swaps in a wider sample than any real value.
+      const exact = (key, value, fraction) => {
+        const text = longest ? "100.00%" : value;
+        return `<span class="exact">${text}${longest ? '<sup aria-hidden="true">*</sup>' : ""}<button type="button" class="info" data-shown="${key}" aria-expanded="${shown.has(key)}" aria-label="${text}, exact fraction" title="${fraction}">${stroke(icons.info)}</button>${shown.has(key) ? `<small class="frac">Exact fraction <bdi>${fraction}</bdi></small>` : ""}</span>`;
+      };
       const heading = (item) =>
         `<div class="title"><i class="sw" style="background: ${item.color}"></i><div><h2>${item.name} <button type="button" class="info" data-shown="id" aria-expanded="${shown.has("id")}" aria-label="${item.name}, identifier" title="${item.id}">${stroke(icons.info)}</button></h2><p>${item.detail}</p>${shown.has("id") ? `<p>Identifier <code>${item.id}</code></p>` : ""}</div></div>`;
       const makeParts = () => ({
@@ -2395,16 +2459,106 @@
         },
       });
       let parts = makeParts();
+      const coverage =
+        "<p>Figures count all paid rounds. Final pool, exact assigned weights: 100.00% of probability represented, 0.00% missing.</p>";
+      const strip = (items) =>
+        `<dl class="kpis strip-${items.length}">${items.map(([name, value, note]) => `<div><dt>${name}</dt><dd>${value}${phone() ? "" : `<small>${note}</small>`}</dd></div>`).join("")}</dl>`;
+      // Natural play has its own two panels. The shared line always ends the last one.
+      const natural = {
+        1: {
+          seeds: 317,
+          retained: "0.33%",
+          observed: "0.41%",
+          matching: 82,
+          color: colors[2],
+          rows: [
+            ["Cherry ×3", "Credited patterns", 41.46, 37.85],
+            ["Free Spins", "Feature events", 0, 3.15],
+            ["Reel 1 · Lemon", "Symbols on the opening grid", 57.32, 54.26],
+            [
+              "Several credited lines on one grid",
+              "Multiline wins",
+              12.2,
+              18.3,
+            ],
+          ],
+        },
+        10: {
+          seeds: 260,
+          retained: "0.39%",
+          observed: "Unavailable",
+          matching: 0,
+          color: colors[3],
+          rows: [],
+        },
+      };
+      function naturalPlay() {
+        const data = natural[within];
+        const title = within
+          ? `Compare ${within}× with natural play`
+          : "Choose an exact payout";
+        if (!data || !drawn)
+          return `<section class="panel" aria-label="Natural play"><div class="empty"><h2>${title}</h2><p>${data ? `Studio draws 1,024 independent natural rounds, keeps the ones that pay ${within}×, and compares them with the ${data.seeds} retained seeds.` : "Natural and retained rounds are compared within one payout at a time."}</p>${data ? '<button type="button" class="button outline" data-draw>Compare natural draws</button>' : ""}</div>${foot(coverage)}</section>`;
+        const pc = (value) => `${n(value, 2)}%`;
+        const style = phone()
+          ? "minmax(0, 1fr) auto"
+          : "minmax(0, 1fr) 26% 16% 16%";
+        const pair = (a, b) =>
+          `<span class="pair" aria-hidden="true"><i style="width: ${a}%; opacity: 0.38; background: ${data.color}"></i><i style="width: ${b}%; background: ${data.color}"></i></span>`;
+        const table = data.matching
+          ? `<section class="panel" style="overflow: hidden" aria-label="What ${within}× rounds contain"><div class="phead"><h2>What ${within}× rounds contain</h2><div class="legend" style="padding: 0"><span><i class="sw" style="opacity: 0.38; background: ${data.color}"></i>Natural</span><span><i class="sw" style="background: ${data.color}"></i>Final</span></div></div>
+    <div class="brow labels" aria-hidden="true" style="grid-template-columns: ${style}">${(phone() ? ["Characteristic", "Final"] : ["Characteristic", "Share of rounds", "Natural", "Final"]).map((name, i) => `<span style="${i === 1 && !phone() ? "text-align: left" : ""}">${name}</span>`).join("")}</div>${data.rows.map(([name, family, a, b]) => `<div class="brow contain" style="grid-template-columns: ${style}"><span><span>${name}<span class="detail">${family}</span></span></span>${phone() ? "" : `${pair(a, b)}<span>${pc(a)}</span>`}<b>${pc(b)}${phone() ? `<span class="detail">natural ${pc(a)}</span>` : ""}</b>${phone() ? pair(a, b) : ""}</div>`).join("")}${foot("<p>The characteristics overlap, so they do not add up.</p>", coverage)}</section>`
+          : "";
+        return `<section class="panel" aria-label="Natural play at ${within}×">${strip(
+          [
+            ["Natural estimate", data.observed, "two draws alike"],
+            ["Final weighted pool", data.retained, "two draws alike"],
+            ["Natural matches", data.matching, "of 1,024 draws"],
+            ["Retained seeds", data.seeds, `pay exactly ${within}×`],
+          ],
+        )}${foot("<p>The first two figures are the chance that two draws show the same experience within this payout. Natural figures are estimates.</p>", data.matching ? "" : coverage)}</section>${table}`;
+      }
       function breakdown() {
         const item = parts[view];
         const bars = view !== "diversity";
-        const kpis =
-          item.kpis && phone() && item.kpis.length > 3
-            ? item.kpis.slice(0, 2)
-            : item.kpis;
+        const kpis = item.kpis;
+        const picker =
+          view === "diversity"
+            ? `<div class="seg wide" role="group" aria-label="Pool diversity views">${[
+                ["ranges", "Ranges"],
+                ["experiences", "Experiences"],
+                ["natural", "Natural play"],
+              ]
+                .map(
+                  ([id, name]) =>
+                    `<button type="button" data-pool="${id}" aria-pressed="${id === pool}">${name}</button>`,
+                )
+                .join("")}</div>`
+            : "";
+        const chosen = view === "diversity" ? within : "";
+        const setup = `<div class="panel setup"><span class="payout">Payout <select id="within" aria-label="Breakdown payout">${[
+          ["", "All payouts"],
+          ...(view === "diversity"
+            ? [
+                ["1", "1×"],
+                ["10", "10×"],
+              ]
+            : []),
+        ]
+          .map(
+            ([id, name]) =>
+              `<option value="${id}" ${id === chosen ? "selected" : ""}>${name}</option>`,
+          )
+          .join(
+            "",
+          )}</select></span><span class="small">${chosen ? natural[chosen].seeds : "2,048"} retained seeds</span>${picker}</div>`;
+        if (view === "diversity" && pool === "natural")
+          return setup + naturalPlay();
+        if (view === "diversity" && pool === "experiences")
+          return `${setup}<section class="panel" aria-label="Experiences"><div class="phead"><h2>Experiences</h2></div><p class="small" style="padding: 0 16px 12px" data-own="Unchanged">The figures and rows stay as today. The footer is the same as in Ranges.</p>${foot(`<p>${item.note}</p>`, coverage)}</section>`;
         const style = phone() ? "minmax(0, 1fr) auto" : item.grid;
-        return `<div class="panel setup"><span class="payout">Payout <select aria-label="Breakdown payout"><option>All payouts</option></select></span><span class="small">2,048 retained seeds</span></div>
-    ${kpis ? `<dl class="panel kpis">${kpis.map(([name, value, note]) => `<div><dt>${name}</dt><dd>${value}<small>${note}</small></dd></div>`).join("")}</dl>` : ""}
+        return `${setup}
+    ${kpis ? `<div class="panel">${strip(kpis)}</div>` : ""}
     <section class="panel" style="overflow: hidden" aria-label="${item.panel[0]}"><div class="phead"><h2>${item.panel[0]}</h2>${phone() ? "" : `<span class="small">${item.panel[1]}</span>`}</div><div class="mix" aria-hidden="true">${item.rows.map((row) => `<i style="flex: ${row.mass}; background: ${row.color}"></i>`).join("")}</div>
     <div class="brow labels" aria-hidden="true" style="grid-template-columns: ${style}">${(phone() ? [item.columns[0], item.columns.at(-1)] : item.columns).map((name, i) => `<span style="${bars && i === 1 && !phone() ? "text-align: left" : ""}">${name}</span>`).join("")}</div>${item.rows
       .map(
@@ -2413,7 +2567,7 @@
       )
       .join(
         "",
-      )}${item.total ? `<div class="brow" style="grid-template-columns: ${style}"><span>Total credited RTP</span>${phone() ? "" : `<span></span><span>100.00%</span>`}<b>${item.total}</b></div>` : ""}${foot(`<p>${item.note}</p>`, "<p>Figures count all paid rounds. Final pool, exact assigned weights: 100.00% of probability represented, 0.00% missing.</p>")}</section>`;
+      )}${item.total ? `<div class="brow" style="grid-template-columns: ${style}"><span>Total credited RTP</span>${phone() ? "" : `<span></span><span>100.00%</span>`}<b>${item.total}</b></div>` : ""}${foot(`<p>${item.note}</p>`, coverage)}</section>`;
       }
       function breakdownInspector(data) {
         const item = parts[view];
@@ -2429,7 +2583,7 @@
       function fields(stacked) {
         const sessions = view === "sessions";
         const name = stacked || phone() ? "Sample seed" : "Seed";
-        const choice = `<div class="seg wide" role="group" aria-label="Sample source">${["natural", "final"].map((id) => `<button type="button" data-source="${id}" aria-pressed="${source === id}" aria-checked="${source === id}" ${id === "final" && evidence === "partial" ? "disabled" : ""}>${id === "natural" ? "Natural" : "Final"}</button>`).join("")}</div>`;
+        const choice = `<div class="seg wide" role="group" aria-label="Sample source">${["natural", "final"].map((id) => `<button type="button" data-source="${id}" aria-pressed="${source === id}" ${id === "final" && evidence === "partial" ? "disabled" : ""}>${id === "natural" ? "Natural" : "Final"}</button>`).join("")}</div>`;
         const small = phone()
           ? '<span class="small">Clear it to pick a new seed.</span>'
           : "";
@@ -2560,11 +2714,16 @@
         one: "Needs a second saved result",
         two: "Choose a saved result first",
       };
-      const compared = () => ["exact", "mixed", "unknown"].includes(compare);
+      const compared = () =>
+        ["exact", "mixed", "unknown", "differs"].includes(compare);
       const runs = {
         exact: [pocket, "Dec 24, 6:48 PM · 10k seeds · 1,864 kept"],
         mixed: [pocket, "Dec 24, 7:05 PM · 10k seeds · 2,048 kept"],
         unknown: [orchard, "Dec 24, 7:12 PM · 10k seeds · 2,031 kept"],
+        differs: [
+          { ...orchard, name: "Orchard Lines" },
+          "Dec 24, 7:20 PM · 10k seeds · 2,048 kept",
+        ],
       };
       function compareView() {
         const none = compare === "none" || compare === "baseline";
@@ -2577,7 +2736,7 @@
         const setup =
           phone() && compared()
             ? `<div class="setup"><div><span class="small">Compared with</span><br /><b>bf70a569</b></div><span class="end"><button type="button" class="button outline" data-compare="two">Change</button></span></div>`
-            : `<div class="setup"><span class="small">Compare</span><strong>${none ? "No baseline" : game.run}</strong><span class="small">with</span><select class="field" id="other" aria-label="Other run" aria-describedby="compare-reason" style="max-width: ${phone() ? "none" : "295px"}" ${locked || compare === "checking" ? "disabled" : ""}><option value="">Choose a saved result</option>${locked ? "" : `<option value="1" ${picked ? "selected" : ""}>${chosen}</option>`}</select><span class="end">${compared() ? '<button type="button" class="button outline" data-compare="checking">Compare again</button>' : `<span id="compare-reason">${reason}</span>`}</span></div>`;
+            : `<div class="setup"><span class="small">Compare</span><strong>${none ? "No baseline" : game.run}</strong><span class="small">with</span><select class="field" id="other" aria-label="Other run" ${reasons[compare] ? 'aria-describedby="compare-reason"' : ""} style="max-width: ${phone() ? "none" : "295px"}" ${locked || compare === "checking" ? "disabled" : ""}><option value="">Choose a saved result</option>${locked ? "" : `<option value="1" ${picked ? "selected" : ""}>${chosen}</option>`}</select><span class="end">${compared() ? '<button type="button" class="button outline" data-compare="checking">Compare again</button>' : `<span ${reasons[compare] ? 'id="compare-reason"' : ""}>${reason}</span>`}</span></div>`;
         const empties = {
           none: [
             "No saved results yet",
@@ -2620,6 +2779,7 @@
             ["Natural hit rate", "43.75%", "—", "—"],
           ],
           unknown: [],
+          differs: [],
         }[compare];
         const rows = [
           ...natural,
@@ -2642,11 +2802,13 @@
             evidences.rounds.why,
             "Natural odds are unknown for both runs.",
           ),
+          differs: `<p><b>Natural odds are unknown for both runs.</b></p><p><b>Baseline:</b> ${evidences.limit.why}</p><p><b>Other run:</b> ${evidences.rounds.why}</p>`,
         }[compare];
         const changed = {
           exact: "Search inputs changed",
           mixed: "Math, plan, and search inputs changed",
           unknown: "Search inputs changed",
+          differs: "Math, plan, and search inputs changed",
         }[compare];
         const status = `<div class="status"><span class="state passed">${stroke(icons.passed, 12)}</span><span style="flex: 1">${phone() ? `<b>These runs can be compared</b><span class="detail">${changed}</span>` : "Payout units, execution versions and limit policy align."}</span>${phone() ? "" : `<span class="small">${changed}</span>`}${stroke(icons.right)}</div>`;
         return `<div class="panel" style="overflow: hidden">${setup}${status}</div><p class="panel small" style="padding: 12px 16px" data-own="Unchanged">Where return changed keeps its chart here.</p>
@@ -2673,8 +2835,14 @@
           return `${top}<div class="side"><h2>No comparison yet</h2><p>Select another saved generation run and compare it against your baseline to inspect configuration and RTP changes.</p><button type="button" class="button outline" style="justify-self: stretch" data-say="Parameter sweep is unchanged.">Open Parameter sweep</button></div>`;
         if (compareTab === "differences")
           return `${top}<div class="side"><h2>What differs</h2><dl class="facts">${[
-            ["Math snapshot", compare === "mixed" ? "Changed" : "Same"],
-            ["Allocation plan", compare === "mixed" ? "Changed" : "Same"],
+            [
+              "Math snapshot",
+              ["mixed", "differs"].includes(compare) ? "Changed" : "Same",
+            ],
+            [
+              "Allocation plan",
+              ["mixed", "differs"].includes(compare) ? "Changed" : "Same",
+            ],
             ["Search inputs", "Changed"],
           ]
             .map(([a, b]) => `<div><dt>${a}</dt><dd>${b}</dd></div>`)
@@ -2684,10 +2852,10 @@
         const method =
           compare === "exact" || (compare === "mixed" && !otherSide)
             ? "Exact enumeration · 1,024 possibilities"
-            : compare === "mixed"
+            : compare === "mixed" || (compare === "differs" && !otherSide)
               ? `Unknown. ${evidences.limit.why}`
               : `Unknown. ${evidences.rounds.why}`;
-        return `${top}<div class="side"><div class="seg" role="group" aria-label="Run provenance" style="justify-self: start"><button type="button" data-side="0" aria-checked="${!otherSide}" aria-pressed="${!otherSide}">Baseline</button><button type="button" data-side="1" aria-checked="${otherSide}" aria-pressed="${otherSide}">Other run</button></div><h3>Natural method</h3><p>${method}</p><p data-own="Unchanged">Run ID, hashes, execution and search evidence stay above it, as today.</p></div>`;
+        return `${top}<div class="side"><div class="seg" role="group" aria-label="Run provenance" style="justify-self: start"><button type="button" data-side="0" aria-pressed="${!otherSide}">Baseline</button><button type="button" data-side="1" aria-pressed="${otherSide}">Other run</button></div><h3>Natural method</h3><p>${method}</p><p data-own="Unchanged">Run ID, hashes, execution and search evidence stay above it, as today.</p></div>`;
       }
 
       function render(focus, keep = true) {
@@ -2708,12 +2876,10 @@
         if (isCompare && !compared()) {
           const ready = compare === "chosen";
           const none = compare === "none" || compare === "baseline";
-          actions = `${none ? "" : review("outline")}<button type="button" class="button primary" data-compare="exact" aria-describedby="compare-reason" ${ready ? "" : "disabled"}>${compare === "checking" ? "Verifying runs…" : "Compare"}</button>`;
+          actions = `${none ? "" : review("outline")}<button type="button" class="button ${compare === "checking" ? "outline" : "primary"}" data-compare="exact" ${reasons[compare] ? 'aria-describedby="compare-reason"' : ""} ${ready ? "" : "disabled"}>${compare === "checking" ? "Verifying runs…" : "Compare"}</button>`;
         }
         const game = isCompare
-          ? compare === "unknown"
-            ? orchard
-            : pocket
+          ? (runs[compare]?.[0] ?? pocket)
           : view in parts
             ? orchard
             : data.game;
@@ -2799,10 +2965,12 @@
         $("evidence-label").hidden =
           isCompare || view in parts || view === "sweep";
         $("compare-label").hidden = !isCompare;
+        $("longest-label").hidden = !(view in parts);
+        $("longest").checked = longest;
         history.replaceState(
           null,
           "",
-          `#size=${size}&view=${view}&evidence=${evidence}&compare=${compare}${sampled ? "&sample" : ""}${metric === "chance" ? "" : `&metric=${metric}`}`,
+          `#size=${size}&view=${view}&evidence=${evidence}&compare=${compare}${sampled ? "&sample" : ""}${metric === "chance" ? "" : `&metric=${metric}`}${view === "diversity" ? `&pool=${pool}${within ? `&within=${within}` : ""}${drawn ? "&drawn" : ""}` : ""}${longest ? "&longest" : ""}`,
         );
         if (focus) frame.querySelector(focus)?.focus();
       }
@@ -2814,6 +2982,11 @@
         $("seed").setSelectionRange(at, at);
       });
       frame.addEventListener("change", ({ target }) => {
+        if (target.id === "within") {
+          within = target.value;
+          drawn = false;
+          return render("#within");
+        }
         if (target.id !== "other") return;
         compare = target.value ? "chosen" : "two";
         $("compare").value = compare;
@@ -2854,6 +3027,19 @@
           part = 0;
           tab = "details";
           return render(`:is(.kid, .strip button)[data-view="${view}"]`, false);
+        }
+        if (data.pool) {
+          pool = data.pool;
+          return render(`[data-pool="${pool}"]`);
+        }
+        if ("draw" in data) {
+          drawn = true;
+          say(
+            natural[within].matching
+              ? "Two panels: the overlap note and the shared line end the second."
+              : "No natural draw paid this, so the figures panel is last and holds the shared line.",
+          );
+          return render("#within");
         }
         if (data.metric) {
           metric = data.metric;
@@ -2944,6 +3130,10 @@
         evidence = target.value;
         payout = null;
         if (evidence === "partial") source = "natural";
+        render();
+      };
+      $("longest").onchange = ({ target }) => {
+        longest = target.checked;
         render();
       };
       $("compare").onchange = ({ target }) => {
