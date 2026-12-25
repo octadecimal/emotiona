@@ -381,3 +381,86 @@ describe("when linking fails", () => {
     expect(sent.every(({ gameId }) => gameId === game)).toBe(true);
   });
 });
+
+describe("which runs belong to the draft", () => {
+  it("holds a run before its link, after it, and not once refused", async () => {
+    const draft = createDraftRuns();
+    const { runs, send } = server(run(1));
+    runs.set(run(2), "refused");
+    expect(draft.has(run(1))).toBe(false);
+    const { work, finish } = submission();
+    const tracked = draft.track(run(1), work);
+    // A search still running already belongs to the draft that started it.
+    expect(draft.has(run(1))).toBe(true);
+    finish();
+    await tracked;
+    await draft.track(run(2), () => Promise.resolve());
+    expect(draft.has(run(2))).toBe(true);
+    const seen: boolean[] = [];
+    draft.changed.subscribe(() => seen.push(draft.has(run(1))));
+    draft.claim(owner, game, send);
+    await settled();
+    expect(stored()).toBeNull();
+    expect(draft.has(run(1))).toBe(true);
+    expect(draft.has(run(2))).toBe(false);
+    // The link never drops out between leaving the list and being answered.
+    expect(seen.length).toBeGreaterThan(0);
+    expect(seen).not.toContain(false);
+  });
+
+  it.each(["deleted", "saved as another game"] as const)(
+    "lets go of linked and listed runs once the game is %s",
+    async (end) => {
+      const draft = createDraftRuns();
+      const { send } = server(run(1));
+      await draft.track(run(1), () => Promise.resolve());
+      draft.claim(owner, game, send);
+      await settled();
+      expect(draft.has(run(1))).toBe(true);
+      const changes = vi.fn();
+      draft.changed.subscribe(changes);
+      if (end === "deleted") {
+        send.mockResolvedValue("deleted");
+        await draft.track(run(2), () => Promise.resolve());
+        await settled();
+      } else {
+        draft.claim(owner, otherGame, server().send);
+      }
+      expect(changes).toHaveBeenCalled();
+      expect(draft.has(run(1))).toBe(false);
+      expect(draft.has(run(2))).toBe(false);
+    },
+  );
+
+  it("lets go of linked and listed runs once its game is reported deleted", async () => {
+    const draft = createDraftRuns();
+    const { sent, send } = server(run(1));
+    await draft.track(run(1), () => Promise.resolve());
+    draft.claim(owner, game, send);
+    await settled();
+    // Still being submitted, so the server has not answered for it.
+    void draft.track(run(2), submission().work);
+    draft.gameDeleted(otherGame);
+    expect(draft.has(run(1))).toBe(true);
+    const attempts = sent.length;
+    draft.gameDeleted(game);
+    expect(draft.has(run(1))).toBe(false);
+    expect(draft.has(run(2))).toBe(false);
+    expect(draft.deletedGame.get()).toBe(game);
+    expect(stored()).toBeNull();
+    await vi.advanceTimersByTimeAsync(600_000);
+    expect(sent).toHaveLength(attempts);
+    expect(draft.stuck.get()).toBe(false);
+  });
+
+  it("keeps its links when the same game is claimed again", async () => {
+    const draft = createDraftRuns();
+    const { send } = server(run(1));
+    await draft.track(run(1), () => Promise.resolve());
+    draft.claim(owner, game, send)();
+    draft.claim(owner, game, send);
+    await settled();
+    draft.claim(owner, game, send);
+    expect(draft.has(run(1))).toBe(true);
+  });
+});

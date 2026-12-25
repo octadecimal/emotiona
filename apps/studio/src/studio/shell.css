@@ -739,7 +739,7 @@ button.studio-shell-ptop-mark:hover {
   background: var(--color-action);
 }
 
-.studio-shell-stage.is-lock {
+.studio-shell-stage.is-lock:not(.is-cur) {
   color: var(--color-locked);
 }
 
@@ -789,18 +789,24 @@ button.studio-shell-ptop-mark:hover {
 }
 
 .studio-shell-stage-label {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  flex: none;
   white-space: nowrap;
 }
 
 .studio-shell-stage-meta {
+  min-width: 0;
   margin-left: auto;
+  overflow: hidden;
   color: var(--color-muted);
   font-size: var(--text-eyebrow);
   font-weight: var(--font-weight-normal);
+  line-height: 20px;
+  text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.studio-shell-stage-meta.is-attention {
+  color: var(--color-warning);
 }
 
 .studio-shell-kids {
@@ -973,25 +979,20 @@ button.studio-shell-ptop-mark:hover {
   gap: var(--space-8);
   padding: var(--space-8) 10px;
   transform: translateY(-50%);
+  color: var(--color-secondary);
+  font-size: var(--text-label);
   white-space: nowrap;
   pointer-events: none;
 }
 
 .studio-shell-rail-tooltip b {
   color: var(--color-foreground);
-  font-size: var(--text-body);
   font-weight: var(--font-weight-medium);
 }
 
 .studio-shell-rail-tooltip.is-figures {
   gap: var(--space-12);
   transform: none;
-  color: var(--color-secondary);
-  font-size: var(--text-label);
-}
-
-.studio-shell-rail-tooltip.is-figures b {
-  font-size: var(--text-label);
 }
 
 /* Stage header (shead): title, one-line context, mode selector */
@@ -1402,15 +1403,27 @@ button.studio-shell-ptop-mark:hover {
   background: var(--color-action);
 }
 
-.studio-shell-bnav-btn.is-done::after {
-  content: "";
+.studio-shell-bnav-mark {
   position: absolute;
-  top: 9px;
-  right: calc(50% - 16px);
-  width: 6px;
-  height: 6px;
+  top: 5px;
+  left: calc(50% + 5px);
+  display: grid;
+  place-items: center;
+  width: 14px;
+  height: 14px;
   border-radius: var(--radius-circle);
+  box-shadow: 0 0 0 2px var(--color-chrome);
   background: var(--color-action);
+  color: var(--color-action-ink);
+}
+
+.studio-shell-bnav-mark.is-dash {
+  background: var(--color-line-strong);
+  color: var(--color-foreground);
+}
+
+.studio-shell-bnav-mark svg {
+  stroke-width: 3.4;
 }
 
 .studio-shell-bnav-btn.is-lock {

@@ -44,6 +44,14 @@ export function ShellCheckIcon({
   );
 }
 
+export function ShellDashIcon({ size = 14 }: { size?: number }) {
+  return (
+    <ShellIcon size={size}>
+      <path d="M6 12h12" />
+    </ShellIcon>
+  );
+}
+
 export function ShellLockIcon({
   size = 14,
   className,
