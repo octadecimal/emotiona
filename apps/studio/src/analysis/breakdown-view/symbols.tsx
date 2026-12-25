@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import type { Breakdown } from "../breakdown";
 import type { LinesDraft } from "../../model/lines-draft";
 import { draftDimensions } from "../../model/grid-dimensions";
@@ -21,6 +21,7 @@ import {
   EmptyBreakdown,
   Exact,
   LineMark,
+  PanelFooter,
   PanelHeading,
   PaylineHeatmap,
   RowHead,
@@ -33,6 +34,7 @@ import {
 
 export function Symbols({
   report,
+  coverage,
   draft,
   selection,
   payout,
@@ -40,6 +42,7 @@ export function Symbols({
   select,
 }: {
   report: Breakdown;
+  coverage: ReactNode;
   draft: LinesDraft | undefined;
   selection: BreakdownSelectionState;
   payout: string;
@@ -50,6 +53,7 @@ export function Symbols({
     return (
       <Awards
         report={report}
+        coverage={coverage}
         draft={draft}
         selected={selection.selectedAward}
         select={(selectedAward) => select({ selectedAward })}
@@ -88,12 +92,14 @@ export function Symbols({
             ? "No payline-attributed awards in this selection."
             : "Rounds that pay nothing have no symbol or line to credit."}
         </EmptyBreakdown>
+        <PanelFooter>{coverage}</PanelFooter>
       </section>
     );
   }
   return paylines ? (
     <Paylines
       report={report}
+      coverage={coverage}
       draft={draft}
       selected={selection.selectedLine}
       select={(selectedLine) => select({ selectedLine })}
@@ -101,6 +107,7 @@ export function Symbols({
   ) : (
     <SymbolRows
       report={report}
+      coverage={coverage}
       draft={draft}
       selected={selection.selectedSymbol}
       select={(selectedSymbol) => select({ selectedSymbol })}
@@ -110,11 +117,13 @@ export function Symbols({
 
 function SymbolRows({
   report,
+  coverage,
   draft,
   selected,
   select,
 }: {
   report: Breakdown;
+  coverage: ReactNode;
   draft: LinesDraft | undefined;
   selected: string | null;
   select: (key: string) => void;
@@ -186,11 +195,14 @@ function SymbolRows({
           )}
           <Total label="Total credited RTP" value={report.creditedRtp} share />
         </div>
+        <PanelFooter>
+          <p>
+            Each credit is assigned once, to its winning symbol, line or rule,
+            and mode.
+          </p>
+          {coverage}
+        </PanelFooter>
       </section>
-      <p className="breakdown-footnote">
-        Each credit is assigned once, to its winning symbol, line or rule, and
-        mode.
-      </p>
     </>
   );
 }
@@ -224,11 +236,13 @@ function Total({
 
 function Paylines({
   report,
+  coverage,
   draft,
   selected,
   select,
 }: {
   report: Breakdown;
+  coverage: ReactNode;
   draft: LinesDraft | undefined;
   selected: string | null;
   select: (id: string) => void;
@@ -307,21 +321,24 @@ function Paylines({
             share
           />
         </div>
+        <PanelFooter>
+          <p>Each position adds up the lines that cross it.</p>
+          {coverage}
+        </PanelFooter>
       </section>
-      <p className="breakdown-footnote">
-        Each position adds up the lines that cross it.
-      </p>
     </>
   );
 }
 
 function Awards({
   report,
+  coverage,
   draft,
   selected,
   select,
 }: {
   report: Breakdown;
+  coverage: ReactNode;
   draft: LinesDraft | undefined;
   selected: string | undefined;
   select: (id: string) => void;
@@ -407,6 +424,7 @@ function Awards({
             </button>
           </div>
         )}
+        {report.tags.length === 0 && <PanelFooter>{coverage}</PanelFooter>}
       </section>
       {report.tags.length > 0 && (
         <section className="breakdown-panel">
@@ -439,6 +457,7 @@ function Awards({
               </DataRow>
             ))}
           </div>
+          <PanelFooter>{coverage}</PanelFooter>
         </section>
       )}
     </>

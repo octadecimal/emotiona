@@ -1,5 +1,5 @@
 import { Skeleton } from "../../stage-kit/skeleton";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { LinesDraft } from "../../model/lines-draft";
 import { bucketColor } from "../../model/bucket-color";
 import { multiplier } from "../../model/live-mix-display";
@@ -27,6 +27,7 @@ import {
   EmptyBreakdown,
   Exact,
   Facts,
+  PanelFooter,
   PanelHeading,
   RowHead,
   RowName,
@@ -43,7 +44,9 @@ function NaturalComparison({
   seeds,
   color,
   draft,
+  coverage,
 }: {
+  coverage: ReactNode;
   selection: SampleSelection;
   payout: string;
   seeds: number;
@@ -77,6 +80,7 @@ function NaturalComparison({
       <section className="breakdown-panel" role="status">
         <PanelHeading title="Drawing independent natural rounds…" />
         <Skeleton key={attempt} className="breakdown-skeleton" rows={3} />
+        <PanelFooter>{coverage}</PanelFooter>
       </section>
     );
   if ("error" in state)
@@ -97,32 +101,41 @@ function NaturalComparison({
     comparison.unallocatable;
   return (
     <>
-      <Facts
-        figures
-        items={[
-          {
-            label: "Natural estimate",
-            value:
-              repeat.observed === null ? "Unavailable" : pct(repeat.observed),
-            detail: "two draws alike",
-          },
-          {
-            label: "Final weighted pool",
-            value: pct(repeat.current),
-            detail: "two draws alike",
-          },
-          {
-            label: "Natural matches",
-            value: matching.toLocaleString(),
-            detail: "of " + attempted.toLocaleString() + " draws",
-          },
-          {
-            label: "Retained seeds",
-            value: seeds.toLocaleString(),
-            detail: "pay exactly " + exactPayout,
-          },
-        ]}
-      />
+      <section className="breakdown-natural-figures">
+        <Facts
+          figures
+          items={[
+            {
+              label: "Natural estimate",
+              value:
+                repeat.observed === null ? "Unavailable" : pct(repeat.observed),
+              detail: "two draws alike",
+            },
+            {
+              label: "Final weighted pool",
+              value: pct(repeat.current),
+              detail: "two draws alike",
+            },
+            {
+              label: "Natural matches",
+              value: matching.toLocaleString(),
+              detail: "of " + attempted.toLocaleString() + " draws",
+            },
+            {
+              label: "Retained seeds",
+              value: seeds.toLocaleString(),
+              detail: "pay exactly " + exactPayout,
+            },
+          ]}
+        />
+        <PanelFooter>
+          <p>
+            The first two figures are the chance that two draws show the same
+            experience within this payout. Natural figures are estimates.
+          </p>
+          {matching === 0 && coverage}
+        </PanelFooter>
+      </section>
       {omitted > 0 && (
         <BreakdownNotice status="skipped">
           {omitted} draws are not counted: {comparison.evaluatorUnclassified}{" "}
@@ -179,13 +192,12 @@ function NaturalComparison({
               );
             })}
           </div>
+          <PanelFooter>
+            <p>The characteristics overlap, so they do not add up.</p>
+            {coverage}
+          </PanelFooter>
         </section>
       )}
-      <p className="breakdown-footnote">
-        The first two figures are the chance that two draws show the same
-        experience within this payout. The characteristics overlap, so they do
-        not add up. Natural figures are estimates.
-      </p>
     </>
   );
 }
@@ -221,8 +233,10 @@ function NaturalView({
   selection,
   payout,
   draft,
+  coverage,
 }: {
   report: Breakdown;
+  coverage: ReactNode;
   analysis: Analysis;
   selection: SampleSelection;
   payout: string;
@@ -241,6 +255,7 @@ function NaturalView({
         >
           Natural and retained rounds are compared within one payout at a time.
         </EmptyBreakdown>
+        <PanelFooter>{coverage}</PanelFooter>
       </section>
     );
   }
@@ -254,6 +269,7 @@ function NaturalView({
         seeds={report.seeds}
         color={bucketColor(index)}
         draft={draft}
+        coverage={coverage}
       />
     );
   }
@@ -276,12 +292,14 @@ function NaturalView({
         {label}, and compares them with the {report.seeds.toLocaleString()}{" "}
         {report.seeds === 1 ? "retained seed" : "retained seeds"}.
       </EmptyBreakdown>
+      <PanelFooter>{coverage}</PanelFooter>
     </section>
   );
 }
 
 export function Diversity({
   report,
+  coverage,
   analysis,
   selection,
   payout,
@@ -291,6 +309,7 @@ export function Diversity({
   draft,
 }: {
   report: Breakdown;
+  coverage: ReactNode;
   analysis: Analysis;
   selection: SampleSelection;
   payout: string;
@@ -304,6 +323,7 @@ export function Diversity({
     return (
       <NaturalView
         report={report}
+        coverage={coverage}
         analysis={analysis}
         selection={selection}
         payout={payout}
@@ -315,6 +335,15 @@ export function Diversity({
     report.seeds > 0
       ? compact.format((100 * count) / report.seeds) + "% of seeds"
       : undefined;
+  const footer = (
+    <PanelFooter>
+      <p>
+        Different seeds can reveal the same grids. Patterns track winning paths
+        and positions. Experiences include grids, awards and round progression.
+      </p>
+      {coverage}
+    </PanelFooter>
+  );
   return (
     <>
       <Facts
@@ -347,18 +376,16 @@ export function Diversity({
           report={report}
           selected={selected.selectedExperience}
           select={onSelectExperience}
+          footer={footer}
         />
       ) : (
         <Ranges
           analysis={analysis}
           selected={selected.selectedPoolRange}
           select={onSelectRange}
+          footer={footer}
         />
       )}
-      <p className="breakdown-footnote">
-        Different seeds can reveal the same grids. Patterns track winning paths
-        and positions. Experiences include grids, awards and round progression.
-      </p>
     </>
   );
 }
@@ -367,7 +394,9 @@ function Ranges({
   analysis,
   selected,
   select,
+  footer,
 }: {
+  footer: ReactNode;
   analysis: Analysis;
   selected: number;
   select: (index: number) => void;
@@ -431,6 +460,7 @@ function Ranges({
           );
         })}
       </div>
+      {footer}
     </section>
   );
 }
@@ -448,7 +478,9 @@ function Experiences({
   report,
   selected,
   select,
+  footer,
 }: {
+  footer: ReactNode;
   report: Breakdown;
   selected: string | undefined;
   select: (fingerprint: string) => void;
@@ -517,6 +549,7 @@ function Experiences({
           </button>
         </div>
       )}
+      {footer}
     </section>
   );
 }

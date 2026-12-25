@@ -11,6 +11,7 @@ import { emitTourEvent } from "../stage-kit/signals";
 import type { Analysis } from "./evidence";
 import { analyzeSecondaryAction } from "./sample-actions";
 import { approximate, wager } from "./report";
+import { NaturalReason, naturalReason } from "./natural-reason";
 import {
   checkpoints,
   describeSessions,
@@ -354,8 +355,6 @@ function SessionPlot({
 
 function SelectedRunFacts({ analysis }: { analysis: Analysis }) {
   const { final, natural, retained } = analysis;
-  const naturalRtp =
-    natural.method === "enumerated" ? natural.summary.rtp : null;
   const deviation = final.standardDeviation;
   return (
     <section aria-label="Selected run">
@@ -366,7 +365,14 @@ function SelectedRunFacts({ analysis }: { analysis: Analysis }) {
             final.mean ? "Final RTP" : "Assigned RTP",
             percent(approximate(final.rtp)),
           ],
-          ["Natural RTP", naturalRtp ? percent(approximate(naturalRtp)) : "—"],
+          ...(natural.method === "enumerated"
+            ? [
+                [
+                  "Natural RTP",
+                  percent(approximate(natural.summary.rtp)),
+                ] as const,
+              ]
+            : []),
           [
             final.mean ? "Hit rate" : "Assigned hit probability",
             final.hit ? percent(approximate(final.hit)) : "—",
@@ -380,6 +386,7 @@ function SelectedRunFacts({ analysis }: { analysis: Analysis }) {
           ["Retained seeds", format.format(retained)],
         ]}
       />
+      <NaturalReason natural={natural} />
     </section>
   );
 }
@@ -690,8 +697,8 @@ export function ConvergenceInspector({
     current.halfWidth === null
       ? "—"
       : percent(current.mean + current.halfWidth);
-  const error =
-    exact === null ? "—" : signedPoints((current.mean - exact) * 100);
+  // Without a known natural RTP there is nothing to measure the error against.
+  const errorUnknown = exact === null && sample.source === "natural";
   return (
     <div className="analysis-inspector-body">
       <h2>{format.format(current.rounds)} rounds</h2>
@@ -702,7 +709,16 @@ export function ConvergenceInspector({
           rows={[
             ["Lower", lower],
             ["Upper", upper],
-            ["Error", error],
+            ...(errorUnknown
+              ? []
+              : [
+                  [
+                    "Error",
+                    exact === null
+                      ? "—"
+                      : signedPoints((current.mean - exact) * 100),
+                  ] as const,
+                ]),
           ]}
         />
       </div>
@@ -753,12 +769,15 @@ export function ConvergenceInspector({
 
 function ConvergenceResults({
   state,
+  natural,
   onInspect,
 }: {
+  natural: Analysis["natural"];
   state: ConvergenceInspectorState;
   onInspect: (cursor: number) => void;
 }) {
   const { sample, values, cursor, exact } = state;
+  const errorUnknown = exact === null && sample.source === "natural";
   return (
     <div
       className="sample-convergence-results"
@@ -805,7 +824,7 @@ function ConvergenceResults({
               <th scope="col">Rounds</th>
               <th scope="col">Estimated RTP</th>
               <th scope="col">Approx. 95% interval</th>
-              <th scope="col">Error</th>
+              {!errorUnknown && <th scope="col">Error</th>}
               <th scope="col">{units(100n * sample.wagerCost)}+ awards</th>
             </tr>
           </thead>
@@ -832,11 +851,13 @@ function ConvergenceResults({
                       <strong>{percent(mean)}</strong>
                     </td>
                     <td>{interval}</td>
-                    <td>
-                      {exact === null
-                        ? "—"
-                        : signedPoints((mean - exact) * 100)}
-                    </td>
+                    {!errorUnknown && (
+                      <td>
+                        {exact === null
+                          ? "—"
+                          : signedPoints((mean - exact) * 100)}
+                      </td>
+                    )}
                     <td>{format.format(largeAwards)}</td>
                   </tr>
                 );
@@ -844,6 +865,14 @@ function ConvergenceResults({
               .reverse()}
           </tbody>
         </table>
+        {errorUnknown && naturalReason(natural) && (
+          <div className="ui-panel-footer">
+            <NaturalReason
+              natural={natural}
+              lead="No error column, because natural RTP is unknown."
+            />
+          </div>
+        )}
       </div>
     </div>
   );
@@ -1295,6 +1324,7 @@ export function SamplingView({
       {!sessions && activeConvergence && (
         <ConvergenceResults
           state={activeConvergence}
+          natural={analysis.natural}
           onInspect={(cursor) => {
             setConvergence({ ...activeConvergence, cursor });
             onInspectResult?.();

@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { AllocationFraction } from "../../round-contract/allocation-fraction";
 import type { Breakdown } from "../breakdown";
 import type { LinesDraft } from "../../model/lines-draft";
@@ -6,6 +7,7 @@ import { approximate } from "../report";
 import {
   DataRow,
   EmptyBreakdown,
+  PanelFooter,
   Exact,
   Facts,
   PanelHeading,
@@ -21,6 +23,7 @@ export function Features({
   report,
   draft,
   selectedFeature,
+  coverage,
   onSelectFeature,
   payoutLabel,
   plannedRtp,
@@ -29,6 +32,7 @@ export function Features({
   report: Breakdown;
   draft: LinesDraft | undefined;
   selectedFeature: string | null;
+  coverage: ReactNode;
   onSelectFeature: (id: string | null) => void;
   payoutLabel: string | undefined;
   plannedRtp: AllocationFraction | undefined;
@@ -188,11 +192,14 @@ export function Features({
             </div>
           </>
         )}
+        <PanelFooter>
+          <p>
+            Entry rate counts each paid round once. Visits count every entry,
+            and a retrigger extends the same visit.
+          </p>
+          {coverage}
+        </PanelFooter>
       </section>
-      <p className="breakdown-footnote">
-        Entry rate counts each paid round once. Visits count every entry, and a
-        retrigger extends the same visit.
-      </p>
     </>
   );
 }

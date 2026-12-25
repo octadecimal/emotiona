@@ -19,6 +19,7 @@ import {
   BreakdownNotice,
   BreakdownTabs,
   Exact,
+  PanelFooter,
   PanelHeading,
 } from "./breakdown-view/parts";
 import { Symbols } from "./breakdown-view/symbols";
@@ -129,6 +130,14 @@ export function BreakdownView({
   const options = analysis.planned.ranges.flatMap((range) => range.returns);
   const incomplete = analysis.final.missing.numerator > 0n;
   const payoutLabel = payout ? multiplier(BigInt(payout)) : undefined;
+  // Every view's last panel ends with this line.
+  const coverage = (
+    <p>
+      Figures count all paid rounds. Final pool, exact assigned weights:{" "}
+      <Exact value={analysis.final.coverage} /> of probability represented,{" "}
+      <Exact value={analysis.final.missing} /> missing.
+    </p>
+  );
 
   return (
     <section
@@ -214,6 +223,7 @@ export function BreakdownView({
             key={payout + "/" + attempt}
             label="Reading recorded rounds…"
           />
+          <PanelFooter>{coverage}</PanelFooter>
         </div>
       )}
       {state && "error" in state && (
@@ -229,6 +239,7 @@ export function BreakdownView({
         <Symbols
           key={payout}
           report={data}
+          coverage={coverage}
           draft={draft}
           selection={breakdownSelection}
           payout={payout}
@@ -239,6 +250,7 @@ export function BreakdownView({
       {data && view === "Features" && (
         <Features
           report={data}
+          coverage={coverage}
           draft={draft}
           selectedFeature={breakdownSelection.selectedFeature}
           payoutLabel={payoutLabel}
@@ -253,6 +265,7 @@ export function BreakdownView({
         <Diversity
           key={payout}
           report={data}
+          coverage={coverage}
           analysis={analysis}
           selection={{ owner, run }}
           payout={payout}
@@ -265,13 +278,6 @@ export function BreakdownView({
           }
           draft={draft}
         />
-      )}
-      {data && (
-        <p className="breakdown-footnote">
-          Figures count all paid rounds. Final pool, exact assigned weights:{" "}
-          <Exact value={analysis.final.coverage} /> of probability represented,{" "}
-          <Exact value={analysis.final.missing} /> missing.
-        </p>
       )}
     </section>
   );
