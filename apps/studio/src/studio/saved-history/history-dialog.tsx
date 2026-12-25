@@ -234,9 +234,9 @@ export function HistoryDialogBody({
               setComparison(await client.revision(game, id));
             })
           }
-          onFork={(active) =>
+          onFork={(active, trigger) =>
             void doWork(async () => {
-              onOpening();
+              const turn = onOpening(trigger);
               const name =
                 forkTitle.trim() || `${active.name.slice(0, 74)} copy`;
               if (
@@ -256,7 +256,7 @@ export function HistoryDialogBody({
               );
               const copy = await client.load(id);
               onClose();
-              open(copy);
+              open(copy, turn);
             })
           }
         />
@@ -284,7 +284,7 @@ export function HistoryDialogBody({
               },
             })}
           onOpening={onOpening}
-          open={async (id) => {
+          open={async (id, turn) => {
             const copy = await client.load(id);
             draft.finishEdit();
             if (draft.dirty.get() || draft.pending.get())
@@ -292,7 +292,7 @@ export function HistoryDialogBody({
                 "Your copy was created. Save your changes, then open the copy.",
               );
             onClose();
-            open(copy);
+            open(copy, turn);
           }}
         />
       </div>

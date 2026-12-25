@@ -369,16 +369,16 @@ export function SavedHistory({
         type="button"
         className={manageClass}
         disabled={busy || dirty || pending || conflict}
-        onClick={() =>
+        onClick={({ currentTarget }) =>
           void doWork(async () => {
-            onOpening();
+            const turn = onOpening(currentTarget);
             const sig = `duplicate:${gameId}`;
             const receipt = await client.duplicateGame(
               gameId,
               stableLifecycleOpId(sig),
             );
             clearLifecycleRetry(sig);
-            open(await client.load(receipt.gameId));
+            open(await client.load(receipt.gameId), turn);
           })
         }
       >
