@@ -31,6 +31,7 @@ import {
 import {
   clearSavedDraftStorage,
   remember,
+  renaming,
   revisionPreference,
 } from "./helpers";
 import type { Client } from "./helpers";
@@ -58,6 +59,7 @@ export function SavedHistory({
   saved,
   name,
   attach: attachSaved,
+  retitle,
   onOpening,
   open,
   close,
@@ -97,9 +99,9 @@ export function SavedHistory({
   useLayoutEffect(() => {
     latestVersion.current = saved?.version ?? 0;
   }, [saved?.version]);
-  const attach: typeof attachSaved = (next) => {
+  const attach: typeof attachSaved = (next, options) => {
     latestVersion.current = next.version;
-    attachSaved(next);
+    attachSaved(next, options);
   };
   const pending = useStudioValue(draft.pending);
   const history = useStudioValue(draft.history);
@@ -117,6 +119,7 @@ export function SavedHistory({
     saved,
     name,
     attach,
+    retitle,
     close,
     dirty,
     pending,
@@ -184,6 +187,9 @@ export function SavedHistory({
     setChoices([]);
     if (gameId) remember(revisionPreference(owner, gameId), value);
   }
+
+  const renames = useStudioValue(renaming);
+  const renamePending = gameId !== undefined && renames.has(gameId);
 
   useReportDraftConflict(
     conflict || recoveryMode !== null,
@@ -363,7 +369,7 @@ export function SavedHistory({
       <button
         type="button"
         className={manageClass}
-        disabled={busy}
+        disabled={busy || renamePending}
         onClick={rename}
       >
         Rename

@@ -2,8 +2,10 @@ import * as Popover from "@radix-ui/react-popover";
 import {
   createContext,
   use,
+  useEffect,
   useEffectEvent,
   useLayoutEffect,
+  useRef,
   useState,
 } from "react";
 import type { ReactNode } from "react";
@@ -36,6 +38,23 @@ export function useDismissable(open: boolean, close: () => void): boolean {
     onDismiss();
   }, [dismissals, dismissed]);
   return open && !dismissed && !covered;
+}
+
+/** Tells a request's handler whether its surface has closed since. */
+export function useClosed(): () => boolean {
+  const closed = useRef(false);
+  useEffect(() => {
+    closed.current = false;
+    return () => {
+      closed.current = true;
+    };
+  }, []);
+  return () => closed.current;
+}
+
+/** Whether a view has gone, or is hidden behind another. */
+export function isUnseen(node: Element | null): boolean {
+  return !node?.isConnected || node.closest("[hidden], [inert]") !== null;
 }
 
 /** A popover over a draft that keeps its own open state. */

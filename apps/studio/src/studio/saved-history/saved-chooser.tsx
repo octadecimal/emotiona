@@ -7,6 +7,7 @@ import type {
   OwnedEntry,
   StudioGameSummary,
 } from "../../games/client";
+import { useStudioValue } from "../../model/draft";
 import { SharedCard, useSharedRevision } from "./shared-card";
 import type { OwnedGamePage } from "../../games/revision-client";
 import { ArchivedGame, operationId } from "../../games/revision-client";
@@ -16,6 +17,8 @@ import { EmptyState } from "../../stage-kit/empty-state";
 import { ErrorState } from "../../stage-kit/error-state";
 import { FieldError } from "../../stage-kit/field-error";
 import { StrokeIcon } from "../../stage-kit/icons";
+import { isUnseen } from "../../stage-kit/dismissal";
+import { showUnfinished } from "../../stage-kit/toast";
 import { symbolVectors } from "../../showcase/symbol-vectors";
 import { Skeleton } from "../../stage-kit/skeleton";
 import type { ArchivedDraftInfo, BeginOpening } from "../host";
@@ -29,6 +32,8 @@ import {
   dedupeOwnedGames,
   formatTimestamp,
   message,
+  renaming,
+  trackRename,
 } from "./helpers";
 import type { Client, PreviewOpen } from "./helpers";
 import { untilTurnEnds } from "../../model/opening-turn";
@@ -102,6 +107,8 @@ export function SavedChooser({
   const [status, setStatus] = useState("");
   const [pending, setPending] = useState(false);
   const shared = useSharedRevision(client);
+  const renames = useStudioValue(renaming);
+  const home = useRef<HTMLDivElement>(null);
   const [renameTarget, setRenameTarget] = useState<OwnedEntry | null>(null);
   const [archiveTarget, setArchiveTarget] = useState<OwnedEntry | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<{
@@ -320,7 +327,8 @@ export function SavedChooser({
       );
       setStatus(`Archived “${game.title}”.`);
     } catch (err) {
-      if (archiveTarget) setDialogError(message(err));
+      if (isUnseen(home.current)) showUnfinished("Archiving", message(err));
+      else if (archiveTarget) setDialogError(message(err));
       else setError(message(err));
     } finally {
       setPending(false);
@@ -328,6 +336,7 @@ export function SavedChooser({
   }
 
   async function runRename(game: OwnedEntry, nextTitle: string) {
+    if (renaming.get().has(game.gameId)) return;
     const sig = `rename:${game.gameId}:${nextTitle}`;
     const seq = querySeqRef.current;
     const row: HomeGame =
@@ -337,10 +346,8 @@ export function SavedChooser({
     setError("");
     setStatus("");
     try {
-      const receipt = await client.renameGame(
-        game.gameId,
-        nextTitle,
-        stableOpId(sig),
+      const receipt = await trackRename(game.gameId, () =>
+        client.renameGame(game.gameId, nextTitle, stableOpId(sig)),
       );
       clearOpRetry(sig);
       setRenameTarget(null);
@@ -376,7 +383,8 @@ export function SavedChooser({
       }
       setStatus(`Renamed to “${receipt.title}”.`);
     } catch (err) {
-      setDialogError(message(err));
+      if (isUnseen(home.current)) showUnfinished("Renaming", message(err));
+      else setDialogError(message(err));
     } finally {
       setPending(false);
     }
@@ -404,7 +412,8 @@ export function SavedChooser({
       reloadGames();
       setStatus(`Deleted “${target.title}”.`);
     } catch (err) {
-      setDialogError(message(err));
+      if (isUnseen(home.current)) showUnfinished("Deleting", message(err));
+      else setDialogError(message(err));
     } finally {
       setPending(false);
     }
@@ -739,7 +748,10 @@ export function SavedChooser({
                                         type="button"
                                         className="ui-menu-item"
                                         aria-label={`Rename ${game.title}`}
-                                        disabled={rowsBlocked}
+                                        disabled={
+                                          rowsBlocked ||
+                                          renames.has(game.gameId)
+                                        }
                                         onClick={() => {
                                           setDialogError("");
                                           setRenameTarget(game);
@@ -1065,7 +1077,7 @@ export function SavedChooser({
   const start = <Fragment key="start">{startBlock}</Fragment>;
 
   return (
-    <div className="studio-saved-controls studio-saved-browser">
+    <div ref={home} className="studio-saved-controls studio-saved-browser">
       <SharedCard
         key="shared"
         client={client}

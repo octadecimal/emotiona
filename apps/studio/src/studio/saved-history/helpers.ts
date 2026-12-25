@@ -1,3 +1,4 @@
+import { signal } from "../../model/draft";
 import { GamesError } from "../../games/client";
 import type { OwnedEntry } from "../../games/client";
 import type { createRevisionClient } from "../../games/revision-client";
@@ -103,4 +104,20 @@ export function sharedLink(game: string, revision: string) {
   url.searchParams.set("studio-share", game);
   url.searchParams.set("revision", revision);
   return url.href;
+}
+
+// A rename outlasts the menu or list that sent it, so it is tracked out here.
+export const renaming = signal<ReadonlySet<string>>(new Set());
+
+export async function trackRename<T>(
+  gameId: string,
+  send: () => Promise<T>,
+): Promise<T> {
+  const list = (ids: string[]) => renaming.set(new Set(ids));
+  list([...renaming.get(), gameId]);
+  try {
+    return await send();
+  } finally {
+    list([...renaming.get()].filter((id) => id !== gameId));
+  }
 }

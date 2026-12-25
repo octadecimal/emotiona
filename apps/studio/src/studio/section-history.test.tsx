@@ -1,4 +1,11 @@
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import type { SavedDraft } from "../games/revision-client";
@@ -615,6 +622,30 @@ it("catches up after the browser refuses an entry", async () => {
   expect(query()).toEqual(["game", "paylines", null]);
   await go(-1);
   await heading("Reels");
+});
+
+it("leaves focus where the member has moved it after Back", async () => {
+  show();
+  await start();
+  await section("Reels");
+  await act(
+    () =>
+      new Promise<void>((resolve) => {
+        window.addEventListener("popstate", () => resolve(), { once: true });
+        window.history.back();
+      }),
+  );
+  // Nothing may wait here: Studio moves focus again two timers later.
+  expect(
+    screen.getByRole("heading", { level: 1, name: "Overview" }),
+  ).toHaveFocus();
+  const theme = screen.getByRole("button", { name: "Theme" });
+  act(() => {
+    fireEvent.keyDown(document.activeElement!, { key: "Tab" });
+    theme.focus();
+  });
+  await settle();
+  expect(theme).toHaveFocus();
 });
 
 it("ignores a popstate that moves nothing", async () => {

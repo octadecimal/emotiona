@@ -159,7 +159,10 @@ export interface PreviewHistoryProps<Draft> {
   draft: StudioDraft<Draft>;
   saved: SavedDraft<Draft> | undefined;
   name: string;
-  attach: (saved: SavedDraft<Draft>) => void;
+  /** `keepTitle` leaves the open game's name, which a save never changes. */
+  attach: (saved: SavedDraft<Draft>, options?: { keepTitle: boolean }) => void;
+  /** Renames the open game, if it is this one. Its saved draft stays. */
+  retitle: (gameId: string, title: string) => void;
   onOpening: BeginOpening;
   open: (saved: SavedDraft<Draft>, turn: AbortSignal) => void;
   close: () => void;
@@ -1247,17 +1250,37 @@ export function StudioHost<Draft>({
                         draft={opened.draft}
                         name={opened.source.name}
                         saved={opened.saved}
-                        attach={(saved) => {
+                        attach={(saved, options) => {
+                          setOpened((current) => {
+                            if (current?.id !== opened.id) return current;
+                            // Read here: a rename may not have rendered yet.
+                            const title =
+                              options?.keepTitle &&
+                              current.saved?.id === saved.id
+                                ? current.saved.title
+                                : saved.title;
+                            return {
+                              ...current,
+                              saved: { ...saved, title },
+                              source: {
+                                ...current.source,
+                                id: saved.id,
+                                name: title,
+                                label: title,
+                              },
+                            };
+                          });
+                        }}
+                        retitle={(gameId, title) => {
                           setOpened((current) =>
-                            current?.id === opened.id
+                            current?.saved?.id === gameId
                               ? {
                                   ...current,
-                                  saved,
+                                  saved: { ...current.saved, title },
                                   source: {
                                     ...current.source,
-                                    id: saved.id,
-                                    name: saved.title,
-                                    label: saved.title,
+                                    name: title,
+                                    label: title,
                                   },
                                 }
                               : current,

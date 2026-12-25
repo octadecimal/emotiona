@@ -5,6 +5,8 @@ import type { StudioDraft } from "../model/draft";
 import type { LinesDraft } from "../model/lines-draft";
 import { orchardLines } from "../model/lines-starter";
 import { untilTurnEnds } from "../model/opening-turn";
+import { useClosed } from "../stage-kit/dismissal";
+import { showUnfinished } from "../stage-kit/toast";
 import { encodeEditor, operationId } from "../games/revision-client";
 import { maxImportBytes, tableHeaders } from "./input";
 import {
@@ -159,6 +161,7 @@ function LibraryPanel({
   const [error, setError] = useState("");
   const [status, setStatus] = useState("");
   const busyRef = useRef(false);
+  const closed = useClosed();
   const retry = useRef<{ key: string; id: string } | undefined>(undefined);
   const reportBusy = useRef(onBusyChange);
   reportBusy.current = onBusyChange;
@@ -184,7 +187,11 @@ function LibraryPanel({
     return () => controller.abort();
   }, [client]);
 
-  async function action(work: () => void | Promise<void>) {
+  /** `saving` names work to report if it fails after the library closes. */
+  async function action(
+    work: () => void | Promise<void>,
+    saving?: "Saving the template" | "Removing the template",
+  ) {
     if (busyRef.current) return;
     busyRef.current = true;
     setBusy(true);
@@ -193,11 +200,12 @@ function LibraryPanel({
     try {
       await work();
     } catch (error) {
-      setError(
+      const reason =
         error instanceof Error
           ? error.message
-          : "Could not complete the library action.",
-      );
+          : "Could not complete the library action.";
+      if (saving && closed()) showUnfinished(saving, reason);
+      else setError(reason);
     } finally {
       setBusy(false);
       busyRef.current = false;
@@ -241,6 +249,17 @@ function LibraryPanel({
     }
   }
 
+  /** The templates, or nothing if a closed library couldn't read them. */
+  async function refreshedList() {
+    try {
+      return await client.list();
+    } catch (error) {
+      // The change was made, so there is nothing to report.
+      if (!closed()) throw error;
+      return undefined;
+    }
+  }
+
   async function saveTemplate(revision?: LibraryRevision) {
     const title = (revision?.title ?? templateName).trim();
     const source = revision?.revisionId ?? (current && encodeEditor(current));
@@ -258,7 +277,10 @@ function LibraryPanel({
       }
       throw error;
     }
-    const entries = await client.list();
+    // Saved. A list nobody sees needn't refresh, or report that it couldn't.
+    if (closed()) return;
+    const entries = await refreshedList();
+    if (!entries) return;
     retry.current = undefined;
     setTemplates(entries);
     setSelected(id);
@@ -288,7 +310,7 @@ function LibraryPanel({
           <button
             type="button"
             disabled={blocked || !templateName.trim()}
-            onClick={() => void action(saveTemplate)}
+            onClick={() => void action(saveTemplate, "Saving the template")}
           >
             Save draft as template
           </button>
@@ -305,7 +327,9 @@ function LibraryPanel({
         <button
           type="button"
           disabled={busy}
-          onClick={() => void action(() => saveTemplate(shared))}
+          onClick={() =>
+            void action(() => saveTemplate(shared), "Saving the template")
+          }
         >
           Save shared revision as template
         </button>
@@ -518,11 +542,14 @@ function LibraryPanel({
                 else if ("templateId" in source)
                   void action(async () => {
                     await client.remove(source.templateId);
-                    setTemplates(await client.list());
+                    if (closed()) return;
+                    const entries = await refreshedList();
+                    if (!entries) return;
+                    setTemplates(entries);
                     setSelected("");
                     show();
                     setStatus("Template removed");
-                  });
+                  }, "Removing the template");
               }}
             >
               {remove ? "Confirm template removal" : "Remove template"}

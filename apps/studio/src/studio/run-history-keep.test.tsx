@@ -8,6 +8,7 @@ import {
 } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { orchardLines } from "../model/lines-starter";
+import { resetToasts, ToastHost } from "../stage-kit/toast";
 import { RunHistory } from "./run-history";
 
 const selection = vi.hoisted((): { value: unknown } => ({ value: null }));
@@ -17,6 +18,7 @@ vi.mock("../runs/selection", () => ({
 
 afterEach(() => {
   cleanup();
+  resetToasts();
   vi.unstubAllGlobals();
 });
 
@@ -125,6 +127,41 @@ it("reports busy while a result is being kept", async () => {
   await settle();
   expect(onBusyChange).toHaveBeenLastCalledWith(false);
 });
+
+it.each([
+  ["keeping", false, /^Keep /, "Keeping"],
+  ["releasing", true, /^Release /, "Releasing"],
+])(
+  "says when %s a result failed after the list closed",
+  async (_name, bookmarked, button, action) => {
+    selection.value = null;
+    let fail = () => {};
+    vi.stubGlobal("fetch", (url: string) =>
+      url.endsWith("/bookmark")
+        ? new Promise<Response>((done) => {
+            fail = () => done(new Response(null, { status: 500 }));
+          })
+        : Promise.resolve(
+            Response.json({
+              ...body,
+              runs: [{ ...body.runs[0], bookmarked }],
+            }),
+          ),
+    );
+    render(<ToastHost />);
+    const result = render(view("owner"));
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: button }));
+    // Without the server's time, a release asks first.
+    if (bookmarked)
+      fireEvent.click(screen.getByRole("button", { name: "Delete result" }));
+    await settle();
+    result.unmount();
+    fail();
+    await settle();
+    screen.getByText(`${action} the result didn’t finish. Try again.`);
+  },
+);
 
 it("draws no list when there are no runs", async () => {
   selection.value = null;
