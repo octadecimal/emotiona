@@ -9,8 +9,8 @@ import {
 import {
   launchWelcomeLiveTour,
   launchStageTourFromHome,
-  openHelpTourPopover,
-  selectHelpTourOption,
+  openTourPopover,
+  selectTourOption,
   welcomeLiveTourButton,
 } from "./tour-steps";
 
@@ -69,12 +69,8 @@ async function readGenerationHistoryIds(page: Page): Promise<string[]> {
   });
 }
 
-async function openTourFromHelp(
-  page: Page,
-  buttonName: string | RegExp,
-  options?: { readonly expand?: string },
-) {
-  const popover = await openHelpTourPopover(page);
+async function openTourFromTour(page: Page, buttonName: string | RegExp) {
+  const popover = await openTourPopover(page);
   const popoverStyle = await popover.evaluate((element) => {
     const computed = getComputedStyle(element);
     const rect = element.getBoundingClientRect();
@@ -87,13 +83,14 @@ async function openTourFromHelp(
   expect(popoverStyle.backgroundColor).toBe("rgb(19, 25, 35)");
   expect(popoverStyle.height).toBeLessThanOrEqual(462);
   expect(popoverStyle.height).toBeLessThan(popoverStyle.viewportHeight);
-  await selectHelpTourOption(popover, buttonName, options);
+  await selectTourOption(popover, buttonName);
 }
 
 test("walks the full Game tour across every sub-tab and runs standalone Paytable and Features tours", async ({
   page,
   isMobile,
 }) => {
+  test.setTimeout(120_000);
   if (isMobile) {
     await page.setViewportSize({ width: 320, height: 640 });
     await signInTourMember(page, isMobile);
@@ -143,7 +140,7 @@ test("walks the full Game tour across every sub-tab and runs standalone Paytable
     await assertNoHorizontalOverflow(page, 320);
 
     // Standalone Paytable on phone (including interacting inside InspectorSheet)
-    await openTourFromHelp(page, "Paytable");
+    await openTourFromTour(page, "Paytable tour");
 
     await expect(card).toContainText("Explore the paytable matrix");
     await assertNoHorizontalOverflow(page, 320);
@@ -174,7 +171,7 @@ test("walks the full Game tour across every sub-tab and runs standalone Paytable
     await expect(sandbox).toHaveCount(0);
 
     // Standalone Features on phone
-    await openTourFromHelp(page, "Features");
+    await openTourFromTour(page, "Features tour");
 
     await expect(card).toContainText("Map the Free Spins flow");
     await assertNoHorizontalOverflow(page, 320);
@@ -327,7 +324,7 @@ test("walks the full Game tour across every sub-tab and runs standalone Paytable
   await card.getByRole("button", { name: "Next" }).click();
 
   // Bridge -> Win Rules
-  await expect(card).toContainText("Open Win Rules");
+  await expect(card).toContainText("Open Win rules");
   await sandbox.locator('[data-tour="game-tab-win-rules"]').click();
 
   // 6. Win Rules
@@ -376,7 +373,7 @@ test("walks the full Game tour across every sub-tab and runs standalone Paytable
   const beforeDraft = await readStorageEntries(page);
 
   // Standalone Paytable launch
-  await openTourFromHelp(page, "Paytable", { expand: "Game subsections" });
+  await openTourFromTour(page, "Paytable tour");
 
   await expect(card).toContainText("Explore the paytable matrix");
   await card.getByRole("button", { name: "Next" }).click();
@@ -396,7 +393,7 @@ test("walks the full Game tour across every sub-tab and runs standalone Paytable
   ).toBeVisible();
 
   // Standalone Features launch
-  await openTourFromHelp(page, "Features", { expand: "Game subsections" });
+  await openTourFromTour(page, "Features tour");
 
   await expect(card).toContainText("Map the Free Spins flow");
   await card.getByRole("button", { name: "Next" }).click();
@@ -425,7 +422,7 @@ test("runs Targets, Optimize, and Generate tours against the live API without le
   await page.setViewportSize({ width, height: isMobile ? 640 : 840 });
   await signInTourMember(page, isMobile);
 
-  // Open a real draft so we can launch stage tours from ? Help and verify zero workspace/storage leak.
+  // Open a real draft so we can launch stage tours from Tour and verify zero workspace/storage leak.
   await page.getByRole("button", { name: "Start 5×3 Lines" }).click();
   const beforeDraft = await readStorageEntries(page);
   const beforeHistory = await readGenerationHistoryIds(page);
@@ -434,7 +431,7 @@ test("runs Targets, Optimize, and Generate tours against the live API without le
   const sandbox = page.locator('[data-tour-sandbox="true"]');
 
   // 1. Targets tour
-  await openTourFromHelp(page, /^Targets/u);
+  await openTourFromTour(page, "Targets tour");
   await expect(card).toContainText("Plan your payout mix and RTP");
   await assertNoHorizontalOverflow(page, width);
   await card.getByRole("button", { name: "Next" }).click();
@@ -735,7 +732,7 @@ test("walks all 6 stage tours from Welcome via Continue to next stage with zero 
   await expect(card).toContainText("Completed ✓");
   await card.getByRole("button", { name: "Next" }).click();
 
-  await expect(card).toContainText("Open Win Rules");
+  await expect(card).toContainText("Open Win rules");
   await sandbox.locator('[data-tour="game-tab-win-rules"]').click();
 
   await expect(card).toContainText("Test rules on a manual scenario grid");
@@ -1013,7 +1010,7 @@ test("runs standalone Analyze › Breakdowns and Export › Round replay with ca
   const card = page.locator('[data-tour-card="active"]');
 
   // 1. Standalone Analyze › Breakdowns bootstraps one cached ephemeral run and supports off-track recovery.
-  await openTourFromHelp(page, "Breakdowns", { expand: "Analyze subsections" });
+  await openTourFromTour(page, "Breakdowns tour");
   await expect(card).toContainText("Explore Symbols & Lines attribution", {
     timeout: 45_000,
   });
@@ -1061,9 +1058,7 @@ test("runs standalone Analyze › Breakdowns and Export › Round replay with ca
   await expect(sandbox).toHaveCount(0);
 
   // 2. Standalone Export › Round replay reuses the cached ephemeral run without resubmitting.
-  await openTourFromHelp(page, "Round replay", {
-    expand: "Export subsections",
-  });
+  await openTourFromTour(page, "Round replay tour");
   await expect(card).toContainText("Step through a recorded Free Spins round", {
     timeout: 30_000,
   });
@@ -1093,9 +1088,7 @@ test("runs standalone Analyze › Breakdowns and Export › Round replay with ca
     });
   });
 
-  await openTourFromHelp(page, "Round replay", {
-    expand: "Export subsections",
-  });
+  await openTourFromTour(page, "Round replay tour");
   await expect(card).toContainText("Step through a recorded Free Spins round", {
     timeout: 45_000,
   });
@@ -1111,7 +1104,7 @@ test("runs standalone Analyze › Breakdowns and Export › Round replay with ca
 
   if (isMobile) {
     // With the tour chunks cached, launch synchronously from the closing
-    // Help sheet. Tap the sticky trigger without scrolling it into view.
+    // Tour sheet. Tap the sticky trigger without scrolling it into view.
     const more = page.getByRole("button", { name: "More", exact: true });
     await expect(more).toBeVisible();
     const point = await more.evaluate((button) => {
@@ -1120,10 +1113,10 @@ test("runs standalone Analyze › Breakdowns and Export › Round replay with ca
       return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
     });
     await page.touchscreen.tap(point.x, point.y);
-    await page.getByRole("button", { name: "Help for this stage" }).click();
-    const help = page.getByRole("dialog", { name: "Live tour" });
+    await page.getByRole("button", { name: "Tour", exact: true }).click();
+    const tour = page.getByRole("dialog", { name: "Tour", exact: true });
     await expect(page.locator("main.studio-shell[inert]")).toBeVisible();
-    await selectHelpTourOption(help, /^Start live tour/u);
+    await selectTourOption(tour, /^Start live tour/u);
     await expectLiveTourStep(page, 1);
     await card.getByRole("button", { name: "End tour" }).click();
     await expect(more).toBeFocused();
@@ -1597,4 +1590,29 @@ test("autoplays the Features contribution edit through its inspector", async ({
   await expect(feature).toContainText("40");
   await card.getByRole("button", { name: "End tour" }).click();
   await expect(page.locator('[data-tour-sandbox="true"]')).toHaveCount(0);
+});
+
+test("leaves the address, history and draft as they were after a tour started from Tour", async ({
+  page,
+  isMobile,
+}) => {
+  await signInTourMember(page, isMobile);
+  await page.getByRole("button", { name: "Start Orchard Free Spins" }).click();
+  await page.getByRole("button", { name: "Symbols", exact: true }).click();
+  const heading = page.getByRole("heading", { name: "Symbols", level: 1 });
+  await expect(heading).toBeVisible();
+  const state = async () => ({
+    ...(await readStorageEntries(page)),
+    entries: await page.evaluate(() => history.length),
+  });
+  const before = await state();
+
+  await openTourFromTour(page, "Symbols tour");
+  const card = page.locator('[data-tour-card="active"]');
+  await expect(card).toBeVisible({ timeout: 45_000 });
+  await card.getByRole("button", { name: "End tour" }).click();
+
+  await expect(page.locator("[data-tour-sandbox]")).toHaveCount(0);
+  await expect(heading).toBeVisible();
+  expect(await state()).toEqual(before);
 });

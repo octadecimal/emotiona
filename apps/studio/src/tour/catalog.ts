@@ -658,7 +658,7 @@ export function compileTour(
         target: "body",
         placement: "center",
         title: "You’ve completed the full tour",
-        body: "You walked end-to-end through Game, Targets, Optimize, Generate, Analyze, and Export inside an isolated Orchard Free Spins sandbox. Choose where you’d like to go next, or reopen any section anytime from the ? Help menu.",
+        body: "You walked end-to-end through Game, Targets, Optimize, Generate, Analyze, and Export inside an isolated Orchard Free Spins sandbox. Choose where you’d like to go next, or reopen any section anytime from Tour.",
         entry: wrapupEntry,
         before: async (ctx, signal) => {
           await ctx.closeSheet?.(signal);

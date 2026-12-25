@@ -265,6 +265,12 @@ A 2px `--color-foreground` outline marks the target against a 60% dim layer. The
 
 Use a 3px mint line for step progress. The live tour puts the stage and step in the eyebrow and the remaining time beside Pause. Next is the only filled action during playback. End tour stays quiet. Reduced motion starts paused and hides the virtual cursor.
 
+### Tour entry
+
+Tour is a quiet button with the live tour’s cursor and the word “Tour”, before the avatar. Below 1100px the word hides, the accessible name stays and it is a 32px icon button. Jump to drops its “Ctrl K” key when a crowded bar leaves no room for it. The phone account bar shows it as a 44px icon button, and in a game it is a row in More.
+
+It opens a 312px popover, or a sheet on phones, holding in order: the live tour, End tour while a tour runs, the notice for an unapplied edit, the tour for this section or stage, and All tours, a disclosure that is closed on each opening. Its launchers are secondary or menu rows, never mint, because the page keeps its one primary action. The popover sits 12px from the window’s right edge and 8px under the button, or under the lowest action button it would cover, and opening All tours never moves it.
+
 ### Fields
 
 - **Text and number:** `--control-height`, well fill, strong outline, radius 8, side padding 10px, 550.

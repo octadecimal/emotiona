@@ -231,40 +231,36 @@ it("guides the feature example through optional fitting with stage-aware tour he
   await user.click(
     screen.getByRole("button", { name: "Start Pocket Free Spins" }),
   );
-  async function readHelp(stage: string, subsection?: string) {
-    const trigger = screen.getByRole("button", { name: "Help" });
+  async function readTour(offered: string) {
+    const trigger = screen.getByRole("button", { name: "Tour" });
     trigger.focus();
     await user.keyboard("{Enter}");
-    const dialog = screen.getByRole("dialog", { name: "Live tour" });
+    const dialog = screen.getByRole("dialog", { name: "Tour" });
     expect(dialog).toBeVisible();
-    const current = within(dialog).getByRole("button", {
-      name: new RegExp(`^${stage}\\s+Current$`, "u"),
-    });
-    expect(current).toHaveAttribute("aria-current", "location");
-    if (subsection) {
-      expect(
-        within(dialog).getByRole("button", {
-          name: new RegExp(`^${subsection}`, "u"),
-        }),
-      ).toBeVisible();
-    }
+    expect(
+      within(dialog).getByRole("button", { name: `Start ${offered} tour` }),
+    ).toBeEnabled();
+    await user.click(within(dialog).getByRole("button", { name: "All tours" }));
+    expect(
+      within(dialog).getByRole("button", { name: `${offered} tour Current` }),
+    ).toHaveAttribute("aria-current", "location");
     await user.keyboard("{Escape}");
     expect(dialog).not.toBeInTheDocument();
     expect(trigger).toHaveFocus();
   }
 
-  await readHelp("Game", "Overview");
+  await readTour("Overview");
   await user.click(screen.getByRole("button", { name: "Continue to Targets" }));
-  await readHelp("Targets");
+  await readTour("Targets");
   expect(
     screen.getByRole("button", { name: "Continue to Generate" }),
   ).toBeEnabled();
   await user.click(screen.getByRole("button", { name: /^Optimize$/u }));
-  await readHelp("Optimize");
+  await readTour("Optimize");
   await user.click(screen.getByRole("button", { name: "Skip to Generate" }));
-  await readHelp("Generate");
+  await readTour("Generate");
   for (const [stage, subsection, heading] of [
-    ["Analyze", "Results", "Parameter sweep"],
+    ["Analyze", "Experiments", "Parameter sweep"],
     ["Export", "Readiness", "Readiness"],
   ] as const) {
     screen.getByRole("button", { name: stage }).focus();
@@ -272,7 +268,7 @@ it("guides the feature example through optional fitting with stage-aware tour he
     expect(
       screen.getByRole("heading", { name: heading, level: 1 }),
     ).toHaveFocus();
-    await readHelp(stage, subsection);
+    await readTour(subsection);
   }
 });
 

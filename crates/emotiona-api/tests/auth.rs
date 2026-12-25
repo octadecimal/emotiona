@@ -950,6 +950,8 @@ async fn install_files_are_public_without_exposing_other_files() {
         ("manifest.webmanifest", "manifest bytes"),
         ("emotiona-192.png", "192 bytes"),
         ("emotiona-512.png", "512 bytes"),
+        ("emotiona-maskable-512.png", "maskable bytes"),
+        ("emotiona-touch-192.png", "touch bytes"),
     ] {
         std::fs::write(dir.join(path), body).unwrap();
     }
@@ -962,6 +964,8 @@ async fn install_files_are_public_without_exposing_other_files() {
         ),
         ("/emotiona-192.png", "192 bytes", "image/png"),
         ("/emotiona-512.png", "512 bytes", "image/png"),
+        ("/emotiona-maskable-512.png", "maskable bytes", "image/png"),
+        ("/emotiona-touch-192.png", "touch bytes", "image/png"),
     ] {
         for method in [Method::GET, Method::HEAD] {
             let reply = get_as(&router, method.clone(), path, None).await;
