@@ -28,7 +28,7 @@ The owner confirmed every decision on Dec 19, 2026. Decisions 1 to 16 approve th
 
 1. Desktop navigation moves to a 216px left rail that collapses to 56px, with stage state and nested sections. The phone gets a bottom stage bar and a scrolling section strip.
 2. The landscape band leaves the stages. The art stays at the product's edges: sign-in, Home's tour card and the verifier.
-3. Home leads with saved games, a still tour card and templates. The animated carousel is on sign-in only, with all five slides as animated scenes: reels spin to a win, the payout mix rebalances, a DNA helix turns over mutating genes, seeds drop into vessels, and checks draw their ticks. This is the final form after two amendments.
+3. Home leads with saved games, a still tour card and templates. The animated carousel is on sign-in only, with all five slides as animated scenes: reels spin to a win, the payout mix rebalances, a DNA helix turns over mutating genes, seeds drop into vessels, and checks draw their ticks. This is the final form after two amendments. [Desktop UX Decision 13](studio-desktop-ux.md#decisions) adds one exception (Dec 24, 2026): in a library confirmed to be empty, templates and the tour card come first.
 4. Mint is removed from the data palette. The bucket ramp is `#64748a`, `#5ebef2`, `#a18aff`, `#ed91ce`, `#ffbd7d`.
 5. The phone gets a 12px type floor and 44px controls.
 6. Analyze and Export lock until a generation result exists, with a tooltip that names the missing step. Refined by Decision 24.

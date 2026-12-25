@@ -38,6 +38,8 @@ The linked Draft 1 files preserve the exact review copies, including their origi
 10. **Wording needs no mockup** (Dec 23, 2026). Wording-only fixes skip the mockup gate. Layout changes keep it, including the Export verdict and sharing.
 11. **Pre-save runs follow their game** (Dec 23, 2026). Deleting a game also deletes the runs its first save linked. This replaces the delete dialog’s promise that they stay.
 12. **Leaving before the first save** (Dec 23, 2026). Leaving for Home before the first save ends the draft’s claim to its runs. They stay selectable as account runs until they expire.
+13. **Home for an empty library** (Dec 24, 2026, chosen under the owner’s Dec 23 delegation). When the saved-games list has loaded and holds no active or archived games, templates and the tour come first. Every other state, including loading and failure, keeps saved games first. This amends redesign Decision 3 for confirmed empty libraries only. Leading with templates for everyone was rejected because returning designers come to reopen a game, and leading with an empty list was rejected because it offers nothing to open.
+14. **Overview stays, with one Game summary** (Dec 24, 2026, chosen under the owner’s Dec 23 delegation). Overview keeps its landing and themed grid, and one shared summary replaces its section list. Removing Overview was rejected because the landing, the tours and saved links depend on it. The rail footer is the one persistent place for the target RTP and hit rate, open or collapsed, so the rail’s Targets percentage and the summary’s two cards go. The symbol bar is labelled as a share of weight, which is what it draws. Actual reel stops appear beside it in words.
 
 ## Choices and scope
 
@@ -260,31 +262,135 @@ Rules:
 
 ### Slice 12: Home for new and returning designers
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
-- **Gates:** Owner approves the empty and populated Home mockup and the exception to saved-games-first ordering.
+
+Picked for a build by the user on Dec 24, 2026. The user delegated the gated choices on Dec 23, 2026, and [Decision 13](#decisions) records them. The [Home mockup](mockups/studio-desktop-ux/12.html) is the result; its games and dates are sample data.
+
+Order:
+
+- A library is confirmed empty when the saved-games list has loaded without an error and reports no active and no archived games. Only then does Home show the start block, Personal library and footer, in that order.
+- Every other state shows saved games at the full 1120px, Personal library, the start block and the footer. That includes loading, a failed load, no search matches, no active games and no archived games. The shared-game card and the archived-link card stay first, unchanged.
+- DOM order always matches the visual order. Do not reorder with CSS `order`, because Tab would then jump around the page.
+- Once confirmed, an empty library stays confirmed through later refreshes and failed refreshes, until a response reports a game. An error then shows above the start block. Loading keeps the saved-games-first order, so the start block never jumps from the top to the bottom.
+- Deleting the last game empties the library. After the dialog closes, move focus to the “Your games” heading.
+
+Heading:
+
+- The subtitle for a confirmed empty library is “No saved games yet. Start from a template, or watch the live tour.” It also shows on phones and replaces the large empty panel. With active games, today’s sentence stays. Otherwise it reads “Pick up where you left off, or start from a template.”
+- “Reopen draft” keeps its name, icon and behavior and moves beside New game as a secondary button. On phones it is a full-width row under the heading.
+- Replace both “Verify an archive offline” links with one in the footer at every width, with a 44px target on phones.
+- The “Development” label becomes a button with the same text. It opens a small popover: “Development build”, then “This copy was built from source, so it has no version number or changelog.” Escape closes it and returns focus. Released builds keep their changelog button. The same `ReleaseVersion` also appears in the account menu, the phone More sheet and `AccountTopBar`. Its content therefore needs `data-studio-dialog=""`, so those menus do not treat a click in it as outside, and the same z-index as the help popover (165), above their 41. In all of them, Escape and an outside click inside the menu close only the popover.
+
+Start block, in `HomeTemplates` and `HomeTourCard`:
+
+- The heading is “Start from a template”, followed by “Opens a new draft. Save it to keep your changes.” `HomeTemplates` stays a `section` named “Templates” that holds only its heading and the eight `studio-home-template` buttons. Each keeps `aria-label={source.label}`, such as “Start 5×3 Lines”, and its description as `aria-description`. The tour card is a sibling, outside that region.
+- On desktop, templates fill two columns and four rows, with the still tour card 340px wide at the right and as tall as the list. At 1039px and below, the tour goes under the templates. Templates come first in the DOM at every width.
+- Each template shows an 80px static 5×3 grid, its title, its kind as plain muted text and its description. The grid is `aria-hidden` and shows the first three stops of each reel in the template’s own art. The kind replaces the `studio-home-chip` in `HomeTemplates`, which looked like a control. Remove that chip and the `.studio-home-template .studio-home-chip` rule only. The saved games’ Draft, Generated and Archived chips use the same class and keep it. Hover raises the background and strengthens the border, and focus uses the shared ring.
+- At 760px and below, templates are 56px tiles in two columns with an 8px gap. A tile shows the grid’s middle row, the kind and the title. The visible description is hidden, and `aria-description` still carries it. At 320×640, Start live tour and Quick start both stay in view without scrolling, as the [live tour plan](welcome-live-tour.md) requires.
+
+Saved games, in `saved-chooser.tsx`:
+
+- Today a load error appears below Personal library, while the heading still says “Games you save appear here.” Move it to where the list is, as an `ErrorState` with the title “Your saved games didn’t load”, the description “Nothing was changed. Check your connection and try again.”, Try again, and `details={loadError}`, which adds Copy details. There are three cases:
+  - **First load:** the error replaces the list, with no toolbar.
+  - **Refresh or search in the same scope:** the rows stay and the error shows above them, below the toolbar.
+  - **Switching between Active and Archived:** clear the other scope’s rows, as today. Keep the toolbar and show the error in place of the list.
+- An error never appears beside an empty message, as today. The first load shows skeleton rows in the list’s place, without the toolbar.
+- Delete the `studio-home-open-cue` element. The stretched name button still opens the game and keeps its accessible name.
+- Hovering a row uses `--color-row-hover`. The name underlines only while the open button, not Actions, is hovered. Keyboard focus on the open button draws a 2px inset ring around the whole row. Long names clamp to two lines on desktop and end in an ellipsis on phones.
+- Actions stays a `Popover` whose entries keep their button roles, names and disabled conditions. Style it with `ui-menu` and `ui-menu-item`, left-aligned: the visibility line first (with kind and target RTP on phones), then the actions, a hairline, and “Delete” or “Delete permanently” in the danger color. The popover renders outside `.studio-preview`, so its styles must not depend on that parent. Items are 44px on phones. The confirmation dialogs stay.
+- Search sits at the right of the toolbar, at most 352px wide. Columns, filters, sorting, pagination and the Draft and Generated states stay as redesign Decisions 23 and 26 set them.
+
+Personal library is a bordered disclosure, 48px tall and 56px on phones, with a chevron and the muted text “Your own templates and imports”, which phones hide. Keep “Personal library” in its own element so exact text lookups still find it. Scope the style to Home. The game menu’s Personal library dialog and everything inside the disclosure stay.
 
 **Outcome** J5, X1 Home ([01-home-full](evidence/studio-desktop-ux/shots/01-home-full.png), [74-home-saved](evidence/studio-desktop-ux/shots/74-home-saved.png), [74-home-actions](evidence/studio-desktop-ux/shots/74-home-actions.png), [75-library](evidence/studio-desktop-ux/shots/75-library.png)). Templates lead when the library is empty. Returning designers have room to find and manage games.
 
-**Changes for members** Amend redesign Decision 3 only for confirmed empty libraries. Keep the still tour card out of the table’s way and retain columns and draft/generated states under Decisions 23 and 26. Show small static grid previews, clear hover/focus and passive kind labels. Move offline verification to the footer, explain the Development build label, and style Personal library as a disclosure.
+**Changes for members** Change `studio/host.tsx`, `studio/home.tsx`, `studio/home.css`, `saved-history/saved-chooser.tsx`, `saved-history.css`, `release-history/release-version.tsx` and the styles for `library/library.tsx`. `SavedChooser` owns the shared-game card, the archived-link card and Personal library, so it also places the start block:
 
-In `studio/saved-history/saved-chooser.tsx`, preserve the existing stretched name button over the editable row, add clear row hover and focus and keep Actions independently clickable. Remove only the redundant `aria-hidden` Open cue and retain the button’s accessible name. Use menu items and danger styling for permanent deletion.
+- `host.tsx` builds the start block (templates, then the tour card) and passes it to `SavedChooser` as a `startBlock` slot. Without a `SavedChooser`, the host renders it directly under the heading.
+- `SavedChooser` renders the two cards, then either the list, Personal library and the slot, or, for a confirmed empty library, the slot and Personal library. Give these siblings stable React keys.
+- Its outer element becomes a plain `div` that keeps today’s classes. One `section` named “Saved games” holds only the toolbar, list, status and errors, and replaces both nested regions, “Saved games” and “Saved Lines drafts”. Leave it out when it would be empty. Update the `.studio-saved-browser >` child rules to match, and check that saved-list styles do not reach the start block.
+- Replace `onActiveCount` with `onCounts`, called with the active and archived counts of each successful response. The host uses it for the subtitle and for focus after the last delete.
 
-**Verify** In `welcome`, `release-history.spec.ts` and `saved-game-lifecycle.spec.ts`, distinguish empty, loading, failure, filtered, archived and populated states. Check long names, pagination, unavailable saves and keyboard row actions. Actions never open the game. Keep tour, library, verifier and changelog reachable.
+Add `readonly preview?: readonly { readonly icon: string; readonly color: string }[]` to `StudioSource` in `model/registry.ts`, and draw it with `SymbolGlyph`. It holds 15 items in row-major order: stop 0 of reels 1 to 5, then stop 1, then stop 2. On phones, items 6 to 10 are the middle row. Fill it in `production.ts` from the starters it already imports, so Home downloads nothing extra. A source without one shows no grid.
+
+Update the Home, menu and Home-exception text in the [style guide](../studio-design/style-guide.md). Leave the names and wording from slice 32, the tour’s behavior and the sign-in carousel alone. Slice 24a owns the help launcher.
+
+**Verify**
+
+- In `saved-history.test.tsx`, cover every mockup state: empty, loading, failed load, failed refresh, failed switch to Archived, populated, filtered, no matches, archived and archived only. Check where the error appears in each of the three failure cases and that Try again recovers. The scope-switch and same-scope search tests assert that the alert contains “Could not load saved games.” Change both to “Your saved games didn’t load” and check that Copy details copies the server’s message. Check that only a confirmed empty library changes the order, that a shared-game link opened with an empty library shows its card above the templates, and that focus reaches the heading after the last game is deleted.
+- In `studio-welcome.spec.ts`, update the template rows to four at every width and replace the `.studio-home-chip` lookup with the kind text. Keep the `welcome-live-tour` target and the live tour in view at 320×640, and check Quick start there too. Check that 1920×955 needs no vertical scroll when empty and with two saved games.
+- Update `production.test.tsx`, `new-game.test.tsx`, `draft-runs.test.tsx`, `release-version.test.tsx`, `release-history.test.tsx` and `gate.test.tsx` for the moved and restyled controls. In `gate.test.tsx`, open the Development popover from Home and from the account menu, and check that clicking inside it and pressing Escape leave the menu open. Check the same in the phone More sheet.
+- Change the region name “Saved Lines drafts” to “Saved games” in `release-history.spec.ts`, `saved-game-lifecycle.spec.ts`, `studio-paths-preview.spec.ts`, `studio-visual-kit.spec.ts` and `studio-wager-modes.spec.ts`. The loading check in `release-history.spec.ts` would otherwise pass without testing anything.
+- In `saved-game-lifecycle.spec.ts` and `release-history.spec.ts`, check long names, pagination, unavailable saves, and Enter on a row and on Actions. Actions never open the game. Keep the tour, library, verifier and changelog reachable, and run `studio-library.spec.ts` and the live tour specs.
+- Compare each mockup state at 1440×900 and 390px, and check 1280×720 for the Actions menu and the first template row.
 
 ### Slice 13: Game overview, summaries and symbols
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
-- **Gates:** Owner chooses summary or removal for Overview and approves the summary, figure placement and symbol guidance mockup.
+
+Picked for a build by the user on Dec 24, 2026. The user delegated the gated choices on Dec 23, 2026, and [Decision 14](#decisions) records them. The [overview and symbols mockup](mockups/studio-desktop-ux/13.html) is the result; its figures and art are sample data.
+
+Game summary:
+
+- Overview stays the Game landing, with its themed grid, Shuffle and tour targets unchanged. Replace the list of links that repeats the rail’s sections, and the separate `GameSummary`, with one shared Game summary. The inspector shows it on Overview, on Symbols with nothing selected, and wherever `GameSummary` appears today. Phones show it on Overview, in place of the link list, and in the Inspector sheet when nothing is selected. It calls `usePhoneLayout()` itself, so both phone places match.
+- It starts with the eyebrow “Nothing selected” (desktop only) and the heading “Game summary”, then a `StatusRow`. The row reads “No paytable rows need attention”, or “1 paytable row needs attention” or “2 paytable rows need attention” with an “Open Paytable” button. Count with `payRowIssues`. This status never blocks Continue.
+- Resolve the draft for the active mode once with `resolveModeDraft` and `effectiveModeId`. The status count, Grid, Symbols, Reels and Paylines all read it. Today’s `GameSummary` reads the base game even in Free Spins.
+- Facts follow in label and value rows: Grid (“5×3 Lines”, with the rule label from `symbolsSubtitle`), Symbols (“6”, or “5 of 6 on”), Reels (“5 × 12 stops”, “5 · 12, 12, 12, 18, 20 stops” when lengths differ, or “Independent cells”), Paylines (“5 enabled”, only with the default rules or when a line rule uses them), Features and Max win.
+- Desktop drops the Target RTP and Hit rate cards, because the rail footer always shows both. Phones have no rail, so there the list starts with Target RTP and Hit rate, unrounded.
+- It ends with “Select a symbol to edit it here.”, on desktop only, because phones edit in a sheet and Overview already says “Select a symbol to inspect it”. Then, in Game only, comes “Next step: Continue to Targets.” as plain text. Continue in the header remains the only primary action. On desktop, the other sections that show the summary keep today’s hint about symbols, reels and payouts.
+
+Rail and headers:
+
+- Remove `targets` from `stageMetas`, along with its tooltip and `aria-description`. Keep “optional” for Optimize and every stage mark, which slice 23 owns. Targets keeps its own planned, actual and editable figures.
+- The rail footer stays the one persistent place for the target RTP and hit rate. A collapsed rail keeps it, stacked above the toggle as “RTP” over “96%” and “Hit” over “35%”: labels 11px, values 12px bold, whole percentages from `formatCompactPercent`. Keep the collapsed rail’s current-stage mark where `shell.css` puts it.
+- The open footer shows at most two decimals, without trailing zeros, such as “34.78%” for 34.782609%. Six decimals do not fit its column.
+- Wherever the footer shortens a name or rounds a figure, the visible text is `aria-hidden` and `studio-preview-sr-only` text carries the full name or unrounded value. Text shown in full appears once. The rail’s existing tooltip shows them too: “Target RTP 96.25%” and “Hit rate 34.782609%”. It opens on hover over the figures and on keyboard focus of the rail toggle, always when collapsed and only when a figure is rounded when open. The figures add no tab stop.
+- Overview and Symbols drop their header subtitle, since the summary and the library header carry it. In `shell/header.tsx`, an empty subtitle must not fall back to `source.name`. Render the line only when text remains, and drop the leading “ · ” when only the selected run is left. Other sections and stages keep theirs.
+
+Symbols library:
+
+- The header shows “6 symbols · weight 100” at the right at every width. The table stays read-only. On phones, each symbol’s button is itself at least 44px tall.
+- The bar is drawn from symbol weights, so label it “Share of weight” instead of “Share of reel stops”. Under it, a legend lists each symbol’s color, name and percentage, in three columns on phones. Disabled symbols are left out of the bar, legend and total.
+- One line under the legend compares weight with the actual reels. By default it reads “Point to or select a symbol to compare its weight with its reel stops.” Hovering, focusing or selecting a row or segment shows, for example, “Star: 12.0% of weight, 8.3% of reel stops (5 of 60)” and dims the other segments to 35%. Hover comes first, then focus, then selection. Count stops across every reel of the active mode, so reels of different lengths weigh in by their real stops.
+- With independent cells, the default ends “its chance per cell” and a symbol shows “12.0% of weight, 11.4% chance per cell” from `cellWeightRows`. Those rows use a symbol’s own cell weight where one is set and its symbol weight otherwise. A disabled symbol reads “Seven: disabled, so it has no share”. If a total is ever zero, show 0.0%, never NaN.
+- Put the same sentence in each row’s `aria-description`. The visible line is `aria-hidden` and not a live region, so moving through rows does not announce it twice. Bar segments are not tab stops.
+- Under the table, add “Weights are the target. Reels keep their stops until you rebuild them in Reels.” With independent cells, it reads “Weights set each cell’s chance, unless you set cell weights in Reels.” Then add “You can’t add symbols to a game. Select one, then open Symbol settings to disable, enable or delete it.” Keep the sentence that child modes show today.
+
+Symbol settings:
+
+- The section “Reference impact” becomes “Disable or delete”, or “Enable or delete” for a disabled symbol, as both heading and region name. Its counts stay, with correct singulars such as “1 group” and “1 award”.
+- When something other than the missing replacement blocks removal, say so before the designer starts. Show an attention row, such as “Star starts Free Spins. Choose another trigger symbol before you disable or delete it.”, with a button to the section that fixes it. The button first switches to the mode that holds the blocker, or to the base game, then opens the section. It is disabled while an edit is pending. Disable and Delete symbol are disabled and point to that text with `aria-describedby`. Enable stays available.
+- Use these messages, with the mode’s name first when a mode override is the cause (“In Free Spins, …”):
+
+| Cause | Message | Button |
+| --- | --- | --- |
+| Free Spins trigger | “Star starts Free Spins. Choose another trigger symbol before you disable or delete it.” | Open Features |
+| Hold & Spin trigger | “Star starts Hold & Spin. Choose another trigger symbol before you disable or delete it.” | Open Features |
+| Grid effects | “Grid effects uses Star. Remove it there before you disable or delete it.” | Open Features |
+| Win rules | “A win rule uses Star. Remove it there before you disable or delete it.” | Open Win rules |
+| Locked stops | “Star is on locked reel stops. Unlock them before you disable or delete it.” | Open Reels |
+| Locked count | “Star has a locked count on a reel. Unlock it before you disable or delete it.” | Open Reels |
+| Last enabled symbol | “Star is the only enabled symbol. Enable another symbol before you disable or delete it.” | None |
+| Only positive cell weight | “Star is the only symbol with a cell weight above 0. Give another symbol a weight before you disable or delete it.” | Open Reels |
+
+- The last two apply only to an enabled symbol. The cell weight check covers the base game and each mode override whose reels use independent cells, with `cellWeightRows` and `cellWeightRowsForSymbols`. No replacement fixes it, because the removed symbol’s cell weight is dropped, not moved.
+- Problems with the chosen replacement are still reported when the designer confirms. These are a count lock on it, or its separation, stack or visible limits, which `decodeReelWeights` rejects. Choosing a replacement, “Remap and disable”, “Remap and delete”, Cancel and the single undo step stay. Delete symbol uses the danger button.
+- “Custom Artwork” becomes “Custom artwork” in the heading and the region name.
 
 **Outcome** J10, J11, X4, X11 Custom artwork and Symbols polish. A designer can find issues, the next action and what can change about a symbol.
 
-**Changes for members** Prefer keeping the Overview landing and themed preview from redesign slice 10. Replace the duplicate section list with key figures, actionable issues and a pointer to the existing next step. Removing Overview instead requires revising landing, tours and links. Use one compact unselected Game summary in Overview and Symbols. Keep the rail footer as persistent RTP/hit reference. Drop the rail’s Targets percentage, repeated subtitles and inspector cards. Keep distinct planned, actual and editable figures in context, including the Targets metrics from redesign slice 11 and a fallback when the rail is collapsed.
+**Changes for members** Move the summary to `editor/game-summary.tsx`, because `editor` may not import from `studio`, and use it from `studio/lines-inspector.tsx` and the phone `GameOverview`. Delete `OverviewSummary`. Extract `symbolRemovalBlocker(draft, symbolId)` in `model/lines-draft/references.ts`, returning the cause, the mode and the section that fixes it. It keeps today’s order and adds the last two rows of the table at the end. `changeSymbolParticipation` calls it first, so the notice and the edit apply the same checks. Change `editor/symbols-library.tsx`, `editor/symbol-inspector.tsx`, `symbols.css`, `studio/production.ts`, `studio/shell/header.tsx`, `rail.tsx`, `stage-state.ts` and `shell.css`. Update the Symbols and rail text in the [style guide](../studio-design/style-guide.md). Build after #583, which removes `studio-symbol-note` from the same file. Leave the mode picker to slice 20, stage evidence to 23, feasibility to 17 and wide layout to 26.
 
-In `editor/symbols-library.tsx`, label reel shares with a legend and hover/focus values. Explain that general Add is unavailable. Point to existing Enable, Disable and confirmed Delete in Symbol settings, with restrictions. Keep the table read-only and use sentence case for Custom artwork.
+**Verify**
 
-**Verify** Compare [10-overview](evidence/studio-desktop-ux/shots/10-overview.png), [11-symbols](evidence/studio-desktop-ux/shots/11-symbols.png), [12-symbols-selected](evidence/studio-desktop-ux/shots/12-symbols-selected.png), [20-targets](evidence/studio-desktop-ux/shots/20-targets.png) and [71-collapsed](evidence/studio-desktop-ux/shots/71-collapsed.png). In `symbols-preview` and `shell`, check independent weights, unequal strips, disabled symbols, blocked deletion, cancel and usage links. Confirm target edits update displayed figures.
+- In `symbols.test.tsx`, replace the header subtitle checks (“6 symbols · 100 total weight · 5×3 Lines” and “… 5×3 Ways · Free Spins”) with the library header and the summary’s Grid row in each mode. Compare the weight and stop shares with hand-counted values for equal strips, unequal strips, a child mode, independent cells with and without cell weights, and a disabled symbol. Check that changing a weight moves the bar but not the stop share until the reel is rebuilt.
+- Unit-test `symbolRemovalBlocker` for every row of the table, in the base game and in a mode override, and check that `changeSymbolParticipation` still rejects each one, a count lock on the replacement and a replacement whose reel limits do not fit. Check that each button lands in the right mode, for example a win rule set only in Free Spins.
+- In `symbol-inspector.test.tsx`, `shell.test.tsx` and `production.test.tsx`, check the blocked and clear states, singulars, issues in the summary, the missing subtitles with and without a selected run, and that Target RTP and Hit rate appear once per screen. Rename the “Custom Artwork” suite in `symbol-inspector.test.tsx`. With 96.25% and 34.782609%, check the open, collapsed, screen reader and tooltip text on hover and on focus. Edit both on Targets and confirm the footer updates in the open and collapsed rail. Check the summary in the phone Inspector sheet and in Free Spins.
+- In `studio-symbols-preview.spec.ts` and `studio-reels-preview.spec.ts`, check delete with a replacement, Cancel, undo, usage links and a blocked delete that leads to Features. Update `studio-visual-kit.spec.ts` for “Custom artwork” and `studio-targets-volatility-synthesis.spec.ts` for the rail footer. Run `studio-grid-dimensions.spec.ts`.
+- In `studio-tour.spec.ts`, keep these targets: `overview-card`, `overview-grid`, `overview-shuffle`, `symbols-card`, `symbols-list`, `symbol-row-*`, `symbol-inspector-sliders`, `symbol-weight-slider` and `game-tab-*`. The bar still follows weights, so the tour’s “Watch the mix bar rebalance live as weights move” stays true.
+- Compare [10-overview](evidence/studio-desktop-ux/shots/10-overview.png), [11-symbols](evidence/studio-desktop-ux/shots/11-symbols.png), [12-symbols-selected](evidence/studio-desktop-ux/shots/12-symbols-selected.png), [20-targets](evidence/studio-desktop-ux/shots/20-targets.png), [71-collapsed](evidence/studio-desktop-ux/shots/71-collapsed.png) and the mockup at 1440×900, 1280×720 with the rail collapsed, and 390px.
 
 ### Slice 14: Reels and Paytable inspectors
 
