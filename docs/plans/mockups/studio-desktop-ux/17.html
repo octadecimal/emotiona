@@ -1436,15 +1436,85 @@
         font-weight: 550;
         cursor: pointer;
       }
+      .head {
+        flex-wrap: wrap;
+      }
+      .head > div:first-child {
+        flex: 1 1 0;
+        min-width: 220px;
+      }
+      .head-tools {
+        margin-left: auto;
+      }
+      .head > div:first-child > .chip {
+        margin-top: 4px;
+      }
+      .phone .head > div:first-child > .chip {
+        margin-top: 0;
+      }
+      @container (max-width: 550px) {
+        .row {
+          grid-template-columns:
+            minmax(0, 1fr) minmax(66px, 18%) 40px minmax(41px, 11%)
+            minmax(43px, 12%) minmax(34px, 10%) 28px;
+          gap: 8px;
+        }
+        .row.feat {
+          gap: 12px;
+        }
+        .mini {
+          width: 40px;
+        }
+        .feas-head {
+          flex-wrap: wrap;
+          gap: 8px;
+        }
+        .feas-say {
+          flex-basis: 100%;
+          order: 1;
+        }
+        .feas-head h2 {
+          flex: 1;
+          white-space: nowrap;
+        }
+      }
+      .phone .feas-say {
+        order: 0;
+      }
+      .phone .edit .seg button {
+        min-height: 44px;
+        font-size: 14px;
+      }
+      .phone .frow:has(input[type="range"]) {
+        flex-wrap: wrap;
+      }
+      .phone .frow input[type="range"] {
+        flex-basis: 100%;
+        min-height: 44px;
+      }
+      .vitals > div {
+        align-content: start;
+      }
+      .vitals dd {
+        min-width: 0;
+        overflow-wrap: anywhere;
+      }
+      @container (max-width: 550px) {
+        .feas-head #check {
+          margin-left: auto;
+        }
+      }
     </style>
   </head>
   <body>
     <h1 class="mock-title">Slice 17: Feasibility beside Continue</h1>
     <p class="note">
       Check feasibility, then change the RTP preset to see the result go out of
-      date, and undo to bring it back. Pick what the next check returns, or jump
-      to a state. The verdicts are samples: this mockup calls no service. “Show
-      context” outlines what another slice owns.
+      date, and undo to bring it back. At 1024px the chip moves under the title.
+      Pick what the next check returns, or jump to a state. States marked
+      defensive are not returned by today’s service. The verdicts are samples:
+      this mockup calls no service. “Show context” outlines what another slice
+      owns.
     </p>
     <div class="controls">
       <div role="group" aria-label="Size" id="sizes"></div>
@@ -1469,11 +1539,14 @@
       const sizes = {
         "1440x900": [1440, 900],
         "1280x720": [1280, 720],
+        "1024x768": [1024, 768],
         "390x844": [390, 844],
       };
       let size = sizes[wanted.get("size")] ? wanted.get("size") : "1440x900";
       let view = wanted.get("view") === "features" ? "features" : "mix";
       const phone = () => sizes[size][0] < 641;
+      // At 1080px or less the chip takes the subtitle’s place.
+      const tight = () => sizes[size][0] <= 1080;
       const say = (text) => ($("said").textContent = text);
       const stroke = (d, px = 14, cls = "") =>
         `<svg class="${cls}" width="${px}" height="${px}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
@@ -1611,7 +1684,7 @@
                 ? "Every paid round"
                 : "Takes what is left",
           },
-          ...(none && !set
+          ...(none && !targeted
             ? []
             : [
                 {
@@ -1637,7 +1710,7 @@
         const note = none
           ? ""
           : !set
-            ? `No ${name === "All features" ? "feature" : name} target yet, so all ${n(rtp)} points count as base game.`
+            ? `No ${name === "All features" ? "feature" : name} share target yet, so all ${n(rtp)} points count as base game.`
             : target === 0
               ? `${name} ${name === "All features" ? "are" : "is"} set to 0 points, so the base game takes all ${n(rtp)}.`
               : over
@@ -1671,7 +1744,7 @@
               entry ? `1 in ${n(entry)}` : "—",
               award
                 ? `${award} average award`
-                : none
+                : none && !entry
                   ? "no features"
                   : entry
                     ? "entry target only"
@@ -1684,10 +1757,10 @@
         );
         const warning = over
           ? `<p class="pad bad" role="status">${name} takes ${n(target)} of ${n(rtp)} RTP points. Lower the feature target or raise the overall RTP.</p>`
-          : none && set
+          : none && targeted
             ? `<div class="pad"><p class="bad" role="status">This game has no features. Add a feature to check the saved target, or clear it here.</p><p style="display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px"><button type="button" class="button outline" data-say="Opens Game, Features, as today.">Add a feature</button><button type="button" class="button outline" id="clear-target">Clear feature target</button></p></div>`
             : "";
-        return `${top}<section class="panel" aria-label="Feature contributions" style="overflow: hidden" ${own ? `data-own="${own}"` : ""}><div class="phead"><h2>Feature contributions</h2>${over || (none && set) ? "" : `<span class="chip">${stroke(icons.passed, 14, "ic passed")}Adds up to ${n(rtp)}%</span>`}</div>${warning}
+        return `${top}<section class="panel" aria-label="Feature contributions" style="overflow: hidden" ${own ? `data-own="${own}"` : ""}><div class="phead"><h2>Feature contributions</h2>${over || (none && targeted) ? "" : `<span class="chip">${stroke(icons.passed, 14, "ic passed")}Adds up to ${n(rtp)}%</span>`}</div>${warning}
     <div class="bars">${bar(
       "Share of RTP",
       rows.map((row) => ({ ...row, value: row.size })),
@@ -1725,7 +1798,7 @@
       <div class="bnav" aria-hidden="true">${["Game", "Targets", "Optimize", "Generate", "Analyze", "Export"].map((name, i) => `<span class="${i > 3 ? "lock" : i === 1 ? "cur" : ""}">${stroke(icons.tabs[i], 18)}${name}</span>`).join("")}</div>
       ${sheet ? `<div class="scrim" id="scrim"></div><div class="sheet" role="dialog" aria-modal="true" aria-label="Inspector"><div class="grab"></div>${sheet}<button type="button" class="button outline" id="done">Done</button></div>` : ""}`
           : `<header class="top"><span class="brand">${mark}Emotiona</span><span class="sep"></span><button type="button" class="button">Orchard Free Spins ${stroke(icons.down)}</button><span class="chip draft">Draft · not saved</span><span class="sp"></span><button type="button" class="button jump">${stroke(icons.search, 16)} Jump to <span class="key">Ctrl K</span></button>${undo}<button type="button" class="button icon" aria-label="Redo" disabled>${stroke(icons.redo, 18)}</button><button type="button" class="button outline" data-own="31">${stroke(icons.share, 16)} Share</button><button type="button" class="button outline">${play()} Playtest</button><button type="button" class="button icon" aria-label="Help" data-own="24a">${stroke(icons.help, 18)}</button><span class="avatar">T</span></header>
-      <div class="body">${rail()}<main class="main"><div class="head"><div><h1>${title}</h1>${subtitle}</div><div class="head-tools"><button type="button" class="button outline" data-say="Tools is unchanged.">${stroke(icons.tools)} Tools ${stroke(icons.down)}</button>${chip}${go}</div></div><div class="work">${work}</div></main>
+      <div class="body">${rail()}<main class="main"><div class="head"><div><h1>${title}</h1>${tight() ? chip : subtitle}</div><div class="head-tools"><button type="button" class="button outline" data-say="Tools is unchanged.">${stroke(icons.tools)} Tools ${stroke(icons.down)}</button>${tight() ? "" : chip}${go}</div></div><div class="work">${work}</div></main>
       <aside class="insp" aria-label="Inspector"><div class="insp-head" role="tablist"><button type="button" class="button" role="tab" aria-selected="true">Inspector</button><button type="button" class="button" role="tab" aria-selected="false" data-say="Preview is unchanged.">Preview</button><span class="sp"></span><button type="button" class="button icon" aria-label="Close" style="width: 28px; padding: 0">${stroke(icons.failed)}</button></div><div class="insp-body">${side}</div></aside></div>`;
         frame.querySelector(".main").scrollTop = top;
       }
@@ -1782,6 +1855,11 @@
           icon: "skipped",
           say: "Estimated only. No conflict found, but Generate has to prove some payouts.",
         },
+        exhausted: {
+          chip: "Feasible, needs seeds",
+          icon: "attention",
+          say: "This game can pay this mix. Generate still has to find the minimum seeds.",
+        },
         blocked: {
           chip: "Not feasible",
           icon: "failed",
@@ -1824,8 +1902,9 @@
       const labels = {
         unchecked: "Not checked",
         checking: "Checking",
-        passed: "Passed",
-        coverage: "Coverage only",
+        passed: "Passed (defensive)",
+        coverage: "Coverage gaps",
+        exhausted: "Exhausted gaps (defensive)",
         estimated: "Estimated support",
         blocked: "Blocked",
         busy: "Unavailable: busy",
@@ -1841,7 +1920,8 @@
       let open = wanted.has("open");
       let sheet = false;
 
-      const input = () => `${rtp}${$("round").checked}`;
+      // Round targets are not part of the request, so they do not affect it.
+      const input = () => rtp;
       function status() {
         if (running) return "checking";
         if (failure) return failure;
@@ -1881,9 +1961,11 @@
       function chip(state) {
         const { chip: text, icon } = outcomes[state] ?? others[state];
         const payout = $("round").checked
-          ? { passed: "Payouts feasible", coverage: "Payouts need seeds" }[
-              state
-            ]
+          ? {
+              passed: "Payouts feasible",
+              coverage: "Payouts need seeds",
+              exhausted: "Payouts need seeds",
+            }[state]
           : "";
         return `<span class="chip" id="chip">${icon === "checking" ? '<i class="live"></i>' : stroke(icons[icon], 14, `ic ${icon}`)}${payout || text}</span>`;
       }
@@ -1910,7 +1992,7 @@
               "Checked all reel-stop combinations.",
             ),
             check("passed", "Allocation", ready),
-            check("passed", "Seed coverage", "No seed minimums to meet."),
+            check("passed", "Seed coverage", "No seeds are missing."),
           ],
           coverage: [
             check(
@@ -1920,6 +2002,25 @@
             ),
             check("passed", "Allocation", ready),
             check("skipped", "Seed coverage", later, gaps),
+          ],
+          exhausted: [
+            check(
+              "passed",
+              "Payout support",
+              "Checked all reel-stop combinations.",
+            ),
+            check("passed", "Allocation", ready),
+            check(
+              "attention",
+              "Seed coverage",
+              "A search ended before it found these seeds.",
+              gaps.map((gap) =>
+                gap.replace(
+                  "More discovery is needed.",
+                  "Search budget exhausted.",
+                ),
+              ),
+            ),
           ],
           estimated: [
             check(
@@ -2099,7 +2200,12 @@
         render();
       };
       $("round").checked = wanted.has("round");
-      $("round").onchange = () => render();
+      $("round").onchange = () => {
+        say(
+          "Round targets are not part of the request, so the result stays and only its wording changes.",
+        );
+        render();
+      };
       jump(labels[wanted.get("state")] ? wanted.get("state") : "unchecked");
       if (wanted.has("open")) open = true;
       sizePicker(render);
