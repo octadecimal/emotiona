@@ -899,7 +899,23 @@ button.studio-shell-ptop-mark:hover {
   border-top: 1px solid var(--color-line);
 }
 
-.studio-shell-rail-foot b {
+.studio-shell-rail-foot dl {
+  display: contents;
+}
+
+.studio-shell-rail-foot dl > div {
+  display: grid;
+  gap: 2px;
+}
+
+.studio-shell-rail-foot dt {
+  color: var(--color-muted);
+  font-size: var(--text-label);
+  line-height: 16px;
+}
+
+.studio-shell-rail-foot dd {
+  margin: 0;
   color: var(--color-foreground);
   font-size: var(--text-heading);
   font-weight: var(--font-weight-bold);
@@ -908,19 +924,41 @@ button.studio-shell-ptop-mark:hover {
 
 .studio-shell-rail-foot .studio-shell-rail-toggle {
   grid-column: 3;
+  grid-row: 1;
+  align-self: end;
   width: 24px;
   height: 24px;
   min-height: 24px;
   padding: 0;
 }
 
+/* Collapsed, the figures stack above the toggle. */
 .studio-shell-rail-foot.is-slim {
-  display: flex;
+  grid-template-columns: 40px;
   justify-content: center;
-  padding: var(--space-12) 0 0;
+  justify-items: center;
+  gap: var(--space-8);
+  padding: 10px 0 0;
+  text-align: center;
+}
+
+.studio-shell-rail-foot.is-slim dl > div {
+  gap: 0;
+}
+
+.studio-shell-rail-foot.is-slim dt {
+  font-size: var(--text-eyebrow);
+  line-height: 14px;
+}
+
+.studio-shell-rail-foot.is-slim dd {
+  font-size: var(--text-label);
+  line-height: 16px;
 }
 
 .studio-shell-rail-foot.is-slim .studio-shell-rail-toggle {
+  grid-column: 1;
+  grid-row: auto;
   width: 32px;
   height: 32px;
   min-height: 32px;
@@ -942,6 +980,17 @@ button.studio-shell-ptop-mark:hover {
   color: var(--color-foreground);
   font-size: var(--text-body);
   font-weight: var(--font-weight-medium);
+}
+
+.studio-shell-rail-tooltip.is-figures {
+  gap: var(--space-12);
+  transform: none;
+  color: var(--color-secondary);
+  font-size: var(--text-label);
+}
+
+.studio-shell-rail-tooltip.is-figures b {
+  font-size: var(--text-label);
 }
 
 /* Stage header (shead): title, one-line context, mode selector */
@@ -1826,39 +1875,6 @@ button.studio-shell-ptop-mark:hover {
   overflow: auto;
   overscroll-behavior: contain;
   padding: 16px;
-}
-.studio-game-summary {
-  display: grid;
-  gap: 16px;
-}
-.studio-game-summary h2 {
-  margin-top: 2px;
-}
-.studio-summary-figures {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-}
-.studio-summary-figures > div {
-  border-radius: var(--radius-control);
-  background: var(--color-input);
-  padding: 10px 12px;
-}
-.studio-game-summary dl {
-  margin: 0;
-}
-.studio-game-summary dl > div {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  justify-content: space-between;
-  min-height: 32px;
-  border-top: 1px solid var(--color-line);
-}
-.studio-game-summary dd {
-  margin: 0;
-  text-align: right;
-  font-weight: var(--font-weight-medium);
 }
 @media (max-width: 1000px) {
   .studio-shell.is-desktop .studio-shell-shead-title {

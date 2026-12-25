@@ -645,7 +645,7 @@ it("validates Hold & Spin draft rules, lock invariants, carryTriggerHolds+accumu
   // 4. Cross-mode safety: removing Hold & Spin trigger symbol or making it unreachable fails clearly
   expect(() =>
     changeSymbolParticipation(composed, "bell", "disable", "cherry"),
-  ).toThrow(/Hold & Spin trigger symbol/iu);
+  ).toThrow(/starts Hold & Spin/u);
   expect(() =>
     preserveFeatureTrigger(composed, {
       ...composed,

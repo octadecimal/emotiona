@@ -1,14 +1,10 @@
 import { memo, useState, type CSSProperties } from "react";
 import { isActive, isFullLayout } from "../round-contract/topology";
 import { useStudioSelector, useStudioValue } from "../model/draft";
+import { selectGameView } from "./select-game-view";
 import { gameView, gameViews } from "../model/lines-game-view";
 import type { GameView } from "../model/lines-game-view";
-import {
-  findOnReel,
-  reelViewing,
-  selectedStop,
-  wrap,
-} from "../model/reel-viewing";
+import { reelViewing, wrap } from "../model/reel-viewing";
 import { ReelsEditor } from "./reels-editor";
 import { cellWeightRows } from "../model/reel-source";
 import {
@@ -17,19 +13,21 @@ import {
   draftDimensions,
 } from "../model/lines-draft";
 import type { LinesDraft, LinesSymbol } from "../model/lines-draft";
-import { Paytable, paySelection } from "./paytable";
+import { Paytable } from "./paytable";
 import { Paylines } from "./paylines";
 import { FeatureEditor } from "./feature-editor";
 import { LinesScenario } from "./lines-scenario";
 import { ModeInheritanceBar } from "../stage-kit/mode-inheritance-bar";
 import { effectiveModeId, resolveModeDraft } from "../model/mode-overrides";
+import type { ResolvedModeDraft } from "../model/mode-overrides";
 import type { EditorProps } from "../model/registry";
 import { emitTourEvent } from "../stage-kit/signals";
 import { ChevronDownIcon } from "../stage-kit/icons";
 import { GameLogo, SymbolGlyph } from "../stage-kit/symbol-glyph";
-import { themePresetLabels, themeKitCssVars } from "../model/theme-kit";
+import { themeKitCssVars } from "../model/theme-kit";
 import { usePhoneLayout } from "../stage-kit/sticky-chrome";
 import { ThemeKitPanel } from "./theme-kit-panel";
+import { GameSummary } from "./game-summary";
 import { symbolPaySummary } from "./symbol-pays";
 import "./symbols.css";
 
@@ -44,75 +42,6 @@ const gameTabSlugs: Record<GameView, string> = {
   Theme: "theme",
 };
 
-const symbolRuleLabels = {
-  line: "Lines",
-  ways: "Ways",
-  scatter: "Scatter",
-  count: "Symbol count",
-  cluster: "Clusters",
-  pattern: "Patterns",
-} as const;
-
-export function symbolsSubtitle(draft: EditorProps<LinesDraft>["draft"]) {
-  const value = draft.revision.get().value;
-  const {
-    draft: active,
-    isChild,
-    modeLabel,
-  } = resolveModeDraft(value, effectiveModeId(value, draft.mode.get()));
-  const { reels, rows } = draftDimensions(active);
-  const kinds = new Set(
-    active.winRules?.rules.map(({ kind }) => kind) ?? (["line"] as const),
-  );
-  const [kind] = kinds;
-  const rules =
-    kinds.size === 1 && kind ? symbolRuleLabels[kind] : "Mixed win rules";
-  const totalWeight = active.symbols.reduce(
-    (total, symbol) => total + (symbol.enabled ? symbol.weight.value : 0),
-    0,
-  );
-  const count = active.symbols.length;
-  const mode = isChild ? ` · ${modeLabel}` : "";
-  return `${count} ${count === 1 ? "symbol" : "symbols"} · ${totalWeight} total weight · ${reels}×${rows} ${rules}${mode}`;
-}
-
-export function selectGameView(
-  draft: EditorProps<LinesDraft>["draft"],
-  next: GameView,
-) {
-  const viewing = gameView(draft);
-  if (viewing.get() === next || draft.pending.get()) return;
-  const selection = draft.selection.get();
-  const { value } = draft.revision.get();
-  const active = resolveModeDraft(
-    value,
-    effectiveModeId(value, draft.mode.get()),
-  ).draft;
-  const position = selectedStop(active, selection);
-  const symbolId = position
-    ? active.strips[position.reel]?.[position.stop]
-    : selection?.kind === "symbol"
-      ? selection.id
-      : paySelection(selection)?.symbolId;
-
-  reelViewing(draft).tool.set(null);
-  if (
-    symbolId &&
-    next !== "Paylines" &&
-    next !== "Win Rules" &&
-    next !== "Features" &&
-    next !== "Theme"
-  ) {
-    const symbol = { kind: "symbol", id: symbolId };
-    if (next === "Reels") {
-      draft.select(findOnReel(draft, symbolId) ?? symbol);
-    } else if (selection?.kind !== "symbol") {
-      draft.select(symbol);
-    }
-  }
-  viewing.set(next);
-}
-
 export function useSelectedSymbol(draft: EditorProps<LinesDraft>["draft"]) {
   const selection = useStudioValue(draft.selection);
   return useStudioSelector(draft.revision, ({ value }) => {
@@ -121,25 +50,72 @@ export function useSelectedSymbol(draft: EditorProps<LinesDraft>["draft"]) {
   });
 }
 
+function percentOf(part: number, total: number) {
+  return `${total > 0 ? ((100 * part) / total).toFixed(1) : "0.0"}%`;
+}
+
+/** How each symbol's weight compares with what the mode's reels really hold. */
+function shareSentences(game: LinesDraft): ReadonlyMap<string, string> {
+  const sum = (values: readonly number[]) =>
+    values.reduce((total, value) => total + value, 0);
+  const totalWeight = sum(
+    game.symbols.map(({ enabled, weight }) => (enabled ? weight.value : 0)),
+  );
+  const cells =
+    game.source === "independent" ? new Map(cellWeightRows(game)) : undefined;
+  const totalCells = sum([...(cells?.values() ?? [])]);
+  const totalStops = sum(game.strips.map(({ length }) => length));
+  const actual = (id: string) => {
+    if (cells)
+      return `${percentOf(cells.get(id) ?? 0, totalCells)} chance per cell`;
+    const stops = sum(
+      game.strips.map(
+        (strip) => strip.filter((symbolId) => symbolId === id).length,
+      ),
+    );
+    return `${percentOf(stops, totalStops)} of reel stops (${stops} of ${totalStops})`;
+  };
+  return new Map(
+    game.symbols.map(({ id, enabled, weight }) => [
+      id,
+      enabled
+        ? `${percentOf(weight.value, totalWeight)} of weight, ${actual(id)}`
+        : "disabled, so it has no share",
+    ]),
+  );
+}
+
 const SymbolRow = memo(function SymbolRow({
   symbol,
   pay,
+  share,
   maxWeight,
   draft,
   inspect,
+  onHover,
+  onFocusSymbol,
 }: Pick<EditorProps<LinesDraft>, "draft" | "inspect"> & {
   symbol: LinesSymbol;
   pay: string | undefined;
+  share: string;
   maxWeight: number;
+  onHover: (id: string | undefined) => void;
+  onFocusSymbol: (id: string | undefined) => void;
 }) {
   const selected = useStudioSelector(
     draft.selection,
     (selection) => selection?.kind === "symbol" && selection.id === symbol.id,
   );
   const pending = useStudioValue(draft.pending);
-  const description = `${symbol.tier}${symbol.enabled ? "" : ", disabled"}, weight ${symbol.weight.value}, clustering ${symbol.clustering.value}%, ${pay ?? "No pays"}`;
+  const weight = symbol.enabled ? `, weight ${symbol.weight.value}` : "";
+  const description = `${symbol.tier}${weight}, ${share}, clustering ${symbol.clustering.value}%, ${pay ?? "No pays"}`;
   return (
-    <tr className="studio-symbol-row" data-selected={selected || undefined}>
+    <tr
+      className="studio-symbol-row"
+      data-selected={selected || undefined}
+      onPointerEnter={() => onHover(symbol.id)}
+      onPointerLeave={() => onHover(undefined)}
+    >
       <td className="studio-symbol-name">
         <button
           type="button"
@@ -150,6 +126,8 @@ const SymbolRow = memo(function SymbolRow({
           aria-description={description}
           disabled={pending}
           onClick={() => inspect({ kind: "symbol", id: symbol.id })}
+          onFocus={() => onFocusSymbol(symbol.id)}
+          onBlur={() => onFocusSymbol(undefined)}
         >
           <span className="studio-symbol-tile">
             <SymbolGlyph symbol={symbol} />
@@ -263,84 +241,14 @@ function overviewGridSymbols(
   );
 }
 
-export function OverviewSummary({
-  draft,
-  phone = false,
-}: Pick<EditorProps<LinesDraft>, "draft"> & { phone?: boolean }) {
-  const { value } = useStudioValue(draft.revision);
-  const storedMode = useStudioValue(draft.mode);
-  const pending = useStudioValue(draft.pending);
-  const { draft: game } = resolveModeDraft(
-    value,
-    effectiveModeId(value, storedMode),
-  );
-  const stops = game.strips.map(({ length }) => length);
-  const features = [
-    value.freeSpins && "Free Spins",
-    value.holdSpin && "Hold & Spin",
-    value.gridEffects && "Grid effects",
-  ].filter(Boolean);
-  const rules = game.winRules?.rules.length ?? 1;
-  const rows = [
-    [
-      "Symbols",
-      `${game.symbols.length} · weight ${game.symbols.reduce((sum, symbol) => sum + (symbol.enabled ? symbol.weight.value : 0), 0)}`,
-    ],
-    [
-      "Reels",
-      game.source === "independent"
-        ? "Independent cells"
-        : new Set(stops).size === 1
-          ? `${stops.length} × ${stops[0]} stops, cyclic`
-          : `${stops.join(" · ")} stops, cyclic`,
-    ],
-    ["Paytable", `${game.awards.length} awards`],
-    [
-      "Paylines",
-      `${activeLines(game.lines).length} of ${game.lines.length} on`,
-    ],
-    [
-      "Win Rules",
-      `${rules} ${rules === 1 ? "rule" : "rules"} · ${game.winRules?.between === "highest" ? "highest award" : game.winRules?.between === "priority" ? "by priority" : "awards added"}`,
-    ],
-    ["Features", features.join(", ") || "None"],
-    ["Theme", themePresetLabels[value.themeKit?.presetId ?? "studio-slate"]],
-  ] as const;
-
-  return (
-    <section
-      className={
-        phone
-          ? "ui-panel studio-overview-summary studio-overview-summary-phone"
-          : "studio-overview-summary"
-      }
-    >
-      <h2 className="ui-heading">Game summary</h2>
-      {!phone && <p>Select a symbol in the grid to edit it.</p>}
-      {rows.map(([view, detail]) => (
-        <button
-          key={view}
-          type="button"
-          className="studio-game-detail-row"
-          disabled={pending}
-          onClick={() => selectGameView(draft, view)}
-        >
-          <span>{view === "Win Rules" ? "Win rules" : view}</span>
-          <b>{detail}</b>
-          <span aria-hidden="true">›</span>
-        </button>
-      ))}
-    </section>
-  );
-}
-
 function GameOverview({
   draft,
   inspect,
+  stage,
+  available,
+  openStage,
   openWinRules,
-}: Pick<EditorProps<LinesDraft>, "draft" | "inspect"> & {
-  openWinRules: () => void;
-}) {
+}: EditorProps<LinesDraft> & { openWinRules: () => void }) {
   const draftValue = useStudioSelector(draft.revision, ({ value }) => value);
   const storedMode = useStudioValue(draft.mode);
   const resolved = resolveModeDraft(
@@ -478,8 +386,147 @@ function GameOverview({
           </div>
         </div>
       </div>
-      {phone && <OverviewSummary draft={draft} phone />}
+      {phone && (
+        <GameSummary
+          draft={draft}
+          stage={stage}
+          available={available}
+          openStage={openStage}
+          panel
+        />
+      )}
     </div>
+  );
+}
+
+function SymbolCatalog({
+  draft,
+  inspect,
+  resolved,
+}: Pick<EditorProps<LinesDraft>, "draft" | "inspect"> & {
+  resolved: ResolvedModeDraft;
+}) {
+  const game = resolved.draft;
+  const { symbols, source, winRules } = game;
+  const linePaysOnly =
+    winRules?.rules.every(({ kind }) => kind === "line") ?? true;
+  const { reels } = draftDimensions(game);
+  const maxWeight = Math.max(1, ...symbols.map(({ weight }) => weight.value));
+  const enabled = symbols.filter(({ enabled }) => enabled);
+  const totalWeight = enabled.reduce(
+    (sum, { weight }) => sum + weight.value,
+    0,
+  );
+  const shares = shareSentences(game);
+  // Pointing wins over focus, and focus over the selection.
+  const [hovered, setHovered] = useState<string>();
+  const [focused, setFocused] = useState<string>();
+  const selected = useStudioSelector(draft.selection, (selection) =>
+    selection?.kind === "symbol" ? selection.id : undefined,
+  );
+  const shown = [hovered, focused, selected]
+    .map((id) => symbols.find((symbol) => symbol.id === id))
+    .find((symbol) => symbol !== undefined);
+  const hover = (id: string) => ({
+    onPointerEnter: () => setHovered(id),
+    onPointerLeave: () => setHovered(undefined),
+  });
+
+  return (
+    <section className="studio-symbol-catalog" data-tour="symbols-card">
+      <header className="studio-symbol-catalog-header">
+        <div className="studio-symbol-section-title">
+          <h2 className="ui-heading">Symbol library</h2>
+          <small>
+            {symbols.length} {symbols.length === 1 ? "symbol" : "symbols"} ·
+            weight {totalWeight}
+          </small>
+        </div>
+        <div
+          className="studio-symbol-mix"
+          aria-hidden="true"
+          data-testid="symbol-mix"
+          data-dimmed={shown?.enabled || undefined}
+        >
+          {enabled.map(({ id, color, weight }) => (
+            <span
+              key={id}
+              data-symbol={id}
+              data-on={shown?.id === id || undefined}
+              style={{ background: color, flex: weight.value }}
+              {...hover(id)}
+            />
+          ))}
+        </div>
+        <ul className="studio-symbol-legend" aria-label="Share of weight">
+          <li aria-hidden="true">Share of weight</li>
+          {enabled.map(({ id, name, color, weight }) => (
+            <li key={id} data-on={shown?.id === id || undefined} {...hover(id)}>
+              <i style={{ background: color }} aria-hidden="true" />
+              {name} <b>{percentOf(weight.value, totalWeight)}</b>
+            </li>
+          ))}
+        </ul>
+        {/* Rows carry the same sentence, so this line is not announced. */}
+        <p className="studio-symbol-share-readout" aria-hidden="true">
+          {shown ? (
+            <>
+              <b>{shown.name}</b>: {shares.get(shown.id)}
+            </>
+          ) : (
+            `Point to or select a symbol to compare its weight with ${source === "independent" ? "its chance per cell" : "its reel stops"}.`
+          )}
+        </p>
+      </header>
+      <div
+        className="studio-symbol-list"
+        role="group"
+        aria-label="Symbol library"
+        data-tour="symbols-list"
+      >
+        <table className="studio-symbol-table" aria-label="Symbol library">
+          <thead>
+            <tr>
+              <th scope="col">Symbol</th>
+              <th scope="col">Tier</th>
+              <th scope="col">Weight</th>
+              <th aria-hidden="true" />
+              <th scope="col">Clustering</th>
+              <th scope="col">
+                {linePaysOnly ? `${reels} of a kind` : "Pays"}
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {symbols.map((symbol) => (
+              <SymbolRow
+                key={symbol.id}
+                symbol={symbol}
+                maxWeight={maxWeight}
+                share={shares.get(symbol.id) ?? ""}
+                pay={symbolPaySummary(game, symbol.id, reels)}
+                draft={draft}
+                inspect={inspect}
+                onHover={setHovered}
+                onFocusSymbol={setFocused}
+              />
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <div className="studio-symbol-catalog-note">
+        <p>
+          {source === "independent"
+            ? "Weights set each cell’s chance, unless you set cell weights in Reels."
+            : "Weights are the target. Reels keep their stops until you rebuild them in Reels."}
+        </p>
+        <p>
+          You can’t add symbols to a game. Select one, then open Symbol settings
+          to disable, enable or delete it.
+        </p>
+        {resolved.isChild && <p>Symbols are shared across all game modes.</p>}
+      </div>
+    </section>
   );
 }
 
@@ -491,19 +538,9 @@ export function SymbolsLibrary(props: EditorProps<LinesDraft>) {
     draftValue,
     effectiveModeId(draftValue, storedMode),
   );
-  const { symbols, source, winRules } = resolved.draft;
-  const linePaysOnly =
-    winRules?.rules.every(({ kind }) => kind === "line") ?? true;
-  const dimensions = draftDimensions(resolved.draft);
   const viewing = gameView(draft);
   const view = useStudioValue(viewing);
   const pending = useStudioValue(draft.pending);
-  const maxWeight = Math.max(1, ...symbols.map(({ weight }) => weight.value));
-  const enabled = symbols.filter(({ enabled }) => enabled);
-  const totalEnabledWeight = enabled.reduce(
-    (sum, { weight }) => sum + weight.value,
-    0,
-  );
 
   function open(next: GameView) {
     selectGameView(draft, next);
@@ -532,11 +569,7 @@ export function SymbolsLibrary(props: EditorProps<LinesDraft>) {
         </div>
       )}
       {view === "Overview" ? (
-        <GameOverview
-          draft={draft}
-          inspect={inspect}
-          openWinRules={() => open("Win Rules")}
-        />
+        <GameOverview {...props} openWinRules={() => open("Win Rules")} />
       ) : view === "Reels" ? (
         <ReelsEditor {...props} />
       ) : view === "Paytable" ? (
@@ -554,79 +587,7 @@ export function SymbolsLibrary(props: EditorProps<LinesDraft>) {
           openPaytable={() => open("Paytable")}
         />
       ) : (
-        <section className="studio-symbol-catalog" data-tour="symbols-card">
-          <header className="studio-symbol-catalog-header">
-            <div className="studio-symbol-section-title">
-              <h2 className="ui-heading">Symbol library</h2>
-              <small className="studio-symbol-share-label">
-                {source === "independent"
-                  ? "Share of weight"
-                  : "Share of reel stops"}
-              </small>
-              <small className="studio-symbol-mobile">
-                {symbols.length} {symbols.length === 1 ? "symbol" : "symbols"} ·
-                weight {totalEnabledWeight}
-              </small>
-            </div>
-            <div className="studio-symbol-mix" aria-hidden="true">
-              {enabled.map(({ id, name, color, weight }) => (
-                <span
-                  key={id}
-                  title={
-                    totalEnabledWeight > 0
-                      ? `${name} ${((100 * weight.value) / totalEnabledWeight).toFixed(1)}%`
-                      : name
-                  }
-                  style={{ background: color, flex: weight.value }}
-                />
-              ))}
-            </div>
-          </header>
-          <div
-            className="studio-symbol-list"
-            role="group"
-            aria-label="Symbol library"
-            data-tour="symbols-list"
-          >
-            <table className="studio-symbol-table" aria-label="Symbol library">
-              <thead>
-                <tr>
-                  <th scope="col">Symbol</th>
-                  <th scope="col">Tier</th>
-                  <th scope="col">Weight</th>
-                  <th aria-hidden="true" />
-                  <th scope="col">Clustering</th>
-                  <th scope="col">
-                    {linePaysOnly ? `${dimensions.reels} of a kind` : "Pays"}
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {symbols.map((symbol) => (
-                  <SymbolRow
-                    key={symbol.id}
-                    symbol={symbol}
-                    maxWeight={maxWeight}
-                    pay={symbolPaySummary(
-                      resolved.draft,
-                      symbol.id,
-                      dimensions.reels,
-                    )}
-                    draft={draft}
-                    inspect={inspect}
-                  />
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <p className="studio-symbol-catalog-note ui-label">
-            Weights set relative frequency. Clustering changes the order of
-            stops. Select a row to edit it in the inspector.
-            {resolved.isChild
-              ? " Symbols are shared across all game modes."
-              : ""}
-          </p>
-        </section>
+        <SymbolCatalog draft={draft} inspect={inspect} resolved={resolved} />
       )}
     </div>
   );
