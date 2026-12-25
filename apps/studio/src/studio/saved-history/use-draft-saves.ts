@@ -13,6 +13,7 @@ import {
   extractDraftAssetIds,
   stripMissingAssetRefs,
 } from "../../model/theme-kit";
+import { useGameDeleted } from "../../runs/draft-runs";
 import { copyReferencedAssetsOrStrip } from "../../stage-kit/asset-client";
 import type { PreviewHistoryProps } from "../host";
 import {
@@ -120,6 +121,11 @@ export function useDraftSaves({
     }
     return false;
   }
+
+  const reportDeleted = useGameDeleted();
+  useEffect(() => {
+    if (gameId && recoveryMode === "deleted") reportDeleted?.(gameId);
+  }, [gameId, recoveryMode, reportDeleted]);
 
   useEffect(() => {
     setTitle(saved?.title ?? name);

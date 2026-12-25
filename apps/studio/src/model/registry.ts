@@ -168,7 +168,22 @@ export interface StageHeading {
   readonly status?: ReactNode;
 }
 
+/** What Studio can prove about a stage's own output in the committed draft. */
+export interface StageEvidence {
+  readonly done: boolean;
+  /** At most three words, shown beside the stage name in the open rail. */
+  readonly note?: string;
+  readonly tone?: "attention";
+  /** The tooltip and the stage button's description. */
+  readonly detail: string;
+}
+
 export interface StudioEditor<Draft> {
+  /**
+   * Read only for a committed revision, and shown once the member has moved
+   * past the stage. A stage without it never earns a tick this way.
+   */
+  readonly evidence?: (draft: StudioDraft<Draft>) => StageEvidence;
   /** Identifies the active section's own buffer, whose recovery actions need the shell. */
   readonly ownsPendingEdit?: (draft: StudioDraft<Draft>) => boolean;
   readonly heading?: (draft: StudioDraft<Draft>) => StageHeading | undefined;

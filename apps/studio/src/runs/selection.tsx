@@ -24,8 +24,8 @@ import {
 } from "./report";
 import type { GenerationReport } from "./report";
 import type { RunDraftIdentity } from "./draft-identity";
-import { useLinkedRuns } from "./draft-runs";
-import type { HistoryRun } from "./history";
+import { useDeletedGame, useLinkedRuns, useOwnRun } from "./draft-runs";
+import type { HistoryRun, requestHistory } from "./history";
 import type { KeepRun } from "./run-keep";
 import type { GenerationStorageMode } from "./live-state";
 
@@ -128,12 +128,32 @@ function load(key: string): Stored {
   return { runs: [], selected: null };
 }
 
+/** The saved game history gives a run, or why it is not known. */
+export type RunLink =
+  "loading" | "unknown" | { readonly gameId: string | null };
+
+type RunLinks = ReadonlyMap<string, Exclude<RunLink, string>>;
+
+type LoadedHistory = Awaited<ReturnType<typeof requestHistory>>;
+
+/** A reload can add or change a link, but never takes a known one away. */
+function withLinks(links: RunLinks, runs: readonly HistoryRun[]): RunLinks {
+  if (!runs.length) return links;
+  const next = new Map(links);
+  for (const { id, associatedGameId } of runs)
+    next.set(id, { gameId: associatedGameId });
+  return next;
+}
+
 type Selection = {
   owner: string;
   storage: GenerationStorageMode;
   current: SavedGenerationRun | null;
   report: GenerationReport | null;
+  /** Undefined until the run is read, and null when it cannot be. */
   frozen?: RunDraftIdentity | null | undefined;
+  /** What history says about the selected run. */
+  runLink?: RunLink | undefined;
   /** False while a stored or saved-game selection is still being verified on open. */
   settled?: boolean | undefined;
   /** Status of automatic saved-game result recovery. */
@@ -301,6 +321,15 @@ export function GenerationSelectionProvider({
       readonly clockOffset: number | null;
       readonly load?: number;
     }>({ runs: [], clockOffset: null });
+  const [links, setLinks] = useState<RunLinks>(() => new Map());
+  const receiveHistory = useCallback((history: LoadedHistory) => {
+    setHistory(history);
+    setLinks((previous) => withLinks(previous, history.runs));
+  }, []);
+  /** Runs whose link this draft has already looked for. */
+  const [linkLoads, setLinkLoads] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
   const [keepCount, setKeepCount] = useState(0);
   const [historyTick, setHistoryTick] = useState(0);
   const linkedRuns = useLinkedRuns();
@@ -327,6 +356,7 @@ export function GenerationSelectionProvider({
           },
     );
     setRecoveryStatus(shouldRecover ? "checking" : "idle");
+    setLinkLoads(new Set());
     deliberateScopeRef.current = undefined;
   }
 
@@ -380,7 +410,7 @@ export function GenerationSelectionProvider({
         if (signal.aborted || deliberateScopeRef.current === draftScopeKey) {
           return;
         }
-        setHistory(history);
+        receiveHistory(history);
 
         if (!currentIdentity) {
           setRecoveryStatus("none");
@@ -512,6 +542,7 @@ export function GenerationSelectionProvider({
     linkedRuns,
     owner,
     recoveryAttempt,
+    receiveHistory,
     recoveryKey,
     shouldAutoRecover,
   ]);
@@ -530,14 +561,68 @@ export function GenerationSelectionProvider({
       )
       .then((history) => {
         if (!request.signal.aborted) {
-          setHistory(history);
+          receiveHistory(history);
         }
       })
       .catch(() => {
         // History rows remain optional when offline or in unit tests.
       });
     return () => request.abort();
-  }, [hasResolveCurrentDraft, historyTick, isDraftScoped, linkedRuns, storage]);
+  }, [
+    hasResolveCurrentDraft,
+    historyTick,
+    isDraftScoped,
+    linkedRuns,
+    receiveHistory,
+    storage,
+  ]);
+
+  // A run with no row is usually newer than the last load, so look for it once.
+  const selectedRunId = effectiveSelection?.run?.id;
+  const ownRun = useOwnRun(selectedRunId);
+  const link =
+    selectedRunId === undefined ? undefined : links.get(selectedRunId);
+  const linkToLoad =
+    isDraftScoped &&
+    storage !== "memory" &&
+    hasResolveCurrentDraft &&
+    selectedRunId !== undefined &&
+    !link &&
+    !ownRun &&
+    !linkLoads.has(selectedRunId)
+      ? selectedRunId
+      : undefined;
+  useEffect(() => {
+    if (linkToLoad === undefined) return;
+    const request = new AbortController();
+    void import("./history")
+      .then(({ requestHistory }) =>
+        requestHistory(request.signal, { quiet: true }),
+      )
+      .then(
+        (history) => {
+          if (!request.signal.aborted) receiveHistory(history);
+        },
+        () => {
+          // The link stays unknown until another load brings it.
+        },
+      )
+      .then(() => {
+        if (!request.signal.aborted)
+          setLinkLoads((previous) => new Set(previous).add(linkToLoad));
+      });
+    return () => request.abort();
+  }, [linkToLoad, receiveHistory]);
+  const deletedGame = useDeletedGame();
+  // History drops a deleted game's runs, so no reload would correct their link.
+  const isLinkGone = Boolean(link?.gameId && link.gameId === deletedGame);
+  const runLink: RunLink = linkToLoad
+    ? "loading"
+    : link && !isLinkGone
+      ? link
+      : "unknown";
+
+  const [unreadable, setUnreadable] = useState<ActiveSelectionState>();
 
   // Verify a selected run's artifacts when selected without a preloaded report/frozen identity.
   useEffect(() => {
@@ -578,8 +663,10 @@ export function GenerationSelectionProvider({
         }
       })
       .catch(() => {
+        if (request.signal.aborted) return;
+        if (effectiveSelection) setUnreadable(effectiveSelection);
         // A disconnected or expired selection can be reopened from Saved results.
-        if (!request.signal.aborted && effectiveSelection === null) {
+        else {
           setSelection((previous) =>
             previous === null
               ? {
@@ -733,7 +820,11 @@ export function GenerationSelectionProvider({
         storage,
         current: effectiveSelection?.run ?? null,
         report: effectiveSelection?.report ?? null,
-        frozen: effectiveSelection?.frozen,
+        frozen:
+          effectiveSelection && effectiveSelection === unreadable
+            ? null
+            : effectiveSelection?.frozen,
+        runLink,
         settled,
         recoveryStatus,
 

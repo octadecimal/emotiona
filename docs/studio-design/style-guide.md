@@ -116,10 +116,10 @@ When a phone inspector sheet opens, focus starts on the active utility tab. A ke
 
 ### Rule 7: The workflow is the navigation
 
-Six stages with state (done, current, optional, locked) are the only primary navigation. The rail numbers them, and [stage marks](#selection-and-position) shows how each state is drawn. A stage's sections belong to it, not to a second tab row. [Stage state](../plans/studio-redesign.md#stage-state) says when each state applies.
+Six stages with state (done, current, optional, locked) are the only primary navigation. A tick says what Studio can prove about the current draft, so a visit alone never earns one. The rail numbers the stages, and [stage marks](#selection-and-position) shows how each state is drawn. A stage's sections belong to it, not to a second tab row. [Stage state](../plans/studio-redesign.md#stage-state) says when each state applies.
 
 - **Desktop:** A 216px left rail: stages, with the current stage's sections nested beneath. It collapses to 56px. Content starts 48px from the top. The footer is the one persistent place for the target RTP and hit rate. Open, it shows at most two decimals. Collapsed, it stacks “RTP” and “Hit” with whole percentages above the toggle, labels at 11px and values at 12px bold. A shortened name or figure is read out in full. Pointing at the figures, or keyboard focus on the toggle, shows both in full in the rail tooltip, always when collapsed and only when a figure is rounded when open.
-- **Phone:** The six stages stay in the bottom bar, as icons and names, with a done dot. Sections become one horizontally scrolling strip, 56px tall.
+- **Phone:** The six stages stay in the bottom bar, as icons and names, with a tick or dash badge. Sections become one horizontally scrolling strip, 56px tall.
 
 ## Colour roles
 
@@ -342,15 +342,21 @@ controls they invoke.
 
 Selection is a raised surface plus a mint edge: left on rows, bottom on segments and strip pills.
 
-| Stage mark  | Rail                                                                    | Phone stage bar                        |
-| ----------- | ----------------------------------------------------------------------- | -------------------------------------- |
-| Not started | Number in a strong-line ring, secondary text                            | Muted icon and label                   |
-| Current     | Raised row, 3px mint bar at the left, number in mint inside a mint ring | 3px mint bar on top, text colour       |
-| Done        | Mint tick on `--color-action-soft`                                      | 6px mint dot at the icon's upper right |
-| Optional    | "optional" at the right of the row, 11px, muted                         | No extra mark                          |
-| Locked      | `--color-locked` label, lock in a dashed circle                         | `--color-locked` icon and label        |
+| Stage mark           | Rail                                                                    | Phone stage bar                                                              |
+| -------------------- | ----------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| Not started          | Number in a strong-line ring, secondary text                            | Muted icon and label                                                         |
+| Current              | Raised row, 3px mint bar at the left, number in mint inside a mint ring | 3px mint bar on top, text colour                                             |
+| Done                 | Mint tick on `--color-action-soft`                                      | Tick in `--color-action-ink` on a 14px mint circle at the icon's upper right |
+| Optional, not passed | Number, with "optional" at the right of the row                         | No extra mark                                                                |
+| Optional, passed     | Muted dash in the strong-line ring, with "optional"                     | Dash in `--color-foreground` on a 14px `--color-line-strong` circle          |
+| Not done             | Number, with a short note at the right of the row                       | No extra mark                                                                |
+| Locked               | `--color-locked` label, lock in a dashed circle                         | `--color-locked` icon and label                                              |
 
-The rail shows a stage's number in a 20px circle, and a tick or a lock takes its place. A current stage shows its number. The phone bar shows stage icons instead of numbers. In the collapsed rail only the circles remain. Playtest sits below the stages, past a hairline, with a play icon in place of the circle.
+The rail shows a stage's number in a 20px circle, and a tick, a dash or a lock takes its place. A current stage shows its number and no note, except "optional", because its own page says the rest.
+
+Notes are 11px and at most three words. They are muted, or `--color-warning` for an unapplied edit, a Targets problem or a shortfall. The note shortens before the stage name does. The full reason is the button's description, and its tooltip on hover and keyboard focus. The collapsed rail adds the stage name and its keys. Phones have no room for notes, so there only the description carries them. A phone badge has a 2px `--color-chrome` ring. Marks change without an animation or an announcement.
+
+The phone bar shows stage icons instead of numbers. In the collapsed rail only the circles remain. Playtest sits below the stages, past a hairline, with a play icon in place of the circle.
 
 A stage name under a phone bar icon is 11px at 550.
 
