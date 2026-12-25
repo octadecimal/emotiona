@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 import { orchardLines } from "../model/lines-starter";
 import { createDraftRuns, DraftRunsProvider } from "../runs/draft-runs";
-import { ToastHost } from "../stage-kit/toast";
+import { resetToasts, ToastHost } from "../stage-kit/toast";
 import { RunHistory } from "./run-history";
 
 const id = "a".repeat(32);
@@ -20,7 +20,10 @@ function sha(value: string) {
   return createHash("sha256").update(value).digest("hex");
 }
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  resetToasts();
+  vi.unstubAllGlobals();
+});
 
 it.each([
   {
@@ -201,6 +204,44 @@ it("says when verifying a run failed after the list closed", async () => {
     "Verifying the run didn’t finish. Run evidence has changed or expired. Refresh history.",
   );
   expect(onVerifiedRun).not.toHaveBeenCalled();
+});
+
+it("selects nothing when a verification succeeds after the list closed", async () => {
+  const user = userEvent.setup();
+  mockHistoryResponse([baseHistoryRun({ gameId })]);
+  const history = vi.mocked(fetch).getMockImplementation()!;
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  let asked = 0;
+  vi.mocked(fetch).mockImplementation(async (path, init) => {
+    if (path === "/api/generation/history") return history(path, init);
+    if (path === "/api/auth/me") {
+      asked += 1;
+      return Response.json({ username: "owner", role: "member" });
+    }
+    await held;
+    const body =
+      typeof path === "string" && path.endsWith("/input") ? input : result;
+    return new Response(body, { headers: { etag: `"${sha(body)}"` } });
+  });
+  const onVerifiedRun = vi.fn();
+  render(<ToastHost />);
+  const view = render(
+    <RunHistory
+      owner="owner"
+      draft={orchardLines}
+      gameId={gameId}
+      onVerifiedRun={onVerifiedRun}
+    />,
+  );
+  await user.click(await screen.findByText("This game"));
+  await user.click(screen.getByRole("button", { name: "Select verified run" }));
+  view.unmount();
+  release();
+  await vi.waitFor(() => expect(asked).toBe(1));
+  await act(() => new Promise<void>((done) => setTimeout(done, 20)));
+  expect(onVerifiedRun).not.toHaveBeenCalled();
+  expect(screen.queryByText(/didn’t finish/u)).toBeNull();
 });
 
 function mockHistoryResponse(runs: readonly Record<string, unknown>[]) {

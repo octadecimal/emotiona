@@ -160,6 +160,8 @@ export interface PreviewHistoryProps<Draft> {
   saved: SavedDraft<Draft> | undefined;
   name: string;
   attach: (saved: SavedDraft<Draft>) => void;
+  /** Renames the open game, if it is this one. Its saved draft stays. */
+  retitle: (gameId: string, title: string) => void;
   onOpening: BeginOpening;
   open: (saved: SavedDraft<Draft>, turn: AbortSignal) => void;
   close: () => void;
@@ -1258,6 +1260,21 @@ export function StudioHost<Draft>({
                                     id: saved.id,
                                     name: saved.title,
                                     label: saved.title,
+                                  },
+                                }
+                              : current,
+                          );
+                        }}
+                        retitle={(gameId, title) => {
+                          setOpened((current) =>
+                            current?.saved?.id === gameId
+                              ? {
+                                  ...current,
+                                  saved: { ...current.saved, title },
+                                  source: {
+                                    ...current.source,
+                                    name: title,
+                                    label: title,
                                   },
                                 }
                               : current,

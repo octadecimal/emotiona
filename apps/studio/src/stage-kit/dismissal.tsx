@@ -52,6 +52,11 @@ export function useClosed(): () => boolean {
   return () => closed.current;
 }
 
+/** Whether a view has gone, or is hidden behind another. */
+export function isUnseen(node: Element | null): boolean {
+  return !node?.isConnected || node.closest("[hidden], [inert]") !== null;
+}
+
 /** A popover over a draft that keeps its own open state. */
 export function DraftPopover({ children }: { readonly children: ReactNode }) {
   const [open, setOpen] = useState(false);

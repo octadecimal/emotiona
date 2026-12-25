@@ -218,11 +218,16 @@ export function RunKeep({
       await keep(run.id, kept);
       if (deletes) setGoneDuring({ load: before });
     } catch (error) {
+      const said = error instanceof RunKeepError && error.reported;
       if (kept && error instanceof RunKeepError && error.status === 404) {
         setGoneDuring({ load: before });
-        setIssue({ text: "This result has already expired.", failed: "gone" });
+        if (!said)
+          setIssue({
+            text: "This result has already expired.",
+            failed: "gone",
+          });
         onGone();
-      } else {
+      } else if (!said) {
         const action = kept ? "keep" : "release";
         setIssue({
           text: `Could not ${action} this result. Try again.`,

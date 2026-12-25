@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { isUnseen } from "../../stage-kit/dismissal";
+import { reportUnseenKeep } from "../../stage-kit/report-keep";
 import { emitTourEvent } from "../../stage-kit/signals";
 import { useStudioSavedGameId } from "../../stage-kit/saved-game-id";
 import { generationMessage, missingGeneration } from "../../runs/client";
@@ -81,6 +83,8 @@ export function SavedResultsPanel({
 }) {
   const selection = useGenerationSelection();
   const savedGameId = useStudioSavedGameId();
+  // A hidden or closed panel has no line to report a failed Keep in.
+  const panel = useRef<HTMLElement>(null);
   const [issue, setIssue] = useState("");
   const [pending, setPending] = useState<string | null>(null);
   const request = useRef<AbortController | null>(null);
@@ -220,6 +224,7 @@ export function SavedResultsPanel({
 
   return (
     <section
+      ref={panel}
       className="ui-panel generation-saved-panel"
       data-tour="generate-saved-results"
       aria-label="Saved results"
@@ -299,7 +304,12 @@ export function SavedResultsPanel({
                     label={label}
                     clock={clock}
                     clockOffset={clockOffset}
-                    keep={selection?.keepRun}
+                    keep={
+                      selection?.keepRun &&
+                      reportUnseenKeep(selection.keepRun, () =>
+                        isUnseen(panel.current),
+                      )
+                    }
                     onGone={() => refreshHistory?.()}
                     load={selection?.historyLoad}
                   />

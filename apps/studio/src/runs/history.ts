@@ -215,7 +215,11 @@ export async function requestHistory(
 }
 
 export class RunKeepError extends Error {
-  constructor(readonly status: number) {
+  constructor(
+    readonly status: number,
+    /** Already said elsewhere, so the run's own line stays quiet. */
+    readonly reported = false,
+  ) {
     super("This result could not be updated.");
   }
 }

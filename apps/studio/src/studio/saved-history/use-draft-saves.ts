@@ -42,6 +42,7 @@ export function useDraftSaves({
   saved,
   name,
   attach,
+  retitle,
   close,
   dirty,
   pending,
@@ -49,7 +50,7 @@ export function useDraftSaves({
   show,
 }: Pick<
   PreviewHistoryProps<LinesDraft>,
-  "draft" | "saved" | "name" | "attach" | "close"
+  "draft" | "saved" | "name" | "attach" | "retitle" | "close"
 > & {
   owner: string;
   client: Client;
@@ -107,6 +108,9 @@ export function useDraftSaves({
     };
   }
   const gameId = saved?.id;
+  // A rename sent before this menu was rebuilt can land while it saves.
+  const latest = useRef(saved);
+  latest.current = saved;
   const saveRetry = useRef<{
     id: string;
     title: string;
@@ -239,7 +243,10 @@ export function useDraftSaves({
         attempt.id,
       );
       draft.markSaved(attempt.value);
-      attach({ id, title: attempt.title, value: attempt.value, version });
+      // Saving never renames, so keep the title the game has by now.
+      const title =
+        latest.current?.id === id ? latest.current.title : attempt.title;
+      attach({ id, title, value: attempt.value, version });
       saveRetry.current = null;
       setRecoveryMode(null);
       setStatus("Draft saved");
@@ -454,7 +461,7 @@ export function useDraftSaves({
         client.renameGame(gameId, nextTitle, stableLifecycleOpId(sig)),
       );
       clearLifecycleRetry(sig);
-      attach({ ...saved, title: receipt.title });
+      retitle(gameId, receipt.title);
       setTitle(receipt.title);
       setRenameOpen(false);
       setStatus("Game renamed");

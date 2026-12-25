@@ -6,7 +6,7 @@ import { resolveLines } from "../round-contract/resolution";
 import type { LinesDraft } from "../model/lines-draft";
 import { modeLabel } from "../model/mode-overrides";
 import { revisionDefinition } from "../games/revision-client";
-import { requestHistory, RunKeepError, setRunKept } from "../runs/history";
+import { requestHistory, setRunKept } from "../runs/history";
 import type { HistoryRun } from "../runs/history";
 import {
   createRunClock,
@@ -20,6 +20,7 @@ import { useGenerationSelection } from "../runs/selection";
 import { useLinkedRuns } from "../runs/draft-runs";
 import { formatRunLabels } from "../runs/run-label";
 import { useClosed } from "../stage-kit/dismissal";
+import { reportUnseenKeep } from "../stage-kit/report-keep";
 import { Skeleton } from "../stage-kit/skeleton";
 import { showUnfinished } from "../stage-kit/toast";
 
@@ -120,22 +121,13 @@ export function RunHistory({
   const keepRequest =
     selection?.storage === "memory" ? undefined : (shared?.keepRun ?? keepHere);
   const closed = useClosed();
+  const report = keepRequest && reportUnseenKeep(keepRequest, closed);
   const keep: KeepRun | undefined =
-    keepRequest &&
+    report &&
     (async (id, kept) => {
       setKeeping((value) => value + 1);
       try {
-        await keepRequest(id, kept);
-      } catch (error) {
-        // The list closed, so a line in it would never be seen.
-        if (closed())
-          showUnfinished(
-            `${kept ? "Keeping" : "Releasing"} the result`,
-            kept && error instanceof RunKeepError && error.status === 404
-              ? "This result has already expired."
-              : "Try again.",
-          );
-        throw error;
+        await report(id, kept);
       } finally {
         setKeeping((value) => value - 1);
       }

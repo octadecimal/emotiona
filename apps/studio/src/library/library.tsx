@@ -190,7 +190,7 @@ function LibraryPanel({
   /** `saving` names work to report if it fails after the library closes. */
   async function action(
     work: () => void | Promise<void>,
-    saving?: "Saving the template",
+    saving?: "Saving the template" | "Removing the template",
   ) {
     if (busyRef.current) return;
     busyRef.current = true;
@@ -530,11 +530,12 @@ function LibraryPanel({
                 else if ("templateId" in source)
                   void action(async () => {
                     await client.remove(source.templateId);
+                    if (closed()) return;
                     setTemplates(await client.list());
                     setSelected("");
                     show();
                     setStatus("Template removed");
-                  });
+                  }, "Removing the template");
               }}
             >
               {remove ? "Confirm template removal" : "Remove template"}

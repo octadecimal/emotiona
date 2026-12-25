@@ -1724,6 +1724,7 @@ describe("SavedHistory in-draft lifecycle and cross-tab recovery", () => {
               open={vi.fn()}
               close={vi.fn()}
               attach={setSaved}
+              retitle={() => {}}
             />
           }
         />
@@ -1806,6 +1807,7 @@ describe("SavedHistory in-draft lifecycle and cross-tab recovery", () => {
                 attach(next);
                 setSaved(next);
               }}
+              retitle={(_, title) => setSaved((now) => ({ ...now, title }))}
               onOpening={onOpening}
               open={open}
               close={close}
@@ -2027,6 +2029,7 @@ describe("SavedHistory in-draft lifecycle and cross-tab recovery", () => {
                 open={vi.fn()}
                 close={close}
                 attach={setSaved}
+                retitle={() => {}}
               />
             }
           />
@@ -3410,6 +3413,142 @@ describe("Back or Forward over a saved game's dialogs", () => {
       ),
     ).toBeVisible();
   });
+
+  /** Opens Alpha from Home, so Back and Forward move between the two. */
+  async function openFromHome() {
+    window.history.pushState(null, "", "/");
+    const user = userEvent.setup();
+    const server = createMockGamesServer([makeGame(GAME_1, "Alpha")]);
+    const persistence = createPreviewPersistence(OWNER, () => null);
+    const { History } = persistence;
+    const opened: { draft?: PreviewHistoryProps<LinesDraft>["draft"] } = {};
+    render(
+      <StudioHost
+        registry={studioRegistry}
+        viewer={OWNER}
+        persistence={{
+          ...persistence,
+          History: (props) => {
+            opened.draft = props.draft;
+            return <History {...props} />;
+          },
+        }}
+      />,
+    );
+    await user.click(await screen.findByRole("button", { name: "Open Alpha" }));
+    await heading("Overview");
+    const menu = () => user.click(document.querySelector(".studio-shell-gsw")!);
+    return { user, server, opened, menu };
+  }
+
+  it.each(["before", "after"])(
+    "keeps what a save wrote when it lands %s a late rename",
+    async (order) => {
+      const { user, server, opened, menu } = await openFromHome();
+      const rename = deferred<Response | undefined>();
+      const save = deferred<Response | undefined>();
+      server.setIntercept((op) => {
+        if (op.type === "renameGame") return rename.promise;
+        if (op.type === "saveVersionedDraft") return save.promise;
+        return undefined;
+      });
+      await menu();
+      await user.click(await screen.findByRole("button", { name: "Rename" }));
+      const dialog = await screen.findByRole("dialog", { name: "Rename game" });
+      await user.clear(within(dialog).getByRole("textbox"));
+      await user.type(within(dialog).getByRole("textbox"), "Omega");
+      await user.click(
+        within(dialog).getByRole("button", { name: "Save name" }),
+      );
+      await go(-1);
+      await go(1);
+      await heading("Overview");
+      const edit = (name: string) =>
+        act(() =>
+          opened.draft!.edit("Rename symbol", (value) => ({
+            ...value,
+            symbols: value.symbols.map((symbol, index) =>
+              index ? symbol : { ...symbol, name },
+            ),
+          })),
+        );
+      const saves = () =>
+        server.operations.filter((op) => op.type === "saveVersionedDraft");
+      const answerRename = async () => {
+        rename.settle(undefined);
+        await settle();
+      };
+      const answerSave = async () => {
+        save.settle(undefined);
+        await settle();
+      };
+      edit("First");
+      await waitFor(() => expect(saves()).toHaveLength(1), { timeout: 3000 });
+      if (order === "before") {
+        await answerSave();
+        await answerRename();
+      } else {
+        await answerRename();
+        await answerSave();
+      }
+      const title = () => document.querySelector(".studio-shell-gsw");
+      expect(title()).toHaveTextContent("Omega");
+
+      edit("Second");
+      await waitFor(() => expect(saves()).toHaveLength(2), { timeout: 3000 });
+      await settle();
+      expect(saves()[1]?.expectedDraftVersion).toBe(
+        Number(saves()[0]?.expectedDraftVersion) + 1,
+      );
+      expect(title()).toHaveTextContent("Omega");
+    },
+  );
+
+  it.each([
+    ["Rename", "Save name", "renameGame", "Renaming"],
+    ["Archive", null, "setArchived", "Archiving"],
+    ["Delete", "Delete permanently", "deleteGame", "Deleting"],
+  ])(
+    "says when %s from Home’s list failed after leaving Home",
+    async (name, confirm, type, action) => {
+      const { user, server } = await openFromHome();
+      await go(-1);
+      const answer = deferred<Response | undefined>();
+      server.setIntercept((op) =>
+        op.type === type ? answer.promise : undefined,
+      );
+      await user.click(
+        await screen.findByRole("button", { name: "Actions for Alpha" }),
+      );
+      await user.click(
+        await screen.findByRole("button", { name: `${name} Alpha` }),
+      );
+      if (confirm)
+        await user.click(screen.getByRole("button", { name: confirm }));
+      await waitFor(() =>
+        expect(server.operations.map((op) => op.type)).toContain(type),
+      );
+      await go(1);
+      await heading("Overview");
+      answer.settle(
+        Response.json(
+          {
+            error: {
+              code: "busy",
+              message: "The server is busy.",
+              path: null,
+            },
+          },
+          { status: 503 },
+        ),
+      );
+      await settle();
+      expect(
+        screen.getByText(`${action} didn’t finish. The server is busy.`),
+      ).toBeVisible();
+      expect(screen.getAllByText(/The server is busy\./u)).toHaveLength(1);
+    },
+  );
 
   it("goes Home once a deletion finishes behind Back", async () => {
     const { user, server, manage, hold, sent } = await setup();
