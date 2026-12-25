@@ -8,6 +8,7 @@ import type { LinesDraft } from "../model/lines-draft";
 import { orchardLines } from "../model/lines-starter";
 import type { StudioRegistry, StudioSource } from "../model/registry";
 import { StudioSavedGameIdProvider } from "../stage-kit/saved-game-id";
+import { SymbolThemeScope } from "../stage-kit/symbol-glyph";
 import { StudioShell } from "../studio/shell";
 import { themePresets, withThemeKit } from "../model/theme-kit";
 import {
@@ -15,6 +16,7 @@ import {
   ParSheetRequestError,
   type ParSheet,
 } from "./par-sheet-client";
+import { VisualKitPreview } from "./par-sheet-visual-preview";
 import { ParSheetWorkspace, type ParSheetSource } from "./par-sheet-view";
 
 const clientMocks = vi.hoisted(() => ({
@@ -415,6 +417,7 @@ beforeEach(() => {
 
 afterEach(() => {
   clientMocks.serializeDraftError = null;
+  vi.unstubAllGlobals();
   vi.clearAllMocks();
 });
 
@@ -629,7 +632,7 @@ describe("ParSheetWorkspace sections, mode pills, absent Option rendering, and e
     );
     expect(clientMocks.copyParSheetMarkdown).toHaveBeenCalledTimes(1);
     expect(
-      within(inspector).getByText(/Verified Markdown copied/u),
+      within(inspector).getByText("Markdown copied to clipboard."),
     ).toBeVisible();
   });
 
@@ -827,9 +830,7 @@ describe("ParSheetWorkspace sections, mode pills, absent Option rendering, and e
     });
 
     expect(
-      await within(inspector).findByText(
-        /Print dialog opened for verified PAR sheet/u,
-      ),
+      await within(inspector).findByText("Print dialog opened."),
     ).toBeVisible();
     expect(printSpy).toHaveBeenCalledTimes(1);
     expect(capturedIframe!.isConnected).toBe(true);
@@ -1005,5 +1006,325 @@ describe("ParSheetWorkspace sections, mode pills, absent Option rendering, and e
         /Snapshot-only specification prior to pool verification/u,
       ),
     ).toBeNull();
+  });
+});
+
+describe("PAR sheet visual kit symbol frame", () => {
+  it("frames artwork from the sheet's theme kit, not the open draft's", () => {
+    const artId = "2".repeat(64);
+    const draft = createStudioDraft(
+      withThemeKit(decodeLinesDraft(orchardLines), themePresets["neon-arcade"]),
+      decodeLinesDraft,
+      "base",
+    );
+    const { container } = render(
+      <SymbolThemeScope draft={draft}>
+        <VisualKitPreview
+          visuals={{
+            themeKit: themePresets["emerald-velvet"],
+            symbols: [{ id: "cherry", name: "Cherry", assetId: artId }],
+            assets: {
+              [artId]: {
+                mimeType: "image/png",
+                width: 64,
+                height: 64,
+                bytes: 3,
+                dataBase64: "REVG",
+              },
+            },
+          }}
+        />
+      </SymbolThemeScope>,
+    );
+    expect(
+      container.querySelector(".studio-symbol-glyph-custom"),
+    ).toHaveAttribute("data-symbol-frame", "rounded");
+  });
+});
+
+const ledgerEntry = {
+  payout: "0",
+  multiple: "0×",
+  probability: { numerator: "65", denominator: "100" },
+  oneIn: { numerator: "100", denominator: "65" },
+  rtp: { numerator: "0", denominator: "1" },
+  varianceShare: { numerator: "0", denominator: "1" },
+};
+
+function serveSheet(
+  change: (sheet: ParSheet, options: ParSheet["options"]) => ParSheet = (
+    sheet,
+  ) => sheet,
+) {
+  clientMocks.fetchParSheet.mockImplementation(
+    (_target: unknown, options: ParSheet["options"]) => {
+      const base = makeMultiModeSheet({ options });
+      const withAppendices: ParSheet = {
+        ...base,
+        finalPool: {
+          ...base.finalPool!,
+          ...(options.includePayoutLedger
+            ? { payoutLedger: [ledgerEntry] }
+            : {}),
+        },
+        modes: base.modes.map((mode) =>
+          mode.source.kind === "cyclic" && options.includeReelStrips
+            ? {
+                ...mode,
+                source: {
+                  ...mode.source,
+                  orderedStrips: [["cherry", "coin"]],
+                },
+              }
+            : mode,
+        ),
+      };
+      return Promise.resolve({
+        sheet: change(withAppendices, options),
+        etag: "a".repeat(64),
+      });
+    },
+  );
+}
+
+/** A draft sheet lacking the parts only a run has. */
+function draftSheet(
+  sheet: ParSheet,
+  ...omitted: readonly ("finalPool" | "verification")[]
+): ParSheet {
+  const rest: ParSheet = { ...sheet, scope: "draft-spec" };
+  for (const key of omitted) Reflect.deleteProperty(rest, key);
+  return rest;
+}
+
+const runSource = {
+  kind: "run",
+  run: sampleRun,
+  owner: "test",
+  gameTitle: "Orchard Composed",
+} as const;
+
+async function renderPanels(
+  change?: (sheet: ParSheet, options: ParSheet["options"]) => ParSheet,
+) {
+  serveSheet(change);
+  const user = userEvent.setup();
+  const view = renderWithShell(runSource);
+  await screen.findByRole("heading", { name: "Orchard Composed" });
+  return { user, ...view };
+}
+
+const ledgerNote =
+  "Exact payout ledger is off. Turn it on under Include appendices in the inspector.";
+const stripsNote =
+  "Ordered reel strips are off. Turn on Full reel strips under Include appendices in the inspector.";
+
+describe("PAR sheet panels and grouped downloads", () => {
+  it.each([
+    ["verified", "Verified", "passed"],
+    ["development", "Development", "attention"],
+    ["blocked", "Blocked", "failed"],
+  ] as const)(
+    "puts the %s verdict in the Distribution metrics header",
+    async (eligibility, word, status) => {
+      await renderPanels((sheet) => ({
+        ...sheet,
+        verification: {
+          ...sheet.verification!,
+          eligibility,
+          retainedSeeds: 2048,
+          searchedSeeds: 6485,
+          seedBudget: 10000,
+        },
+      }));
+      const panel = screen.getByRole("region", {
+        name: "Distribution metrics",
+      });
+      const header = panel.querySelector(".ui-panel-header")!;
+      expect(header).toHaveTextContent(
+        `Verification: ${word} · 2,048 retained · 6,485/10,000 searched · 5/5 buckets`,
+      );
+      expect(header.querySelector(".ui-status")).toHaveAttribute(
+        "data-status",
+        status,
+      );
+      expect(within(panel).getByRole("table")).toBeVisible();
+    },
+  );
+
+  it("shows only the title for a sheet without verification", async () => {
+    await renderPanels((sheet) => {
+      return draftSheet(sheet, "verification");
+    });
+    const panel = screen.getByRole("region", { name: "Distribution metrics" });
+    expect(panel.querySelector(".ui-panel-header")).toHaveTextContent(
+      /^Distribution metrics$/u,
+    );
+    expect(panel.querySelector(".ui-status")).toBeNull();
+  });
+
+  it("keeps the natural method and the ledger note in the footer, and gives a ticked ledger its own panel", async () => {
+    const { user } = await renderPanels();
+    const panel = () =>
+      screen.getByRole("region", { name: "Distribution metrics" });
+    const footer = () => panel().querySelector(".ui-panel-footer")!;
+    expect(footer()).toHaveTextContent(
+      "Natural: Multi-spin evaluator (v8); single-spin natural enumeration does not apply.",
+    );
+    expect(footer()).toHaveTextContent(ledgerNote);
+    expect(screen.queryByText(/Exact payout ledger \(/u)).toBeNull();
+
+    await user.click(
+      screen.getByRole("checkbox", { name: "Exact payout ledger" }),
+    );
+    expect(await screen.findByText("(1 entries)")).toBeVisible();
+    expect(footer()).not.toHaveTextContent("ledger is off");
+    expect(footer()).toHaveTextContent("Natural:");
+  });
+
+  it("drops the footer when natural odds are enumerated and the ledger is on", async () => {
+    const { user } = await renderPanels((sheet) => ({
+      ...sheet,
+      natural: {
+        status: "enumerated",
+        combinations: "1024",
+        clippedAtCap: false,
+        summary: sheet.finalPool!,
+      },
+    }));
+    const panel = () =>
+      screen.getByRole("region", { name: "Distribution metrics" });
+    expect(panel()).not.toHaveTextContent("Natural:");
+    expect(panel()).toHaveTextContent(ledgerNote);
+    await user.click(
+      screen.getByRole("checkbox", { name: "Exact payout ledger" }),
+    );
+    await screen.findByRole("region", { name: "Distribution metrics" });
+    await vi.waitFor(() =>
+      expect(panel().querySelector(".ui-panel-footer")).toBeNull(),
+    );
+  });
+
+  it.each([false, true])(
+    "says why there is no distribution, and nothing about a ledger (ledger %s)",
+    async (ticked) => {
+      const { user } = await renderPanels((sheet) => {
+        return draftSheet(sheet, "finalPool", "verification");
+      });
+      if (ticked) {
+        await user.click(
+          screen.getByRole("checkbox", { name: "Exact payout ledger" }),
+        );
+      }
+      const panel = await screen.findByRole("region", {
+        name: "Distribution metrics",
+      });
+      expect(panel).toHaveTextContent(
+        "Multi-spin evaluator (v8); single-spin natural enumeration does not apply.",
+      );
+      expect(within(panel).queryByRole("table")).toBeNull();
+      expect(panel).not.toHaveTextContent("ledger");
+      expect(screen.queryByText(/Exact payout ledger \(/u)).toBeNull();
+    },
+  );
+
+  it("heads the reel table with strip facts, and independent cells with their weights", async () => {
+    const { user } = await renderPanels();
+    await user.click(screen.getByRole("button", { name: "Modes & Reels" }));
+    const reels = () => screen.getByRole("region", { name: "Symbols by reel" });
+    expect(reels().querySelector(".ui-panel-header")).toHaveTextContent(
+      "Strip lengths: 4 · 4 · 4 · 4 · 4Total cycle: 1024",
+    );
+    expect(reels().querySelector(".ui-panel-footer")).toHaveTextContent(
+      stripsNote,
+    );
+    expect(screen.queryByText("Ordered reel strips")).toBeNull();
+
+    await user.click(
+      screen.getByRole("checkbox", { name: "Full reel strips" }),
+    );
+    expect(await screen.findByText("(1 reels)")).toBeVisible();
+    expect(reels().querySelector(".ui-panel-footer")).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: "Hold & Spin" }));
+    for (let pass = 0; pass < 2; pass++) {
+      const cells = await screen.findByRole("region", {
+        name: "Symbols by weight",
+      });
+      expect(cells.querySelector(".ui-panel-header")).toHaveTextContent(
+        "Source: Independent cell weightsTotal weight: 10",
+      );
+      expect(cells.querySelector(".ui-panel-footer")).toBeNull();
+      await user.click(
+        screen.getByRole("checkbox", { name: "Full reel strips" }),
+      );
+    }
+  });
+
+  it("points phones at Export & Print", async () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query.includes("max-width") || query.includes("width <="),
+      media: query,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    }));
+    const { user } = await renderPanels();
+    expect(
+      screen.getByRole("region", { name: "Distribution metrics" }),
+    ).toHaveTextContent(
+      "Turn it on under Include appendices in Export & Print.",
+    );
+    await user.click(screen.getByRole("button", { name: "Modes & Reels" }));
+    expect(
+      screen.getByRole("region", { name: "Symbols by reel" }),
+    ).toHaveTextContent(
+      "Turn on Full reel strips under Include appendices in Export & Print.",
+    );
+  });
+
+  it("groups the three downloads, keeps Copy Markdown apart and names a running one by what it shows", async () => {
+    const { user } = await renderPanels();
+    const inspector = screen.getByRole("complementary", {
+      name: "PAR sheet export",
+    });
+    const group = within(inspector).getByRole("group", { name: "Download" });
+    expect(
+      within(group)
+        .getAllByRole("button")
+        .map((button) => [button.textContent, button.ariaLabel]),
+    ).toEqual([
+      ["Markdown", "Download Markdown (.md)"],
+      ["CSV", "Download CSV (.csv)"],
+      ["HTML", "Download HTML (.html)"],
+    ]);
+    const copy = within(inspector).getByRole("button", {
+      name: "Copy Markdown",
+    });
+    expect(group).not.toContainElement(copy);
+    expect(copy.querySelector("svg")).not.toBeNull();
+
+    await user.click(
+      within(group).getByRole("button", { name: "Download CSV (.csv)" }),
+    );
+    expect(
+      await within(inspector).findByText(
+        "Download started (orchard-composed-par-sheet.md).",
+      ),
+    ).toBeVisible();
+
+    clientMocks.downloadParSheetFile.mockImplementationOnce(
+      () => new Promise(() => undefined),
+    );
+    await user.click(
+      within(group).getByRole("button", { name: "Download HTML (.html)" }),
+    );
+    const running = within(group).getByRole("button", {
+      name: "Downloading…",
+    });
+    expect(running).not.toHaveAttribute("aria-label");
+    for (const button of within(group).getAllByRole("button")) {
+      expect(button).toBeDisabled();
+    }
+    expect(copy).toBeDisabled();
   });
 });

@@ -14,6 +14,10 @@ import type {
 } from "../model/theme-kit";
 import { maxVisualKitAssets } from "./client";
 
+// Decoded artwork per game, as `MAX_GAME_ASSET_BYTES` caps it in
+// `crates/emotiona-export/src/visual_kit/types.rs`.
+const maxVisualKitBytes = 4_194_304;
+
 export interface ParSheetAsset {
   readonly mimeType: AssetMimeType;
   readonly width: number;
@@ -154,6 +158,12 @@ export function readParSheetVisuals(input: unknown): ParSheetVisuals {
     decodedAssets.some(([id]) => !referenced.has(id))
   )
     throw new Error("assets do not match the artwork references");
+  const totalBytes = decodedAssets.reduce(
+    (total, [, asset]) => total + asset.bytes,
+    0,
+  );
+  if (totalBytes > maxVisualKitBytes)
+    throw new Error("artwork exceeds the visual kit size limit");
   const kit = decodeThemeKit(themeKit);
   if (kit.logoAssetId !== undefined)
     throw new Error("the theme kit must not repeat the logo");

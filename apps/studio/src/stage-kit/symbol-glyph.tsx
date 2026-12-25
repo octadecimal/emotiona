@@ -20,7 +20,8 @@ export type SymbolAssetResolver = (assetId: string) => string | undefined;
 export const SymbolAssetResolverContext =
   createContext<SymbolAssetResolver | null>(null);
 
-const SymbolThemeContext = createContext<{
+/** The frame and default fit of the symbols below it. */
+export const SymbolThemeContext = createContext<{
   readonly frame: SymbolFrameStyle | undefined;
   readonly fit: SymbolArtworkFit;
 }>({ frame: undefined, fit: "contain" });

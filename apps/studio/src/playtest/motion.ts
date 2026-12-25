@@ -21,7 +21,7 @@ import type { CabinetFrameState } from "./cabinet";
 import type { CabinetGrid, ChoreographyStep } from "./choreography";
 
 export type MotionBeatKind =
-  "idle" | "initial" | "highlight" | "clear" | "drop" | "effect";
+  "idle" | "initial" | "highlight" | "clear" | "drop" | "effect" | "settle";
 
 type CellState = Pick<
   CabinetFrameState,
@@ -49,6 +49,9 @@ interface MotionBeat {
   readonly cue?: (signal: AbortSignal) => void;
 }
 
+// A beat with no cue of its own plays the step chime for a winning step, so a
+// beat that must stay quiet after an earlier cue takes this one.
+const silent = () => {};
 const NO_CELLS: ReadonlySet<string> = new Set();
 const NO_WINS = { winCells: NO_CELLS, winLines: [] };
 
@@ -142,8 +145,9 @@ export function stepMotion(
   previous: CellState,
   layout: Layout | undefined,
   speed: number,
-  followedByCascade: boolean,
+  nextOperation: string | undefined,
 ): readonly MotionBeat[] {
+  const followedByCascade = nextOperation === "cascade";
   if (step.isReveal) {
     const drop = initialDrop(step.grid, layout, step, speed);
     return [
@@ -242,24 +246,37 @@ export function stepMotion(
     changedKeys: step.changedCells,
     lockedDiffKeys: motion.newlyLockedCells,
   });
+  const effectBeat: MotionBeat = {
+    frame: {
+      ...(animateBefore
+        ? {
+            grid: before,
+            heldCells: previous.heldCells,
+            featureHeldCells: previous.featureHeldCells,
+            lockedValues: previous.lockedValues,
+            ...NO_WINS,
+          }
+        : {}),
+      cellMotions: effect.cells,
+      motionBeat: "effect",
+      motionLabel: `Effect · ${effectLabels[operation] ?? operation}`,
+    },
+    waitMs: Math.max(effectStepWaitMs(speed), lastLanding(effect)),
+    cue: (signal) => playPlaytestGridEffectCue(operation, signal),
+  };
+  // `collect` and `remove` animate the grid they clear, so they settle on the
+  // result and its wins. A cascade or refill shows that grid itself.
+  if (!animateBefore || followedByCascade || nextOperation === "refill")
+    return [effectBeat];
   return [
+    effectBeat,
     {
       frame: {
-        ...(animateBefore
-          ? {
-              grid: before,
-              heldCells: previous.heldCells,
-              featureHeldCells: previous.featureHeldCells,
-              lockedValues: previous.lockedValues,
-              ...NO_WINS,
-            }
-          : {}),
-        cellMotions: effect.cells,
-        motionBeat: "effect",
-        motionLabel: `Effect · ${effectLabels[operation] ?? operation}`,
+        motionBeat: "settle",
+        motionLabel: effectBeat.frame.motionLabel,
       },
-      waitMs: Math.max(effectStepWaitMs(speed), lastLanding(effect)),
-      cue: (signal) => playPlaytestGridEffectCue(operation, signal),
+      waitMs: scaledMotionMs(620, 1, speed),
+      cue: silent,
     },
   ];
 }

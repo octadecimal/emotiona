@@ -40,7 +40,12 @@ import type { PackageKind, Readiness, Supplements } from "./client";
 import { SendResult } from "./send-result";
 import { MismatchFact, ReadinessChecks, runChecks } from "./readiness";
 import { exportVerdict, type ExportFlow } from "./verdict";
-import { EventInspector, RoundReplay, useExportRound } from "./round";
+import {
+  EventInspector,
+  openingEventIndex,
+  RoundReplay,
+  useExportRound,
+} from "./round";
 import {
   PackageFileInspector,
   PackageFiles,
@@ -552,7 +557,8 @@ function RunEvidence({
       );
     },
   );
-  const [eventIndex, setEventIndex] = useState(0);
+  // Null until an event is chosen: the round then shows its opening one.
+  const [chosenEvent, setEventIndex] = useState<number | null>(null);
   const [replayAttempt, setReplayAttempt] = useState(0);
   const [flow, setFlow] = useState<ExportFlow>("idle");
   const [verified, setVerified] = useState(false);
@@ -580,6 +586,11 @@ function RunEvidence({
     view === "Round replay" ? selectedRound : undefined,
     replayAttempt,
   );
+  const eventIndex =
+    chosenEvent ??
+    (replayState && "replay" in replayState
+      ? openingEventIndex(replayState.replay.events)
+      : 0);
 
   const { value } = useStudioValue(draft.revision);
   // An edit clears what the last press reported.
@@ -815,7 +826,7 @@ function RunEvidence({
   function openSampleReplay() {
     const first = review.rounds[0];
     if (first) setSelectedOrdinal(first.ordinal);
-    setEventIndex(0);
+    setEventIndex(null);
     setView("Round replay");
     if (phone) closeInspector();
   }
@@ -988,7 +999,7 @@ function RunEvidence({
           ordinal={selectedOrdinal}
           onSelectOrdinal={(next) => {
             setSelectedOrdinal(next);
-            setEventIndex(0);
+            setEventIndex(null);
           }}
           index={eventIndex}
           onSelectIndex={setEventIndex}

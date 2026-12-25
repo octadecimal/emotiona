@@ -143,6 +143,38 @@ export function BreakdownTabs<T extends string>({
   );
 }
 
+/** A panel's notes, as its last part. */
+export function PanelFooter({ children }: { children: ReactNode }) {
+  return <div className="ui-panel-footer">{children}</div>;
+}
+
+export function InfoButton({
+  label,
+  title,
+  expanded,
+  onToggle,
+}: {
+  label: string;
+  title?: string;
+  expanded: boolean;
+  onToggle: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      className="breakdown-info"
+      title={title}
+      aria-expanded={expanded}
+      aria-label={label}
+      onClick={onToggle}
+    >
+      <StrokeIcon size={14}>
+        <path d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v5.5M12 7.6v.4" />
+      </StrokeIcon>
+    </button>
+  );
+}
+
 export function PanelHeading({
   title,
   detail,
@@ -347,21 +379,18 @@ export function Exact({
     text === (digits === 4 ? precise : compact).format(0);
   return reveal ? (
     <span className="breakdown-exact">
-      <button
-        type="button"
-        className="breakdown-exact-toggle"
-        title={fraction}
-        aria-expanded={expanded}
-        aria-label={
+      {display}
+      {roundsToZero && <sup aria-hidden="true">*</sup>}
+      <InfoButton
+        label={
           display +
           (roundsToZero ? ", rounded from a nonzero value" : "") +
           ", exact fraction"
         }
-        onClick={() => setExpanded((shown) => !shown)}
-      >
-        {display}
-        {roundsToZero && <sup aria-hidden="true">*</sup>}
-      </button>
+        title={fraction}
+        expanded={expanded}
+        onToggle={() => setExpanded((shown) => !shown)}
+      />
       {expanded && (
         <small>
           Exact fraction <bdi>{fraction}</bdi>
