@@ -856,7 +856,7 @@ Known limits: entries of a draft that was closed without saving each show Home. 
 
 ### Slice 24a: Tour entry without a second rail
 
-- **Status:** merged in #PRNUM
+- **Status:** merged in #593
 - **Merge:** on green
 
 A button labelled Tour replaces the “?” Help icon. It opens one popover, or a sheet on phones, with the live tour, the tour for the section on screen and a closed All tours list. Account pages offer it too, and every launch the old launcher had stays reachable.
