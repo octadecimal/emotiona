@@ -1,0 +1,2215 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Slice 17: Feasibility beside Continue</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      :root {
+        --canvas: #0b0f16;
+        --card: #131923;
+        --input: #0c111a;
+        --raised: #1a2230;
+        --raised-hover: #232d3d;
+        --row-hover: #161d29;
+        --chrome: #0e131b;
+        --line: #252d39;
+        --strong: #364557;
+        --fg: #f1f5fc;
+        --secondary: #bcc7d8;
+        --muted: #a5b6cc;
+        --locked: #7d8aa0;
+        --action: #68e5ca;
+        --action-hover: #86ecd6;
+        --ink: #092622;
+        --action-soft: #203b3d;
+        --warning: #ffc384;
+        --warning-soft: #382925;
+        --danger: #ff8f9c;
+        --tile-top: #1a2332;
+        --tile-bottom: #141b27;
+      }
+      body {
+        margin: 0;
+        padding: 24px;
+        background: #05070b;
+        color: var(--fg);
+        font:
+          400 13px/20px "Inter Variable",
+          Inter,
+          system-ui,
+          sans-serif;
+        font-variant-numeric: tabular-nums;
+      }
+      button,
+      input,
+      select {
+        font: inherit;
+        color: inherit;
+      }
+      button {
+        cursor: pointer;
+      }
+      h1,
+      h2,
+      h3,
+      h4,
+      p,
+      dl,
+      dd,
+      ul {
+        margin: 0;
+        padding: 0;
+      }
+      :focus-visible {
+        outline: 2px solid var(--action);
+        outline-offset: 2px;
+      }
+      .sr {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+      }
+
+      /* Mockup controls, not part of the design */
+      .note {
+        max-width: 940px;
+        margin-top: 4px;
+        color: var(--muted);
+        font-size: 12px;
+      }
+      .mock-title {
+        font-size: 20px;
+        line-height: 26px;
+        letter-spacing: -0.3px;
+      }
+      .controls {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px 16px;
+        margin: 16px 0;
+      }
+      .controls > div {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px;
+      }
+      .controls button,
+      .controls select {
+        min-height: 28px;
+        padding: 0 10px;
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        background: var(--canvas);
+        color: var(--secondary);
+        font-size: 12px;
+      }
+      .controls button[aria-pressed="true"] {
+        border-color: var(--strong);
+        background: var(--raised);
+        color: var(--fg);
+        box-shadow: inset 0 -2px var(--action);
+      }
+      .controls label {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        color: var(--secondary);
+        font-size: 12px;
+      }
+      .said {
+        min-height: 20px;
+        margin-bottom: 8px;
+        color: var(--muted);
+        font-size: 12px;
+      }
+      .stage {
+        overflow-x: auto;
+      }
+      .frame {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+        border: 1px solid var(--line);
+        background: var(--canvas);
+      }
+      .owners [data-own] {
+        outline: 1px dashed var(--warning);
+        outline-offset: 1px;
+      }
+      .owners [data-own]::before {
+        content: attr(data-own);
+        position: absolute;
+        z-index: 9;
+        translate: 0 -12px;
+        padding: 0 5px;
+        border-radius: 3px;
+        background: var(--warning);
+        color: #1c1206;
+        font: 700 10px/15px system-ui;
+      }
+
+      /* Shared controls */
+      .button {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        flex: none;
+        height: var(--h, 32px);
+        padding: 0 12px;
+        border: 1px solid transparent;
+        border-radius: 8px;
+        background: none;
+        color: var(--secondary);
+        font-weight: 550;
+        line-height: 1;
+        white-space: nowrap;
+      }
+      .button:hover {
+        background: var(--raised);
+        color: var(--fg);
+      }
+      .primary,
+      .primary:hover {
+        background: var(--action);
+        color: var(--ink);
+        font-weight: 700;
+      }
+      .primary:hover {
+        background: var(--action-hover);
+      }
+      .outline {
+        border-color: var(--strong);
+        background: var(--raised);
+        color: var(--fg);
+      }
+      .outline:hover {
+        background: var(--raised-hover);
+      }
+      .icon {
+        width: var(--h, 32px);
+        padding: 0;
+      }
+      .button:disabled {
+        opacity: 0.42;
+        pointer-events: none;
+      }
+      .eyebrow {
+        color: var(--muted);
+        font-size: 11px;
+        font-weight: 550;
+        line-height: 16px;
+        letter-spacing: 0.07em;
+        text-transform: uppercase;
+      }
+      h2,
+      h3 {
+        font-size: 15px;
+        font-weight: 700;
+        line-height: 20px;
+        letter-spacing: -0.1px;
+      }
+      h4 {
+        font-size: 13px;
+        font-weight: 550;
+      }
+      .small {
+        color: var(--muted);
+        font-size: 12px;
+        line-height: 17px;
+      }
+      .panel {
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        background: var(--card);
+      }
+      .key {
+        padding: 0 5px;
+        border: 1px solid var(--line);
+        border-radius: 4px;
+        background: var(--raised);
+        color: var(--muted);
+        font:
+          550 11px/16px ui-monospace,
+          Consolas,
+          monospace;
+      }
+      .field {
+        width: 100%;
+        min-width: 0;
+        height: var(--h, 32px);
+        padding: 0 10px;
+        border: 1px solid var(--strong);
+        border-radius: 8px;
+        background: var(--input);
+        font-weight: 550;
+      }
+      .state {
+        display: inline-grid;
+        flex: none;
+        place-items: center;
+        width: 20px;
+        height: 20px;
+        border-radius: 50%;
+      }
+
+      /* Desktop shell */
+      .top {
+        display: flex;
+        flex: none;
+        align-items: center;
+        gap: 8px;
+        height: 48px;
+        padding: 0 12px 0 16px;
+        border-bottom: 1px solid var(--line);
+        background: var(--chrome);
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 15px;
+        font-weight: 700;
+        letter-spacing: -0.3px;
+      }
+      .brand svg {
+        width: 22px;
+        height: 22px;
+      }
+      .sep {
+        width: 1px;
+        height: 20px;
+        margin: 0 6px;
+        background: var(--line);
+      }
+      .chip {
+        display: inline-flex;
+        align-items: center;
+        height: 20px;
+        padding: 0 7px;
+        border-radius: 4px;
+        background: var(--warning-soft);
+        color: var(--warning);
+        font-size: 11px;
+        font-weight: 550;
+      }
+      .sp {
+        flex: 1;
+        min-width: 0;
+      }
+      .jump {
+        width: 220px;
+        justify-content: flex-start;
+        border-color: var(--line);
+        background: var(--input);
+        font-weight: 400;
+      }
+      .jump .key {
+        margin-left: auto;
+      }
+      .avatar {
+        display: grid;
+        place-items: center;
+        width: 28px;
+        height: 28px;
+        border: 1px solid var(--strong);
+        border-radius: 50%;
+        background: var(--raised);
+        color: var(--secondary);
+        font-size: 12px;
+        font-weight: 700;
+      }
+      .body {
+        display: flex;
+        flex: 1;
+        min-height: 0;
+      }
+      .rail {
+        position: relative;
+        display: flex;
+        flex: none;
+        flex-direction: column;
+        gap: 2px;
+        width: 216px;
+        padding: 16px 8px 12px;
+        border-right: 1px solid var(--line);
+        background: var(--chrome);
+        overflow: hidden auto;
+      }
+      .rail > .eyebrow {
+        padding: 0 8px 8px;
+      }
+      .st {
+        position: relative;
+        display: flex;
+        flex: none;
+        align-items: center;
+        gap: 10px;
+        width: 100%;
+        height: 36px;
+        padding: 0 8px;
+        border: 0;
+        border-radius: 8px;
+        background: none;
+        color: var(--secondary);
+        font-weight: 550;
+        text-align: left;
+      }
+      .st:hover {
+        background: var(--row-hover);
+        color: var(--fg);
+      }
+      .st.cur {
+        background: var(--raised);
+        color: var(--fg);
+      }
+      .st.cur::before {
+        content: "";
+        position: absolute;
+        inset: 8px auto 8px -8px;
+        width: 3px;
+        border-radius: 0 3px 3px 0;
+        background: var(--action);
+      }
+      .st.lock {
+        color: var(--locked);
+      }
+      .st i {
+        display: grid;
+        flex: none;
+        place-items: center;
+        width: 20px;
+        height: 20px;
+        border: 1.5px solid var(--strong);
+        border-radius: 50%;
+        color: var(--muted);
+        font-size: 11px;
+        font-style: normal;
+        font-weight: 700;
+      }
+      .st.cur i {
+        border-color: var(--action);
+        color: var(--action);
+      }
+      .st.lock i {
+        border-style: dashed;
+        color: var(--locked);
+      }
+      .st i.plain {
+        border-color: transparent;
+      }
+      .st small {
+        margin-left: auto;
+        color: var(--muted);
+        font-size: 11px;
+        font-weight: 400;
+      }
+      .kids {
+        display: flex;
+        flex-direction: column;
+        gap: 1px;
+        margin: 2px 0 6px 18px;
+        padding-left: 12px;
+        border-left: 1px solid var(--line);
+      }
+      .kid {
+        height: 30px;
+        padding: 0 10px;
+        border: 0;
+        border-radius: 6px;
+        background: none;
+        color: var(--muted);
+        text-align: left;
+      }
+      .kid:hover {
+        background: var(--row-hover);
+        color: var(--fg);
+      }
+      .kid.cur {
+        background: var(--raised);
+        color: var(--fg);
+        font-weight: 550;
+      }
+      .tool {
+        flex: none;
+        height: 1px;
+        margin: 8px;
+        background: var(--line);
+      }
+      .foot {
+        display: grid;
+        grid-template-columns: 1fr 1fr auto;
+        gap: 2px 8px;
+        align-items: end;
+        margin-top: auto;
+        padding: 12px 8px 0;
+        border-top: 1px solid var(--line);
+      }
+      .foot dl {
+        display: contents;
+      }
+      .foot dl > div {
+        display: grid;
+        gap: 2px;
+      }
+      .foot dt {
+        color: var(--muted);
+        font-size: 12px;
+      }
+      .foot dd {
+        font-size: 15px;
+        font-weight: 700;
+      }
+      .foot .button {
+        width: 24px;
+        height: 24px;
+      }
+      .main {
+        flex: 1;
+        min-width: 0;
+        overflow-y: auto;
+      }
+      .head {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 18px 24px 14px;
+      }
+      .head h1 {
+        flex: 1;
+        font-size: 20px;
+        line-height: 26px;
+        letter-spacing: -0.3px;
+      }
+      .head-tools {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .seg {
+        display: inline-flex;
+        gap: 2px;
+        padding: 2px;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: var(--input);
+      }
+      .seg button {
+        min-height: 26px;
+        padding: 4px 10px;
+        border: 0;
+        border-radius: 6px;
+        background: none;
+        color: var(--muted);
+        font-size: 12px;
+        font-weight: 550;
+        line-height: 16px;
+      }
+      .seg [aria-checked="true"] {
+        background: var(--raised);
+        color: var(--fg);
+        box-shadow: inset 0 -2px var(--action);
+      }
+      .work {
+        display: grid;
+        gap: 14px;
+        padding: 4px 24px 24px;
+      }
+      .insp {
+        display: flex;
+        flex: none;
+        flex-direction: column;
+        width: 320px;
+        border-left: 1px solid var(--line);
+        background: var(--chrome);
+      }
+      .insp-head {
+        display: flex;
+        flex: none;
+        align-items: center;
+        gap: 4px;
+        height: 48px;
+        padding: 0 12px;
+        border-bottom: 1px solid var(--line);
+      }
+      .insp-head .button {
+        height: 28px;
+        padding: 0 10px;
+        font-size: 12px;
+      }
+      .insp-head [aria-selected="true"] {
+        background: var(--raised);
+        color: var(--fg);
+      }
+      .insp-body {
+        flex: 1;
+        min-height: 0;
+        padding: 16px;
+        overflow-y: auto;
+      }
+
+      /* Phone shell */
+      .phone {
+        --h: 44px;
+        font-size: 14px;
+      }
+      .ptop {
+        display: flex;
+        flex: none;
+        align-items: center;
+        gap: 4px;
+        height: 52px;
+        padding: 0 6px 0 14px;
+        border-bottom: 1px solid var(--line);
+        background: var(--chrome);
+      }
+      .ptop .brand svg {
+        width: 24px;
+        height: 24px;
+        margin: 0 10px;
+      }
+      .ptitle {
+        flex: 1;
+        min-width: 0;
+        font-size: 15px;
+        font-weight: 700;
+        line-height: 18px;
+      }
+      .ptitle small {
+        display: block;
+        color: var(--warning);
+        font-size: 12px;
+        font-weight: 550;
+        line-height: 16px;
+      }
+      .strip {
+        display: flex;
+        flex: none;
+        gap: 6px;
+        padding: 10px 14px;
+        border-bottom: 1px solid var(--line);
+        overflow-x: auto;
+        scrollbar-width: none;
+      }
+      .strip button {
+        flex: none;
+        height: 36px;
+        padding: 0 14px;
+        border: 1px solid var(--line);
+        border-radius: 99px;
+        background: var(--card);
+        color: var(--muted);
+        font-weight: 550;
+      }
+      .strip [aria-current] {
+        border-color: var(--strong);
+        background: var(--raised);
+        color: var(--fg);
+        box-shadow: inset 0 -2px var(--action);
+      }
+      .phone .head {
+        padding: 12px 14px 8px;
+      }
+      .phone .work {
+        padding: 0 14px 16px;
+      }
+      .dock {
+        flex: none;
+        padding: 10px 14px;
+        border-top: 1px solid var(--line);
+        background: var(--chrome);
+      }
+      .dock .button {
+        width: 100%;
+      }
+      .bnav {
+        display: grid;
+        flex: none;
+        grid-template-columns: repeat(6, minmax(0, 1fr));
+        height: 64px;
+        padding-bottom: 8px;
+        border-top: 1px solid var(--line);
+        background: var(--chrome);
+        color: var(--muted);
+        font-size: 11px;
+        font-weight: 550;
+        text-align: center;
+      }
+      .bnav span {
+        position: relative;
+        display: grid;
+        align-content: center;
+        justify-items: center;
+        gap: 3px;
+      }
+      .bnav .cur {
+        color: var(--fg);
+      }
+      .bnav .cur::before {
+        content: "";
+        position: absolute;
+        inset: 0 22% auto;
+        height: 3px;
+        border-radius: 0 0 3px 3px;
+        background: var(--action);
+      }
+      .bnav .lock {
+        color: var(--locked);
+      }
+      .scrim {
+        position: absolute;
+        z-index: 10;
+        inset: 0;
+        background: rgb(5 8 13 / 62%);
+      }
+      .sheet {
+        position: absolute;
+        z-index: 11;
+        inset: auto 0 0;
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+        max-height: 80%;
+        padding: 8px 16px 24px;
+        border-top: 1px solid var(--strong);
+        border-radius: 20px 20px 0 0;
+        background: var(--card);
+        overflow-y: auto;
+      }
+      .grab {
+        flex: none;
+        width: 36px;
+        height: 4px;
+        margin: 0 auto 2px;
+        border-radius: 2px;
+        background: var(--strong);
+      }
+      .sheet > .outline {
+        flex: none;
+        position: sticky;
+        bottom: 0;
+        box-shadow:
+          0 0 0 12px var(--card),
+          0 16px 0 16px var(--card);
+      }
+
+      /* Targets */
+      .chip {
+        gap: 5px;
+        background: var(--raised);
+        color: var(--secondary);
+        line-height: 1;
+        white-space: nowrap;
+      }
+      .chip.draft {
+        background: var(--warning-soft);
+        color: var(--warning);
+      }
+      .chip.draft::before,
+      .live {
+        content: "";
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: currentColor;
+      }
+      .live {
+        color: var(--action);
+      }
+      @media (prefers-reduced-motion: no-preference) {
+        .live {
+          animation: pulse 1.4s ease-in-out infinite;
+        }
+      }
+      @keyframes pulse {
+        50% {
+          opacity: 0.35;
+        }
+      }
+      .ic {
+        flex: none;
+        width: 14px;
+        height: 14px;
+      }
+      .passed {
+        color: var(--action);
+      }
+      .attention {
+        color: var(--warning);
+      }
+      .failed {
+        color: var(--danger);
+      }
+      .skipped {
+        color: var(--muted);
+      }
+      .state.passed {
+        background: var(--action-soft);
+      }
+      .state.attention {
+        background: var(--warning-soft);
+      }
+      .state.failed {
+        background: #3a222b;
+      }
+      .state.skipped,
+      .state.checking {
+        background: var(--raised);
+      }
+      .head {
+        min-height: 76px;
+      }
+      .head > div:first-child {
+        flex: 1;
+        min-width: 0;
+      }
+      .head p {
+        color: var(--muted);
+        font-size: 12px;
+        line-height: 17px;
+      }
+      .work {
+        gap: 12px;
+        container-type: inline-size;
+      }
+      .button[aria-disabled="true"] {
+        opacity: 0.42;
+        pointer-events: none;
+      }
+      .vitals {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+      }
+      .vitals > div {
+        display: grid;
+        gap: 2px;
+        padding: 11px 16px;
+      }
+      .vitals > div + div {
+        border-left: 1px solid var(--line);
+      }
+      .vitals dt,
+      .vitals dd small {
+        color: var(--muted);
+        font-size: 12px;
+        font-weight: 550;
+        line-height: 17px;
+      }
+      .vitals dd small {
+        display: block;
+      }
+      .vitals dd {
+        font-size: 22px;
+        font-weight: 700;
+        line-height: 26px;
+        letter-spacing: -0.4px;
+      }
+      .shape {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px 12px;
+        padding: 10px 16px;
+        color: var(--secondary);
+        font-size: 12px;
+        font-weight: 550;
+        line-height: 16px;
+      }
+      .shape > div {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+      }
+      .shape .seg button {
+        min-height: 32px;
+        padding: 0 7px;
+        color: var(--secondary);
+      }
+      .seg [aria-pressed="true"],
+      .seg [aria-checked="true"] {
+        background: var(--raised);
+        color: var(--fg);
+        box-shadow: inset 0 -2px var(--action);
+      }
+      .shape .seg [aria-pressed="true"] {
+        color: var(--fg);
+      }
+      .unit {
+        display: none;
+      }
+      .phead {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 4px 10px;
+        min-height: 48px;
+        padding: 8px 16px;
+      }
+      .phead > .button {
+        margin-left: auto;
+      }
+      .scope {
+        flex-basis: 100%;
+      }
+      .titles {
+        display: grid;
+      }
+      .bars {
+        display: grid;
+        gap: 8px;
+        padding: 0 16px 12px;
+      }
+      .bar {
+        display: grid;
+        grid-template-columns: 108px minmax(0, 1fr) auto;
+        align-items: center;
+        gap: 12px;
+      }
+      .bar > span {
+        color: var(--muted);
+        font-size: 12px;
+        font-weight: 550;
+      }
+      .bar strong {
+        min-width: 52px;
+        font-weight: 550;
+        text-align: right;
+      }
+      .bar ul {
+        display: flex;
+        gap: 2px;
+        height: 14px;
+        overflow: hidden;
+        border-radius: 4px;
+        background: var(--input);
+        list-style: none;
+      }
+      .bar li {
+        flex-basis: 0;
+        min-width: 1px;
+        transition: flex-grow 180ms ease;
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .bar li {
+          transition: none;
+        }
+      }
+      .bar-note {
+        padding-left: 120px;
+        color: var(--muted);
+        font-size: 12px;
+        line-height: 17px;
+      }
+      .row {
+        display: grid;
+        grid-template-columns:
+          minmax(0, 1fr) minmax(72px, 17%) 84px minmax(44px, 11%)
+          minmax(52px, 12%) minmax(44px, 10%) 28px;
+        align-items: center;
+        gap: 12px;
+        width: 100%;
+        min-height: 40px;
+        padding: 0 16px;
+        border: 0;
+        border-top: 1px solid var(--line);
+        background: none;
+        text-align: right;
+      }
+      .row.labels {
+        min-height: 32px;
+        border-top: 0;
+        color: var(--muted);
+        font-size: 12px;
+        font-weight: 550;
+      }
+      button.row:hover {
+        background: var(--row-hover);
+      }
+      button.row[aria-current],
+      button.row[aria-pressed="true"] {
+        background: var(--raised);
+        box-shadow: inset 2px 0 var(--action);
+      }
+      .row:focus-visible {
+        outline-offset: -2px;
+      }
+      .row > :first-child {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        min-width: 0;
+        text-align: left;
+      }
+      .row b {
+        font-weight: 550;
+      }
+      .row .soft,
+      .row.exact > :first-child {
+        color: var(--muted);
+      }
+      .row.exact > :first-child {
+        padding-left: 26px;
+      }
+      .row .ic {
+        justify-self: end;
+        color: var(--muted);
+      }
+      .zero b,
+      .zero .val {
+        color: var(--muted);
+      }
+      .sw {
+        flex: none;
+        width: 10px;
+        height: 10px;
+        border-radius: 3px;
+      }
+      .mini {
+        display: flex;
+        width: 72px;
+        height: 4px;
+        border-radius: 2px;
+        background: var(--line);
+      }
+      .mini i {
+        border-radius: inherit;
+      }
+      .det,
+      .go {
+        display: none;
+      }
+      .row.feat {
+        grid-template-columns:
+          minmax(0, 1.5fr) minmax(38px, auto) 82px minmax(0, 1fr)
+          minmax(60px, 0.65fr);
+      }
+      .row.feat.labels {
+        min-height: 34px;
+        border-top: 1px solid var(--line);
+      }
+      .feat .mini {
+        width: 82px;
+        background: var(--input);
+      }
+      .moved {
+        color: var(--warning);
+      }
+      .list {
+        list-style: none;
+      }
+      .list li {
+        display: flex;
+        justify-content: space-between;
+        padding: 10px 16px 10px 36px;
+        border-top: 1px solid var(--line);
+        color: var(--muted);
+        font-size: 12px;
+      }
+      .bad {
+        color: var(--danger);
+      }
+      .pad {
+        padding: 0 16px 12px;
+      }
+
+      /* Feasibility */
+      .feas {
+        padding: 10px 16px;
+      }
+      .feas-head {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+      }
+      .feas-say {
+        display: flex;
+        flex: 1;
+        align-items: center;
+        gap: 8px;
+        min-width: 0;
+        color: var(--secondary);
+        line-height: 18px;
+      }
+      .feas-say span:last-child {
+        min-width: 0;
+      }
+      .feas > .small {
+        margin-top: 6px;
+      }
+      .feas-more {
+        margin-top: 10px;
+        border-top: 1px solid var(--line);
+      }
+      .check {
+        display: grid;
+        grid-template-columns: 20px minmax(0, 1fr);
+        gap: 2px 10px;
+        padding: 10px 0;
+      }
+      .check + .check {
+        border-top: 1px solid var(--line);
+      }
+      .check > div {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 4px 16px;
+        line-height: 20px;
+      }
+      .check b {
+        flex: none;
+        font-weight: 550;
+      }
+      .check > div span {
+        color: var(--secondary);
+        text-align: right;
+      }
+      .check ul {
+        grid-column: 2;
+        display: grid;
+        gap: 4px;
+        margin-top: 4px;
+        padding: 8px 12px 8px 26px;
+        border-radius: 8px;
+        background: var(--input);
+        color: var(--secondary);
+        font-size: 12px;
+        line-height: 17px;
+      }
+      .feas-more > .small {
+        padding-top: 10px;
+        border-top: 1px solid var(--line);
+      }
+
+      /* Inspector */
+      .edit {
+        display: grid;
+        gap: 12px;
+      }
+      .key-head {
+        display: flex;
+        align-items: flex-start;
+        gap: 8px;
+      }
+      .key-head .sw {
+        width: 14px;
+        height: 14px;
+        margin-top: 3px;
+      }
+      .edit .seg {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+      }
+      .frow {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        min-height: var(--h, 32px);
+        color: var(--secondary);
+        font-size: 12px;
+        font-weight: 550;
+      }
+      .frow .field {
+        width: 72px;
+        color: var(--fg);
+        font-size: 13px;
+      }
+      .frow input[type="range"] {
+        flex: 1 1 68px;
+        min-width: 0;
+        margin: 0;
+        accent-color: #bcc7d8;
+      }
+      .frow input:disabled {
+        opacity: 0.42;
+      }
+      .frow.left {
+        justify-content: flex-start;
+      }
+      .frow.left > :first-child {
+        flex: 0 0 106px;
+      }
+      .frow b {
+        color: var(--fg);
+        font-size: 13px;
+      }
+      .lockrow {
+        display: grid;
+        gap: 4px;
+      }
+      .toggle {
+        position: relative;
+        flex: none;
+        width: 36px;
+        height: 20px;
+        padding: 0;
+        border: 0;
+        border-radius: 99px;
+        background: var(--strong);
+      }
+      .toggle::before {
+        position: absolute;
+        inset: 2px auto 2px 2px;
+        aspect-ratio: 1;
+        border-radius: 50%;
+        background: var(--muted);
+        content: "";
+      }
+      .toggle[aria-checked="true"] {
+        background: var(--secondary);
+      }
+      .toggle[aria-checked="true"]::before {
+        right: 2px;
+        left: auto;
+        background: var(--canvas);
+      }
+      .rule {
+        padding-top: 12px;
+        border-top: 1px solid var(--line);
+      }
+      .preview {
+        display: grid;
+        gap: 4px;
+        padding: 10px 12px;
+        border-radius: 8px;
+        background: var(--input);
+      }
+      .preview > div {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+      }
+      .edit > .button {
+        width: 100%;
+      }
+      .changes {
+        display: grid;
+        gap: 6px;
+        padding: 10px 12px;
+        border-radius: 8px;
+        background: var(--input);
+        font-size: 12px;
+      }
+      .changes > div {
+        display: flex;
+        justify-content: space-between;
+      }
+      .changes dt {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        color: var(--secondary);
+      }
+
+      @container (max-width: 800px) {
+        .shape .hits {
+          position: absolute;
+          width: 1px;
+          height: 1px;
+          overflow: hidden;
+          clip-path: inset(50%);
+          white-space: nowrap;
+        }
+        .shape .unit {
+          display: block;
+          color: var(--muted);
+          font-size: 11px;
+          font-weight: 400;
+          line-height: 13px;
+        }
+      }
+
+      /* Targets on phones */
+      .phone .head {
+        min-height: 0;
+      }
+      .phone .head > div {
+        display: grid;
+        gap: 2px;
+        justify-items: start;
+      }
+      .phone .chip {
+        font-size: 12px;
+      }
+      .phone .vitals {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+      }
+      .phone .vitals > div {
+        padding: 10px 12px;
+      }
+      .phone .vitals > div:last-child,
+      .phone .vitals small {
+        display: none;
+      }
+      .phone .vitals dd {
+        font-size: 20px;
+      }
+      .phone .shape {
+        padding: 8px 8px 8px 14px;
+        font-size: 14px;
+      }
+      .phone .shape > span small {
+        display: block;
+        color: var(--muted);
+        font-size: 12px;
+      }
+      .phone .phead {
+        min-height: 0;
+        padding: 14px 14px 10px;
+      }
+      .phone .phead > .chip {
+        margin-left: auto;
+      }
+      .phone .phead > .button {
+        width: 100%;
+        margin: 4px 0 0;
+      }
+      .phone .bars {
+        gap: 10px;
+        padding: 0 14px 8px;
+      }
+      .phone .bar {
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: 6px;
+      }
+      .phone .bar ul {
+        grid-row: 2;
+        grid-column: span 2;
+      }
+      .phone .bar strong {
+        font-size: 12px;
+      }
+      .phone .bar-note {
+        padding-left: 0;
+      }
+      .phone .row,
+      .phone .row.feat {
+        grid-template-columns: minmax(0, 1fr) auto 14px;
+        gap: 10px;
+        min-height: 52px;
+        margin: 0 14px;
+        width: calc(100% - 28px);
+        padding: 6px 0;
+      }
+      .phone .row.labels,
+      .phone .row > .d {
+        display: none;
+      }
+      .phone .row .ic {
+        color: var(--muted);
+      }
+      .phone button.row[aria-current],
+      .phone button.row[aria-pressed="true"] {
+        background: none;
+        box-shadow: none;
+      }
+      .phone .det {
+        display: block;
+        color: var(--muted);
+        font-size: 12px;
+        font-weight: 550;
+        line-height: 16px;
+      }
+      .phone .go {
+        display: block;
+      }
+      .phone .row > .val {
+        font-size: 15px;
+        font-weight: 700;
+      }
+      .phone .sw {
+        width: 12px;
+        height: 12px;
+      }
+      .phone .row.exact > :first-child {
+        padding-left: 22px;
+      }
+      .phone .feas {
+        padding: 14px;
+      }
+      .phone .feas-head {
+        flex-wrap: wrap;
+        gap: 10px;
+      }
+      .phone .feas-head h2 {
+        flex-basis: 100%;
+      }
+      .phone .feas-say {
+        flex-basis: 100%;
+      }
+      .phone .feas-head .button {
+        flex: 1;
+      }
+      .phone .check > div {
+        display: grid;
+      }
+      .phone .check > div span {
+        text-align: left;
+      }
+      .phone .toggle {
+        width: 44px;
+        height: 44px;
+        background: none;
+      }
+      .phone .toggle::after {
+        position: absolute;
+        z-index: 0;
+        inset: 12px 4px;
+        border-radius: 99px;
+        background: var(--strong);
+        content: "";
+      }
+      .phone .toggle::before {
+        z-index: 1;
+        inset: 14px auto 14px 6px;
+      }
+      .phone .toggle[aria-checked="true"]::after {
+        background: var(--secondary);
+      }
+      .phone .toggle[aria-checked="true"]::before {
+        right: 6px;
+        left: auto;
+      }
+      .phone .dock {
+        display: grid;
+        grid-template-columns: 44px 1fr;
+        gap: 8px;
+      }
+      .phone .dock .outline {
+        padding: 0;
+      }
+      .phone .frow {
+        font-size: 14px;
+      }
+      .shape-grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 8px;
+      }
+      .shape-grid [aria-pressed="true"] {
+        border-color: var(--strong);
+        box-shadow: inset 0 -2px var(--action);
+      }
+      .st i.done {
+        border-color: transparent;
+        background: var(--action-soft);
+        color: var(--action);
+      }
+      .phone .head > div {
+        gap: 4px;
+      }
+      .head p {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .shape .seg {
+        gap: 0;
+      }
+      .preview {
+        border: 1px solid var(--line);
+        background: var(--card);
+      }
+      .phone .phead > .button.beside {
+        width: auto;
+        margin: 0;
+      }
+      .phone .phead > .button.beside + * {
+        flex-basis: 100%;
+      }
+      summary {
+        min-height: var(--h, 32px);
+        align-content: center;
+        color: var(--muted);
+        font-size: 12px;
+        font-weight: 550;
+        cursor: pointer;
+      }
+      .head {
+        flex-wrap: wrap;
+      }
+      .head > div:first-child {
+        flex: 1 1 0;
+        min-width: 220px;
+      }
+      .head-tools {
+        margin-left: auto;
+      }
+      .head > div:first-child > .chip {
+        margin-top: 4px;
+      }
+      .phone .head > div:first-child > .chip {
+        margin-top: 0;
+      }
+      @container (max-width: 550px) {
+        .row {
+          grid-template-columns:
+            minmax(0, 1fr) minmax(66px, 18%) 40px minmax(41px, 11%)
+            minmax(43px, 12%) minmax(34px, 10%) 28px;
+          gap: 8px;
+        }
+        .row.feat {
+          gap: 12px;
+        }
+        .mini {
+          width: 40px;
+        }
+        .feas-head {
+          flex-wrap: wrap;
+          gap: 8px;
+        }
+        .feas-say {
+          flex-basis: 100%;
+          order: 1;
+        }
+        .feas-head h2 {
+          flex: 1;
+          white-space: nowrap;
+        }
+      }
+      .phone .feas-say {
+        order: 0;
+      }
+      .phone .edit .seg button {
+        min-height: 44px;
+        font-size: 14px;
+      }
+      .phone .frow:has(input[type="range"]) {
+        flex-wrap: wrap;
+      }
+      .phone .frow input[type="range"] {
+        flex-basis: 100%;
+        min-height: 44px;
+      }
+      .vitals > div {
+        align-content: start;
+      }
+      .vitals dd {
+        min-width: 0;
+        overflow-wrap: anywhere;
+      }
+      @container (max-width: 550px) {
+        .feas-head #check {
+          margin-left: auto;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <h1 class="mock-title">Slice 17: Feasibility beside Continue</h1>
+    <p class="note">
+      Check feasibility, then change the RTP preset to see the result go out of
+      date, and undo to bring it back. At 1024px the chip moves under the title.
+      Pick what the next check returns, or jump to a state. States marked
+      defensive are not returned by today’s service. The verdicts are samples:
+      this mockup calls no service. “Show context” outlines what another slice
+      owns.
+    </p>
+    <div class="controls">
+      <div role="group" aria-label="Size" id="sizes"></div>
+      <label
+        >State
+        <select id="state"></select
+      ></label>
+      <label
+        >Next check returns
+        <select id="next"></select
+      ></label>
+      <label><input type="checkbox" id="round" /> Round targets set</label>
+      <button type="button" id="mock-undo" data-undo>Undo edit</button>
+      <label><input type="checkbox" id="owners" /> Show context</label>
+    </div>
+    <p class="said" role="status" id="said"></p>
+    <div class="stage"><div class="frame" id="frame"></div></div>
+    <script>
+      const $ = (id) => document.getElementById(id);
+      const frame = $("frame");
+      const wanted = new URLSearchParams(location.hash.slice(1));
+      const sizes = {
+        "1440x900": [1440, 900],
+        "1280x720": [1280, 720],
+        "1024x768": [1024, 768],
+        "390x844": [390, 844],
+      };
+      let size = sizes[wanted.get("size")] ? wanted.get("size") : "1440x900";
+      let view = wanted.get("view") === "features" ? "features" : "mix";
+      const phone = () => sizes[size][0] < 641;
+      // At 1080px or less the chip takes the subtitle’s place.
+      const tight = () => sizes[size][0] <= 1080;
+      const say = (text) => ($("said").textContent = text);
+      const stroke = (d, px = 14, cls = "") =>
+        `<svg class="${cls}" width="${px}" height="${px}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
+      const icons = {
+        panel: "M4 5h16v14H4zM9 5v14",
+        lock: "M5 11h14v9H5zM8 11V8a4 4 0 0 1 8 0v3",
+        passed: "M5 12.5l4.5 4.5L19 7.5",
+        attention: "M12 4l9 16H3zM12 10v4M12 17v.5",
+        failed: "M6 6l12 12M18 6L6 18",
+        skipped: "M6 12h12",
+        arrow: "M5 12h14M13 6l6 6-6 6",
+        right: "M9 6l6 6-6 6",
+        down: "M6 9l6 6 6-6",
+        tools: "M4 7h16M4 12h16M4 17h10",
+        search: "M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM16 16l4 4",
+        more: "M5 12h.01M12 12h.01M19 12h.01",
+        share: "M12 4v11M8 8l4-4 4 4M5 13v7h14v-7",
+        undo: "M8 6L4 10l4 4M4 10h10a5 5 0 0 1 0 10h-4",
+        redo: "M16 6l4 4-4 4M20 10H10a5 5 0 0 0 0 10h4",
+        help: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM9.6 9.4a2.5 2.5 0 1 1 3.4 2.4c-.7.3-1 .8-1 1.5v.4M12 16.8v.4",
+        tabs: [
+          "M4 5h16v14H4zM9 5v14M15 5v14",
+          "M12 20a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z",
+          "M4 8h9M17 8h3M15 6v4M4 16h3M11 16h9M9 14v4",
+          "M12 4l2 6 6 2-6 2-2 6-2-6-6-2 6-2z",
+          "M5 20V11M10 20V5M15 20v-6M20 20V9",
+          "M12 4v11M8 11l4 4 4-4M5 20h14",
+        ],
+      };
+      const play = (px = 14) =>
+        `<svg width="${px}" height="${px}" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5l11 7-11 7z"/></svg>`;
+      const petals = Array.from(
+        { length: 10 },
+        (_, i) =>
+          `<ellipse cx="20" cy="10" rx="4.3" ry="9" transform="rotate(${i * 36} 20 20)"/>`,
+      ).join("");
+      const mark = `<svg viewBox="0 0 40 40" aria-hidden="true"><g fill="#68e5ca">${petals}</g><circle cx="20" cy="20" r="5.2" fill="#0e131b"/></svg>`;
+      const n = (value) => String(Number(value.toFixed(2)));
+
+      const views = [
+        ["mix", "Payout mix"],
+        ["features", "Feature contributions"],
+      ];
+      const presets = [
+        ["Low", 44],
+        ["Medium", 35],
+        ["High", 25],
+        ["Extreme", 16],
+      ];
+      const presetButtons = () =>
+        presets
+          .map(
+            ([name, hits]) =>
+              `<button type="button" data-preset="${name}" aria-pressed="false">${name} ${hits}%<span class="hits"> hits</span></button>`,
+          )
+          .join("");
+      const rtpButtons = (rtp) =>
+        `${[92, 94, 96, 98].map((value) => `<button type="button" data-rtp="${value}" aria-pressed="${value === rtp}">${value}%</button>`).join("")}<button type="button" aria-pressed="false" data-say="Custom RTP is unchanged.">Custom</button>`;
+
+      function vitals(cells, label) {
+        return `<dl class="panel vitals" aria-label="${label}">${cells.map(([name, value, note]) => `<div><dt>${name}</dt><dd>${value}<small>${note}</small></dd></div>`).join("")}</dl>`;
+      }
+      function shape(rtp, own, unknown) {
+        if (phone())
+          return `<section class="panel shape" aria-label="Shape"><span><small>Shape</small>Custom volatility${unknown ? "" : ` · ${rtp}% RTP`}</span><button type="button" class="button outline" id="change">Change</button></section>`;
+        return `<section class="panel shape" aria-label="Shape" ${own ? `data-own="${own}"` : ""}><div><span>Volatility<span class="unit" aria-hidden="true">hit rate</span></span><span class="seg" role="group" aria-label="Volatility profiles">${presetButtons()}</span></div><div>RTP <span class="seg" role="group" aria-label="Target RTP presets">${rtpButtons(unknown ? 0 : rtp)}</span></div></section>`;
+      }
+      function bar(label, parts, total, name) {
+        return `<div class="bar"><span>${label}</span><ul aria-label="${name}">${parts
+          .filter((part) => part.value > 0)
+          .map(
+            (part) =>
+              `<li style="flex-grow: ${part.value}; background: ${part.color}" aria-label="${part.name} · ${n(part.value)}%" title="${part.name} · ${n(part.value)}%"></li>`,
+          )
+          .join("")}</ul><strong>${total}</strong></div>`;
+      }
+      function mixPanel({ ranges, picked, known = true, moved = [], own }) {
+        const rtp = ranges.reduce((total, { pts }) => total + pts, 0);
+        const peak = Math.max(...ranges.map(({ chance }) => chance));
+        const empty = ranges.some(({ chance }) => chance === 0);
+        const pts = (range) => (known || !range.unknown ? n(range.pts) : "—");
+        const row = (range, i) => {
+          const average =
+            range.chance && range.pts && pts(range) !== "—"
+              ? `${n(range.pts / range.chance)}×`
+              : "—";
+          const change = moved.includes(i) ? "moved" : "";
+          const described = `${n(range.chance)}% chance. ${pts(range)} RTP points. ${range.seeds} minimum seeds.${range.locked ? " Locked." : ""}`;
+          const main = `<button type="button" class="row ${range.chance ? "" : "zero"}" data-row="${i}" ${picked === i ? 'aria-current="true"' : ""} aria-label="${range.name}" aria-description="${described}"><span><i class="sw" style="background: ${range.color}"></i><span><b>${range.name}</b><small class="det">${pts(range)} RTP · ${range.seeds} seeds${range.locked ? " · locked" : ""}</small></span></span><span class="val ${change}"><b>${n(range.chance)}%</b></span><span class="mini d"><i style="width: ${(100 * range.chance) / peak}%; background: ${range.color}"></i></span><span class="val d">${pts(range)}</span><span class="soft d">${average}</span><span class="d">${range.seeds}</span>${range.locked ? stroke(icons.lock, 14, "ic d") : '<span class="d"></span>'}${phone() ? stroke(icons.right, 14, "ic") : ""}</button>`;
+          if (!range.exact || !range.chance) return main;
+          return `${main}<button type="button" class="row exact" data-say="Exact payouts keep their own Lock chance switch. Its hint reads: Keeps its share of the range."><span><span>exactly ${range.exact}×<small class="det">${pts(range)} RTP</small></span></span><span class="val ${change}">${n(range.chance)}%</span><span class="d"></span><span class="d">${pts(range)}</span><span class="soft d">${range.exact}×</span><span class="d">—</span><span class="d"></span>${phone() ? stroke(icons.right, 14, "ic") : ""}</button>`;
+        };
+        return `<section class="panel" aria-label="Planned payout mix" style="overflow: hidden" ${own ? `data-own="${own}"` : ""}><div class="phead"><div class="titles"><h2>Planned payout mix</h2><span class="small">Whole round, features included</span></div>${known ? `<span class="chip">${stroke(icons.passed, 14, "ic passed")}Balanced${phone() ? "" : " · 100% allocated"}</span>` : ""}<button type="button" class="button outline" data-view="features">View feature contributions ${stroke(icons.arrow)}</button></div>
+    <div class="bars">${bar(
+      "Share of rounds",
+      ranges.map((range) => ({ ...range, value: range.chance })),
+      "100%",
+      "Round probability",
+    )}${bar("Share of RTP", known ? ranges.map((range) => ({ ...range, value: range.pts })) : [], known ? `${n(rtp)}%` : "—", "RTP contribution")}${empty ? '<p class="bar-note">Ranges at 0% are left out of the bars.</p>' : ""}${known ? "" : '<p class="bar-note">The RTP split shows once every range has a known return.</p>'}</div>
+    <div><div class="row labels" aria-hidden="true"><span>Total payout</span><span>Chance</span><span></span><span>RTP</span><span>Avg pay</span><span>Seeds</span><span>Lock</span></div>${ranges.map(row).join("")}</div>${known ? "" : '<p class="pad bad" style="padding-top: 12px">Mix needs balancing. Check the inspector.</p>'}</section>`;
+      }
+      const blue = "#6789fd";
+      const grey = "#a5b6cc";
+      // target: null = unset, otherwise RTP points. entry = rounds per entry.
+      function featurePanel({
+        rtp,
+        target,
+        entry,
+        features = ["Free Spins"],
+        picked,
+        moved,
+        own,
+      }) {
+        const name =
+          features.length > 1 ? "All features" : (features[0] ?? "Features");
+        const none = features.length === 0;
+        const set = target !== null;
+        const over = set && target > rtp;
+        const base = Math.max(0, rtp - (target ?? 0));
+        const award = set && entry ? `${n((target / 100) * entry)}×` : "";
+        const targeted = set || entry;
+        const fixed = (value) => `${value.toFixed(2)}%`;
+        const rows = [
+          {
+            id: "base",
+            name: "Base game",
+            color: grey,
+            value: n(base),
+            size: base,
+            entry: "Every round",
+            award: "—",
+            detail: over
+              ? "No RTP left"
+              : none
+                ? "Every paid round"
+                : "Takes what is left",
+          },
+          ...(none && !targeted
+            ? []
+            : [
+                {
+                  id: "feature",
+                  name,
+                  color: blue,
+                  value: set ? n(target) : "—",
+                  size: target ?? 0,
+                  entry: entry
+                    ? `1 in ${n(entry)} rounds`
+                    : targeted
+                      ? "Targeted"
+                      : "No target",
+                  award: award || "—",
+                  detail: entry
+                    ? `1 in ${n(entry)} rounds${award ? ` · ${award} average` : ""}`
+                    : targeted
+                      ? "Targeted"
+                      : "No target",
+                },
+              ]),
+        ];
+        const note = none
+          ? ""
+          : !set
+            ? `No ${name === "All features" ? "feature" : name} share target yet, so all ${n(rtp)} points count as base game.`
+            : target === 0
+              ? `${name} ${name === "All features" ? "are" : "is"} set to 0 points, so the base game takes all ${n(rtp)}.`
+              : over
+                ? ""
+                : "The base game takes what the feature target leaves.";
+        const top = vitals(
+          [
+            ["Overall RTP", fixed(rtp), `target ${fixed(rtp)}`],
+            [
+              name,
+              set ? fixed(target) : "—",
+              none
+                ? "none in this game"
+                : set
+                  ? "with retriggers"
+                  : entry
+                    ? "no share set"
+                    : "no target yet",
+            ],
+            [
+              "Base game",
+              fixed(base),
+              over
+                ? "no RTP left"
+                : target
+                  ? "takes what is left"
+                  : "takes all of it",
+            ],
+            [
+              "Feature entry",
+              entry ? `1 in ${n(entry)}` : "—",
+              award
+                ? `${award} average award`
+                : none && !entry
+                  ? "no features"
+                  : entry
+                    ? "entry target only"
+                    : set
+                      ? "no entry target"
+                      : "no target yet",
+            ],
+          ],
+          "Feature contribution totals",
+        );
+        const warning = over
+          ? `<p class="pad bad" role="status">${name} takes ${n(target)} of ${n(rtp)} RTP points. Lower the feature target or raise the overall RTP.</p>`
+          : none && targeted
+            ? `<div class="pad"><p class="bad" role="status">This game has no features. Add a feature to check the saved target, or clear it here.</p><p style="display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px"><button type="button" class="button outline" data-say="Opens Game, Features, as today.">Add a feature</button><button type="button" class="button outline" id="clear-target">Clear feature target</button></p></div>`
+            : "";
+        return `${top}<section class="panel" aria-label="Feature contributions" style="overflow: hidden" ${own ? `data-own="${own}"` : ""}><div class="phead"><h2>Feature contributions</h2>${over || (none && targeted) ? "" : `<span class="chip">${stroke(icons.passed, 14, "ic passed")}Adds up to ${n(rtp)}%</span>`}</div>${warning}
+    <div class="bars">${bar(
+      "Share of RTP",
+      rows.map((row) => ({ ...row, value: row.size })),
+      `${n(rtp)}%`,
+      "RTP contribution by mode",
+    )}${note ? `<p class="bar-note">${note}</p>` : ""}</div>
+    <div class="row feat labels" aria-hidden="true"><span>Earned by</span><span>RTP</span><span></span><span>Entry</span><span>Avg award</span></div>
+    ${rows.map((row) => `<button type="button" class="row feat" data-part="${row.id}" aria-pressed="${picked === row.id}"><span><i class="sw" style="background: ${row.color}"></i><span><b>${row.name}</b><small class="det">${row.detail}</small></span></span><span class="val ${moved && row.id === "base" ? "moved" : ""}"><b>${row.value}${phone() && row.value !== "—" ? "%" : ""}</b></span><span class="mini d"><i style="width: ${Math.min(100, (100 * row.size) / rtp)}%; background: ${row.color}"></i></span><span class="d">${row.entry}</span><span class="d">${row.award}</span>${phone() ? stroke(icons.right, 14, "ic") : ""}</button>`).join("")}
+    ${features.length > 1 ? `<ul class="list">${features.map((feature, i) => `<li><span>${feature}</span><span>${i ? "Starts on 6+ Coin" : "Starts on 3+ Star"}</span></li>`).join("")}</ul>` : ""}</section>
+    <section class="panel" data-own="Unchanged" aria-label="Round targets"><div class="phead"><h2>Round targets</h2><span class="chip">${targeted ? 1 : 0} of 16</span><button type="button" class="button outline beside" data-say="Round targets are unchanged.">+ Add target</button></div><p class="small pad">${targeted ? `1/${n(entry || 150)} entry chance${award ? ` · ${award} average` : ""}` : "None yet. A feature target shows here too, beside any other target for complete rounds."}</p></section>`;
+      }
+
+      function rail() {
+        const stage = (name, count, kind = "", meta = "") =>
+          `<button type="button" class="st ${kind}" ${kind === "cur" ? 'aria-current="page"' : `data-say="${kind === "lock" ? "Locked until a result exists, as today." : `Opens ${name}, as today.`}"`}><i class="${count === 1 ? "done" : count ? "" : "plain"}">${kind === "lock" ? stroke(icons.lock, 12) : count === 1 ? stroke(icons.passed, 12) : count || play(12)}</i>${name}${meta}</button>`;
+        return `<div class="rail"><div class="eyebrow">Workflow</div>${stage("Game", 1)}${stage("Targets", 2, "cur")}<div class="kids" role="group" aria-label="Targets sections">${views.map(([id, name]) => `<button type="button" class="kid ${id === view ? "cur" : ""}" data-view="${id}" ${id === view ? 'aria-current="page"' : ""}>${name}</button>`).join("")}</div>${stage("Optimize", 3, "", '<small data-own="23">optional</small>')}${stage("Generate", 4)}${stage("Analyze", 5, "lock")}${stage("Export", 6, "lock")}<div class="tool"></div>${stage("Playtest", 0, "", '<small><span class="key">P</span></small>')}
+    <div class="foot" data-own="13"><dl><div><dt>Target RTP</dt><dd>${railRtp()}%</dd></div><div><dt>Hit rate</dt><dd>35%</dd></div></dl><button type="button" class="button icon" aria-label="Collapse rail">${stroke(icons.panel)}</button></div></div>`;
+      }
+      // chip: header status. work: stage panels. side: inspector. sheet: phone dialog or "".
+      function shell({ chip, work, side, sheet, canUndo }) {
+        const [width, height] = sizes[size];
+        const title = views.find(([id]) => id === view)[1];
+        const top = frame.querySelector(".main")?.scrollTop ?? 0;
+        frame.style.width = `${width + 2}px`;
+        frame.style.height = `${height + 2}px`;
+        frame.classList.toggle("phone", phone());
+        const subtitle = "<p>Orchard Free Spins · 5×3 with Star Free Spins</p>";
+        const go = `<button type="button" class="button primary" data-say="Continue always works, whatever the check says. Generate runs its own check.">Continue to Generate ${stroke(icons.arrow)}</button>`;
+        const undo = `<button type="button" class="button icon" data-undo aria-label="Undo" ${canUndo ? "" : "disabled"}>${stroke(icons.undo, 18)}</button>`;
+        frame.innerHTML = phone()
+          ? `<header class="ptop"><span class="brand">${mark}</span><div class="ptitle">Orchard Free Spins<small>Draft · not saved</small></div><button type="button" class="button icon" aria-label="Jump to">${stroke(icons.search, 18)}</button><button type="button" class="button icon" aria-label="Playtest">${play(16)}</button><button type="button" class="button icon" aria-label="More">${stroke(icons.more, 18)}</button></header>
+      <nav class="strip" aria-label="Targets sections">${views.map(([id, name]) => `<button type="button" data-view="${id}" ${id === view ? 'aria-current="page"' : ""}>${name}</button>`).join("")}</nav>
+      <main class="main"><div class="head"><div><h1>${title}</h1>${chip || subtitle}</div></div><div class="work">${work}</div></main>
+      <div class="dock"><button type="button" class="button outline" aria-label="Tools" data-say="Tools is unchanged.">${stroke(icons.tools, 18)}</button>${go}</div>
+      <div class="bnav" aria-hidden="true">${["Game", "Targets", "Optimize", "Generate", "Analyze", "Export"].map((name, i) => `<span class="${i > 3 ? "lock" : i === 1 ? "cur" : ""}">${stroke(icons.tabs[i], 18)}${name}</span>`).join("")}</div>
+      ${sheet ? `<div class="scrim" id="scrim"></div><div class="sheet" role="dialog" aria-modal="true" aria-label="Inspector"><div class="grab"></div>${sheet}<button type="button" class="button outline" id="done">Done</button></div>` : ""}`
+          : `<header class="top"><span class="brand">${mark}Emotiona</span><span class="sep"></span><button type="button" class="button">Orchard Free Spins ${stroke(icons.down)}</button><span class="chip draft">Draft · not saved</span><span class="sp"></span><button type="button" class="button jump">${stroke(icons.search, 16)} Jump to <span class="key">Ctrl K</span></button>${undo}<button type="button" class="button icon" aria-label="Redo" disabled>${stroke(icons.redo, 18)}</button><button type="button" class="button outline" data-own="31">${stroke(icons.share, 16)} Share</button><button type="button" class="button outline">${play()} Playtest</button><button type="button" class="button icon" aria-label="Help" data-own="24a">${stroke(icons.help, 18)}</button><span class="avatar">T</span></header>
+      <div class="body">${rail()}<main class="main"><div class="head"><div><h1>${title}</h1>${tight() ? chip : subtitle}</div><div class="head-tools"><button type="button" class="button outline" data-say="Tools is unchanged.">${stroke(icons.tools)} Tools ${stroke(icons.down)}</button>${tight() ? "" : chip}${go}</div></div><div class="work">${work}</div></main>
+      <aside class="insp" aria-label="Inspector"><div class="insp-head" role="tablist"><button type="button" class="button" role="tab" aria-selected="true">Inspector</button><button type="button" class="button" role="tab" aria-selected="false" data-say="Preview is unchanged.">Preview</button><span class="sp"></span><button type="button" class="button icon" aria-label="Close" style="width: 28px; padding: 0">${stroke(icons.failed)}</button></div><div class="insp-body">${side}</div></aside></div>`;
+        frame.querySelector(".main").scrollTop = top;
+      }
+      frame.addEventListener("keydown", (event) => {
+        const sheet = frame.querySelector(".sheet");
+        if (!sheet) return;
+        if (event.key === "Escape") return $("done").click();
+        if (event.key !== "Tab") return;
+        const items = [
+          ...sheet.querySelectorAll(
+            ":is(button, input, summary):not(:disabled)",
+          ),
+        ];
+        const edge = event.shiftKey ? items[0] : items.at(-1);
+        if (event.target !== edge) return;
+        event.preventDefault();
+        (event.shiftKey ? items.at(-1) : items[0]).focus();
+      });
+      function sizePicker(render) {
+        $("sizes").innerHTML = Object.keys(sizes)
+          .map(
+            (id) =>
+              `<button type="button" data-size="${id}">${id.replace("x", "×")}</button>`,
+          )
+          .join("");
+        const mark = () => {
+          for (const button of $("sizes").children)
+            button.setAttribute("aria-pressed", button.dataset.size === size);
+        };
+        $("sizes").onclick = ({ target }) => {
+          if (!target.dataset.size) return;
+          size = target.dataset.size;
+          mark();
+          render();
+        };
+        mark();
+        $("owners").onchange = ({ target }) =>
+          frame.classList.toggle("owners", target.checked);
+      }
+
+      const outcomes = {
+        passed: {
+          chip: "Feasible",
+          icon: "passed",
+          say: "This game can pay this mix.",
+        },
+        coverage: {
+          chip: "Feasible, needs seeds",
+          icon: "passed",
+          say: "This game can pay this mix. Generate still has to find the minimum seeds.",
+        },
+        estimated: {
+          chip: "Feasibility estimated",
+          icon: "skipped",
+          say: "Estimated only. No conflict found, but Generate has to prove some payouts.",
+        },
+        exhausted: {
+          chip: "Feasible, needs seeds",
+          icon: "attention",
+          say: "This game can pay this mix. Generate still has to find the minimum seeds.",
+        },
+        blocked: {
+          chip: "Not feasible",
+          icon: "failed",
+          say: "Generate can’t start until you fix 2 conflicts.",
+        },
+        busy: {
+          chip: "Feasibility unavailable",
+          icon: "attention",
+          say: "The server is busy with other runs. Wait a moment, then try again.",
+        },
+        timeout: {
+          chip: "Feasibility unavailable",
+          icon: "attention",
+          say: "The check took longer than 15 seconds. Try again.",
+        },
+        error: {
+          chip: "Feasibility unavailable",
+          icon: "attention",
+          say: "Studio could not check feasibility. Try again.",
+        },
+      };
+      const others = {
+        unchecked: {
+          chip: "Feasibility not checked",
+          icon: "skipped",
+          say: "See whether this game can pay this mix before you search.",
+        },
+        checking: {
+          chip: "Checking feasibility…",
+          icon: "checking",
+          say: "Checking the current game and targets…",
+        },
+        stale: {
+          chip: "Feasibility out of date",
+          icon: "attention",
+          say: "The game or mix changed after the last check.",
+        },
+      };
+      const failures = ["busy", "timeout", "error"];
+      const labels = {
+        unchecked: "Not checked",
+        checking: "Checking",
+        passed: "Passed (defensive)",
+        coverage: "Coverage gaps",
+        exhausted: "Exhausted gaps (defensive)",
+        estimated: "Estimated support",
+        blocked: "Blocked",
+        busy: "Unavailable: busy",
+        timeout: "Unavailable: timed out",
+        error: "Unavailable: other failure",
+        stale: "Out of date",
+      };
+      let rtp = 96;
+      let history = [];
+      let last = null; // the last completed check: { outcome, input }
+      let failure = null; // a failed attempt, dropped by the next edit or check
+      let running = 0;
+      let open = wanted.has("open");
+      let sheet = false;
+
+      // Round targets are not part of the request, so they do not affect it.
+      const input = () => rtp;
+      function status() {
+        if (running) return "checking";
+        if (failure) return failure;
+        if (!last) return "unchecked";
+        return last.input === input() ? last.outcome : "stale";
+      }
+      const railRtp = () => rtp;
+      const ranges = () => [
+        {
+          name: "No win",
+          chance: 65,
+          pts: 0,
+          seeds: 40,
+          locked: true,
+          color: "#64748a",
+        },
+        { name: "Below 1×", chance: 12, pts: 6, seeds: 8, color: "#5ebef2" },
+        {
+          name: "1× to <2×",
+          chance: 8,
+          pts: 8,
+          seeds: 8,
+          color: "#a18aff",
+          exact: 1,
+        },
+        { name: "2× to <5×", chance: 8.5, pts: 17, seeds: 8, color: "#ed91ce" },
+        {
+          name: "5× to 10×",
+          chance: 6.5,
+          pts: rtp - 31,
+          seeds: 6,
+          locked: true,
+          color: "#ffbd7d",
+        },
+      ];
+
+      function chip(state) {
+        const { chip: text, icon } = outcomes[state] ?? others[state];
+        const payout = $("round").checked
+          ? {
+              passed: "Payouts feasible",
+              coverage: "Payouts need seeds",
+              exhausted: "Payouts need seeds",
+            }[state]
+          : "";
+        return `<span class="chip" id="chip">${icon === "checking" ? '<i class="live"></i>' : stroke(icons[icon], 14, `ic ${icon}`)}${payout || text}</span>`;
+      }
+      function detail(state) {
+        const check = (icon, name, value, list = []) =>
+          `<div class="check"><span class="state ${icon}">${stroke(icons[icon])}</span><div><b>${name}</b><span>${value}</span></div>${list.length ? `<ul>${list.map((item) => `<li>${item}</li>`).join("")}</ul>` : ""}</div>`;
+        const gaps = [
+          "0× has 0 of 40 required seeds. More discovery is needed.",
+          "Whole range 0.000001× to 0.999999× has 0 of 8 required seeds. More discovery is needed.",
+          "1× has 0 of 8 required seeds. More discovery is needed.",
+          "Whole range 2× to 4.999999× has 0 of 8 required seeds. More discovery is needed.",
+          "Whole range 5× to 10× has 0 of 6 required seeds. More discovery is needed.",
+        ];
+        const ready = $("round").checked
+          ? "Exact payout allocation ready for payout-only discovery."
+          : "Exact allocation ready for discovery.";
+        const later =
+          "Not searched yet. Generate looks for these seeds, and Export waits for them.";
+        const rows = {
+          passed: [
+            check(
+              "passed",
+              "Payout support",
+              "Checked all reel-stop combinations.",
+            ),
+            check("passed", "Allocation", ready),
+            check("passed", "Seed coverage", "No seeds are missing."),
+          ],
+          coverage: [
+            check(
+              "passed",
+              "Payout support",
+              "Checked all reel-stop combinations.",
+            ),
+            check("passed", "Allocation", ready),
+            check("skipped", "Seed coverage", later, gaps),
+          ],
+          exhausted: [
+            check(
+              "passed",
+              "Payout support",
+              "Checked all reel-stop combinations.",
+            ),
+            check("passed", "Allocation", ready),
+            check(
+              "attention",
+              "Seed coverage",
+              "A search ended before it found these seeds.",
+              gaps.map((gap) =>
+                gap.replace(
+                  "More discovery is needed.",
+                  "Search budget exhausted.",
+                ),
+              ),
+            ),
+          ],
+          estimated: [
+            check(
+              "skipped",
+              "Payout support",
+              "Used payout bounds. Some returns still need discovery.",
+            ),
+            check("passed", "Allocation", ready),
+            check("skipped", "Seed coverage", later, gaps),
+          ],
+          blocked: [
+            check(
+              "passed",
+              "Payout support",
+              "Checked all reel-stop combinations.",
+            ),
+            check("failed", "Allocation", "2 conflicts", [
+              "1× is impossible with the current game. Change its target or the game pays.",
+              "5× to 10× has no eligible remainder payouts. Change the range or its assigned chance.",
+            ]),
+            check(
+              "skipped",
+              "Seed coverage",
+              "Not checked. The allocation has to pass first.",
+            ),
+          ],
+        }[state];
+        return `<div class="feas-more" id="more">${rows.join("")}${state === "blocked" ? "" : '<p class="small">A feasible plan can still run out of seeds or fail verification.</p>'}</div>`;
+      }
+      function panel(state) {
+        const { icon, say: text } = outcomes[state] ?? others[state];
+        const payout = $("round").checked;
+        const has = state in outcomes && !failures.includes(state);
+        const name = payout ? "Payout feasibility" : "Feasibility";
+        return `<section class="panel feas" aria-labelledby="feas"><div class="feas-head"><h2 id="feas">${name}</h2><div class="feas-say"><span class="state ${icon}">${icon === "checking" ? '<i class="live"></i>' : stroke(icons[icon])}</span><span role="status">${text}</span></div>
+    ${has ? `<button type="button" class="button" id="details" aria-expanded="${open}" aria-controls="more">Details ${stroke(open ? "M6 15l6-6 6 6" : icons.down)}</button>` : ""}<button type="button" class="button outline" id="check" aria-disabled="${state === "checking"}">${payout ? "Check payout feasibility" : "Check feasibility"}</button></div>
+    ${payout ? '<p class="small">This check covers payout support and coverage. Check applied composition and patterns under Feature contributions → Round check.</p>' : ""}${has && open ? detail(state) : ""}</section>`;
+      }
+      function render(focus) {
+        const state = status();
+        const mix = `${vitals(
+          [
+            ["Planned RTP", `${rtp}%`, `target ${rtp}%`],
+            ["Hit rate", "35%", "1 in 2.86 rounds"],
+            ["Volatility σ", "2.46×", "Custom shape"],
+            ["Minimum seeds", "70", "across 5 buckets"],
+          ],
+          "Planned totals",
+        )}${shape(rtp, "18")}${panel(state)}${mixPanel({ ranges: ranges(), picked: 2, own: "18" })}`;
+        const work =
+          view === "mix"
+            ? mix
+            : featurePanel({
+                rtp,
+                target: $("round").checked ? 25 : null,
+                entry: $("round").checked ? 150 : 0,
+                picked: "feature",
+                own: "18",
+              });
+        const side = `<div class="edit" data-own="18"><div class="key-head"><i class="sw" style="background: ${view === "mix" ? "#a18aff" : blue}"></i><div><h3>${view === "mix" ? "1× to &lt;2×" : "Free Spins"}</h3><p class="small">${view === "mix" ? "Bucket 3 of 5 · 1 exact payout" : "Starts on 3+ Star"}</p></div></div><p class="small">Slice 18 designs this inspector.</p></div>`;
+        const shapes = sheet
+          ? `<h2>Shape</h2><span class="small">RTP</span><div class="shape-grid">${[92, 94, 96, 98].map((value) => `<button type="button" class="button outline" data-rtp="${value}" aria-pressed="${value === rtp}">${value}%</button>`).join("")}</div>`
+          : "";
+        shell({
+          chip: chip(state),
+          work,
+          side,
+          sheet: shapes,
+          canUndo: history.length > 0,
+        });
+        $("mock-undo").disabled = !history.length;
+        $("state").value = state;
+        const flags = `${open ? "&open=1" : ""}${$("round").checked ? "&round=1" : ""}`;
+        window.history.replaceState(
+          null,
+          "",
+          `#size=${size}&view=${view}&state=${state}${flags}`,
+        );
+        if (focus) frame.querySelector(focus)?.focus();
+      }
+      function stop() {
+        clearTimeout(running);
+        running = 0;
+        failure = null;
+      }
+      function edit(next) {
+        if (next === rtp) return;
+        history.push(rtp);
+        rtp = next;
+        if (running)
+          say("The edit stopped the running check. Its answer is dropped.");
+        stop();
+      }
+      function finish(outcome) {
+        running = 0;
+        if (failures.includes(outcome)) failure = outcome;
+        else {
+          last = { outcome, input: input() };
+          if (outcome === "blocked") open = true;
+        }
+      }
+      function check() {
+        if (running) return;
+        stop();
+        say("");
+        running = setTimeout(() => {
+          const inPanel = document.activeElement?.id;
+          finish($("next").value);
+          render(
+            inPanel === "check"
+              ? "#check"
+              : inPanel === "details"
+                ? "#details"
+                : "",
+          );
+        }, 1400);
+        render("#check");
+      }
+      function jump(state) {
+        stop();
+        history = [];
+        rtp = 96;
+        last = null;
+        if (state === "checking") running = setTimeout(() => {}, 0) || 1;
+        else if (state === "stale") {
+          last = { outcome: "passed", input: input() };
+          history = [96];
+          rtp = 94;
+        } else if (state !== "unchecked") finish(state);
+      }
+      document.addEventListener("click", (event) => {
+        const target = event.target.closest("button, #scrim");
+        if (!target || target.closest("#sizes")) return;
+        const { view: next, rtp: value, say: text } = target.dataset;
+        if ("undo" in target.dataset) {
+          if (!history.length) return;
+          stop();
+          rtp = history.pop();
+          return render("[data-undo]");
+        }
+        if (target.id === "check") return check();
+        if (target.id === "details") {
+          open = !open;
+          return render("#details");
+        }
+        if (target.id === "change") {
+          sheet = true;
+          return render("#done");
+        }
+        if (target.id === "done" || target.id === "scrim") {
+          sheet = false;
+          return render("#change");
+        }
+        if (next) {
+          view = next;
+          return render(`:is(.kid, .strip button)[data-view="${next}"]`);
+        }
+        if (value) {
+          edit(Number(value));
+          return render(`[data-rtp="${value}"]`);
+        }
+        if (target.dataset.row || target.dataset.preset)
+          return say("Slice 18 covers rows, presets and the inspector.");
+        if (text) say(text);
+      });
+      $("state").innerHTML = Object.entries(labels)
+        .map(([id, name]) => `<option value="${id}">${name}</option>`)
+        .join("");
+      $("next").innerHTML = Object.keys(outcomes)
+        .map(
+          (id) =>
+            `<option value="${id}" ${id === "estimated" ? "selected" : ""}>${labels[id]}</option>`,
+        )
+        .join("");
+      $("state").onchange = ({ target }) => {
+        jump(target.value);
+        render();
+      };
+      $("round").checked = wanted.has("round");
+      $("round").onchange = () => {
+        say(
+          "Round targets are not part of the request, so the result stays and only its wording changes.",
+        );
+        render();
+      };
+      jump(labels[wanted.get("state")] ? wanted.get("state") : "unchecked");
+      if (wanted.has("open")) open = true;
+      sizePicker(render);
+      render();
+    </script>
+  </body>
+</html>
