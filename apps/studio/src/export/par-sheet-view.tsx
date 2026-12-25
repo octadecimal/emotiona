@@ -1099,7 +1099,7 @@ function SummaryMathSection({
       </ParPanel>
 
       {includeLedger && ledgerSource && ledgerSource.length > 0 && (
-        <details className="studio-par-details" open>
+        <details className="studio-par-details studio-par-panel" open>
           <summary className="studio-par-touch">
             Exact payout ledger{" "}
             <span className="studio-export-muted">
@@ -1107,7 +1107,7 @@ function SummaryMathSection({
             </span>
           </summary>
           <div className="studio-par-table-wrap">
-            <table className="studio-par-table">
+            <table className="studio-par-table studio-par-wide">
               <thead>
                 <tr>
                   <th scope="col">Payout</th>
@@ -1215,7 +1215,7 @@ function ModesReelsSection({
             ]}
           >
             <div className="studio-par-table-wrap">
-              <table className="studio-par-table">
+              <table className="studio-par-table studio-par-wide">
                 <thead>
                   <tr>
                     <th scope="col">Symbol</th>
@@ -1247,7 +1247,7 @@ function ModesReelsSection({
             </div>
           </ParPanel>
           {includeStrips && source.orderedStrips && (
-            <details className="studio-par-details" open>
+            <details className="studio-par-details studio-par-panel" open>
               <summary className="studio-par-touch">
                 Ordered reel strips{" "}
                 <span className="studio-export-muted">

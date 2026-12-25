@@ -1235,6 +1235,25 @@
   font-size: var(--text-label);
 }
 
+/* An appendix is a panel whose heading is its disclosure. */
+.studio-par-details.studio-par-panel {
+  padding: 0;
+}
+
+.studio-par-details.studio-par-panel summary {
+  display: list-item;
+  align-content: center;
+  padding: 10px var(--space-16);
+}
+
+.studio-par-details.studio-par-panel[open] summary {
+  margin: 0;
+}
+
+.studio-par-details .studio-par-strips {
+  padding: 0 var(--space-16) var(--space-12);
+}
+
 /* Panels head their figures with evidence and foot them with what is missing. */
 .studio-par-panel {
   min-width: 0;
@@ -1261,6 +1280,16 @@
   line-height: 17px;
 }
 
+/* The icon stays beside its line when the line wraps. */
+.studio-par-evidence > .ui-status {
+  flex: none;
+}
+
+.studio-par-evidence > .ui-status + span {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
 .studio-par-evidence :is(strong, code) {
   color: var(--color-foreground);
   font-weight: var(--font-weight-medium);
@@ -1277,6 +1306,10 @@
   padding-inline: var(--space-16);
   border-top: 1px solid var(--color-line);
   border-bottom: 0;
+}
+
+.studio-par-panel .studio-par-table thead th {
+  font-weight: 400;
 }
 
 .studio-par-panel .studio-par-table tbody th {
@@ -1326,7 +1359,15 @@
   }
 
   .studio-par-panel .studio-par-table :is(th, td) {
-    height: 48px;
+    padding-inline: 14px;
+  }
+
+  .studio-par-panel .studio-par-table.studio-par-wide :is(th, td) {
+    padding-inline: 8px;
+    white-space: nowrap;
+  }
+
+  .studio-par-details.studio-par-panel summary {
     padding-inline: 14px;
   }
 
