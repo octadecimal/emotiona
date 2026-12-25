@@ -1,0 +1,87 @@
+import {
+  createRunning,
+  type RunningSystem,
+  type SystemContract,
+} from "../../contract/index.ts";
+
+/** Time for the engine and the modules. Both sides have a clock. */
+export interface Clock {
+  /** Milliseconds since the start of 1970. It never goes back. */
+  now(): number;
+  /** Runs once, after the time has passed. Returns the function that calls it off. */
+  after(ms: number, run: () => void): () => void;
+  /** Runs before each picture is drawn, until the returned function is called. */
+  eachFrame(run: (now: number) => void): () => void;
+}
+
+export const clock: SystemContract<Clock> = {
+  descriptor: {
+    name: "clock",
+    about: "Tells the time. Orchestrations wait with a block instead.",
+    triggers: {},
+    events: {},
+    reads: {
+      now: {
+        about: "Milliseconds since the start of 1970.",
+        with: {},
+        gives: "number",
+      },
+    },
+  },
+};
+
+/** A clock for tests. Time passes only when a test says so. */
+export interface StandInClock extends RunningSystem<Clock> {
+  /** Lets time pass. Whatever falls due runs in order, and is told its own time. */
+  advance(ms: number): void;
+  /** How many waits and frame listeners are left. */
+  waiting(): number;
+}
+
+const frame = 16;
+
+export function createStandInClock(start = 0): StandInClock {
+  let now = start;
+  let made = 0;
+  const waits = new Set<{ due: number; order: number; run: () => void }>();
+
+  const after = (ms: number, run: () => void) => {
+    const wait = { due: now + Math.max(0, ms), order: made++, run };
+    waits.add(wait);
+    return () => void waits.delete(wait);
+  };
+  const system: Clock = {
+    now: () => now,
+    after,
+    eachFrame(run) {
+      let cancel = after(frame, function next() {
+        cancel = after(frame, next);
+        run(now);
+      });
+      return () => cancel();
+    },
+  };
+
+  return {
+    contract: clock,
+    system,
+    running: createRunning(clock.descriptor, () => ({
+      triggers: {},
+      reads: { now: () => now },
+    })),
+    advance(ms) {
+      const end = now + ms;
+      for (;;) {
+        const [next] = [...waits]
+          .filter(({ due }) => due <= end)
+          .sort((a, b) => a.due - b.due || a.order - b.order);
+        if (!next) break;
+        waits.delete(next);
+        now = Math.max(now, next.due);
+        next.run();
+      }
+      now = end;
+    },
+    waiting: () => waits.size,
+  };
+}
