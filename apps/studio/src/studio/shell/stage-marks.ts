@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useReducer } from "react";
 import { fitSession } from "../../fit/fit-session";
 import { resolveActiveTargets } from "../../model/active-targets";
 import { signal, useStudioValue } from "../../model/draft";
@@ -12,6 +12,7 @@ import type {
 } from "../../model/registry";
 import {
   currentRunDraft,
+  runDraftKey,
   type RunDraftIdentity,
 } from "../../runs/draft-identity";
 import { matchRun } from "../../runs/draft-notice";
@@ -98,21 +99,33 @@ function isLinesDraft(
 /** Undefined while it resolves, and null when it cannot. */
 type Identity = RunDraftIdentity | null | undefined;
 
-/**
- * Every draft's identity is worked out once. Undo and redo bring back the same
- * value, so its mark returns at once.
- */
-const identities = new WeakMap<LinesDraft, Identity>();
-const identitiesResolved = signal(0);
+/** The math, targets and wager that some drafts share, and their identity. */
+interface Inputs {
+  readonly key: string;
+  readonly value: LinesDraft;
+  identity: Identity;
+}
 
-function resolveIdentity(value: LinesDraft) {
-  if (identities.has(value)) return;
-  identities.set(value, undefined);
-  const settle = (identity: RunDraftIdentity | null) => {
-    identities.set(value, identity);
-    identitiesResolved.set(identitiesResolved.get() + 1);
-  };
-  void currentRunDraft(value).then(settle, () => settle(null));
+/** Undo and redo bring back the same value, so its mark returns at once. */
+const inputsOf = new WeakMap<LinesDraft, Inputs>();
+const latestInputs = new WeakMap<StudioDraft<LinesDraft>, Inputs>();
+/** Outlasts the gap between two frames of a drag, whose drafts nobody keeps. */
+const identityDelay = 100;
+
+/** Shares what `previous` knows with a draft that only its looks tell apart. */
+function readInputs(value: LinesDraft, previous?: Inputs): Inputs {
+  const known = inputsOf.get(value);
+  if (known) return known;
+  const key = runDraftKey(value);
+  const inputs =
+    previous?.key === key ? previous : { key, value, identity: undefined };
+  inputsOf.set(value, inputs);
+  return inputs;
+}
+
+async function identify(inputs: Inputs) {
+  if (inputs.identity !== undefined) return;
+  inputs.identity = await currentRunDraft(inputs.value).catch(() => null);
 }
 
 /** Feature targets are absent from a run's identity, which Generate relies on. */
@@ -134,31 +147,49 @@ function useDraftIdentity(
   hasResult: boolean,
 ): { current: Identity; applied: Applied } {
   const lines = isLinesDraft(draft) ? draft : undefined;
-  const { value } = useStudioValue(draft.revision);
+  useStudioValue(draft.revision);
   const { labels, position } = useStudioValue(draft.history);
   const appliedDrafts = useStudioValue(
     lines ? fitSession(lines).appliedDrafts : neverApplied,
   );
-  useStudioValue(identitiesResolved);
+  const [, showIdentities] = useReducer((count: number) => count + 1, 0);
   const inHistory = labels
     .slice(0, position + 1)
     .includes("Apply candidate fit");
 
+  const value = lines?.revision.get().value;
+  let inputs: Inputs | undefined;
+  if (lines && value && (hasResult || inHistory)) {
+    inputs = readInputs(value, latestInputs.get(lines));
+    latestInputs.set(lines, inputs);
+  }
+
   useEffect(() => {
-    if (!lines || !(hasResult || inHistory)) return;
-    resolveIdentity(lines.revision.get().value);
-    if (inHistory)
-      for (const applied of appliedDrafts) resolveIdentity(applied);
-  }, [appliedDrafts, hasResult, inHistory, lines, value]);
+    if (!inputs) return;
+    const unknown = [
+      inputs,
+      ...(inHistory ? appliedDrafts.map((applied) => readInputs(applied)) : []),
+    ].filter(({ identity }) => identity === undefined);
+    if (!unknown.length) return;
+    let active = true;
+    const timer = setTimeout(() => {
+      void Promise.all(unknown.map(identify)).then(() => {
+        if (active) showIdentities();
+      });
+    }, identityDelay);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [appliedDrafts, inHistory, inputs]);
 
   if (!lines) return { current: null, applied: "none" };
-  const currentValue = lines.revision.get().value;
-  const current = identities.get(currentValue);
-  if (!inHistory) return { current, applied: "none" };
+  const current = inputs?.identity;
+  if (!value || !inHistory) return { current, applied: "none" };
   if (!current?.payoutPlan) return { current, applied: "checking" };
-  const targets = featureTargets(currentValue);
+  const targets = featureTargets(value);
   const matches = appliedDrafts.some((applied) => {
-    const identity = identities.get(applied);
+    const identity = inputsOf.get(applied)?.identity;
     return (
       identity?.mathHash === current.mathHash &&
       identity.payoutPlan === current.payoutPlan &&
@@ -168,7 +199,7 @@ function useDraftIdentity(
   if (matches) return { current, applied: "current" };
   return {
     current,
-    applied: appliedDrafts.some((applied) => !identities.get(applied))
+    applied: appliedDrafts.some((applied) => !inputsOf.get(applied)?.identity)
       ? "checking"
       : "changed",
   };

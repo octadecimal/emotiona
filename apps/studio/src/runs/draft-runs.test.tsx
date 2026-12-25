@@ -432,6 +432,27 @@ describe("which runs belong to the draft", () => {
     },
   );
 
+  it("lets go of linked and listed runs once its game is reported deleted", async () => {
+    const draft = createDraftRuns();
+    const { sent, send } = server(run(1));
+    await draft.track(run(1), () => Promise.resolve());
+    draft.claim(owner, game, send);
+    await settled();
+    // Still being submitted, so the server has not answered for it.
+    void draft.track(run(2), submission().work);
+    draft.gameDeleted(otherGame);
+    expect(draft.has(run(1))).toBe(true);
+    const attempts = sent.length;
+    draft.gameDeleted(game);
+    expect(draft.has(run(1))).toBe(false);
+    expect(draft.has(run(2))).toBe(false);
+    expect(draft.deletedGame.get()).toBe(game);
+    expect(stored()).toBeNull();
+    await vi.advanceTimersByTimeAsync(600_000);
+    expect(sent).toHaveLength(attempts);
+    expect(draft.stuck.get()).toBe(false);
+  });
+
   it("keeps its links when the same game is claimed again", async () => {
     const draft = createDraftRuns();
     const { send } = server(run(1));

@@ -1,7 +1,7 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { beforeEach, expect, it, vi } from "vitest";
-import { createDraftRuns, DraftRunsProvider } from "./draft-runs";
+import { createDraftRuns, DraftRunsProvider, useOwnRun } from "./draft-runs";
 import {
   GenerationSelectionProvider,
   useGenerationSelection,
@@ -365,14 +365,16 @@ function heldHistory() {
   return answers;
 }
 
-/** Selects runs on an unsaved draft and records every link it rendered. */
-function renderLinks(runs = createDraftRuns()) {
+/** Selects runs on a draft and records every link it rendered. */
+function renderLinks(runs = createDraftRuns(), savedGameId?: string) {
   const links: unknown[] = [];
   const unresolved = () => Promise.resolve(null);
+  const open = { scope: "draft", savedGameId };
   const view = renderHook(
     () => {
       const selection = useGenerationSelection();
-      if (selection?.current) links.push(selection.runLink);
+      const own = useOwnRun(selection?.current?.id);
+      if (selection?.current) links.push(own ? "own" : selection.runLink);
       return selection;
     },
     {
@@ -380,7 +382,8 @@ function renderLinks(runs = createDraftRuns()) {
         <DraftRunsProvider value={runs}>
           <GenerationSelectionProvider
             owner="reopening"
-            draftScopeKey="draft"
+            draftScopeKey={open.scope}
+            savedGameId={open.savedGameId}
             resolveCurrentDraft={unresolved}
           >
             {children}
@@ -389,7 +392,7 @@ function renderLinks(runs = createDraftRuns()) {
       ),
     },
   );
-  return { ...view, links };
+  return { ...view, links, open };
 }
 
 it.each([
@@ -479,6 +482,105 @@ it("asks history about the draft's own run only after the server refuses it", as
   await waitFor(() => expect(answers).toHaveLength(1));
   expect(result.current?.runLink).toBe("loading");
   expect(links).not.toContain("unknown");
+});
+
+it.each(["arrives late", "fails"] as const)(
+  "keeps its own run through a first save while the history load %s",
+  async (end) => {
+    const history = mockMatchingRun();
+    const answers = heldHistory();
+    const runs = createDraftRuns();
+    await runs.track(run.id, () => Promise.resolve());
+    const { result, rerender, links, open } = renderLinks(runs);
+    act(() => result.current?.select(run));
+    await waitFor(() => expect(result.current?.report).not.toBeNull());
+    open.savedGameId = gameA;
+    rerender();
+    await act(async () => {
+      runs.claim("reopening", gameA, () =>
+        Promise.resolve(new Map([[run.id, "linked" as const]])),
+      );
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(answers).toHaveLength(1));
+    await act(async () => {
+      if (end === "fails") answers[0]?.reject(new Error("offline"));
+      else answers[0]?.resolve(history(gameA));
+      await Promise.resolve();
+    });
+    await waitFor(() =>
+      expect(result.current?.runLink).toEqual(
+        end === "fails" ? "unknown" : { gameId: gameA },
+      ),
+    );
+    expect(new Set(links)).toEqual(new Set(["own"]));
+  },
+);
+
+it.each(["arrives late", "fails"] as const)(
+  "checks a new search on a saved game until its history load %s",
+  async (end) => {
+    const history = mockMatchingRun();
+    const answers = heldHistory();
+    const { result, links } = renderLinks(createDraftRuns(), gameA);
+    await waitFor(() => expect(answers).toHaveLength(1));
+    await act(async () => {
+      answers[0]?.resolve({ runs: [] });
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(result.current?.settled).toBe(true));
+    act(() => result.current?.select(run));
+    await waitFor(() => expect(answers).toHaveLength(2));
+    await waitFor(() => expect(result.current?.report).not.toBeNull());
+    expect(new Set(links)).toEqual(new Set(["loading"]));
+    await act(async () => {
+      if (end === "fails") answers[1]?.reject(new Error("offline"));
+      else answers[1]?.resolve(history(gameA));
+      await Promise.resolve();
+    });
+    const link = end === "fails" ? "unknown" : { gameId: gameA };
+    await waitFor(() => expect(result.current?.runLink).toEqual(link));
+    expect(new Set(links)).toEqual(new Set(["loading", link]));
+  },
+);
+
+it("looks for a run's link again in the next draft", async () => {
+  const history = mockMatchingRun();
+  const answers = heldHistory();
+  const { result, rerender, links, open } = renderLinks();
+  act(() => result.current?.select(run));
+  await waitFor(() => expect(answers).toHaveLength(1));
+  await act(async () => {
+    answers[0]?.reject(new Error("offline"));
+    await Promise.resolve();
+  });
+  await waitFor(() => expect(result.current?.runLink).toBe("unknown"));
+  open.scope = "another draft";
+  rerender();
+  links.length = 0;
+  act(() => result.current?.select(run));
+  await waitFor(() => expect(answers).toHaveLength(2));
+  expect(new Set(links)).toEqual(new Set(["loading"]));
+  await act(async () => {
+    answers[1]?.resolve(history(gameA));
+    await Promise.resolve();
+  });
+  await waitFor(() =>
+    expect(result.current?.runLink).toEqual({ gameId: gameA }),
+  );
+});
+
+it("forgets a link to a game that was deleted", async () => {
+  const history = mockMatchingRun();
+  reads.requestHistory.mockResolvedValue(history(gameA));
+  const runs = createDraftRuns();
+  const { result } = renderLinks(runs);
+  act(() => result.current?.select(run));
+  await waitFor(() =>
+    expect(result.current?.runLink).toEqual({ gameId: gameA }),
+  );
+  act(() => runs.gameDeleted(gameA));
+  expect(result.current?.runLink).toBe("unknown");
 });
 
 it("marks the frozen draft unreadable when the selected run fails its checks", async () => {

@@ -91,6 +91,7 @@ export function createDraftRuns() {
   const changed = signal(0);
   const linked = signal(0);
   const stuck = signal(false);
+  const deletedGame = signal<string | undefined>(undefined);
   let claim: Claim | undefined;
   /** The game that could take these runs is deleted, or another replaced it. */
   let closed = false;
@@ -103,6 +104,20 @@ export function createDraftRuns() {
     runs.clear();
     gained.clear();
     publish();
+  }
+
+  /** A deleted game takes its runs with it, including the ones just linked. */
+  function gameDeleted(gameId: string) {
+    deletedGame.set(gameId);
+    // The draft may have been saved as another game since.
+    if (claim && claim.gameId !== gameId) return;
+    if (claim) {
+      claim.stopped = true;
+      clearTimeout(claim.retry);
+      changeStored(claim.key, (stored) => stored.clear());
+    }
+    stuck.set(false);
+    close();
   }
 
   /** A claim that is over leaves storage alone: its game may be deleted. */
@@ -147,14 +162,11 @@ export function createDraftRuns() {
           batch.map(([id]) => id),
           current.abort.signal,
         );
-        if (over(current)) return;
+        if (over(current) || current.stopped) return;
         if (typeof answer === "string") {
           current.stopped = true;
           stuck.set(false);
-          if (answer === "deleted") {
-            close();
-            changeStored(current.key, (stored) => stored.clear());
-          }
+          if (answer === "deleted") gameDeleted(current.gameId);
           return;
         }
         const done = batch.flatMap(([id, settled]) => {
@@ -174,7 +186,7 @@ export function createDraftRuns() {
       current.failures = 0;
       stuck.set(false);
     } catch {
-      if (over(current)) return;
+      if (over(current) || current.stopped) return;
       current.failures += 1;
       if (current.failures === failuresBeforeAlert) stuck.set(true);
       current.retry = setTimeout(
@@ -216,6 +228,9 @@ export function createDraftRuns() {
     changed,
     /** Changes whenever runs gain their game. */
     linked,
+    gameDeleted,
+    /** The last game of this draft that was found deleted. */
+    deletedGame,
     /** Attempts keep failing and nobody has dismissed the alert. */
     stuck,
     dismiss: () => stuck.set(false),
@@ -279,6 +294,20 @@ export function useOwnRun(id: string | undefined) {
   return useStudioSelector(runs?.changed ?? neverLinked, () =>
     Boolean(id !== undefined && runs?.has(id)),
   );
+}
+
+const neverDeleted = signal<string | undefined>(undefined);
+
+/** The open draft's game, once it is known to be deleted. */
+export function useDeletedGame() {
+  return useStudioValue(
+    useContext(DraftRunsContext)?.deletedGame ?? neverDeleted,
+  );
+}
+
+/** Lets go of a deleted game's runs. Does nothing in a tour. */
+export function useGameDeleted() {
+  return useContext(DraftRunsContext)?.gameDeleted;
 }
 
 /** A number that changes when the open draft's runs gain their game. */

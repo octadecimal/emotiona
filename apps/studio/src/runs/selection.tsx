@@ -24,7 +24,7 @@ import {
 } from "./report";
 import type { GenerationReport } from "./report";
 import type { RunDraftIdentity } from "./draft-identity";
-import { useLinkedRuns, useOwnRun } from "./draft-runs";
+import { useDeletedGame, useLinkedRuns, useOwnRun } from "./draft-runs";
 import type { HistoryRun, requestHistory } from "./history";
 import type { KeepRun } from "./run-keep";
 import type { GenerationStorageMode } from "./live-state";
@@ -326,6 +326,10 @@ export function GenerationSelectionProvider({
     setHistory(history);
     setLinks((previous) => withLinks(previous, history.runs));
   }, []);
+  /** Runs whose link this draft has already looked for. */
+  const [linkLoads, setLinkLoads] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
   const [keepCount, setKeepCount] = useState(0);
   const [historyTick, setHistoryTick] = useState(0);
   const linkedRuns = useLinkedRuns();
@@ -352,6 +356,7 @@ export function GenerationSelectionProvider({
           },
     );
     setRecoveryStatus(shouldRecover ? "checking" : "idle");
+    setLinkLoads(new Set());
     deliberateScopeRef.current = undefined;
   }
 
@@ -575,9 +580,6 @@ export function GenerationSelectionProvider({
   // A run with no row is usually newer than the last load, so look for it once.
   const selectedRunId = effectiveSelection?.run?.id;
   const ownRun = useOwnRun(selectedRunId);
-  const [linkLoads, setLinkLoads] = useState<ReadonlySet<string>>(
-    () => new Set(),
-  );
   const link =
     selectedRunId === undefined ? undefined : links.get(selectedRunId);
   const linkToLoad =
@@ -611,7 +613,14 @@ export function GenerationSelectionProvider({
       });
     return () => request.abort();
   }, [linkToLoad, receiveHistory]);
-  const runLink: RunLink = linkToLoad ? "loading" : (link ?? "unknown");
+  const deletedGame = useDeletedGame();
+  // History drops a deleted game's runs, so no reload would correct their link.
+  const isLinkGone = Boolean(link?.gameId && link.gameId === deletedGame);
+  const runLink: RunLink = linkToLoad
+    ? "loading"
+    : link && !isLinkGone
+      ? link
+      : "unknown";
 
   const [unreadable, setUnreadable] = useState<ActiveSelectionState>();
 

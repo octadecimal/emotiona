@@ -1,5 +1,6 @@
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { Profiler } from "react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fitSession } from "../../fit/fit-session";
@@ -7,6 +8,7 @@ import { createStudioDraft, signal } from "../../model/draft";
 import { decodeLinesDraft } from "../../model/lines-draft";
 import type { LinesDraft } from "../../model/lines-draft";
 import { orchardFreeSpins } from "../../model/orchard-free-spins";
+import { themePresets, withThemeKit } from "../../model/theme-kit";
 import type {
   Stage,
   StageEvidence,
@@ -31,12 +33,17 @@ interface World {
   /** Holds back every identity until released. */
   gate: Promise<unknown> | undefined;
   identityFails: boolean;
+  /** Every draft whose identity was worked out, in order. */
+  resolved: LinesDraft[];
+  resolving: number;
 }
 
 const world = vi.hoisted((): World => ({
   selection: undefined,
   gate: undefined,
   identityFails: false,
+  resolved: [],
+  resolving: 0,
 }));
 
 vi.mock("../../runs/selection", async (importOriginal) => {
@@ -54,9 +61,15 @@ vi.mock("../../runs/draft-identity", async (importOriginal) => {
   return {
     ...actual,
     currentRunDraft: async (value: LinesDraft) => {
-      await world.gate;
-      if (world.identityFails) throw new Error("unresolved");
-      return actual.currentRunDraft(value);
+      world.resolved.push(value);
+      world.resolving += 1;
+      try {
+        await world.gate;
+        if (world.identityFails) throw new Error("unresolved");
+        return await actual.currentRunDraft(value);
+      } finally {
+        world.resolving -= 1;
+      }
     },
   };
 });
@@ -143,11 +156,8 @@ function open({
   runs?: ReturnType<typeof createDraftRuns>;
   exitButton?: ReactNode;
 } = {}) {
-  const draft = createStudioDraft(
-    value,
-    (input) => input as LinesDraft,
-    "base",
-  );
+  const draft = createStudioDraft(value, decodeLinesDraft, "base");
+  const commits = vi.fn();
   const shellRender = vi.fn(() => 0);
   const locked = {
     items: [
@@ -179,27 +189,29 @@ function open({
     ),
   };
   const at = (next: Stage) => (
-    <DraftRunsProvider value={runs}>
-      <StudioSavedGameIdProvider gameId={gameId}>
-        <StudioShell
-          available={stages}
-          draft={draft}
-          registry={registry}
-          source={source}
-          stage={next}
-          sandbox={sandbox}
-          exitButton={exitButton}
-          visible
-          onStage={goTo}
-        />
-      </StudioSavedGameIdProvider>
-    </DraftRunsProvider>
+    <Profiler id="shell" onRender={commits}>
+      <DraftRunsProvider value={runs}>
+        <StudioSavedGameIdProvider gameId={gameId}>
+          <StudioShell
+            available={stages}
+            draft={draft}
+            registry={registry}
+            source={source}
+            stage={next}
+            sandbox={sandbox}
+            exitButton={exitButton}
+            visible
+            onStage={goTo}
+          />
+        </StudioSavedGameIdProvider>
+      </DraftRunsProvider>
+    </Profiler>
   );
   const view = render(at(stage));
   function goTo(next: Stage) {
     view.rerender(at(next));
   }
-  return { draft, goTo, shellRender, runs, view };
+  return { draft, goTo, shellRender, commits, runs, view };
 }
 
 const button = (name: string) =>
@@ -264,10 +276,15 @@ const unconfirmed = shown(
   "Not done: Studio could not confirm this result for this game",
 );
 
+const wait = (milliseconds: number) =>
+  new Promise((resolve) => setTimeout(resolve, milliseconds));
+
+/** Outlasts the pause before a draft is identified, then its identity. */
 const flush = () =>
   act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await wait(110);
+    while (world.resolving) await wait(0);
+    await wait(0);
   });
 
 const store = () => world.selection as ReturnType<typeof signal<Selection>>;
@@ -285,8 +302,15 @@ function closeGate() {
   };
 }
 
-function rename(value: LinesDraft, name: string): LinesDraft {
-  return { ...value, name } as LinesDraft;
+function recolor(value: LinesDraft, accentColor: string): LinesDraft {
+  const { palette, ...kit } = themePresets["studio-slate"];
+  return withThemeKit(value, { ...kit, palette: { ...palette, accentColor } });
+}
+
+function renameSymbol(value: LinesDraft, name: string): LinesDraft {
+  const [first, ...rest] = value.symbols;
+  if (!first) throw new Error("The starter has symbols.");
+  return { ...value, symbols: [{ ...first, name }, ...rest] };
 }
 
 /** A different game, as an edit to its first award would leave. */
@@ -333,6 +357,7 @@ beforeEach(() => {
   world.selection = signal(selection());
   world.gate = undefined;
   world.identityFails = false;
+  world.resolved = [];
   localStorage.clear();
 });
 
@@ -516,10 +541,10 @@ describe("Optimize", () => {
     expect(mark("Optimize")).toEqual(applied);
   });
 
-  it("keeps the tick through a name edit and drops it for a feature target", async () => {
+  it("keeps the tick through a theme edit and drops it for a feature target", async () => {
     const { draft } = open({ stage: "generate" });
     apply(draft, (value) => targetFeatures(value, 40n));
-    act(() => draft.edit("Rename", (value) => rename(value, "Renamed")));
+    act(() => draft.edit("Theme", (value) => recolor(value, "#123456")));
     await flush();
     expect(mark("Optimize")).toEqual(applied);
     act(() =>
@@ -654,6 +679,24 @@ describe("Generate", () => {
     expect(mark("Generate")).toEqual(matches);
   });
 
+  it("loses its tick once this game is deleted in another tab", async () => {
+    const frozen = await currentRunDraft(starter);
+    const runs = createDraftRuns();
+    await runs.track(run.id, () => Promise.resolve());
+    store().set(withResult(frozen, "unknown"));
+    open({ stage: "analyze", runs });
+    await flush();
+    await act(async () => {
+      runs.claim("owner", thisGame, () =>
+        Promise.resolve(new Map([[run.id, "linked" as const]])),
+      );
+      await Promise.resolve();
+    });
+    expect(mark("Generate")).toEqual(matches);
+    act(() => runs.gameDeleted(thisGame));
+    expect(mark("Generate")).toEqual(unconfirmed);
+  });
+
   it("keeps its tick when the server links the run, before history has it", async () => {
     const frozen = await currentRunDraft(starter);
     const runs = createDraftRuns();
@@ -668,6 +711,89 @@ describe("Generate", () => {
       await Promise.resolve();
     });
     expect(mark("Generate")).toEqual(matches);
+  });
+});
+
+describe("while a control is dragged or typed in", () => {
+  /** An applied candidate whose result matches, so both stages have ticks. */
+  async function openTicked() {
+    const view = open({ stage: "analyze" });
+    apply(view.draft, reprice);
+    const frozen = await currentRunDraft(view.draft.revision.get().value);
+    pick(withResult(frozen));
+    await flush();
+    expect(mark("Optimize")).toEqual(applied);
+    expect(mark("Generate")).toEqual(matches);
+    world.resolved = [];
+    return view;
+  }
+
+  it.each([
+    ["theme color", recolor, ["#111111", "#222222", "#333333"]],
+    ["symbol name", renameSymbol, ["R", "Ru", "Ruby"]],
+  ] as const)(
+    "never loses a tick to a %s, and identifies nothing",
+    async (_label, change, frames) => {
+      const { draft } = await openTicked();
+      const edit = draft.beginEdit("Drag");
+      for (const frame of frames) {
+        act(() => edit.update((value) => change(value, frame)));
+        expect(mark("Optimize")).toEqual(applied);
+        expect(mark("Generate")).toEqual(matches);
+      }
+      act(() => edit.commit());
+      await flush();
+      expect(mark("Optimize")).toEqual(applied);
+      expect(mark("Generate")).toEqual(matches);
+      expect(world.resolved).toEqual([]);
+    },
+  );
+
+  it("loses both ticks on the first math change, and identifies only the last", async () => {
+    const { draft } = await openTicked();
+    const edit = draft.beginEdit("Drag");
+    for (let frame = 0; frame < 4; frame += 1) {
+      act(() => edit.update(reprice));
+      expect(mark("Optimize")).toEqual(optional.checking);
+      expect(mark("Generate")).toEqual(checking);
+    }
+    act(() => edit.commit());
+    await flush();
+    expect(mark("Optimize")).toEqual(optional.changed);
+    expect(mark("Generate")).toEqual(earlier);
+    expect(world.resolved).toEqual([draft.revision.get().value]);
+    act(() => draft.undo());
+    expect(mark("Optimize")).toEqual(applied);
+    expect(mark("Generate")).toEqual(matches);
+  });
+
+  it("never ticks a math change from the identity of the draft before it", async () => {
+    const frozen = await currentRunDraft(starter);
+    store().set(withResult(frozen));
+    const release = closeGate();
+    const { draft } = open({ stage: "analyze", value: { ...starter } });
+    await act(() => wait(110));
+    expect(world.resolved).toHaveLength(1);
+    act(() => draft.edit("Edit mix", reprice));
+    await release();
+    expect(world.resolved).toHaveLength(2);
+    expect(mark("Generate")).toEqual(earlier);
+  });
+
+  it("leaves another open draft's shell alone", async () => {
+    const frozen = await currentRunDraft(starter);
+    const { view, commits } = open({ stage: "analyze" });
+    view.container.remove();
+    const other = open({ stage: "analyze" });
+    pick(withResult(frozen));
+    await flush();
+    commits.mockClear();
+    other.commits.mockClear();
+    act(() => other.draft.edit("Edit mix", reprice));
+    await flush();
+    expect(mark("Generate")).toEqual(earlier);
+    expect(other.commits).toHaveBeenCalled();
+    expect(commits).not.toHaveBeenCalled();
   });
 });
 
