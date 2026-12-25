@@ -518,7 +518,7 @@ it("keeps Advanced closed until asked, marks unapplied settings and returns focu
 
   await user.click(summary());
   await user.click(inspector.getByRole("button", { name: "0.5×" }));
-  expect(summary()).toHaveTextContent("Not appliedAuto · 0.5×");
+  expect(summary()).toHaveTextContent("Advanced Not applied Auto · 0.5×");
   await user.click(inspector.getByRole("button", { name: "Set automatic" }));
   expect(details()).toHaveAttribute("open");
   expect(inspector.getByLabelText("Optimizer control")).toHaveFocus();

@@ -969,7 +969,11 @@ function PayFields({
               <summary>
                 Advanced{" "}
                 <span className="studio-pay-now">
-                  {notApplied && <span className="ui-chip">Not applied</span>}
+                  {notApplied && (
+                    <>
+                      <span className="ui-chip">Not applied</span>{" "}
+                    </>
+                  )}
                   {`${policy} · ${effectiveStep}×`}
                 </span>
               </summary>
