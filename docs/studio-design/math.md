@@ -78,7 +78,7 @@ Always enter Export on **Readiness**, including for a completed run. Keep the se
 
 Package previews the manifest, resolved definition, frozen targets, weighted pool and complete rounds. Keep identity, verification status, gaps, exact odds and essential math in the core package. Allow omitting the detailed math report and supporting replay evidence. See the [consumer archive format](../../crates/emotiona-export/README.md) for the released files.
 
-Round replay pairs the grid and running total with the ordered events and selected event payload. In the sample, the paid spin awards 2× and two free spins add 1× and 2×. A consumer should reconstruct the 5× result using the delivered events alone. Keep these events even when the optional replay evidence is omitted.
+Round replay pairs the grid and running total with the ordered events and selected event payload. A newly opened round starts at its first recorded grid. An event without a grid says so, and the board never fills one in. In the sample, the paid spin awards 2× and two free spins add 1× and 2×. A consumer should reconstruct the 5× result using the delivered events alone. Keep these events even when the optional replay evidence is omitted.
 
 A missing seed count and missing probability coverage require separate checks. Run 09 demonstrates only the former. Never silently redistribute unrepresented probability or claim the incomplete pool delivers the target RTP.
 
