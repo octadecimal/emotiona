@@ -497,12 +497,12 @@ Rail and phone bar:
 
 ### Slice 24: Section links and browser history
 
-- **Status:** merged in #592 and #597
+- **Status:** merged in #592 and #599
 - **Merge:** on green
 
 #592 stopped Back, Forward and Home from losing work. An older entry of the open game shows its stage in place, another game’s entry shows Home with the draft still open behind it, choosing the open game returns to its edits, and any other choice asks before it discards them.
 
-#597 gives each section its own link and history entry. `studio-section` names a section that isn’t its stage’s first, by its registry ID in lowercase with hyphens. One action adds one entry, even when it changes the stage and the section. Automatic changes, such as a locked or unknown section, replace the entry. Back and Forward restore the section, stay put with a toast when they would leave an unapplied edit behind, and end a tour on the entry it covered. A link to a section that needs a result shows loading rows until the result check ends. Export opens on Readiness except from a link, Jump to, Back or Forward.
+#599 gives each section its own link and history entry. `studio-section` names a section that isn’t its stage’s first, by its registry ID in lowercase with hyphens. One action adds one entry, even when it changes the stage and the section. Automatic changes, such as a locked or unknown section, replace the entry. Back and Forward restore the section, stay put with a toast when they would leave an unapplied edit behind, and end a tour on the entry it covered. A link to a section that needs a result shows loading rows until the result check ends. Export opens on Readiness except from a link, Jump to, Back or Forward.
 
 Rules for later slices:
 
