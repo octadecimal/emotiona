@@ -380,7 +380,7 @@ The icon carries the colour (Rule 3a). Each icon sits in a 20px circle, and the 
 | **Locked stage**     | Muted label (`--color-locked`), dashed circle and a lock mark                                                 | See below                                                                                                                                         |
 | **Running action**   | Searching chip, Pause (secondary) and Stop (quiet), mint progress bar, count and time left                    | Nothing is filled while work runs. The rail shows the percentage on the stage                                                                     |
 
-**Locked stage.** Analyze and Export carry the lock mark while the game has no generation result, but both stay enterable. Only the sections that need a result are locked. The lock mark and each locked section show the tooltip "Generate or select a result first" on hover, focus or tap. Parameter sweep, Compare runs, Readiness and the draft PAR sheet stay open. [Stage state](../plans/studio-redesign.md#stage-state) lists every section and says what happens on a link to a locked one.
+**Locked stage.** Analyze and Export carry the lock mark while the game has no generation result, but both stay enterable. Only the sections that need a result are locked. The lock mark and each locked section show the tooltip "Generate or select a result first" on hover, focus or tap. Parameter sweep, Compare runs, Readiness and the draft PAR sheet stay open. [Stage state](../plans/studio-redesign.md#stage-state) lists every section and says what happens on a link to a locked one. While Studio is still checking for a result, those sections show four skeleton rows labelled "Checking the result".
 
 ## Payout mix
 

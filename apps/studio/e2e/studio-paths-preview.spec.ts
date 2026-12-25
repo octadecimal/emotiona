@@ -605,8 +605,11 @@ test("keeps pending phone Inspector edits and focus through Back and Forward", a
   await openStage(page, "Targets");
   const targetsUrl = page.url();
   await openStage(page, "Game");
-  const gameUrl = page.url();
   await page.getByRole("button", { name: "Win rules", exact: true }).click();
+  await expect(page).toHaveURL(
+    /studio-preview=game&studio-section=win-rules$/u,
+  );
+  const gameUrl = page.url();
   const inspector = await openWinRule(page, /Line wins/u);
   const priority = inspector.getByLabel("Priority");
   const discard = page.getByRole("button", { name: "Discard rule edits" });
