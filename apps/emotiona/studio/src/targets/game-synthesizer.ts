@@ -205,7 +205,7 @@ function createMulberry32(seed: number): () => number {
   };
 }
 
-function isClassicWinRules(winRules: WinRules | undefined): boolean {
+export function isClassicWinRules(winRules: WinRules | undefined): boolean {
   if (winRules === undefined) return true;
   if (winRules.layout !== undefined) return false;
   if (winRules.between !== "sum") return false;

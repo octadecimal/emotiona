@@ -1,0 +1,75 @@
+{
+  "type": "object",
+  "properties": {
+    "version": {
+      "type": "integer",
+      "enum": [1]
+    },
+    "offered": {
+      "type": "boolean"
+    },
+    "sources": {
+      "type": "array",
+      "items": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "source": {
+                "type": "string",
+                "enum": ["subscription"]
+              },
+              "state": {
+                "type": "string",
+                "enum": [
+                  "ready",
+                  "off",
+                  "busy",
+                  "slow",
+                  "failed",
+                  "out-of-quota",
+                  "too-old",
+                  "untested-version"
+                ]
+              }
+            },
+            "required": ["source", "state"],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "source": {
+                "type": "string",
+                "enum": ["openrouter"]
+              },
+              "state": {
+                "type": "string",
+                "enum": ["ready", "not-connected"]
+              }
+            },
+            "required": ["source", "state"],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "source": {
+                "type": "string",
+                "enum": ["recorded"]
+              },
+              "state": {
+                "type": "string",
+                "enum": ["ready"]
+              }
+            },
+            "required": ["source", "state"],
+            "additionalProperties": false
+          }
+        ]
+      }
+    }
+  },
+  "required": ["version", "offered", "sources"],
+  "additionalProperties": false
+}

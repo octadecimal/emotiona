@@ -1,0 +1,76 @@
+{
+  "anyOf": [
+    {
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "integer",
+          "enum": [1]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["reply"]
+        },
+        "reply": {
+          "type": "string"
+        },
+        "model": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": ["version", "status", "reply", "model"],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "integer",
+          "enum": [1]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["error"]
+        },
+        "error": {
+          "type": "string",
+          "enum": ["busy", "slow", "failed", "out-of-quota", "untested-version"]
+        }
+      },
+      "required": ["version", "status", "error"],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "integer",
+          "enum": [1]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["state"]
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "ready",
+            "busy",
+            "failed",
+            "out-of-quota",
+            "untested-version"
+          ]
+        }
+      },
+      "required": ["version", "status", "state"],
+      "additionalProperties": false
+    }
+  ]
+}

@@ -35,6 +35,7 @@ use tower_http::services::{ServeDir, ServeFile};
 mod auth;
 mod bundle;
 mod changelog;
+mod chat;
 mod request;
 mod response;
 mod site;
@@ -51,6 +52,7 @@ mod playtest;
 mod seeded_round;
 
 pub use auth::{AccountSummary, Auth, AuthError, Clock, Role};
+pub use chat::ChatConfig;
 use site::Site;
 
 const MAX_REQUEST_BYTES: usize = 64 * 1024;
@@ -77,6 +79,9 @@ pub struct Config {
     /// [`serve`] builds a default pool and [`try_app`] stays single-threaded, so
     /// a new `Config` never spawns a thread.
     pub compute_pool: Option<Arc<ComputePool>>,
+    /// Who is offered the chat, and its sources. The default offers it to the
+    /// root account alone, with no source.
+    pub chat: ChatConfig,
     /// Test hook, called on the blocking thread once a run holds its permit and
     /// before it computes. Production never sets it.
     #[doc(hidden)]
@@ -109,6 +114,7 @@ impl Config {
             auth,
             generation_stub: false,
             compute_pool: None,
+            chat: ChatConfig::default(),
             run_gate: None,
         }
     }
@@ -179,6 +185,8 @@ pub async fn serve(
         .take()
         .unwrap_or_else(|| Arc::new(ComputePool::default_bounded()));
     let checkpoints = Arc::new(jobs::Checkpoints::new(compute_pool));
+    let chat_stop = chat::Stop::default();
+    config.chat.stop = chat_stop.clone();
     let router = app_with_checkpoints(config, checkpoints.clone())?;
     let server = axum::serve(
         listener,
@@ -187,6 +195,8 @@ pub async fn serve(
     .with_graceful_shutdown(async move {
         shutdown.await;
         eprintln!("draining");
+        // Answers waiting chat messages at once, so they never delay the drain.
+        chat_stop.stop();
         let _ = stop_sent.send(());
     });
     let drained = async {
@@ -355,6 +365,7 @@ pub(crate) fn app_with_checkpoints(
     };
     let router = router
         .merge(jobs::routes())
+        .merge(chat::routes(config.chat))
         .with_state(state)
         .layer(guard)
         .layer(middleware::from_fn(jobs::cache_control));

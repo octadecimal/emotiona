@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "messageCharacters": 2000,
+  "replySummaryCharacters": 600,
+  "exchanges": 10,
+  "requestBytes": 65536,
+  "replyBytes": 262144,
+  "wordsCharacters": 600,
+  "nameCharacters": 48,
+  "segments": 24,
+  "edits": 128,
+  "goals": 16,
+  "minChoices": 2,
+  "maxChoices": 4,
+  "newSymbols": 128
+}

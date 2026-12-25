@@ -19,6 +19,7 @@
       "!{projectRoot}/e2e/.auth/**/*"
     ],
     "studioFixtures": [
+      "{workspaceRoot}/libs/emotiona/contract/chat/**/*",
       "{workspaceRoot}/libs/emotiona/contract/tests/fixtures/**/*",
       "{workspaceRoot}/libs/emotiona/export/tests/fixtures/**/*",
       "{workspaceRoot}/docs/emotiona/solar-ridge/reference/*.json",

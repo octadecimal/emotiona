@@ -1,0 +1,1114 @@
+{
+  "type": "object",
+  "properties": {
+    "reply": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/edit"
+        },
+        {
+          "$ref": "#/$defs/goals"
+        },
+        {
+          "$ref": "#/$defs/newGame"
+        },
+        {
+          "$ref": "#/$defs/answer"
+        },
+        {
+          "$ref": "#/$defs/choice"
+        },
+        {
+          "$ref": "#/$defs/handoff"
+        },
+        {
+          "$ref": "#/$defs/cant"
+        }
+      ]
+    }
+  },
+  "required": [
+    "reply"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "awardEdit": {
+      "type": "object",
+      "properties": {
+        "symbol": {
+          "type": "string"
+        },
+        "count": {
+          "type": "integer"
+        },
+        "award": {
+          "type": "string"
+        },
+        "mode": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "free-spins",
+                "hold-spin"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "symbol",
+        "count",
+        "award",
+        "mode"
+      ],
+      "additionalProperties": false
+    },
+    "segment": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "words"
+              ]
+            },
+            "words": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "words"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "figure"
+              ]
+            },
+            "figure": {
+              "type": "string",
+              "enum": [
+                "rtp",
+                "hit-rate",
+                "volatility",
+                "target-rtp",
+                "target-hit-rate",
+                "target-volatility",
+                "max-win",
+                "lines",
+                "symbols",
+                "reels",
+                "rows"
+              ]
+            },
+            "when": {
+              "type": "string",
+              "enum": [
+                "now",
+                "before"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "figure",
+            "when"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "award"
+              ]
+            },
+            "symbol": {
+              "type": "string"
+            },
+            "count": {
+              "type": "integer"
+            },
+            "mode": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "free-spins",
+                    "hold-spin"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "symbol",
+            "count",
+            "mode"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "symbol"
+              ]
+            },
+            "symbol": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "symbol"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "reel"
+              ]
+            },
+            "reel": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "kind",
+            "reel"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "proposal"
+              ]
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "goal": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "goal": {
+              "type": "string",
+              "enum": [
+                "awards"
+              ]
+            },
+            "edits": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/awardEdit"
+              }
+            }
+          },
+          "required": [
+            "goal",
+            "edits"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "goal": {
+              "type": "string",
+              "enum": [
+                "rebalance"
+              ]
+            }
+          },
+          "required": [
+            "goal"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "goal": {
+              "type": "string",
+              "enum": [
+                "rtp"
+              ]
+            },
+            "rtp": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "goal",
+            "rtp"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "goal": {
+              "type": "string",
+              "enum": [
+                "volatility"
+              ]
+            },
+            "volatility": {
+              "type": "string",
+              "enum": [
+                "low",
+                "medium",
+                "high",
+                "extreme",
+                "more",
+                "less"
+              ]
+            }
+          },
+          "required": [
+            "goal",
+            "volatility"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "goal": {
+              "type": "string",
+              "enum": [
+                "symbol-add"
+              ]
+            },
+            "name": {
+              "type": "string"
+            },
+            "tier": {
+              "type": "string",
+              "enum": [
+                "Low",
+                "Medium",
+                "High",
+                "Premium"
+              ]
+            }
+          },
+          "required": [
+            "goal",
+            "name",
+            "tier"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "goal": {
+              "type": "string",
+              "enum": [
+                "symbol-remove"
+              ]
+            },
+            "symbol": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "goal",
+            "symbol"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "goal": {
+              "type": "string",
+              "enum": [
+                "symbol-rename"
+              ]
+            },
+            "symbol": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "goal",
+            "symbol",
+            "name"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "goal": {
+              "type": "string",
+              "enum": [
+                "symbol-enabled"
+              ]
+            },
+            "symbol": {
+              "type": "string"
+            },
+            "enabled": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "goal",
+            "symbol",
+            "enabled"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "goal": {
+              "type": "string",
+              "enum": [
+                "symbol-frequency"
+              ]
+            },
+            "symbol": {
+              "type": "string"
+            },
+            "change": {
+              "type": "string",
+              "enum": [
+                "more",
+                "less"
+              ]
+            }
+          },
+          "required": [
+            "goal",
+            "symbol",
+            "change"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "goal": {
+              "type": "string",
+              "enum": [
+                "reel-length"
+              ]
+            },
+            "reel": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "length": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "goal",
+            "reel",
+            "length"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "goal": {
+              "type": "string",
+              "enum": [
+                "reel-stops"
+              ]
+            },
+            "reel": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "symbol": {
+              "type": "string"
+            },
+            "stops": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "goal",
+            "reel",
+            "symbol",
+            "stops"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "goal": {
+              "type": "string",
+              "enum": [
+                "lines"
+              ]
+            },
+            "lines": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "goal",
+            "lines"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "goal": {
+              "type": "string",
+              "enum": [
+                "grid"
+              ]
+            },
+            "reels": {
+              "type": "integer"
+            },
+            "rows": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "goal",
+            "reels",
+            "rows"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "goal": {
+              "type": "string",
+              "enum": [
+                "free-spins"
+              ]
+            },
+            "enabled": {
+              "type": "boolean"
+            },
+            "trigger": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "spins": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "retrigger": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "retriggerSpins": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "multiplier": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "goal",
+            "enabled",
+            "trigger",
+            "spins",
+            "retrigger",
+            "retriggerSpins",
+            "multiplier"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "goal": {
+              "type": "string",
+              "enum": [
+                "hold-spin"
+              ]
+            },
+            "enabled": {
+              "type": "boolean"
+            },
+            "trigger": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "spins": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "goal",
+            "enabled",
+            "trigger",
+            "spins"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "edit": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "edit"
+          ]
+        },
+        "edits": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/awardEdit"
+          }
+        }
+      },
+      "required": [
+        "kind",
+        "edits"
+      ],
+      "additionalProperties": false
+    },
+    "goals": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "goals"
+          ]
+        },
+        "say": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/segment"
+          }
+        },
+        "goals": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/goal"
+          }
+        }
+      },
+      "required": [
+        "kind",
+        "say",
+        "goals"
+      ],
+      "additionalProperties": false
+    },
+    "newGame": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "new-game"
+          ]
+        },
+        "say": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/segment"
+          }
+        },
+        "name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "reels": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "rows": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "wins": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "lines",
+                "ways",
+                "cluster",
+                "scatter",
+                "count",
+                "pattern"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "symbols": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "tier": {
+                "type": "string",
+                "enum": [
+                  "Low",
+                  "Medium",
+                  "High",
+                  "Premium"
+                ]
+              }
+            },
+            "required": [
+              "name",
+              "tier"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "freeSpins": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "trigger": {
+                  "anyOf": [
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "spins": {
+                  "anyOf": [
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "retrigger": {
+                  "anyOf": [
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "retriggerSpins": {
+                  "anyOf": [
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "multiplier": {
+                  "anyOf": [
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "trigger",
+                "spins",
+                "retrigger",
+                "retriggerSpins",
+                "multiplier"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "holdSpin": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "trigger": {
+                  "anyOf": [
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "spins": {
+                  "anyOf": [
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "trigger",
+                "spins"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "features": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "cascades",
+              "wager-modes",
+              "other"
+            ]
+          }
+        },
+        "lines": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "rtp": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "volatility": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "low",
+                "medium",
+                "high",
+                "extreme"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "kind",
+        "say",
+        "name",
+        "reels",
+        "rows",
+        "wins",
+        "symbols",
+        "freeSpins",
+        "holdSpin",
+        "features",
+        "lines",
+        "rtp",
+        "volatility"
+      ],
+      "additionalProperties": false
+    },
+    "answer": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "answer"
+          ]
+        },
+        "say": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/segment"
+          }
+        },
+        "table": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "wins-by-symbol"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "kind",
+        "say",
+        "table"
+      ],
+      "additionalProperties": false
+    },
+    "choice": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "choice"
+          ]
+        },
+        "say": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/segment"
+          }
+        },
+        "choices": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "edits": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/awardEdit"
+                }
+              }
+            },
+            "required": [
+              "edits"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "kind",
+        "say",
+        "choices"
+      ],
+      "additionalProperties": false
+    },
+    "handoff": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "handoff"
+          ]
+        },
+        "say": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/segment"
+          }
+        },
+        "stage": {
+          "type": "string",
+          "enum": [
+            "generate",
+            "optimize"
+          ]
+        },
+        "budget": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "kind",
+        "say",
+        "stage",
+        "budget"
+      ],
+      "additionalProperties": false
+    },
+    "cant": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "cant"
+          ]
+        },
+        "say": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/segment"
+          }
+        },
+        "reason": {
+          "type": "string",
+          "enum": [
+            "unsupported",
+            "off-topic",
+            "unclear"
+          ]
+        }
+      },
+      "required": [
+        "kind",
+        "say",
+        "reason"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

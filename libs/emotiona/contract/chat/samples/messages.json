@@ -1,0 +1,184 @@
+{
+  "response": [
+    {
+      "name": "a reply",
+      "message": {
+        "version": 1,
+        "status": "reply",
+        "source": "openrouter",
+        "reply": "{}",
+        "model": "vendor/model:free",
+        "cost": "0"
+      },
+      "valid": true
+    },
+    {
+      "name": "a recorded reply",
+      "message": {
+        "version": 1,
+        "status": "reply",
+        "source": "recorded",
+        "reply": "not JSON",
+        "model": null,
+        "cost": null
+      },
+      "valid": true
+    },
+    {
+      "name": "the daily limit",
+      "message": {
+        "version": 1,
+        "status": "error",
+        "error": "daily-limit",
+        "resetsAt": "2026-12-26T00:00:00Z"
+      },
+      "valid": true
+    },
+    {
+      "name": "the PC is off",
+      "message": {
+        "version": 1,
+        "status": "error",
+        "error": "off",
+        "resetsAt": null
+      },
+      "valid": true
+    },
+    {
+      "name": "an unknown error",
+      "message": {
+        "version": 1,
+        "status": "error",
+        "error": "teapot",
+        "resetsAt": null
+      },
+      "valid": false
+    },
+    {
+      "name": "another version",
+      "message": {
+        "version": 2,
+        "status": "error",
+        "error": "off",
+        "resetsAt": null
+      },
+      "valid": false
+    },
+    {
+      "name": "an added key",
+      "message": {
+        "version": 1,
+        "status": "error",
+        "error": "off",
+        "resetsAt": null,
+        "key": "secret"
+      },
+      "valid": false
+    }
+  ],
+  "state": [
+    {
+      "name": "not offered",
+      "message": {
+        "version": 1,
+        "offered": false,
+        "sources": []
+      },
+      "valid": true
+    },
+    {
+      "name": "both sources",
+      "message": {
+        "version": 1,
+        "offered": true,
+        "sources": [
+          {
+            "source": "subscription",
+            "state": "too-old"
+          },
+          {
+            "source": "openrouter",
+            "state": "not-connected"
+          }
+        ]
+      },
+      "valid": true
+    },
+    {
+      "name": "a recorded source",
+      "message": {
+        "version": 1,
+        "offered": true,
+        "sources": [
+          {
+            "source": "recorded",
+            "state": "ready"
+          }
+        ]
+      },
+      "valid": true
+    },
+    {
+      "name": "an OpenRouter worker state",
+      "message": {
+        "version": 1,
+        "offered": true,
+        "sources": [
+          {
+            "source": "openrouter",
+            "state": "out-of-quota"
+          }
+        ]
+      },
+      "valid": false
+    }
+  ],
+  "worker": [
+    {
+      "name": "a reply",
+      "message": {
+        "version": 1,
+        "status": "reply",
+        "reply": "{}",
+        "model": "model"
+      },
+      "valid": true
+    },
+    {
+      "name": "out of quota",
+      "message": {
+        "version": 1,
+        "status": "error",
+        "error": "out-of-quota"
+      },
+      "valid": true
+    },
+    {
+      "name": "its state",
+      "message": {
+        "version": 1,
+        "status": "state",
+        "state": "untested-version"
+      },
+      "valid": true
+    },
+    {
+      "name": "off, which only the server can know",
+      "message": {
+        "version": 1,
+        "status": "state",
+        "state": "off"
+      },
+      "valid": false
+    },
+    {
+      "name": "free text in an error",
+      "message": {
+        "version": 1,
+        "status": "error",
+        "error": "something went wrong"
+      },
+      "valid": false
+    }
+  ]
+}

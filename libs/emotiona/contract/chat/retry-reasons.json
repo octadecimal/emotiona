@@ -1,0 +1,7 @@
+{
+  "not-json": "Your last reply was not a single JSON object. Reply again with only the JSON object.",
+  "wrong-shape": "Your last reply did not match the reply format. Reply again and follow the format exactly.",
+  "digits": "Your last reply wrote a number in its text or in a name. Reply again. Use a named reference for every number.",
+  "out-of-range": "Your last reply held a value or a list outside its limits. Reply again within the limits.",
+  "unknown-reference": "Your last reply named a symbol, mode or game that the request does not hold. Reply again using only references from the request."
+}

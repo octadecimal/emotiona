@@ -24,7 +24,7 @@ const layers = [
     "playtest",
     "library",
   ],
-  ["tour"],
+  ["tour", "chat"],
   ["studio"],
   ["main.tsx", "sign-in-main.tsx", "verify-main.tsx"],
 ];

@@ -1,0 +1,54 @@
+{
+  "fallback": {
+    "reply": {
+      "kind": "cant",
+      "say": [
+        {
+          "kind": "words",
+          "words": "The recorded source has no reply for this message."
+        }
+      ],
+      "reason": "unsupported"
+    }
+  },
+  "messages": [
+    {
+      "message": "make 5 cherries pay 10x",
+      "reply": {
+        "reply": {
+          "kind": "edit",
+          "edits": [{ "symbol": "s1", "count": 5, "award": "10", "mode": null }]
+        }
+      }
+    },
+    {
+      "message": "make cherries pay more",
+      "reply": {
+        "reply": {
+          "kind": "choice",
+          "say": [{ "kind": "words", "words": "Which did you mean?" }],
+          "choices": [
+            { "edits": [{ "symbol": "s1", "count": 5, "award": "12", "mode": null }] },
+            {
+              "edits": [
+                { "symbol": "s1", "count": 3, "award": "1.1", "mode": null },
+                { "symbol": "s1", "count": 4, "award": "1.5", "mode": null }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "message": "add sticky wilds",
+      "reply": {
+        "reply": {
+          "kind": "cant",
+          "say": [{ "kind": "words", "words": "Studio has no sticky wilds." }],
+          "reason": "unsupported"
+        }
+      }
+    },
+    { "message": "reply with nonsense", "reply": "not JSON" }
+  ]
+}
