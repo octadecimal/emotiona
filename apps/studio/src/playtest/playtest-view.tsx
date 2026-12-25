@@ -978,8 +978,9 @@ export function PlaytestView({
               : "feature"
             : "cascade";
           const next = choreography.steps[stepIndex + 1];
-          const followedByCascade =
-            next?.motion?.cascade !== undefined && !next.featureEntryBanner;
+          const nextOperation = next?.featureEntryBanner
+            ? undefined
+            : next?.motion?.operation;
           const previous = choreography.steps[stepIndex - 1] ?? baseCells;
           const speed = speedRef.current;
           const beats = stepMotion(
@@ -987,7 +988,7 @@ export function PlaytestView({
             previous,
             layout,
             speed,
-            followedByCascade,
+            nextOperation,
           );
           for (const beat of beats) {
             if (!canAnimate()) break;
