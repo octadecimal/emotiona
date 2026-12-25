@@ -1,0 +1,1816 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Slice 13: Game overview, summaries and symbols</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      :root {
+        --canvas: #0b0f16;
+        --card: #131923;
+        --input: #0c111a;
+        --raised: #1a2230;
+        --raised-hover: #232d3d;
+        --row-hover: #161d29;
+        --chrome: #0e131b;
+        --line: #252d39;
+        --strong: #364557;
+        --fg: #f1f5fc;
+        --secondary: #bcc7d8;
+        --muted: #a5b6cc;
+        --locked: #7d8aa0;
+        --action: #68e5ca;
+        --action-hover: #86ecd6;
+        --ink: #092622;
+        --action-soft: #203b3d;
+        --warning: #ffc384;
+        --warning-soft: #382925;
+        --danger: #ff8f9c;
+        --tile-top: #1a2332;
+        --tile-bottom: #141b27;
+      }
+      body {
+        margin: 0;
+        padding: 24px;
+        background: #05070b;
+        color: var(--fg);
+        font:
+          400 13px/20px "Inter Variable",
+          Inter,
+          system-ui,
+          sans-serif;
+        font-variant-numeric: tabular-nums;
+      }
+      button,
+      input,
+      select {
+        font: inherit;
+        color: inherit;
+      }
+      button {
+        cursor: pointer;
+      }
+      h1,
+      h2,
+      h3,
+      h4,
+      p,
+      dl,
+      dd,
+      ul {
+        margin: 0;
+        padding: 0;
+      }
+      :focus-visible {
+        outline: 2px solid var(--action);
+        outline-offset: 2px;
+      }
+      .sr {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+      }
+
+      /* Mockup controls, not part of the design */
+      .note {
+        max-width: 940px;
+        margin-top: 4px;
+        color: var(--muted);
+        font-size: 12px;
+      }
+      .mock-title {
+        font-size: 20px;
+        line-height: 26px;
+        letter-spacing: -0.3px;
+      }
+      .controls {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px 16px;
+        margin: 16px 0;
+      }
+      .controls > div {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px;
+      }
+      .controls button,
+      .controls select {
+        min-height: 28px;
+        padding: 0 10px;
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        background: var(--canvas);
+        color: var(--secondary);
+        font-size: 12px;
+      }
+      .controls button[aria-pressed="true"] {
+        border-color: var(--strong);
+        background: var(--raised);
+        color: var(--fg);
+        box-shadow: inset 0 -2px var(--action);
+      }
+      .controls label {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        color: var(--secondary);
+        font-size: 12px;
+      }
+      .said {
+        min-height: 20px;
+        margin-bottom: 8px;
+        color: var(--muted);
+        font-size: 12px;
+      }
+      .stage {
+        overflow-x: auto;
+      }
+      .frame {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+        border: 1px solid var(--line);
+        background: var(--canvas);
+      }
+      .owners [data-own] {
+        outline: 1px dashed var(--warning);
+        outline-offset: 1px;
+      }
+      .owners [data-own]::before {
+        content: attr(data-own);
+        position: absolute;
+        z-index: 9;
+        translate: 0 -12px;
+        padding: 0 5px;
+        border-radius: 3px;
+        background: var(--warning);
+        color: #1c1206;
+        font: 700 10px/15px system-ui;
+      }
+
+      /* Shared controls */
+      .button {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        flex: none;
+        height: var(--h, 32px);
+        padding: 0 12px;
+        border: 1px solid transparent;
+        border-radius: 8px;
+        background: none;
+        color: var(--secondary);
+        font-weight: 550;
+        line-height: 1;
+        white-space: nowrap;
+      }
+      .button:hover {
+        background: var(--raised);
+        color: var(--fg);
+      }
+      .primary,
+      .primary:hover {
+        background: var(--action);
+        color: var(--ink);
+        font-weight: 700;
+      }
+      .primary:hover {
+        background: var(--action-hover);
+      }
+      .outline {
+        border-color: var(--strong);
+        background: var(--raised);
+        color: var(--fg);
+      }
+      .outline:hover {
+        background: var(--raised-hover);
+      }
+      .danger,
+      .danger:hover {
+        border-color: var(--danger);
+        background: none;
+        color: var(--danger);
+        font-weight: 700;
+      }
+      .icon {
+        width: var(--h, 32px);
+        padding: 0;
+      }
+      .button:disabled {
+        opacity: 0.42;
+        pointer-events: none;
+      }
+      .eyebrow {
+        color: var(--muted);
+        font-size: 11px;
+        font-weight: 550;
+        line-height: 16px;
+        letter-spacing: 0.07em;
+        text-transform: uppercase;
+      }
+      h2,
+      h3 {
+        font-size: 15px;
+        font-weight: 700;
+        line-height: 20px;
+        letter-spacing: -0.1px;
+      }
+      h4 {
+        font-size: 13px;
+        font-weight: 550;
+      }
+      .small {
+        color: var(--muted);
+        font-size: 12px;
+        line-height: 17px;
+      }
+      .panel {
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        background: var(--card);
+      }
+      .key {
+        padding: 0 5px;
+        border: 1px solid var(--line);
+        border-radius: 4px;
+        background: var(--raised);
+        color: var(--muted);
+        font:
+          550 11px/16px ui-monospace,
+          Consolas,
+          monospace;
+      }
+      .field {
+        width: 100%;
+        min-width: 0;
+        height: var(--h, 32px);
+        padding: 0 10px;
+        border: 1px solid var(--strong);
+        border-radius: 8px;
+        background: var(--input);
+        font-weight: 550;
+      }
+      .glyph {
+        display: block;
+        width: 24px;
+        height: 24px;
+        flex: none;
+      }
+      .state {
+        display: inline-grid;
+        flex: none;
+        place-items: center;
+        width: 20px;
+        height: 20px;
+        border-radius: 50%;
+      }
+      .state.ok {
+        background: var(--action-soft);
+        color: var(--action);
+      }
+      .state.warn {
+        background: var(--warning-soft);
+        color: var(--warning);
+      }
+
+      /* Desktop shell */
+      .top {
+        display: flex;
+        flex: none;
+        align-items: center;
+        gap: 8px;
+        height: 48px;
+        padding: 0 12px 0 16px;
+        border-bottom: 1px solid var(--line);
+        background: var(--chrome);
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 15px;
+        font-weight: 700;
+        letter-spacing: -0.3px;
+      }
+      .brand svg {
+        width: 22px;
+        height: 22px;
+      }
+      .sep {
+        width: 1px;
+        height: 20px;
+        margin: 0 6px;
+        background: var(--line);
+      }
+      .chip {
+        display: inline-flex;
+        align-items: center;
+        height: 20px;
+        padding: 0 7px;
+        border-radius: 4px;
+        background: var(--warning-soft);
+        color: var(--warning);
+        font-size: 11px;
+        font-weight: 550;
+      }
+      .sp {
+        flex: 1;
+        min-width: 0;
+      }
+      .jump {
+        width: 220px;
+        justify-content: flex-start;
+        border-color: var(--line);
+        background: var(--input);
+        font-weight: 400;
+      }
+      .jump .key {
+        margin-left: auto;
+      }
+      .avatar {
+        display: grid;
+        place-items: center;
+        width: 28px;
+        height: 28px;
+        border: 1px solid var(--strong);
+        border-radius: 50%;
+        background: var(--raised);
+        color: var(--secondary);
+        font-size: 12px;
+        font-weight: 700;
+      }
+      .body {
+        display: flex;
+        flex: 1;
+        min-height: 0;
+      }
+      .rail {
+        position: relative;
+        display: flex;
+        flex: none;
+        flex-direction: column;
+        gap: 2px;
+        width: 216px;
+        padding: 16px 8px 12px;
+        border-right: 1px solid var(--line);
+        background: var(--chrome);
+        overflow: hidden auto;
+      }
+      .rail > .eyebrow {
+        padding: 0 8px 8px;
+      }
+      .st {
+        position: relative;
+        display: flex;
+        flex: none;
+        align-items: center;
+        gap: 10px;
+        width: 100%;
+        height: 36px;
+        padding: 0 8px;
+        border: 0;
+        border-radius: 8px;
+        background: none;
+        color: var(--secondary);
+        font-weight: 550;
+        text-align: left;
+      }
+      .st:hover {
+        background: var(--row-hover);
+        color: var(--fg);
+      }
+      .st.cur {
+        background: var(--raised);
+        color: var(--fg);
+      }
+      .st.cur::before {
+        content: "";
+        position: absolute;
+        inset: 8px auto 8px -8px;
+        width: 3px;
+        border-radius: 0 3px 3px 0;
+        background: var(--action);
+      }
+      .st.lock {
+        color: var(--locked);
+      }
+      .st i {
+        display: grid;
+        flex: none;
+        place-items: center;
+        width: 20px;
+        height: 20px;
+        border: 1.5px solid var(--strong);
+        border-radius: 50%;
+        color: var(--muted);
+        font-size: 11px;
+        font-style: normal;
+        font-weight: 700;
+      }
+      .st.cur i {
+        border-color: var(--action);
+        color: var(--action);
+      }
+      .st.lock i {
+        border-style: dashed;
+        color: var(--locked);
+      }
+      .st i.plain {
+        border-color: transparent;
+      }
+      .st small {
+        margin-left: auto;
+        color: var(--muted);
+        font-size: 11px;
+        font-weight: 400;
+      }
+      .kids {
+        display: flex;
+        flex-direction: column;
+        gap: 1px;
+        margin: 2px 0 6px 18px;
+        padding-left: 12px;
+        border-left: 1px solid var(--line);
+      }
+      .kid {
+        height: 30px;
+        padding: 0 10px;
+        border: 0;
+        border-radius: 6px;
+        background: none;
+        color: var(--muted);
+        text-align: left;
+      }
+      .kid:hover {
+        background: var(--row-hover);
+        color: var(--fg);
+      }
+      .kid.cur {
+        background: var(--raised);
+        color: var(--fg);
+        font-weight: 550;
+      }
+      .tool {
+        flex: none;
+        height: 1px;
+        margin: 8px;
+        background: var(--line);
+      }
+      .foot {
+        display: grid;
+        grid-template-columns: 1fr 1fr auto;
+        gap: 2px 8px;
+        align-items: end;
+        margin-top: auto;
+        padding: 12px 8px 0;
+        border-top: 1px solid var(--line);
+      }
+      .foot dl {
+        display: contents;
+      }
+      .foot dl > div {
+        display: grid;
+        gap: 2px;
+      }
+      .foot dt {
+        color: var(--muted);
+        font-size: 12px;
+      }
+      .foot dd {
+        font-size: 15px;
+        font-weight: 700;
+      }
+      .foot .button {
+        width: 24px;
+        height: 24px;
+      }
+      .tip {
+        position: absolute;
+        z-index: 5;
+        display: flex;
+        gap: 12px;
+        padding: 8px 10px;
+        border: 1px solid var(--strong);
+        border-radius: 10px;
+        background: var(--card);
+        color: var(--secondary);
+        font-size: 12px;
+        white-space: nowrap;
+        pointer-events: none;
+      }
+      .tip b {
+        color: var(--fg);
+        font-weight: 550;
+      }
+      .slim {
+        width: 56px;
+        align-items: center;
+      }
+      .slim .st {
+        width: 40px;
+        justify-content: center;
+        padding: 0;
+      }
+      .slim .tool {
+        width: 28px;
+        margin-inline: 0;
+      }
+      .slim .foot {
+        display: grid;
+        grid-template-columns: 40px;
+        justify-items: center;
+        gap: 8px;
+        padding: 10px 0 0;
+        text-align: center;
+      }
+      .slim .foot dl > div {
+        gap: 0;
+      }
+      .slim .foot dt {
+        font-size: 11px;
+        line-height: 14px;
+      }
+      .slim .foot dd {
+        font-size: 12px;
+        line-height: 16px;
+      }
+      .slim .foot .button {
+        width: 32px;
+        height: 32px;
+      }
+      .main {
+        flex: 1;
+        min-width: 0;
+        overflow-y: auto;
+      }
+      .head {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 18px 24px 14px;
+      }
+      .head h1 {
+        flex: 1;
+        font-size: 20px;
+        line-height: 26px;
+        letter-spacing: -0.3px;
+      }
+      .head-tools {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .seg {
+        display: inline-flex;
+        gap: 2px;
+        padding: 2px;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: var(--input);
+      }
+      .seg button {
+        min-height: 26px;
+        padding: 4px 10px;
+        border: 0;
+        border-radius: 6px;
+        background: none;
+        color: var(--muted);
+        font-size: 12px;
+        font-weight: 550;
+        line-height: 16px;
+      }
+      .seg [aria-checked="true"] {
+        background: var(--raised);
+        color: var(--fg);
+        box-shadow: inset 0 -2px var(--action);
+      }
+      .work {
+        display: grid;
+        gap: 14px;
+        padding: 4px 24px 24px;
+      }
+      .insp {
+        display: flex;
+        flex: none;
+        flex-direction: column;
+        width: 320px;
+        border-left: 1px solid var(--line);
+        background: var(--chrome);
+      }
+      .insp-head {
+        display: flex;
+        flex: none;
+        align-items: center;
+        gap: 4px;
+        height: 48px;
+        padding: 0 12px;
+        border-bottom: 1px solid var(--line);
+      }
+      .insp-head .button {
+        height: 28px;
+        padding: 0 10px;
+        font-size: 12px;
+      }
+      .insp-head [aria-selected="true"] {
+        background: var(--raised);
+        color: var(--fg);
+      }
+      .insp-body {
+        flex: 1;
+        min-height: 0;
+        padding: 16px;
+        overflow-y: auto;
+      }
+
+      /* Phone shell */
+      .phone {
+        --h: 44px;
+        font-size: 14px;
+      }
+      .ptop {
+        display: flex;
+        flex: none;
+        align-items: center;
+        gap: 4px;
+        height: 52px;
+        padding: 0 6px 0 14px;
+        border-bottom: 1px solid var(--line);
+        background: var(--chrome);
+      }
+      .ptop .brand svg {
+        width: 24px;
+        height: 24px;
+        margin: 0 10px;
+      }
+      .ptitle {
+        flex: 1;
+        min-width: 0;
+        font-size: 15px;
+        font-weight: 700;
+        line-height: 18px;
+      }
+      .ptitle small {
+        display: block;
+        color: var(--warning);
+        font-size: 12px;
+        font-weight: 550;
+        line-height: 16px;
+      }
+      .strip {
+        display: flex;
+        flex: none;
+        gap: 6px;
+        padding: 10px 14px;
+        border-bottom: 1px solid var(--line);
+        overflow-x: auto;
+        scrollbar-width: none;
+      }
+      .strip button {
+        flex: none;
+        height: 36px;
+        padding: 0 14px;
+        border: 1px solid var(--line);
+        border-radius: 99px;
+        background: var(--card);
+        color: var(--muted);
+        font-weight: 550;
+      }
+      .strip [aria-current] {
+        border-color: var(--strong);
+        background: var(--raised);
+        color: var(--fg);
+        box-shadow: inset 0 -2px var(--action);
+      }
+      .phone .head {
+        padding: 12px 14px 8px;
+      }
+      .phone .head .field {
+        width: 118px;
+      }
+      .phone .work {
+        padding: 0 14px 16px;
+      }
+      .dock {
+        flex: none;
+        padding: 10px 14px;
+        border-top: 1px solid var(--line);
+        background: var(--chrome);
+      }
+      .dock .button {
+        width: 100%;
+      }
+      .bnav {
+        display: grid;
+        flex: none;
+        grid-template-columns: repeat(6, minmax(0, 1fr));
+        height: 64px;
+        padding-bottom: 8px;
+        border-top: 1px solid var(--line);
+        background: var(--chrome);
+        color: var(--muted);
+        font-size: 11px;
+        font-weight: 550;
+        text-align: center;
+      }
+      .bnav span {
+        position: relative;
+        display: grid;
+        align-content: center;
+        justify-items: center;
+        gap: 3px;
+      }
+      .bnav .cur {
+        color: var(--fg);
+      }
+      .bnav .cur::before {
+        content: "";
+        position: absolute;
+        inset: 0 22% auto;
+        height: 3px;
+        border-radius: 0 0 3px 3px;
+        background: var(--action);
+      }
+      .bnav .lock {
+        color: var(--locked);
+      }
+      .scrim {
+        position: absolute;
+        z-index: 10;
+        inset: 0;
+        background: rgb(5 8 13 / 62%);
+      }
+      .sheet {
+        position: absolute;
+        z-index: 11;
+        inset: auto 0 0;
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+        max-height: 80%;
+        padding: 8px 16px 24px;
+        border-top: 1px solid var(--strong);
+        border-radius: 20px 20px 0 0;
+        background: var(--card);
+        overflow-y: auto;
+      }
+      .grab {
+        flex: none;
+        width: 36px;
+        height: 4px;
+        margin: 0 auto 2px;
+        border-radius: 2px;
+        background: var(--strong);
+      }
+      .sheet > .outline {
+        flex: none;
+        position: sticky;
+        bottom: 0;
+        box-shadow:
+          0 0 0 12px var(--card),
+          0 16px 0 16px var(--card);
+      }
+
+      /* Overview */
+      .panel-head {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        min-height: 48px;
+        padding: 0 16px;
+      }
+      .panel-head .small {
+        color: var(--secondary);
+      }
+      .grid-body {
+        padding: 0 16px 16px;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(5, minmax(0, 1fr));
+        gap: 6px;
+        padding: 8px;
+        border-radius: 8px;
+        background: var(--input);
+      }
+      .cell {
+        display: grid;
+        place-items: center;
+        height: 120px;
+        padding: 0;
+        border: 1px solid var(--strong);
+        border-radius: 8px;
+        background: linear-gradient(140deg, var(--raised-hover), var(--raised));
+      }
+      .cell .glyph {
+        width: min(70%, 54px);
+        height: auto;
+      }
+      .cell[aria-pressed="true"] {
+        border-color: var(--fg);
+        box-shadow: 0 0 0 1px var(--fg);
+      }
+      .grid-foot {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        margin-top: 12px;
+      }
+      .short .cell {
+        height: 104px;
+      }
+      .phone .panel-head {
+        padding: 0 12px;
+      }
+      .phone .grid-body {
+        padding: 0 12px 12px;
+      }
+      .phone .cell {
+        height: 60px;
+      }
+      .phone .cell .glyph {
+        width: min(80%, 36px);
+      }
+
+      /* Game summary */
+      .summary {
+        display: grid;
+        gap: 14px;
+      }
+      .summary h2 {
+        margin-top: 2px;
+      }
+      .phone .work .summary {
+        padding: 14px;
+      }
+      .issue {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px 10px;
+      }
+      .issue > .state {
+        align-self: flex-start;
+      }
+      .issue > span:nth-child(2) {
+        flex: 1 0 calc(100% - 30px);
+        width: 0;
+        font-weight: 550;
+      }
+      .issue .button {
+        margin-left: 30px;
+      }
+      .facts > div {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        min-height: 32px;
+        border-top: 1px solid var(--line);
+      }
+      .facts dt {
+        color: var(--muted);
+        font-size: 12px;
+      }
+      .facts dd {
+        font-weight: 550;
+        text-align: right;
+      }
+      .phone .facts > div {
+        min-height: 36px;
+      }
+      .nextstep {
+        padding-top: 12px;
+        border-top: 1px solid var(--line);
+        color: var(--secondary);
+      }
+
+      /* Symbol library */
+      .lib-head {
+        display: grid;
+        gap: 10px;
+        padding: 14px 16px 12px;
+      }
+      .lib-head > div:first-child {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+      .mix {
+        display: flex;
+        height: 14px;
+        gap: 2px;
+        overflow: hidden;
+        border-radius: 4px;
+        background: var(--input);
+      }
+      .mix span {
+        min-width: 0;
+        transition: opacity 120ms;
+      }
+      .legend {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px 14px;
+        list-style: none;
+        color: var(--secondary);
+        font-size: 12px;
+        line-height: 18px;
+      }
+      .legend li {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+      }
+      .legend li:first-child {
+        color: var(--muted);
+      }
+      .legend i {
+        width: 10px;
+        height: 10px;
+        border-radius: 3px;
+      }
+      .legend b {
+        color: var(--fg);
+        font-weight: 550;
+      }
+      .dimmed .mix span:not(.on) {
+        opacity: 0.35;
+      }
+      .legend .on {
+        color: var(--fg);
+      }
+      .readout {
+        min-height: 17px;
+      }
+      .readout b {
+        color: var(--fg);
+        font-weight: 550;
+      }
+      .lib {
+        width: 100%;
+        border-collapse: collapse;
+      }
+      .lib :is(th, td) {
+        padding: 0 12px;
+        text-align: right;
+      }
+      .lib :is(th, td):first-child {
+        padding-left: 16px;
+      }
+      .lib :is(th, td):last-child {
+        padding-right: 16px;
+      }
+      .lib :is(th, td):nth-child(-n + 2) {
+        text-align: left;
+      }
+      .lib th {
+        height: 32px;
+        color: var(--muted);
+        font-size: 12px;
+        font-weight: 550;
+      }
+      .lib td {
+        height: 40px;
+        border-top: 1px solid var(--line);
+      }
+      .lib tbody tr {
+        position: relative;
+      }
+      .lib tbody tr:hover {
+        background: var(--row-hover);
+      }
+      .lib tr[data-selected] {
+        background: var(--raised);
+      }
+      .lib tr[data-selected] td:first-child {
+        box-shadow: inset 2px 0 var(--action);
+      }
+      .pick {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 0;
+        border: 0;
+        background: none;
+        font-weight: 550;
+        text-align: left;
+      }
+      .pick::after {
+        position: absolute;
+        inset: 0;
+        content: "";
+      }
+      .pick:focus-visible {
+        outline: 0;
+      }
+      .pick:focus-visible::after {
+        outline: 2px solid var(--action);
+        outline-offset: -2px;
+      }
+      .tier {
+        color: var(--muted);
+      }
+      .weight {
+        font-weight: 550;
+      }
+      .meter {
+        display: block;
+        width: 72px;
+        height: 4px;
+        border-radius: 2px;
+        background: var(--line);
+        overflow: hidden;
+      }
+      .meter span {
+        display: block;
+        height: 100%;
+      }
+      .sub {
+        display: none;
+      }
+      .lib-note {
+        display: grid;
+        gap: 4px;
+        padding: 10px 16px 14px;
+        border-top: 1px solid var(--line);
+        color: var(--secondary);
+        font-size: 12px;
+        line-height: 18px;
+      }
+      .short .lib td {
+        height: 36px;
+      }
+      .phone .lib-card {
+        display: grid;
+        gap: 10px;
+        border: 0;
+        border-radius: 0;
+        background: none;
+      }
+      .phone .lib-head {
+        padding: 0;
+      }
+      .phone .lib-head h2 {
+        white-space: nowrap;
+      }
+      .phone .legend {
+        display: grid;
+        grid-template-columns: repeat(3, auto);
+        justify-content: space-between;
+        gap: 2px 10px;
+      }
+      .phone .legend li:first-child {
+        grid-column: 1 / -1;
+      }
+      .phone .lib-list {
+        padding: 0 14px;
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        background: var(--card);
+      }
+      .phone .lib thead,
+      .phone .lib :is(.tier, .meter-cell, .cluster, .pay) {
+        display: none;
+      }
+      .phone .lib :is(td, td:first-child) {
+        height: 56px;
+        padding: 0;
+      }
+      .phone .lib tr:first-child td {
+        border-top: 0;
+      }
+      .phone .lib tr[data-selected] td:first-child {
+        box-shadow: none;
+      }
+      .phone .sub {
+        display: block;
+        color: var(--muted);
+        font-size: 12px;
+        font-weight: 400;
+        line-height: 16px;
+      }
+      .phone .lib td.weight {
+        padding-right: 24px;
+        background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23a5b6cc' stroke-width='1.8'%3E%3Cpath d='M9 6l6 6-6 6'/%3E%3C/svg%3E")
+          right center no-repeat;
+      }
+      .phone .pick {
+        min-height: 44px;
+      }
+      .phone .pick .glyph {
+        width: 28px;
+        height: 28px;
+        margin: 5px;
+      }
+      .phone .lib-note {
+        padding: 0 2px;
+        border: 0;
+      }
+
+      /* Symbol inspector */
+      .sym {
+        display: grid;
+        gap: 16px;
+      }
+      .sym-key {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      .sym-key > span {
+        display: grid;
+        place-items: center;
+        width: 48px;
+        height: 48px;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: linear-gradient(var(--tile-top), var(--tile-bottom));
+      }
+      .sym-key .glyph {
+        width: 30px;
+        height: 30px;
+      }
+      .rows {
+        display: grid;
+        gap: 8px;
+      }
+      .ctl {
+        display: grid;
+        grid-template-columns: 88px 64px minmax(0, 1fr);
+        align-items: center;
+        gap: 10px;
+        color: var(--muted);
+        font-size: 12px;
+      }
+      .ctl .field {
+        color: var(--fg);
+        font-size: 13px;
+      }
+      .ctl select {
+        grid-column: 2 / -1;
+      }
+      .ctl input[type="range"] {
+        width: 100%;
+        margin: 0;
+        min-width: 0;
+        accent-color: #bcc7d8;
+      }
+      .line {
+        display: grid;
+        gap: 8px;
+        padding-top: 12px;
+        border-top: 1px solid var(--line);
+      }
+      .split {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+      }
+      .split .button {
+        padding: 0 6px;
+        font-size: 12px;
+      }
+      .stops {
+        display: flex;
+        gap: 6px;
+      }
+      .stops > div {
+        flex: 1;
+        padding: 6px 4px;
+        border-radius: 8px;
+        background: var(--input);
+        text-align: center;
+      }
+      .stops dt {
+        color: var(--muted);
+        font-size: 12px;
+      }
+      .stops dd {
+        font-weight: 700;
+      }
+      .drop {
+        display: grid;
+        justify-items: center;
+        gap: 6px;
+        padding: 12px;
+        border: 1px dashed var(--line);
+        border-radius: 8px;
+        text-align: center;
+      }
+      summary {
+        min-height: var(--h, 32px);
+        align-content: center;
+        color: var(--muted);
+        font-size: 12px;
+        font-weight: 550;
+        cursor: pointer;
+      }
+      .settings {
+        display: grid;
+        gap: 10px;
+        padding-top: 6px;
+      }
+      .acts {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+      .settings label {
+        display: grid;
+        gap: 4px;
+        color: var(--secondary);
+        font-size: 12px;
+      }
+    </style>
+  </head>
+  <body>
+    <h1 class="mock-title">Slice 13: Game overview, summaries and symbols</h1>
+    <p class="note">
+      Switch Overview and Symbols in the rail or strip, pick symbols, collapse
+      the rail and open Symbol settings. Star is blocked from deletion, Bell is
+      not. Hover or tab through the symbol rows to compare shares. The game and
+      its figures are sample data. “Show context” outlines what another slice
+      owns or this one leaves as it is.
+    </p>
+    <div class="controls">
+      <div role="group" aria-label="Size" id="sizes"></div>
+      <label
+        >Selected
+        <select id="selected">
+          <option value="">Nothing</option>
+          <option value="star">Star, deletion blocked</option>
+          <option value="bell">Bell</option>
+          <option value="seven">Seven</option>
+        </select></label
+      >
+      <label
+        >Reels
+        <select id="source">
+          <option value="equal">5 × 12 stops</option>
+          <option value="unequal">Unequal strips</option>
+          <option value="cells">Independent cells</option>
+        </select></label
+      >
+      <label><input type="checkbox" id="issues" /> Paytable issues</label>
+      <label><input type="checkbox" id="slim" /> Collapsed rail</label>
+      <label><input type="checkbox" id="frac" /> Fractional targets</label>
+      <label><input type="checkbox" id="off" /> Seven disabled</label>
+      <label><input type="checkbox" id="owners" /> Show context</label>
+    </div>
+    <p class="said" role="status" id="said"></p>
+    <div class="stage"><div class="frame" id="frame"></div></div>
+    <script>
+      const art = {
+        "🍒": '<path d="M12 32Q22 22 23 7Q33 16 34 33" fill="none" stroke="#a6d978" stroke-width="3"></path><path fill="#69cd90" d="M24 10Q31 -1 43 9Q36 17 24 10"></path><g fill="#ef5372"><circle cx="13" cy="32" r="10"></circle><circle cx="34" cy="33" r="10"></circle></g><path d="M7 31l5-4m16 6 5-5" stroke="#ffd2d8" stroke-width="3"></path>',
+        "🍋": '<path fill="#ffdb63" d="M4 40C5 22 14 6 38 9L44 6L43 14Q40 44 11 41Z"></path><path d="M12 29Q16 18 27 15" stroke="#fff6b1" stroke-width="4" fill="none"></path><path fill="#70ce88" d="M36 9Q32 0 17 5L28 11Z"></path>',
+        "🔔": '<circle fill="#ffb751" cx="24" cy="39" r="6"></circle><path fill="#ffcb62" d="M6 36Q12 30 12 18Q12 9 21 8V4H27V8Q36 9 36 18Q36 30 42 36Z"></path><path d="M17 24Q17 13 22 13" stroke="#fff3ad" stroke-width="4" fill="none"></path>',
+        "⭐": '<path fill="#b19af3" d="M24 2L31 16L47 19L35 30L38 46L24 38L10 46L13 30L1 19L17 16Z"></path><path fill="#e1d5ff" d="M24 2V25L1 19L17 16Z"></path>',
+        "💎": '<path fill="#55c5eb" d="M2 17L12 5H36L46 17L24 44Z"></path><path fill="#adf6ff" d="M2 17H46L36 5L31 17L24 5L16 17L12 5Z"></path><path fill="#208cd0" d="M16 17H32L24 44Z"></path><path fill="#7fe8ff" d="M2 17H16L24 44Z"></path>',
+        "7️⃣": '<path fill="#ff7986" stroke="#ffd0be" stroke-width="2" d="M6 5H42V14Q26 29 26 44H12Q14 27 29 16H16L14 20H6Z"></path>',
+      };
+      const sizes = {
+        "1440x900": [1440, 900],
+        "1280x720": [1280, 720],
+        "390x844": [390, 844],
+      };
+      const symbols = [
+        {
+          id: "cherry",
+          name: "Cherry",
+          icon: "🍒",
+          color: "#f87894",
+          tier: "Low",
+          weight: 30,
+          cluster: 15,
+          pay: "1.5×",
+          pays: ["0.5×", "1×", "1.5×"],
+        },
+        {
+          id: "lemon",
+          name: "Lemon",
+          icon: "🍋",
+          color: "#f4dc74",
+          tier: "Low",
+          weight: 25,
+          cluster: 20,
+          pay: "2×",
+          pays: ["1×", "1.5×", "2×"],
+        },
+        {
+          id: "bell",
+          name: "Bell",
+          icon: "🔔",
+          color: "#f2aa58",
+          tier: "Medium",
+          weight: 20,
+          cluster: 22,
+          pay: "3×",
+          pays: ["2×", "2.5×", "3×"],
+        },
+        {
+          id: "star",
+          name: "Star",
+          icon: "⭐",
+          color: "#b69cf4",
+          tier: "Medium",
+          weight: 12,
+          cluster: 34,
+          pay: "2×",
+          pays: ["1×", "1.5×", "2×"],
+        },
+        {
+          id: "diamond",
+          name: "Diamond",
+          icon: "💎",
+          color: "#65d5fc",
+          tier: "Premium",
+          weight: 8,
+          cluster: 55,
+          pay: "3×",
+          pays: ["2×", "2.5×", "3×"],
+        },
+        {
+          id: "seven",
+          name: "Seven",
+          icon: "7️⃣",
+          color: "#f78574",
+          tier: "Premium",
+          weight: 5,
+          cluster: 40,
+          pay: "3.5×",
+          pays: ["2×", "3×", "3.5×"],
+        },
+      ];
+      const stops = {
+        equal: {
+          cherry: [4, 3, 3, 3, 3],
+          lemon: [3, 3, 3, 3, 3],
+          bell: [2, 3, 3, 3, 3],
+          star: [1, 1, 1, 1, 1],
+          diamond: [1, 1, 1, 1, 1],
+          seven: [1, 1, 1, 1, 1],
+        },
+        unequal: {
+          cherry: [4, 3, 3, 5, 6],
+          lemon: [3, 3, 3, 4, 5],
+          bell: [2, 3, 3, 4, 4],
+          star: [1, 1, 1, 2, 2],
+          diamond: [1, 1, 1, 2, 2],
+          seven: [1, 1, 1, 1, 1],
+        },
+      };
+      const cellWeights = {
+        cherry: 28,
+        lemon: 24,
+        bell: 20,
+        star: 16,
+        diamond: 7,
+        seven: 5,
+      };
+      const rest = [
+        "cherry",
+        "lemon",
+        "cherry",
+        "lemon",
+        "cherry",
+        "lemon",
+        "bell",
+        "bell",
+        "bell",
+        "diamond",
+        "bell",
+        "diamond",
+        "lemon",
+        "cherry",
+        "lemon",
+      ];
+      const views = [
+        "Overview",
+        "Symbols",
+        "Reels",
+        "Paytable",
+        "Paylines",
+        "Win rules",
+        "Features",
+        "Theme",
+      ];
+      const $ = (id) => document.getElementById(id);
+      const frame = $("frame");
+      const wanted = new URLSearchParams(location.hash.slice(1));
+      let size = sizes[wanted.get("size")] ? wanted.get("size") : "1440x900";
+      let view = wanted.get("view") === "Symbols" ? "Symbols" : "Overview";
+      let selected = wanted.get("selected") ?? "";
+      let settings = wanted.has("settings");
+      let action = "";
+      let replacement = "";
+      let turns = 0;
+      $("source").value = wanted.get("source") ?? "equal";
+      for (const id of ["issues", "slim", "off", "frac"])
+        $(id).checked = wanted.has(id);
+
+      const say = (text) => ($("said").textContent = text);
+      const glyph = (symbol) =>
+        `<svg class="glyph" viewBox="0 0 48 48" aria-hidden="true">${art[symbol.icon]}</svg>`;
+      const stroke = (d, px = 14) =>
+        `<svg width="${px}" height="${px}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
+      const icons = {
+        panel: "M4 5h16v14H4zM9 5v14",
+        lock: "M5 11h14v9H5zM8 11V8a4 4 0 0 1 8 0v3",
+        warn: "M12 4l9 16H3zM12 10v4M12 17v.5",
+        ok: "M5 12.5l4.5 4.5L19 7.5",
+        arrow: "M5 12h14M13 6l6 6-6 6",
+        right: "M9 6l6 6-6 6",
+        down: "M6 9l6 6 6-6",
+        close: "M6 6l12 12M18 6L6 18",
+        search: "M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM16 16l4 4",
+        more: "M5 12h.01M12 12h.01M19 12h.01",
+        share: "M12 4v11M8 8l4-4 4 4M5 13v7h14v-7",
+        undo: "M8 6L4 10l4 4M4 10h10a5 5 0 0 1 0 10h-4",
+        redo: "M16 6l4 4-4 4M20 10H10a5 5 0 0 0 0 10h4",
+        help: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM9.6 9.4a2.5 2.5 0 1 1 3.4 2.4c-.7.3-1 .8-1 1.5v.4M12 16.8v.4",
+        tabs: [
+          "M4 5h16v14H4zM9 5v14M15 5v14",
+          "M12 20a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z",
+          "M4 8h9M17 8h3M15 6v4M4 16h3M11 16h9M9 14v4",
+          "M12 4l2 6 6 2-6 2-2 6-2-6-6-2 6-2z",
+          "M5 20V11M10 20V5M15 20v-6M20 20V9",
+          "M12 4v11M8 11l4 4 4-4M5 20h14",
+        ],
+      };
+      const play = (px = 14) =>
+        `<svg width="${px}" height="${px}" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5l11 7-11 7z"/></svg>`;
+      const petals = Array.from(
+        { length: 10 },
+        (_, i) =>
+          `<ellipse cx="20" cy="10" rx="4.3" ry="9" transform="rotate(${i * 36} 20 20)"/>`,
+      ).join("");
+      const mark = `<svg viewBox="0 0 40 40" aria-hidden="true"><g fill="#68e5ca">${petals}</g><circle cx="20" cy="20" r="5.2" fill="#0e131b"/></svg>`;
+
+      const phone = () => sizes[size][0] < 641;
+      const isOff = (symbol) => symbol.id === "seven" && $("off").checked;
+      const enabled = () => symbols.filter((symbol) => !isOff(symbol));
+      const byId = (id) => symbols.find((symbol) => symbol.id === id);
+      const sum = (list) => list.reduce((total, value) => total + value, 0);
+      const pct = (part, total) => `${((100 * part) / total).toFixed(1)}%`;
+      function stopRow(id) {
+        const table = stops[$("source").value] ?? stops.equal;
+        // A disabled symbol’s stops moved to its replacement.
+        if (!$("off").checked) return table[id];
+        if (id === "seven") return [0, 0, 0, 0, 0];
+        return id === "cherry"
+          ? table.cherry.map((count, reel) => count + table.seven[reel])
+          : table[id];
+      }
+      function shares(symbol) {
+        const weights = sum(enabled().map(({ weight }) => weight));
+        if ($("source").value === "cells") {
+          const total = sum(enabled().map(({ id }) => cellWeights[id]));
+          return {
+            weight: pct(symbol.weight, weights),
+            actual: `${pct(cellWeights[symbol.id], total)} chance per cell`,
+          };
+        }
+        const count = sum(stopRow(symbol.id));
+        const total = sum(symbols.flatMap(({ id }) => stopRow(id)));
+        return {
+          weight: pct(symbol.weight, weights),
+          actual: `${pct(count, total)} of reel stops (${count} of ${total})`,
+        };
+      }
+      const compare = (symbol) =>
+        isOff(symbol)
+          ? "disabled, so it has no share"
+          : `${shares(symbol).weight} of weight, ${shares(symbol).actual}`;
+
+      const targets = () =>
+        $("frac").checked ? ["96.25%", "34.782609%"] : ["96%", "35%"];
+      const short = (value, digits) =>
+        `${Number(Number.parseFloat(value).toFixed(digits))}%`;
+      const spoken = (shown, full) =>
+        shown === full
+          ? full
+          : `<span aria-hidden="true">${shown}</span><span class="sr">${full}</span>`;
+      function summary() {
+        const n = $("issues").checked ? 2 : 0;
+        const issue = n
+          ? `<div class="issue"><span class="state warn">${stroke(icons.warn)}</span><span>${n} paytable rows need attention</span><button type="button" class="button outline" data-say="Opens Game, Paytable, where Show points to each row.">Open Paytable</button></div>`
+          : `<div class="issue"><span class="state ok">${stroke(icons.ok)}</span><span>No paytable rows need attention</span></div>`;
+        const reels = {
+          equal: "5 × 12 stops",
+          unequal: "5 · 12, 12, 12, 18, 20 stops",
+          cells: "Independent cells",
+        }[$("source").value];
+        const facts = [
+          ...(phone()
+            ? [
+                ["Target RTP", targets()[0]],
+                ["Hit rate", targets()[1]],
+              ]
+            : []),
+          ["Grid", "5×3 Lines"],
+          ["Symbols", $("off").checked ? "5 of 6 on" : "6"],
+          ["Reels", reels],
+          ["Paylines", "5 enabled"],
+          ["Features", "Free Spins"],
+          ["Max win", "500×"],
+        ];
+        return `<section class="summary${phone() ? " panel" : ""}" aria-label="Game summary"><div>${phone() ? "" : '<div class="eyebrow">Nothing selected</div>'}<h2>Game summary</h2></div>
+    ${issue}<dl class="facts">${facts.map(([label, value]) => `<div><dt>${label}</dt><dd>${value}</dd></div>`).join("")}</dl>
+    ${phone() ? "" : '<p class="small">Select a symbol to edit it here.</p>'}
+    <p class="small nextstep">Next step: Continue to Targets.</p></section>`;
+      }
+      function removal(symbol) {
+        const used = sum(stopRow(symbol.id));
+        if (symbol.id === "star")
+          return `<div class="issue"><span class="state warn">${stroke(icons.warn)}</span><span id="why">Star starts Free Spins. Choose another trigger symbol before you disable or delete it.</span><button type="button" class="button outline" data-say="Opens Game, Features at the Free Spins trigger.">Open Features</button></div>
+      <div class="acts"><button type="button" class="button outline" disabled aria-describedby="why">Disable</button><button type="button" class="button danger" disabled aria-describedby="why">Delete symbol</button></div>`;
+        if (action) {
+          const target = byId(replacement);
+          return `<label>Replacement symbol<select class="field" id="replacement"><option value="">Choose a symbol</option>${enabled()
+            .filter((item) => item !== symbol)
+            .map(
+              (item) =>
+                `<option value="${item.id}" ${item.id === replacement ? "selected" : ""}>${item.name}</option>`,
+            )
+            .join("")}</select></label>
+      <p class="small">${target ? `Stops and unmatched awards move to ${target.name}. ${target.name} keeps its existing awards for 3, 4, 5 matches.` : "Choose an enabled replacement to avoid leaving orphaned references."}</p>
+      <div class="acts"><button type="button" class="button ${action === "delete" ? "danger" : "outline"}" id="confirm" ${target ? "" : "disabled"}>Remap and ${action} ${symbol.name}</button><button type="button" class="button" id="cancel">Cancel</button></div>`;
+        }
+        return `<p class="small">${used} reel stops · 3 awards · 1 group</p><div class="acts"><button type="button" class="button outline" data-act="${isOff(symbol) ? "enable" : "disable"}">${isOff(symbol) ? "Enable" : "Disable"}</button><button type="button" class="button danger" data-act="delete">Delete symbol</button></div>`;
+      }
+      function inspector(symbol) {
+        const off = isOff(symbol);
+        return `<div class="sym"><div class="sym-key"><span>${glyph(symbol)}</span><div><h3>${symbol.name}</h3><p class="small">${symbol.tier} · symbol ${symbols.indexOf(symbol) + 1} of 6${off ? " · Disabled" : ""}</p></div></div>
+    <div class="rows" data-own="Unchanged">
+      <label class="ctl">Weight <input class="field" value="${symbol.weight}" aria-label="Weight value" /><input type="range" value="${symbol.weight}" max="100" aria-label="Weight" /></label>
+      <p class="small">${off ? "Disabled on reels" : `${shares(symbol).weight} target share`}</p>
+      <label class="ctl">Clustering <input class="field" value="${symbol.cluster}%" aria-label="Clustering value" /><input type="range" value="${symbol.cluster}" aria-label="Clustering" /></label>
+      <label class="ctl">Tier <select class="field"><option>${symbol.tier}</option></select></label></div>
+    <div class="line" data-own="Unchanged"><div class="split"><span class="eyebrow">Pays</span><button type="button" class="button" data-say="Opens Paytable, as today.">Open in Paytable →</button></div>
+      <dl class="stops">${symbol.pays.map((pay, i) => `<div><dt>${i + 3} matches</dt><dd>${pay}</dd></div>`).join("")}</dl>
+      <div class="split"><span class="eyebrow">${$("source").value === "cells" ? "Cell weights" : "Stops per reel"}</span><button type="button" class="button" data-say="Opens Reels, as today.">Open in Reels →</button></div>
+      ${
+        $("source").value === "cells"
+          ? ""
+          : `<dl class="stops">${stopRow(symbol.id)
+              .map(
+                (count, i) => `<div><dt>R${i + 1}</dt><dd>${count}</dd></div>`,
+              )
+              .join("")}</dl>`
+      }</div>
+    <div class="line"><h4>Custom artwork</h4><div class="drop"><button type="button" class="button outline" disabled>Upload artwork</button><p class="small">Save this game to upload custom symbol artwork.</p></div></div>
+    <details class="line" id="settings" ${settings ? "open" : ""}><summary>Symbol settings</summary><div class="settings"><p class="small" data-own="Unchanged">Name, icon, color, groups and fit permissions stay as they are.</p>
+      <section class="line" aria-label="Disable or delete"><h4>${off ? "Enable or delete" : "Disable or delete"}</h4>${removal(symbol)}</section></div></details></div>`;
+      }
+      function overview() {
+        const at = (i) => byId(rest[(i + turns * 4) % rest.length]);
+        const cells = rest.map(
+          (_, i) =>
+            `<button type="button" class="cell" data-pick="${at(i).id}" aria-pressed="${selected === at(i).id}" aria-label="${at(i).name}, reel ${(i % 5) + 1}, row ${Math.floor(i / 5) + 1}">${glyph(at(i))}</button>`,
+        );
+        const places = rest.filter((_, i) => at(i).id === selected).length;
+        const hint = places
+          ? `${byId(selected).name} shows in ${places} ${places === 1 ? "place" : "places"}`
+          : "Select a symbol to inspect it";
+        return `<section class="panel" data-own="Unchanged"><div class="panel-head"><h2>Reels at rest</h2><span class="sp"></span><span class="small">5 lines</span><button type="button" class="button outline" data-say="Opens Win rules, as today." aria-label="Grid dimensions 5×3, open Win rules">5×3 ${stroke(icons.right)}</button></div>
+    <div class="grid-body"><div class="grid" role="group" aria-label="Game overview grid">${cells.join("")}</div><div class="grid-foot"><span class="small">${hint}</span><button type="button" class="button outline" id="shuffle">↻ ${phone() ? "Shuffle" : "Shuffle grid"}</button></div></div></section>${phone() ? summary() : ""}`;
+      }
+      function library() {
+        const live = enabled();
+        const total = sum(live.map(({ weight }) => weight));
+        const top = Math.max(...symbols.map(({ weight }) => weight));
+        const row = (
+          symbol,
+        ) => `<tr data-row="${symbol.id}" ${selected === symbol.id ? "data-selected" : ""}>
+    <td><button type="button" class="pick" data-pick="${symbol.id}" aria-pressed="${selected === symbol.id}" aria-label="${symbol.name}" aria-description="${symbol.tier}${isOff(symbol) ? "" : `, weight ${symbol.weight}`}, ${compare(symbol)}, clustering ${symbol.cluster}%, ${symbol.pay}">${glyph(symbol)}<span>${symbol.name}<small class="sub">${symbol.tier} · ${symbol.cluster}% clustering${isOff(symbol) ? " · Disabled" : ""}</small></span></button></td>
+    <td class="tier">${symbol.tier}${isOff(symbol) ? " · Disabled" : ""}</td><td class="weight">${symbol.weight}<small class="sub">pays ${symbol.pay}</small></td>
+    <td class="meter-cell" aria-hidden="true"><span class="meter"><span style="width: ${(100 * symbol.weight) / top}%; background: ${symbol.color}"></span></span></td><td class="cluster">${symbol.cluster}%</td><td class="pay">${symbol.pay}</td></tr>`;
+        return `<section class="panel lib-card" id="lib"><header class="lib-head"><div><h2>Symbol library</h2><span class="small">6 symbols · weight ${total}</span></div>
+    <div class="mix" aria-hidden="true">${live.map((symbol) => `<span data-part="${symbol.id}" style="flex: ${symbol.weight}; background: ${symbol.color}"></span>`).join("")}</div>
+    <ul class="legend" aria-label="Share of weight"><li aria-hidden="true">Share of weight</li>${live.map((symbol) => `<li data-part="${symbol.id}"><i style="background: ${symbol.color}"></i>${symbol.name} <b>${shares(symbol).weight}</b></li>`).join("")}</ul>
+    <p class="small readout" id="readout" aria-hidden="true"></p></header>
+    <div class="lib-list" role="group" aria-label="Symbol library"><table class="lib" aria-label="Symbol library"><thead><tr><th>Symbol</th><th>Tier</th><th>Weight</th><th></th><th>Clustering</th><th>5 of a kind</th></tr></thead><tbody>${symbols.map(row).join("")}</tbody></table></div>
+    <div class="lib-note"><p>${$("source").value === "cells" ? "Weights set each cell’s chance, unless you set cell weights in Reels." : "Weights are the target. Reels keep their stops until you rebuild them in Reels."}</p><p>You can’t add symbols to a game. Select one, then open Symbol settings to disable, enable or delete it.</p></div></section>`;
+      }
+      function highlight(id) {
+        const lib = $("lib");
+        if (!lib) return;
+        const symbol = byId(id || selected);
+        const real =
+          $("source").value === "cells"
+            ? "its chance per cell"
+            : "its reel stops";
+        $("readout").innerHTML = symbol
+          ? `<b>${symbol.name}</b>: ${compare(symbol)}`
+          : `Point to or select a symbol to compare its weight with ${real}.`;
+        lib.classList.toggle("dimmed", Boolean(symbol) && !isOff(symbol));
+        for (const part of lib.querySelectorAll("[data-part]"))
+          part.classList.toggle("on", part.dataset.part === symbol?.id);
+      }
+      function rail() {
+        const slim = $("slim").checked;
+        const stage = (name, n, kind = "", meta = "") =>
+          `<button type="button" class="st ${kind}" ${slim ? `aria-label="${name}" title="${name}"` : ""} ${kind === "cur" ? 'aria-current="page"' : `data-say="${kind ? "Locked until a result exists, as today." : `Opens ${name}, as today.`}"`}><i ${n ? "" : 'class="plain"'}>${kind === "lock" ? stroke(icons.lock, 12) : n || play(12)}</i>${slim ? "" : `${name}${meta}`}</button>`;
+        const kids = `<div class="kids" role="group" aria-label="Game sections">${views.map((name) => `<button type="button" class="kid ${name === view ? "cur" : ""}" data-view="${name}" ${name === view ? 'aria-current="page"' : ""}>${name}</button>`).join("")}</div>`;
+        const figures = [
+          [slim ? "RTP" : "Target RTP", "Target RTP", targets()[0]],
+          [slim ? "Hit" : "Hit rate", "Hit rate", targets()[1]],
+        ];
+        return `<div class="rail ${slim ? "slim" : ""}">${slim ? "" : '<div class="eyebrow">Workflow</div>'}
+    ${stage("Game", 1, "cur")}${slim ? "" : kids}${stage("Targets", 2)}${stage("Optimize", 3, "", '<small data-own="23">optional</small>')}${stage("Generate", 4)}${stage("Analyze", 5, "lock")}${stage("Export", 6, "lock")}
+    <div class="tool"></div>${stage("Playtest", 0, "", '<small><span class="key">P</span></small>')}
+    <div class="foot"><dl>${figures.map(([name, full, value]) => `<div><dt>${spoken(name, full)}</dt><dd>${spoken(short(value, slim ? 0 : 2), value)}</dd></div>`).join("")}</dl><button type="button" class="button icon" id="collapse" aria-label="${slim ? "Expand" : "Collapse"} rail" aria-expanded="${!slim}">${stroke(icons.panel)}</button></div></div>`;
+      }
+      function render(focus) {
+        const [width, height] = sizes[size];
+        const symbol = byId(selected);
+        const content = view === "Overview" ? overview() : library();
+        const scroll =
+          frame.querySelector(".insp-body, .sheet")?.scrollTop ?? 0;
+        frame.style.width = `${width + 2}px`;
+        frame.style.height = `${height + 2}px`;
+        frame.classList.toggle("phone", phone());
+        frame.classList.toggle("short", height < 800);
+        frame.innerHTML = phone()
+          ? `<header class="ptop"><span class="brand">${mark}</span><div class="ptitle">Orchard Free Spins<small>Draft · not saved</small></div><button type="button" class="button icon" aria-label="Jump to">${stroke(icons.search, 18)}</button><button type="button" class="button icon" aria-label="Playtest">${play(16)}</button><button type="button" class="button icon" aria-label="More">${stroke(icons.more, 18)}</button></header>
+      <nav class="strip" data-hscroll aria-label="Game sections">${views.map((name) => `<button type="button" data-view="${name}" ${name === view ? 'aria-current="page"' : ""}>${name}</button>`).join("")}</nav>
+      <main class="main"><div class="head"><h1>${view}</h1><select class="field" aria-label="Game mode" data-own="20"><option>Base game</option><option>Free Spins</option></select></div><div class="work">${content}</div></main>
+      <div class="dock"><button type="button" class="button primary" data-say="Continues to Targets, as today.">Continue to Targets ${stroke(icons.arrow)}</button></div>
+      <div class="bnav" aria-hidden="true">${["Game", "Targets", "Optimize", "Generate", "Analyze", "Export"].map((name, i) => `<span class="${i ? (i > 3 ? "lock" : "") : "cur"}">${stroke(icons.tabs[i], 18)}${name}</span>`).join("")}</div>
+      ${symbol ? `<div class="scrim" id="scrim"></div><div class="sheet" role="dialog" aria-modal="true" aria-label="Inspector"><div class="grab"></div>${inspector(symbol)}<button type="button" class="button outline" id="done">Done</button></div>` : ""}`
+          : `<header class="top"><span class="brand">${mark}Emotiona</span><span class="sep"></span><button type="button" class="button">Orchard Free Spins ${stroke(icons.down)}</button><span class="chip">Draft · not saved</span><span class="sp"></span><button type="button" class="button jump">${stroke(icons.search, 16)} Jump to <span class="key">Ctrl K</span></button><button type="button" class="button icon" aria-label="Undo" disabled>${stroke(icons.undo, 18)}</button><button type="button" class="button icon" aria-label="Redo" disabled>${stroke(icons.redo, 18)}</button><button type="button" class="button outline" data-own="31">${stroke(icons.share, 16)} Share</button><button type="button" class="button outline">${play()} Playtest</button><button type="button" class="button icon" aria-label="Help" data-own="24a">${stroke(icons.help, 18)}</button><span class="avatar">D</span></header>
+      <div class="body">${rail()}<main class="main"><div class="head"><h1>${view}</h1><div class="head-tools"><span class="small" aria-hidden="true">Mode</span><span class="seg" role="radiogroup" aria-label="Game mode" data-own="20"><button type="button" role="radio" aria-checked="true">Base game</button><button type="button" role="radio" aria-checked="false" tabindex="-1">Free Spins</button></span><button type="button" class="button primary" data-say="Continues to Targets, as today.">Continue to Targets ${stroke(icons.arrow)}</button></div></div><div class="work">${content}</div></main>
+      <aside class="insp" aria-label="Inspector"><div class="insp-head" role="tablist"><button type="button" class="button" role="tab" aria-selected="true">Inspector</button><button type="button" class="button" role="tab" aria-selected="false" data-own="4">Preview</button><span class="sp"></span><button type="button" class="button icon" id="clear" aria-label="${symbol ? "Clear selection" : "Close"}" style="width: 28px; padding: 0">${stroke(icons.close)}</button></div><div class="insp-body">${symbol ? inspector(symbol) : summary()}</div></aside></div>`;
+        highlight();
+        const panel = frame.querySelector(".insp-body, .sheet");
+        if (panel) panel.scrollTop = scroll;
+        $("selected").value = selected;
+        for (const b of $("sizes").children)
+          b.setAttribute("aria-pressed", b.dataset.size === size);
+        const flags = ["issues", "slim", "off", "frac"]
+          .filter((id) => $(id).checked)
+          .map((id) => `&${id}=1`)
+          .join("");
+        history.replaceState(
+          null,
+          "",
+          `#size=${size}&view=${view}&source=${$("source").value}${selected ? `&selected=${selected}` : ""}${settings ? "&settings=1" : ""}${flags}`,
+        );
+        if (focus) frame.querySelector(focus)?.focus();
+      }
+      function pick(id) {
+        selected = id;
+        action = replacement = "";
+      }
+      frame.addEventListener("click", (event) => {
+        const target = event.target.closest("button, #scrim");
+        if (!target) return;
+        const { view: next, pick: id, act, say: text } = target.dataset;
+        if (next) {
+          if (next !== "Overview" && next !== "Symbols")
+            return say(`${next} is not part of this slice.`);
+          view = next;
+          return render(`[data-view="${next}"]`);
+        }
+        if (id) {
+          pick(id);
+          return render(phone() ? "#done" : `[data-pick="${id}"]`);
+        }
+        if (
+          target.id === "done" ||
+          target.id === "scrim" ||
+          target.id === "clear"
+        ) {
+          const last = selected;
+          pick("");
+          return render(`[data-pick="${last}"]`);
+        }
+        if (target.id === "shuffle") {
+          turns += 1;
+          return render("#shuffle");
+        }
+        if (target.id === "collapse") {
+          $("slim").checked = !$("slim").checked;
+          return render("#collapse");
+        }
+        if (act === "enable") {
+          $("off").checked = false;
+          render('[data-act="disable"]');
+          return say("Enabled Seven.");
+        }
+        if (act) {
+          action = act;
+          return render("#replacement");
+        }
+        if (target.id === "cancel") {
+          const last = action;
+          action = replacement = "";
+          render(`[data-act="${last}"]`);
+          return say("Nothing changed.");
+        }
+        if (target.id === "confirm") {
+          const text = `${action === "delete" ? "Deletes" : "Disables"} ${byId(selected).name} in one undoable edit, as today.`;
+          if (action === "disable" && selected === "seven")
+            $("off").checked = true;
+          action = replacement = "";
+          render('[data-act="delete"]');
+          return say(text);
+        }
+        if (text) say(text);
+      });
+      frame.addEventListener("change", (event) => {
+        if (event.target.id !== "replacement") return;
+        replacement = event.target.value;
+        render("#replacement");
+      });
+      frame.addEventListener(
+        "toggle",
+        (event) => {
+          if (event.target.id === "settings") settings = event.target.open;
+        },
+        true,
+      );
+      frame.addEventListener("keydown", (event) => {
+        if (event.key === "Escape" && phone() && selected) $("done").click();
+        if (event.key !== "Tab" || !event.target.closest(".sheet")) return;
+        const items = [
+          ...frame.querySelectorAll(
+            ".sheet :is(button, input, select, summary):not(:disabled)",
+          ),
+        ].filter((el) => el.checkVisibility());
+        const edge = event.shiftKey ? items[0] : items.at(-1);
+        if (event.target !== edge) return;
+        event.preventDefault();
+        (event.shiftKey ? items.at(-1) : items[0]).focus();
+      });
+      const near = (event) => event.target.closest?.("[data-row], [data-part]");
+      const partId = (el) => el?.dataset.row ?? el?.dataset.part;
+      // The rail tooltip shows the full figures when the footer is collapsed or rounds them.
+      function figureTip(event) {
+        frame.querySelector(".tip")?.remove();
+        const foot = frame.querySelector(".foot");
+        const over =
+          event.type === "pointerover"
+            ? event.target.closest(".foot dl")
+            : event.target.closest("#collapse")?.matches(":focus-visible");
+        const rounded = targets().some((value) => short(value, 2) !== value);
+        if (!foot || !over || !($("slim").checked || rounded)) return;
+        const box = frame.getBoundingClientRect();
+        const at = foot.querySelector("dl > div").getBoundingClientRect();
+        const tip = document.createElement("div");
+        tip.className = "tip";
+        tip.setAttribute("role", "tooltip");
+        tip.innerHTML = `<span>Target RTP <b>${targets()[0]}</b></span><span>Hit rate <b>${targets()[1]}</b></span>`;
+        tip.style.left = `${foot.closest(".rail").getBoundingClientRect().right - box.left + 4}px`;
+        tip.style.top = `${at.top - box.top}px`;
+        frame.append(tip);
+      }
+      frame.addEventListener("pointerover", figureTip);
+      frame.addEventListener("focusin", figureTip);
+      frame.addEventListener("focusout", () =>
+        frame.querySelector(".tip")?.remove(),
+      );
+      frame.addEventListener("pointerover", (event) =>
+        highlight(partId(near(event))),
+      );
+      frame.addEventListener("focusin", (event) =>
+        highlight(partId(near(event))),
+      );
+      frame.addEventListener("focusout", () => highlight());
+      $("sizes").innerHTML = Object.keys(sizes)
+        .map(
+          (id) =>
+            `<button type="button" data-size="${id}">${id.replace("x", "×")}</button>`,
+        )
+        .join("");
+      $("sizes").onclick = ({ target }) => {
+        if (!target.dataset.size) return;
+        size = target.dataset.size;
+        render();
+      };
+      $("selected").onchange = ({ target }) => {
+        pick(target.value);
+        if (target.value) settings = true;
+        render();
+      };
+      for (const id of ["source", "issues", "slim", "off", "frac"])
+        $(id).onchange = () => render();
+      $("owners").onchange = ({ target }) =>
+        frame.classList.toggle("owners", target.checked);
+      render();
+    </script>
+  </body>
+</html>
