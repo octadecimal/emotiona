@@ -6,6 +6,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import { selectAutomatically } from "../../model/automatic-section";
 import type { StudioDraft } from "../../model/draft";
 import { useStudioValue } from "../../model/draft";
 import type {
@@ -80,9 +81,11 @@ export function useStageState<Draft>({
       (item) => item.id === activeSectionId,
     );
     if (activeItem?.requiresResult) {
-      currentSections.select(draft, currentSections.defaultUnlockedId, {
-        automatic: true,
-      });
+      selectAutomatically(
+        currentSections,
+        draft,
+        currentSections.defaultUnlockedId,
+      );
       setRedirectNotice(LOCKED_STAGE_REASON);
     }
   }, [activeSectionId, currentSections, draft, hasResult, lockActive, stage]);
@@ -124,8 +127,9 @@ export function useStageState<Draft>({
     redirectNotice,
     setRedirectNotice,
     clearRedirectNotice,
-    settled,
-    hasResult,
+    // A tour shows its own sample, so it never waits for a result.
+    checkingResult:
+      !settled && !hasResult && !sandbox && activeSection?.requiresResult,
     lockActive,
     summary,
     selectedRunId: selection?.current?.id ?? null,

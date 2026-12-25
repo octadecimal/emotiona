@@ -10,6 +10,7 @@ import type {
   StageActions,
 } from "../../model/registry";
 import { ShellArrowIcon, ShellMoreIcon } from "./icons";
+import { DraftPopover } from "../../stage-kit/dismissal";
 
 export function pendingTourBlockedMessage(
   pendingEdit: PendingEditRegistration | undefined,
@@ -337,7 +338,7 @@ function ActionSlot({
       )}
       {accessory?.({ phone, disabled })}
       {phone && secondary?.length ? (
-        <Popover.Root>
+        <DraftPopover>
           <Popover.Trigger
             className="button button-secondary button-icon"
             aria-label="Stage actions"
@@ -355,7 +356,7 @@ function ActionSlot({
               {buttons}
             </Popover.Content>
           </Popover.Portal>
-        </Popover.Root>
+        </DraftPopover>
       ) : (
         buttons
       )}

@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useDisplayFormatters } from "../preferences/format";
 import { usePhoneLayout } from "../stage-kit/sticky-chrome";
 import type { Readiness } from "./client";
+import { useDismissable } from "../stage-kit/dismissal";
 
 type Round = Readiness["rounds"][number];
 
@@ -148,6 +149,7 @@ export function RoundPicker({
   const { formatPayout } = useDisplayFormatters();
   const phone = usePhoneLayout();
   const [open, setOpen] = useState(false);
+  const shown = useDismissable(open, () => setOpen(false));
   const roundLabel = `#${String(selected.ordinal).padStart(5, "0")} · ${formatPayout(BigInt(selected.payout))}`;
   const trigger = (
     <button
@@ -173,7 +175,7 @@ export function RoundPicker({
   );
 
   return phone ? (
-    <Dialog.Root open={open} onOpenChange={setOpen}>
+    <Dialog.Root open={shown} onOpenChange={setOpen}>
       <Dialog.Trigger asChild>{trigger}</Dialog.Trigger>
       <Dialog.Portal>
         <Dialog.Overlay className="studio-export-round-overlay" />
@@ -196,7 +198,7 @@ export function RoundPicker({
       </Dialog.Portal>
     </Dialog.Root>
   ) : (
-    <Popover.Root open={open} onOpenChange={setOpen}>
+    <Popover.Root open={shown} onOpenChange={setOpen}>
       <Popover.Trigger asChild>{trigger}</Popover.Trigger>
       <Popover.Portal>
         <Popover.Content

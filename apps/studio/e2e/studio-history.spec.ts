@@ -17,6 +17,8 @@ const overview = (page: Page) =>
   page.getByRole("heading", { name: "Game overview", exact: true });
 const home = (page: Page) =>
   page.getByRole("heading", { name: "Your games", exact: true });
+const payoutMix = (page: Page) =>
+  page.getByRole("heading", { name: "Payout mix", exact: true });
 const symbol = (page: Page, name: string) =>
   page
     .getByRole("group", { name: "Symbol library" })
@@ -96,35 +98,100 @@ async function expectNoGameInAddress(page: Page) {
     .toEqual([]);
 }
 
+/** Holding the Back or Forward button picks an entry without the ones between. */
+const travel = (page: Page, steps: number) =>
+  page.evaluate((steps) => window.history.go(steps), steps);
+
 const reopen = (page: Page) =>
   page.getByRole("button", { name: "Reopen draft" }).click();
 
-test("Back to an entry from before a reload keeps the open game’s edits", async ({
+for (const second of [false, true])
+  test(`Back to an entry from before a reload keeps the open game’s edits${second ? " after another game" : ""}`, async ({
+    page,
+  }) => {
+    await page.goto("/");
+    if (second) {
+      await startLines(page);
+      await saveDraft(page, title());
+      await openStage(page, "Targets");
+      await clickStudioHome(page);
+    }
+    await startLines(page);
+    await saveDraft(page, title());
+    await openStage(page, "Targets");
+    await openStage(page, "Game");
+    await page.reload();
+    await expect(overview(page)).toBeVisible();
+    await refuseSaves(page);
+    await renameSymbol(page, "Diamond", "Kept Diamond");
+    const reads = draftReads(page);
+
+    await page.goBack();
+    await expect(overview(page)).toBeVisible();
+    await page.goBack();
+    await expect(payoutMix(page)).toBeVisible();
+    await expect(page).toHaveURL(
+      /studio-draft=.*studio-preview=targets|studio-preview=targets.*studio-draft=/u,
+    );
+    if (second) {
+      // Its first section, Home, then the other game.
+      await travel(page, -3);
+      await expect(home(page)).toBeVisible();
+      await expectNoGameInAddress(page);
+      await travel(page, 3);
+      await expect(payoutMix(page)).toBeVisible();
+    }
+    await travel(page, 2);
+    await expect(symbol(page, "Kept Diamond")).toBeVisible();
+    await undoDraft(page);
+    await expect(symbol(page, "Diamond")).toBeVisible();
+    expect(reads).toEqual([]);
+  });
+
+test("Back to an archived or inaccessible game explains it on Home", async ({
   page,
 }) => {
+  const name = title();
   await page.goto("/");
   await startLines(page);
-  await saveDraft(page, title());
+  await saveDraft(page, name);
   await openStage(page, "Targets");
-  await openStage(page, "Game");
-  await page.reload();
-  await expect(overview(page)).toBeVisible();
-  await refuseSaves(page);
-  await renameSymbol(page, "Diamond", "Kept Diamond");
-  const reads = draftReads(page);
+  const link = new URL(page.url());
+  const gameId = link.searchParams.get("studio-draft") ?? "";
+  await clickStudioHome(page);
+  await expect(home(page)).toBeVisible();
+  const archived = await page.evaluate(
+    async (operation) => {
+      const { context } = (await (await fetch("/api/games")).json()) as {
+        context: string;
+      };
+      const response = await fetch("/api/games", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ version: 1, context, operation }),
+      });
+      return response.status;
+    },
+    { type: "setArchived", gameId, operationId: randomUUID(), archived: true },
+  );
+  expect(archived).toBe(200);
 
   await page.goBack();
+  const card = page.getByRole("region", { name: "Archived saved game" });
+  await expect(card).toContainText(name);
+  await expect(home(page)).toBeVisible();
+
+  // An entry for a game this account can't open.
+  link.searchParams.set("studio-draft", randomUUID());
+  await page.evaluate((url) => {
+    window.history.pushState(null, "", url);
+    window.history.pushState(null, "", "/");
+  }, link.href);
+  await page.goBack();
   await expect(
-    page.getByRole("heading", { name: "Payout mix", exact: true }),
+    page.getByText("This Lines draft is unavailable for the current account."),
   ).toBeVisible();
-  await expect(page).toHaveURL(
-    /studio-draft=.*studio-preview=targets|studio-preview=targets.*studio-draft=/u,
-  );
-  await page.goForward();
-  await expect(symbol(page, "Kept Diamond")).toBeVisible();
-  await undoDraft(page);
-  await expect(symbol(page, "Diamond")).toBeVisible();
-  expect(reads).toEqual([]);
+  await expect(home(page)).toBeVisible();
 });
 
 test("Back to another game’s entry shows Home and keeps the open draft", async ({
@@ -139,7 +206,9 @@ test("Back to another game’s entry shows Home and keeps the open draft", async
   await renameSymbol(page, "Diamond", "Second Diamond");
   const reads = draftReads(page);
 
-  await test.step("two steps back", async () => {
+  await test.step("one entry at a time", async () => {
+    await page.goBack();
+    await expect(overview(page)).toBeVisible();
     await page.goBack();
     await expect(home(page)).toBeVisible();
     await page.goBack();
@@ -147,6 +216,8 @@ test("Back to another game’s entry shows Home and keeps the open draft", async
     await expectNoGameInAddress(page);
     await page.goForward();
     await expectNoGameInAddress(page);
+    await page.goForward();
+    await expect(overview(page)).toBeVisible();
     await page.goForward();
     await expect(symbol(page, "Second Diamond")).toBeVisible();
   });
@@ -165,11 +236,10 @@ test("a jump back to another game’s entry keeps the open draft", async ({
   await renameSymbol(page, "Diamond", "Second Diamond");
   const reads = draftReads(page);
 
-  // Holding the Back button picks an entry without stopping at Home.
-  await page.evaluate(() => window.history.go(-2));
+  await travel(page, -3);
   await expect(home(page)).toBeVisible();
   await expectNoGameInAddress(page);
-  await page.evaluate(() => window.history.go(2));
+  await travel(page, 3);
   await expect(symbol(page, "Second Diamond")).toBeVisible();
   expect(reads).toEqual([]);
 });
@@ -187,7 +257,8 @@ test("choosing the open game on Home returns to its edits, also offline", async 
   const reads = draftReads(page);
 
   for (const offline of [false, true]) {
-    await page.goBack();
+    // Reopening adds the Symbols entry straight after Home.
+    await travel(page, offline ? -1 : -2);
     await expect(home(page)).toBeVisible();
     await expectNoGameInAddress(page);
     const open = page.getByRole("button", { name: `Open ${name}` });
@@ -209,7 +280,7 @@ test("Reopen draft returns to an unsaved draft’s edits, also offline", async (
   await page.goto("/");
   await startLines(page);
   await renameSymbol(page, "Diamond", "Unsaved Diamond");
-  await page.goBack();
+  await travel(page, -2);
   await expect(home(page)).toBeVisible();
   await context.setOffline(true);
   await reopen(page);
@@ -230,7 +301,7 @@ test("Home asks before another choice replaces unsaved edits", async ({
   await clickStudioHome(page);
   await startLines(page);
   await renameSymbol(page, "Diamond", "Asked Diamond");
-  await page.goBack();
+  await travel(page, -2);
   await expect(home(page)).toBeVisible();
 
   const library = page.getByRole("region", { name: "Library controls" });
@@ -325,7 +396,7 @@ test("Home asks before another choice replaces an unapplied edit", async ({
   await resolution.selectOption("highest");
   const pending = page.getByRole("button", { name: "Apply win rules" });
   await expect(pending).toBeVisible();
-  await page.goBack();
+  await travel(page, -2);
   await expect(home(page)).toBeVisible();
   await page.getByRole("button", { name: "Start Pocket Lines" }).click();
   const ask = page.getByRole("alertdialog");
@@ -347,7 +418,7 @@ test("Back keeps a name typed in the Inspector", async ({ page }) => {
   const inspector = await typeSymbolName(page, "Diamond", "Typed name");
   const name = inspector.getByLabel("Name", { exact: true });
   const gameUrl = page.url();
-  // Wait for the event, as the phone sheet returns to its entry right away.
+  // Wait for the event, as Studio returns to the edit's entry right away.
   await page.evaluate(
     () =>
       new Promise<void>((resolve) => {
@@ -355,10 +426,14 @@ test("Back keeps a name typed in the Inspector", async ({ page }) => {
         window.history.back();
       }),
   );
+  await expect(page).toHaveURL(gameUrl);
   if (isPhoneViewport(page)) {
-    await expect(page).toHaveURL(gameUrl);
     await expect(name).toBeFocused();
   } else {
+    await expect(
+      page.getByText(/^Apply or discard the unapplied .+ edit first\.$/u),
+    ).toBeVisible();
+    await travel(page, -2);
     await expect(home(page)).toBeVisible();
     await reopen(page);
   }
@@ -375,7 +450,7 @@ test("a slower game doesn’t replace the template chosen after it", async ({
   await clickStudioHome(page);
   await startLines(page);
   await renameSymbol(page, "Diamond", "Kept Diamond");
-  await page.goBack();
+  await travel(page, -2);
   await expect(home(page)).toBeVisible();
   let release = () => {};
   const held = new Promise<void>((resolve) => (release = resolve));
@@ -385,20 +460,21 @@ test("a slower game doesn’t replace the template chosen after it", async ({
       await held;
     await route.fallback();
   });
-  const loaded = page.waitForResponse(
-    (response) =>
-      response.request().method() === "POST" &&
-      new URL(response.url()).pathname === "/api/games" &&
-      gameOperation(response.request())?.type === "versionedDraft",
+  const dropped = page.waitForEvent(
+    "requestfailed",
+    (request) =>
+      request.method() === "POST" &&
+      new URL(request.url()).pathname === "/api/games" &&
+      gameOperation(request)?.type === "versionedDraft",
   );
   await page.getByRole("button", { name: `Open ${name}`, exact: true }).click();
   await page.getByRole("button", { name: "Start Pocket Lines" }).click();
   const ask = page.getByRole("alertdialog");
   await expect(ask).toBeVisible();
-  release();
-  await (await loaded).finished();
-  // The list accepts another choice once it has handled the loaded game.
+  // The second choice ends the first one's request, so the list is free again.
+  await dropped;
   await expect(page.locator(`button[aria-label="Open ${name}"]`)).toBeEnabled();
+  release();
   await ask.getByRole("button", { name: "Discard and open" }).click();
   await expect(overview(page)).toBeVisible();
   await expect(page).not.toHaveURL(/studio-draft=/u);
@@ -415,7 +491,7 @@ test("signing out from Home or its account page asks about a hidden draft", asyn
   await page.goto("/");
   await startLines(page);
   await renameSymbol(page, "Diamond", "Kept Diamond");
-  await page.goBack();
+  await travel(page, -2);
   await expect(home(page)).toBeVisible();
   const ask = page.getByRole("alertdialog");
   const signOut = page.getByRole("button", { name: "Sign out", exact: true });

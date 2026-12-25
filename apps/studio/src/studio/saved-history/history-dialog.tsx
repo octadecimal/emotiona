@@ -5,6 +5,7 @@ import { operationId } from "../../games/revision-client";
 import type { LibraryClient } from "../../library/client";
 import { LibraryControls } from "../../library/library";
 import type { LinesDraft } from "../../model/lines-draft";
+import { untilTurnEnds } from "../../model/opening-turn";
 import { FieldError } from "../../stage-kit/field-error";
 import { InspectorTabs, SegmentedPanel } from "../../stage-kit/segmented";
 import type { PreviewHistoryProps } from "../host";
@@ -235,29 +236,31 @@ export function HistoryDialogBody({
             })
           }
           onFork={(active, trigger) =>
-            void doWork(async () => {
-              const turn = onOpening(trigger);
-              const name =
-                forkTitle.trim() || `${active.name.slice(0, 74)} copy`;
-              if (
-                forkRetry.current?.revision !== active.id ||
-                forkRetry.current.name !== name
-              )
-                forkRetry.current = {
+            void doWork(() =>
+              untilTurnEnds(onOpening(trigger), async (turn) => {
+                const name =
+                  forkTitle.trim() || `${active.name.slice(0, 74)} copy`;
+                if (
+                  forkRetry.current?.revision !== active.id ||
+                  forkRetry.current.name !== name
+                )
+                  forkRetry.current = {
+                    name,
+                    revision: active.id,
+                    key: operationId(),
+                  };
+                const id = await client.copy(
+                  game,
+                  active.id,
                   name,
-                  revision: active.id,
-                  key: operationId(),
-                };
-              const id = await client.copy(
-                game,
-                active.id,
-                name,
-                forkRetry.current.key,
-              );
-              const copy = await client.load(id);
-              onClose();
-              open(copy, turn);
-            })
+                  forkRetry.current.key,
+                );
+                const copy = await client.load(id, turn);
+                if (turn.aborted) return;
+                onClose();
+                open(copy, turn);
+              }),
+            )
           }
         />
       </div>
@@ -285,7 +288,8 @@ export function HistoryDialogBody({
             })}
           onOpening={onOpening}
           open={async (id, turn) => {
-            const copy = await client.load(id);
+            const copy = await client.load(id, turn);
+            if (turn.aborted) return;
             draft.finishEdit();
             if (draft.dirty.get() || draft.pending.get())
               throw new Error(

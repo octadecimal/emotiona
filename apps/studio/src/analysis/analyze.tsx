@@ -16,6 +16,7 @@ import {
   verifyGenerationSelection,
   type SavedGenerationRun,
 } from "../runs/selection";
+import { changeSectionAutomatically } from "../model/automatic-section";
 import { useStudioValue } from "../model/draft";
 import { StageInspector } from "../stage-kit/inspector-slot";
 import { analyzeView } from "../model/analyze-view";
@@ -383,7 +384,9 @@ export function Analyze({
       runKey !== null &&
       previousRunKey.current !== runKey
     ) {
-      analyzeView(draft).set(run ? "Overview" : "Parameter Sweep");
+      changeSectionAutomatically(() =>
+        analyzeView(draft).set(run ? "Overview" : "Parameter Sweep"),
+      );
     }
     previousRunKey.current = runKey;
   }, [draft, run, runKey, settled, tourHost?.active]);

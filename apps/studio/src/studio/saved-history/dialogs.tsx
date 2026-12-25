@@ -2,6 +2,7 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { useEffect, useState } from "react";
 import { ConfirmDialog } from "../../stage-kit/confirm-dialog";
 import { FieldError } from "../../stage-kit/field-error";
+import { useDismissable } from "../../stage-kit/dismissal";
 
 export function RenameDialog({
   open,
@@ -27,7 +28,7 @@ export function RenameDialog({
 
   return (
     <Dialog.Root
-      open={open}
+      open={useDismissable(open, () => onOpenChange(false))}
       onOpenChange={(nextOpen) => {
         if (!pending) onOpenChange(nextOpen);
       }}

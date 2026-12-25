@@ -32,7 +32,7 @@ export interface ShareBridge {
   readonly reviewEdit: () => void;
   /** Leaves the dialog for the save conflict in the game menu. */
   readonly reviewConflict: () => void;
-  readonly returnFocus: RefObject<HTMLButtonElement | null>;
+  readonly restoreFocus: () => void;
 }
 
 interface DraftMenuBridgeValue {

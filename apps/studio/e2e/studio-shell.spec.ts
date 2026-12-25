@@ -990,6 +990,104 @@ test("Preview yields to Inspector only on an actual desktop stage transition", a
   await expect(utility).toBeHidden();
 });
 
+for (const width of [1440, 390])
+  test(`browser Back and Forward restore sections and guard an unapplied edit at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+    const title = (name: string) =>
+      page.getByRole("heading", { level: 1, name, exact: true });
+    const section = (name: string) =>
+      page
+        .getByRole("group", { name: "Game views" })
+        .getByRole("button", { name, exact: true })
+        .click();
+    await page.goto("/");
+    await page.getByRole("button", { name: "Start 5×3 Lines" }).click();
+    await expect(title("Overview")).toBeVisible();
+    await section("Reels");
+    await expect(page).toHaveURL(/studio-preview=game&studio-section=reels$/u);
+    await section("Win rules");
+    await expect(page).toHaveURL(/studio-section=win-rules$/u);
+    await openStage(page, "Targets");
+    await expect(page).toHaveURL(/studio-preview=targets$/u);
+
+    await page.goBack();
+    await expect(title("Win rules")).toBeFocused();
+    await page.goBack();
+    await expect(title("Reels")).toBeFocused();
+    await page.goForward();
+    await expect(title("Win rules")).toBeFocused();
+    await expect(page).toHaveURL(/studio-section=win-rules$/u);
+
+    const resolution = page.getByRole("combobox", {
+      name: "Award resolution",
+    });
+    await resolution.selectOption("highest");
+    const stay = page.getByText(
+      "Apply or discard the unapplied win rule edit first.",
+    );
+    await page.goBack();
+    await expect(stay).toBeVisible();
+    await expect(page).toHaveURL(/studio-section=win-rules$/u);
+    await expect(title("Win rules")).toBeVisible();
+
+    // The edit allows another stage, and Forward still leads there.
+    await page.goForward();
+    await expect(title("Payout mix")).toBeFocused();
+    await page.goBack();
+    await expect(title("Win rules")).toBeFocused();
+
+    await page.evaluate(() => {
+      window.history.back();
+      setTimeout(() => window.history.back(), 10);
+    });
+    await page.waitForTimeout(500);
+    await expect(page).toHaveURL(/studio-section=win-rules$/u);
+    await expect(title("Win rules")).toBeVisible();
+    await expect(resolution).toHaveValue("highest");
+
+    await page
+      .getByRole("button", { name: "Discard rule edits" })
+      .first()
+      .click();
+    await page.goBack();
+    await expect(title("Reels")).toBeVisible();
+    await page.reload();
+    await expect(title("Reels")).toBeVisible();
+    await expect(page).toHaveURL(/studio-section=reels$/u);
+  });
+
+test("a locked section’s entry is replaced, so Back passes it", async ({
+  page,
+}) => {
+  const title = (name: string) =>
+    page.getByRole("heading", { level: 1, name, exact: true });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Start 5×3 Lines" }).click();
+  await expect(title("Overview")).toBeVisible();
+  await saveDraft(page);
+  await openStage(page, "Targets");
+  const link = new URL(page.url());
+  link.searchParams.set("studio-preview", "analyze");
+  link.searchParams.set("studio-section", "sessions");
+  // An entry another visit left, whose result is gone.
+  await page.evaluate((url) => {
+    window.history.pushState(null, "", url);
+    window.history.pushState(null, "", window.location.href);
+  }, link.href);
+  await page.goBack();
+  await expect(title("Parameter sweep")).toBeVisible();
+  await expect(page).toHaveURL(/studio-section=parameter-sweep/u);
+  await expect(page.locator(".studio-shell-locked-notice")).toContainText(
+    "Generate or select a result first",
+  );
+  await page.goBack();
+  await expect(title("Payout mix")).toBeVisible();
+  await page.goBack();
+  await expect(title("Overview")).toBeVisible();
+});
+
 /** The Tour popover's box, with the action buttons it covers. */
 async function tourCoverage(page: Page) {
   return page.evaluate(() => {
@@ -1289,7 +1387,7 @@ test("fits the Tour button in both top bars with a long game name", async ({
       name: "Inspector",
       exact: true,
     });
-    if (width === 641 && (await reopen.isVisible())) await reopen.click();
+    if (width === 641) await reopen.click();
     await expect(tour).toBeInViewport({ ratio: 1 });
     await expect(tour.locator("span")).toBeVisible({ visible: width >= 1100 });
     expect(await fits(), `top bar at ${width}px`).toBe(true);

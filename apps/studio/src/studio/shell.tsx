@@ -8,6 +8,7 @@ import {
   useEffect,
   useLayoutEffect,
   useImperativeHandle,
+  useEffectEvent,
   useMemo,
   useRef,
   useState,
@@ -20,6 +21,7 @@ import {
   usePreference,
   useSyncMotionAttribute,
 } from "../preferences";
+import { selectAutomatically } from "../model/automatic-section";
 import { useStudioValue } from "../model/draft";
 import type { PendingEditRegistration, StudioDraft } from "../model/draft";
 import {
@@ -36,10 +38,12 @@ import type {
   StudioSource,
 } from "../model/registry";
 import { ConfirmDialog } from "../stage-kit/confirm-dialog";
+import { DraftLayers } from "../stage-kit/dismissal";
 import { ConnectionStrip } from "../stage-kit/connection-strip";
 import { PreferencesMenu } from "../stage-kit/preferences-menu";
 import { useWideToggleAvailable } from "../stage-kit/sticky-chrome";
 import { useTourHost } from "../stage-kit/signals";
+import { Skeleton } from "../stage-kit/skeleton";
 import { ToastHost } from "../stage-kit/toast";
 import { WagerModeSwitcher } from "../stage-kit/wager-mode-switcher";
 import { WAGER_MODES_UI_ENABLED } from "../model/wager-modes";
@@ -147,6 +151,7 @@ export function StudioShell<Draft>({
   alert = "",
   onDismissAlert,
   renderCovered,
+  focusCover,
 }: {
   ref?: Ref<StudioShellHandle>;
   available: readonly Stage[];
@@ -172,6 +177,8 @@ export function StudioShell<Draft>({
   alert?: string;
   onDismissAlert?: () => void;
   renderCovered?: (game: AccountGameContext) => ReactNode;
+  /** Focuses the screen that replaced this one, once a dialog here closes. */
+  focusCover?: () => void;
 }) {
   const tourHost = useTourHost();
   const [visited, setVisited] = useState<readonly Stage[]>(() =>
@@ -296,6 +303,7 @@ export function StudioShell<Draft>({
     redirectNotice,
     setRedirectNotice,
     clearRedirectNotice,
+    checkingResult,
     summary,
   } = useStageState({
     draft,
@@ -353,15 +361,17 @@ export function StudioShell<Draft>({
         if (next === stage) return;
         playtestReturnScrollRef.current = null;
       }
+      const nextSections = registry.editors[next]?.sections;
       if (stageLocked(next)) {
-        const nextSections = registry.editors[next]?.sections;
-        if (nextSections?.defaultUnlockedId) {
-          nextSections.select(draft, nextSections.defaultUnlockedId, {
-            automatic: true,
-          });
-        }
+        if (nextSections?.defaultUnlockedId)
+          selectAutomatically(
+            nextSections,
+            draft,
+            nextSections.defaultUnlockedId,
+          );
         setRedirectNotice(LOCKED_STAGE_REASON);
-      }
+      } else if (next === "export" && next !== stage && nextSections?.items[0])
+        selectAutomatically(nextSections, draft, nextSections.items[0].id);
       onStage(next);
     },
     [
@@ -523,16 +533,31 @@ export function StudioShell<Draft>({
     stageButtons.current[stageToFocus]?.focus();
   }, [phone]);
 
+  const shareTrigger = useRef<HTMLElement | null>(null);
+  const [dismissals, setDismissals] = useState(0);
+  const layers = useMemo(
+    () => ({ dismissals, covered: !visible }),
+    [dismissals, visible],
+  );
+  const closeDraftDialogs = useCallback(() => {
+    shareTrigger.current = null;
+    setShareOpen(false);
+    setDismissals((count) => count + 1);
+  }, []);
+
   // Close menus/sheets when the workspace is covered (e.g. tour starting).
   useEffect(() => {
-    if (visible || draft.pending.get()) return;
-    setDraftMenuOpen(false);
+    if (visible) return;
+    closeDraftDialogs();
     setAccountMenuOpen(false);
     setPreferencesOpen(false);
     setHelpOpen(false);
+    setDraftMenuOpen(false);
+    // An unapplied edit stays open in the phone sheet or the panel.
+    if (draft.pending.get()) return;
     setPhoneSheetOpen(false);
     if (phone) setPanel(null);
-  }, [draft, phone, visible]);
+  }, [closeDraftDialogs, draft, phone, visible]);
 
   useEffect(() => {
     if (tourBusy || (!visible && !renderCovered)) setShortcutDialog(null);
@@ -577,8 +602,40 @@ export function StudioShell<Draft>({
       openPlaytest,
       holdsPendingSheet: () => phone && phoneSheetOpen && draft.pending.get(),
       requestSignOut,
+      closeSignOut: () => {
+        signOutReturnFocus.current = heading.current;
+        setConfirmSignOut(false);
+      },
+      focusHeading: () => heading.current?.focus({ preventScroll: true }),
+      showEntry: () => {
+        setDraftMenuOpen(false);
+        setAccountMenuOpen(false);
+        setPreferencesOpen(false);
+        setHelpOpen(false);
+        setPhoneSheetOpen(false);
+        if (phone) setPanel(null);
+        // A dialog that closes here hands focus to the heading, not its button.
+        shortcutFocus.current = null;
+        returnFromAccount.current = null;
+        setShortcutDialog(null);
+        closeDraftDialogs();
+        playtestReturnScrollRef.current = null;
+        setPlaytestState((previous) =>
+          previous.open ? { ...previous, open: false } : previous,
+        );
+        clearRedirectNotice();
+        setJumpFocus("heading");
+      },
     }),
-    [openPlaytest, phone, phoneSheetOpen, draft, requestSignOut],
+    [
+      clearRedirectNotice,
+      closeDraftDialogs,
+      openPlaytest,
+      phone,
+      phoneSheetOpen,
+      draft,
+      requestSignOut,
+    ],
   );
 
   const issueCount = useRegisteredIssueCount(
@@ -639,7 +696,33 @@ export function StudioShell<Draft>({
   }, [sandbox]);
 
   const menuTriggerRef = phone ? moreButtonRef : gameButtonRef;
-  const shareReturnRef = phone ? moreButtonRef : shareButtonRef;
+  const shareTriggerRef = phone ? moreButtonRef : shareButtonRef;
+  /** Focuses a closed dialog's button, or the heading of what is on screen. */
+  const returnFocusTo = useCallback(
+    (trigger: HTMLElement | null) => {
+      for (const target of [trigger, heading.current, playtestToggle.current]) {
+        if (!target?.isConnected || target.closest("[hidden], [inert]"))
+          continue;
+        target.focus({ preventScroll: true });
+        if (document.activeElement === target) return;
+      }
+      focusCover?.();
+    },
+    [focusCover],
+  );
+  // What closed gives focus back to its own button. Move it on after that.
+  const focusEntry = useEffectEvent(() => {
+    const { activeElement } = document;
+    if (visible || !activeElement || activeElement === document.body)
+      returnFocusTo(null);
+  });
+  useEffect(() => {
+    if (!dismissals) return;
+    let timer = window.setTimeout(() => {
+      timer = window.setTimeout(focusEntry);
+    });
+    return () => window.clearTimeout(timer);
+  }, [dismissals]);
   const reviewPending =
     draftBlocker?.kind === "pending" ? draftBlocker.open : undefined;
   const reviewPendingRef = useRef(reviewPending);
@@ -651,6 +734,7 @@ export function StudioShell<Draft>({
       open: shareOpen,
       setOpen: (next) => {
         if (next) {
+          shareTrigger.current = shareTriggerRef.current;
           setDraftMenuOpen(false);
           setAccountMenuOpen(false);
           setPreferencesOpen(false);
@@ -666,9 +750,9 @@ export function StudioShell<Draft>({
         setShareOpen(false);
         setDraftMenuOpen(true);
       },
-      returnFocus: shareReturnRef,
+      restoreFocus: () => returnFocusTo(shareTrigger.current),
     }),
-    [shareOpen, shareReturnRef],
+    [returnFocusTo, shareOpen, shareTriggerRef],
   );
   const shortcutBlocked =
     tourBusy ||
@@ -690,14 +774,6 @@ export function StudioShell<Draft>({
     setShortcutDialog(dialog);
   }
 
-  function focusShortcutSource(trigger: HTMLElement | null) {
-    if (trigger?.isConnected && !trigger.closest("[hidden], [inert]")) {
-      trigger.focus({ preventScroll: true });
-      if (document.activeElement === trigger) return;
-    }
-    (heading.current ?? playtestToggle.current)?.focus({ preventScroll: true });
-  }
-
   function finishShortcutDialog(run?: () => void) {
     const trigger = shortcutFocus.current;
     if (run) {
@@ -706,11 +782,11 @@ export function StudioShell<Draft>({
       run();
       window.requestAnimationFrame(() => {
         if (document.activeElement === document.body && !hasShortcutOverlay()) {
-          focusShortcutSource(trigger);
+          returnFocusTo(trigger);
         }
       });
     } else {
-      focusShortcutSource(trigger);
+      returnFocusTo(trigger);
     }
     shortcutFocus.current = null;
     returnFromAccount.current = null;
@@ -920,17 +996,19 @@ export function StudioShell<Draft>({
     });
   }
   const actionSlot = (
-    <StageActionSlot
-      registry={registry}
-      editorProps={baseEditorProps}
-      phone={phone}
-      visible={visible}
-      playtest={playtestOpen}
-      recover={phone && !phoneSheetOpen && canRecoverPending()}
-      dockRecovery
-      onResolve={focusAfterRuleResolution}
-      onReject={handleRejectedPendingEdit}
-    />
+    <DraftLayers value={layers}>
+      <StageActionSlot
+        registry={registry}
+        editorProps={baseEditorProps}
+        phone={phone}
+        visible={visible}
+        playtest={playtestOpen}
+        recover={phone && !phoneSheetOpen && canRecoverPending()}
+        dockRecovery
+        onResolve={focusAfterRuleResolution}
+        onReject={handleRejectedPendingEdit}
+      />
+    </DraftLayers>
   );
 
   const recoveryActions = !playtestOpen && pending && (
@@ -1289,7 +1367,10 @@ export function StudioShell<Draft>({
                   return (
                     View &&
                     (id === stage || visited.includes(id)) && (
-                      <Activity key={id} mode={active ? "visible" : "hidden"}>
+                      <Activity
+                        key={id}
+                        mode={active && !checkingResult ? "visible" : "hidden"}
+                      >
                         <StageInspectorScopeProvider
                           stageId={id}
                           active={active}
@@ -1297,24 +1378,31 @@ export function StudioShell<Draft>({
                           closeInspector={closeInspector}
                           recoveryActions={phone ? recoveryActions : undefined}
                         >
-                          <section aria-label={stages[id]}>
-                            <ViewSlot
-                              view={View}
-                              name={stages[id]}
-                              props={{
-                                ...baseEditorProps,
-                                ...(editor.sections
-                                  ? { shellSections: true }
-                                  : {}),
-                              }}
-                              onRetry={() => heading.current?.focus()}
-                            />
-                          </section>
+                          <DraftLayers value={layers}>
+                            <section aria-label={stages[id]}>
+                              <ViewSlot
+                                view={View}
+                                name={stages[id]}
+                                props={{
+                                  ...baseEditorProps,
+                                  ...(editor.sections
+                                    ? { shellSections: true }
+                                    : {}),
+                                }}
+                                onRetry={() => heading.current?.focus()}
+                              />
+                            </section>
+                          </DraftLayers>
                         </StageInspectorScopeProvider>
                       </Activity>
                     )
                   );
                 })}
+                {checkingResult && !playtestOpen && (
+                  <div className="ui-panel studio-result-loading">
+                    <Skeleton rows={4} label="Checking the result" />
+                  </div>
+                )}
                 {playtestState.visited && PlaytestView && (
                   // Playtest listens to the whole window, so it stops while Welcome
                   // or a tour covers this game.
@@ -1322,29 +1410,33 @@ export function StudioShell<Draft>({
                     mode={visible && playtestOpen ? "visible" : "hidden"}
                   >
                     <PlaytestGameTag draft={draft} name={source.name} />
-                    <ViewSlot
-                      view={PlaytestView}
-                      name="Playtest"
-                      props={{
-                        draft,
-                        source,
-                        shell: {
-                          phone,
-                          inspector:
-                            playtestOpen && panel && (!phone || phoneSheetOpen)
-                              ? inspectorRoot
-                              : null,
-                          openInspector,
-                          closeInspector: closePanel,
-                        },
-                        returnStage: playtestReturnStage,
-                        launchOptions: playtestState.launch,
-                        shortcutsSuspended: shortcutDialog !== null,
-                        onClose: closePlaytest,
-                        openStage,
-                      }}
-                      onRetry={() => playtestToggle.current?.focus()}
-                    />
+                    <DraftLayers value={layers}>
+                      <ViewSlot
+                        view={PlaytestView}
+                        name="Playtest"
+                        props={{
+                          draft,
+                          source,
+                          shell: {
+                            phone,
+                            inspector:
+                              playtestOpen &&
+                              panel &&
+                              (!phone || phoneSheetOpen)
+                                ? inspectorRoot
+                                : null,
+                            openInspector,
+                            closeInspector: closePanel,
+                          },
+                          returnStage: playtestReturnStage,
+                          launchOptions: playtestState.launch,
+                          shortcutsSuspended: shortcutDialog !== null,
+                          onClose: closePlaytest,
+                          openStage,
+                        }}
+                        onRetry={() => playtestToggle.current?.focus()}
+                      />
+                    </DraftLayers>
                   </Activity>
                 )}
               </div>
@@ -1408,7 +1500,11 @@ export function StudioShell<Draft>({
         dirty={dirty}
         pending={pending}
         conflict={conflictState.conflict}
-        savedHistory={sandbox ? undefined : savedHistory}
+        savedHistory={
+          !sandbox && savedHistory ? (
+            <DraftLayers value={layers}>{savedHistory}</DraftLayers>
+          ) : undefined
+        }
         shortcutSave={shortcutSave}
         triggerRef={menuTriggerRef}
         wideToggleAvailable={wideToggleAvailable}
@@ -1512,10 +1608,8 @@ export function StudioShell<Draft>({
               signOutReturnFocus.current ??
               (phone ? moreButtonRef.current : accountButtonRef.current);
             signOutReturnFocus.current = null;
-            if (target?.isConnected && !target.closest("[hidden], [inert]")) {
-              event.preventDefault();
-              target.focus({ preventScroll: true });
-            }
+            event.preventDefault();
+            returnFocusTo(target);
           }}
         />
       )}

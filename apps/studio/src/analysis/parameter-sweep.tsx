@@ -53,6 +53,7 @@ import {
   type PointResult,
   type SweepFeatureMetric,
 } from "./sweep-jobs";
+import { useDismissable } from "../stage-kit/dismissal";
 
 const decimal = new Intl.NumberFormat(undefined, { maximumFractionDigits: 4 });
 const compactDecimal = new Intl.NumberFormat(undefined, {
@@ -1265,6 +1266,7 @@ export function ParameterSweep({
   const [metricSource, setMetricSource] =
     useState<SweepMetricSource>("natural");
   const [moreOpen, setMoreOpen] = useState(false);
+  const moreShown = useDismissable(moreOpen, () => setMoreOpen(false));
   const [repeat, setRepeat] = useState<PointResult>();
   const [operation, setOperation] = useState<"sweep" | "reproduce" | null>(
     null,
@@ -1969,7 +1971,7 @@ export function ParameterSweep({
           </button>
         ))}
       </div>
-      <Popover.Root open={moreOpen} onOpenChange={setMoreOpen}>
+      <Popover.Root open={moreShown} onOpenChange={setMoreOpen}>
         <Popover.Trigger
           className="button button-secondary"
           aria-label="More sweep metrics"

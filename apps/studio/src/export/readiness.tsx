@@ -14,6 +14,7 @@ import {
 import { usePhoneLayout } from "../stage-kit/sticky-chrome";
 import { percentage, type Readiness } from "./client";
 import type { ExportVerdict, RunChecks } from "./verdict";
+import { useDismissable } from "../stage-kit/dismissal";
 
 const statusLabels: Record<StatusValue, string> = {
   passed: "Passed",
@@ -168,6 +169,9 @@ export function ReadinessChecks({
   const phone = usePhoneLayout();
   const tour = useTourHost();
   const [openCheck, setOpenCheck] = useState<string>();
+  const checkShown = useDismissable(openCheck !== undefined, () =>
+    setOpenCheck(undefined),
+  );
   const lastOpener = useRef<HTMLElement | null>(null);
   const { blocked, shortfalls, rounds } = review;
   const checksState = runChecks(review);
@@ -428,7 +432,7 @@ export function ReadinessChecks({
           <span>Both package types are blocked.</span>
         )}
       </div>
-      {selected && (
+      {selected && checkShown && (
         <Dialog.Root
           open
           onOpenChange={(open) => {

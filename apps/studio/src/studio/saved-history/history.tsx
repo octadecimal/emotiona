@@ -9,6 +9,7 @@ import {
 import type { LibraryClient } from "../../library/client";
 import { useStudioValue } from "../../model/draft";
 import type { LinesDraft } from "../../model/lines-draft";
+import { untilTurnEnds } from "../../model/opening-turn";
 import type { DraftSaveOutcome } from "../../model/registry";
 import { FieldError } from "../../stage-kit/field-error";
 import { DraftIcon } from "../../stage-kit/icons";
@@ -43,6 +44,7 @@ import { Skeleton } from "../../stage-kit/skeleton";
 import { LazyBoundary } from "../lazy-boundary";
 import { onDemand, preloadWhenIdle } from "../on-demand";
 import "./history-frame.css";
+import { useDismissable } from "../../stage-kit/dismissal";
 
 export const historyDialogBody = onDemand(
   async () => (await import("./history-dialog")).HistoryDialogBody,
@@ -88,6 +90,7 @@ export function SavedHistory({
     draftSaveRequest,
     share: shell,
   } = useDraftMenuLayout();
+  const dialogShown = useDismissable(dialog !== null, () => setDialog(null));
   const dirty = useStudioValue(draft.dirty);
   // A share names the version it has just saved, before React renders it.
   const latestVersion = useRef(saved?.version ?? 0);
@@ -370,16 +373,17 @@ export function SavedHistory({
         className={manageClass}
         disabled={busy || dirty || pending || conflict}
         onClick={({ currentTarget }) =>
-          void doWork(async () => {
-            const turn = onOpening(currentTarget);
-            const sig = `duplicate:${gameId}`;
-            const receipt = await client.duplicateGame(
-              gameId,
-              stableLifecycleOpId(sig),
-            );
-            clearLifecycleRetry(sig);
-            open(await client.load(receipt.gameId), turn);
-          })
+          void doWork(() =>
+            untilTurnEnds(onOpening(currentTarget), async (turn) => {
+              const sig = `duplicate:${gameId}`;
+              const receipt = await client.duplicateGame(
+                gameId,
+                stableLifecycleOpId(sig),
+              );
+              clearLifecycleRetry(sig);
+              open(await client.load(receipt.gameId, turn), turn);
+            }),
+          )
         }
       >
         Duplicate
@@ -586,7 +590,7 @@ export function SavedHistory({
           unsaved={dirty || conflict}
           onClose={closeShare}
           onUnblock={unblockShare}
-          restoreFocus={() => shell?.returnFocus.current?.focus()}
+          restoreFocus={() => shell?.restoreFocus()}
         />
       )}
       <button
@@ -642,7 +646,7 @@ export function SavedHistory({
         </>
       )}
 
-      {dialog && (
+      {dialog && dialogShown && (
         <ShareFrame
           content={dialogContent}
           heading={dialog === "history" ? "Saved history" : "Personal library"}

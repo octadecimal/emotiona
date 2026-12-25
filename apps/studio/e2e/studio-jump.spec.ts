@@ -329,3 +329,36 @@ test("guards shortcuts in fields, during composition, and behind overlays, then 
     inspector.getByRole("heading", { name: "Demo jewel" }),
   ).toBeVisible();
 });
+
+for (const width of [1440, 390])
+  test(`one Back undoes a jump across stages at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+    const jumpTo = async (query: string) => {
+      await page.keyboard.press("Control+k");
+      await search(page).fill(query);
+      await search(page).press("Enter");
+    };
+    const title = (name: string) =>
+      page.getByRole("heading", { level: 1, name, exact: true });
+    await openGame(page);
+    await jumpTo("game reels");
+    await expect(title("Reels")).toBeFocused();
+    await expect(page).toHaveURL(/studio-preview=game&studio-section=reels$/u);
+    await jumpTo("par sheet");
+    await expect(title("PAR sheet")).toBeFocused();
+    await expect(page).toHaveURL(
+      /studio-preview=export&studio-section=par-sheet$/u,
+    );
+
+    await page.goBack();
+    await expect(title("Reels")).toBeFocused();
+    await expect(page).toHaveURL(/studio-preview=game&studio-section=reels$/u);
+    await page.goBack();
+    await expect(title("Payout mix")).toBeFocused();
+    await expect(page).toHaveURL(/studio-preview=targets$/u);
+    await page.goForward();
+    await page.goForward();
+    await expect(title("PAR sheet")).toBeFocused();
+  });

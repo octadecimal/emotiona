@@ -488,12 +488,20 @@ test("requires explicit remapping and keeps edits out of the legacy workspace", 
     ).toBeDisabled();
     await inspector.getByRole("button", { name: "Apply changes" }).click();
     await closePhonePanelSheet(page);
+  } else {
+    // Overview comes before Symbols, and the name isn't applied yet.
+    await page.goBack();
+    await expect(
+      page.getByText(/^Apply or discard the unapplied .+ edit first\.$/u),
+    ).toBeVisible();
+    await expect(page).toHaveURL(/studio-section=symbols/u);
   }
-  await page.goBack();
+  // Holding the Back button picks Home, past the Overview entry.
+  await page.evaluate(() => window.history.go(-2));
   await expect(
     page.getByRole("heading", { name: "Your games", exact: true }),
   ).toBeVisible();
-  await page.goForward();
+  await page.evaluate(() => window.history.go(2));
   if (phone) await openUtilityPanel(page, "Inspector");
   await expect(inspector.getByLabel("Name", { exact: true })).toHaveValue(
     "Unapplied name",

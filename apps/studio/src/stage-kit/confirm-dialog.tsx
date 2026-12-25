@@ -1,6 +1,7 @@
 import * as AlertDialog from "@radix-ui/react-alert-dialog";
 import type { ReactNode } from "react";
 import { FieldError } from "./field-error";
+import { useDismissable } from "./dismissal";
 
 export interface ConfirmExtraAction {
   readonly label: string;
@@ -49,7 +50,7 @@ export function ConfirmDialog({
 }: ConfirmDialogProps) {
   return (
     <AlertDialog.Root
-      open={open}
+      open={useDismissable(open, onCancel)}
       onOpenChange={(nextOpen) => {
         if (!nextOpen && !pending) onCancel();
       }}

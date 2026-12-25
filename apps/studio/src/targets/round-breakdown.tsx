@@ -19,6 +19,7 @@ import type { TargetRound } from "../model/round-partitions";
 
 import { usePhoneLayout } from "../stage-kit/sticky-chrome";
 import { RoundInspectorPortal, type RoundInspector } from "./round-inspector";
+import { DraftPopover } from "../stage-kit/dismissal";
 
 type Breakdown = ReturnType<typeof partitionRounds>;
 type Payout = Breakdown["payouts"][number];
@@ -304,7 +305,7 @@ export function RoundBreakdown({
             )}
           </>
         ) : (
-          <Popover.Root>
+          <DraftPopover>
             <Popover.Trigger className="button button-secondary studio-round-filter">
               Filter seeds{tags.length > 0 ? ` (${tags.length})` : ""}
             </Popover.Trigger>
@@ -318,7 +319,7 @@ export function RoundBreakdown({
                 {filter}
               </Popover.Content>
             </Popover.Portal>
-          </Popover.Root>
+          </DraftPopover>
         )
       ) : (
         <details>

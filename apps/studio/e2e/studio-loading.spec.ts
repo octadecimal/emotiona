@@ -5,19 +5,27 @@ import type { Page } from "@playwright/test";
 import {
   launchTourFromTour,
   launchWelcomeLiveTour,
+  openTourPopover,
   welcomeLiveTourButton,
 } from "./tour-steps";
 import {
+  clickStudioHome,
   closePhonePanelSheet,
+  expandManageGame,
   gameMenuTrigger,
+  expectStageLoaded,
   isPhoneViewport,
   openAccountMenu,
+  openDraftMenu,
+  openPersonalLibrary,
+  openSavedHistory,
+  openShareDialog,
   openStage,
   playtestTrigger,
   saveDraft,
   undoDraft,
 } from "./studio-panels";
-import { openTargetShape } from "./targets-controls";
+import { openTargetShape, openTargetTool } from "./targets-controls";
 
 // Vite's development server has no production chunks, so these tests use the
 // built files that the API serves.
@@ -87,6 +95,8 @@ const button = (page: Page, name: string) =>
   page.getByRole("button", { name, exact: true });
 const stageHeading = (page: Page, name: string) =>
   page.getByRole("heading", { level: 1, name, exact: true });
+
+const homeHeading = (page: Page) => stageHeading(page, "Your games");
 
 async function openGame(page: Page) {
   await page.goto("/");
@@ -606,4 +616,348 @@ test("a tour looks the same whichever stylesheets came first", async ({
   await launchWelcomeLiveTour(page);
   await expect(button(page, "End tour").first()).toBeVisible();
   await expectStylesInAnyOrder(page, "Tour");
+});
+
+/** Holds the check for the open game's result until the test releases it. */
+async function holdResultCheck(page: Page) {
+  let release = () => {};
+  const released = new Promise<void>((resolve) => (release = resolve));
+  await page.route("**/api/generation/history*", async (route) => {
+    await released;
+    await route.continue();
+  });
+  return release;
+}
+
+/** Links to a section of the saved game that is open. */
+function sectionLink(page: Page, stage: string, section: string) {
+  const url = new URL(page.url());
+  url.searchParams.set("studio-preview", stage);
+  url.searchParams.set("studio-section", section);
+  return url.href;
+}
+
+const checking = (page: Page) =>
+  page.getByText("Checking the result", { exact: true });
+const lockNotice = (page: Page) => page.locator(".studio-shell-locked-notice");
+
+for (const [stage, slug, name, opened] of [
+  ["export", "package", "Package", "Readiness"],
+  ["analyze", "sessions", "Sessions", "Parameter sweep"],
+] as const)
+  test(`a ${name} link waits for the result check, then opens ${opened} without one`, async ({
+    page,
+  }) => {
+    await openGame(page);
+    await saveDraft(page);
+    const link = sectionLink(page, stage, slug);
+    const release = await holdResultCheck(page);
+    await page.goto(link);
+    await expect(stageHeading(page, name)).toBeVisible();
+    await expect(checking(page)).toHaveRole("status");
+    await expect(page.locator(".studio-result-loading")).toBeVisible();
+    await expect(page.locator(".ui-skeleton-row")).toHaveCount(4);
+    await expect(
+      page.locator(".studio-export-flow, .analysis-layout").first(),
+    ).toBeHidden();
+    await expect(page).toHaveURL(link);
+    release();
+    await expect(stageHeading(page, opened)).toBeVisible();
+    await expect(checking(page)).toHaveCount(0);
+    await expect(lockNotice(page)).toContainText(
+      "Generate or select a result first",
+    );
+    await expect(page).not.toHaveURL(new RegExp(`studio-section=${slug}`, "u"));
+  });
+
+test("Back works while a result check or a saved game is slow", async ({
+  page,
+}) => {
+  await openGame(page);
+  await saveDraft(page);
+  const release = await holdResultCheck(page);
+  await page.reload();
+  await expect(stageHeading(page, "Overview")).toBeVisible();
+  await openStage(page, "Analyze");
+  await expect(checking(page)).toBeAttached();
+  await page.goBack();
+  await expect(stageHeading(page, "Overview")).toBeFocused();
+  await expect(checking(page)).toHaveCount(0);
+  release();
+  await expect(page).toHaveURL(/studio-preview=game/u);
+
+  await openStage(page, "Targets");
+  await openStage(page, "Generate");
+  await clickStudioHome(page);
+  await expect(
+    page.getByRole("heading", { name: "Your games", exact: true }),
+  ).toBeVisible();
+  let load = () => {};
+  const loaded = new Promise<void>((resolve) => (load = resolve));
+  await page.route("**/api/games", async (route) => {
+    const body = route.request().postData() ?? "";
+    if (body.includes('"versionedDraft"')) await loaded;
+    await route.continue();
+  });
+  const requested = page.waitForRequest((request) =>
+    (request.postData() ?? "").includes('"versionedDraft"'),
+  );
+  await page.goBack();
+  await expect(page).toHaveURL(/studio-preview=targets/u);
+  await requested;
+  await page.goBack();
+  await expect(page).toHaveURL(/studio-preview=game/u);
+  load();
+  await expect(stageHeading(page, "Overview")).toBeVisible();
+  await expect(page).toHaveURL(/studio-preview=game/u);
+});
+
+/** What is open over the page. A hidden stage can keep a closed dialog's nodes. */
+const shownLayers = (page: Page) =>
+  page
+    .locator(
+      '[role="dialog"], [role="alertdialog"], [role="tooltip"], [data-radix-popper-content-wrapper]',
+    )
+    .filter({ visible: true });
+
+// Development builds run effects twice, which hides focus that a closing dialog
+// takes back, so these need the built files.
+test("Back and Forward close everything over a section and move focus on", async ({
+  page,
+}) => {
+  test.setTimeout(240_000);
+  const phone = isPhoneViewport(page);
+  const manage = async (name: string) => {
+    const menu = await openDraftMenu(page);
+    if (phone) await expandManageGame(menu);
+    await menu.getByRole("button", { name, exact: true }).click();
+  };
+  const layers: [string, () => Promise<unknown>][] = [
+    ["Jump to", () => page.keyboard.press("Control+k")],
+    ["Keyboard shortcuts", () => page.keyboard.press("?")],
+    [phone ? "More" : "Game menu", () => openDraftMenu(page)],
+    ["Share", () => openShareDialog(page)],
+    ["Saved history", () => openSavedHistory(page, "Draft steps")],
+    ["Personal library", () => openPersonalLibrary(page)],
+    ["Rename", () => manage("Rename")],
+    ["Delete", () => manage("Delete permanently")],
+    [
+      "Preferences",
+      async () => {
+        const menu = await openDraftMenu(page);
+        await menu
+          .getByRole("button", { name: "Preferences", exact: true })
+          .click();
+      },
+    ],
+    ["Tour", () => openTourPopover(page)],
+    ["Tools", () => button(page, "Tools").click()],
+    ["Synthesis", () => openTargetTool(page, "Synthesize matching game")],
+    ["Maximum return", () => openTargetTool(page, "Maximum return policy")],
+    ["Free Spins example", () => openTargetTool(page, "Free Spins example")],
+    ["Volatility", () => button(page, phone ? "Change" : "Custom").click()],
+    ...(phone
+      ? []
+      : [
+          [
+            "Rail tooltip",
+            async () => {
+              const collapse = button(page, "Collapse rail");
+              if (await collapse.isVisible()) await collapse.click();
+              await page.mouse.move(700, 400);
+              await page
+                .getByRole("navigation", { name: "Studio stages" })
+                .getByRole("button", { name: /^Generate/u })
+                .hover();
+            },
+          ] as [string, () => Promise<unknown>],
+        ]),
+    // On phones this opens More.
+    ["Account menu", () => openAccountMenu(page)],
+  ];
+  const open = shownLayers(page);
+  await openGame(page);
+  await saveDraft(page);
+  await openStage(page, "Targets");
+  await expectStageLoaded(page);
+  for (const [name, show] of layers)
+    await test.step(name, async () => {
+      await show();
+      await expect(open.first()).toBeVisible();
+      await page.goBack();
+      await expect(stageHeading(page, "Overview")).toBeFocused();
+      await expect(open).toHaveCount(0);
+      await page.goForward();
+      await expect(stageHeading(page, "Payout mix")).toBeFocused();
+      await expect(open).toHaveCount(0);
+
+      await show();
+      await expect(open.first()).toBeVisible();
+      await page.evaluate(() => window.history.go(-2));
+      await expect(homeHeading(page)).toBeFocused();
+      await expect(open).toHaveCount(0);
+      await page.evaluate(() => window.history.go(2));
+      await expect(stageHeading(page, "Payout mix")).toBeFocused();
+      await expect(open).toHaveCount(0);
+    });
+
+  if (!phone) return;
+  // Playtest itself is still open after Home, without its menu.
+  await playtestTrigger(page).click();
+  await button(page, "Auto").click();
+  await expect(open.first()).toBeVisible();
+  await page.evaluate(() => window.history.go(-2));
+  await expect(homeHeading(page)).toBeFocused();
+  await expect(open).toHaveCount(0);
+  await page.evaluate(() => window.history.go(2));
+  await expect(button(page, "Auto")).toBeVisible();
+  await expect(open).toHaveCount(0);
+});
+
+test("Back to Home closes the menu over an unapplied edit, and keeps the edit", async ({
+  page,
+}) => {
+  await openGame(page);
+  await page
+    .getByRole("group", { name: "Game views" })
+    .getByRole("button", { name: "Win rules", exact: true })
+    .click();
+  const resolution = page.getByLabel("Award resolution");
+  await expect(resolution).not.toHaveValue("highest");
+  await resolution.selectOption("highest");
+  await openDraftMenu(page);
+  await page.evaluate(() => window.history.go(-2));
+  await expect(homeHeading(page)).toBeFocused();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await button(page, "Reopen draft").click();
+  await expect(resolution).toHaveValue("highest");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
+test("Discard and open puts focus on the new draft’s heading", async ({
+  page,
+}) => {
+  await openGame(page);
+  await editDraft(page);
+  await page.evaluate(() => window.history.go(-2));
+  await button(page, "Start 5×3 Lines").click();
+  const ask = page.getByRole("alertdialog");
+  await button(page, "Discard and open").click();
+  await expect(ask).toHaveCount(0);
+  await expect(stageHeading(page, "Overview")).toBeFocused();
+});
+
+test.describe("with a result", () => {
+  test.use({ storageState: { cookies: [], origins: [] } });
+
+  test("section links open once the check ends, and Export starts on Readiness", async ({
+    page,
+    isMobile,
+  }) => {
+    test.setTimeout(180_000);
+    await page.goto("/");
+    await page
+      .getByLabel("Username")
+      .fill(isMobile ? "section-links-phone" : "section-links-desktop");
+    await page.getByLabel("Password").fill("test");
+    await button(page, "Sign in").click();
+    await expect(
+      page.getByRole("heading", { name: "Your games", exact: true }),
+    ).toBeVisible();
+    await openGame(page);
+    await saveDraft(page);
+    await openStage(page, "Generate");
+    const start = button(page, "Start search");
+    const budget = button(page, "Budget").first();
+    await expect(start.or(budget).first()).toBeVisible();
+    if (!(await start.isVisible())) await budget.click();
+    await start.click();
+    await closePhonePanelSheet(page);
+    const result = page
+      .getByRole("region", { name: "Saved results" })
+      .locator("li[data-run-id] button[aria-pressed]")
+      .first();
+    await expect(result).toBeVisible({ timeout: 60_000 });
+    if ((await result.getAttribute("aria-pressed")) !== "true")
+      await result.click();
+    await expect(result).toHaveAttribute("aria-pressed", "true");
+
+    for (const [stage, slug, name] of [
+      ["analyze", "sessions", "Sessions"],
+      ["export", "package", "Package"],
+    ] as const) {
+      const link = sectionLink(page, stage, slug);
+      const release = await holdResultCheck(page);
+      await page.goto(link);
+      await expect(checking(page)).toBeAttached();
+      release();
+      await expect(checking(page)).toHaveCount(0);
+      await expect(stageHeading(page, name)).toBeVisible();
+      await expect(page).toHaveURL(link);
+      await expect(lockNotice(page)).toHaveCount(0);
+      await page.unroute("**/api/generation/history*");
+    }
+    await expect(page.getByLabel("Generation run")).not.toHaveValue("");
+
+    for (const open of [
+      () => openStage(page, "Export"),
+      () => button(page, "Review for export").first().click(),
+      async () => {
+        await page.keyboard.press("g");
+        await page.keyboard.press("6");
+      },
+    ]) {
+      await openStage(page, "Analyze");
+      await expect(button(page, "Review for export").first()).toBeVisible();
+      await open();
+      await expect(stageHeading(page, "Readiness")).toBeVisible();
+      await expect(page).toHaveURL(/studio-preview=export(?!.*section)/u);
+      await button(page, "Package").click();
+      await expect(stageHeading(page, "Package")).toBeVisible();
+    }
+    await openStage(page, "Game");
+    await page.goBack();
+    await expect(stageHeading(page, "Package")).toBeVisible();
+    await page.goBack();
+    await expect(stageHeading(page, "Readiness")).toBeVisible();
+
+    const phone = isPhoneViewport(page);
+    const layers = shownLayers(page);
+    const closesOnBack = async (name: string, open: () => Promise<unknown>) =>
+      test.step(name, async () => {
+        const place = page.url();
+        await expect(layers).toHaveCount(0);
+        await open();
+        await expect(layers.first()).toBeVisible();
+        await page.goBack();
+        await expect(page).not.toHaveURL(place);
+        await expect(page.getByRole("heading", { level: 1 })).toBeFocused();
+        await expect(layers).toHaveCount(0);
+        await page.goForward();
+        await expect(page).toHaveURL(place);
+        await expect(page.getByRole("heading", { level: 1 })).toBeFocused();
+        await expect(layers).toHaveCount(0);
+      });
+    if (phone)
+      await closesOnBack("Readiness evidence", () =>
+        page.locator("summary[aria-haspopup='dialog']").first().click(),
+      );
+    await button(page, "Round replay").click();
+    await expect(stageHeading(page, "Round replay")).toBeVisible();
+    await closesOnBack("Round picker", () =>
+      page.getByRole("button", { name: /^Round #/u }).click(),
+    );
+    if (!phone) return;
+    await page.goto(sectionLink(page, "analyze", "sessions"));
+    await expect(stageHeading(page, "Sessions")).toBeVisible();
+    await openStage(page, "Generate");
+    await openStage(page, "Analyze");
+    await button(page, "Run sample").click();
+    await closesOnBack("Sample setup", () =>
+      page
+        .getByRole("region", { name: "Sessions", exact: true })
+        .getByRole("button", { name: "Edit", exact: true })
+        .click(),
+    );
+  });
 });

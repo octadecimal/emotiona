@@ -3,6 +3,7 @@ import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { mockOwnedGames } from "./home-games";
 import {
+  clickStudioHome,
   confirmCandidatePayoutWarning,
   isPhoneViewport,
 } from "./studio-panels";
@@ -1619,6 +1620,49 @@ test("leaves the address, history and draft as they were after a tour started fr
   await expect(page.locator("[data-tour-sandbox]")).toHaveCount(0);
   await expect(heading).toBeVisible();
   expect(await state()).toEqual(before);
+});
+
+test("Back in a tour returns to the entry the tour covered", async ({
+  page,
+  isMobile,
+}) => {
+  await signInTourMember(page, isMobile);
+  const sandbox = page.locator('[data-tour-sandbox="true"]');
+  const title = (name: string) =>
+    page.getByRole("heading", { level: 1, name, exact: true });
+  const place = () =>
+    page.evaluate(() => [window.location.href, window.history.length]);
+
+  // From Home, with an earlier entry for Back to reach.
+  await page.getByRole("button", { name: "Start 5×3 Lines" }).click();
+  await expect(title("Overview")).toBeVisible();
+  await clickStudioHome(page);
+  await expect(title("Your games")).toBeVisible();
+  await launchWelcomeLiveTour(page);
+  await expect(sandbox).toBeVisible();
+  const home = await place();
+  await page.goBack();
+  await expect(sandbox).toHaveCount(0);
+  await expect(title("Your games")).toBeVisible();
+  await expect.poll(place).toEqual(home);
+
+  await page.getByRole("button", { name: "Start 5×3 Lines" }).click();
+  await page
+    .getByRole("group", { name: "Game views" })
+    .getByRole("button", { name: "Reels", exact: true })
+    .click();
+  await expect(title("Reels")).toBeVisible();
+  const draft = await place();
+  await openTourFromTour(page, /^Start live tour/u);
+  await expect(sandbox).toBeVisible();
+  await page.goBack();
+  await expect(sandbox).toHaveCount(0);
+  await expect(title("Reels")).toBeVisible();
+  await expect.poll(place).toEqual(draft);
+  await page.goBack();
+  await expect(title("Overview")).toBeVisible();
+  await page.goBack();
+  await expect(title("Your games")).toBeVisible();
 });
 
 test("shows a card for the Results tour started straight from a draft", async ({

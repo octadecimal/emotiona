@@ -5,7 +5,9 @@ import type { ComponentType, ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createDraftRuns, DraftRunsProvider } from "../runs/draft-runs";
 import type { SavedGenerationRun } from "../runs/selection";
+import { sectionChangeIsAutomatic } from "../model/automatic-section";
 import { createStudioDraft } from "../model/draft";
+import { exportView } from "../model/export-view";
 import { decodeLinesDraft } from "../model/lines-draft";
 import type { LinesDraft } from "../model/lines-draft";
 import { orchardLines } from "../model/lines-starter";
@@ -1101,6 +1103,44 @@ describe("Export single right-rail, Readiness split, Package cards, and SVG Roun
     expect(
       screen.getByRole("complementary", { name: "Export settings" }),
     ).toBeVisible();
+  });
+
+  it("keeps its section for another stage and marks a changed result’s as automatic", () => {
+    const draft = createStudioDraft(
+      decodeLinesDraft(orchardLines),
+      decodeLinesDraft,
+      "base",
+    );
+    const view = exportView(draft);
+    const show = (stage: Stage, id: string) => {
+      mocks.selection = {
+        owner: "test",
+        current: { ...sampleRun, id: id.repeat(32) },
+        report: null,
+        saved: [],
+        select: vi.fn(),
+        remember: vi.fn(),
+      };
+      return (
+        <Export
+          draft={draft}
+          stage={stage}
+          available={[]}
+          inspect={vi.fn()}
+          openStage={vi.fn()}
+        />
+      );
+    };
+    const { rerender } = render(show("export", "1"));
+    act(() => view.set("Package"));
+    rerender(show("game", "1"));
+    rerender(show("export", "1"));
+    expect(view.get()).toBe("Package");
+    const automatic: boolean[] = [];
+    view.subscribe(() => automatic.push(sectionChangeIsAutomatic()));
+    rerender(show("export", "2"));
+    expect(view.get()).toBe("Readiness");
+    expect(automatic).toEqual([true]);
   });
 
   it("links to the offline verifier from draft and reviewed-run Export", async () => {

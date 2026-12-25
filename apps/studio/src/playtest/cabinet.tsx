@@ -25,6 +25,7 @@ import {
   type OutcomeChip,
 } from "./choreography";
 import { cabinetGeometry, type MotionBeatKind } from "./motion";
+import { DraftPopover } from "../stage-kit/dismissal";
 
 export type PlaytestSpeed = 1 | 2 | 0;
 export type CabinetMode = "base" | "feature" | "cascade" | "hold-spin";
@@ -449,7 +450,7 @@ export const LiveMathCabinet = memo(function LiveMathCabinet({
           Stop ({autoRemaining})
         </button>
       ) : phone ? (
-        <Popover.Root>
+        <DraftPopover>
           <Popover.Trigger
             className="button button-secondary"
             data-tour="playtest-auto-menu"
@@ -473,7 +474,7 @@ export const LiveMathCabinet = memo(function LiveMathCabinet({
           >
             {presets}
           </Popover.Content>
-        </Popover.Root>
+        </DraftPopover>
       ) : (
         <div className="ui-segments">{presets}</div>
       )}
@@ -680,7 +681,7 @@ export const LiveMathCabinet = memo(function LiveMathCabinet({
       {phone && (
         <div className="pt-tools">
           {playback}
-          <Popover.Root>
+          <DraftPopover>
             <Popover.Trigger
               className="button button-secondary button-icon"
               title="Stop rules and seed"
@@ -705,7 +706,7 @@ export const LiveMathCabinet = memo(function LiveMathCabinet({
               {rules}
               <Popover.Close asChild>{newSeed}</Popover.Close>
             </Popover.Content>
-          </Popover.Root>
+          </DraftPopover>
         </div>
       )}
     </>

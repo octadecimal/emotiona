@@ -2380,6 +2380,9 @@ button.studio-shell-ptop-mark:hover {
 .studio-view-loading {
   color: var(--color-secondary);
 }
+.studio-result-loading {
+  padding-inline: var(--space-16);
+}
 
 /* The control that raises this alert is in the sticky header, so keep the alert
    in view at any scroll position, below the sticky connection strip when shown. */

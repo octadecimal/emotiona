@@ -1,4 +1,11 @@
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import {
+  use,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import type { FormEvent } from "react";
 import {
   GamesError,
@@ -15,6 +22,8 @@ import {
 } from "../../model/theme-kit";
 import { useGameDeleted } from "../../runs/draft-runs";
 import { copyReferencedAssetsOrStrip } from "../../stage-kit/asset-client";
+import { DraftLayers } from "../../stage-kit/dismissal";
+import { showToast } from "../../stage-kit/toast";
 import type { PreviewHistoryProps } from "../host";
 import {
   clearSavedDraftStorage,
@@ -72,6 +81,34 @@ export function useDraftSaves({
   } | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [dialogError, setDialogError] = useState("");
+  const { dismissals } = use(DraftLayers);
+  const latestDismissals = useRef<number | null>(dismissals);
+  useLayoutEffect(() => {
+    latestDismissals.current = dismissals;
+    return () => {
+      latestDismissals.current = null;
+    };
+  }, [dismissals]);
+  /** Tells whether Back or Forward has moved on since this was called. */
+  function watchDismissal() {
+    const started = latestDismissals.current;
+    return () => latestDismissals.current !== started;
+  }
+  /** Says what failed, in a toast if Back or Forward closed its dialog. */
+  function watchFailure(action: string) {
+    const movedOn = watchDismissal();
+    return (reason: string, inDialog = false) => {
+      const late = movedOn();
+      if (inDialog && !late) setDialogError(reason);
+      else setError(reason);
+      if (late)
+        showToast({
+          status: "attention",
+          message: `${action} didn’t finish. ${reason}`,
+          durationMs: 0,
+        });
+    };
+  }
   const gameId = saved?.id;
   const saveRetry = useRef<{
     id: string;
@@ -164,11 +201,14 @@ export function useDraftSaves({
   }
 
   async function runWork(work: () => Promise<void>) {
+    const fail = watchFailure("Your last request");
     try {
       await work();
     } catch (err) {
       handleCrossTabLifecycleError(err);
-      setError(message(err));
+      // The header already says when a save needs another try.
+      if (work === save) setError(message(err));
+      else fail(message(err));
     } finally {
       busyRef.current = false;
       setBusy(false);
@@ -327,6 +367,7 @@ export function useDraftSaves({
   async function beginArchiveFlow() {
     if (!gameId || !saved || pending) return;
     draft.finishEdit();
+    const movedOn = watchDismissal();
     const isDirtyNow = draft.dirty.get();
     await doWork(async () => {
       let detail;
@@ -342,6 +383,8 @@ export function useDraftSaves({
       const isPublic =
         detail.access === "owner" && detail.visibility === "public";
       if (isDirtyNow || isPublic) {
+        // Moving on cancels the question, also before it is asked.
+        if (movedOn()) return;
         setDialogError("");
         setArchivePrompt({ dirty: isDirtyNow, isPublic });
         return;
@@ -356,6 +399,7 @@ export function useDraftSaves({
   async function confirmArchive(saveFirst: boolean) {
     if (!gameId || !saved) return;
     if (busyRef.current) return;
+    const fail = watchFailure("Archiving");
     busyRef.current = true;
     setBusy(true);
     setDialogError("");
@@ -371,8 +415,9 @@ export function useDraftSaves({
         }
         await save();
         if (draft.dirty.get() || draft.pending.get()) {
-          setDialogError(
+          fail(
             "Edits changed while saving. Save your latest changes before archiving.",
+            true,
           );
           return;
         }
@@ -388,9 +433,9 @@ export function useDraftSaves({
         (err instanceof GamesError && err.code === "game_revision_conflict")
       ) {
         setArchivePrompt(null);
-        setError(message(err));
+        fail(message(err));
       } else {
-        setDialogError(message(err));
+        fail(message(err), true);
       }
     } finally {
       busyRef.current = false;
@@ -401,6 +446,7 @@ export function useDraftSaves({
   async function confirmRename(nextTitle: string) {
     if (!gameId || !saved) return;
     if (busyRef.current) return;
+    const fail = watchFailure("Renaming");
     busyRef.current = true;
     setBusy(true);
     setDialogError("");
@@ -420,9 +466,9 @@ export function useDraftSaves({
     } catch (err) {
       if (handleCrossTabLifecycleError(err)) {
         setRenameOpen(false);
-        setError(message(err));
+        fail(message(err));
       } else {
-        setDialogError(message(err));
+        fail(message(err), true);
       }
     } finally {
       busyRef.current = false;
@@ -433,6 +479,7 @@ export function useDraftSaves({
   async function confirmDelete() {
     if (!gameId) return;
     if (busyRef.current) return;
+    const fail = watchFailure("Deleting");
     busyRef.current = true;
     setBusy(true);
     setDialogError("");
@@ -450,7 +497,7 @@ export function useDraftSaves({
         setDeleteOpen(false);
         close();
       } else {
-        setDialogError(message(err));
+        fail(message(err), true);
       }
     } finally {
       busyRef.current = false;
