@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
-import { launchTourFromHelp } from "./tour-steps";
+import { launchTourFromTour } from "./tour-steps";
 
 test.use({ storageState: { cookies: [], origins: [] } });
 
@@ -261,7 +261,7 @@ test("sign-out from an account page opened in a tour confirms the personal draft
     await expect(sheet).toHaveCount(0);
   }
 
-  await launchTourFromHelp(page, /^Targets/u);
+  await launchTourFromTour(page, "Targets tour");
   const sandbox = page.locator('[data-tour-sandbox="true"]');
   await expect(sandbox).toBeVisible();
   await sandbox

@@ -171,6 +171,7 @@ export function DesktopTopBar<Draft>({
   source,
   registry,
   stage,
+  activeSectionId,
   sandbox,
   pending,
   estimatesStale,
@@ -200,6 +201,7 @@ export function DesktopTopBar<Draft>({
   source: StudioSource;
   registry: StudioRegistry<Draft>;
   stage: Stage | undefined;
+  activeSectionId: string;
   sandbox: boolean;
   pending: boolean;
   estimatesStale: boolean;
@@ -326,6 +328,7 @@ export function DesktopTopBar<Draft>({
       {stage && registry.contextualHelp && (
         <WorkflowHelp
           stage={stage}
+          activeSectionId={activeSectionId}
           phone={false}
           pendingBlocked={!sandbox && pending}
           pendingMessage={pendingTourBlockedMessage(pendingEdit)}

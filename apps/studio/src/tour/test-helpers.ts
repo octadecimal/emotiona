@@ -34,39 +34,31 @@ export async function clickWelcomeLiveTour(
   await user.click(getWelcomeLiveTourButton(root));
 }
 
-export async function openHelpTourPopover(
-  user: UserEvent,
-): Promise<HTMLElement> {
-  await user.click(screen.getByRole("button", { name: "Help" }));
-  return screen.getByRole("dialog", { name: "Live tour" });
+export async function openTourPopover(user: UserEvent): Promise<HTMLElement> {
+  await user.click(screen.getByRole("button", { name: "Tour" }));
+  return screen.getByRole("dialog", { name: "Tour" });
 }
 
-export async function launchTourFromHelp(
+/** Starts a stage or section tour, such as "Game tour", from All tours. */
+export async function launchTourFromTour(
   user: UserEvent,
-  buttonName: string | RegExp,
-  options?: { readonly expand?: string },
+  buttonName: string,
 ): Promise<void> {
-  const popover = await openHelpTourPopover(user);
-  if (options?.expand !== undefined) {
-    const toggle = within(popover).getByRole("button", {
-      name: options.expand,
-    });
-    if (toggle.getAttribute("aria-expanded") !== "true") {
-      await user.click(toggle);
-    }
-  }
-  await user.click(within(popover).getByRole("button", { name: buttonName }));
+  const popover = await openTourPopover(user);
+  await user.click(within(popover).getByRole("button", { name: "All tours" }));
+  const list = within(popover).getByRole("list", { name: "All tours" });
+  await user.click(
+    within(list).getByRole("button", {
+      name: new RegExp(`^${buttonName}( Current)?$`, "u"),
+    }),
+  );
 }
 
-export async function launchLiveTourFromHelp(user: UserEvent): Promise<void> {
-  const popover = await openHelpTourPopover(user);
-  const button = popover.querySelector<HTMLButtonElement>(
-    "button.studio-help-quick-btn",
+export async function launchLiveTourFromTour(user: UserEvent): Promise<void> {
+  const popover = await openTourPopover(user);
+  await user.click(
+    within(popover).getByRole("button", {
+      name: /^(Start|Restart) live tour/u,
+    }),
   );
-  if (!button) {
-    throw new Error(
-      "Help live tour launcher (button.studio-help-quick-btn) was not found.",
-    );
-  }
-  await user.click(button);
 }

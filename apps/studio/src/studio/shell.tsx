@@ -1055,6 +1055,7 @@ export function StudioShell<Draft>({
             source={source}
             registry={registry}
             stage={stage}
+            activeSectionId={activeSectionId}
             sandbox={sandbox}
             pending={pending}
             estimatesStale={estimatesStale}
@@ -1452,6 +1453,7 @@ export function StudioShell<Draft>({
       {phone && stage && registry.contextualHelp && (
         <WorkflowHelp
           stage={stage}
+          activeSectionId={activeSectionId}
           phone
           open={helpOpen}
           onOpenChange={setHelpOpen}
@@ -1558,7 +1560,13 @@ export function StudioShell<Draft>({
         name: source.name,
         saveLabel,
         saveAttention,
-        stage,
+        ...(!sandbox &&
+          pending && {
+            tourBlockedMessage: pendingTourBlockedMessage(
+              pendingEdit,
+              "Go back to Studio, then ",
+            ),
+          }),
         openJump: (trigger, onBack) =>
           openShortcutDialog("jump", trigger, onBack),
         onRequestSignOut: requestSignOut,

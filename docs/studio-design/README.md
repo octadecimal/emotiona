@@ -52,7 +52,7 @@ The [Studio redesign](../plans/studio-redesign.md#supersedes) replaces these dec
 - **Playtest:** It loses its own header and uses the shell.
 - **Analyze (13, 14):** Series take the range’s hue instead of violet, amber and mint. The grouped section list moves into the rail.
 - **Export (15) and verifier:** Export still opens on Readiness, and the download and its options move there from Package. The verifier result becomes five sections.
-- **Preferences, Help and version:** They open from the game menu, account menu and the phone’s More sheet.
+- **Preferences, Tour and version:** Preferences and the version open from the game menu, account menu and the phone’s More sheet. Tour is its own button in the desktop top bar and the phone account bar, and a row in More.
 
 ## Design handoff
 
