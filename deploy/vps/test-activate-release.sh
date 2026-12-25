@@ -1533,6 +1533,17 @@ case_install_file_uses_no_target_directory() {
 
 SECRET_LINE_RE='^EMOTIONA_KEY_ENCRYPTION_SECRET=[0-9a-f]{64}$'
 secret_of() { sed -n 's/^EMOTIONA_KEY_ENCRYPTION_SECRET=//p' "$1"; }
+# Files the pre-flight must refuse, as "<line> <printf format>": systemd would log
+# part of the file, drop it all, or read a later line as part of an earlier value.
+SECRETS_REFUSED=(
+  '2 GOOD=1\nMY-NAME=hush\n' '2 GOOD=1\nexport NAME=hush\n' '1 1NAME=hush\n' '1 hush\n' '1 =hush\n'
+  '1 # note\rMY-NAME=hush\nGOOD=1\n' '1 # note\rGOOD=1\rMY-NAME=hush\r' '1 GOOD=1\rMY-NAME=hush\n'
+  '1 # hush\r\nGOOD=1\r\n' '2 # note\nGOOD=hush\r\n' '2 GOOD=1\n\r\n# hush\n'
+  '2 GOOD=1\nOTHER="hush\nLATER=1\n' "2 GOOD=1\\nOTHER='hush\\nLATER=1\\n" "1 OTHER=abc'hush\\nLATER=1\\n" '1 OTHER="hush"\n'
+  '1 OTHER=hush\\\nLATER=1\n' '1 OTHER=hu\\sh\n' '1 # hush\\\nLATER=1\n'
+  '1 OTHER=hush\001\n' '1 OTHER=hush\377\n' '1 OTHER=hush\303\251\n' '1 OTHER=hush\000\n' '2 GOOD=1\n# hush\000\n'
+  '1 \357\273\277OTHER=hush\n' '1 OTHER = hush\n' '1 OTHER=hush hush\n' '1  OTHER=hush\n' '3 GOOD=1\n\nMY-NAME=hush'
+)
 secrets_leftovers() { find "$1" -mindepth 1 -maxdepth 1 -name '*secrets.env*' ! -name secrets.env; }
 
 # Without root nothing can really change owner. These stubs record the owner that
@@ -1598,6 +1609,8 @@ EOF
     check "umask $mask: secrets differ between installs" test "$(secret_of "$file")" != "${before:-}"
     before=$(secret_of "$file")
   done
+  run_fake_installer
+  check "the next run finds nothing wrong with the new file" bash -c '! grep -q "^note:.*secrets" "$1"' _ "$CASE/install.out"
 }
 
 # Another run keeps every byte: unknown names, comments, order, spacing and a last
@@ -1609,9 +1622,9 @@ case_installer_keeps_secrets_file() {
   run_fake_installer
   check "the first install succeeds" test "$?" -eq 0
   {
-    printf '# written by hand\n\nEMOTIONA_LATER="a value"  \n'
+    printf '# written by hand, it'"'"'s "fine"\n\nEMOTIONA_LATER=http://100.64.0.1:8787/a?b=c#d\n\n\n'
     sed '/^#/d' "$file"
-    printf '; end\nEMOTIONA_LAST=x'
+    printf '#\nEMOTIONA_EMPTY=\n#end\nEMOTIONA_LAST=x'
   } >"$CASE/edited"
   cat "$CASE/edited" >"$file"
   before=$(stat -c '%i %a %y' "$file")
@@ -1819,9 +1832,31 @@ case_installer_notes_a_missing_secret() {
       grep -q "^note: $file has no usable EMOTIONA_KEY_ENCRYPTION_SECRET" "$CASE/install.out"
     check "'$content': no value is shown" bash -c '! grep -Eq "leave-me|oops|0000000" "$1"' _ "$CASE/install.out"
   done
-  printf 'EMOTIONA_KEY_ENCRYPTION_SECRET=%s\r\n' "$good" >"$file"
-  run_fake_installer
-  check "a Windows line ending is fine, as it is for systemd" bash -c '! grep -q "^note:.*usable" "$1"' _ "$CASE/install.out"
+}
+
+# A hand edit that the pre-flight would refuse is noted here, before the next deploy.
+case_installer_notes_a_refused_line() {
+  setup secrets-refused
+  local file=$CASE/fake/etc/emotiona/secrets.env spec format
+  prepare_secrets_installer
+  run_fake_installer # creates the file as root's, so no note about its owner follows
+  for spec in "${SECRETS_REFUSED[@]}"; do
+    format=${spec#* }
+    # shellcheck disable=SC2059
+    printf "$format" >"$file"
+    cp "$file" "$CASE/before"
+    chmod 0600 "$file"
+    run_fake_installer
+    check "$format: the installer succeeds" test "$?" -eq 0
+    check "$format: the file is as it was" cmp "$CASE/before" "$file"
+    check "$format: one note names the line" eq "$(grep '^note:.*secrets' "$CASE/install.out" | cut -d';' -f1)" \
+      "note: line ${spec%% *} of $file is not allowed, so the next activation will fail"
+    check "$format: the text is not shown" bash -c '! grep -qa hush "$1"' _ "$CASE/install.out"
+  done
+  # The pre-flight applies the same rule: one function, copied word for word.
+  check "both scripts hold the rule" grep -q '^bad_secrets_line()' "$INSTALL"
+  check "the rule is the same in both scripts" diff \
+    <(sed -n '/^bad_secrets_line()/,/^}/p' "$INSTALL") <(sed -n '/^bad_secrets_line()/,/^}/p' "$HERE/activate-release.sh")
 }
 
 # ---- pre-flight cases ---------------------------------------------------------
@@ -2049,7 +2084,7 @@ case_preflight_loads_secrets() {
   secret=$(printf '%064x' 3735928559)
   build_release "$CASE/r1.tgz" 1 ok
   build_release "$CASE/r2.tgz" 2 crash
-  printf '# note\n\nEMOTIONA_KEY_ENCRYPTION_SECRET=%s\nEMOTIONA_DATA_DIR=/wrong\nEMOTIONA_RELEASE=wrong' \
+  printf '# it'"'"'s a "note"\n\nEMOTIONA_LATER=http://100.64.0.1:8787/a?b=c#d\nEMOTIONA_KEY_ENCRYPTION_SECRET=%s\nEMOTIONA_DATA_DIR=/wrong\nEMOTIONA_RELEASE=wrong' \
     "$secret" >"$EMOTIONA_SECRETS_FILE"
   run_activate "$(id_for 1)" "$CASE/r1.tgz"
   check "release 1 activates (got $RC: $ERR)" eq "$RC" 0
@@ -2065,28 +2100,29 @@ case_preflight_loads_secrets() {
 
 case_dev_preflight_loads_secrets() { case_preflight_loads_secrets emotiona-dev; }
 
-# systemd logs the full text of a line it cannot use, and a failed pre-flight prints
+# systemd can log the text of a file it cannot use, and a failed pre-flight prints
 # that log into CI's public output. So such a file is refused before systemd reads it.
 case_preflight_refuses_unreadable_secrets() {
   setup pbadsecrets
-  local spec line
+  local spec format
   build_release "$CASE/r1.tgz" 1 ok
   build_release "$CASE/r2.tgz" 2 ok
   run_activate "$(id_for 1)" "$CASE/r1.tgz"
   check "release 1 activates (got $RC: $ERR)" eq "$RC" 0
   rm -f "$STUB_STATE/preflight-args"
-  for spec in 'MY-NAME=hush' 'export NAME=hush' '1NAME=hush' 'hush' '=hush' $'NAME=hush\x01' $'NAME=hush\xff' $'NAME=a\rMY-NAME=hush'; do
-    line=$(printf '%q' "$spec")
-    printf '# first\nGOOD=1\n%s\n' "$spec" >"$EMOTIONA_SECRETS_FILE"
-    capture_state
+  capture_state
+  for spec in "${SECRETS_REFUSED[@]}"; do
+    format=${spec#* }
+    # shellcheck disable=SC2059
+    printf "$format" >"$EMOTIONA_SECRETS_FILE"
     run_activate "$(id_for 2)" "$CASE/r2.tgz"
-    check "$line: exit 1 (got $RC: $ERR)" eq "$RC" 1
-    check "$line: the reason names the line" grep -qxF \
-      "pre-flight of $(id_for 2) failed: line 3 of $EMOTIONA_SECRETS_FILE is not NAME=value; nothing changed" <<<"$ERR"
-    check "$line: the text is not shown" bash -c '! grep -qa hush <<<"$1"' _ "$OUT$ERR"
-    check "$line: systemd-run never ran" test ! -e "$STUB_STATE/preflight-args"
-    check_untouched "$(sha_for 1)"
+    check "$format: exit 1 (got $RC)" eq "$RC" 1
+    check "$format: the reason names the line and the fix" grep -Eq \
+      "^pre-flight of $(id_for 2) failed: line ${spec%% *} of $EMOTIONA_SECRETS_FILE is not allowed; use NAME=value .*; nothing changed$" <<<"$ERR"
+    check "$format: the text is not shown" bash -c '! grep -qa hush <<<"$1"' _ "$OUT$ERR"
+    check "$format: systemd-run never ran" test ! -e "$STUB_STATE/preflight-args"
   done
+  check_untouched "$(sha_for 1)"
   chmod 0000 "$EMOTIONA_SECRETS_FILE"
   capture_state
   run_activate "$(id_for 2)" "$CASE/r2.tgz"
@@ -2702,6 +2738,7 @@ CASES=(
   case_installer_never_writes_a_bad_secret
   case_installers_at_once_make_one_secret
   case_installer_notes_a_missing_secret
+  case_installer_notes_a_refused_line
   case_install_file_uses_no_target_directory
   case_install_helpers_fail_loudly
   case_install_manifest

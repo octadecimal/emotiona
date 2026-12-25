@@ -130,10 +130,19 @@ Each service reads only its own file. Never copy one to the other.
 The service and the pre-flight read the file when they start, before `env` and `release.env`, so a line in it cannot change a setting from those files.
 A new or edited file takes effect at the next activation, or after `sudo systemctl restart emotiona.service`.
 
-**Editing.** Add other secrets by hand as root, each on one line as `NAME=value`.
-Names use letters, digits and underscores, and values use plain ASCII. Lines starting with `#` are comments.
-systemd writes a line it can't use to the journal in full, and a failed pre-flight prints that journal in CI, which is public.
-So the pre-flight refuses a file with such a line. It names the line number, does not show the text, and changes nothing.
+**Editing.** Add other secrets by hand as root. Only these lines are allowed:
+
+- `NAME=value`, with letters, digits and underscores in the name, and no space or quote in the value. A space beside the `=` is not allowed either.
+- a comment that starts with `#`
+- an empty line
+
+The whole file is plain ASCII, with no backslash and no Windows line ends.
+systemd reads more than this, but it can take the following lines, the secret included, into a value with an open quote.
+It also writes some lines it can't use to the journal in full, and a failed pre-flight prints that journal in CI, which is public.
+So the pre-flight refuses any other file. It names the first wrong line, does not show the text, and changes nothing.
+
+The installer notes the first wrong line too, without changing the file. A restart by hand does not check it.
+To remove Windows line ends, run `sudo sed -i 's/\r$//' /etc/emotiona/secrets.env`.
 
 ### Check the secrets file
 
@@ -146,7 +155,8 @@ ssh emotiona 'sudo stat -c "%a %U:%G %n" /etc/emotiona/secrets.env /etc/emotiona
 
 ### Add or replace the secret
 
-Do this when the installer notes that the file has no usable secret, or when the secret may have been seen.
+First correct any line the installer notes as not allowed.
+Then do this if it notes that the file has no usable secret, or when the secret may have been seen.
 It removes the old line, if there is one, and adds a new secret without showing it. Other lines stay.
 For dev, use `/etc/emotiona-dev/secrets.env` and `emotiona-dev.service`.
 
@@ -184,7 +194,7 @@ It is printed before the arguments are checked and before the lock, so CI can te
 4. It runs a pre-flight, so a release that cannot start never takes traffic.
    The new binary starts as the transient unit `emotiona-preflight` on `127.0.0.1:8081`, bound to loopback only.
    The unit has the same user, group, sandboxing, environment files, and data directory as `emotiona.service`, apart from the address, the static directory, and the release SHA.
-   That includes the [secrets file](#secrets-file) when it exists. One that is not a regular file, or has a line that is not `NAME=value`, fails the pre-flight before the unit starts.
+   That includes the [secrets file](#secrets-file) when it exists. One that is not a regular file, or has a [line that is not allowed](#secrets-file), fails the pre-flight before the unit starts.
    One deadline of 30 seconds starts before `systemd-run`.
    Every pre-flight `systemctl`, `systemd-run`, and `curl` call is capped at what is left of it, and the health wait and the signed-out page fetch share it.
    Within that deadline `/api/health` on the side port must report the new SHA, and a signed-out `/` must match the release's `web/sign-in.html` byte for byte.

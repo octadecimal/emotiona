@@ -93,12 +93,24 @@ install_file() {
   printf '%s: updated\n' "$dest"
 }
 
+# bad_secrets_line <file>: prints the number of the first line of a secrets file that
+# is not allowed, or nothing. Allowed are empty lines, comments that start with #, and
+# NAME=value. All of it is plain ASCII with no backslash and no carriage return, and a
+# value holds no space or quote. That is far less than systemd reads, so no line can
+# run into the next one or end up in its log. activate-release.sh has the same function.
+bad_secrets_line() {
+  LC_ALL=C awk '
+    /[^ -~]/ || /\\/ { print NR; exit }
+    /^$/ || /^#/ || /^[A-Za-z_][A-Za-z0-9_]*=[^ "\047]*$/ { next }
+    { print NR; exit }
+  ' "$1"
+}
+
 # has_key_secret <file>: exactly one line sets the secret, in the form above.
 # grep reads the file itself, so the value never reaches a variable, an argument
 # or a shell trace.
 has_key_secret() {
-  [ "$(grep -c "^[[:space:]]*${KEY_SECRET}[[:space:]]*=" "$1")" -eq 1 ] &&
-    grep -Eq "^$KEY_SECRET=[0-9a-f]{64}[[:space:]]*\$" "$1"
+  [ "$(grep -c "^$KEY_SECRET=" "$1")" -eq 1 ] && grep -Eqx "$KEY_SECRET=[0-9a-f]{64}" "$1"
 }
 
 # ensure_secrets_file <path> <owner:group>
@@ -106,7 +118,7 @@ has_key_secret() {
 # whatever it holds; only its owner and mode are repaired. The body is a subshell,
 # so its lock and its trap end with it.
 ensure_secrets_file() (
-  local path=$1 want_owner=$2 folder=${1%/*} new="" was_mode was_owner
+  local path=$1 want_owner=$2 folder=${1%/*} new="" was_mode was_owner bad_line
 
   # One installer at a time, so the clean-up below cannot take another run's file.
   exec 9<"$folder" || die "cannot open $folder"
@@ -123,7 +135,7 @@ ensure_secrets_file() (
       cat <<EOF
 # Secrets for this instance. Readable by root only, and not backed up.
 # deploy/vps/install.sh created this file once and never changes what it holds.
-# Write each setting on one line as NAME=value.
+# Write each setting on one line as NAME=value, without spaces, quotes or backslashes.
 #
 # Encrypts members' OpenRouter keys: 32 random bytes as 64 lowercase hex digits.
 # If it is lost or changed, members connect OpenRouter again.
@@ -158,9 +170,15 @@ EOF
       printf 'note: other accounts may have read or changed %s; see "Secrets file" in deploy/vps/README.md\n' "$path"
     fi
   fi
-  has_key_secret "$path" ||
+  # A refused line comes first: once it is fixed, the secret may turn out to be there.
+  bad_line=$(bad_secrets_line "$path") || die "cannot read $path"
+  if [ -n "$bad_line" ]; then
+    printf 'note: line %s of %s is not allowed, so the next activation will fail; see "Secrets file" in deploy/vps/README.md\n' \
+      "$bad_line" "$path"
+  elif ! has_key_secret "$path"; then
     printf 'note: %s has no usable %s and was left as it is, so connecting OpenRouter stays off; see "Secrets file" in deploy/vps/README.md\n' \
       "$path" "$KEY_SECRET"
+  fi
 )
 
 ensure_shared_swap() {

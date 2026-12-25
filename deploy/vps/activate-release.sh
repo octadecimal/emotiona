@@ -632,6 +632,19 @@ preflight_fail() {
   exit 1
 }
 
+# bad_secrets_line <file>: prints the number of the first line of a secrets file that
+# is not allowed, or nothing. Allowed are empty lines, comments that start with #, and
+# NAME=value. All of it is plain ASCII with no backslash and no carriage return, and a
+# value holds no space or quote. That is far less than systemd reads, so no line can
+# run into the next one or end up in its log. install.sh has the same function.
+bad_secrets_line() {
+  LC_ALL=C awk '
+    /[^ -~]/ || /\\/ { print NR; exit }
+    /^$/ || /^#/ || /^[A-Za-z_][A-Za-z0-9_]*=[^ "\047]*$/ { next }
+    { print NR; exit }
+  ' "$1"
+}
+
 # Start the new binary on a side port and check it before it can take traffic.
 # One deadline, PREFLIGHT_DEADLINE, covers every pre-flight call and the health
 # and page checks; the shutdown has its own fixed budget. Any failure exits 1 with
@@ -643,23 +656,18 @@ preflight() {
 
   PREFLIGHT_DEADLINE=$(($(now_ns) + PREFLIGHT_TIMEOUT * 1000000000))
 
-  # systemd logs the full text of a line it cannot use, and a failed pre-flight
-  # prints that log into CI's public output. So refuse such a file before systemd
-  # reads it, naming the line and not what it says. These rules are stricter than
-  # systemd's. Without the file there is nothing to check.
+  # systemd logs the text of some lines it cannot use, and a failed pre-flight prints
+  # that log into CI's public output. So check the file before systemd reads it, and
+  # name only the line. Without the file there is nothing to check.
   if [ -e "$SECRETS_FILE" ] || [ -L "$SECRETS_FILE" ]; then
     if [ -L "$SECRETS_FILE" ] || [ ! -f "$SECRETS_FILE" ]; then
       preflight_fail "$SECRETS_FILE is not a regular file"
     fi
-    if ! bad_line=$(LC_ALL=C awk '
-      { sub(/\r$/, "") }
-      /^[ \t]*([#;]|$)/ { next }
-      !/^[ \t]*[A-Za-z_][A-Za-z0-9_]*[ \t]*=/ || /[^\t -~]/ { print NR; exit }
-    ' "$SECRETS_FILE" 2>/dev/null); then
+    if ! bad_line=$(bad_secrets_line "$SECRETS_FILE" 2>/dev/null); then
       preflight_fail "could not read $SECRETS_FILE"
     fi
     if [ -n "$bad_line" ]; then
-      preflight_fail "line $bad_line of $SECRETS_FILE is not NAME=value"
+      preflight_fail "line $bad_line of $SECRETS_FILE is not allowed; use NAME=value or # comment, in plain ASCII with no backslash or Windows line end, and no space or quote in a value"
     fi
   fi
 
