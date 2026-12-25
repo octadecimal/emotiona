@@ -7,6 +7,7 @@ import type {
   OwnedEntry,
   StudioGameSummary,
 } from "../../games/client";
+import { useStudioValue } from "../../model/draft";
 import { SharedCard, useSharedRevision } from "./shared-card";
 import type { OwnedGamePage } from "../../games/revision-client";
 import { ArchivedGame, operationId } from "../../games/revision-client";
@@ -29,6 +30,8 @@ import {
   dedupeOwnedGames,
   formatTimestamp,
   message,
+  renaming,
+  trackRename,
 } from "./helpers";
 import type { Client, PreviewOpen } from "./helpers";
 import { untilTurnEnds } from "../../model/opening-turn";
@@ -102,6 +105,7 @@ export function SavedChooser({
   const [status, setStatus] = useState("");
   const [pending, setPending] = useState(false);
   const shared = useSharedRevision(client);
+  const renames = useStudioValue(renaming);
   const [renameTarget, setRenameTarget] = useState<OwnedEntry | null>(null);
   const [archiveTarget, setArchiveTarget] = useState<OwnedEntry | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<{
@@ -328,6 +332,7 @@ export function SavedChooser({
   }
 
   async function runRename(game: OwnedEntry, nextTitle: string) {
+    if (renaming.get().has(game.gameId)) return;
     const sig = `rename:${game.gameId}:${nextTitle}`;
     const seq = querySeqRef.current;
     const row: HomeGame =
@@ -337,10 +342,8 @@ export function SavedChooser({
     setError("");
     setStatus("");
     try {
-      const receipt = await client.renameGame(
-        game.gameId,
-        nextTitle,
-        stableOpId(sig),
+      const receipt = await trackRename(game.gameId, () =>
+        client.renameGame(game.gameId, nextTitle, stableOpId(sig)),
       );
       clearOpRetry(sig);
       setRenameTarget(null);
@@ -739,7 +742,10 @@ export function SavedChooser({
                                         type="button"
                                         className="ui-menu-item"
                                         aria-label={`Rename ${game.title}`}
-                                        disabled={rowsBlocked}
+                                        disabled={
+                                          rowsBlocked ||
+                                          renames.has(game.gameId)
+                                        }
                                         onClick={() => {
                                           setDialogError("");
                                           setRenameTarget(game);

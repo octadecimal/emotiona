@@ -31,6 +31,7 @@ import {
 import {
   clearSavedDraftStorage,
   remember,
+  renaming,
   revisionPreference,
 } from "./helpers";
 import type { Client } from "./helpers";
@@ -184,6 +185,9 @@ export function SavedHistory({
     setChoices([]);
     if (gameId) remember(revisionPreference(owner, gameId), value);
   }
+
+  const renames = useStudioValue(renaming);
+  const renamePending = gameId !== undefined && renames.has(gameId);
 
   useReportDraftConflict(
     conflict || recoveryMode !== null,
@@ -363,7 +367,7 @@ export function SavedHistory({
       <button
         type="button"
         className={manageClass}
-        disabled={busy}
+        disabled={busy || renamePending}
         onClick={rename}
       >
         Rename

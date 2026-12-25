@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 import { orchardLines } from "../model/lines-starter";
 import { createDraftRuns, DraftRunsProvider } from "../runs/draft-runs";
+import { ToastHost } from "../stage-kit/toast";
 import { RunHistory } from "./run-history";
 
 const id = "a".repeat(32);
@@ -164,6 +165,43 @@ it.each([
     }
   },
 );
+
+it("says when verifying a run failed after the list closed", async () => {
+  const user = userEvent.setup();
+  mockHistoryResponse([baseHistoryRun({ gameId })]);
+  const history = vi.mocked(fetch).getMockImplementation()!;
+  const held: (() => void)[] = [];
+  const signals: (AbortSignal | null | undefined)[] = [];
+  vi.mocked(fetch).mockImplementation((path, init) => {
+    if (path === "/api/generation/history") return history(path, init);
+    signals.push(init?.signal);
+    return new Promise((done) =>
+      held.push(() => done(new Response(null, { status: 404 }))),
+    );
+  });
+  const onVerifiedRun = vi.fn();
+  render(<ToastHost />);
+  const result = render(
+    <RunHistory
+      owner="owner"
+      draft={orchardLines}
+      gameId={gameId}
+      onVerifiedRun={onVerifiedRun}
+    />,
+  );
+  await user.click(await screen.findByText("This game"));
+  await user.click(screen.getByRole("button", { name: "Select verified run" }));
+  result.unmount();
+  expect(signals.some((signal) => signal?.aborted)).toBe(false);
+  await act(async () => {
+    for (const answer of held) answer();
+    await Promise.resolve();
+  });
+  await screen.findByText(
+    "Verifying the run didn’t finish. Run evidence has changed or expired. Refresh history.",
+  );
+  expect(onVerifiedRun).not.toHaveBeenCalled();
+});
 
 function mockHistoryResponse(runs: readonly Record<string, unknown>[]) {
   vi.stubGlobal("crypto", webcrypto);

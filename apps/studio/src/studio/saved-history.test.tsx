@@ -3289,6 +3289,10 @@ describe("Back or Forward over a saved game's dialogs", () => {
       expect(
         screen.getByText(`${action} didn’t finish. The server is busy.`),
       ).toBeVisible();
+      // Said once, also in the game menu that reports other failures.
+      await user.click(document.querySelector(".studio-shell-gsw")!);
+      expect(screen.getAllByText(/The server is busy\./u)).toHaveLength(1);
+      await user.keyboard("{Escape}");
 
       // The next try starts clean, and works.
       server.setIntercept();
@@ -3319,6 +3323,92 @@ describe("Back or Forward over a saved game's dialogs", () => {
       "Omega",
     );
     expect(await heading("Overview")).toHaveFocus();
+  });
+
+  it("says when saving a template failed behind Back", async () => {
+    const { user, manage, hold, sent } = await setup();
+    await manage("Personal library");
+    const answer = hold("saveStudioTemplate");
+    await user.click(
+      await screen.findByRole("button", { name: "Save draft as template" }),
+    );
+    await sent("saveStudioTemplate");
+    await go(-1);
+    noDialog();
+    await answer(true);
+    expect(
+      screen.getByText(
+        "Saving the template didn’t finish. The server is busy.",
+      ),
+    ).toBeVisible();
+  });
+
+  it("sends one rename while Home and Forward replace the menu", async () => {
+    window.history.pushState(null, "", "/");
+    const user = userEvent.setup();
+    const server = createMockGamesServer([makeGame(GAME_1, "Alpha")]);
+    render(
+      <StudioHost
+        registry={studioRegistry}
+        viewer={OWNER}
+        persistence={createPreviewPersistence(OWNER, () => null)}
+      />,
+    );
+    await user.click(await screen.findByRole("button", { name: "Open Alpha" }));
+    await heading("Overview");
+    const menu = () => user.click(document.querySelector(".studio-shell-gsw")!);
+    const answer = deferred<Response | undefined>();
+    server.setIntercept((op) =>
+      op.type === "renameGame" ? answer.promise : undefined,
+    );
+    await menu();
+    await user.click(await screen.findByRole("button", { name: "Rename" }));
+    const dialog = await screen.findByRole("dialog", { name: "Rename game" });
+    await user.clear(within(dialog).getByRole("textbox"));
+    await user.type(within(dialog).getByRole("textbox"), "Omega");
+    await user.click(within(dialog).getByRole("button", { name: "Save name" }));
+
+    await go(-1);
+    // Home's own list can't send a second one either.
+    await user.click(
+      await screen.findByRole("button", { name: "Actions for Alpha" }),
+    );
+    expect(
+      await screen.findByRole("button", { name: "Rename Alpha" }),
+    ).toBeDisabled();
+    await user.keyboard("{Escape}");
+    await go(1);
+    await heading("Overview");
+    await menu();
+    const again = await screen.findByRole("button", { name: "Rename" });
+    expect(again).toBeDisabled();
+
+    answer.settle(undefined);
+    await settle();
+    expect(again).toBeEnabled();
+    expect(
+      server.operations.filter((op) => op.type === "renameGame"),
+    ).toHaveLength(1);
+  });
+
+  it("still names the reason once the game was archived elsewhere", async () => {
+    const { user, server, manage, hold, sent } = await setup();
+    await manage("Rename");
+    const answer = hold("renameGame");
+    const dialog = await screen.findByRole("dialog", { name: "Rename game" });
+    await user.click(within(dialog).getByRole("button", { name: "Save name" }));
+    await sent("renameGame");
+    await go(-1);
+    server.games.get(GAME_1)!.archivedAt = 1_700_000_900;
+    await answer(false);
+    expect(
+      screen.getByText(/^Renaming didn’t finish\. Restore the archived game/u),
+    ).toBeVisible();
+    expect(
+      screen.getByText(
+        "This game is archived. Your edits are still in this tab.",
+      ),
+    ).toBeVisible();
   });
 
   it("goes Home once a deletion finishes behind Back", async () => {

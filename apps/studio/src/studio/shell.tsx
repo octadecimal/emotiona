@@ -718,10 +718,24 @@ export function StudioShell<Draft>({
   });
   useEffect(() => {
     if (!dismissals) return;
+    // Once the member moves focus themselves, it stays where they put it.
+    let acted = false;
+    let moved = false;
+    const note = ({ type }: Event) => {
+      if (type === "focusin") moved ||= acted;
+      else acted = true;
+    };
+    const types = ["keydown", "pointerdown", "focusin"];
+    for (const type of types) window.addEventListener(type, note, true);
     let timer = window.setTimeout(() => {
-      timer = window.setTimeout(focusEntry);
+      timer = window.setTimeout(() => {
+        if (!moved) focusEntry();
+      });
     });
-    return () => window.clearTimeout(timer);
+    return () => {
+      window.clearTimeout(timer);
+      for (const type of types) window.removeEventListener(type, note, true);
+    };
   }, [dismissals]);
   const reviewPending =
     draftBlocker?.kind === "pending" ? draftBlocker.open : undefined;
@@ -1273,7 +1287,7 @@ export function StudioShell<Draft>({
               <div className="studio-preview-card studio-preview-notice studio-preview-conflict-notice">
                 <p role="alert">
                   {conflictState.message ||
-                    "A newer draft was saved elsewhere. Your edits are still in this tab."}
+                    `${(conflictState.gone && draftBlocker?.reason) || "A newer draft was saved elsewhere"}. Your edits are still in this tab.`}
                 </p>
                 <button
                   type="button"

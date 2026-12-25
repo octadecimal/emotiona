@@ -115,6 +115,15 @@ export function showToast(input: ToastInput): number {
   return id;
 }
 
+/** A request that failed after its surface closed. It stays until dismissed. */
+export function showUnfinished(action: string, reason: string) {
+  showToast({
+    status: "attention",
+    message: `${action} didn’t finish. ${reason}`,
+    durationMs: 0,
+  });
+}
+
 /** Offers Undo only for the revision created by the completed edit. */
 export function showDraftEditToast<Draft>(
   draft: StudioDraft<Draft>,

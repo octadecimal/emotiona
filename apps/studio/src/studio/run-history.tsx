@@ -6,7 +6,7 @@ import { resolveLines } from "../round-contract/resolution";
 import type { LinesDraft } from "../model/lines-draft";
 import { modeLabel } from "../model/mode-overrides";
 import { revisionDefinition } from "../games/revision-client";
-import { requestHistory, setRunKept } from "../runs/history";
+import { requestHistory, RunKeepError, setRunKept } from "../runs/history";
 import type { HistoryRun } from "../runs/history";
 import {
   createRunClock,
@@ -19,7 +19,9 @@ import {
 import { useGenerationSelection } from "../runs/selection";
 import { useLinkedRuns } from "../runs/draft-runs";
 import { formatRunLabels } from "../runs/run-label";
+import { useClosed } from "../stage-kit/dismissal";
 import { Skeleton } from "../stage-kit/skeleton";
+import { showUnfinished } from "../stage-kit/toast";
 
 const count = new Intl.NumberFormat("en-US");
 const tenths = new Intl.NumberFormat("en-US", { maximumFractionDigits: 1 });
@@ -117,20 +119,37 @@ export function RunHistory({
   const [keeping, setKeeping] = useState(0);
   const keepRequest =
     selection?.storage === "memory" ? undefined : (shared?.keepRun ?? keepHere);
+  const closed = useClosed();
   const keep: KeepRun | undefined =
     keepRequest &&
     (async (id, kept) => {
       setKeeping((value) => value + 1);
       try {
         await keepRequest(id, kept);
+      } catch (error) {
+        // The list closed, so a line in it would never be seen.
+        if (closed())
+          showUnfinished(
+            `${kept ? "Keeping" : "Releasing"} the result`,
+            kept && error instanceof RunKeepError && error.status === 404
+              ? "This result has already expired."
+              : "Try again.",
+          );
+        throw error;
       } finally {
         setKeeping((value) => value - 1);
       }
     });
   const [error, setError] = useState("");
   const [active, setActive] = useState<string>();
-  const [selectionRequest, setSelectionRequest] = useState<AbortController>();
-  useEffect(() => () => selectionRequest?.abort(), [selectionRequest, owner]);
+  const [selecting, setSelecting] = useState<{
+    owner: string;
+    request: AbortController;
+  }>();
+  // Closing the list leaves a verification running, so it can report a failure.
+  useEffect(() => {
+    if (selecting && selecting.owner !== owner) selecting.request.abort();
+  }, [selecting, owner]);
   const busy = keeping > 0 || active !== undefined;
   const reportBusy = useRef(onBusyChange);
   reportBusy.current = onBusyChange;
@@ -179,7 +198,7 @@ export function RunHistory({
     )
       return;
     const request = new AbortController();
-    setSelectionRequest(request);
+    setSelecting({ owner, request });
     setActive(run.id);
     setError("");
     try {
@@ -202,18 +221,19 @@ export function RunHistory({
         throw new Error(
           "Run evidence has changed or expired. Refresh history.",
         );
+      // Nothing is selected from a list the member has left.
+      if (closed()) return;
       onVerifiedRun({
         id: run.id,
         inputDigest: run.input,
         resultDigest: run.result,
       });
     } catch (error) {
-      if (!request.signal.aborted)
-        setError(
-          error instanceof Error
-            ? error.message
-            : "Run evidence is unavailable.",
-        );
+      if (request.signal.aborted) return;
+      const reason =
+        error instanceof Error ? error.message : "Run evidence is unavailable.";
+      if (closed()) showUnfinished("Verifying the run", reason);
+      else setError(reason);
     } finally {
       if (!request.signal.aborted) setActive(undefined);
     }

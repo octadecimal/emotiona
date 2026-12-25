@@ -23,13 +23,15 @@ import {
 import { useGameDeleted } from "../../runs/draft-runs";
 import { copyReferencedAssetsOrStrip } from "../../stage-kit/asset-client";
 import { DraftLayers } from "../../stage-kit/dismissal";
-import { showToast } from "../../stage-kit/toast";
+import { showUnfinished } from "../../stage-kit/toast";
 import type { PreviewHistoryProps } from "../host";
 import {
   clearSavedDraftStorage,
   message,
   remembered,
+  renaming,
   revisionPreference,
+  trackRename,
 } from "./helpers";
 import type { Client } from "./helpers";
 
@@ -98,15 +100,10 @@ export function useDraftSaves({
   function watchFailure(action: string) {
     const movedOn = watchDismissal();
     return (reason: string, inDialog = false) => {
-      const late = movedOn();
-      if (inDialog && !late) setDialogError(reason);
+      // A toast says it, so the dialog and the game menu don't say it again.
+      if (movedOn()) showUnfinished(action, reason);
+      else if (inDialog) setDialogError(reason);
       else setError(reason);
-      if (late)
-        showToast({
-          status: "attention",
-          message: `${action} didn’t finish. ${reason}`,
-          durationMs: 0,
-        });
     };
   }
   const gameId = saved?.id;
@@ -445,7 +442,7 @@ export function useDraftSaves({
 
   async function confirmRename(nextTitle: string) {
     if (!gameId || !saved) return;
-    if (busyRef.current) return;
+    if (busyRef.current || renaming.get().has(gameId)) return;
     const fail = watchFailure("Renaming");
     busyRef.current = true;
     setBusy(true);
@@ -453,10 +450,8 @@ export function useDraftSaves({
     setError("");
     try {
       const sig = `rename:${gameId}:${nextTitle}`;
-      const receipt = await client.renameGame(
-        gameId,
-        nextTitle,
-        stableLifecycleOpId(sig),
+      const receipt = await trackRename(gameId, () =>
+        client.renameGame(gameId, nextTitle, stableLifecycleOpId(sig)),
       );
       clearLifecycleRetry(sig);
       attach({ ...saved, title: receipt.title });
