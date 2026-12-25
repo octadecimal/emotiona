@@ -317,14 +317,8 @@ test("reopens private Lines, reconciles a stale save, adopts with undo and copie
 
   await rename(page, "Diamond", "Local Sapphire");
   await expect(page.getByText("Saved", { exact: true }).first()).toBeVisible();
+  // The address keeps the section.
   await page.reload();
-  await expect(
-    page.getByRole("heading", { name: "Game overview" }),
-  ).toBeVisible();
-  await page
-    .getByRole("group", { name: "Game views" })
-    .getByRole("button", { name: "Symbols", exact: true })
-    .click();
   await expect(
     page.getByRole("heading", { name: "Symbol library" }),
   ).toBeVisible();
