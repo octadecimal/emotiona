@@ -1616,3 +1616,22 @@ test("leaves the address, history and draft as they were after a tour started fr
   await expect(heading).toBeVisible();
   expect(await state()).toEqual(before);
 });
+
+test("shows a card for the Results tour started straight from a draft", async ({
+  page,
+  isMobile,
+}) => {
+  test.setTimeout(90_000);
+  // At this width the card was lost every time before the fix.
+  if (!isMobile) await page.setViewportSize({ width: 1440, height: 900 });
+  await signInTourMember(page, isMobile);
+  await page.getByRole("button", { name: "Start Orchard Free Spins" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Overview", level: 1 }),
+  ).toBeVisible();
+
+  await openTourFromTour(page, "Results tour");
+  const card = page.locator('[data-tour-card="active"]');
+  await expect(card).toBeVisible({ timeout: 45_000 });
+  await expect(card).toContainText("Inspect Overview KPIs");
+});

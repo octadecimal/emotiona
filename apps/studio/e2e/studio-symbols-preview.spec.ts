@@ -884,14 +884,34 @@ test("grows a wide paytable past 1100px before its matrix scrolls", async ({
     }
     if (row < height - 1) await page.keyboard.press("ArrowDown");
   }
+});
 
-  // A row whose pays fall as matches rise lists under the matrix, at 1100px.
-  await page.setViewportSize({ width: 1920, height: 1080 });
-  await rows.first().locator("[data-tour='paytable-cell']").first().click();
-  await utilityPanel(page, "Inspector")
-    .getByRole("slider", { name: "Exact award slider" })
-    .press("End");
+test("stops the paytable's progression issues at 1100px", async ({ page }) => {
+  const phone = isPhoneViewport(page);
+  if (!phone) await page.setViewportSize({ width: 1920, height: 1080 });
+  await openSymbols(page, "Start Orchard Free Spins");
+  await page
+    .getByRole("group", { name: "Game views" })
+    .getByRole("button", { name: "Paytable", exact: true })
+    .click();
+  // A 3-match award above the 4-match one makes the row's pays fall.
+  await page.getByRole("button", { name: /^Cherry, 3 matches/u }).click();
+  if (phone) await openUtilityPanel(page, "Inspector");
+  // Locking the cell turns its award into a field.
+  const inspector = utilityPanel(page, "Inspector");
+  await inspector.getByRole("switch", { name: "Lock" }).click();
+  await inspector.getByLabel("Award ×").fill("100");
+  await inspector.getByRole("button", { name: "Apply & lock" }).click();
+  await closePhonePanelSheet(page);
+
   const notice = page.locator(".studio-pay-issues");
   await expect(notice).toBeVisible();
-  expect((await rect(notice)).width).toBeCloseTo(1100, 0);
+  const width = (await rect(notice)).width;
+  if (phone)
+    expect(width).toBeCloseTo(
+      (await rect(page.locator(".studio-paytable"))).width,
+      0,
+    );
+  else expect(width).toBeCloseTo(1100, 0);
+  await expectNoPageScroll(page);
 });
