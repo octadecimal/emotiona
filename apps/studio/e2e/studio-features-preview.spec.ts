@@ -12,6 +12,7 @@ import { readSeededLedger } from "../src/round-contract/seeded";
 import {
   closeDraftMenu,
   closePhonePanelSheet,
+  expectRaisedSelection,
   isPhoneViewport,
   openSavedHistory,
   openStage,
@@ -553,6 +554,10 @@ test("composes Free Spins + Cascades + overridden Free Spins strips/paytable acr
     .getByRole("button", { name: "Apply action", exact: true })
     .click();
   await expect(gridCard).toContainText("Sticky across Free Spins");
+
+  await expectRaisedSelection(
+    gridCard.getByRole("group", { name: "Grid effects mode" }),
+  );
 
   if (isPhoneViewport(page)) {
     const modeButtons = gridCard

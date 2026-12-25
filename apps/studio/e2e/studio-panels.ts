@@ -391,3 +391,16 @@ export async function expectSingleMode(page: Page): Promise<void> {
   if (isPhoneViewport(page)) await expect(select).toBeDisabled();
   else await expect(control).toHaveCount(0);
 }
+
+/** The pressed option is raised with an edge; the others stay flat. */
+export async function expectRaisedSelection(group: Locator): Promise<void> {
+  const paint = (element: Element) => {
+    const { backgroundColor, boxShadow } = getComputedStyle(element);
+    return `${backgroundColor} ${boxShadow}`;
+  };
+  const pressed = group.locator('[aria-pressed="true"]');
+  const other = group.locator('[aria-pressed="false"]').first();
+  await expect(pressed).not.toHaveCSS("box-shadow", "none");
+  await expect(other).toHaveCSS("box-shadow", "none");
+  expect(await pressed.evaluate(paint)).not.toBe(await other.evaluate(paint));
+}

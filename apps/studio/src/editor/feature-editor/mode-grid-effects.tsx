@@ -66,15 +66,12 @@ export function PerModeGridEffectsCard({
       <div className="studio-feature-head">
         <h3>Grid effects</h3>
         <div
-          className="studio-feature-switch"
+          className="ui-segmented"
           role="group"
           aria-label="Grid effects mode"
         >
           <button
             type="button"
-            className={
-              targetMode === "base" ? "studio-preview-soft" : undefined
-            }
             aria-pressed={targetMode === "base"}
             onClick={() => setRequestedMode("base")}
           >
@@ -83,9 +80,6 @@ export function PerModeGridEffectsCard({
           {freeSpins && (
             <button
               type="button"
-              className={
-                targetMode === "free-spins" ? "studio-preview-soft" : undefined
-              }
               aria-pressed={targetMode === "free-spins"}
               onClick={() => setRequestedMode("free-spins")}
             >
@@ -95,9 +89,6 @@ export function PerModeGridEffectsCard({
           {holdSpin && (
             <button
               type="button"
-              className={
-                targetMode === "hold-spin" ? "studio-preview-soft" : undefined
-              }
               aria-pressed={targetMode === "hold-spin"}
               onClick={() => setRequestedMode("hold-spin")}
             >

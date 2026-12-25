@@ -1,5 +1,12 @@
 import { expect, test } from "@playwright/test";
-import { openStage, redoDraft, saveDraft, undoDraft } from "./studio-panels";
+import {
+  expectRaisedSelection,
+  isPhoneViewport,
+  openStage,
+  redoDraft,
+  saveDraft,
+  undoDraft,
+} from "./studio-panels";
 import { setMaximumReturnPolicy } from "./targets-controls";
 
 test("authors ordered grid actions, replays a real round and reopens the same math", async ({
@@ -17,6 +24,13 @@ test("authors ordered grid actions, replays a real round and reopens the same ma
   await expect(
     page.getByRole("list", { name: "Grid effect flow" }),
   ).toContainText("Hold sticky cells");
+  const views = page.getByRole("group", { name: "Feature views" });
+  await expectRaisedSelection(views);
+  if (isPhoneViewport(page)) {
+    for (const view of await views.getByRole("button").all()) {
+      expect((await view.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+    }
+  }
   await open("Rules");
   await open("Add action");
   const second = page.getByRole("group", { name: "2. Mystery replacement" });

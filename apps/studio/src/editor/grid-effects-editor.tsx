@@ -801,16 +801,11 @@ export function GridEffectsEditor({
 
       <div className="studio-feature-head">
         <h2>Grid effects</h2>
-        <div
-          className="studio-feature-switch"
-          role="group"
-          aria-label="Feature views"
-        >
+        <div className="ui-segmented" role="group" aria-label="Feature views">
           {views.map((name) => (
             <button
               type="button"
               key={name}
-              className={view === name ? "studio-preview-soft" : undefined}
               aria-pressed={view === name}
               onClick={() => setView(name)}
             >
