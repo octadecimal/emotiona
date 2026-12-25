@@ -133,7 +133,7 @@ Slice 8 puts this in the README.
 
 These steps change settings or live services, so only the owner takes them.
 
-**A. Rename, before Slice 3.**
+**A. Rename, before Slice 3.** Done on Dec 25, 2026.
 
 1. Check that no CI, deploy or Promote run is active. Write down the releases that dev.emotiona.app and emotiona.app report at `/api/health`.
 2. Rename the private landing page repository, which holds the name `slotbench` today, to the name agreed on Dec 25. Do not archive it yet.
@@ -183,7 +183,7 @@ The slice covers:
 
 ### Slice 2: Version rule, switched off
 
-- **Status:** authorized on Dec 25, 2026
+- **Status:** merged in #603
 - **Merge:** after testing
 - **Depends on:** studio-desktop-ux/12, studio-desktop-ux/24, studio-desktop-ux/26
 - **Risk:** shared protocol
@@ -208,7 +208,6 @@ To undo, revert the pull request. No published version depends on it yet.
 - **Status:** authorized on Dec 25, 2026
 - **Merge:** after testing
 - **Depends on:** Slice 1, Slice 2
-- **Gates:** the owner completes part A of the owner checklist
 - **Risk:** shared protocol
 - **Touches:** `.github/workflows/ci.yml`, `scripts/**`, `apps/studio/src/**`, `apps/studio/e2e/**`, `deploy/vps/README.md`, `README.md`, `.agents/skills/promote/**`, `docs/studio-design/roadmap.md`
 
