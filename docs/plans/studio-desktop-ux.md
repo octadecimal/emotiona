@@ -329,70 +329,10 @@ Update the Home, menu and Home-exception text in the [style guide](../studio-des
 
 ### Slice 13: Game overview, summaries and symbols
 
-- **Status:** in progress
+- **Status:** merged in #590
 - **Merge:** on green
 
-Picked for a build by the user on Dec 24, 2026. The user delegated the gated choices on Dec 23, 2026, and [Decision 14](#decisions) records them. The [overview and symbols mockup](mockups/studio-desktop-ux/13.html) is the result; its figures and art are sample data.
-
-Game summary:
-
-- Overview stays the Game landing, with its themed grid, Shuffle and tour targets unchanged. Replace the list of links that repeats the rail’s sections, and the separate `GameSummary`, with one shared Game summary. The inspector shows it on Overview, on Symbols with nothing selected, and wherever `GameSummary` appears today. Phones show it on Overview, in place of the link list, and in the Inspector sheet when nothing is selected. It calls `usePhoneLayout()` itself, so both phone places match.
-- It starts with the eyebrow “Nothing selected” (desktop only) and the heading “Game summary”, then a `StatusRow`. The row reads “No paytable rows need attention”, or “1 paytable row needs attention” or “2 paytable rows need attention” with an “Open Paytable” button. Count with `payRowIssues`. This status never blocks Continue.
-- Resolve the draft for the active mode once with `resolveModeDraft` and `effectiveModeId`. The status count, Grid, Symbols, Reels and Paylines all read it. Today’s `GameSummary` reads the base game even in Free Spins.
-- Facts follow in label and value rows: Grid (“5×3 Lines”, with the rule label from `symbolsSubtitle`), Symbols (“6”, or “5 of 6 on”), Reels (“5 × 12 stops”, “5 · 12, 12, 12, 18, 20 stops” when lengths differ, or “Independent cells”), Paylines (“5 enabled”, only with the default rules or when a line rule uses them), Features and Max win.
-- Desktop drops the Target RTP and Hit rate cards, because the rail footer always shows both. Phones have no rail, so there the list starts with Target RTP and Hit rate, unrounded.
-- It ends with “Select a symbol to edit it here.”, on desktop only, because phones edit in a sheet and Overview already says “Select a symbol to inspect it”. Then, in Game only, comes “Next step: Continue to Targets.” as plain text. Continue in the header remains the only primary action. On desktop, the other sections that show the summary keep today’s hint about symbols, reels and payouts.
-
-Rail and headers:
-
-- Remove `targets` from `stageMetas`, along with its tooltip and `aria-description`. Keep “optional” for Optimize and every stage mark, which slice 23 owns. Targets keeps its own planned, actual and editable figures.
-- The rail footer stays the one persistent place for the target RTP and hit rate. A collapsed rail keeps it, stacked above the toggle as “RTP” over “96%” and “Hit” over “35%”: labels 11px, values 12px bold, whole percentages from `formatCompactPercent`. Keep the collapsed rail’s current-stage mark where `shell.css` puts it.
-- The open footer shows at most two decimals, without trailing zeros, such as “34.78%” for 34.782609%. Six decimals do not fit its column.
-- Wherever the footer shortens a name or rounds a figure, the visible text is `aria-hidden` and `studio-preview-sr-only` text carries the full name or unrounded value. Text shown in full appears once. The rail’s existing tooltip shows them too: “Target RTP 96.25%” and “Hit rate 34.782609%”. It opens on hover over the figures and on keyboard focus of the rail toggle, always when collapsed and only when a figure is rounded when open. The figures add no tab stop.
-- Overview and Symbols drop their header subtitle, since the summary and the library header carry it. In `shell/header.tsx`, an empty subtitle must not fall back to `source.name`. Render the line only when text remains, and drop the leading “ · ” when only the selected run is left. Other sections and stages keep theirs.
-
-Symbols library:
-
-- The header shows “6 symbols · weight 100” at the right at every width. The table stays read-only. On phones, each symbol’s button is itself at least 44px tall.
-- The bar is drawn from symbol weights, so label it “Share of weight” instead of “Share of reel stops”. Under it, a legend lists each symbol’s color, name and percentage, in three columns on phones. Disabled symbols are left out of the bar, legend and total.
-- One line under the legend compares weight with the actual reels. By default it reads “Point to or select a symbol to compare its weight with its reel stops.” Hovering, focusing or selecting a row or segment shows, for example, “Star: 12.0% of weight, 8.3% of reel stops (5 of 60)” and dims the other segments to 35%. Hover comes first, then focus, then selection. Count stops across every reel of the active mode, so reels of different lengths weigh in by their real stops.
-- With independent cells, the default ends “its chance per cell” and a symbol shows “12.0% of weight, 11.4% chance per cell” from `cellWeightRows`. Those rows use a symbol’s own cell weight where one is set and its symbol weight otherwise. A disabled symbol reads “Seven: disabled, so it has no share”. If a total is ever zero, show 0.0%, never NaN.
-- Put the same sentence in each row’s `aria-description`. The visible line is `aria-hidden` and not a live region, so moving through rows does not announce it twice. Bar segments are not tab stops.
-- Under the table, add “Weights are the target. Reels keep their stops until you rebuild them in Reels.” With independent cells, it reads “Weights set each cell’s chance, unless you set cell weights in Reels.” Then add “You can’t add symbols to a game. Select one, then open Symbol settings to disable, enable or delete it.” Keep the sentence that child modes show today.
-
-Symbol settings:
-
-- The section “Reference impact” becomes “Disable or delete”, or “Enable or delete” for a disabled symbol, as both heading and region name. Its counts stay, with correct singulars such as “1 group” and “1 award”.
-- When something other than the missing replacement blocks removal, say so before the designer starts. Show an attention row, such as “Star starts Free Spins. Choose another trigger symbol before you disable or delete it.”, with a button to the section that fixes it. The button first switches to the mode that holds the blocker, or to the base game, then opens the section. It is disabled while an edit is pending. Disable and Delete symbol are disabled and point to that text with `aria-describedby`. Enable stays available.
-- Use these messages, with the mode’s name first when a mode override is the cause (“In Free Spins, …”):
-
-| Cause | Message | Button |
-| --- | --- | --- |
-| Free Spins trigger | “Star starts Free Spins. Choose another trigger symbol before you disable or delete it.” | Open Features |
-| Hold & Spin trigger | “Star starts Hold & Spin. Choose another trigger symbol before you disable or delete it.” | Open Features |
-| Grid effects | “Grid effects uses Star. Remove it there before you disable or delete it.” | Open Features |
-| Win rules | “A win rule uses Star. Remove it there before you disable or delete it.” | Open Win rules |
-| Locked stops | “Star is on locked reel stops. Unlock them before you disable or delete it.” | Open Reels |
-| Locked count | “Star has a locked count on a reel. Unlock it before you disable or delete it.” | Open Reels |
-| Last enabled symbol | “Star is the only enabled symbol. Enable another symbol before you disable or delete it.” | None |
-| Only positive cell weight | “Star is the only symbol with a cell weight above 0. Give another symbol a weight before you disable or delete it.” | Open Reels |
-
-- The last two apply only to an enabled symbol. The cell weight check covers the base game and each mode override whose reels use independent cells, with `cellWeightRows` and `cellWeightRowsForSymbols`. No replacement fixes it, because the removed symbol’s cell weight is dropped, not moved.
-- Problems with the chosen replacement are still reported when the designer confirms. These are a count lock on it, or its separation, stack or visible limits, which `decodeReelWeights` rejects. Choosing a replacement, “Remap and disable”, “Remap and delete”, Cancel and the single undo step stay. Delete symbol uses the danger button.
-- “Custom Artwork” becomes “Custom artwork” in the heading and the region name.
-
-**Outcome** J10, J11, X4, X11 Custom artwork and Symbols polish. A designer can find issues, the next action and what can change about a symbol.
-
-**Changes for members** Move the summary to `editor/game-summary.tsx`, because `editor` may not import from `studio`, and use it from `studio/lines-inspector.tsx` and the phone `GameOverview`. Delete `OverviewSummary`. Extract `symbolRemovalBlocker(draft, symbolId)` in `model/lines-draft/references.ts`, returning the cause, the mode and the section that fixes it. It keeps today’s order and adds the last two rows of the table at the end. `changeSymbolParticipation` calls it first, so the notice and the edit apply the same checks. Change `editor/symbols-library.tsx`, `editor/symbol-inspector.tsx`, `symbols.css`, `studio/production.ts`, `studio/shell/header.tsx`, `rail.tsx`, `stage-state.ts` and `shell.css`. Update the Symbols and rail text in the [style guide](../studio-design/style-guide.md). Build after #583, which removes `studio-symbol-note` from the same file. Leave the mode picker to slice 20, stage evidence to 23, feasibility to 17 and wide layout to 26.
-
-**Verify**
-
-- In `symbols.test.tsx`, replace the header subtitle checks (“6 symbols · 100 total weight · 5×3 Lines” and “… 5×3 Ways · Free Spins”) with the library header and the summary’s Grid row in each mode. Compare the weight and stop shares with hand-counted values for equal strips, unequal strips, a child mode, independent cells with and without cell weights, and a disabled symbol. Check that changing a weight moves the bar but not the stop share until the reel is rebuilt.
-- Unit-test `symbolRemovalBlocker` for every row of the table, in the base game and in a mode override, and check that `changeSymbolParticipation` still rejects each one, a count lock on the replacement and a replacement whose reel limits do not fit. Check that each button lands in the right mode, for example a win rule set only in Free Spins.
-- In `symbol-inspector.test.tsx`, `shell.test.tsx` and `production.test.tsx`, check the blocked and clear states, singulars, issues in the summary, the missing subtitles with and without a selected run, and that Target RTP and Hit rate appear once per screen. Rename the “Custom Artwork” suite in `symbol-inspector.test.tsx`. With 96.25% and 34.782609%, check the open, collapsed, screen reader and tooltip text on hover and on focus. Edit both on Targets and confirm the footer updates in the open and collapsed rail. Check the summary in the phone Inspector sheet and in Free Spins.
-- In `studio-symbols-preview.spec.ts` and `studio-reels-preview.spec.ts`, check delete with a replacement, Cancel, undo, usage links and a blocked delete that leads to Features. Update `studio-visual-kit.spec.ts` for “Custom artwork” and `studio-targets-volatility-synthesis.spec.ts` for the rail footer. Run `studio-grid-dimensions.spec.ts`.
-- In `studio-tour.spec.ts`, keep these targets: `overview-card`, `overview-grid`, `overview-shuffle`, `symbols-card`, `symbols-list`, `symbol-row-*`, `symbol-inspector-sliders`, `symbol-weight-slider` and `game-tab-*`. The bar still follows weights, so the tour’s “Watch the mix bar rebalance live as weights move” stays true.
-- Compare [10-overview](evidence/studio-desktop-ux/shots/10-overview.png), [11-symbols](evidence/studio-desktop-ux/shots/11-symbols.png), [12-symbols-selected](evidence/studio-desktop-ux/shots/12-symbols-selected.png), [20-targets](evidence/studio-desktop-ux/shots/20-targets.png), [71-collapsed](evidence/studio-desktop-ux/shots/71-collapsed.png) and the mockup at 1440×900, 1280×720 with the rail collapsed, and 390px.
+Overview shows one shared Game summary in place of the section links, with paytable attention, facts for the active mode and the next step, and phones add the unrounded targets to it. The symbol library labels its bar as share of weight, lists each share in a legend and compares weight with the reel stops or cell chance. “Disable or delete” replaces “Reference impact” and names what blocks removal, with a button to the section that fixes it. The rail footer alone keeps the target RTP and hit rate, rounded, with the full figures in its tooltip.
 
 ### Slice 14: Reels and Paytable inspectors
 

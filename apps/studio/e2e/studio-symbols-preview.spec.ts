@@ -12,7 +12,7 @@ import {
   openPayAdvanced,
 } from "./studio-panels";
 
-async function openSymbols(page: Page) {
+async function openSymbols(page: Page, starter = "Start 5×3 Lines") {
   await page.goto("/?studio-preview=paytable");
   await expect(
     page.getByRole("heading", { name: "Your games", exact: true }),
@@ -20,7 +20,7 @@ async function openSymbols(page: Page) {
   await expect(
     page.getByRole("heading", { name: "Symbol library" }),
   ).toHaveCount(0);
-  await page.getByRole("button", { name: "Start 5×3 Lines" }).click();
+  await page.getByRole("button", { name: starter }).click();
   await expect(page).toHaveURL(/studio-preview=game$/u);
   await page
     .getByRole("group", { name: "Game views" })
@@ -45,6 +45,8 @@ test("opens Symbols, follows Diamond's references and undoes inspector changes",
   const library = page.getByRole("group", { name: "Symbol library" });
   const diamond = library.getByRole("button", { name: "Diamond", exact: true });
   await diamond.focus();
+  // The row draws the focus ring, so the button draws none of its own.
+  await expect(diamond).toHaveCSS("outline-style", "none");
   await diamond.press("Enter");
   const inspector = utilityPanel(page, "Inspector");
   await expect(
@@ -509,6 +511,56 @@ test("requires explicit remapping and keeps edits out of the legacy workspace", 
     page.getByRole("heading", { name: "Your games", exact: true }),
   ).toBeVisible();
   await checkSavedGameReads();
+});
+
+test("says what blocks a delete, leads to Features and leaves a cancelled delete alone", async ({
+  page,
+}) => {
+  await openSymbols(page, "Start Orchard Free Spins");
+  const phone = isPhoneViewport(page);
+  const library = page.getByRole("group", { name: "Symbol library" });
+  const star = library.getByRole("button", { name: "Star", exact: true });
+  await expect(star).toHaveAccessibleDescription(
+    /12\.0% of weight, \d+\.\d% of reel stops \(\d+ of \d+\)/u,
+  );
+  if (phone) {
+    const box = await star.boundingBox();
+    expect(box?.height).toBeGreaterThanOrEqual(44);
+  }
+  await star.click();
+  const inspector = utilityPanel(page, "Inspector");
+  await inspector.getByText("Symbol settings").click();
+  const removal = inspector.getByRole("region", { name: "Disable or delete" });
+  await expect(removal).toContainText(
+    "Star starts Free Spins. Choose another trigger symbol before you disable or delete it.",
+  );
+  await expect(
+    removal.getByRole("button", { name: "Delete symbol" }),
+  ).toBeDisabled();
+  await removal.getByRole("button", { name: "Open Features" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Features", level: 1 }),
+  ).toBeVisible();
+  if (phone) await expect(inspector).toBeHidden();
+
+  await page.getByRole("button", { name: "Symbols", exact: true }).click();
+  await library.getByRole("button", { name: "Cherry", exact: true }).click();
+  await inspector.getByText("Symbol settings").click();
+  await inspector.getByRole("button", { name: "Delete symbol" }).click();
+  await inspector.getByLabel("Replacement symbol").selectOption("bell");
+  await inspector.getByRole("button", { name: "Cancel" }).click();
+  await expect(
+    inspector.getByRole("button", { name: "Delete symbol" }),
+  ).toBeVisible();
+  await closePhonePanelSheet(page);
+  await expect(
+    library.getByRole("button", { name: "Cherry", exact: true }),
+  ).toBeVisible();
+  // Phones keep Undo in the draft menu.
+  if (!phone)
+    await expect(
+      page.getByRole("button", { name: "Undo", exact: true }),
+    ).toBeDisabled();
 });
 
 test("falls back from an invalid route and opens Export directly in an opted-in tab", async ({

@@ -48,7 +48,9 @@ function identitiesMatch(
   return true;
 }
 
-function formatCompactPercent(raw: string | undefined): string | undefined {
+export function formatCompactPercent(
+  raw: string | undefined,
+): string | undefined {
   if (!raw) return undefined;
   const match = /^(\d+)(?:\.(\d+))?%/u.exec(raw.trim());
   if (!match) return raw;
@@ -213,13 +215,10 @@ export function useStageState<Draft>({
     resultMatchesDraft,
   ]);
 
-  const stageMetas = useMemo<Partial<Record<Stage, string>>>(() => {
-    const targetsRtp = formatCompactPercent(summary?.targetRtp);
-    return {
-      ...(targetsRtp ? { targets: targetsRtp } : {}),
-      ...(stageMarks.optimize === "optional" ? { optimize: "optional" } : {}),
-    };
-  }, [stageMarks.optimize, summary?.targetRtp]);
+  const stageMetas = useMemo<Partial<Record<Stage, string>>>(
+    () => (stageMarks.optimize === "optional" ? { optimize: "optional" } : {}),
+    [stageMarks.optimize],
+  );
 
   const activeSection = currentSections?.items.find(
     (item) => item.id === activeSectionId,
