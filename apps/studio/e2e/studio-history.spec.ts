@@ -313,24 +313,54 @@ test("Home opens another choice at once without edits", async ({ page }) => {
 test("Home asks before another choice replaces an unapplied edit", async ({
   page,
 }) => {
-  test.skip(
-    isPhoneViewport(page),
-    "The phone sheet keeps an unapplied edit in place, so Back stays.",
-  );
   await page.goto("/");
   await startLines(page);
-  const inspector = await typeSymbolName(page, "Diamond", "Typed name");
+  await page
+    .getByRole("group", { name: "Game views" })
+    .getByRole("button", { name: "Win rules", exact: true })
+    .click();
+  // This setting is on the page itself, so the phone sheet doesn't hold Back.
+  const resolution = page.getByLabel("Award resolution");
+  await expect(resolution).not.toHaveValue("highest");
+  await resolution.selectOption("highest");
+  const pending = page.getByRole("button", { name: "Apply win rules" });
+  await expect(pending).toBeVisible();
   await page.goBack();
+  await expect(home(page)).toBeVisible();
   await page.getByRole("button", { name: "Start Pocket Lines" }).click();
   const ask = page.getByRole("alertdialog");
   await expect(ask).toHaveAccessibleName("Discard session-only changes?");
   await ask.getByRole("button", { name: "Cancel" }).click();
   await reopen(page);
-  await expect(inspector.getByLabel("Name", { exact: true })).toHaveValue(
-    "Typed name",
-  );
+  await expect(resolution).toHaveValue("highest");
+  await expect(pending).toBeVisible();
   await page.goBack();
   await page.getByRole("button", { name: "Start Pocket Lines" }).click();
   await ask.getByRole("button", { name: "Discard and open" }).click();
   await expect(page.getByRole("heading", { level: 1 })).toBeFocused();
+  await expect(pending).toHaveCount(0);
+});
+
+test("Back keeps a name typed in the Inspector", async ({ page }) => {
+  await page.goto("/");
+  await startLines(page);
+  const inspector = await typeSymbolName(page, "Diamond", "Typed name");
+  const name = inspector.getByLabel("Name", { exact: true });
+  const gameUrl = page.url();
+  // Wait for the event, as the phone sheet returns to its entry right away.
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        window.addEventListener("popstate", () => resolve(), { once: true });
+        window.history.back();
+      }),
+  );
+  if (isPhoneViewport(page)) {
+    await expect(page).toHaveURL(gameUrl);
+    await expect(name).toBeFocused();
+  } else {
+    await expect(home(page)).toBeVisible();
+    await reopen(page);
+  }
+  await expect(name).toHaveValue("Typed name");
 });
