@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef } from "react";
 import type { FormEvent, ReactNode, RefObject } from "react";
 import {
   createPendingBuffer,
@@ -1098,6 +1098,8 @@ export function PaytableStageInspector({
   children,
   focusRequest,
   onEntryFocus,
+  advancedOpen,
+  setAdvancedOpen,
 }: Pick<EditorProps<LinesDraft>, "draft" | "openStage" | "available"> & {
   resolved: ResolvedModeDraft;
   symbol: LinesSymbol | undefined;
@@ -1105,11 +1107,12 @@ export function PaytableStageInspector({
   children: ReactNode;
   focusRequest: number;
   onEntryFocus: () => void;
+  advancedOpen: boolean;
+  setAdvancedOpen: (open: boolean) => void;
 }) {
   const { id } = useStudioValue(draft.revision);
   const restoreFocus = useRef(false);
   const inspector = useRef<HTMLDivElement>(null);
-  const [advancedOpen, setAdvancedOpen] = useState(false);
   const symbolId = symbol?.id;
   useLayoutEffect(() => {
     const scrollBody = inspector.current?.closest(

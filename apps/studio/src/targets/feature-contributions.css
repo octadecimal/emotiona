@@ -79,7 +79,7 @@
   border-radius: inherit;
 }
 
-.studio-feature-details,
+.studio-feature-panel .studio-feature-details,
 .studio-feature-chevron {
   display: none;
 }
@@ -194,7 +194,7 @@
     height: 12px;
   }
 
-  .studio-feature-details,
+  .studio-feature-panel .studio-feature-details,
   .studio-feature-chevron {
     display: block;
   }

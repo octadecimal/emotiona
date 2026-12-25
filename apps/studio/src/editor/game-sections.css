@@ -959,7 +959,8 @@ button.studio-game-phone {
 }
 
 .studio-preview .studio-win-inspector button.studio-game-detail-row {
-  padding-inline: 0;
+  margin: 0;
+  padding: 0;
   border: 0;
   border-top: 1px solid var(--color-line);
   border-radius: 0;

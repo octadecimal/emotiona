@@ -29,6 +29,9 @@ test("authors, tests and reopens a Free Spins definition", async ({ page }) => {
   await page.getByRole("button", { name: "Features", exact: true }).click();
   await page.getByRole("button", { name: "Enable Free Spins" }).click();
 
+  await expect(
+    page.locator(".studio-feature-details > summary"),
+  ).toBeVisible();
   const hash = page.getByLabel("Math hash");
   await expect(hash).toHaveText(/^[0-9a-f]{64}$/);
   const original = await hash.textContent();

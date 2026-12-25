@@ -222,6 +222,8 @@ export function Paytable({
     shape: Progression;
   }>();
   const [focusRequest, setFocusRequest] = useState(0);
+  // Held here so the phone sheet keeps it when it closes.
+  const [advancedOpen, setAdvancedOpen] = useState(false);
   const [applyError, setApplyError] = useState("");
   const reasonId = useId();
   const errorId = useId();
@@ -320,6 +322,8 @@ export function Paytable({
           symbol={symbol}
           count={activeCount}
           focusRequest={focusRequest}
+          advancedOpen={advancedOpen}
+          setAdvancedOpen={setAdvancedOpen}
           onEntryFocus={() => setFocusRequest(0)}
         >
           {symbol && (

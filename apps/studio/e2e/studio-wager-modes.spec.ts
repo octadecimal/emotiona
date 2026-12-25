@@ -114,7 +114,7 @@ async function startFeatureGame(page: Page): Promise<void> {
 async function enableAllWagerModes(page: Page): Promise<void> {
   const panel = wagerPanel(page);
   for (const name of ["Ante Bet", "Buy Free Spins", "Buy Hold & Spin"]) {
-    await panel.getByRole("checkbox", { name: `Enable ${name}` }).check();
+    await panel.getByRole("switch", { name, exact: true }).check();
   }
   await expect(wagerSwitcher(page).getByRole("button")).toHaveText([
     "Base · 1×",
@@ -132,7 +132,7 @@ async function expectAuthoredWagerModes(page: Page): Promise<void> {
     ["Buy Hold & Spin", "80×"],
   ] as const) {
     await expect(
-      panel.getByRole("checkbox", { name: `Enable ${name}` }),
+      panel.getByRole("switch", { name, exact: true }),
     ).toBeChecked();
     await expect(
       panel
@@ -491,9 +491,7 @@ async function startBuyFreeSpinsGame(page: Page): Promise<void> {
     .click();
   await closePhonePanelSheet(page);
   for (const name of ["Ante Bet", "Buy Free Spins"]) {
-    await wagerPanel(page)
-      .getByRole("checkbox", { name: `Enable ${name}` })
-      .check();
+    await wagerPanel(page).getByRole("switch", { name, exact: true }).check();
   }
 }
 
