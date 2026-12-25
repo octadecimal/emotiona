@@ -41,7 +41,7 @@ Added the [Studio preview shell](../../apps/studio/src/studio/shell.tsx) with ca
 
 Rules:
 
-- Register each editor with its required capabilities and a validated starting draft. For an unavailable stage in a direct link, try the remembered stage, then the starting source’s default, then the first ready stage. Preserve any open draft across capability changes and browser Back and Forward within the tab.
+- Register each editor with its required capabilities and a validated starting draft. For an unavailable stage in a direct link, try the remembered stage, then the starting source’s default, then the first ready stage. Preserve any open draft across capability changes and browser Back and Forward within the tab. [Desktop UX slice 24](studio-desktop-ux.md#slice-24-section-links-and-browser-history) sets what each history entry restores.
 - Open Quick start in Targets and custom creation or templates in Game when those stages are ready. Remember only the starting source and last stage in the viewer's tab. Warn before discarding session-only edits.
 - Keep selection, game mode and panel layout out of draft revision history. Apply each complete editing gesture as one revision, including its dependent changes.
 - Associate estimates with the revision they describe. Keep snapshot and job identities in the services and editors that own them. Keep the test registry outside release entry points.
