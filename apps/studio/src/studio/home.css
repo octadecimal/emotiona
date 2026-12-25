@@ -221,6 +221,12 @@
   text-align: left;
 }
 
+/* Buttons here hold running text, not control labels. */
+.studio-preview.studio-home
+  :is(.studio-home-template, .studio-home-game-name button) {
+  font: var(--font-weight-normal) var(--text-body) / 20px var(--font-sans);
+}
+
 .studio-home-template[data-preview] {
   grid-template:
     "grid title kind" auto
@@ -332,6 +338,10 @@
 
 .studio-preview.studio-home .studio-saved-controls .ui-error {
   margin-top: 0;
+  padding: 16px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-panel);
+  background: var(--color-card);
 }
 
 /* Personal library stands as its own disclosure on Home. */
@@ -360,6 +370,10 @@
 
 .studio-home-library summary::-webkit-details-marker {
   display: none;
+}
+
+.studio-home-library details[open] > summary {
+  color: var(--color-foreground);
 }
 
 .studio-home-library summary:hover {
@@ -391,6 +405,7 @@
 }
 
 .studio-preview.studio-home .studio-saved-list-scroll {
+  gap: 8px;
   max-height: none;
   padding: 0;
   overflow: visible;
@@ -405,14 +420,38 @@
 }
 
 .studio-home-games {
+  overflow: hidden;
+  border-collapse: separate;
   border-spacing: 0;
 }
 
-.studio-home .studio-saved-empty:not([data-align="start"]) {
-  min-height: 266px;
+.studio-preview.studio-home .studio-saved-empty {
+  padding: 0;
+  color: var(--color-foreground);
+  font-size: var(--text-body);
+}
+
+/* The "nothing here" message holds the list's place. */
+.studio-preview.studio-home .studio-saved-empty.ui-empty {
   max-width: none;
+  min-height: 96px;
   justify-content: center;
   padding: 16px;
+}
+
+/* Placeholders stand at the height of the rows they become. */
+.studio-home .studio-saved-empty .ui-skeleton-row {
+  min-height: 56px;
+  padding-inline: 16px;
+}
+
+.studio-home .studio-saved-empty .ui-skeleton-icon {
+  width: 36px;
+  height: 36px;
+}
+
+.studio-preview.studio-home .studio-saved-empty .ui-empty-title {
+  font: var(--font-weight-medium) var(--text-body) / 20px var(--font-sans);
 }
 
 .studio-home-games :is(th, td) {
@@ -481,7 +520,7 @@
 }
 
 /* The ring surrounds the row the button stretches over. */
-.studio-home-game-name button:focus-visible {
+.studio-preview.studio-home .studio-home-game-name button:focus-visible {
   outline: 0;
 }
 
@@ -867,6 +906,7 @@
   .studio-home-games td,
   .studio-home-games td:first-child,
   .studio-home-games td:last-child {
+    width: auto;
     height: auto;
     padding: 0;
     border: 0;
@@ -930,7 +970,7 @@
   }
 
   .studio-home-game-status {
-    grid-area: 1 / 2;
+    grid-area: 1 / 2 / span 2;
     align-self: center;
     min-width: 74px;
     text-align: right;
@@ -961,13 +1001,14 @@
   .studio-home-phone-details {
     display: block;
   }
-
-  .studio-home .studio-saved-empty:not([data-align="start"]) {
-    min-height: 168px;
-  }
 }
 
 @media (max-width: 355px) {
+  /* Too narrow to share the progress line, so the chip keeps to the name's. */
+  .studio-home-game-row[data-has-draft="true"] .studio-home-game-status {
+    grid-area: 1 / 2;
+  }
+
   .studio-home-template[data-preview] {
     grid-template-columns: 50px minmax(0, 1fr);
     column-gap: 4px;

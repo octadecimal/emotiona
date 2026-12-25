@@ -1,3 +1,9 @@
+/* One short word, so it never wraps as a long version number may. */
+.account-nav button.release-version.release-version-dev {
+  max-width: none;
+  white-space: nowrap;
+}
+
 .release-build-popover {
   z-index: 165;
   width: min(264px, calc(100vw - 24px));
