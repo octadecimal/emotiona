@@ -31,6 +31,7 @@ import {
   rescaleMixRtp,
 } from "../model/volatility-profiles";
 import type { VolatilityProfileId } from "../model/volatility-profiles";
+import { useDismissable } from "../stage-kit/dismissal";
 
 const DEFAULT_PROFILE_RTP = fraction(96n, 100n);
 
@@ -133,6 +134,13 @@ export function VolatilityProfileBar({
   const [prevRevision, setPrevRevision] = useState(revision);
   const [customRtpText, setCustomRtpText] = useState<string | null>(null);
   const [visibleError, setVisibleError] = useState<string | null>(null);
+
+  const changeEditing = (open: boolean) => {
+    setEditing(open);
+    setVisibleError(null);
+    setCustomRtpText(null);
+  };
+  const editorShown = useDismissable(editing, () => changeEditing(false));
 
   if (prevRevision !== revision) {
     setPrevRevision(revision);
@@ -341,14 +349,7 @@ export function VolatilityProfileBar({
         className="ui-panel studio-payout-shape studio-mix-vol-card"
         aria-label="Volatility & Target RTP"
       >
-        <Dialog.Root
-          open={editing}
-          onOpenChange={(open) => {
-            setEditing(open);
-            setVisibleError(null);
-            setCustomRtpText(null);
-          }}
-        >
+        <Dialog.Root open={editorShown} onOpenChange={changeEditing}>
           {phone ? (
             <>
               <div className="studio-payout-shape-summary">

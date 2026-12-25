@@ -8,6 +8,7 @@ import { GameSynthesisPanel } from "./game-synthesis-panel";
 import { MaximumReturnControl } from "./maximum-return-control";
 import { FreeSpinsRoundExample } from "./round-partition-view";
 import { prepareTargetOptimization } from "./tools-state";
+import { DraftPopover, useDismissable } from "../stage-kit/dismissal";
 
 const toolTitles = {
   synthesis: "Synthesize matching game",
@@ -27,6 +28,7 @@ export function TargetTools({
   const [active, setActive] = useState<Tool | null>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const openingDialog = useRef(false);
+  const toolOpen = useDismissable(active !== null, () => setActive(null));
 
   function openTool(next: Tool) {
     openingDialog.current = true;
@@ -35,7 +37,7 @@ export function TargetTools({
 
   return (
     <>
-      <Popover.Root>
+      <DraftPopover>
         <Popover.Trigger
           ref={trigger}
           className={`button button-secondary${phone ? " button-icon" : ""}`}
@@ -113,9 +115,9 @@ export function TargetTools({
             </Popover.Close>
           </Popover.Content>
         </Popover.Portal>
-      </Popover.Root>
+      </DraftPopover>
       <Dialog.Root
-        open={active !== null}
+        open={toolOpen}
         onOpenChange={(open) => {
           if (!open) setActive(null);
         }}

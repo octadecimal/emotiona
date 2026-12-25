@@ -22,6 +22,7 @@ import {
   type SampleSelection,
   type SampleSource,
 } from "./sampling";
+import { useDismissable } from "../stage-kit/dismissal";
 
 const sessionCount = 100;
 const sessionLengths = [10, 25, 50, 100];
@@ -925,6 +926,7 @@ export function SamplingView({
   const phone = usePhoneLayout();
   const { openInspector } = useStageInspector();
   const [editing, setEditing] = useState(false);
+  const editorShown = useDismissable(editing, () => setEditing(false));
   const [localSession, setLocalSession] = useState<SessionReplayState | null>(
     null,
   );
@@ -1185,7 +1187,7 @@ export function SamplingView({
       data-tour={sessions ? "analyze-sessions-stage" : undefined}
     >
       {phone && sample ? (
-        <Dialog.Root open={editing} onOpenChange={setEditing}>
+        <Dialog.Root open={editorShown} onOpenChange={setEditing}>
           <div className="ui-panel sample-setup">
             <div className="sample-setup-summary">
               <span className="ui-label">

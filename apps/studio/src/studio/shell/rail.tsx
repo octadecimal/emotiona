@@ -95,9 +95,12 @@ export function DesktopRail<Draft>({
     const clear = () => setHoveredTip(null);
     window.addEventListener("scroll", clear, true);
     window.addEventListener("resize", clear);
+    // Back can hide the rail under the pointer, which then never leaves it.
+    window.addEventListener("popstate", clear);
     return () => {
       window.removeEventListener("scroll", clear, true);
       window.removeEventListener("resize", clear);
+      window.removeEventListener("popstate", clear);
     };
   }, [hoveredTip]);
 

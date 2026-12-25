@@ -250,6 +250,7 @@ beforeEach(() => {
   window.history.pushState(null, "", "/");
 });
 afterEach(() => {
+  vi.unstubAllGlobals();
   localStorage.clear();
   sessionStorage.clear();
 });
@@ -457,13 +458,8 @@ it.each([
   await screen.findByRole("dialog", { name });
   await go(-1);
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-  // Saved history opens over the game menu, which hands focus to its button.
   await waitFor(() =>
-    expect(
-      name === "Saved history"
-        ? menuButton()
-        : screen.getByRole("heading", { level: 1 }),
-    ).toHaveFocus(),
+    expect(screen.getByRole("heading", { level: 1 })).toHaveFocus(),
   );
 
   await open();
@@ -473,6 +469,27 @@ it.each([
   await waitFor(async () => expect(await home()).toHaveFocus());
   await go(1);
   await editorOf("game");
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+it("closes the phone’s menu when Back leaves an unapplied edit for Home", async () => {
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    matches: query === "(max-width: 640px)",
+    media: query,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  }));
+  show();
+  await click("Start 5×3 Lines");
+  await editorOf("game");
+  await click("Type in game");
+  await click("More");
+  await screen.findByRole("dialog");
+  await go(-1);
+  await waitFor(async () => expect(await home()).toHaveFocus());
+  expect(screen.queryByRole("dialog")).toBeNull();
+  await click("Reopen draft");
+  expect(await editorOf("game")).toHaveTextContent(", unapplied");
   expect(screen.queryByRole("dialog")).toBeNull();
 });
 

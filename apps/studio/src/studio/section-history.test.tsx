@@ -662,6 +662,22 @@ it.each(["Home", "a draft"])(
   },
 );
 
+it("closes the question about leaving when Back moves on, for good", async () => {
+  show();
+  await start();
+  await section("Reels");
+  await click("Edit");
+  await user.click(document.querySelector(".studio-shell-gsw")!);
+  await click("Studio home");
+  await screen.findByRole("alertdialog");
+  await go(-1);
+  await waitFor(async () => expect(await heading("Overview")).toHaveFocus());
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  await go(1);
+  await heading("Reels");
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+});
+
 it("returns to Home when Back is pressed twice to end its tour", async () => {
   window.history.pushState(null, "", "/?later=1");
   await go(-1);

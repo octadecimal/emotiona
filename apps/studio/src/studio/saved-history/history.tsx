@@ -44,6 +44,7 @@ import { Skeleton } from "../../stage-kit/skeleton";
 import { LazyBoundary } from "../lazy-boundary";
 import { onDemand, preloadWhenIdle } from "../on-demand";
 import "./history-frame.css";
+import { useDismissable } from "../../stage-kit/dismissal";
 
 export const historyDialogBody = onDemand(
   async () => (await import("./history-dialog")).HistoryDialogBody,
@@ -89,15 +90,7 @@ export function SavedHistory({
     draftSaveRequest,
     share: shell,
   } = useDraftMenuLayout();
-  const dismissals = shell?.dismissals ?? 0;
-  const [seenDismissals, setSeenDismissals] = useState(dismissals);
-  if (seenDismissals !== dismissals) {
-    setSeenDismissals(dismissals);
-    setDialog(null);
-  }
-  useLayoutEffect(() => {
-    opener.current = null;
-  }, [dismissals]);
+  const dialogShown = useDismissable(dialog !== null, () => setDialog(null));
   const dirty = useStudioValue(draft.dirty);
   // A share names the version it has just saved, before React renders it.
   const latestVersion = useRef(saved?.version ?? 0);
@@ -653,7 +646,7 @@ export function SavedHistory({
         </>
       )}
 
-      {dialog && (
+      {dialog && dialogShown && (
         <ShareFrame
           content={dialogContent}
           heading={dialog === "history" ? "Saved history" : "Personal library"}
@@ -661,14 +654,12 @@ export function SavedHistory({
           close
           locked={busy || runsBusy || libraryBusy}
           onClose={() => setDialog(null)}
-          restoreFocus={() => {
-            if (!opener.current && shell) shell.restoreFocus();
-            else
-              (opener.current?.isConnected
-                ? opener.current
-                : historyRow.current
-              )?.focus();
-          }}
+          restoreFocus={() =>
+            (opener.current?.isConnected
+              ? opener.current
+              : historyRow.current
+            )?.focus()
+          }
         >
           <LazyBoundary
             view={historyDialogBody}

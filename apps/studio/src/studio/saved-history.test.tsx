@@ -58,6 +58,7 @@ import {
   dedupeOwnedGames,
 } from "./saved-history";
 import { shareDialog } from "./saved-history/share-on-demand";
+import { resetToasts } from "../stage-kit/toast";
 import { DraftHistorySlot, StudioShell } from "./shell";
 import { extractDraftAssetIds, themePresets } from "../model/theme-kit";
 
@@ -3165,6 +3166,188 @@ describe("SavedHistory in-draft lifecycle and cross-tab recovery", () => {
       false,
     );
     expect(close).not.toHaveBeenCalled();
+  });
+});
+
+describe("Back or Forward over a saved game's dialogs", () => {
+  beforeAll(loadOnDemandCode, 60_000);
+  afterEach(resetToasts);
+  const heading = (name: string) =>
+    screen.findByRole("heading", { level: 1, name });
+  const settle = () =>
+    act(() => new Promise<void>((resolve) => setTimeout(resolve, 30)));
+  const go = async (delta: number) => {
+    await act(async () => {
+      await new Promise<void>((resolve) => {
+        window.addEventListener("popstate", () => resolve(), { once: true });
+        window.history.go(delta);
+      });
+    });
+    await settle();
+  };
+  const noDialog = () => {
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  };
+
+  async function setup() {
+    window.history.pushState(
+      null,
+      "",
+      `/?studio-draft=${GAME_1}&studio-preview=game`,
+    );
+    const user = userEvent.setup();
+    // Archiving a public game asks first.
+    const server = createMockGamesServer([
+      makeGame(GAME_1, "Alpha", { visibility: "public" }),
+    ]);
+    render(
+      <StudioHost
+        registry={studioRegistry}
+        viewer={OWNER}
+        persistence={createPreviewPersistence(OWNER, () => null)}
+      />,
+    );
+    await heading("Overview");
+    await user.click(screen.getByRole("button", { name: "Reels" }));
+    await heading("Reels");
+    const manage = async (name: string) => {
+      await user.click(document.querySelector(".studio-shell-gsw")!);
+      await user.click(await screen.findByRole("button", { name }));
+    };
+    /** Holds a request until the test answers it. */
+    const hold = (type: string) => {
+      const answer = deferred<Response | undefined>();
+      server.setIntercept((op) =>
+        op.type === type ? answer.promise : undefined,
+      );
+      return async (failed: boolean) => {
+        answer.settle(
+          failed
+            ? Response.json(
+                {
+                  error: {
+                    code: "busy",
+                    message: "The server is busy.",
+                    path: null,
+                  },
+                },
+                { status: 503 },
+              )
+            : undefined,
+        );
+        await settle();
+      };
+    };
+    const sent = (type: string) =>
+      waitFor(() =>
+        expect(server.operations.map((op) => op.type)).toContain(type),
+      );
+    return { user, server, manage, hold, sent };
+  }
+
+  const dialogs = [
+    ["Rename", "dialog", "Save name", "renameGame", "Renaming"],
+    ["Archive", "alertdialog", "Archive game", "setArchived", "Archiving"],
+    [
+      "Delete permanently",
+      "alertdialog",
+      "Delete permanently",
+      "deleteGame",
+      "Deleting",
+    ],
+  ] as const;
+
+  it.each(dialogs)("closes %s for good", async (name, role) => {
+    const { manage } = await setup();
+    await manage(name);
+    await screen.findByRole(role, { name: /Alpha|Rename game/u });
+    await go(-1);
+    noDialog();
+    expect(await heading("Overview")).toHaveFocus();
+    await go(1);
+    expect(await heading("Reels")).toHaveFocus();
+    noDialog();
+  });
+
+  it.each(dialogs)(
+    "lets %s finish, and says when it failed",
+    async (name, role, confirm, type, action) => {
+      const { user, server, manage, hold, sent } = await setup();
+      await manage(name);
+      const answer = hold(type);
+      const dialog = await screen.findByRole(role, {
+        name: /Alpha|Rename game/u,
+      });
+      await user.click(within(dialog).getByRole("button", { name: confirm }));
+      await sent(type);
+      await go(-1);
+      noDialog();
+      expect(await heading("Overview")).toHaveFocus();
+      await answer(true);
+      noDialog();
+      expect(
+        screen.getByText(`${action} didn’t finish. The server is busy.`),
+      ).toBeVisible();
+
+      // The next try starts clean, and works.
+      server.setIntercept();
+      await manage(name);
+      const again = await screen.findByRole(role, {
+        name: /Alpha|Rename game/u,
+      });
+      expect(again).not.toHaveTextContent("The server is busy.");
+      expect(
+        within(again).getByRole("button", { name: confirm }),
+      ).toBeEnabled();
+    },
+  );
+
+  it("shows the new name once a rename finishes behind Back", async () => {
+    const { user, manage, hold, sent } = await setup();
+    await manage("Rename");
+    const answer = hold("renameGame");
+    const dialog = await screen.findByRole("dialog", { name: "Rename game" });
+    await user.clear(within(dialog).getByRole("textbox"));
+    await user.type(within(dialog).getByRole("textbox"), "Omega");
+    await user.click(within(dialog).getByRole("button", { name: "Save name" }));
+    await sent("renameGame");
+    await go(-1);
+    await answer(false);
+    noDialog();
+    expect(document.querySelector(".studio-shell-gsw")).toHaveTextContent(
+      "Omega",
+    );
+    expect(await heading("Overview")).toHaveFocus();
+  });
+
+  it("goes Home once a deletion finishes behind Back", async () => {
+    const { user, server, manage, hold, sent } = await setup();
+    await manage("Delete permanently");
+    const answer = hold("deleteGame");
+    await user.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", {
+        name: "Delete permanently",
+      }),
+    );
+    await sent("deleteGame");
+    await go(-1);
+    await answer(false);
+    await heading("Your games");
+    noDialog();
+    expect(server.games.size).toBe(0);
+  });
+
+  it("doesn't ask about archiving after Back", async () => {
+    const { server, manage, hold, sent } = await setup();
+    const answer = hold("detail");
+    await manage("Archive");
+    await sent("detail");
+    await go(-1);
+    await answer(false);
+    noDialog();
+    expect(await heading("Overview")).toHaveFocus();
+    expect(server.games.get(GAME_1)?.archivedAt).toBeNull();
   });
 });
 
