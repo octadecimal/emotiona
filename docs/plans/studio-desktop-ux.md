@@ -264,7 +264,7 @@ Rules:
 
 ### Slice 12: Home for new and returning designers
 
-- **Status:** merged in #PR
+- **Status:** merged in #600
 - **Merge:** on green
 
 A confirmed empty library leads Home with templates and the tour. Every other state shows saved games first at full width, with load errors in the list's place. The [style guide](../studio-design/style-guide.md#rows) describes the result.
