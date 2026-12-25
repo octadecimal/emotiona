@@ -1,0 +1,2051 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>chat-placement@4 · Start from a prompt on Welcome: W1 button or W2 command bar</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #05070b; color: #f1f5fc; font: 400 13px/20px "Inter Variable", Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-variant-numeric: tabular-nums; }
+  button, input, select, textarea { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  h1, h2, h3, h4, p, dl, dd, ul, ol { margin: 0; padding: 0; }
+  ul, ol { list-style: none; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+  /* ───────────── Study bar: outside the product, deliberately light ───────────── */
+  .study { padding: 10px 16px 8px; background: #e9edf2; color: #121821; border-bottom: 3px solid #c9d1dc; font: 400 13px/18px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  .study :focus-visible { outline: 2px solid #0b5d50; outline-offset: 2px; }
+  .study-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+  .study-row + .study-row { margin-top: 8px; }
+  .study-id { display: flex; align-items: baseline; gap: 10px; margin-right: 6px; }
+  .study-id code { padding: 1px 6px; border-radius: 4px; background: #121821; color: #e9edf2; font: 600 12px/18px ui-monospace, Consolas, monospace; }
+  .study-id strong { font-size: 15px; }
+  .sgroup { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .slabel { color: #4a5565; font-size: 12px; }
+  .sseg { display: inline-flex; padding: 2px; border: 1px solid #b7c1cf; border-radius: 8px; background: #f7f9fb; }
+  .sseg button, .sbtn { min-height: 28px; padding: 0 10px; border: 0; border-radius: 6px; background: transparent; color: #2b3442; font-size: 12.5px; font-weight: 600; }
+  .sseg button[aria-pressed="true"] { background: #121821; color: #fff; }
+  .sseg button:hover:not([aria-pressed="true"]) { background: #dfe5ec; }
+  .sbtn { border: 1px solid #b7c1cf; background: #fff; }
+  .sbtn:hover { background: #f1f4f7; }
+  .sbtn.strong { background: #121821; border-color: #121821; color: #fff; }
+  .sbtn.strong:hover { background: #2b3442; }
+  .sbtn:disabled { opacity: .5; cursor: default; }
+  .sbtn[aria-pressed="true"] { background: #2b3442; border-color: #2b3442; color: #fff; }
+  .sbtn.approve[aria-pressed="true"] { background: #0b5d50; border-color: #0b5d50; color: #fff; }
+  .sbtn.approve[aria-pressed="true"]::before { content: "\2713  "; }
+  .study select { min-height: 30px; max-width: 360px; padding: 0 8px; border: 1px solid #b7c1cf; border-radius: 6px; background: #fff; color: #121821; font-size: 12.5px; }
+  .next-detail { color: #3a4452; font-size: 12px; max-width: 520px; }
+  .alt-desc { flex: 1 1 560px; min-width: 0; color: #2b3442; font-size: 12.5px; }
+  .alt-desc b { color: #121821; }
+  .study-note { color: #4a5565; font-size: 12px; }
+  .said { min-height: 18px; margin-top: 4px; color: #0b5d50; font-size: 12px; font-weight: 600; }
+  .new { margin: 0; padding: 8px 16px 10px; background: #f4f6f9; color: #2b3442; border-bottom: 1px solid #c9d1dc; font: 400 12.5px/18px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  .new h2 { display: inline; margin-right: 8px; font-size: 12.5px; color: #121821; }
+  .new ul { display: inline; }
+  .new li { display: inline; }
+  .new li + li::before { content: "  ·  "; color: #8a95a5; }
+
+  .stage { display: flex; justify-content: center; padding: 14px 16px 16px; overflow-x: auto; }
+
+  /* ───────────── Studio (tokens copied from apps/studio/src/styles.css) ───────────── */
+  .studio {
+    --canvas: #0b0f16; --card: #131923; --input: #0c111a; --raised: #1a2230; --raised-hover: #232d3d;
+    --row-hover: #161d29; --chrome: #0e131b; --line: #252d39; --strong: #364557; --fg: #f1f5fc;
+    --secondary: #bcc7d8; --muted: #a5b6cc; --locked: #7d8aa0; --action: #68e5ca; --ink: #092622;
+    --action-hover: #86ecd6; --action-soft: #203b3d; --warning: #ffc384; --warning-soft: #382925;
+    --warning-line: #5a4030; --danger: #ff8f9c; --scrim: rgba(5, 8, 13, 0.62); --shadow: rgba(4, 8, 14, 0.6);
+    --b0: #64748a; --b1: #5ebef2; --b2: #a18aff; --b3: #ed91ce; --b4: #ffbd7d; --b5: #6789fd;
+    --h: 32px;
+    position: relative; flex: none; color: var(--fg); background: var(--canvas); color-scheme: dark;
+    font: 400 13px/20px "Inter Variable", Inter, system-ui, sans-serif; font-variant-numeric: tabular-nums;
+  }
+  .studio :focus-visible { outline: 2px solid var(--action); outline-offset: 2px; }
+  .studio .button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; flex: none; height: var(--h); min-height: var(--h); padding: 0 12px; border: 1px solid transparent; border-radius: 8px; background: none; color: var(--secondary); font-weight: 550; line-height: 1; white-space: nowrap; }
+  .studio .button:hover { background: var(--raised); color: var(--fg); }
+  .studio .primary, .studio .primary:hover { background: var(--action); color: var(--ink); font-weight: 700; }
+  .studio .primary:hover { background: var(--action-hover); }
+  .studio .outline { border-color: var(--strong); background: var(--raised); color: var(--fg); }
+  .studio .outline:hover { background: var(--raised-hover); }
+  .studio .icon { width: var(--h); padding: 0; }
+  .studio .button:disabled { opacity: .42; pointer-events: none; }
+  .studio .button[aria-disabled="true"] { opacity: .42; cursor: not-allowed; }
+  .studio .button.sm { --h: 28px; padding: 0 10px; font-size: 12px; }
+  .studio .button.icon.sm { width: 28px; padding: 0; }
+  .studio .button.toggle[aria-pressed="true"] { background: var(--raised); color: var(--fg); box-shadow: inset 0 -2px var(--action); border-color: var(--strong); }
+  .studio .eyebrow { color: var(--muted); font-size: 11px; font-weight: 550; line-height: 16px; letter-spacing: .07em; text-transform: uppercase; }
+  .studio .label { color: var(--muted); font-size: 12px; font-weight: 550; line-height: 16px; }
+  .studio h2, .studio h3 { font-size: 15px; font-weight: 700; line-height: 20px; letter-spacing: -.1px; }
+  .studio .key { display: inline-block; min-width: 18px; padding: 0 5px; border: 1px solid var(--line); border-radius: 4px; background: var(--raised); color: var(--muted); font: 550 11px/16px ui-monospace, Menlo, Consolas, monospace; text-align: center; }
+  .studio .chip { display: inline-flex; align-items: center; gap: 5px; height: 20px; padding: 0 7px; border-radius: 4px; background: var(--raised); color: var(--secondary); font-size: 11px; font-weight: 550; line-height: 1; white-space: nowrap; }
+  .studio .chip.attn { background: var(--warning-soft); color: var(--warning); }
+  .studio .chip .ic { display: inline-grid; color: var(--action); }
+  .studio .dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+  .studio .panel { border: 1px solid var(--line); border-radius: 12px; background: var(--card); }
+  .studio .status { display: inline-grid; flex: none; place-items: center; width: 20px; height: 20px; border-radius: 50%; }
+  .studio .status.passed { background: var(--action-soft); color: var(--action); }
+  .studio .status.attention { background: var(--warning-soft); color: var(--warning); }
+  .studio .status.skipped { background: var(--raised); color: var(--muted); }
+  .studio .amber { color: var(--warning); }
+  .studio .muted { color: var(--muted); }
+
+  /* Desktop shell */
+  .frame { display: flex; flex-direction: column; height: 820px; overflow: hidden; border: 1px solid var(--line); border-radius: 6px; }
+  .top { display: flex; flex: none; align-items: center; gap: 8px; height: 48px; padding: 0 12px 0 16px; border-bottom: 1px solid var(--line); background: var(--chrome); }
+  .brand { display: flex; flex: none; align-items: center; gap: 8px; height: 32px; padding: 0 8px; border: 0; border-radius: 8px; background: none; color: var(--fg); font-size: 15px; font-weight: 700; letter-spacing: -.3px; }
+  .brand:hover { background: var(--raised); }
+  .brand svg { width: 22px; height: 22px; }
+  .sep { flex: none; width: 1px; height: 20px; margin: 0 6px; background: var(--line); }
+  .gsw { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 8px; border: 0; border-radius: 8px; background: none; color: var(--fg); font-weight: 550; white-space: nowrap; }
+  .gsw:hover { background: var(--raised); }
+  .sp { flex: 1 1 0; min-width: 0; }
+  .jump { display: flex; align-items: center; gap: 8px; width: 200px; min-width: 108px; height: 32px; padding: 0 8px 0 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--input); color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; }
+  .jump:hover { background: var(--raised); color: var(--fg); }
+  .jump .key { margin-left: auto; flex: none; }
+  .jump.ask { width: 170px; }
+  .jump.ask[aria-pressed="true"] { border-color: var(--strong); background: var(--raised); color: var(--fg); box-shadow: inset 0 -2px var(--action); }
+  .narrowtop .jump { width: 32px; min-width: 32px; justify-content: center; padding: 0; }
+  .narrowtop .jump > :is(span, kbd) { display: none; }
+  .narrowtop .tlabel { display: none; }
+  .tgroup { display: inline-flex; align-items: center; gap: 2px; }
+  .avatar { display: grid; flex: none; place-items: center; width: 28px; height: 28px; padding: 0; border: 1px solid var(--strong); border-radius: 50%; background: var(--raised); color: var(--secondary); font: 700 12px/1 system-ui, sans-serif; }
+  .body { display: flex; flex: 1; min-height: 0; }
+  .rail { display: flex; flex: none; flex-direction: column; gap: 2px; width: 216px; padding: 16px 8px 12px; border-right: 1px solid var(--line); background: var(--chrome); overflow: hidden auto; }
+  .rail > .eyebrow { padding: 0 8px 8px; }
+  .st { position: relative; display: flex; flex: none; align-items: center; gap: 10px; width: 100%; height: 36px; padding: 0 8px; border: 0; border-radius: 8px; background: none; color: var(--secondary); font-weight: 550; text-align: left; }
+  .st:hover { background: var(--row-hover); color: var(--fg); }
+  .st.cur { background: var(--raised); color: var(--fg); }
+  .st.cur::before { content: ""; position: absolute; inset: 8px auto 8px -8px; width: 3px; border-radius: 0 3px 3px 0; background: var(--action); }
+  .st.lock { color: var(--locked); }
+  .st i { display: grid; flex: none; place-items: center; width: 20px; height: 20px; border: 1.5px solid var(--strong); border-radius: 50%; color: var(--muted); font-size: 11px; font-style: normal; font-weight: 700; }
+  .st.cur i { border-color: var(--action); color: var(--action); }
+  .st.lock i { border-style: dashed; color: var(--locked); }
+  .st i.plain { border-color: transparent; }
+  .st small { margin-left: auto; color: var(--muted); font-size: 11px; font-weight: 400; }
+  .kids { display: flex; flex-direction: column; gap: 1px; margin: 2px 0 6px 18px; padding-left: 12px; border-left: 1px solid var(--line); }
+  .kid { height: 30px; padding: 0 10px; border: 0; border-radius: 6px; background: none; color: var(--muted); text-align: left; }
+  .kid:hover { background: var(--row-hover); color: var(--fg); }
+  .kid.cur { background: var(--raised); color: var(--fg); font-weight: 550; }
+  .tool { flex: none; height: 1px; margin: 8px; background: var(--line); }
+  .foot { display: grid; grid-template-columns: 1fr 1fr auto; gap: 2px 8px; align-items: end; margin-top: auto; padding: 12px 8px 0; border-top: 1px solid var(--line); }
+  .foot dl { display: contents; }
+  .foot dl > div { display: grid; gap: 2px; }
+  .foot dt { color: var(--muted); font-size: 12px; line-height: 16px; }
+  .foot dd { font-size: 15px; font-weight: 700; line-height: 20px; }
+  .foot .button { width: 24px; height: 24px; min-height: 24px; padding: 0; }
+  .rail.slim { width: 56px; align-items: center; }
+  .rail.slim .st { width: 40px; justify-content: center; padding: 0; }
+  .rail.slim .tool { width: 28px; margin-inline: 0; }
+  .rail.slim .foot { grid-template-columns: 40px; justify-items: center; gap: 8px; padding: 10px 0 0; text-align: center; }
+  .rail.slim .foot dt { font-size: 11px; line-height: 14px; }
+  .rail.slim .foot dd { font-size: 12px; line-height: 16px; }
+  .rail.slim .foot .button { width: 32px; height: 32px; }
+  .main { position: relative; display: flex; flex-direction: column; flex: 1; min-width: 0; }
+  .main-scroll { flex: 1; min-height: 0; overflow-y: auto; }
+  .head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 18px 24px 14px; }
+  .head-title { flex: 1 1 0; min-width: 160px; }
+  .head h1 { font-size: 20px; line-height: 26px; letter-spacing: -.3px; font-weight: 700; }
+  .head-sub { margin-top: 2px; color: var(--muted); font-size: 12px; line-height: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .mode { display: inline-flex; align-items: center; gap: 8px; }
+  .seg { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--line); border-radius: 8px; background: var(--input); }
+  .seg button { min-height: 26px; padding: 4px 10px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); font-size: 12px; line-height: 16px; }
+  .seg button[aria-checked="true"] { background: var(--raised); color: var(--fg); box-shadow: inset 0 -2px var(--action); }
+  .seg button:hover:not([aria-checked="true"]) { background: var(--raised-hover); color: var(--fg); }
+  .work { display: grid; gap: 14px; padding: 4px 24px 120px; }
+  .insp { display: flex; flex: none; flex-direction: column; width: 320px; min-height: 0; border-left: 1px solid var(--line); background: var(--chrome); }
+  .insp-head { display: flex; flex: none; align-items: center; gap: 4px; height: 48px; padding: 0 12px; border-bottom: 1px solid var(--line); }
+  .insp-tabs { display: flex; flex: 1; gap: 4px; min-width: 0; overflow-x: auto; scrollbar-width: thin; }
+  .insp-tabs button { display: inline-flex; align-items: center; gap: 5px; flex: none; height: 28px; padding: 0 10px; border: 0; border-radius: 6px; background: none; color: var(--muted); font-size: 12px; font-weight: 550; }
+  .insp-tabs button:hover { background: var(--raised); color: var(--fg); }
+  .insp-tabs button[aria-selected="true"] { background: var(--raised); color: var(--fg); }
+  .insp-tabs button:focus-visible { outline-offset: -2px; }
+  .insp-body { flex: 1; min-height: 0; padding: 16px; overflow-y: auto; display: grid; align-content: start; gap: 16px; }
+
+  /* Paytable (mirrors editor/paytable.css) */
+  .pay { overflow: hidden; }
+  .pay-matrix { overflow-x: auto; }
+  .pay table { width: 100%; border-collapse: collapse; }
+  .pay th, .pay td { padding-inline: 12px; white-space: nowrap; }
+  .pay th:first-child { padding-inline-start: 16px; text-align: start; }
+  .pay thead th { height: 32px; color: var(--muted); font-size: 12px; font-weight: 550; text-align: end; }
+  .pay tbody tr { height: 40px; border-top: 1px solid var(--line); }
+  .pay tbody :is(th, td) { text-align: end; }
+  .pay tbody td.cell { padding-inline-end: 6px; }
+  .pay .cellbtn { position: relative; display: inline-flex; align-items: center; justify-content: flex-end; gap: 6px; min-width: 68px; min-height: 32px; padding: 0 10px; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--fg); font-weight: 550; white-space: nowrap; }
+  .pay .cellbtn:hover { background: var(--raised); }
+  .pay .cellbtn[aria-pressed="true"] { border-color: var(--fg); background: var(--raised); }
+  .pay .cellbtn.changed { background: var(--warning-soft); color: var(--warning); }
+  .pay .cellbtn.changed[aria-pressed="true"] { border-color: var(--warning); }
+  /* Preview: Studio's proposed-cell treatment (dashed underline) plus the struck old value. Nothing is locked. */
+  .cellbtn.proposed, .mixrow.proposed { background: var(--input); border: 1px dashed var(--strong); }
+  .pay .cellbtn.proposed[aria-pressed="true"] { border-style: dashed; border-color: var(--fg); }
+  .proposed s { color: var(--muted); font-weight: 400; }
+  .proposed u, .prov { text-decoration: underline dashed; text-underline-offset: 4px; }
+  .cellbtn.peek, .mixrow.peek { border: 1px dashed var(--secondary); background: var(--raised); }
+  .pay .cellbtn.peek::after { content: attr(data-peek-to); position: absolute; right: -4px; top: -10px; padding: 0 5px; border: 1px solid var(--strong); border-radius: 4px; background: var(--card); color: var(--fg); font-size: 11px; line-height: 16px; }
+  .pay .rowbtn { display: inline-flex; align-items: center; gap: 8px; padding: 0; border: 0; background: none; color: var(--fg); font-weight: 550; text-align: start; }
+  .pay .shape { width: 88px; text-align: start; }
+  .readout { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; padding: 10px 16px 14px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; }
+  .readout b { color: var(--fg); font-weight: 550; }
+  .readout .grow { flex: 1; }
+  .peekbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 8px 8px 8px 12px; border: 1px dashed var(--strong); border-radius: 10px; background: var(--card); }
+  .peekbar p { flex: 1 1 260px; min-width: 0; color: var(--secondary); font-size: 12px; line-height: 17px; }
+  .peekbar p b { color: var(--fg); font-weight: 550; }
+  .peekbar.paused { border-style: solid; border-color: var(--warning-line); }
+  .peekbar .acts { display: flex; flex-wrap: wrap; gap: 6px; }
+  @media (prefers-reduced-motion: no-preference) {
+    .fresh { animation: fresh 1.4s ease-out 1; }
+    .arrive { animation: arrive .24s ease-out 1; }
+  }
+  @keyframes fresh { 0% { box-shadow: 0 0 0 0 rgba(255, 195, 132, .75); } 100% { box-shadow: 0 0 0 10px rgba(255, 195, 132, 0); } }
+  @keyframes arrive { 0% { opacity: .2; transform: translateX(24px); } 100% { opacity: 1; transform: none; } }
+  .g { --ink: #a5b6cc; display: inline-grid; flex: none; place-items: center; width: 24px; height: 24px; border: 1px solid color-mix(in srgb, var(--ink), transparent 55%); border-radius: 6px; background: color-mix(in srgb, var(--ink), #131923 84%); color: var(--ink); }
+  .g svg { width: 16px; height: 16px; }
+  .g.sm { width: 20px; height: 20px; }
+  .g.sm svg { width: 13px; height: 13px; }
+
+  /* Inspector */
+  .ins { display: grid; gap: 14px; }
+  .ins-title { display: flex; align-items: center; gap: 10px; }
+  .field-row { display: grid; gap: 6px; }
+  .award-form { display: flex; gap: 8px; }
+  .award-form input { flex: 1; min-width: 0; height: var(--h); padding: 0 10px; border: 1px solid var(--strong); border-radius: 8px; background: var(--input); color: var(--fg); font-weight: 550; }
+  .mini-note { color: var(--muted); font-size: 12px; line-height: 16px; }
+  .ins-foot { padding-top: 10px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; line-height: 16px; }
+  .sumlist li { display: flex; justify-content: space-between; min-height: 32px; align-items: center; border-top: 1px solid var(--line); font-size: 12.5px; }
+  .sumlist li:first-child { border-top: 0; }
+  .sumlist li span:first-child { color: var(--muted); }
+
+  /* Targets (a sketch of the payout mix) */
+  .mix { overflow: hidden; }
+  .mixhead { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 0 16px; }
+  .mixhead .grow { flex: 1; }
+  .stack { display: flex; gap: 2px; height: 14px; margin: 0 16px 14px; border-radius: 4px; overflow: hidden; }
+  .stack span { display: block; }
+  .mixrow { position: relative; display: grid; grid-template-columns: 16px minmax(0, 1fr) 140px 90px; align-items: center; gap: 10px; width: 100%; min-height: 40px; padding: 0 16px; border: 0; border-top: 1px solid var(--line); background: none; color: var(--fg); text-align: left; }
+  .mixrow:hover { background: var(--row-hover); }
+  .mixrow span:nth-child(n+3) { text-align: right; }
+  .sw { width: 10px; height: 10px; border-radius: 3px; }
+
+  /* ───────────── Chat ───────────── */
+  .chat { position: relative; display: flex; flex-direction: column; flex: 1; min-height: 0; }
+  .chat-head { display: flex; flex: none; align-items: center; gap: 4px; min-height: 48px; padding: 4px 8px 4px 16px; border-bottom: 1px solid var(--line); }
+  .chat-head .t { flex: 1; min-width: 0; font-weight: 700; }
+  .chat-head .t small { display: block; color: var(--muted); font-size: 11px; font-weight: 400; line-height: 14px; }
+  .studio .button.pin[aria-pressed="true"] { background: var(--raised); color: var(--fg); box-shadow: inset 0 -2px var(--action); }
+  .src { display: inline-flex; align-items: center; gap: 5px; max-width: 170px; height: 24px; padding: 0 7px; border: 1px solid var(--line); border-radius: 6px; background: transparent; color: var(--muted); font-size: 11px; font-weight: 550; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  button.src:hover, button.src[aria-expanded="true"] { background: var(--raised); color: var(--fg); }
+  .src .dot { flex: none; color: var(--action); }
+  .srcmenu { position: absolute; z-index: 50; right: 8px; top: 46px; display: flex; flex-direction: column; width: 260px; padding: 4px; border: 1px solid var(--strong); border-radius: 10px; background: var(--card); box-shadow: 0 16px 40px var(--shadow); }
+  .srcmenu p { padding: 6px 10px 4px; color: var(--muted); font-size: 12px; line-height: 16px; }
+  .menu-item { display: flex; align-items: center; gap: 10px; height: var(--h); padding: 0 10px; border: 0; border-radius: 6px; background: none; color: var(--secondary); text-align: left; }
+  .menu-item:hover, .menu-item:focus-visible { background: var(--raised); color: var(--fg); }
+  .menu-item .tick { width: 14px; display: inline-grid; color: var(--action); }
+  .menu-divider { height: 1px; margin: 4px 0; background: var(--line); }
+  .thread { flex: 1; min-height: 0; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 12px; overscroll-behavior: contain; }
+  .msg-user { align-self: flex-end; max-width: 88%; padding: 8px 12px; border: 1px solid var(--strong); border-radius: 10px; background: var(--raised); color: var(--fg); overflow-wrap: anywhere; }
+  .msg-reply { display: grid; gap: 10px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); }
+  .msg-reply.quiet { padding: 8px 12px; color: var(--secondary); }
+  .msg-reply.waiting { border-color: var(--warning-line); }
+  .msg-reply.limit { border-color: var(--warning-line); }
+  .divider { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 11px; font-weight: 550; letter-spacing: .07em; text-transform: uppercase; }
+  .divider::before, .divider::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+  .kept { color: var(--muted); font-size: 12px; text-align: center; }
+  .rhead { display: flex; align-items: flex-start; gap: 8px; }
+  .rhead .rt { flex: 1; min-width: 0; font-weight: 700; line-height: 20px; }
+  .rhead .rt small { display: block; color: var(--muted); font-size: 12px; font-weight: 400; line-height: 16px; }
+  .diffs li { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 28px; border-top: 1px solid var(--line); font-size: 12px; }
+  .diffs li:first-child { border-top: 0; }
+  .diffs li > span { color: var(--secondary); }
+  .diffs li b { font-weight: 550; }
+  .diffs li.peekable { padding: 0 4px; border-radius: 6px; cursor: default; }
+  .diffs li.peekable:hover, .diffs li.peekable:focus-visible { background: var(--raised); }
+  .figs { display: grid; gap: 6px; padding: 8px 10px 4px; border-radius: 8px; background: var(--input); }
+  .figs-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .tag { padding: 1px 7px; border: 1px solid var(--line); border-radius: 4px; background: var(--input); color: var(--muted); font-size: 11px; line-height: 16px; white-space: nowrap; }
+  .ftable { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 12px; }
+  .ftable th, .ftable td { height: 28px; padding: 0 4px; border-top: 1px solid var(--line); text-align: right; overflow-wrap: anywhere; }
+  .ftable thead th { height: 22px; border-top: 0; color: var(--muted); font-weight: 550; }
+  .ftable tbody th, .ftable thead th:first-child { padding-left: 0; text-align: left; color: var(--secondary); font-weight: 550; }
+  .ftable td.same { color: var(--muted); }
+  .ftable col.m { width: 38%; }
+  .feas { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--secondary); }
+  .feas b { color: var(--fg); font-weight: 550; }
+  .ractions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .ractions .grow { flex: 1; }
+  .follow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .studio .qr { --h: 28px; padding: 0 10px; border: 1px solid var(--strong); border-radius: 999px; background: var(--card); color: var(--secondary); font-size: 12px; }
+  .studio .qr:hover { background: var(--raised); color: var(--fg); }
+  .studio .qr[aria-pressed="true"] { background: var(--raised); color: var(--fg); box-shadow: inset 0 -2px var(--action); }
+  .offtarget, .answer p { color: var(--secondary); font-size: 12px; line-height: 17px; }
+  .answer ul.bul { display: grid; gap: 4px; }
+  .answer ul.bul li { position: relative; padding-left: 12px; color: var(--secondary); font-size: 12px; line-height: 17px; }
+  .answer ul.bul li::before { content: ""; position: absolute; left: 2px; top: 7px; width: 4px; height: 4px; border-radius: 50%; background: var(--muted); }
+  .disclose { padding: 8px 10px; border-radius: 8px; background: var(--raised-hover); color: var(--secondary); font-size: 12px; line-height: 17px; }
+  .what summary { color: var(--secondary); font-size: 12px; cursor: pointer; border-radius: 6px; }
+  .what summary b { color: var(--fg); font-weight: 550; }
+  .what[open] summary { margin-bottom: 4px; }
+  .keptline { color: var(--muted); font-size: 12px; }
+  .hand { display: grid; gap: 6px; counter-reset: hand; }
+  .hand li { display: flex; align-items: flex-start; gap: 8px; font-size: 12px; color: var(--secondary); }
+  .hand li::before { counter-increment: hand; content: counter(hand); display: grid; flex: none; place-items: center; width: 18px; height: 18px; border: 1.5px solid var(--strong); border-radius: 50%; color: var(--muted); font-size: 11px; font-weight: 700; }
+  .hand li.now::before { border-color: var(--action); color: var(--action); }
+  .hand li b { color: var(--fg); font-weight: 550; }
+  .composer { flex: none; display: flex; align-items: flex-end; gap: 8px; padding: 12px 16px 14px; border-top: 1px solid var(--line); }
+  .composer textarea { flex: 1; min-width: 0; min-height: 32px; max-height: 120px; padding: 6px 10px; border: 1px solid var(--strong); border-radius: 8px; background: var(--input); color: var(--fg); font-weight: 400; line-height: 20px; resize: none; }
+  .composer textarea::placeholder { color: var(--muted); }
+  .empty { display: grid; justify-items: center; gap: 8px; margin: auto 0; padding: 24px 12px; text-align: center; }
+  .empty .tile { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 10px; background: var(--raised); color: var(--secondary); }
+  .empty p { max-width: 290px; color: var(--secondary); font-size: 12px; line-height: 17px; }
+  .empty .follow { justify-content: center; }
+
+  .pinned { display: flex; flex: none; flex-direction: column; width: 360px; min-height: 0; border-left: 1px solid var(--line); background: var(--chrome); }
+  .pinned.narrow { width: 320px; }
+  .cbar { position: absolute; z-index: 30; left: 50%; bottom: 20px; transform: translateX(-50%); display: flex; flex-direction: column; width: min(640px, calc(100% - 48px)); max-height: calc(100% - 40px); border: 1px solid var(--strong); border-radius: 10px; background: var(--card); box-shadow: 0 16px 40px var(--shadow); }
+  .cbar.expanded { height: min(580px, calc(100% - 40px)); }
+  .cbar .chat-head { min-height: 44px; padding: 2px 6px 2px 14px; }
+  .compact { display: grid; gap: 8px; padding: 12px 14px; border-bottom: 1px solid var(--line); max-height: 300px; overflow-y: auto; }
+  .echo { color: var(--muted); font-size: 12px; }
+  .echo b { color: var(--secondary); font-weight: 550; }
+  .crow { display: flex; flex: none; align-items: center; gap: 8px; height: 44px; padding: 0 8px 0 14px; }
+  .crow input { flex: 1; width: 0; min-width: 0; height: 100%; padding: 0; border: 0; outline: 0; background: transparent; color: var(--fg); }
+  .crow input::placeholder { color: var(--muted); }
+  .crow input:focus-visible { outline: none; }
+  .cbar:focus-within, .cphone:focus-within { border-color: var(--secondary); }
+  .crow .ico { display: grid; color: var(--secondary); }
+  .compact-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+  .compact-line .what-changed { font-weight: 550; }
+  .compact-figs { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; color: var(--secondary); font-size: 12px; }
+  .compact-figs b { color: var(--fg); font-weight: 550; }
+  .connect { display: grid; justify-items: start; gap: 10px; margin: auto 0; padding: 20px 16px; }
+  .connect .tile { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 10px; background: var(--raised); color: var(--secondary); }
+  .connect p { max-width: 340px; color: var(--secondary); font-size: 12.5px; line-height: 18px; }
+  .connect .acts { display: flex; flex-wrap: wrap; gap: 8px; }
+
+  /* ───────────── Welcome: Studio home as slice 12's approved mockup draws it (docs/plans/mockups/studio-desktop-ux/12.html) ───────────── */
+  .hm { display: flex; flex-direction: column; }
+  .wbody { position: relative; flex: 1; min-height: 0; }
+  .h-scroll { height: 100%; overflow-y: auto; }
+  .h-wrap { width: min(1120px, calc(100% - 48px)); margin-inline: auto; }
+  .h-top { flex: none; border-bottom: 1px solid var(--line); background: var(--chrome); }
+  .h-top .h-wrap { display: flex; align-items: center; min-height: 54px; }
+  .h-brand { display: flex; align-items: center; gap: 10px; font-size: 22px; font-weight: 700; letter-spacing: -.05em; }
+  .h-brand svg { width: 32px; height: 32px; }
+  .h-account { display: flex; align-items: center; gap: 4px; margin-left: auto; }
+  .h-account .build { font-size: 12px; }
+  .hm .h-btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; flex: none; min-height: 34px; padding: 5px 12px; border: 1px solid transparent; border-radius: 8px; background: none; color: var(--secondary); font-weight: 550; line-height: 1.3; white-space: nowrap; }
+  .hm .h-btn:hover { background: var(--raised); color: var(--fg); }
+  .hm .h-btn.primary { background: var(--action); color: var(--ink); font-weight: 700; }
+  .hm .h-btn.primary:hover { background: var(--action-hover); color: var(--ink); }
+  .hm .h-btn.outline { border-color: var(--strong); background: var(--raised); color: var(--fg); }
+  .hm .h-btn.outline:hover { background: var(--raised-hover); }
+  .hm .h-btn.sun, .hm .h-btn.sun:hover { background: #f6a623; color: var(--ink); font-weight: 700; }
+  .hm .h-btn.sun:hover { background: #f7b344; }
+  .hm .h-btn.h-prompt[aria-expanded="true"] { box-shadow: inset 0 -2px var(--action); }
+  .h-main { padding: 24px 0 12px; }
+  .h-main.w2pad { padding-bottom: 92px; }
+  .h-heading { display: flex; align-items: center; gap: 12px; padding-bottom: 16px; }
+  .h-heading > div { flex: 1; min-width: 0; }
+  .h-heading h1 { font-size: 28px; line-height: 1.15; letter-spacing: -.02em; font-weight: 700; }
+  .h-heading p { margin-top: 4px; color: var(--secondary); }
+  .hm h2 { font-size: 15px; font-weight: 550; line-height: 20px; letter-spacing: 0; }
+  .h-sections { display: grid; gap: 24px; }
+  .h-sections > * { min-width: 0; }
+  .h-saved { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .h-toolbar { display: flex; align-items: center; gap: 6px 10px; }
+  .h-scopes { display: flex; gap: 6px; }
+  .hm .h-scopes .h-btn { min-height: 32px; padding: 4px 10px; font-size: 12px; }
+  .hm .h-scopes .h-btn[aria-pressed="true"] { border-color: var(--strong); }
+  .h-count { min-width: 18px; padding: 1px 5px; border-radius: 99px; background: rgb(255 255 255 / 8%); color: var(--secondary); line-height: 16px; }
+  .h-scopes [aria-pressed="true"] .h-count { background: rgb(104 229 202 / 18%); color: var(--action); }
+  .h-toolbar input { flex: 1; min-width: 0; max-width: 352px; min-height: 32px; margin-left: auto; padding: 4px 10px; border: 1px solid var(--strong); border-radius: 8px; background: var(--input); color: var(--fg); font-size: 12px; }
+  .h-toolbar input::placeholder { color: var(--muted); opacity: 1; }
+  .h-surface { border: 1px solid var(--line); border-radius: 12px; background: var(--card); }
+  .h-games { width: 100%; border-spacing: 0; overflow: hidden; }
+  .h-games :is(th, td) { padding: 0 12px; text-align: left; white-space: nowrap; }
+  .h-games th { height: 40px; color: var(--muted); font-size: 12px; font-weight: 550; }
+  .h-games td { height: 56px; border-top: 1px solid var(--line); }
+  .h-games :is(th, td):first-child { width: 42%; padding-left: 16px; white-space: normal; }
+  .h-games td:first-child { padding-block: 8px; }
+  .h-games :is(th, td):last-child { width: 60px; padding-right: 12px; text-align: right; }
+  .h-games .h-num { text-align: right; }
+  .h-games tbody tr { position: relative; }
+  .h-games tbody tr:hover { background: var(--row-hover); }
+  .h-open { display: flex; align-items: center; gap: 12px; width: 100%; padding: 0; border: 0; background: none; color: inherit; text-align: left; }
+  button.h-open::after { position: absolute; inset: 0; content: ""; }
+  tr:last-child button.h-open::after { border-radius: 0 0 11px 11px; }
+  .studio button.h-open:focus-visible { outline: 0; }
+  .studio button.h-open:focus-visible::after { outline: 2px solid var(--action); outline-offset: -2px; }
+  .h-tile { display: grid; flex: none; width: 36px; height: 36px; place-items: center; border: 1px solid var(--line); border-radius: 8px; background: linear-gradient(#1a2332, #141b27); }
+  .h-tile svg { width: 22px; height: 22px; }
+  .h-name { display: grid; min-width: 0; }
+  .h-name b { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; font-weight: 550; line-height: 18px; }
+  button.h-open:hover b { text-decoration: underline; text-underline-offset: 3px; }
+  .h-name small, .h-games .h-edited { color: var(--muted); font-size: 12px; line-height: 16px; }
+  .h-bars { display: inline-flex; gap: 3px; margin-right: 8px; vertical-align: middle; }
+  .h-bars i { width: 14px; height: 4px; border-radius: 2px; background: var(--strong); }
+  .h-bars i.on { background: var(--action); }
+  .h-chip { display: inline-flex; align-items: center; min-height: 21px; padding-inline: 7px; border: 1px solid var(--line); border-radius: 4px; background: var(--raised); color: var(--secondary); font-size: 12px; line-height: 16px; }
+  .h-chip.amber { border-color: var(--warning-line); background: var(--warning-soft); color: var(--warning); }
+  .h-more { position: relative; display: inline-grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--secondary); }
+  .h-more:hover { background: var(--raised-hover); color: var(--fg); }
+  .h-op { display: none; }
+  .h-message { display: grid; align-content: center; gap: 6px; min-height: 96px; padding: 16px; }
+  .h-message b { font-weight: 550; }
+  .h-library summary { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 0 16px; border-radius: 11px; font-weight: 550; list-style: none; cursor: pointer; }
+  .h-library summary::-webkit-details-marker { display: none; }
+  .h-library summary:hover { background: var(--row-hover); }
+  .h-library summary small { color: var(--muted); font-size: 12px; font-weight: 400; }
+  .h-library summary svg { margin-left: auto; color: var(--muted); }
+  .h-library[open] summary svg { rotate: 180deg; }
+  .h-library > div { max-width: 672px; padding: 4px 16px 16px; color: var(--secondary); }
+  .h-start { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 12px 16px; }
+  .h-pick { display: grid; gap: 12px; }
+  .h-start-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+  .h-start-head p { color: var(--secondary); font-size: 12px; }
+  .h-templates { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 0; padding: 0; list-style: none; }
+  .h-template { position: relative; display: grid; grid-template: "grid title kind" auto "grid text text" auto / 80px minmax(0, 1fr) auto; align-content: center; align-items: center; column-gap: 12px; width: 100%; height: 100%; min-height: 72px; padding: 11px 14px 11px 11px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: inherit; text-align: left; }
+  .h-template:hover { border-color: var(--strong); background: var(--raised); }
+  .h-template b { grid-area: title; font-weight: 550; }
+  .h-template .h-kind { grid-area: kind; color: var(--muted); font-size: 12px; }
+  .h-template small { grid-area: text; color: var(--secondary); font-size: 12px; line-height: 16px; }
+  .h-mini { grid-area: grid; display: grid; grid-template-columns: repeat(5, 1fr); gap: 2px; padding: 3px; border-radius: 6px; background: var(--input); }
+  .h-mini svg { display: block; width: 100%; aspect-ratio: 1; }
+  .h-tour { position: relative; display: flex; flex-direction: column; gap: 6px; min-height: 266px; padding: 16px; overflow: hidden; border: 1px solid var(--line); border-radius: 12px; background: var(--card); }
+  .h-tour .h-art { position: absolute; inset: auto 0 0; width: 100%; height: 58%; }
+  .h-tour > :not(.h-art) { position: relative; }
+  .h-eyebrow { color: var(--muted); font-size: 11px; font-weight: 700; letter-spacing: .075em; text-transform: uppercase; }
+  .h-tour h2 { margin-top: 4px; }
+  .h-tour p { margin-top: 4px; color: var(--secondary); font-size: 12px; line-height: 17px; }
+  .h-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: auto; }
+  .h-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; margin-top: 24px; padding-top: 12px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; }
+  .h-link { display: inline-flex; align-items: center; min-height: 32px; padding: 0; border: 0; background: none; color: var(--secondary); text-decoration: underline; text-underline-offset: 3px; }
+  .h-link:hover { color: var(--fg); }
+  .h-badge { margin-left: auto; padding: 6px 10px; border: 1px solid var(--strong); border-radius: 8px; }
+  /* The chat bar on Welcome: the same component as Studio's, anchored to Home's scroll area */
+  .wbody .cbar { bottom: 20px; }
+  .cphone.wb { bottom: 12px; }
+  .wbody .psheet { max-height: calc(100% - 12px); }
+  /* Phone 390: slice 12's rules at 760px and below */
+  .hp .h-wrap { width: calc(100% - 28px); }
+  .hp .h-top .h-wrap { min-height: 64px; }
+  .hp .h-brand span, .hp .h-account span { display: none; }
+  .hp .h-account .h-btn { min-width: 44px; padding-inline: 10px; }
+  .hp .h-btn { min-height: 44px; font-size: 14px; }
+  .hp .h-main { padding-top: 14px; font-size: 14px; }
+  .hp .h-main.w2pad { padding-bottom: 80px; }
+  .hp .h-heading { flex-wrap: wrap; gap: 8px 12px; padding-bottom: 14px; }
+  .hp .h-heading > div { display: contents; }
+  .hp .h-heading h1 { flex: 1; font-size: 20px; }
+  .hp .h-heading p { display: none; }
+  .hp .h-heading .h-prompt { width: 100%; }
+  .hp .h-sections { gap: 14px; }
+  .hp .h-toolbar { flex-wrap: wrap; gap: 6px; }
+  .hp .h-toolbar input { flex: 1 1 80px; min-height: 44px; }
+  .hp .h-scopes .h-btn { min-height: 44px; }
+  .hp .h-games, .hp .h-games tbody { display: block; }
+  .hp .h-games { padding: 0 10px 0 14px; }
+  .hp .h-games :is(thead, .h-num, .h-edited, .h-none) { display: none; }
+  .hp .h-games tbody tr { display: grid; grid-template-columns: minmax(0, 1fr) auto 44px; align-content: center; gap: 0 6px; min-height: 62px; padding-block: 6px; }
+  .hp .h-games tbody tr + tr { border-top: 1px solid var(--line); }
+  .hp .h-games tbody tr :is(td, td:first-child, td:last-child) { width: auto; height: auto; padding: 0; border: 0; }
+  .hp .h-games tbody tr td.h-cell-name { grid-area: 1 / 1 / span 2; min-width: 0; }
+  .hp .h-open { align-items: start; min-height: 44px; }
+  .hp .h-tile { width: 40px; height: 40px; align-self: center; }
+  .hp .h-tile svg { width: 26px; height: 26px; }
+  .hp .h-name { width: 100%; margin-top: 4px; }
+  .hp .h-name b { display: block; text-overflow: ellipsis; white-space: nowrap; }
+  .hp tr:not(.bare) .h-name small { display: none; }
+  .hp .h-games tbody tr td.h-cell-progress { grid-area: 2 / 1 / 3 / 3; padding-left: 52px; color: var(--muted); font-size: 12px; line-height: 16px; pointer-events: none; translate: 0 -18px; margin-bottom: -18px; }
+  .hp .h-games tbody tr td.h-cell-progress.h-none { display: none; }
+  .hp .h-games tbody tr td.h-cell-status { grid-area: 1 / 2; align-self: center; min-width: 74px; text-align: right; pointer-events: none; }
+  .hp .h-games tbody tr td.h-cell-actions { grid-area: 1 / 3; align-self: center; }
+  .hp .h-more { width: 44px; height: 44px; }
+  .hp .h-bars { gap: 2px; margin-right: 5px; }
+  .hp .h-bars i { width: 5px; }
+  .hp .h-op { display: inline; }
+  .hp .h-library summary { min-height: 56px; }
+  .hp .h-library summary small, .hp .h-start-head p { display: none; }
+  .hp .h-start { grid-template-columns: minmax(0, 1fr); }
+  .hp .h-templates { gap: 8px; }
+  .hp .h-template { grid-template: "grid kind" auto "title title" auto / 62px minmax(0, 1fr); gap: 3px 6px; min-height: 56px; padding: 8px 10px; }
+  .hp .h-template small { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .hp .h-template b { line-height: 18px; }
+  .hp .h-template .h-kind { text-align: right; line-height: 14px; white-space: nowrap; }
+  .hp .h-mini { gap: 1px; padding: 1px 2px; border-radius: 3px; }
+  .hp .h-mini svg:not(:nth-child(n + 6):nth-child(-n + 10)) { display: none; }
+  .hp .h-tour { gap: 10px; min-height: 124px; padding: 14px; }
+  .hp .h-tour p { display: none; }
+  .hp .h-eyebrow { font-size: 12px; }
+  .hp .h-link { min-height: 44px; }
+  .hp .h-badge { margin-left: 0; }
+  .spec li { display: grid; grid-template-columns: 132px minmax(0, 1fr); align-items: center; gap: 8px; min-height: 36px; padding: 4px 0; border-top: 1px solid var(--line); font-size: 12.5px; }
+  .spec li:first-child { border-top: 0; }
+  .spec li > span:first-child { color: var(--muted); font-weight: 550; font-size: 12px; }
+  .syms { display: flex; flex-wrap: wrap; gap: 4px 10px; }
+  .syms span { display: inline-flex; align-items: center; gap: 5px; color: var(--secondary); }
+
+  /* ───────────── Phone ───────────── */
+  .pframe { --h: 44px; position: relative; display: flex; flex-direction: column; width: 390px; height: 844px; overflow: hidden; border: 1px solid var(--strong); border-radius: 28px; font-size: 14px; }
+  .ptop { display: flex; flex: none; align-items: center; gap: 4px; height: 52px; padding: 0 6px 0 4px; border-bottom: 1px solid var(--line); background: var(--chrome); }
+  .ptop .brand { width: 44px; height: 44px; justify-content: center; padding: 0; }
+  .ptop .brand svg { width: 24px; height: 24px; }
+  .ptitle { flex: 1; min-width: 0; }
+  .ptitle b { display: block; overflow: hidden; font-size: 15px; line-height: 20px; letter-spacing: -.2px; text-overflow: ellipsis; white-space: nowrap; }
+  .ptitle small { display: block; color: var(--warning); font-size: 12px; font-weight: 550; line-height: 16px; }
+  .pstrip { display: flex; flex: none; gap: 6px; padding: 10px 14px; border-bottom: 1px solid var(--line); overflow-x: auto; scrollbar-width: none; }
+  .pstrip button { flex: none; height: 36px; padding: 0 14px; border: 1px solid var(--line); border-radius: 99px; background: var(--card); color: var(--muted); font-weight: 550; }
+  .pstrip [aria-current] { border-color: var(--strong); background: var(--raised); color: var(--fg); box-shadow: inset 0 -2px var(--action); }
+  .pscroll { flex: 1; min-height: 0; overflow-y: auto; }
+  .pframe .head { padding: 12px 14px 8px; }
+  .pframe .work { padding: 0 14px 96px; }
+  .pframe .pay .cellbtn { min-width: 56px; min-height: 44px; padding: 0 6px; }
+  .pframe .pay th, .pframe .pay td { padding-inline: 4px; }
+  .pframe .pay th:first-child { padding-inline-start: 10px; }
+  .pframe .pay tbody tr { height: 56px; }
+  .pframe .pay .cellbtn.proposed { flex-direction: column; gap: 0; align-items: flex-end; justify-content: center; line-height: 16px; font-size: 13px; }
+  .pdock { display: flex; flex: none; align-items: center; gap: 8px; min-height: 64px; padding: 10px 14px; border-top: 1px solid var(--line); background: var(--chrome); }
+  .pdock > .button:last-child { flex: 1; }
+  .bnav { display: grid; flex: none; grid-template-columns: repeat(6, minmax(0, 1fr)); height: 64px; padding-bottom: 8px; border-top: 1px solid var(--line); background: var(--chrome); }
+  .bnav button { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-width: 0; min-height: 44px; padding: 0 2px; border: 0; background: none; color: var(--muted); font-size: 11px; font-weight: 550; line-height: 1; }
+  .bnav button.cur { color: var(--fg); }
+  .bnav button.cur::before { content: ""; position: absolute; inset: 0 22% auto; height: 3px; border-radius: 0 0 3px 3px; background: var(--action); }
+  .bnav button.lock { color: var(--locked); }
+  .bnav button:focus-visible { outline-offset: -2px; }
+  .pscrim { position: absolute; inset: 0; z-index: 40; background: var(--scrim); }
+  .psheet { position: absolute; z-index: 41; left: 0; right: 0; bottom: 0; display: flex; flex-direction: column; border-top: 1px solid var(--strong); border-radius: 20px 20px 0 0; background: var(--card); box-shadow: 0 -16px 40px var(--shadow); }
+  .grab { flex: none; width: 36px; height: 4px; margin: 8px auto 4px; border-radius: 2px; background: var(--strong); }
+  .psheet .done { flex: none; margin: 0 16px 14px; }
+  .psheet .insp-body { padding: 8px 16px 16px; }
+  .pframe .thread { padding: 14px 16px; }
+  .pframe .composer { padding: 10px 14px 12px; }
+  .pframe .composer textarea { min-height: 44px; padding: 11px 12px; font-size: 14px; }
+  .pframe .chat-head { min-height: 52px; padding: 4px 4px 4px 16px; }
+  .pframe .srcmenu { top: 54px; }
+  .pframe .ftable th, .pframe .ftable td { height: 32px; }
+  .pframe .qr, .pframe .button.sm { --h: 44px; font-size: 13px; }
+  .pframe .button.icon.sm { width: 44px; }
+  .pframe .src { height: 32px; }
+  .cphone { position: absolute; z-index: 30; left: 8px; right: 8px; bottom: 72px; display: flex; flex-direction: column; border: 1px solid var(--strong); border-radius: 10px; background: var(--card); box-shadow: 0 16px 40px var(--shadow); }
+  .cphone .crow { height: 48px; }
+  .pframe .spec li { grid-template-columns: 1fr; gap: 2px; padding: 8px 0; }
+  .pframe .ptop .button.icon { width: 44px; height: 44px; }
+  .pframe .mixrow { grid-template-columns: 14px minmax(0, 1fr) 120px; min-height: 56px; }
+  .pframe .mixrow span:nth-child(4) { display: none; }
+
+  @media (prefers-reduced-motion: reduce) {
+    * { scroll-behavior: auto !important; transition: none !important; animation: none !important; }
+  }
+</style>
+</head>
+<body>
+<header class="study" id="study" aria-label="Study controls (not part of Studio)">
+  <div class="study-row">
+    <div class="study-id"><code>chat-placement@4</code><strong>Start from a prompt on Welcome: W1 button or W2 command bar</strong></div>
+    <div class="sgroup" role="group" aria-label="View">
+      <span class="slabel">View</span>
+      <span class="sseg">
+        <button type="button" data-study="view" data-v="welcome" aria-pressed="true">Welcome</button>
+        <button type="button" data-study="view" data-v="studio" aria-pressed="false">Studio</button>
+      </span>
+    </div>
+    <div class="sgroup" role="group" aria-label="Welcome entry">
+      <span class="slabel">Welcome entry</span>
+      <span class="sseg">
+        <button type="button" data-study="walt" data-v="W1" aria-pressed="true">W1 · Button</button>
+        <button type="button" data-study="walt" data-v="W2" aria-pressed="false">W2 · Command bar</button>
+      </span>
+    </div>
+    <div class="sgroup" role="group" aria-label="Account">
+      <span class="slabel">Account</span>
+      <span class="sseg">
+        <button type="button" data-study="account" data-v="owner" aria-pressed="true">Owner</button>
+        <button type="button" data-study="account" data-v="member" aria-pressed="false">Member</button>
+      </span>
+      <button type="button" class="sbtn" id="limit" data-study="limit" aria-pressed="false">Free daily limit reached</button>
+    </div>
+    <div class="sgroup" role="group" aria-label="Chat placement (Studio view only)">
+      <span class="slabel">Chat</span>
+      <span class="sseg">
+        <button type="button" data-study="pin" data-v="off" aria-pressed="true">Unpinned</button>
+        <button type="button" data-study="pin" data-v="on" aria-pressed="false">Pinned</button>
+      </span>
+    </div>
+    <div class="sgroup" role="group" aria-label="Width">
+      <span class="slabel">Width</span>
+      <span class="sseg">
+        <button type="button" data-study="width" data-v="desktop" aria-pressed="true">Desktop</button>
+        <button type="button" data-study="width" data-v="narrow" aria-pressed="false">Desktop 1100</button>
+        <button type="button" data-study="width" data-v="phone" aria-pressed="false">Phone 390</button>
+      </span>
+    </div>
+  </div>
+  <div class="study-row">
+    <div class="sgroup" role="group" aria-label="Script">
+      <button type="button" class="sbtn strong" id="next" data-study="next" aria-describedby="next-detail">Next step</button>
+      <button type="button" class="sbtn" data-study="replay">Replay</button>
+      <label class="slabel" for="jump">Go to step</label>
+      <select id="jump" data-study="jump"></select>
+      <span class="next-detail" id="next-detail"></span>
+    </div>
+    <span style="flex:1"></span>
+    <button type="button" class="sbtn" data-study="prefer" data-v="W1" aria-pressed="false">Prefer W1</button>
+    <button type="button" class="sbtn" data-study="prefer" data-v="W2" aria-pressed="false">Prefer W2</button>
+    <button type="button" class="sbtn approve" id="approve" data-study="approve" aria-pressed="false">Approve this design</button>
+  </div>
+  <div class="study-row">
+    <p class="alt-desc" id="alt-desc"></p>
+    <span class="study-note">Figures and games are illustrative sample data. Controls are simulated and replies are scripted; no model runs, and sign-in is simulated.</span>
+  </div>
+  <p class="said" id="said" role="status" aria-live="polite"></p>
+</header>
+<section class="new" aria-labelledby="new-h">
+  <h2 id="new-h">What changed since revision 3:</h2>
+  <ul>
+    <li>Welcome is the real Home again (games, Personal library, templates, tour, footer), drawn from the approved slice 12 Home; the conversation page is gone</li>
+    <li>W1: a &ldquo;Start from a prompt&rdquo; button beside New game</li>
+    <li>W2: Studio&rsquo;s Ask Studio bar at the foot of Home</li>
+    <li>The new-game proposal opens in the chat panel over Home; Create game is secondary, so New game stays Home&rsquo;s only mint</li>
+    <li>Create game carries the conversation into the new game, with the chat pinned</li>
+    <li>In Studio, &ldquo;Create as new game&rdquo; and &ldquo;Connect OpenRouter&rdquo; are secondary, so Continue is the only mint</li>
+  </ul>
+</section>
+<main class="stage" id="stage" aria-label="Depicted Studio"></main>
+<div class="sr" id="product-live" role="status" aria-live="polite"></div>
+
+<script>
+(function () {
+  "use strict";
+
+  /* ───────────── Data ───────────── */
+  var ORCHARD_SYMS = [
+    { id: "cherry", name: "Cherry", color: "#ef5372" },
+    { id: "lemon", name: "Lemon", color: "#ffdb63" },
+    { id: "bell", name: "Bell", color: "#ffcb62" },
+    { id: "star", name: "Star", color: "#b19af3", scatter: true },
+    { id: "diamond", name: "Diamond", color: "#55c5eb" },
+    { id: "seven", name: "Seven", color: "#ff7986" }
+  ];
+  var FRESH_SYMS = [
+    { id: "cherry", name: "Cherry", color: "#ef5372" },
+    { id: "lemon", name: "Lemon", color: "#ffdb63" },
+    { id: "plum", name: "Plum", color: "#c4b5fd" },
+    { id: "bell", name: "Bell", color: "#ffcb62" },
+    { id: "diamond", name: "Diamond", color: "#55c5eb" },
+    { id: "seven", name: "Seven", color: "#ff7986" },
+    { id: "wild", name: "Wild", color: "#fcd34d" },
+    { id: "star", name: "Star", color: "#b19af3", scatter: true }
+  ];
+  var ORCHARD_PAYS = { cherry: [2, 4, 8], lemon: [2, 5, 10], bell: [4, 10, 20], star: [2, 5, 10], diamond: [5, 15, 40], seven: [10, 25, 100] };
+  var FRESH_PAYS = { cherry: [1, 2, 5], lemon: [1, 2.5, 6], plum: [1.5, 3, 8], bell: [2, 5, 15], diamond: [4, 12, 40], seven: [8, 30, 150], wild: [10, 40, 250], star: [2, 10, 50] };
+  var RANGES = ["No win", "Under 1\u00d7", "1\u00d7 to 5\u00d7", "5\u00d7 to 20\u00d7", "20\u00d7 to 100\u00d7", "100\u00d7 and over"];
+  var RTP_SHARE = ["0.00%", "9.10%", "28.40%", "31.20%", "19.80%", "7.50%"];
+  var ORCHARD_TARGETS = { rtp: 96.0, hit: 31.2, profile: "High", mix: [68.8, 14.2, 11.9, 4.1, 0.9, 0.1] };
+  var TARGETS_94 = { rtp: 94.0, hit: 31.2, profile: "Medium", mix: [66.5, 15.6, 12.8, 4.2, 0.8, 0.1] };
+  var FRESH_TARGETS = { rtp: 96.0, hit: 24.0, profile: "High", mix: [76.0, 10.4, 8.6, 3.6, 1.1, 0.3] };
+  var COUNTS = [3, 4, 5];
+  var EST = "Base-game estimate"; // the one wording for every figure while Free Spins are on
+  var LONG_REQUEST = "a high volatility game with free spins, 8 symbols, 3 scatters trigger free spins, 96% RTP";
+  var NEW_GAME_REQUEST = "design me a new game: high volatility, free spins, 8 symbols, 96% RTP";
+
+  var PAY_PROPOSALS = {
+    vol: { title: "Back to 96% and more volatile", targets: [["cherry", 0, 1.5], ["cherry", 1, 3], ["lemon", 0, 1.5], ["lemon", 1, 4], ["bell", 0, 3], ["diamond", 1, 20], ["diamond", 2, 60], ["seven", 1, 30], ["seven", 2, 150]], reels: "reel weights on 5 reels", reelDetail: "Reels 1\u20135: Cherry and Lemon lighter, Diamond and Seven heavier", after: function () { return { rtp: 96.0, hit: 28.4, sigma: 9.37 }; }, label: "Chat: back to 96%, more volatile" },
+    rebal: { title: "", targets: [["cherry", 0, 1], ["lemon", 0, 1], ["bell", 0, 2.5], ["star", 0, 1]], reels: "", reelDetail: "", after: function () { var m = cur().m; return { rtp: cur().targets.rtp, hit: m.hit, sigma: Math.max(1, m.sigma - 0.12) }; }, label: "Chat: rebalance to target" }
+  };
+
+  var SCRIPT = [
+    { id: "connect", label: "Member\u2019s first run: open the chat and connect OpenRouter" },
+    { id: "exact", text: "make 5 cherries pay 10x", label: "Exact edit: \u201cmake 5 cherries pay 10x\u201d (applies; RTP now off target)" },
+    { id: "prop", text: "bring it back to 96% and make it more volatile", label: "Proposal: \u201cbring it back to 96% and make it more volatile\u201d" },
+    { id: "peek", label: "Turn on \u201cPreview in paytable\u201d on the proposal" },
+    { id: "targets", label: "While previewing, go to Targets" },
+    { id: "game", label: "Go back to Game \u203a Paytable" },
+    { id: "edit", label: "While it waits, set 4 \u00d7 Bell to 12\u00d7 (preview pauses: out of date)" },
+    { id: "recalc", label: "Click Recalculate (the preview resumes)" },
+    { id: "apply", label: "Click Apply (the preview ends; the values become real)" },
+    { id: "q", text: "why is my hit rate so low?", label: "Question: \u201cwhy is my hit rate so low?\u201d (no change, no Undo)" },
+    { id: "tgt", text: "target 94% RTP with medium volatility", label: "Targets: \u201ctarget 94% RTP with medium volatility\u201d (proposal with feasibility)" },
+    { id: "tapply", label: "Apply the targets proposal (offers Rebalance and Optimize)" },
+    { id: "gen", text: "generate 10,000 rounds", label: "Out of reach: \u201cgenerate 10,000 rounds\u201d (hand-off, nothing starts)" },
+    { id: "ask", text: "make cherries pay more", label: "Ambiguous: \u201cmake cherries pay more\u201d (asks which and how much)" },
+    { id: "rebal", text: "Rebalance to 94%", label: "Rebalance to 94% (always a proposal)" },
+    { id: "return", label: "Leave it waiting, set 3 \u00d7 Seven to 12\u00d7, come back tomorrow" },
+    { id: "newchat", label: "Click New chat" },
+    { id: "describe", text: NEW_GAME_REQUEST, label: "Describe a whole new game while this one is open" },
+    { id: "replace", label: "Click Replace this game (one undo step)" }
+  ];
+  var SCRIPT_W = [
+    { id: "w-open", label1: "Click \u201cStart from a prompt\u201d beside New game (the chat opens with the input focused)", label2: "Click into the Ask Studio bar at the foot of Home" },
+    { id: "w-connect", label: "Member\u2019s first run: press Connect OpenRouter (simulated sign-in)" },
+    { id: "w-type", label: "Type the long request" },
+    { id: "w-send", label: "Send it: a new-game proposal opens in the chat panel over Home" },
+    { id: "w-create", label: "Click Create game: opens in Studio, chat pinned, conversation carried over" }
+  ];
+  /* Home: sample games (illustrative) and the real templates from starting-point-copy.ts */
+  var HOME_GAMES = [
+    { id: "vault", title: "Vault Hold & Spin", icon: "cherry", kind: "5\u00d73 Lines \u00b7 Hold & Spin", stage: 2, rtp: "96.00%", edited: "Dec 24" },
+    { id: "solar", title: "Solar 243 Ways", icon: "star", kind: "5\u00d73 Ways \u00b7 Free Spins", stage: 4, rtp: "95.50%", edited: "Dec 23", generated: true },
+    { id: "orchard", title: "Orchard Free Spins", icon: "cherry", kind: "5\u00d73 Lines \u00b7 Free Spins", stage: 2, rtp: "96.00%", edited: "Dec 21" },
+    { id: "pocket", title: "Pocket Lines", icon: "cherry", kind: "5\u00d73 Lines", stage: 1, rtp: "\u2014", edited: "Dec 18" },
+    { id: "lantern", title: "Lantern prototype", icon: "cherry", kind: "No Studio draft", bare: true, edited: "Nov 30" },
+    { id: "harbor", title: "Harbor Lines", icon: "cherry", kind: "5\u00d73 Lines", stage: 2, rtp: "94.00%", edited: "Nov 12", archived: true },
+    { id: "prism", title: "Prism test", icon: "diamond", kind: "5\u00d73 Clusters", stage: 1, rtp: "\u2014", edited: "Nov 2", archived: true }
+  ];
+  var HOME_TEMPLATES = [
+    ["orchard-lines", "5\u00d73 Lines", "Lines", "Six symbols and five paylines.", "cherry lemon cherry cherry star bell diamond lemon bell cherry diamond cherry star lemon bell"],
+    ["orchard-free-spins", "Orchard Free Spins", "Free Spins", "Star Free Spins with retriggers.", "cherry lemon cherry lemon cherry lemon bell bell bell diamond bell diamond lemon cherry lemon"],
+    ["pocket-lines", "Pocket Lines", "Exact", "Two symbols, exact payouts.", "cherry cherry cherry cherry cherry cherry cherry cherry cherry cherry lemon lemon lemon lemon lemon"],
+    ["pocket-free-spins", "Pocket Free Spins", "Exact", "Compact round, generation to export.", "cherry cherry cherry cherry cherry cherry cherry cherry cherry cherry lemon lemon lemon lemon lemon"],
+    ["solar-ways", "243 Ways", "Ways", "2\u00d7 wilds and Sticky-Wild Free Spins.", "fire moon star comet diamond fire moon star fire moon comet diamond crown diamond crown"],
+    ["cascade-temple", "Cascade Free Spins", "Cascades", "Tumbles with an escalating multiplier.", "leaf scroll leaf scroll leaf scroll trophy trophy trophy trident trophy trident scroll leaf scroll"],
+    ["prism-clusters", "Cluster & Effects", "Clusters", "Mystery, Coin Collect and cascades.", "ruby emerald sapphire prism ruby ruby sapphire ruby ruby sapphire emerald ruby emerald sapphire emerald"],
+    ["vault-hold-spin", "Hold & Spin", "Hold & Spin", "Carried coins and 3-spin resets.", "key shield key shield key shield gear gear gear diamond gear diamond shield key shield"]
+  ];
+  var ART = {
+    cherry: '<path d="M12 32Q22 22 23 7Q33 16 34 33" fill="none" stroke="#a6d978" stroke-width="3"/><path fill="#69cd90" d="M24 10Q31 -1 43 9Q36 17 24 10"/><g fill="#ef5372"><circle cx="13" cy="32" r="10"/><circle cx="34" cy="33" r="10"/></g><path d="M7 31l5-4m16 6 5-5" stroke="#ffd2d8" stroke-width="3"/>',
+    lemon: '<path fill="#ffdb63" d="M4 40C5 22 14 6 38 9L44 6L43 14Q40 44 11 41Z"/><path d="M12 29Q16 18 27 15" stroke="#fff6b1" stroke-width="4" fill="none"/><path fill="#70ce88" d="M36 9Q32 0 17 5L28 11Z"/>',
+    star: '<path fill="#b19af3" d="M24 2L31 16L47 19L35 30L38 46L24 38L10 46L13 30L1 19L17 16Z"/><path fill="#e1d5ff" d="M24 2V25L1 19L17 16Z"/>',
+    bell: '<circle fill="#ffb751" cx="24" cy="39" r="6"/><path fill="#ffcb62" d="M6 36Q12 30 12 18Q12 9 21 8V4H27V8Q36 9 36 18Q36 30 42 36Z"/><path d="M17 24Q17 13 22 13" stroke="#fff3ad" stroke-width="4" fill="none"/>',
+    diamond: '<path fill="#55c5eb" d="M2 17L12 5H36L46 17L24 44Z"/><path fill="#adf6ff" d="M2 17H46L36 5L31 17L24 5L16 17L12 5Z"/><path fill="#208cd0" d="M16 17H32L24 44Z"/><path fill="#7fe8ff" d="M2 17H16L24 44Z"/>',
+    fire: '<path fill="#f26b46" d="M25 3C25 14 39 18 39 31C39 40 32 45 24 45C15 45 9 39 9 30C9 21 15 16 18 11C18 16 21 17 22 14C23 10 23 6 25 3Z"/><path fill="#ffbe5c" d="M24 19C27 25 33 27 33 34C33 39 29 43 24 43C19 43 15 39 15 34C15 28 20 25 24 19Z"/><path fill="#fff1a6" d="M24 29C27 32 28 35 28 38C28 40 26 42 24 42C22 42 20 40 20 38C20 35 22 32 24 29Z"/>',
+    moon: '<path fill="#8ea8ff" d="M32 6C20 6 10 15 10 26C10 36 19 44 30 44C35 44 40 42 43 38C39 39 35 39 31 37C24 33 21 25 24 17C26 12 29 8 32 6Z"/><path fill="#d5e0ff" d="M25 9C17 12 12 19 13 27C14 33 18 38 24 41C19 37 16 31 17 24C18 17 21 12 25 9Z"/><circle fill="#e4ebff" cx="35" cy="16" r="2.5"/>',
+    comet: '<path fill="#44b7d6" d="M42 6L26 17L31 22L42 6ZM35 4L18 16L22 20L35 4ZM44 14L29 25L33 29L44 14Z"/><circle fill="#56d5e6" cx="18" cy="30" r="11"/><circle fill="#bff8ff" cx="15" cy="27" r="5"/><circle fill="#2a93b8" cx="22" cy="34" r="3"/>',
+    crown: '<path fill="#f7cb57" d="M5 37L8 14L17 23L24 9L31 23L40 14L43 37Z"/><path fill="#ffe89c" d="M8 14L17 23L24 9V37H5Z"/><rect fill="#e3a634" x="6" y="36" width="36" height="6" rx="2"/><circle fill="#ef5372" cx="24" cy="28" r="3"/><circle fill="#56d5e6" cx="14" cy="29" r="2.5"/><circle fill="#56d5e6" cx="34" cy="29" r="2.5"/>',
+    leaf: '<path fill="#44b572" d="M11 39C10 21 21 7 40 7C40 25 29 37 11 39Z"/><path fill="#7fe5a2" d="M11 39C12 24 22 12 40 7C29 19 21 29 11 39Z"/><path d="M9 41L33 15M18 31L18 22M24 25L32 25" stroke="#d6ffe0" stroke-width="2.5" stroke-linecap="round" fill="none"/>',
+    scroll: '<path fill="#e8cc8f" d="M12 8H37C40 8 42 10 42 13C42 16 40 18 37 18H36V36C36 39 34 41 31 41H11C8 41 6 39 6 36C6 33 8 31 11 31H12V8Z"/><path fill="#f7e6bd" d="M12 8H34V31H12Z"/><circle fill="#c69c53" cx="37" cy="13" r="3"/><circle fill="#c69c53" cx="11" cy="36" r="3"/><path d="M16 15H30M16 21H28M16 27H25" stroke="#9b7236" stroke-width="2.5" stroke-linecap="round"/>',
+    trophy: '<path fill="none" stroke="#f5be58" stroke-width="3.5" d="M13 11H6C6 19 9 23 15 24M35 11H42C42 19 39 23 33 24"/><path fill="#f5be58" d="M12 7H36V19C36 26 31 31 24 31C17 31 12 26 12 19Z"/><path fill="#ffe699" d="M12 7H24V31C17 31 12 26 12 19Z"/><rect fill="#df9e34" x="21" y="30" width="6" height="8"/><rect fill="#f5be58" x="14" y="37" width="20" height="5" rx="2"/>',
+    trident: '<path fill="none" stroke="#58d4e8" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" d="M24 8V43M11 14V23C11 27 16 29 24 29C32 29 37 27 37 23V14"/><path fill="#b7f4ff" d="M24 3L29 11H19Z"/><path fill="#8de9f7" d="M11 9L15 16H7ZM37 9L41 16H33Z"/>',
+    ruby: '<path fill="#e6456c" d="M24 5L43 40H5Z"/><path fill="#ff84a0" d="M24 5L24 40H5Z"/><path fill="#ffc2d0" d="M24 14L17 29H24Z"/>',
+    emerald: '<path fill="#39b875" d="M24 4L39 14V34L24 44L9 34V14Z"/><path fill="#7ee8ad" d="M24 4L39 14L24 24L9 14Z"/><path fill="#268f58" d="M24 24L39 14V34L24 44Z"/><path fill="#c4ffdc" d="M24 12L31 17V31L24 36L17 31V17Z"/>',
+    sapphire: '<path fill="#31a6e8" d="M24 3L43 24L24 45L5 24Z"/><path fill="#8ce2ff" d="M24 3L24 24H5Z"/><path fill="#1d78bd" d="M24 24H43L24 45Z"/><path fill="#c7f3ff" d="M24 12L34 24L24 36L14 24Z"/>',
+    prism: '<path fill="#6be2ff" d="M24 3L45 24L24 45L3 24Z"/><path fill="#d4fbff" d="M24 3L34 14L24 24L14 14Z"/><path fill="#9d8bff" d="M45 24L34 34L24 24L34 14Z"/><path fill="#ff85b3" d="M24 45L14 34L24 24L34 34Z"/><path fill="#ffe073" d="M3 24L14 14L24 24L14 34Z"/><path fill="#ffffff" d="M24 17L31 24L24 31L17 24Z"/>',
+    key: '<circle fill="none" stroke="#f0c869" stroke-width="5" cx="16" cy="17" r="9"/><circle fill="#fff0b3" cx="13" cy="14" r="2.5"/><path fill="none" stroke="#f0c869" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" d="M23 24L40 41M33 34L38 29M37 38L42 33"/>',
+    shield: '<path fill="#4f8ee8" d="M24 4L40 10V23C40 34 33 41 24 45C15 41 8 34 8 23V10Z"/><path fill="#8fc2ff" d="M24 4V45C15 41 8 34 8 23V10Z"/><path fill="none" stroke="#dceeff" stroke-width="2.5" d="M24 9L35 13V23C35 31 30 36 24 39C18 36 13 31 13 23V13Z"/>',
+    gear: '<g stroke="#7bc4b8" stroke-width="5.5" stroke-linecap="round"><path d="M24 5V43M5 24H43M10 10L38 38M38 10L10 38"/></g><circle fill="#97d4c8" cx="24" cy="24" r="13"/><circle fill="#2a454a" cx="24" cy="24" r="6"/><circle fill="#d7f7f0" cx="24" cy="24" r="2.5"/>'
+  };
+  var TOUR_ART = '<svg class="h-art" viewBox="0 0 340 160" preserveAspectRatio="xMidYMax slice" aria-hidden="true"><defs><linearGradient id="hfade" x2="0" y2="1"><stop stop-color="#131923"/><stop offset="1" stop-color="#1f3843"/></linearGradient></defs><rect width="340" height="160" fill="url(#hfade)"/><path fill="#172d39" d="M0 160V118l14-20 12 18 16-26 14 24 18-22 14 26 18-14 16 20 20-12 18 18 22-20 16 16 20-26 18 26 16-20 18 22 16-28 18 24 14-18 14 20v54z"/><path fill="#0e202c" d="M0 160v-22l20-22 18 22 24-26 20 26 30-16 28 20 34-16 30 14 26-22 24 24 26-28 22 26 20-18 18 16v22z"/></svg>';
+
+  /* ───────────── State ───────────── */
+  var uid = 0;
+  function nid() { uid += 1; return "e" + uid; }
+  function clonePays(p) { var o = {}; Object.keys(p).forEach(function (k) { o[k] = p[k].slice(); }); return o; }
+  function cloneT(t) { return { rtp: t.rtp, hit: t.hit, profile: t.profile, mix: t.mix.slice() }; }
+  function newGame(name, syms, pays, m, targets, label) {
+    return { name: name, hist: [{ id: nid(), label: label, syms: syms, pays: clonePays(pays), m: m, targets: cloneT(targets) }], pos: 0, msgs: [], returned: false, cleared: false };
+  }
+  function freshW() { return { open: false, expanded: false, text: "", msgs: [], step: 0, landed: false }; }
+  function freshState(keep) {
+    return {
+      view: keep ? keep.view : "welcome",
+      walt: keep ? keep.walt : "W1",
+      preferred: keep ? keep.preferred : null,
+      h: { scope: "active", search: "" },
+      account: keep ? keep.account : "owner",
+      width: keep ? keep.width : "desktop",
+      pinned: keep ? keep.pinned : false, // remembered per device, like the rail; Replay keeps it
+      chatOpen: keep ? keep.pinned : false,
+      expanded: false,
+      approved: keep ? keep.approved : false,
+      or: { state: "none", model: "free", limit: keep ? keep.or.limit : false },
+      srcMenu: false,
+      games: { orchard: newGame("Orchard Free Spins", ORCHARD_SYMS, ORCHARD_PAYS, { rtp: 96.0, hit: 31.2, sigma: 6.84 }, ORCHARD_TARGETS, "Opened Orchard Free Spins"), fresh: null },
+      gameId: "orchard",
+      stage: "game",
+      ev: 0,
+      sel: { sym: "cherry", i: 2 },
+      award: null,
+      changed: [],
+      freshAt: 0,
+      peekId: null,
+      text: "",
+      pIns: false,
+      arrive: false,
+      w: freshW(),
+      said: ""
+    };
+  }
+  var S = freshState(null);
+  var lastCount = -1;
+  var connectTimer = null;
+
+  function G() { return S.games[S.gameId]; }
+  function cur() { var g = G(); return g.hist[g.pos]; }
+  function syms() { return cur().syms; }
+  function idx(id) { var h = G().hist; for (var i = 0; i < h.length; i++) if (h[i].id === id) return i; return -1; }
+  function msgById(id) { return G().msgs.filter(function (m) { return m.id === id; })[0] || null; }
+  function pendingOf(scope) {
+    var ms = G().msgs;
+    for (var i = ms.length - 1; i >= 0; i--) if (ms[i].k === "proposal" && ms[i].status === "pending" && (!scope || ms[i].scope === scope)) return ms[i];
+    return null;
+  }
+  function isStale(m) { return m.scope !== "game" && m.baseId !== cur().id; }
+  function peekMsg() { var m = S.peekId ? msgById(S.peekId) : null; return m && m.status === "pending" ? m : null; }
+  function previewLive(scope) { var m = peekMsg(); return m && m.scope === scope && !isStale(m) ? m : null; }
+  function member() { return S.account === "member"; }
+  function needsConnect() { return member() && S.or.state !== "connected"; }
+  function limited() { return member() && S.or.state === "connected" && S.or.limit && S.or.model === "free"; }
+  function inStudio() { return S.view === "studio"; }
+
+  function frameWidth() {
+    if (S.width === "phone") return 390;
+    if (S.width === "narrow") return 1100;
+    return Math.max(1100, Math.min(1920, (window.innerWidth || 1440) - 32));
+  }
+  function canPinHere() { return S.width !== "phone" && frameWidth() >= 1200; }
+  function showColumn() { return S.pinned && S.chatOpen && canPinHere(); }
+
+  /* ───────────── Formatting ───────────── */
+  function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
+  function x(n) { return (Math.round(n * 100) / 100) + "\u00d7"; }
+  function pct(n) { return n.toFixed(2) + "%"; }
+  function whole(n) { return (Math.round(n * 100) / 100) + "%"; }
+  function sig(n) { return n.toFixed(2) + "\u00d7"; }
+  function profile(s) { return s >= 8 ? "High" : s >= 5 ? "Medium" : "Low"; }
+  function symById(id) { var ss = syms(); for (var i = 0; i < ss.length; i++) if (ss[i].id === id) return ss[i]; return ss[0]; }
+  function cellName(sym, i) { return COUNTS[i] + " \u00d7 " + symById(sym).name; }
+
+  /* ───────────── Icons (inline SVG) ───────────── */
+  function svg(d, size) { return '<svg width="' + (size || 18) + '" height="' + (size || 18) + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + d + "</svg>"; }
+  var I = {
+    chat: function (s) { return svg('<path d="M4 5.5A1.5 1.5 0 0 1 5.5 4h13A1.5 1.5 0 0 1 20 5.5v9a1.5 1.5 0 0 1-1.5 1.5H10l-4.5 4v-4A1.5 1.5 0 0 1 4 14.5z"/><path d="M8.5 9h7M8.5 12h4"/>', s); },
+    pin: function (s) { return svg('<path d="M9 4h6l-1 6 3 3v1H7v-1l3-3zM12 14v6"/>', s); },
+    plus: function (s) { return svg('<path d="M12 5v14M5 12h14"/>', s); },
+    link: function (s) { return svg('<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>', s); },
+    eye: function (s) { return svg('<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/>', s); },
+    send: function (s) { return svg('<path d="M5 12h13M13 6l6 6-6 6"/>', s); },
+    close: function (s) { return svg('<path d="M6 6l12 12M18 6L6 18"/>', s); },
+    undo: function (s) { return svg('<path d="M8 6L4 10l4 4M4 10h10a5 5 0 0 1 0 10h-4"/>', s); },
+    redo: function (s) { return svg('<path d="M16 6l4 4-4 4M20 10H10a5 5 0 0 0 0 10h4"/>', s); },
+    down: function (s) { return svg('<path d="M6 9l6 6 6-6"/>', s); },
+    up: function (s) { return svg('<path d="M6 15l6-6 6 6"/>', s); },
+    arrow: function (s) { return svg('<path d="M5 12h14M13 6l6 6-6 6"/>', s); },
+    back: function (s) { return svg('<path d="M19 12H5M11 6l-6 6 6 6"/>', s); },
+    share: function (s) { return svg('<path d="M12 15V4m-4 4 4-4 4 4M6 12v7h12v-7"/>', s); },
+    play: function (s) { return '<svg width="' + s + '" height="' + s + '" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5l11 7-11 7z"/></svg>'; },
+    search: function (s) { return svg('<circle cx="11" cy="11" r="6"/><path d="m15.5 15.5 4.5 4.5"/>', s); },
+    railT: function (s) { return svg('<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/>', s); },
+    check: function (s) { return svg('<path d="M5 12.5l4.5 4.5L19 7.5"/>', s); },
+    lock: function (s) { return svg('<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>', s); },
+    more: function (s) { return svg('<circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/>', s); },
+    tour: function (s) { return svg('<path d="M5 3.5l13 6.2-5.6 1.9-2 5.9z"/>', s); },
+    dash: function (s) { return svg('<path d="M7 12h10"/>', s); },
+    info: function (s) { return svg('<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8v.5"/>', s); },
+    attn: function (s) { return svg('<path d="M12 4l9 16H3zM12 10v4M12 17v.5"/>', s); },
+    stage: function (st, s) {
+      var p = {
+        game: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M15 4v16"/>',
+        targets: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/>',
+        optimize: '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>',
+        generate: '<path d="M11 3l1.9 5.6L18.5 10.5l-5.6 1.9L11 18l-1.9-5.6L3.5 10.5l5.6-1.9zM19 15v5M16.5 17.5h5"/>',
+        analyze: '<path d="M4 20h16M7 20v-6M12 20V6M17 20v-9"/>',
+        "export": '<path d="M12 4v11M7 11l5 5 5-5M5 20h14"/>'
+      };
+      return svg(p[st], s);
+    }
+  };
+  var MARK = '<svg viewBox="0 0 512 512" aria-hidden="true"><defs><linearGradient id="mk" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#172230"/><stop offset="1" stop-color="#0b0f16"/></linearGradient><clipPath id="mkc"><rect width="512" height="512" rx="116"/></clipPath></defs><g clip-path="url(#mkc)"><rect width="512" height="512" fill="url(#mk)"/><path d="M78 350C118 350 134 180 192 180C262 180 282 340 434 346" fill="none" stroke="#68e5ca" stroke-width="68" stroke-linecap="round" stroke-linejoin="round"/><circle cx="380" cy="318" r="62" fill="#fff4e6"/></g></svg>';
+  var GLYPH = {
+    cherry: '<circle cx="8" cy="16.5" r="4" fill="currentColor"/><circle cx="16.5" cy="17" r="3.6" fill="currentColor"/><path d="M8 12.5C9 8 12 5 16 3.5M16.5 13.5C16 9.5 15.6 6.5 16 3.5" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round"/>',
+    lemon: '<path d="M3.5 12c0-4 4-7 8.5-7s8.5 3 8.5 7-4 7-8.5 7-8.5-3-8.5-7z" fill="currentColor"/>',
+    plum: '<circle cx="12" cy="14" r="7" fill="currentColor"/><path d="M12 7c0-2 1.4-3.6 4-4" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round"/>',
+    bell: '<path d="M12 3a6 6 0 0 0-6 6v4.5L4 17h16l-2-3.5V9a6 6 0 0 0-6-6z" fill="currentColor"/><circle cx="12" cy="19.5" r="2" fill="currentColor"/>',
+    star: '<path d="M12 2.5l2.9 6.1 6.6.8-4.9 4.6 1.3 6.5L12 17.3l-5.9 3.2 1.3-6.5-4.9-4.6 6.6-.8z" fill="currentColor"/>',
+    diamond: '<path d="M6.5 4h11L22 9.5 12 21 2 9.5z" fill="currentColor"/>',
+    seven: '<path d="M6 4.5h12l-6.5 15" stroke="currentColor" stroke-width="3.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>',
+    wild: '<path d="M3.5 6l3 12 5.5-9 5.5 9 3-12" stroke="currentColor" stroke-width="2.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/>'
+  };
+  function glyph(sym, small) { return '<span class="g' + (small ? " sm" : "") + '" style="--ink:' + sym.color + '" aria-hidden="true"><svg viewBox="0 0 24 24">' + GLYPH[sym.id] + "</svg></span>"; }
+
+  /* ───────────── Model actions ───────────── */
+  function say(t) { S.said = t; }
+  function announce(t) { var el = document.getElementById("product-live"); if (el) { el.textContent = ""; setTimeout(function () { el.textContent = t; }, 30); } }
+  function markChanged(cells) { S.changed = cells; S.freshAt = Date.now(); }
+  function diffCells(a, b) {
+    var out = [];
+    if (a.syms !== b.syms) return out;
+    a.syms.forEach(function (s) { for (var i = 0; i < 3; i++) if (a.pays[s.id][i] !== b.pays[s.id][i]) out.push(s.id + ":" + i); });
+    return out;
+  }
+  function pushEntry(label, patch) {
+    var g = G(), base = cur();
+    g.hist = g.hist.slice(0, g.pos + 1);
+    var e = { id: nid(), label: label, syms: base.syms, pays: base.pays, m: base.m, targets: base.targets };
+    Object.keys(patch).forEach(function (k) { e[k] = patch[k]; });
+    g.hist.push(e);
+    g.pos = g.hist.length - 1;
+    return e;
+  }
+
+  function exactEdit(edits, label, title, delta) {
+    var before = cur(), pays = clonePays(before.pays);
+    var diffs = edits.map(function (ed) { var from = pays[ed[0]][ed[1]]; pays[ed[0]][ed[1]] = ed[2]; return { sym: ed[0], i: ed[1], from: from, to: ed[2] }; });
+    var m = { rtp: before.m.rtp + delta.rtp, hit: before.m.hit + (delta.hit || 0), sigma: before.m.sigma + delta.sigma };
+    var e = pushEntry(label, { pays: pays, m: m });
+    markChanged(diffs.map(function (d) { return d.sym + ":" + d.i; }));
+    S.sel = { sym: diffs[0].sym, i: diffs[0].i };
+    S.award = null;
+    G().msgs.push({ k: "note", id: nid(), entryId: e.id, title: title, diffs: diffs, before: before.m, after: m });
+  }
+
+  /* An inspector edit, not the chat. Always allowed; a waiting proposal goes out of date. */
+  function inspectorEdit(sym, i, value) {
+    var v = Number(value);
+    if (!isFinite(v) || v <= 0) { say("Enter a positive award."); return false; }
+    var before = cur();
+    if (before.pays[sym][i] === v) { say("That award is already " + x(v) + "."); return false; }
+    var pays = clonePays(before.pays);
+    pays[sym][i] = v;
+    var d = (v - before.pays[sym][i]) * (i === 0 ? 0.09 : i === 1 ? 0.03 : 0.012);
+    pushEntry("Set " + cellName(sym, i) + " to " + x(v), { pays: pays, m: { rtp: before.m.rtp + d, hit: before.m.hit, sigma: before.m.sigma + d * 0.2 } });
+    markChanged([sym + ":" + i]);
+    S.award = null;
+    var pk = peekMsg();
+    say("Studio: set " + cellName(sym, i) + " to " + x(v) + " as one undo step." + (pk ? " The previewed proposal is now out of date, so the preview pauses." : pendingOf() ? " The waiting proposal is now out of date." : ""));
+    return true;
+  }
+
+  function makeProposal(key) {
+    var base = cur(), g = G();
+    var msg = { k: "proposal", id: nid(), key: key, status: "pending", baseId: base.id, before: base.m, entryId: null };
+    if (key === "vol" || key === "rebal") {
+      var t = PAY_PROPOSALS[key];
+      msg.scope = "paytable";
+      msg.title = key === "rebal" ? "Rebalance to " + whole(base.targets.rtp) : t.title;
+      msg.diffs = [];
+      t.targets.forEach(function (tg) { var from = base.pays[tg[0]] ? base.pays[tg[0]][tg[1]] : undefined; if (from !== undefined && from !== tg[2]) msg.diffs.push({ sym: tg[0], i: tg[1], from: from, to: tg[2] }); });
+      msg.after = t.after();
+      msg.reels = t.reels; msg.reelDetail = t.reelDetail;
+      msg.kept = key === "vol" && base.pays.cherry && base.pays.cherry[2] !== ORCHARD_PAYS.cherry[2] ? "Keeps 5 \u00d7 Cherry at " + x(base.pays.cherry[2]) + " from your edit." : "";
+      msg.label = key === "rebal" ? "Chat: rebalance to " + whole(base.targets.rtp) : t.label;
+    } else if (key === "targets") {
+      msg.scope = "targets";
+      msg.title = "Target 94% RTP, medium volatility";
+      msg.beforeT = cloneT(base.targets);
+      msg.afterT = cloneT(TARGETS_94);
+      msg.label = "Chat: target 94%, medium volatility";
+    } else {
+      msg.scope = "game";
+      msg.title = "New game: High-volatility Free Spins";
+    }
+    g.msgs.push(msg);
+    if (!showColumn()) S.expanded = true;
+    return msg;
+  }
+  function proposalWhat(m) {
+    if (m.scope === "paytable") return m.diffs.length + " paytable award" + (m.diffs.length === 1 ? "" : "s") + (m.reels ? ", " + m.reels : "");
+    if (m.scope === "targets") return "target RTP, volatility profile and 6 payout ranges";
+    return "a new game";
+  }
+  function applyProposal(m) {
+    if (!m || m.status !== "pending" || m.scope === "game") return;
+    if (isStale(m)) { say("The game changed since Studio computed this proposal. Recalculate it first."); return; }
+    var e;
+    if (m.scope === "paytable") {
+      var pays = clonePays(cur().pays);
+      m.diffs.forEach(function (d) { pays[d.sym][d.i] = d.to; });
+      e = pushEntry(m.label, { pays: pays, m: m.after });
+      markChanged(m.diffs.map(function (d) { return d.sym + ":" + d.i; }));
+    } else {
+      e = pushEntry(m.label, { targets: cloneT(m.afterT) });
+      markChanged(m.afterT.mix.map(function (v, i) { return v !== m.beforeT.mix[i] ? "mix:" + i : ""; }).filter(Boolean));
+    }
+    m.status = "applied";
+    m.entryId = e.id;
+    if (S.peekId === m.id) S.peekId = null;
+    S.expanded = false;
+    announce("Proposal applied as one undo step.");
+  }
+  function discardProposal(m) {
+    if (!m || m.status !== "pending") return;
+    m.status = "discarded";
+    if (S.peekId === m.id) S.peekId = null;
+    S.expanded = false;
+    announce("Proposal discarded. Nothing changed.");
+  }
+  function recalc(m) {
+    if (!m) return;
+    m.status = "replaced";
+    var keepPeek = S.peekId === m.id;
+    var n = makeProposal(m.key);
+    if (keepPeek) S.peekId = n.id;
+  }
+  function togglePeek(m) {
+    if (!m || m.status !== "pending" || isStale(m)) return;
+    S.peekId = S.peekId === m.id ? null : m.id;
+    if (S.peekId && S.width === "phone") S.expanded = false; // show the paytable under the sheet
+    if (S.peekId) S.stage = m.scope === "targets" ? "targets" : "game";
+    say(S.peekId ? "Preview on: provisional values show in " + (m.scope === "targets" ? "Targets" : "the paytable") + ". Nothing is applied or locked." : "Preview ended. Nothing was applied.");
+  }
+  function replaceGame(m) {
+    if (!m || m.status !== "pending") return;
+    var before = cur();
+    var e = pushEntry("Chat: replaced the game", { syms: FRESH_SYMS, pays: clonePays(FRESH_PAYS), m: { rtp: 93.8, hit: 24.6, sigma: 11.2 }, targets: cloneT(FRESH_TARGETS) });
+    m.status = "replaced-game";
+    S.sel = { sym: "seven", i: 2 };
+    S.peekId = null;
+    S.expanded = false;
+    G().msgs.push({ k: "note", id: nid(), entryId: e.id, title: "Replaced this game", lines: ["8 symbols, was " + before.syms.length, "Paytable, reels and Free Spins from the proposal", "The saved name stays \u201c" + G().name + "\u201d"], before: before.m, after: e.m });
+    markChanged([]);
+  }
+  function createFromChat(m) {
+    if (!m || m.status !== "pending") return;
+    var request = "";
+    var ms = G().msgs;
+    for (var i = ms.indexOf(m) - 1; i >= 0; i--) if (ms[i].k === "user") { request = ms[i].text; break; }
+    m.status = "created";
+    openFresh(request);
+    say("Created a new game and opened it. Orchard Free Spins and its conversation are unchanged; switch back from the game menu.");
+  }
+  function openFresh(request) {
+    S.games.fresh = newGame("High-volatility Free Spins", FRESH_SYMS, FRESH_PAYS, { rtp: 93.8, hit: 24.6, sigma: 11.2 }, FRESH_TARGETS, "Created from the chat");
+    S.games.fresh.msgs = [{ k: "user", text: request || LONG_REQUEST }, { k: "created", id: nid() }];
+    S.gameId = "fresh";
+    S.stage = "game";
+    S.sel = { sym: "seven", i: 2 };
+    S.peekId = null;
+    S.changed = [];
+  }
+
+  function send(text) {
+    var t = String(text || "").trim();
+    if (!t) return "empty";
+    if (needsConnect()) { S.chatOpen = true; return "connect"; }
+    var g = G();
+    g.msgs.push({ k: "user", text: t });
+    S.text = "";
+    if (limited()) { g.msgs.push({ k: "limit", id: nid() }); return "limited"; }
+    var l = t.toLowerCase();
+    if (/5\s*(\u00d7|x)?\s*cherr/.test(l) && /10\s*(x|\u00d7)/.test(l)) exactEdit([["cherry", 2, 10]], "Chat: 5 \u00d7 Cherry 10\u00d7", "Changed 5 \u00d7 Cherry", { rtp: 0.42, sigma: 0.07 });
+    else if (/new game|design me/.test(l)) makeProposal("newgame");
+    else if (/96/.test(l) && /volatil/.test(l)) makeProposal("vol");
+    else if (/^target|target\s+\d/.test(l)) makeProposal("targets");
+    else if (/rebalance/.test(l)) makeProposal("rebal");
+    else if (/^why|\?$/.test(l)) g.msgs.push({ k: "answer", id: nid(), m: cur().m, t: cloneT(cur().targets) });
+    else if (/generate|rounds|optimi[sz]e/.test(l)) g.msgs.push({ k: "handoff", id: nid() });
+    else if (/cherr/.test(l) && /more/.test(l)) g.msgs.push({ k: "ask", id: nid(), answered: null });
+    else g.msgs.push({ k: "info", text: "This study plays a fixed script, so free text isn\u2019t understood. Use Next step or Go to step in the study bar, or a suggestion." });
+    return "ok";
+  }
+  function answerAsk(msg, choice) {
+    if (msg.answered) return;
+    if (limited()) { G().msgs.push({ k: "limit", id: nid() }); return; }
+    msg.answered = choice;
+    var g = G(), c = cur().pays.cherry;
+    if (!c) return;
+    if (choice === "five") { g.msgs.push({ k: "user", text: "5 \u00d7 Cherry \u2192 12\u00d7" }); exactEdit([["cherry", 2, 12]], "Chat: 5 \u00d7 Cherry 12\u00d7", "Changed 5 \u00d7 Cherry", { rtp: c[2] < 12 ? 0.36 : 0, sigma: 0.04 }); }
+    else if (choice === "all") { g.msgs.push({ k: "user", text: "Every Cherry award +1\u00d7" }); exactEdit([["cherry", 0, c[0] + 1], ["cherry", 1, c[1] + 1], ["cherry", 2, c[2] + 1]], "Chat: every Cherry award +1\u00d7", "Raised every Cherry award by 1\u00d7", { rtp: 1.84, sigma: -0.21 }); }
+    else { g.msgs.push({ k: "user", text: "Never mind" }); g.msgs.push({ k: "info", text: "Nothing changed." }); }
+  }
+  function undo() {
+    var g = G();
+    if (g.pos === 0) return;
+    var from = cur();
+    g.pos -= 1;
+    markChanged(diffCells(from, cur()));
+    say("Undid \u201c" + from.label + "\u201d." + (peekMsg() ? " The previewed proposal is now out of date, so the preview pauses." : ""));
+  }
+  function redo() {
+    var g = G();
+    if (g.pos >= g.hist.length - 1) return;
+    var from = cur();
+    g.pos += 1;
+    markChanged(diffCells(from, cur()));
+    say("Redid \u201c" + cur().label + "\u201d.");
+  }
+  function goStage(st) {
+    S.stage = st;
+    S.pIns = false;
+    var pk = peekMsg();
+    if (pk) say("The preview stays on while you move around; it shows wherever its values live (" + (pk.scope === "targets" ? "Targets" : "Game \u203a Paytable") + ").");
+  }
+  function openChat() { S.chatOpen = true; }
+  function newChat() {
+    var g = G();
+    g.msgs = [];
+    g.returned = false;
+    g.cleared = true;
+    S.peekId = null;
+    say("New chat: this game\u2019s earlier conversation was cleared from this device. The game itself is unchanged.");
+  }
+  function comeBack() {
+    S.stage = "game";
+    S.sel = { sym: "seven", i: 0 };
+    inspectorEdit("seven", 0, 12);
+    var g = G();
+    g.msgs.unshift({ k: "kept" });
+    g.msgs.push({ k: "divider", text: "Today" });
+    g.returned = true;
+    S.peekId = null;
+    S.chatOpen = true;
+    S.expanded = !showColumn() && S.width !== "phone" ? true : S.expanded;
+    say("Came back a day later: the conversation was kept for this game on this device. The proposal made before the 3 \u00d7 Seven edit is out of date.");
+  }
+
+  /* Model source */
+  function startConnect(instant) {
+    S.chatOpen = true;
+    S.or.state = "connecting";
+    clearTimeout(connectTimer);
+    if (instant) { finishConnect(); return; }
+    connectTimer = setTimeout(function () { if (S.or.state === "connecting") { finishConnect(); render(); } }, 1200);
+  }
+  function finishConnect() {
+    S.or.state = "connected";
+    S.expanded = !showColumn();
+    S.or.model = "free";
+    (inStudio() ? G().msgs : S.w.msgs).push({ k: "info", text: "Connected to OpenRouter on a free model. Paid models bill to your own OpenRouter account. Change or disconnect from the model button above." });
+    if (!inStudio()) S.w.expanded = false;
+    say("Simulated: signed in to OpenRouter and returned to Studio.");
+  }
+  function disconnect() {
+    S.or.state = "none";
+    S.srcMenu = false;
+    say("Disconnected OpenRouter. The chat asks to connect again; the game and conversation are untouched.");
+  }
+
+  /* Pin */
+  function setPinned(on) {
+    S.pinned = on;
+    S.chatOpen = true;
+    S.arrive = true;
+    S.expanded = on ? false : !!pendingOf();
+    var where = on ? (canPinHere() ? "beside the inspector" : S.width === "phone" ? "nowhere on phones (bar and sheet)" : "as the bar until the window is 1200px or wider") : "back in the bar";
+    announce("Chat " + (on ? "pinned" : "unpinned") + ", " + where + ". Same conversation.");
+    say((on ? "Pinned: " : "Unpinned: ") + "the same conversation and input moved " + where + ". Studio remembers this per device, like the rail.");
+  }
+
+  /* Script */
+  function skip(e) {
+    if (e.id === "connect") return !needsConnect();
+    if (e.id === "recalc") { var p = pendingOf("paytable"); return !p || !isStale(p); }
+    if (e.id === "apply") return !pendingOf("paytable");
+    if (e.id === "tapply") return !pendingOf("targets");
+    if (e.id === "peek") { var q = pendingOf("paytable"); return !q || S.peekId === q.id || isStale(q); }
+    if (e.id === "replace") return !pendingOf("game");
+    return false;
+  }
+  function nextEvent() {
+    if (S.gameId !== "orchard") return null;
+    for (var i = S.ev; i < SCRIPT.length; i++) { if (!skip(SCRIPT[i])) return { e: SCRIPT[i], i: i }; }
+    return null;
+  }
+  function wPending() { var ms = S.w.msgs; for (var i = ms.length - 1; i >= 0; i--) if (ms[i].k === "proposal" && ms[i].status === "pending") return ms[i]; return null; }
+  function wLabel(e) { return e.label || (S.walt === "W1" ? e.label1 : e.label2); }
+  function wSkip(e) {
+    if (e.id === "w-open") return S.w.open;
+    if (e.id === "w-connect") return !needsConnect();
+    if (e.id === "w-type") return !!S.w.text.trim() || !!wPending();
+    if (e.id === "w-send") return !!wPending();
+    if (e.id === "w-create") return !wPending();
+    return false;
+  }
+  function nextWEvent() {
+    if (S.w.landed) return null;
+    for (var i = S.w.step; i < SCRIPT_W.length; i++) { if (!wSkip(SCRIPT_W[i])) return { e: SCRIPT_W[i], i: i }; }
+    return null;
+  }
+  function runWEvent(e, instant) {
+    switch (e.id) {
+      case "w-open": wOpen(); return true;
+      case "w-connect": S.w.open = true; startConnect(instant); return false; // passes once connected
+      case "w-type": S.w.open = true; S.w.text = LONG_REQUEST; return true;
+      case "w-send": return welcomeSend(S.w.text || LONG_REQUEST) === "ok";
+      case "w-create": createGame(); return true;
+    }
+    return true;
+  }
+  function runEvent(e, instant) {
+    if (e.text) {
+      openChat();
+      if (limited()) { send(e.text); return false; } // the step waits until the limit is lifted
+      send(e.text);
+      return true;
+    }
+    switch (e.id) {
+      case "connect":
+        if (!instant && (!S.chatOpen || S.or.state === "none") && !S.connectShown) { S.chatOpen = true; S.connectShown = true; say("The chat opens on a one-step Connect OpenRouter panel. Next step presses Connect."); return false; }
+        startConnect(instant); break;
+      case "peek": openChat(); togglePeek(pendingOf("paytable")); break;
+      case "targets": goStage("targets"); break;
+      case "game": goStage("game"); break;
+      case "edit": S.stage = "game"; S.sel = { sym: "bell", i: 1 }; S.award = "12"; inspectorEdit("bell", 1, 12); break;
+      case "recalc": openChat(); recalc(pendingOf("paytable")); break;
+      case "apply": openChat(); applyProposal(pendingOf("paytable")); break;
+      case "tapply": openChat(); applyProposal(pendingOf("targets")); break;
+      case "return": comeBack(); break;
+      case "newchat": newChat(); S.chatOpen = true; S.expanded = !showColumn(); break;
+      case "replace": replaceGame(pendingOf("game")); break;
+    }
+    return true;
+  }
+  function next(instant) {
+    if (!instant) S.said = "";
+    if (!inStudio()) {
+      var w = nextWEvent();
+      if (!w) return;
+      if (runWEvent(w.e, instant)) S.w.step = w.i + 1;
+      return;
+    }
+    var n = nextEvent();
+    if (!n) return;
+    var done = runEvent(n.e, instant);
+    if (done) S.ev = n.i + 1;
+  }
+  function jumpTo(id) {
+    var keep = S;
+    S = freshState(keep);
+    S.view = "studio";
+    var lim = S.or.limit;
+    S.or.limit = false;
+    lastCount = -1;
+    for (var guard = 0; guard < 40; guard++) {
+      var n = nextEvent();
+      if (!n) break;
+      if (n.e.id === id) { S.or.limit = lim; runEvent(n.e, false); if (!limited() || !n.e.text) S.ev = n.i + 1; break; }
+      runEvent(n.e, true);
+      S.ev = n.i + 1;
+    }
+    S.or.limit = lim;
+    S.said = "Jumped to: " + SCRIPT.filter(function (e) { return e.id === id; })[0].label;
+  }
+
+  /* Welcome: the same chat, on Home. Its conversation moves into the game Create game makes. */
+  function wOpen() {
+    S.w.open = true;
+    say(S.walt === "W1" ? "Start from a prompt opened Studio\u2019s Ask Studio bar on Home" + (needsConnect() ? ", on its Connect OpenRouter step." : ", with the input focused.") : "The Ask Studio bar on Home has focus" + (needsConnect() ? "; for a member who hasn\u2019t connected, it opens on Connect OpenRouter." : "."));
+  }
+  function wClose() {
+    S.w.expanded = false;
+    S.w.open = false;
+  }
+  function welcomeSend(text) {
+    var t = String(text || "").trim() || LONG_REQUEST;
+    S.w.open = true;
+    if (needsConnect()) return "connect";
+    S.w.msgs.push({ k: "user", text: t });
+    S.w.text = "";
+    if (limited()) { S.w.msgs.push({ k: "limit", id: nid() }); return "limited"; }
+    if (/game|spins|rtp|volatil|symbol|scatter/i.test(t)) {
+      S.w.msgs.push({ k: "proposal", id: nid(), scope: "game", status: "pending", title: "New game: High-volatility Free Spins" });
+      S.w.expanded = true;
+    } else S.w.msgs.push({ k: "info", text: "On Home the chat starts a new game. Describe the game you want; the study plays a fixed example." });
+    return "ok";
+  }
+  function createGame() {
+    var p = wPending();
+    if (!p) return;
+    p.status = "created";
+    p.fromWelcome = true;
+    var msgs = S.w.msgs.slice(), req = "";
+    msgs.forEach(function (m) { if (m.k === "user") req = m.text; });
+    openFresh(req);
+    S.games.fresh.msgs = msgs.concat([{ k: "created", id: nid() }]);
+    S.w = freshW();
+    S.w.landed = true;
+    S.view = "studio";
+    S.pinned = true;
+    S.chatOpen = true;
+    S.expanded = !canPinHere();
+    S.arrive = true;
+    say("Created the game and opened it in Studio with the chat pinned" + (canPinHere() ? "" : " (shown as the " + (S.width === "phone" ? "sheet on phones" : "expanded bar below 1200px") + ")") + ". The conversation from Home came with it.");
+  }
+  function jumpToW(id) {
+    var keep = S;
+    S = freshState(keep);
+    S.view = "welcome";
+    var lim = S.or.limit;
+    S.or.limit = false;
+    lastCount = -1;
+    for (var guard = 0; guard < 12; guard++) {
+      var n = nextWEvent();
+      if (!n) break;
+      if (n.e.id === id) { S.or.limit = lim; if (runWEvent(n.e, false)) S.w.step = n.i + 1; break; }
+      if (runWEvent(n.e, true)) S.w.step = n.i + 1;
+    }
+    S.or.limit = lim;
+    S.said = "Jumped to: " + wLabel(SCRIPT_W.filter(function (e) { return e.id === id; })[0]);
+  }
+
+  /* ───────────── Render: chat pieces ───────────── */
+  function figRows(before, after, labels) {
+    function row(name, a, b, fmt, extra) {
+      var same = Math.abs(a - b) < 0.005;
+      return '<tr><th scope="row">' + name + "</th><td>" + fmt(a) + (extra ? " · " + extra(a) : "") + "</td><td" + (same ? ' class="same"' : "") + ">" + (same ? "Unchanged" : fmt(b) + (extra ? " · " + extra(b) : "")) + "</td></tr>";
+    }
+    return '<table class="ftable"><colgroup><col class="m"><col><col></colgroup><thead><tr><th scope="col">Metric</th><th scope="col">' + labels[0] + '</th><th scope="col">' + labels[1] + "</th></tr></thead><tbody>" +
+      row("RTP", before.rtp, after.rtp, pct) + row("Hit rate", before.hit, after.hit, pct) + row("Volatility \u03c3", before.sigma, after.sigma, sig, profile) + "</tbody></table>";
+  }
+  function figsBlock(before, after, labels, head) {
+    return '<div class="figs"><div class="figs-head"><span class="label">' + (head || "Studio recomputed") + '</span><span class="tag">' + EST + "</span></div>" + figRows(before, after, labels || ["Before", "After"]) + "</div>";
+  }
+  function payDiffList(m, peek) {
+    return '<ul class="diffs">' + m.diffs.map(function (d) {
+      var attrs = peek ? ' class="peekable" tabindex="0" data-peek="' + d.sym + ":" + d.i + '" data-peek-to="' + esc(x(d.to)) + '" aria-label="' + esc(cellName(d.sym, d.i) + ", " + x(d.from) + " to " + x(d.to) + ". Highlights the cell in the paytable.") + '"' : "";
+      return "<li" + attrs + "><span>" + esc(cellName(d.sym, d.i)) + "</span><b>" + x(d.from) + ' \u2192 <span class="amber">' + x(d.to) + "</span></b></li>";
+    }).join("") + "</ul>";
+  }
+  function targetDiffList(m, peek) {
+    var rows = [["Target RTP", pct(m.beforeT.rtp), pct(m.afterT.rtp), ""], ["Volatility profile", m.beforeT.profile, m.afterT.profile, ""]];
+    m.afterT.mix.forEach(function (v, i) { if (v !== m.beforeT.mix[i]) rows.push([RANGES[i] + " · chance", pct(m.beforeT.mix[i]), pct(v), "mix:" + i]); });
+    return '<ul class="diffs">' + rows.map(function (r) {
+      var attrs = peek && r[3] ? ' class="peekable" tabindex="0" data-peek="' + r[3] + '" data-peek-to="' + esc(r[2]) + '" aria-label="' + esc(r[0] + ", " + r[1] + " to " + r[2] + ". Highlights the range in Targets.") + '"' : "";
+      return "<li" + attrs + "><span>" + esc(r[0]) + "</span><b>" + r[1] + ' \u2192 <span class="amber">' + r[2] + "</span></b></li>";
+    }).join("") + "</ul>";
+  }
+  function undoControl(entryId, k) {
+    var i = idx(entryId), g = G();
+    if (i === -1) return '<span class="chip">Undone</span>';
+    if (i === g.pos) return '<button type="button" class="button outline sm" data-act="undo" data-k="' + k + '-undo">' + I.undo(14) + "Undo</button>";
+    if (i > g.pos) return '<span class="chip">Undone</span>' + (i === g.pos + 1 ? '<button type="button" class="button sm" data-act="redo" data-k="' + k + '-redo">' + I.redo(14) + "Redo</button>" : "");
+    return '<span class="mini-note">Later changes sit above this one in Undo.</span>';
+  }
+  function offTargetHTML(rtp, k, withOptimize) {
+    var tr = cur().targets.rtp, d = rtp - tr;
+    if (Math.abs(d) < 0.005) return "";
+    return '<p class="offtarget">Studio\u2019s RTP is ' + pct(rtp) + ", " + Math.abs(d).toFixed(2) + " points " + (d > 0 ? "above" : "below") + " the " + pct(tr) + " target.</p>" +
+      '<div class="follow"><button type="button" class="button qr" data-act="follow" data-text="Rebalance to ' + whole(tr) + '" data-k="' + k + '-rb">Rebalance to ' + whole(tr) + "</button>" +
+      (withOptimize ? '<button type="button" class="button outline sm" data-act="handoff" data-v="optimize" data-k="' + k + '-opt">Run Optimize until ' + whole(tr) + " " + I.arrow(14) + "</button>" : '<span class="mini-note">Studio proposes; nothing changes until you apply.</span>') + "</div>";
+  }
+  function noteHTML(m, compact) {
+    var i = idx(m.entryId), live = i !== -1 && i <= G().pos, first = m.diffs ? m.diffs[0] : null;
+    var summary = first ? esc(m.title) + ": " + (m.diffs.length === 1 ? x(first.from) + ' \u2192 <span class="amber">' + x(first.to) + "</span>" : m.diffs.length + " awards") : esc(m.title);
+    if (compact) {
+      return '<div class="compact-line"><span class="status passed">' + I.check(14) + '</span><span class="what-changed">' + summary + "</span></div>" +
+        '<div class="compact-figs"><span>RTP <b>' + pct(m.before.rtp) + " \u2192 " + pct(m.after.rtp) + "</b></span><span>Hit rate <b>" + (Math.abs(m.before.hit - m.after.hit) < 0.005 ? "unchanged" : pct(m.after.hit)) + "</b></span><span>Volatility <b>" + sig(m.after.sigma) + " · " + profile(m.after.sigma) + '</b></span><span class="tag">' + EST + "</span></div>" +
+        '<div class="ractions">' + undoControl(m.entryId, m.id) + "</div>" + (live ? offTargetHTML(m.after.rtp, m.id, !first) : "");
+    }
+    return '<div class="msg-reply" role="article" aria-label="Applied change"><div class="rhead"><span class="status passed">' + I.check(14) + '</span><div class="rt">' + esc(m.title) + "<small>Applied as one undo step.</small></div></div>" +
+      (first ? '<ul class="diffs">' + m.diffs.map(function (d) { return "<li><span>" + esc(cellName(d.sym, d.i)) + "</span><b>" + x(d.from) + ' \u2192 <span class="amber">' + x(d.to) + "</span></b></li>"; }).join("") + "</ul>" : '<ul class="diffs">' + m.lines.map(function (l) { return "<li><span>" + esc(l) + "</span></li>"; }).join("") + "</ul>") +
+      figsBlock(m.before, m.after) +
+      '<div class="ractions">' + undoControl(m.entryId, m.id) + (first ? '<button type="button" class="button sm" data-act="select" data-sym="' + first.sym + '" data-i="' + first.i + '" data-k="' + m.id + '-show">Show in paytable</button>' : "") + "</div>" +
+      (live ? offTargetHTML(m.after.rtp, m.id, !first) : "") + "</div>";
+  }
+  function proposalHTML(m) {
+    if (m.status === "replaced") return '<div class="msg-reply quiet">Replaced by the recalculated proposal below.</div>';
+    if (m.status === "discarded") return '<div class="msg-reply quiet"><span class="muted">Discarded \u201c' + esc(m.title) + '\u201d. Nothing changed.</span></div>';
+    if (m.scope === "game") return newGameCard(m);
+    var what = proposalWhat(m);
+    if (m.status === "applied") {
+      var fig = m.scope === "paytable" ? figsBlock(m.before, m.after) : targetFigs(m);
+      return '<div class="msg-reply" role="article" aria-label="Applied proposal"><div class="rhead"><span class="status passed">' + I.check(14) + '</span><div class="rt">Applied: ' + esc(what) + "<small>" + esc(m.title) + " · one undo step.</small></div></div>" + fig +
+        '<div class="ractions">' + undoControl(m.entryId, m.id) + "</div>" + (idx(m.entryId) !== -1 && idx(m.entryId) <= G().pos ? (m.scope === "targets" ? offTargetHTML(cur().m.rtp, m.id, true) : '<div class="follow"><button type="button" class="button outline sm" data-act="handoff" data-v="optimize" data-k="' + m.id + '-opt">Run Optimize until ' + whole(cur().targets.rtp) + " " + I.arrow(14) + "</button></div>") : "") + "</div>";
+    }
+    var stale = isStale(m), previewing = S.peekId === m.id;
+    var lead = stale ? "Out of date: the game changed after Studio computed this." : "Nothing changes until you apply. Point at a change to find it, or preview it.";
+    var where = m.scope === "targets" ? "Targets" : "paytable";
+    var body = m.scope === "paytable" ? figsBlock(m.before, m.after, ["Now", "After Apply"], "Studio\u2019s figures") : targetFigs(m);
+    return '<div class="msg-reply waiting" role="article" aria-label="Proposal">' +
+      '<div class="rhead"><span class="status ' + (stale ? "attention" : "skipped") + '">' + (stale ? I.attn(14) : I.dash(14)) + '</span><div class="rt">' + esc(m.title) + "<small>" + lead + "</small></div></div>" + body +
+      '<details class="what" open><summary data-k="' + m.id + '-sum">What would change: <b>' + esc(what) + "</b></summary>" + (m.scope === "paytable" ? payDiffList(m, !stale) : targetDiffList(m, !stale)) +
+      (m.reelDetail ? '<p class="mini-note" style="margin-top:6px">' + esc(m.reelDetail) + "</p>" : "") + "</details>" +
+      (m.kept ? '<p class="keptline">' + esc(m.kept) + "</p>" : "") +
+      '<div class="ractions">' +
+      (stale ? '<button type="button" class="button outline sm" data-act="recalc" data-id="' + m.id + '" data-k="' + m.id + '-recalc">Recalculate</button>'
+             : '<button type="button" class="button outline sm" data-act="apply" data-id="' + m.id + '" data-k="' + m.id + '-apply">Apply</button>') +
+      '<button type="button" class="button sm" data-act="discard" data-id="' + m.id + '" data-k="' + m.id + '-disc">Discard</button><span class="grow"></span>' +
+      '<button type="button" class="button sm toggle" aria-pressed="' + previewing + '" data-act="peek" data-id="' + m.id + '" data-k="' + m.id + '-peek"' + (stale ? ' aria-disabled="true"' : "") + ">" + I.eye(14) + "Preview in " + where + "</button>" +
+      "</div>" + (stale && previewing ? '<p class="mini-note">Preview paused until you recalculate.</p>' : "") + "</div>";
+  }
+  function targetFigs(m) {
+    return '<div class="figs"><div class="figs-head"><span class="label">Studio\u2019s figures</span><span class="tag">' + EST + "</span></div>" +
+      '<table class="ftable"><colgroup><col class="m"><col><col></colgroup><thead><tr><th scope="col">Target</th><th scope="col">Now</th><th scope="col">After Apply</th></tr></thead><tbody>' +
+      '<tr><th scope="row">RTP</th><td>' + pct(m.beforeT.rtp) + "</td><td>" + pct(m.afterT.rtp) + '</td></tr><tr><th scope="row">Hit rate</th><td>' + pct(m.beforeT.hit) + '</td><td class="same">Unchanged</td></tr><tr><th scope="row">Volatility profile</th><td>' + m.beforeT.profile + "</td><td>" + m.afterT.profile + "</td></tr></tbody></table>" +
+      '<p class="feas"><span class="status passed">' + I.check(14) + "</span><span><b>Feasible</b> · Studio\u2019s feasibility check found this mix reachable with the current symbols and rules.</span></p></div>";
+  }
+  function newGameCard(m) {
+    var est = { rtp: 93.8, hit: 24.6, sigma: 11.2 };
+    if (m.status === "created") return m.fromWelcome ? '<div class="msg-reply quiet">Created \u201cHigh-volatility Free Spins\u201d from this proposal, on Home.</div>' : '<div class="msg-reply quiet">Created \u201cHigh-volatility Free Spins\u201d as a new game. This game is unchanged.</div>';
+    if (m.status === "replaced-game") return '<div class="msg-reply quiet">Replaced this game with the proposal (see below).</div>';
+    var inGame = !!m.id && inStudio();
+    return '<div class="msg-reply" role="article" aria-label="New game proposal"><div class="rhead"><span class="status skipped">' + I.dash(14) + '</span><div class="rt">' + esc(m.title || "New game: High-volatility Free Spins") + "<small>Studio built this from your description. Nothing is created yet.</small></div></div>" +
+      '<ul class="spec"><li><span>Grid</span><span>5 reels \u00d7 3 rows · 10 lines</span></li><li><span>Symbols</span><span class="syms">' + FRESH_SYMS.map(function (s) { return "<span>" + glyph(s, true) + esc(s.name) + (s.scatter ? " (scatter)" : "") + "</span>"; }).join("") + "</span></li>" +
+      "<li><span>Free Spins</span><span>3 or more Star scatters award 8 spins · retrigger on 3</span></li><li><span>Target RTP</span><span>96.00%</span></li><li><span>Volatility profile</span><span>High</span></li></ul>" +
+      '<div class="figs"><div class="figs-head"><span class="label">Studio\u2019s figures</span><span class="tag">' + EST + '</span></div><table class="ftable"><colgroup><col class="m"><col><col></colgroup><thead><tr><th scope="col">Metric</th><th scope="col">Draft</th><th scope="col">Target</th></tr></thead><tbody>' +
+      '<tr><th scope="row">RTP</th><td>' + pct(est.rtp) + '</td><td>96.00%</td></tr><tr><th scope="row">Hit rate</th><td>' + pct(est.hit) + '</td><td class="same">Not set</td></tr><tr><th scope="row">Volatility \u03c3</th><td>' + sig(est.sigma) + " · High</td><td>High</td></tr></tbody></table></div>" +
+      '<p class="disclose">Studio\u2019s instant synthesis doesn\u2019t model Free Spins, so this RTP leaves the feature out. Create it for a playable draft now, then run Optimize until 96% to reach the exact RTP.</p>' +
+      (inGame
+        ? '<div class="ractions"><button type="button" class="button outline sm" data-act="create-new" data-id="' + m.id + '" data-k="' + m.id + '-new">Create as new game</button><button type="button" class="button sm" data-act="replace" data-id="' + m.id + '" data-k="' + m.id + '-rep">Replace this game</button><button type="button" class="button sm" data-act="discard" data-id="' + m.id + '" data-k="' + m.id + '-disc">Discard</button></div><p class="mini-note">Replace this game is one undo step; Create as new game leaves this game and its chat as they are.</p>'
+        : '<ol class="hand"><li class="now"><span><b>Create game</b> · a playable draft now</span></li><li><span><b>Run Optimize until 96%</b> · exact RTP with Free Spins</span></li></ol><div class="ractions"><button type="button" class="button outline sm" data-act="w-create" data-k="w-create">Create game</button><button type="button" class="button sm" data-act="w-discard" data-id="' + m.id + '" data-k="w-discard">Discard</button></div>') + "</div>";
+  }
+  function askHTML(m, bare) {
+    var opts = [["five", "5 \u00d7 Cherry \u2192 12\u00d7"], ["all", "Every Cherry award +1\u00d7"], ["none", "Never mind"]];
+    return '<div class="msg-reply" role="article" aria-label="Question"' + (bare ? ' style="border:0;padding:0;background:none"' : "") + '><div class="rhead"><span class="status skipped">' + I.dash(14) + '</span><div class="rt">Which Cherry awards, and by how much?<small>Nothing has changed. Pick one, or type the exact value.</small></div></div>' +
+      '<div class="follow">' + opts.map(function (o) { var on = m.answered === o[0]; return '<button type="button" class="button qr" data-act="answer" data-id="' + m.id + '" data-v="' + o[0] + '" aria-pressed="' + on + '"' + (m.answered && !on ? " disabled" : "") + ' data-k="' + m.id + "-" + o[0] + '">' + esc(o[1]) + "</button>"; }).join("") + "</div></div>";
+  }
+  function answerHTML(m) {
+    var gap = m.t.hit - m.m.hit;
+    return '<div class="msg-reply answer" role="article" aria-label="Answer"><div class="rhead"><span class="status skipped">' + I.info(14) + '</span><div class="rt">Hit rate ' + pct(m.m.hit) + (gap > 0.005 ? ", " + gap.toFixed(2) + " points under the " + pct(m.t.hit) + " target" : ", on target") + '<small>From Studio\u2019s figures. Nothing changed, so there is nothing to undo.</small></div><span class="chip">No change</span></div>' +
+      '<div class="figs"><div class="figs-head"><span class="label">Where wins come from</span><span class="tag">' + EST + '</span></div><table class="ftable"><colgroup><col class="m"><col><col></colgroup><thead><tr><th scope="col">Source</th><th scope="col">Share of spins</th><th scope="col">Before last proposal</th></tr></thead><tbody>' +
+      '<tr><th scope="row">Cherry, Lemon</th><td>14.90%</td><td>17.70%</td></tr><tr><th scope="row">Bell, Star</th><td>8.60%</td><td>8.60%</td></tr><tr><th scope="row">Diamond, Seven</th><td>4.90%</td><td>4.90%</td></tr></tbody></table></div>' +
+      '<ul class="bul"><li>The drop comes from Cherry and Lemon: \u201cBack to 96% and more volatile\u201d made them lighter on reels 1\u20135.</li><li>Raising them again lifts the hit rate and lowers volatility. Ask for a hit rate and Studio will propose the change.</li></ul></div>';
+  }
+  function handoffHTML() {
+    return '<div class="msg-reply" role="article" aria-label="Hand-off"><div class="rhead"><span class="status skipped">' + I.dash(14) + '</span><div class="rt">Generating runs are started from Generate<small>Long runs stay yours to start, so nothing has started. The button opens Generate with 10,000 rounds set; press Start there.</small></div></div>' +
+      '<div class="ractions"><button type="button" class="button outline sm" data-act="handoff" data-v="generate" data-k="ho-gen">Open Generate with 10,000 rounds ' + I.arrow(14) + "</button></div></div>";
+  }
+  function limitHTML(m) {
+    return '<div class="msg-reply limit" role="article" aria-label="Daily limit reached"><div class="rhead"><span class="status attention">' + I.attn(14) + '</span><div class="rt">The free model\u2019s daily request limit is reached<small>Nothing changed. Free requests reset at 00:00 UTC, in about 6 hours. To keep going now, switch to a paid model; it bills to your OpenRouter account.</small></div></div>' +
+      '<div class="ractions"><button type="button" class="button outline sm" data-act="model-paid" data-k="' + m.id + '-paid">Use a paid model</button></div></div>';
+  }
+  function createdHTML() {
+    var m = cur().m;
+    return '<div class="msg-reply" role="article" aria-label="Game created"><div class="rhead"><span class="status passed">' + I.check(14) + '</span><div class="rt">Created \u201cHigh-volatility Free Spins\u201d<small>A playable draft. Its undo history and its chat start here.</small></div></div>' +
+      '<div class="figs"><div class="figs-head"><span class="label">Studio\u2019s figures</span><span class="tag">' + EST + '</span></div><table class="ftable"><colgroup><col class="m"><col><col></colgroup><thead><tr><th scope="col">Metric</th><th scope="col">Now</th><th scope="col">Target</th></tr></thead><tbody>' +
+      '<tr><th scope="row">RTP</th><td>' + pct(m.rtp) + '</td><td>96.00%</td></tr><tr><th scope="row">Hit rate</th><td>' + pct(m.hit) + '</td><td class="same">Not set</td></tr><tr><th scope="row">Volatility \u03c3</th><td>' + sig(m.sigma) + " · High</td><td>High</td></tr></tbody></table></div>" +
+      '<ol class="hand"><li><span><b>Create game</b> · done</span></li><li class="now"><span><b>Run Optimize until 96%</b> · exact RTP with Free Spins</span></li></ol>' +
+      '<div class="ractions"><button type="button" class="button outline sm" data-act="handoff" data-v="optimize" data-k="cr-opt">Run Optimize until 96% ' + I.arrow(14) + "</button></div></div>";
+  }
+  function msgHTML(m) {
+    switch (m.k) {
+      case "user": return '<div class="msg-user">' + esc(m.text) + "</div>";
+      case "note": return noteHTML(m, false);
+      case "proposal": return proposalHTML(m);
+      case "ask": return askHTML(m, false);
+      case "answer": return answerHTML(m);
+      case "handoff": return handoffHTML();
+      case "limit": return limitHTML(m);
+      case "created": return createdHTML();
+      case "kept": return '<p class="kept">Kept on this device for ' + esc(G().name) + ". Yesterday</p>";
+      case "divider": return '<div class="divider" role="separator">' + esc(m.text) + "</div>";
+      default: return '<div class="msg-reply quiet">' + esc(m.text) + "</div>";
+    }
+  }
+  function connectHTML() {
+    if (S.or.state === "connecting") {
+      return '<div class="connect" role="status"><span class="tile">' + I.link(20) + '</span><h3>Finishing sign-in\u2026</h3><p>Sign in to OpenRouter in the window that opened, then come back here. (Simulated: this completes by itself.)</p><div class="acts"><button type="button" class="button sm" data-act="connect-cancel" data-k="or-cancel">Cancel</button></div></div>';
+    }
+    return '<div class="connect"><span class="tile">' + I.link(20) + '</span><h3>Connect OpenRouter</h3><p>The chat runs on your own OpenRouter account, a service that gives access to many AI models: usage bills to that account, or is free on a free model.</p><div class="acts"><button type="button" class="button outline" data-act="connect" data-k="or-connect">Connect OpenRouter</button><button type="button" class="button" data-act="chat-close" data-k="or-later">Not now</button></div></div>';
+  }
+  function emptyHTML() {
+    var g = G();
+    return '<div class="empty"><span class="tile">' + I.chat(20) + '</span><h3>' + (g.cleared ? "New chat" : "Ask Studio") + "</h3><p>" + (g.cleared ? "The earlier conversation for " + esc(g.name) + " was cleared from this device. The game is unchanged." : "Say what to change, or ask about the game. Exact values apply at once; anything Studio has to choose comes back as a proposal.") + "</p>" +
+      (S.gameId === "orchard" ? '<div class="follow"><button type="button" class="button qr" data-act="follow" data-text="why is my hit rate so low?" data-k="ex1">why is my hit rate so low?</button></div>' : "") + "</div>";
+  }
+  function threadHTML() {
+    if (needsConnect()) return '<div class="thread">' + connectHTML() + "</div>";
+    var ms = G().msgs;
+    if (!ms.length) return '<div class="thread" data-thread>' + emptyHTML() + "</div>";
+    return '<div class="thread" data-thread role="log" aria-label="Conversation">' + ms.map(msgHTML).join("") + "</div>";
+  }
+  function nextScriptText() { var n = nextEvent(); return n && n.e.text ? n.e.text : ""; }
+  function placeholder() { if (limited()) return "Free limit reached \u00b7 resets at 00:00 UTC"; var t = nextScriptText(); return t ? "Try: " + t : "Ask about or change this game"; }
+  function composerHTML(k) {
+    if (needsConnect()) return "";
+    return '<form class="composer" data-form="chat"><label class="sr" for="cmp-' + k + '">Message Studio</label><textarea id="cmp-' + k + '" rows="1" data-k="chat-input" data-input="chat" placeholder="' + esc(placeholder()) + '">' + esc(S.text) + '</textarea><button type="submit" class="button outline icon" aria-label="Send" data-k="send-' + k + '">' + I.send(16) + "</button></form>";
+  }
+  function pinButton() {
+    var can = canPinHere();
+    var label = S.pinned ? "Unpin: return to the bar" : can ? "Pin beside the inspector" : "Pin beside the inspector (needs a window 1200px or wider)";
+    return '<button type="button" class="button icon pin sm" aria-pressed="' + S.pinned + '" aria-label="' + label + '" title="' + label + '" data-act="pin" data-k="pin"' + (!can && !S.pinned ? ' aria-disabled="true"' : "") + ">" + I.pin(14) + "</button>";
+  }
+  function srcHTML() {
+    if (!member()) return '<span class="src" title="The owner\u2019s chat runs on the owner\u2019s own AI subscription.">' + '<span class="dot" aria-hidden="true"></span>Your subscription</span>';
+    if (S.or.state !== "connected") return "";
+    var label = "OpenRouter · " + (S.or.model === "free" ? "free model" : "paid model");
+    var h = '<button type="button" class="src" aria-haspopup="menu" aria-expanded="' + S.srcMenu + '" aria-label="Model source: ' + label + '. Change or disconnect" data-act="src-menu" data-k="src">' + '<span class="dot" aria-hidden="true"></span>' + label + "</button>";
+    return h;
+  }
+  function srcMenuHTML() {
+    if (!S.srcMenu || !member() || S.or.state !== "connected") return "";
+    function item(v, text) { var on = S.or.model === v; return '<button type="button" class="menu-item" role="menuitemradio" aria-checked="' + on + '" data-act="model-' + v + '" data-k="mi-' + v + '"><span class="tick">' + (on ? I.check(14) : "") + "</span>" + text + "</button>"; }
+    return '<div class="srcmenu" role="menu" aria-label="Model source"><p>Your OpenRouter account. Paid models bill to it.</p>' + item("free", "Free model") + item("paid", "Paid model") + '<div class="menu-divider" role="separator"></div><button type="button" class="menu-item" role="menuitem" data-act="disconnect" data-k="mi-disc"><span class="tick"></span>Disconnect OpenRouter</button></div>';
+  }
+  function chatHead(extra) {
+    var showNew = !needsConnect() && G().msgs.length > 0;
+    return '<div class="chat-head"><span class="t">Ask Studio' + (extra ? "<small>" + extra + "</small>" : "") + "</span>" + srcHTML() +
+      (showNew ? '<button type="button" class="button sm" data-act="new-chat" data-k="new-chat">' + I.plus(14) + "New chat</button>" : "");
+  }
+
+  /* ───────────── Render: Studio shell ───────────── */
+  function cellChanged(key) { return S.changed.indexOf(key) !== -1; }
+  function isFresh() { return Date.now() - S.freshAt < 1500; }
+  function shapeSVG(vals, color) {
+    var max = Math.max.apply(null, vals.concat([1]));
+    var pts = vals.map(function (v, i) { return [4 + 28 * i, 18 - 14 * v / max]; });
+    return '<svg width="64" height="20" viewBox="0 0 64 20" aria-hidden="true"><polyline points="' + pts.map(function (p) { return p[0].toFixed(1) + "," + p[1].toFixed(1); }).join(" ") + '" fill="none" stroke="' + color + '" stroke-width="1.6" stroke-linejoin="round"/>' + pts.map(function (p) { return '<circle cx="' + p[0].toFixed(1) + '" cy="' + p[1].toFixed(1) + '" r="2" fill="' + color + '"/>'; }).join("") + "</svg>";
+  }
+  function peekBarHTML(scope) {
+    var pk = peekMsg();
+    if (!pk) return "";
+    var stale = isStale(pk);
+    var here = pk.scope === scope;
+    if (stale) return '<div class="peekbar paused" role="status"><span class="status attention">' + I.attn(14) + '</span><p><b>Preview paused.</b> The game changed after Studio computed \u201c' + esc(pk.title) + '\u201d. Recalculate to see it again.</p><div class="acts"><button type="button" class="button outline sm" data-act="recalc" data-id="' + pk.id + '" data-k="pb-recalc">Recalculate</button><button type="button" class="button sm" data-act="peek-end" data-k="pb-end">End preview</button></div></div>';
+    if (!here) return '<div class="peekbar" role="status"><span class="chip">' + I.eye(12) + 'Preview</span><p>Previewing \u201c' + esc(pk.title) + "\u201d on " + (pk.scope === "targets" ? "Targets" : "Game \u203a Paytable") + '.</p><div class="acts"><button type="button" class="button sm" data-act="stage" data-v="' + (pk.scope === "targets" ? "targets" : "game") + '" data-k="pb-show">Show</button><button type="button" class="button sm" data-act="peek-end" data-k="pb-end">End preview</button></div></div>';
+    return '<div class="peekbar" role="status"><span class="chip">' + I.eye(12) + 'Preview</span><p><b>' + esc(pk.title) + ".</b> Dashed values are proposed, not applied. You can keep editing.</p>" +
+      '<div class="acts"><button type="button" class="button outline sm" data-act="apply" data-id="' + pk.id + '" data-k="pb-apply">Apply</button><button type="button" class="button sm" data-act="peek-end" data-k="pb-end">End preview</button></div></div>';
+  }
+  function paytableHTML(phone) {
+    var c = cur(), pays = c.pays, fresh = isFresh(), pv = previewLive("paytable"), map = {};
+    if (pv) pv.diffs.forEach(function (d) { map[d.sym + ":" + d.i] = d; });
+    var rows = c.syms.map(function (s) {
+      var cells = COUNTS.map(function (n, i) {
+        var key = s.id + ":" + i, on = S.sel.sym === s.id && S.sel.i === i, ch = cellChanged(key), p = map[key];
+        var label = s.name + ", " + n + " matches, " + x(pays[s.id][i]) + (p ? ", preview " + x(p.to) + ", not applied" : "") + (ch && !p ? ", changed" : "");
+        var inner = p ? "<s>" + x(p.from) + "</s>" + (phone ? "" : " ") + "<u>" + x(p.to) + "</u>" : x(pays[s.id][i]);
+        return '<td class="cell"><button type="button" class="cellbtn' + (p ? " proposed" : ch ? " changed" + (fresh ? " fresh" : "") : "") + '" data-cell="' + key + '" aria-pressed="' + on + '" aria-label="' + label + '" data-act="select" data-sym="' + s.id + '" data-i="' + i + '" data-k="cell-' + s.id + i + '">' + inner + "</button></td>";
+      }).join("");
+      return '<tr><th scope="row"><button type="button" class="rowbtn" data-act="select" data-sym="' + s.id + '" data-i="' + (S.sel.sym === s.id ? S.sel.i : 2) + '" data-k="row-' + s.id + '">' + glyph(s) + "<span>" + s.name + "</span>" + (s.scatter && !phone ? ' <span class="chip">Scatter</span>' : "") + "</button></th>" + cells + (phone ? "" : '<td class="shape">' + shapeSVG(pays[s.id], s.color) + "</td>") + "</tr>";
+    }).join("");
+    return peekBarHTML("paytable") + '<section class="panel pay" aria-label="Paytable editor"><div class="pay-matrix"><table aria-label="Paytable"><thead><tr><th scope="col">Symbol' + (phone ? " · matches" : "") + "</th>" +
+      COUNTS.map(function (n) { return '<th scope="col">' + n + (phone ? "" : " matches") + "</th>"; }).join("") + (phone ? "" : '<th class="shape" scope="col">Shape</th>') + "</tr></thead><tbody>" + rows + "</tbody></table></div>" + readoutHTML(phone, pv) + "</section>";
+  }
+  function readoutHTML(phone, pv) {
+    var m = cur().m, after = pv ? pv.after : m;
+    function fig(name, a, b, fmt) {
+      if (pv && Math.abs(a - b) >= 0.005) return "<span>" + name + " <b>" + fmt(a) + ' \u2192 <span class="prov">' + fmt(b) + "</span></b></span>";
+      return "<span>" + name + " <b>" + fmt(a) + "</b></span>";
+    }
+    return '<div class="readout" aria-label="Studio estimate">' + (pv ? '<span class="chip">' + I.eye(12) + "Preview</span>" : '<span class="label">Studio estimate</span>') +
+      fig("RTP", m.rtp, after.rtp, pct) + fig("Hit rate", m.hit, after.hit, pct) + (phone ? "" : fig("Volatility \u03c3", m.sigma, after.sigma, sig)) +
+      '<span class="grow"></span><span class="tag">' + EST + "</span></div>";
+  }
+
+  function railHTML(slim) {
+    var t = cur().targets;
+    var stages = [["game", "Game"], ["targets", "Targets"], ["optimize", "Optimize"], ["generate", "Generate"], ["analyze", "Analyze", "lock"], ["export", "Export", "lock"]];
+    var kids = ["Overview", "Symbols", "Reels", "Paytable", "Paylines", "Win rules", "Features", "Theme"];
+    var h = '<nav class="rail' + (slim ? " slim" : "") + '" aria-label="Workflow">' + (slim ? "" : '<div class="eyebrow">Workflow</div>');
+    stages.forEach(function (s, n) {
+      var isCur = S.stage === s[0];
+      var act = s[0] === "game" || s[0] === "targets" ? ' data-act="stage" data-v="' + s[0] + '"' : ' data-say="' + s[1] + ' is outside this study."';
+      h += '<button type="button" class="st ' + (isCur ? "cur " : "") + (s[2] || "") + '"' + (isCur ? ' aria-current="step"' : "") + act + ' aria-label="' + s[1] + '" data-k="st-' + s[0] + '"><i>' + (s[2] === "lock" ? I.lock(12) : String(n + 1)) + "</i>" + (slim ? "" : "<span>" + s[1] + "</span>" + (s[0] === "optimize" ? "<small>optional</small>" : "")) + "</button>";
+      if (s[0] === "game" && isCur && !slim) h += '<div class="kids">' + kids.map(function (k) { var c = k === "Paytable"; return '<button type="button" class="kid' + (c ? " cur" : "") + '"' + (c ? ' aria-current="page"' : "") + ' data-say="' + k + ' is outside this study; the conversation runs on Paytable." data-k="kid-' + k + '">' + k + "</button>"; }).join("") + "</div>";
+    });
+    h += '<div class="tool" aria-hidden="true"></div><button type="button" class="st" data-say="Playtest is outside this study." aria-label="Playtest" data-k="st-play"><i class="plain">' + I.play(12) + "</i>" + (slim ? "" : "<span>Playtest</span>") + "</button>";
+    h += '<div class="foot"><dl><div><dt>RTP</dt><dd>' + (slim ? Math.round(t.rtp) + "%" : pct(t.rtp)) + "</dd></div><div><dt>Hit</dt><dd>" + (slim ? Math.round(t.hit) + "%" : pct(t.hit)) + '</dd></div></dl><button type="button" class="button icon" aria-label="' + (slim ? "Expand" : "Collapse") + ' the rail" data-say="The rail toggle is simulated. Pinning makes the rail slim on its own below 1500px." data-k="railt">' + I.railT(14) + "</button></div></nav>";
+    return h;
+  }
+  function askTrigger() {
+    var on = S.pinned ? showColumn() : S.chatOpen;
+    return '<button type="button" class="jump ask" aria-label="Ask Studio" aria-keyshortcuts="/" aria-pressed="' + on + '" data-act="chat-toggle" data-k="ask-trigger">' + I.chat(14) + '<span>Ask Studio</span><kbd class="key">/</kbd></button>';
+  }
+  function topHTML(narrow) {
+    var g = G();
+    var undoTitle = g.pos > 0 ? "Undo " + cur().label : "Undo";
+    var redoTitle = g.pos < g.hist.length - 1 ? "Redo " + g.hist[g.pos + 1].label : "Redo";
+    return '<header class="top' + (narrow ? " narrowtop" : "") + '">' +
+      '<button type="button" class="brand" data-act="home" data-k="brand">' + MARK + "<span>Emotiona</span></button><div class=\"sep\" aria-hidden=\"true\"></div>" +
+      '<button type="button" class="gsw" ' + (S.games.fresh ? 'data-act="switch-game"' : 'data-say="The game menu is outside this study."') + ' data-k="gsw" aria-label="Game: ' + esc(g.name) + (S.games.fresh ? ". Switch game" : "") + '">' + esc(g.name) + " " + I.down(14) + "</button>" +
+      '<span class="chip attn"><span class="dot" aria-hidden="true"></span>Draft · not saved</span><div class="sp"></div>' + askTrigger() +
+      '<button type="button" class="jump" aria-label="Jump to" data-say="Jump to (Ctrl K) is simulated." data-k="jump">' + I.search(14) + '<span>Jump to</span><kbd class="key">Ctrl K</kbd></button>' +
+      '<div class="tgroup" role="group" aria-label="Draft controls"><button type="button" class="button icon" aria-label="' + esc(undoTitle) + '" title="' + esc(undoTitle) + '" data-act="undo" data-k="t-undo"' + (g.pos === 0 ? " disabled" : "") + ">" + I.undo(18) + '</button><button type="button" class="button icon" aria-label="' + esc(redoTitle) + '" title="' + esc(redoTitle) + '" data-act="redo" data-k="t-redo"' + (g.pos >= g.hist.length - 1 ? " disabled" : "") + ">" + I.redo(18) + "</button></div>" +
+      '<button type="button" class="button outline" data-say="Share is outside this study." data-k="share">' + I.share(16) + '<span class="tlabel">Share</span></button>' +
+      '<button type="button" class="button outline" data-say="Playtest is outside this study." data-k="playtest">' + I.play(14) + '<span class="tlabel">Playtest</span></button>' +
+      '<button type="button" class="button" data-say="Tour is outside this study." data-k="tour">' + I.tour(16) + '<span class="tlabel">Tour</span></button>' +
+      '<button type="button" class="avatar" aria-label="Account menu (' + (member() ? "sam" : "designer") + ')" data-say="Account menu is outside this study. Use the Account switch in the study bar." data-k="avatar">' + (member() ? "S" : "D") + "</button></header>";
+  }
+  function gameHead(phone) {
+    if (phone) return '<div class="head"><div class="head-title"><h1>Paytable</h1><div class="head-sub">5 \u00d7 3 · 10 lines</div></div></div>';
+    return '<div class="head"><div class="head-title"><h1>Paytable</h1><div class="head-sub">5 reels \u00d7 3 rows · 10 lines · left to right</div></div>' +
+      '<div class="mode"><span class="label">Mode</span><div class="seg" role="radiogroup" aria-label="Mode"><button type="button" role="radio" aria-checked="true" data-say="Base game is shown." data-k="m-base">Base game</button><button type="button" role="radio" aria-checked="false" data-say="The Free Spins mode is outside this study." data-k="m-fs">Free Spins</button></div></div>' +
+      '<button type="button" class="button primary" data-say="Continue to Targets is the stage\u2019s one mint action." data-k="continue">Continue to Targets ' + I.arrow(14) + "</button></div>";
+  }
+  function targetsHead(phone) {
+    return '<div class="head"><div class="head-title"><h1>Payout mix</h1><div class="head-sub">Whole round, features included</div></div><span class="chip"><span class="ic">' + I.check(12) + "</span>Feasible</span>" +
+      (phone ? "" : '<button type="button" class="button primary" data-say="Continue to Generate is outside this study." data-k="continue-gen">Continue to Generate ' + I.arrow(14) + "</button>") + "</div>";
+  }
+  function targetsBody() {
+    var t = cur().targets, pv = previewLive("targets"), fresh = isFresh();
+    var show = pv ? pv.afterT : t;
+    return peekBarHTML("targets") + '<section class="panel mix" aria-label="Planned payout mix"><div class="mixhead"><h2>Planned payout mix</h2><span class="grow"></span><span class="label">Target RTP ' + (pv && pv.afterT.rtp !== t.rtp ? pct(t.rtp) + ' \u2192 <span class="prov">' + pct(pv.afterT.rtp) + "</span>" : pct(t.rtp)) + " · " + (pv && pv.afterT.profile !== t.profile ? t.profile + ' \u2192 <span class="prov">' + pv.afterT.profile + "</span>" : t.profile) + "</span></div>" +
+      '<div class="stack" aria-hidden="true">' + show.mix.map(function (v, i) { return '<span style="flex:' + Math.max(v, 1.5) + ';background:var(--b' + i + ')"></span>'; }).join("") + "</div>" +
+      t.mix.map(function (v, i) {
+        var key = "mix:" + i, p = pv && pv.afterT.mix[i] !== v, ch = cellChanged(key);
+        return '<button type="button" class="mixrow' + (p ? " proposed" : "") + (ch && !p && fresh ? " fresh" : "") + '" data-cell="' + key + '" data-say="Editing a range opens it in the inspector; outside this study." data-k="mix-' + i + '"><span class="sw" style="background:var(--b' + i + ')"></span><span>' + RANGES[i] + "</span><span" + (ch && !p ? ' class="amber"' : "") + ">" + (p ? "<s>" + pct(v) + "</s> <u>" + pct(pv.afterT.mix[i]) + "</u>" : pct(v)) + "</span><span>" + RTP_SHARE[i] + " RTP</span></button>";
+      }).join("") + "</section>";
+  }
+  function inspectorBody() {
+    if (S.stage === "targets") {
+      var m = cur().m;
+      return '<div class="ins"><div class="eyebrow">Game summary</div><ul class="sumlist"><li><span>Grid</span><span>5 \u00d7 3</span></li><li><span>Symbols</span><span>' + syms().length + '</span></li><li><span>Paylines</span><span>10</span></li><li><span>Features</span><span>Free Spins</span></li><li><span>Natural RTP</span><span>' + pct(m.rtp) + '</span></li></ul><p class="mini-note">Select a range to edit it.</p></div>';
+    }
+    var s = symById(S.sel.sym), i = S.sel.i, v = cur().pays[s.id] ? cur().pays[s.id][i] : 0;
+    var val = S.award !== null ? S.award : String(v);
+    var pv = previewLive("paytable"), pd = pv ? pv.diffs.filter(function (d) { return d.sym === s.id && d.i === i; })[0] : null;
+    return '<div class="ins"><div class="eyebrow">Paytable award</div><div class="ins-title">' + glyph(s) + "<h3>" + s.name + " · " + COUNTS[i] + " matches</h3></div>" +
+      '<form class="field-row" data-form="award"><label class="label" for="award">Award (\u00d7 the wager)</label><div class="award-form"><input id="award" inputmode="decimal" data-input="award" data-k="award" value="' + esc(val) + '"><button type="submit" class="button outline" data-k="award-set">Set preference</button></div>' +
+      (pd ? '<p class="mini-note">Preview: <span class="prov">' + x(pd.to) + "</span> proposed, not applied. Setting a value here makes the proposal out of date.</p>" : "") + "</form>" +
+      '<div class="field-row"><span class="label">Policy</span><div class="seg" role="radiogroup" aria-label="Policy"><button type="button" role="radio" aria-checked="false" data-say="Policy is simulated." data-k="p-a">Auto</button><button type="button" role="radio" aria-checked="true" data-say="Policy is simulated." data-k="p-p">Preferred</button><button type="button" role="radio" aria-checked="false" data-say="Policy is simulated." data-k="p-b">Bounded</button><button type="button" role="radio" aria-checked="false" data-say="Policy is simulated." data-k="p-l">Locked</button></div></div>' +
+      '<p class="ins-foot">Studio: RTP ' + pct(cur().m.rtp) + " · hit rate " + pct(cur().m.hit) + " · " + EST + "</p></div>";
+  }
+  function inspHTML() {
+    return '<aside class="insp" aria-label="Inspector"><div class="insp-head"><div class="insp-tabs" role="tablist" aria-label="Utility panels">' +
+      ["Inspector", "Preview", "Math", "Issues", "Jobs"].map(function (t, n) { return '<button type="button" role="tab" aria-selected="' + (n === 0) + '" tabindex="' + (n === 0 ? 0 : -1) + '" data-say="' + (n === 0 ? "Inspector is shown." : t + " is outside this study.") + '" data-k="ptab-' + n + '">' + t + "</button>"; }).join("") +
+      '</div><button type="button" class="button icon sm" aria-label="Close the inspector" data-say="Closing the inspector is simulated." data-k="insp-x">' + I.close(14) + '</button></div><div class="insp-body">' + inspectorBody() + "</div></aside>";
+  }
+
+  function pinnedColumn(narrow) {
+    return '<aside class="pinned' + (narrow ? " narrow" : "") + (S.arrive ? " arrive" : "") + '" aria-label="Ask Studio, pinned"><div class="chat">' + chatHead("Pinned · opens here until you unpin") + pinButton() +
+      '<button type="button" class="button icon sm" aria-label="Hide Ask Studio (stays pinned)" data-act="chat-toggle" data-k="col-x">' + I.close(14) + "</button></div>" + srcMenuHTML() + threadHTML() + composerHTML("col") + "</div></aside>";
+  }
+  function lastExchange() {
+    var ms = G().msgs, start = -1;
+    for (var i = ms.length - 1; i >= 0; i--) if (ms[i].k === "user") { start = i; break; }
+    if (start === -1) return null;
+    return { user: ms[start], replies: ms.slice(start + 1) };
+  }
+  function compactReply(r) {
+    if (r.k === "note") return noteHTML(r, true);
+    if (r.k === "ask") return askHTML(r, true);
+    if (r.k === "limit") return limitHTML(r).replace('class="msg-reply limit"', 'class="msg-reply limit" style="border:0;padding:0;background:none"');
+    if (r.k === "answer") return '<div class="compact-line"><span class="status skipped">' + I.info(14) + '</span><span class="what-changed">Hit rate ' + pct(r.m.hit) + " vs " + pct(r.t.hit) + ' target</span><span class="chip">No change</span><button type="button" class="button sm" data-act="expand" data-k="c-more">Read answer</button></div>';
+    if (r.k === "handoff") return '<div class="compact-line"><span class="status skipped">' + I.dash(14) + '</span><span class="what-changed">Nothing started. Long runs are yours to start.</span><button type="button" class="button outline sm" data-act="handoff" data-v="generate" data-k="cc-gen">Open Generate with 10,000 rounds</button></div>';
+    if (r.k === "created") return '<div class="compact-line"><span class="status passed">' + I.check(14) + '</span><span class="what-changed">Created \u201cHigh-volatility Free Spins\u201d</span><button type="button" class="button outline sm" data-act="handoff" data-v="optimize" data-k="cc-opt">Run Optimize until 96%</button></div>';
+    if (r.k === "proposal") {
+      if (r.status === "applied") { var lv = idx(r.entryId) !== -1 && idx(r.entryId) <= G().pos; return '<div class="compact-line"><span class="status passed">' + I.check(14) + '</span><span class="what-changed">Applied: ' + esc(r.title) + '</span><span class="tag">' + EST + '</span></div><div class="ractions">' + undoControl(r.entryId, r.id) + "</div>" + (lv && r.scope === "targets" ? offTargetHTML(cur().m.rtp, r.id, true) : ""); }
+      if (r.status === "discarded") return '<div class="compact-line muted">Discarded. Nothing changed.</div>';
+      if (r.status === "pending") return '<div class="compact-line"><span class="status ' + (isStale(r) ? "attention" : "skipped") + '">' + (isStale(r) ? I.attn(14) : I.dash(14)) + '</span><span class="what-changed">' + (isStale(r) ? "Out of date: " : S.peekId === r.id ? "Previewing: " : "Waiting: ") + esc(r.title) + '</span><button type="button" class="button outline sm" data-act="expand" data-k="c-review">Review</button></div>';
+      return "";
+    }
+    if (r.k === "user") return '<div class="echo">You: <b>' + esc(r.text) + "</b></div>";
+    if (r.k === "kept" || r.k === "divider") return "";
+    return '<div class="compact-line muted">' + esc(r.text) + "</div>";
+  }
+  function barHTML(phone) {
+    if (!S.chatOpen) return "";
+    var userCount = G().msgs.filter(function (m) { return m.k === "user"; }).length;
+    var suspended = S.pinned && !phone;
+    var arrive = S.arrive ? " arrive" : "";
+    var lead = phone ? '<button type="button" class="button icon sm" aria-label="Open the conversation" data-act="expand" data-k="c-open">' + I.up(16) + "</button>" : '<span class="ico">' + I.chat(16) + "</span>";
+    var closer = phone ? '<button type="button" class="button icon sm" aria-label="Close Ask Studio" data-act="chat-close" data-k="c-esc">' + I.close(16) + "</button>" : '<button type="button" class="key" style="cursor:pointer" aria-label="Close Ask Studio" data-act="chat-close" data-k="c-esc">Esc</button>';
+    var inputRow = needsConnect() ? "" : '<form class="crow" data-form="chat">' + lead + '<label class="sr" for="cin">Ask Studio</label><input id="cin" type="text" autocomplete="off" data-input="chat" data-k="chat-input" value="' + esc(S.text) + '" placeholder="' + esc(placeholder()) + '" aria-keyshortcuts="/"><button type="submit" class="button outline icon sm" aria-label="Send" data-k="c-send">' + I.send(14) + "</button>" + (phone ? "" : (S.expanded ? "" : srcHTML()) + pinButton()) + closer + "</form>";
+    if (S.expanded || needsConnect()) {
+      var cls = phone ? "psheet" : "cbar expanded";
+      return (phone ? '<div class="pscrim" data-act="' + (needsConnect() ? "chat-close" : "collapse") + '" aria-hidden="true"></div>' : "") +
+        '<section class="' + cls + arrive + '" aria-label="Ask Studio"' + (phone ? ' style="height:' + (needsConnect() ? "56%" : "84%") + '"' : needsConnect() ? ' style="height:auto"' : "") + ">" + (phone ? '<div class="grab" aria-hidden="true"></div>' : "") +
+        '<div class="chat">' + chatHead(suspended ? "Pinned · shown here below 1200px" : "") +
+        (needsConnect() ? '<button type="button" class="button icon sm" aria-label="Close Ask Studio" data-act="chat-close" data-k="c-x">' + I.close(14) + "</button>" : '<button type="button" class="button sm" data-act="collapse" data-k="c-col">' + I.down(14) + "Collapse</button>") + "</div>" + srcMenuHTML() + threadHTML() + (needsConnect() ? "" : phone ? composerHTML("sheet") : inputRow) + "</div></section>";
+    }
+    var compact = "", ex = lastExchange();
+    if (ex) {
+      compact = '<div class="compact" role="log" aria-label="Latest reply"><div class="compact-line" style="justify-content:space-between"><span class="echo">You: <b>' + esc(ex.user.text.length > 70 ? ex.user.text.slice(0, 68) + "\u2026" : ex.user.text) + "</b></span>" +
+        '<button type="button" class="button sm" data-act="expand" data-k="c-hist">' + I.up(14) + "Conversation (" + userCount + ")</button></div>" + ex.replies.map(compactReply).join("") + "</div>";
+    }
+    return '<section class="' + (phone ? "cphone" : "cbar") + arrive + '" aria-label="Ask Studio"><div class="chat" style="flex:none">' + srcMenuHTML() + compact + inputRow + "</div></section>";
+  }
+
+  function desktopStudio() {
+    var fw = frameWidth(), narrow = fw < 1200, col = showColumn();
+    var workspace = S.stage === "game" ? gameHead(false) + '<div class="work">' + paytableHTML(false) + "</div>" : targetsHead(false) + '<div class="work">' + targetsBody() + "</div>";
+    return '<div class="studio frame" style="width:' + fw + 'px">' + topHTML(narrow) + '<div class="body">' + railHTML((col && fw < 1500) || narrow) +
+      '<div class="main"><div class="main-scroll">' + workspace + "</div>" + (col ? "" : barHTML(false)) + "</div>" + inspHTML() + (col ? pinnedColumn(fw < 1320) : "") + "</div></div>";
+  }
+  function bnavHTML() {
+    var st = [["game", "Game"], ["targets", "Targets"], ["optimize", "Optimize"], ["generate", "Generate"], ["analyze", "Analyze", "lock"], ["export", "Export", "lock"]];
+    return '<nav class="bnav" aria-label="Workflow">' + st.map(function (s) {
+      var isCur = S.stage === s[0];
+      var act = s[0] === "game" || s[0] === "targets" ? ' data-act="stage" data-v="' + s[0] + '"' : ' data-say="' + s[1] + ' is outside this study."';
+      return '<button type="button" class="' + (isCur ? "cur " : "") + (s[2] || "") + '"' + (isCur ? ' aria-current="step"' : "") + act + ' data-k="bn-' + s[0] + '">' + I.stage(s[0], 20) + "<span>" + s[1] + "</span></button>";
+    }).join("") + "</nav>";
+  }
+  function phoneStudio() {
+    var g = G(), overlay = S.chatOpen ? barHTML(true) : "";
+    var compactBar = S.chatOpen && !S.expanded && !needsConnect();
+    var dock = compactBar ? "" : '<div class="pdock"><button type="button" class="button primary" data-say="' + (S.stage === "game" ? "Continue to Targets" : "Continue to Generate") + ' is the stage\u2019s one mint action." data-k="p-continue">' + (S.stage === "game" ? "Continue to Targets " : "Continue to Generate ") + I.arrow(16) + "</button></div>";
+    if (S.pIns && S.stage === "game") overlay += '<div class="pscrim" data-act="pins-close" aria-hidden="true"></div><section class="psheet" role="dialog" aria-modal="true" aria-label="Inspector" style="max-height:80%"><div class="grab" aria-hidden="true"></div><div class="insp-body">' + inspectorBody() + '</div><button type="button" class="button outline done" data-act="pins-close" data-k="pins-done">Done</button></section>';
+    var body = S.stage === "game" ? gameHead(true) + '<div class="work">' + paytableHTML(true) + "</div>" : targetsHead(true) + '<div class="work">' + targetsBody() + "</div>";
+    return '<div class="studio pframe"><header class="ptop"><button type="button" class="brand" aria-label="Home" data-act="home" data-k="p-brand">' + MARK + '</button><div class="ptitle"><b>' + esc(g.name) + "</b><small>Draft · not saved</small></div>" +
+      '<button type="button" class="button icon" aria-label="Ask Studio" aria-expanded="' + S.chatOpen + '" data-act="chat-toggle" data-k="ask-trigger">' + I.chat(20) + "</button>" +
+      '<button type="button" class="button icon" aria-label="Undo" data-act="undo" data-k="p-undo"' + (g.pos === 0 ? " disabled" : "") + ">" + I.undo(20) + '</button><button type="button" class="button icon" aria-label="More" data-say="More is outside this study." data-k="p-more">' + I.more(20) + "</button></header>" +
+      (S.stage === "game" ? '<nav class="pstrip" aria-label="Game views">' + ["Overview", "Symbols", "Reels", "Paytable", "Paylines", "Win rules"].map(function (k) { var c = k === "Paytable"; return '<button type="button"' + (c ? ' aria-current="page"' : "") + ' data-say="' + k + ' is outside this study." data-k="ps-' + k + '">' + k + "</button>"; }).join("") + "</nav>" : "") +
+      '<div class="pscroll">' + body + "</div>" + dock + bnavHTML() + overlay + "</div>";
+  }
+
+  /* Welcome: Studio home (slice 12) plus the prompt entry */
+  function art(icon) { return '<svg viewBox="0 0 48 48" aria-hidden="true">' + ART[icon] + "</svg>"; }
+  function stroke(d, size, width) { return '<svg width="' + (size || 16) + '" height="' + (size || 16) + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="' + (width || 1.8) + '" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="' + d + '"/></svg>'; }
+  function homeRow(g) {
+    var status = g.archived ? "Archived" : g.generated ? "Generated" : g.bare ? "" : "Draft";
+    function reached(step) { return step === 1 || (step === 2 && g.stage > 1) || (step === 4 && g.generated); }
+    var name = '<span class="h-tile" aria-hidden="true">' + art(g.icon) + '</span><span class="h-name"><b title="' + esc(g.title) + '">' + esc(g.title) + "</b><small>" + esc(g.kind) + (g.bare ? '<span class="h-op"> \u00b7 ' + g.edited + "</span>" : "") + "</small></span>";
+    var stages = ["", "Game", "Targets", "Optimize", "Generate"];
+    var progress = g.bare ? "\u2014" : '<span class="h-bars" aria-hidden="true">' + [1, 2, 3, 4, 5, 6].map(function (s) { return '<i class="' + (reached(s) ? "on" : "") + '"></i>'; }).join("") + "</span>" + stages[g.stage] + '<span class="h-op"> \u00b7 ' + g.edited + "</span>";
+    var openAttrs = g.id === "orchard" ? 'data-act="open-game"' : 'data-say="Opening ' + esc(g.title) + ' is outside this study; Orchard Free Spins opens Studio."';
+    return '<tr class="' + (g.bare ? "bare" : "") + '"><td class="h-cell-name">' + (g.bare || g.archived ? '<div class="h-open">' + name + "</div>" : '<button type="button" class="h-open" aria-label="Open ' + esc(g.title) + '" ' + openAttrs + ' data-k="hg-' + g.id + '">' + name + "</button>") + "</td>" +
+      '<td class="h-cell-progress' + (g.bare ? " h-none" : "") + '">' + progress + '</td><td class="h-num">' + (g.rtp || "\u2014") + '</td><td class="h-cell-status">' + (status ? '<span class="h-chip' + (status === "Generated" ? "" : " amber") + '">' + status + "</span>" : "\u2014") + '</td><td class="h-edited">' + g.edited + "</td>" +
+      '<td class="h-cell-actions"><button type="button" class="h-more" aria-label="Actions for ' + esc(g.title) + '" aria-haspopup="dialog" aria-expanded="false" data-say="The Actions menu (rename, duplicate, archive, delete) is unchanged and outside this study." data-k="hm-' + g.id + '">' + stroke("M5 12h.01M12 12h.01M19 12h.01", 16, 3) + "</button></td></tr>";
+  }
+  function homeSaved() {
+    var scope = S.h.scope, wanted = S.h.search.trim().toLowerCase();
+    function count(arch) { return HOME_GAMES.filter(function (g) { return !!g.archived === arch; }).length; }
+    var scopes = ["active", "archived"].map(function (id) { return '<button type="button" class="h-btn outline" data-act="h-scope" data-v="' + id + '" aria-pressed="' + (scope === id) + '" data-k="hs-' + id + '">' + (id === "active" ? "Active" : "Archived") + ' <span class="h-count">' + count(id === "archived") + "</span></button>"; }).join("");
+    var shown = HOME_GAMES.filter(function (g) { return !!g.archived === (scope === "archived") && g.title.toLowerCase().indexOf(wanted) !== -1; });
+    var list = shown.length ? '<table class="h-surface h-games" aria-label="' + (scope === "archived" ? "Archived" : "Active") + ' saved games"><thead><tr><th>Game</th><th>Progress</th><th class="h-num">Target RTP</th><th>Status</th><th>Edited</th><th><span class="sr">Actions</span></th></tr></thead><tbody>' + shown.map(homeRow).join("") + "</tbody></table>"
+      : '<div class="h-surface h-message"><b>' + (wanted ? "No matching saved games." : scope === "archived" ? "No archived games." : "No active saved games.") + "</b></div>";
+    return '<section class="h-saved" aria-label="Saved games"><div class="h-toolbar"><div class="h-scopes" role="group" aria-label="Which games">' + scopes + '</div><input type="search" data-input="h-search" data-k="h-search" aria-label="Search saved games" placeholder="Search saved games\u2026" value="' + esc(S.h.search) + '"></div><div class="h-saved">' + list + "</div></section>";
+  }
+  function homeStart() {
+    var tpl = HOME_TEMPLATES.map(function (t, n) {
+      return '<li><button type="button" class="h-template" aria-label="Start ' + esc(t[1]) + '" aria-description="' + esc(t[3]) + '" data-say="Templates open a new draft, as today." data-k="ht-' + n + '"><span class="h-mini" aria-hidden="true">' + t[4].split(" ").map(art).join("") + "</span><b>" + esc(t[1]) + '</b><span class="h-kind">' + esc(t[2]) + "</span><small>" + esc(t[3]) + "</small></button></li>";
+    }).join("");
+    return '<div class="h-start"><section class="h-pick" aria-label="Templates"><div class="h-start-head"><h2>Start from a template</h2><p>Opens a new draft. Save it to keep your changes.</p></div><ul class="h-templates">' + tpl + "</ul></section>" +
+      '<section class="h-tour" aria-label="Live tour">' + TOUR_ART + '<div><div class="h-eyebrow">Hands-free tour \u00b7 about 2 min</div><h2>Watch a finished game play, then see how it was made</h2><p>Drives a real game through all six stages. Pause or take over at any point.</p></div>' +
+      '<div class="h-acts"><button type="button" class="h-btn sun" data-say="Start live tour opens the tour, as today." data-k="h-tour">' + I.play(16) + ' Start live tour</button><button type="button" class="h-btn outline" data-say="Quick start opens Orchard Lines in Targets, as today." data-k="h-quick">Quick start</button></div></section></div>';
+  }
+  function homeHTML(phone) {
+    var w1 = S.walt === "W1", user = member() ? "sam" : "designer";
+    var active = HOME_GAMES.filter(function (g) { return !g.archived; }).length;
+    var prompt = w1 ? '<button type="button" class="h-btn outline h-prompt" aria-keyshortcuts="/" aria-expanded="' + S.w.open + '" data-act="w-open" data-k="w-open">' + I.chat(16) + "Start from a prompt</button>" : "";
+    var newGame = '<button type="button" class="h-btn primary" data-say="New game opens the starting-point chooser, as today." data-k="h-new">' + stroke("M12 5v14m-7-7h14") + " New game</button>";
+    var header = '<header class="h-top"><div class="h-wrap"><div class="h-brand">' + MARK + '<span>Emotiona</span></div><nav class="h-account" aria-label="Account"><button type="button" class="h-btn build" data-say="Development opens the build popover, as today." data-k="h-dev">Development</button>' +
+      (member() ? "" : '<button type="button" class="h-btn" aria-label="Accounts" data-say="Accounts is outside this study." data-k="h-accts">' + stroke("M9 11.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6M16 4.8a3.5 3.5 0 0 1 0 6.4M18 14.3c2 .7 3.5 2.5 3.5 5.7", 18, 1.6) + "<span>Accounts</span></button>") +
+      '<button type="button" class="h-btn" aria-label="Your account" title="Signed in as ' + user + '" data-say="Your account is outside this study. Use the Account switch in the study bar." data-k="h-acct">' + stroke("M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4.5 20.5c0-4 3.4-6.5 7.5-6.5s7.5 2.5 7.5 6.5", 18, 1.6) + "<span>" + user + "</span></button>" +
+      '<button type="button" class="h-btn" aria-label="Sign out" data-say="Sign out is outside this study." data-k="h-out">' + stroke("M9 4H5v16h4M16 8l4 4-4 4M20 12H9", 18, 1.6) + "<span>Sign out</span></button></nav></div></header>";
+    var heading = '<div class="h-heading"><div><h1 tabindex="-1">Your games</h1><p>' + active + " games \u00b7 pick up where you left off, or start from a template.</p></div>" + (phone ? newGame + prompt : prompt + newGame) + "</div>";
+    var library = '<details class="h-surface h-library"><summary><span>Personal library</span> <small>Your own templates and imports</small>' + stroke("M6 9l6 6 6-6") + "</summary><div>Unchanged: search personal templates, import a definition or table, and review a template before opening a copy.</div></details>";
+    var footer = '<footer class="h-foot"><span>\u00a9 2026 Dylan Heyes \u00b7 Noncommercial License</span><button type="button" class="h-link" data-say="Opens the offline verifier, as today." data-k="h-verify">Verify an archive offline</button><span class="h-badge">Built with Upshot</span></footer>';
+    var main = '<main class="h-main h-wrap' + (w1 ? "" : " w2pad") + '">' + heading + '<div class="h-sections">' + homeSaved() + library + homeStart() + "</div>" + footer + "</main>";
+    return header + '<div class="wbody"><div class="h-scroll">' + main + "</div>" + welcomeBar(phone) + "</div>";
+  }
+  function welcomeEmpty() {
+    return '<div class="empty"><span class="tile">' + I.chat(20) + "</span><h3>Start from a prompt</h3><p>Describe the game you want: grid, features, symbols, RTP and volatility. Exact values are kept; Studio proposes the rest before anything is created.</p>" +
+      '<div class="follow"><button type="button" class="button qr" data-act="w-example" data-k="w-ex">Use an example</button></div></div>';
+  }
+  function welcomeThread() {
+    var body = needsConnect() ? connectHTML() : S.w.msgs.length ? S.w.msgs.map(msgHTML).join("") : welcomeEmpty();
+    return '<div class="thread" data-thread role="log" aria-label="Conversation">' + body + "</div>";
+  }
+  function wPlaceholder(phone) {
+    if (limited()) return "Free limit reached \u00b7 resets at 00:00 UTC";
+    return phone ? "Describe a game to start it" : "Describe a game to start it: features, symbols, RTP, volatility";
+  }
+  function welcomeCompact() {
+    var ms = S.w.msgs, start = -1;
+    for (var i = ms.length - 1; i >= 0; i--) if (ms[i].k === "user") { start = i; break; }
+    if (!ms.length) return "";
+    var replies = start === -1 ? ms : ms.slice(start + 1);
+    var users = ms.filter(function (m) { return m.k === "user"; }).length;
+    var top = start === -1 ? "" : '<div class="compact-line" style="justify-content:space-between"><span class="echo">You: <b>' + esc(ms[start].text.length > 70 ? ms[start].text.slice(0, 68) + "\u2026" : ms[start].text) + '</b></span><button type="button" class="button sm" data-act="expand" data-k="c-hist">' + I.up(14) + "Conversation (" + users + ")</button></div>";
+    return '<div class="compact" role="log" aria-label="Latest reply">' + top + replies.map(compactReply).join("") + "</div>";
+  }
+  function welcomeBar(phone) {
+    var w2 = S.walt === "W2";
+    if (!w2 && !S.w.open) return "";
+    var connect = S.w.open && needsConnect();
+    var expanded = S.w.open && (connect || S.w.expanded);
+    var head = '<div class="chat-head"><span class="t">Ask Studio<small>Starts a new game; nothing is created until you choose Create game</small></span>' + srcHTML() +
+      (connect ? '<button type="button" class="button icon sm" aria-label="Close Ask Studio" data-act="w-close" data-k="c-x">' + I.close(14) + "</button>" : '<button type="button" class="button sm" data-act="collapse" data-k="c-col">' + I.down(14) + "Collapse</button>") + "</div>";
+    var lead = phone ? '<button type="button" class="button icon sm" aria-label="Open the conversation" data-act="expand" data-k="c-open">' + I.up(16) + "</button>" : '<span class="ico">' + I.chat(16) + "</span>";
+    var closer = w2 ? "" : phone ? '<button type="button" class="button icon sm" aria-label="Close Ask Studio" data-act="w-close" data-k="c-esc">' + I.close(16) + "</button>" : '<button type="button" class="key" style="cursor:pointer" aria-label="Close Ask Studio" data-act="w-close" data-k="c-esc">Esc</button>';
+    var row = '<form class="crow" data-form="chat">' + lead + '<label class="sr" for="win">Ask Studio</label><input id="win" type="text" autocomplete="off" data-input="chat" data-k="chat-input" value="' + esc(S.w.text) + '" placeholder="' + esc(wPlaceholder(phone)) + '" aria-keyshortcuts="/"><button type="submit" class="button outline icon sm" aria-label="Send" data-k="c-send">' + I.send(14) + "</button>" + (phone || expanded ? "" : srcHTML()) + closer + "</form>";
+    if (expanded) {
+      if (phone) {
+        var composer = connect ? "" : '<form class="composer" data-form="chat"><label class="sr" for="cmp-w">Message Studio</label><textarea id="cmp-w" rows="1" data-k="chat-input" data-input="chat" placeholder="' + esc(wPlaceholder(true)) + '">' + esc(S.w.text) + '</textarea><button type="submit" class="button outline icon" aria-label="Send" data-k="send-w">' + I.send(16) + "</button></form>";
+        return '<div class="pscrim" data-act="' + (connect ? "w-close" : "collapse") + '" aria-hidden="true"></div><section class="psheet" aria-label="Ask Studio" style="height:' + (connect ? "56%" : "86%") + '"><div class="grab" aria-hidden="true"></div><div class="chat">' + head + srcMenuHTML() + welcomeThread() + composer + "</div></section>";
+      }
+      return '<section class="cbar expanded wbar" aria-label="Ask Studio"' + (connect ? ' style="height:auto"' : "") + '><div class="chat">' + head + srcMenuHTML() + welcomeThread() + (connect ? "" : row) + "</div></section>";
+    }
+    return '<section class="' + (phone ? "cphone wb" : "cbar wbar") + '" aria-label="Ask Studio"><div class="chat" style="flex:none">' + srcMenuHTML() + welcomeCompact() + row + "</div></section>";
+  }
+  function welcome(phone) {
+    if (phone) return '<div class="studio pframe hm hp">' + homeHTML(true) + "</div>";
+    return '<div class="studio frame hm" style="width:' + frameWidth() + 'px">' + homeHTML(false) + "</div>";
+  }
+
+  /* ───────────── Render all ───────────── */
+  var stageEl = document.getElementById("stage");
+  var jumpEl = document.getElementById("jump");
+  var jumpKey = "";
+  function fillJump() {
+    var key = S.view + S.walt;
+    if (key === jumpKey) return;
+    jumpKey = key;
+    var opts = '<option value="">Choose a step\u2026</option>';
+    if (inStudio()) SCRIPT.forEach(function (e, n) { if (e.id === "connect") return; opts += '<option value="' + e.id + '">' + n + ". " + esc(e.label) + "</option>"; });
+    else SCRIPT_W.forEach(function (e, n) { if (e.id === "w-connect") return; opts += '<option value="' + e.id + '">' + (n + 1) + ". " + esc(wLabel(e)) + "</option>"; });
+    jumpEl.innerHTML = opts;
+  }
+  function updateStudyBar() {
+    function press(sel, fn) { document.querySelectorAll(sel).forEach(function (b) { b.setAttribute("aria-pressed", String(fn(b.getAttribute("data-v")))); }); }
+    press('[data-study="view"]', function (v) { return v === S.view; });
+    press('[data-study="walt"]', function (v) { return v === S.walt; });
+    press('[data-study="account"]', function (v) { return v === S.account; });
+    press('[data-study="width"]', function (v) { return v === S.width; });
+    press('[data-study="pin"]', function (v) { return (v === "on") === S.pinned; });
+    press('[data-study="prefer"]', function (v) { return v === S.preferred; });
+    document.querySelectorAll('[data-study="pin"]').forEach(function (b) { b.disabled = !inStudio(); b.title = inStudio() ? "" : "Pinning applies in Studio; Welcome has no inspector to pin beside"; });
+    document.querySelectorAll('[data-study="walt"]').forEach(function (b) { b.disabled = inStudio(); b.title = inStudio() ? "Applies to the Welcome view" : ""; });
+    var lim = document.getElementById("limit");
+    lim.setAttribute("aria-pressed", String(S.or.limit));
+    lim.disabled = !member();
+    lim.title = member() ? "Simulates the free model\u2019s daily request limit" : "Only for a member on a free OpenRouter model";
+    document.getElementById("approve").setAttribute("aria-pressed", String(S.approved));
+    var acct = member() ? " <b>Member:</b> the chat needs the member\u2019s own OpenRouter account, so Connect comes first." : " <b>Owner:</b> the chat runs on the owner\u2019s subscription.";
+    var desc;
+    if (!inStudio()) {
+      desc = (S.walt === "W1"
+        ? "<b>W1 \u00b7 A button.</b> \u201cStart from a prompt\u201d sits beside New game as a secondary action (a full-width row under the heading on phones). It opens Studio\u2019s Ask Studio bar over Home with the input focused; / does the same."
+        : "<b>W2 \u00b7 The command bar on Welcome.</b> Studio\u2019s Ask Studio bar stays at the foot of Home with copy for describing a game; / focuses it. Home gains bottom space so the footer scrolls clear of it.") +
+        " Home is drawn from the approved slice 12 Home; games are sample data." + acct;
+    } else {
+      var pin = S.width === "phone" ? "<b>Pin on phones:</b> no column fits, so there is no pin control; the chat is a bar that opens a sheet." : S.width === "narrow" ? "<b>Pin below 1200px:</b> a pinned chat shows as the expanded bar and returns to the side at 1200px or wider." : "<b>Pin:</b> the pin on the bar docks the chat beside the inspector; the pin in the column returns it to the bar. Remembered per device.";
+      desc = "<b>Studio</b>, unchanged from revision 3 except the one-mint fixes. Use Next step or Go to step. " + pin + acct;
+    }
+    document.getElementById("alt-desc").innerHTML = desc;
+    fillJump();
+    var nextBtn = document.getElementById("next"), detail;
+    if (!inStudio()) { var w = nextWEvent(); detail = w ? (limited() && w.e.id === "w-send" ? "Waits: the free limit is reached. Next: " : "") + wLabel(w.e) : S.w.landed ? "Done: the game opened in Studio. Replay to start again." : "End of the Welcome script. Replay to start again."; nextBtn.disabled = !w; }
+    else { var n = nextEvent(); detail = n ? (limited() && n.e.text ? "Waits: the free limit is reached. Turn off \u201cFree daily limit reached\u201d or use a paid model. Next: " : "") + n.e.label : S.gameId !== "orchard" ? "This is the new game. Switch back with the game menu, or Replay." : "End of script. Replay to start again."; nextBtn.disabled = !n; }
+    document.getElementById("next-detail").textContent = detail;
+    var rec = [];
+    if (S.preferred) rec.push("Preferred " + S.preferred + " (revision 4)");
+    if (S.approved) rec.push("Approved (revision 4)");
+    document.getElementById("said").textContent = S.said + (rec.length ? (S.said ? "  \u00b7  " : "") + rec.join("  \u00b7  ") : "");
+  }
+  function render() {
+    var active = document.activeElement;
+    var key = active && active.getAttribute && stageEl.contains(active) ? active.getAttribute("data-k") : null;
+    var caret = active && typeof active.selectionStart === "number" ? active.selectionStart : null;
+    var scrolls = [];
+    stageEl.querySelectorAll("[data-thread]").forEach(function (t) { scrolls.push(t.scrollTop); });
+    var phone = S.width === "phone";
+    stageEl.innerHTML = !inStudio() ? welcome(phone) : phone ? phoneStudio() : desktopStudio();
+    S.arrive = false;
+    updateStudyBar();
+    var count = G().msgs.length + S.w.msgs.length * 100 + (S.pinned ? 1000 : 0) + (S.expanded ? 2000 : 0) + (S.w.expanded ? 3000 : 0) + (S.gameId === "fresh" ? 5000 : 0) + (inStudio() ? 0 : 7000);
+    var grew = count !== lastCount;
+    lastCount = count;
+    stageEl.querySelectorAll("[data-thread]").forEach(function (t, n) { if (grew) t.scrollTop = t.scrollHeight; else if (scrolls[n] !== undefined) t.scrollTop = scrolls[n]; });
+    if (key) {
+      var el = stageEl.querySelector('[data-k="' + key + '"]');
+      if (el && el !== document.activeElement) {
+        el.focus({ preventScroll: true });
+        if (caret !== null && typeof el.setSelectionRange === "function") { try { el.setSelectionRange(caret, caret); } catch (e) { /* not a text field */ } }
+      }
+    }
+  }
+  function focusKey(k) { var el = stageEl.querySelector('[data-k="' + k + '"]'); if (el) el.focus(); }
+
+  /* ───────────── Events ───────────── */
+  document.getElementById("study").addEventListener("click", function (ev) {
+    var b = ev.target.closest("button[data-study]");
+    if (!b) return;
+    var t = b.getAttribute("data-study"), v = b.getAttribute("data-v");
+    S.said = "";
+    if (t === "view") {
+      S.view = v;
+      S.srcMenu = false;
+      if (v === "studio" && S.gameId === "fresh" && !S.games.fresh) S.gameId = "orchard";
+    } else if (t === "walt") {
+      S.walt = v;
+      say(v === "W1" ? "W1: a Start from a prompt button beside New game." : "W2: the Ask Studio bar at the foot of Home.");
+    } else if (t === "prefer") {
+      S.preferred = v;
+      if (window.upshotPreview && typeof window.upshotPreview.choice === "function") window.upshotPreview.choice(v, { revision: 4 });
+      say("Recorded: prefer " + v + ".");
+    } else if (t === "account") {
+      S.account = v;
+      S.srcMenu = false;
+      say(v === "member" ? "Member account: the chat asks to connect OpenRouter first (the game and the conversation stay for this study)." : "Owner account: the chat runs on the owner\u2019s subscription.");
+    } else if (t === "limit") {
+      S.or.limit = !S.or.limit;
+      if (S.or.limit && S.or.model !== "free") S.or.model = "free";
+      say(S.or.limit ? "Simulating the free model\u2019s daily limit: the next request gets the limit reply and changes nothing." : "Limit lifted.");
+    } else if (t === "width") {
+      S.width = v;
+      if (S.pinned && S.chatOpen && !canPinHere()) S.expanded = v !== "phone" || !!pendingOf();
+    } else if (t === "pin") {
+      setPinned(v === "on");
+    } else if (t === "next") {
+      next(false);
+    } else if (t === "replay") {
+      clearTimeout(connectTimer);
+      S = freshState(S);
+      lastCount = -1;
+      say("Replayed from the start. The remembered pin (" + (S.pinned ? "pinned" : "unpinned") + ") is kept.");
+    } else if (t === "approve") {
+      S.approved = true;
+      if (window.upshotPreview && typeof window.upshotPreview.choice === "function") window.upshotPreview.choice("approve", { revision: 4 });
+      say("Recorded: approve this design.");
+    }
+    render();
+  });
+  jumpEl.addEventListener("change", function () {
+    var id = jumpEl.value;
+    if (!id) return;
+    clearTimeout(connectTimer);
+    if (inStudio()) jumpTo(id); else jumpToW(id);
+    jumpEl.value = "";
+    render();
+  });
+
+  stageEl.addEventListener("click", function (ev) {
+    var b = ev.target.closest("[data-act], [data-say]");
+    if (!b || !stageEl.contains(b)) return;
+    var act = b.getAttribute("data-act");
+    if (S.srcMenu && act !== "src-menu" && !(act || "").match(/^model-|^disconnect/)) S.srcMenu = false;
+    S.said = "";
+    if (!act) { say(b.getAttribute("data-say")); render(); return; }
+    if (!inStudio()) {
+      var done = true;
+      switch (act) {
+        case "w-open": wOpen(); render(); focusKey(needsConnect() ? "or-connect" : "chat-input"); return;
+        case "w-close": case "chat-close": wClose(); render(); focusKey(S.walt === "W1" ? "w-open" : "h-new"); return;
+        case "expand": S.w.open = true; S.w.expanded = true; render(); focusKey("c-col"); return;
+        case "collapse": S.w.expanded = false; render(); focusKey("chat-input"); return;
+        case "w-example": S.w.text = LONG_REQUEST; render(); focusKey("chat-input"); return;
+        case "w-create": createGame(); break;
+        case "w-discard": var pd = wPending(); if (pd) pd.status = "discarded"; S.w.expanded = false; say("Discarded. Nothing was created."); break;
+        case "h-scope": S.h.scope = b.getAttribute("data-v"); break;
+        case "open-game": S.view = "studio"; S.gameId = "orchard"; say("Opened Orchard Free Spins in Studio."); break;
+        default: done = false;
+      }
+      if (done) { render(); return; }
+    }
+    var msg = b.getAttribute("data-id") ? msgById(b.getAttribute("data-id")) : null;
+    switch (act) {
+      case "select":
+        S.sel = { sym: b.getAttribute("data-sym"), i: Number(b.getAttribute("data-i")) };
+        S.award = null;
+        if (S.width === "phone") S.pIns = true;
+        break;
+      case "undo": undo(); break;
+      case "redo": redo(); break;
+      case "follow": openChat(); send(b.getAttribute("data-text")); break;
+      case "apply": applyProposal(msg); break;
+      case "discard": discardProposal(msg); break;
+      case "recalc": recalc(msg); break;
+      case "peek": if (b.getAttribute("aria-disabled") === "true") { say("Recalculate first: an out-of-date proposal can\u2019t be previewed."); break; } togglePeek(msg); break;
+      case "peek-end": S.peekId = null; say("Preview ended. Nothing was applied."); break;
+      case "handoff":
+        var v = b.getAttribute("data-v");
+        say(v === "generate" ? "Simulated: opens Generate with 10,000 rounds set. Nothing runs until you press Start." : "Simulated: opens Optimize with \u201cUntil target\u201d at " + whole(cur().targets.rtp) + ", so Free Spins are included. Nothing runs until you press Start.");
+        break;
+      case "answer": if (msg) answerAsk(msg, b.getAttribute("data-v")); break;
+      case "create-new": createFromChat(msg); break;
+      case "replace": replaceGame(msg); break;
+      case "stage": goStage(b.getAttribute("data-v")); break;
+      case "switch-game":
+        S.gameId = S.gameId === "orchard" ? "fresh" : "orchard";
+        S.peekId = null; S.stage = "game"; S.sel = { sym: S.gameId === "fresh" ? "seven" : "cherry", i: 2 }; S.changed = [];
+        say("Opened " + G().name + " with its own conversation.");
+        break;
+      case "home": S.view = "welcome"; S.srcMenu = false; say("Home. Open Orchard Free Spins from the list, or use Studio in the study bar, to come back."); break;
+      case "open-orchard": S.view = "studio"; S.gameId = "orchard"; break;
+      case "pin":
+        if (b.getAttribute("aria-disabled") === "true") { say("Pinning needs a window 1200px or wider: there is no room for a column beside the inspector."); break; }
+        setPinned(!S.pinned);
+        render(); focusKey("chat-input"); return;
+      case "chat-toggle":
+        S.chatOpen = !S.chatOpen;
+        if (!S.chatOpen) S.expanded = false;
+        else if (!showColumn() && pendingOf()) S.expanded = true;
+        render(); focusKey(S.chatOpen ? (needsConnect() ? "or-connect" : "chat-input") : "ask-trigger"); return;
+      case "chat-close": S.chatOpen = false; S.expanded = false; render(); focusKey("ask-trigger"); return;
+      case "expand": S.expanded = true; render(); focusKey("c-col"); return;
+      case "collapse": S.expanded = false; render(); focusKey("chat-input"); return;
+      case "new-chat": newChat(); break;
+      case "connect": startConnect(false); render(); focusKey("or-cancel"); return;
+      case "connect-cancel": clearTimeout(connectTimer); S.or.state = "none"; say("Sign-in cancelled. Nothing was connected."); break;
+      case "src-menu": S.srcMenu = !S.srcMenu; render(); if (S.srcMenu) focusKey("mi-" + S.or.model); return;
+      case "model-free": S.or.model = "free"; S.srcMenu = false; say("Using a free model on OpenRouter."); break;
+      case "model-paid": S.or.model = "paid"; S.srcMenu = false; say("Using a paid model; requests bill to the member\u2019s OpenRouter account. The free limit no longer applies."); break;
+      case "disconnect": disconnect(); break;
+      case "pins-close": S.pIns = false; break;
+    }
+    render();
+  });
+
+  /* Peek on hover or focus: no re-render, so the pointer and focus stay put. */
+  function peek(target, on) {
+    var li = target && target.closest ? target.closest("[data-peek]") : null;
+    if (!li) return;
+    var cell = stageEl.querySelector('[data-cell="' + li.getAttribute("data-peek") + '"]');
+    if (!cell) return;
+    cell.classList.toggle("peek", on);
+    if (on) cell.setAttribute("data-peek-to", li.getAttribute("data-peek-to")); else cell.removeAttribute("data-peek-to");
+  }
+  stageEl.addEventListener("mouseover", function (ev) { peek(ev.target, true); });
+  stageEl.addEventListener("mouseout", function (ev) { peek(ev.target, false); });
+  stageEl.addEventListener("focusin", function (ev) { peek(ev.target, true); });
+  stageEl.addEventListener("focusout", function (ev) { peek(ev.target, false); });
+
+  stageEl.addEventListener("input", function (ev) {
+    var t = ev.target, kind = t.getAttribute && t.getAttribute("data-input");
+    if (kind === "chat") { if (inStudio()) S.text = t.value; else S.w.text = t.value; }
+    if (kind === "h-search") { S.h.search = t.value; render(); }
+    if (kind === "award") S.award = t.value;
+  });
+  stageEl.addEventListener("submit", function (ev) {
+    ev.preventDefault();
+    var form = ev.target, kind = form.getAttribute("data-form");
+    S.said = "";
+    if (!inStudio() && kind === "chat") {
+      var wf = form.querySelector("[data-input]");
+      var wr = welcomeSend(wf ? wf.value : S.w.text);
+      if (wr === "ok" && wPending()) { for (var wi = 0; wi < SCRIPT_W.length; wi++) if (SCRIPT_W[wi].id === "w-create") S.w.step = Math.max(S.w.step, wi); }
+      render();
+      focusKey(needsConnect() ? "or-connect" : "chat-input");
+      return;
+    }
+    if (kind === "award") { var input = form.querySelector("input"); inspectorEdit(S.sel.sym, S.sel.i, input ? input.value : S.award); render(); return; }
+    var field = form.querySelector("[data-input]");
+    var text = field ? field.value : S.text;
+    var n = nextEvent();
+    var scripted = n && n.e.text && (!String(text).trim() || n.e.text.toLowerCase() === String(text).trim().toLowerCase());
+    if (scripted && !String(text).trim()) text = n.e.text;
+    var r = send(text);
+    if (scripted && r === "ok") S.ev = n.i + 1;
+    render();
+    focusKey("chat-input");
+  });
+  stageEl.addEventListener("keydown", function (ev) {
+    var t = ev.target;
+    if (t.tagName === "TEXTAREA" && t.getAttribute("data-input") === "chat" && ev.key === "Enter" && !ev.shiftKey && !ev.isComposing) {
+      ev.preventDefault();
+      if (typeof t.form.requestSubmit === "function") t.form.requestSubmit(); else t.form.dispatchEvent(new Event("submit", { cancelable: true }));
+    }
+  });
+  function welcomeKeys(ev) {
+    if (ev.key === "Escape" && S.srcMenu) { ev.preventDefault(); S.srcMenu = false; render(); focusKey("src"); return; }
+    if (ev.key === "/" && !editable(document.activeElement) && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
+      ev.preventDefault(); S.said = ""; wOpen(); render(); focusKey(needsConnect() ? "or-connect" : "chat-input"); return;
+    }
+    if (ev.key === "Escape" && (S.w.open || S.walt === "W2")) {
+      ev.preventDefault();
+      if (S.w.expanded && !needsConnect()) { S.w.expanded = false; render(); focusKey("chat-input"); return; }
+      wClose(); render();
+      focusKey(S.walt === "W1" ? "w-open" : "h-new");
+    }
+  }
+  /* W2: focusing the bar engages it; a member who hasn't connected sees Connect first. */
+  stageEl.addEventListener("focusin", function (ev) {
+    if (inStudio() || S.walt !== "W2" || S.w.open) return;
+    if (ev.target.getAttribute && ev.target.getAttribute("data-k") === "chat-input") {
+      S.w.open = true;
+      if (needsConnect()) { render(); focusKey("or-connect"); } else updateStudyBar();
+    }
+  });
+  function editable(el) { if (!el) return false; var tag = el.tagName; return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || el.isContentEditable; }
+  document.addEventListener("keydown", function (ev) {
+    if (ev.isComposing) return;
+    if (!inStudio()) { welcomeKeys(ev); return; }
+    if (ev.key === "Escape" && S.srcMenu) { ev.preventDefault(); S.srcMenu = false; render(); focusKey("src"); return; }
+    if (ev.key === "/" && !editable(document.activeElement) && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
+      ev.preventDefault();
+      S.chatOpen = true;
+      if (!showColumn() && pendingOf()) S.expanded = true;
+      S.said = "";
+      render(); focusKey(needsConnect() ? "or-connect" : "chat-input"); return;
+    }
+    if (ev.key === "Escape" && S.chatOpen) {
+      ev.preventDefault();
+      if (showColumn()) { render(); focusKey("cell-" + S.sel.sym + S.sel.i); say("Esc leaves the pinned chat open and returns focus to the workspace."); updateStudyBar(); return; }
+      if (S.expanded && !needsConnect()) { S.expanded = false; render(); focusKey("chat-input"); }
+      else { S.chatOpen = false; S.expanded = false; render(); focusKey("ask-trigger"); }
+      return;
+    }
+    if (ev.key === "Escape" && S.pIns) { S.pIns = false; render(); return; }
+    if ((ev.ctrlKey || ev.metaKey) && (ev.key === "k" || ev.key === "K")) { ev.preventDefault(); say("Jump to (Ctrl K) is simulated."); updateStudyBar(); return; }
+    if ((ev.ctrlKey || ev.metaKey) && (ev.key === "z" || ev.key === "Z") && !editable(document.activeElement)) { ev.preventDefault(); if (ev.shiftKey) redo(); else undo(); render(); }
+  });
+  var resizeT;
+  window.addEventListener("resize", function () { if (S.width === "desktop") { clearTimeout(resizeT); resizeT = setTimeout(render, 80); } });
+
+  fillJump();
+  render();
+})();
+</script>
+</body>
+</html>
