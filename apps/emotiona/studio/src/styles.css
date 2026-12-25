@@ -3,6 +3,7 @@
 @source "../index.html";
 @source "../sign-in.html";
 @source "../verify.html";
+@source "../connect.html";
 @source not "./**/*.test.ts";
 @source not "./**/*.test.tsx";
 @source not "./test-setup.ts";

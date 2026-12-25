@@ -131,6 +131,28 @@ describe("index.html first load", () => {
   });
 });
 
+describe("connect.html production build isolation", () => {
+  it("bundles nothing of Studio but the brand and the styles", () => {
+    const { manifest, chunksByFile } = outputs;
+    expect(manifest["connect.html"]?.isEntry).toBe(true);
+    const chunks = [...staticClosure(manifest, "connect.html")].map((key) =>
+      chunksByFile.get(manifest[key]!.file)!,
+    );
+    const src = "apps/emotiona/studio/src/";
+    const ours = chunks
+      .flatMap(({ moduleIds }) => moduleIds.map(repoRelative))
+      .filter((id) => id.startsWith(src))
+      .map((id) => id.slice(src.length).split("?")[0]);
+    expect([...new Set(ours)].sort()).toEqual([
+      "brand.tsx",
+      "connect-main.tsx",
+      "emotiona.svg",
+      "styles.css",
+    ]);
+    expect(chunks.flatMap(({ dynamicImports }) => dynamicImports)).toEqual([]);
+  });
+});
+
 describe("verify.html production build isolation", () => {
   it("emits verify.html as an entry whose static import closure leaks zero Studio private chunks and inlines sample archives", () => {
     const { manifest, chunksByFile } = outputs;
