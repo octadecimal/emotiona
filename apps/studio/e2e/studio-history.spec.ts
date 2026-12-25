@@ -427,8 +427,9 @@ test("signing out from Home or its account page asks about a hidden draft", asyn
   await expect(signOut).toBeFocused();
 
   await page.getByRole("button", { name: "Your account" }).click();
+  // The page takes focus once it has loaded.
   await expect(
-    page.getByRole("heading", { name: "Your account" }),
+    page.getByRole("heading", { name: "Change password" }),
   ).toBeVisible();
   const bar = page.locator(".studio-account-shell header").first();
   await expect(bar.getByText("Draft · not saved")).toHaveCount(0);

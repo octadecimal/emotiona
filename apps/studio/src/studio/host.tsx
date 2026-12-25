@@ -410,8 +410,6 @@ export function StudioHost<Draft>({
     setTourRequest(request);
   }, []);
 
-  const cancelTourRequest = useCallback(() => requestTour(null), [requestTour]);
-
   const nextTurn = useCallback(() => {
     turn.current.abort();
     turn.current = new AbortController();
@@ -553,10 +551,7 @@ export function StudioHost<Draft>({
         );
       },
     );
-    return () => {
-      load.abort();
-      setLoadingSaved(false);
-    };
+    return () => load.abort();
   }, [persistence, ownPaths, surface, draftOpen, homeMoves, nextTurn]);
 
   useEffect(() => {
@@ -1016,7 +1011,7 @@ export function StudioHost<Draft>({
                       renderCovered: (game) =>
                         renderCovered(game, requestWelcomeFromAccount),
                     })}
-                  onOpenPlaytest={cancelTourRequest}
+                  onOpenPlaytest={() => requestTour(null)}
                   onStage={(requested) => {
                     if (requested === stage) return;
                     writeRoute(
@@ -1056,7 +1051,6 @@ export function StudioHost<Draft>({
                           const now = view.current;
                           if (now.opened?.id !== opened.id) return;
                           setOpened(null);
-                          setConfirmExit(false);
                           setReplacing(null);
                           if (now.surface === "chooser") return;
                           writeRoute();
@@ -1186,7 +1180,7 @@ export function StudioHost<Draft>({
                 source={activeTour.opened.source}
                 stage={tourStage}
                 visible={!covered}
-                {...(!(opened && draftIsContext) &&
+                {...(!draftIsContext &&
                   renderCovered && {
                     renderCovered: (game) =>
                       renderCovered(game, returnToWelcomeFromTour),
