@@ -552,117 +552,17 @@ Rules:
 
 ### Slice 21: Analyze evidence and next steps
 
-- **Status:** in progress
+- **Status:** merged in #PRNUM
 - **Merge:** on green
 
-Picked for a build by the user on Dec 24, 2026. The user delegated the gated choices on Dec 23, 2026. The [Analyze mockup](mockups/studio-desktop-ux/21.html) is the result, chosen Dec 24, 2026; its games, figures and samples are sample data.
-
-When Natural is hidden:
-
-- Hide Natural only when the whole run has no natural odds: `analysis.natural.method` is `unavailable` (over the enumeration limit) or `unsupported` (complete-round enumeration does not cover the evaluator). A column of dashes there says nothing about any row, and one sentence does.
-- Never hide it for an `enumerated` run. A real 0% stays 0%. A single figure that is missing, such as Variance share for a provisional pool, stays “—” and is announced as “unavailable”.
-- On Overview and Distribution it leaves the bars, legend, table columns, range and payout inspector, Round statistics and chart announcements together.
-- With it hidden, the small lines under Hit rate and Std. deviation read “planned 35%” and “planned 2.4553×”. The card is “Planned to final”, its phone label is “planned → final”, and the Overview subtitle is “The retained pool against your plan.”
-- Phone tables show two series. They are Natural and Final today, and Planned and Final when Natural is hidden.
-
-How its absence is explained, using the same two sentences as Run details:
-
-- Over the limit: “Natural odds are unknown. 248,832 possibilities exceed the enumeration limit of 10,000. Search observations do not estimate natural odds.”
-- Unsupported: “Natural odds are unknown. Complete-round enumeration is unavailable for this game’s evaluator.”
-- Overview shows it in the footer of Payout ranges, and Distribution in the footer of Exact payouts. Run details keeps its method line and Round statistics keeps “Provable uncapped maximum: Unknown”.
-- The Selected run facts on Sessions and Convergence drop the Natural RTP row and show the reason under the list.
-- A Convergence sample of Natural with no known RTP drops the Error column and the Error figure. The table footer reads “No error column, because natural RTP is unknown.” and the reason. “Known RTP” and “Expected at this size” stay “Not available”.
-- In Compare runs the two Natural rows stay while either run has them. The missing side and its change show “—”, and the table footer names the run: “Other run: natural odds are unknown.” or “Baseline: natural odds are unknown.”, then the reason. The rows go only when neither run has them, with “Natural odds are unknown for both runs.” and the reason. If the reasons differ, two lines follow it: “Baseline: ” and “Other run: ”, each with its own reason. Provenance gives the reason instead of “Unavailable”.
-- Drawing a sample from Natural rules still works when enumeration does not, so Sessions, Convergence and Parameter sweep keep their Natural choices and results. Pool diversity’s Natural play comparison is a labelled estimate and stays too.
-
-Disabled Compare:
-
-- It keeps the guide’s disabled primary: raised, `--color-line` border, muted text, full opacity. The app already does this. The critique read the page as having no main action, because nothing says what Compare is waiting for. The reason now sits at the right of the setup row in place of “0 other saved results”.
-- The reasons are “Needs two saved results”, “Needs a baseline” when results are saved but none is selected, “Needs a second saved result” and “Choose a saved result first”. Once a result is chosen, or while the runs are verified, the count of other saved results returns.
-- The Other run select and Compare are described by the reason only while it is on screen. The count and “Compare again” describe nothing.
-- While the runs are verified the button is the secondary “Verifying runs…”, disabled, as today. No button is filled then.
-- When there is nothing to compare, “Open Generate” in the panel below becomes the filled button. Compare is not mint then, so one filled button remains. The [style guide](../studio-design/style-guide.md#rule-3-mint-means-forward) records this exception. With results to choose from the panel has no button.
-- The panel says “No saved results yet” and “Run two searches in Generate, then come back to compare them.” With one result it says “Nothing to compare yet” and “Run another search in Generate, then come back to compare the two.” Finished searches are already saved, so the old “Save another generation result” asked for a step that does not exist. The other two messages stay.
-- Studio does not choose a run for the designer. Redesign Decision 28 is unchanged: Compare is the main action until there is a comparison, then Review for export.
-
-Seed:
-
-- The desktop Seed field in Sessions and Convergence is 160px wide at most. It still holds all 64 characters, so typing, arrow keys, Home and End, Select all and Copy work on the full value. The phone field stays full width.
-
-Breakdowns and inspector:
-
-- Each breakdown’s own note and the shared “Figures count all paid rounds…” line move into a footer inside the view’s last panel. When an empty panel or a loading panel is last, it holds the shared line. An error panel has no footer. Notes about a provisional pool or unexamined rounds stay at the top.
-- In Natural play the four figures get their own panel, with this footer: “The first two figures are the chance that two draws show the same experience within this payout. Natural figures are estimates.”
-- When natural draws match the payout, the table panel follows, and its footer holds “The characteristics overlap, so they do not add up.” and the shared line. When none match there is no table, so the overlap sentence goes and the figures panel’s footer ends with the shared line. Notices about skipped draws or few matches stay between the two panels, or after the figures when there is no table.
-- Dotted underlines go. A figure with an exact fraction is plain text with a 20px info button after it, on the same line. The button keeps the figure’s current name, such as “32.16, exact fraction”, and opens the same “Exact fraction” line. The `*` for a value rounded to zero stays with the figure.
-- A figure and its button never overflow or wrap. In a strip or a row of wells, a cell is at least as wide as they are, and the others share the rest. On phones, the three Features figures are 15px with 10px side padding, so equal cells hold `100.00%*`. Strips of four stay two by two at 20px.
-- An open “Exact fraction” line shows on phones too. Today a phone rule for the small print hides it in the figures above each breakdown.
-- An inspector heading with an ID gets the same button, named “Cherry, identifier”. The ID was only in a tooltip before.
-- Heaviest rounds keeps a replay column in every row, so payouts line up. The round that has the full “Replay #0” button leaves its cell empty.
-
-**Outcome** J12 Natural, Seed and Compare, X7 and X11 Analyze and inspector polish. Evidence remains aligned and unavailable actions explain what is missing.
-
-**Changes for members** In `analysis/view.tsx`, leave Natural out of the shared `sources` list when the run has none, and drive the legend, bars, columns, inspector wells and statistics from that list. Three places assume three series: `values[2]` under each range, `colSpan={4}` in the empty payout row, and `repeat(3, …)` for `result-inspector-series`. In `results.css`, the phone rule that hides Planned columns applies only when Natural is shown. Export one component for the reason from the sentences in `NaturalMethod`, and use it in `sampling-view.tsx` and `compare-runs.tsx`. `studio/production.ts` does not know the run’s method, so Overview has to set its own subtitle. `useAnalyzeViewActions` cannot do that, because it returns early without actions and Overview has none. In `model/analyze-actions.ts`, add `useAnalyzeViewSubtitle(draft, view, subtitle)`. With a draft and a subtitle, its layout effect writes `presentation[view]` and leaves `views` alone, so the shared Review for export and run picker stay. Its cleanup removes the entry only if it is still the object the effect wrote. Overview calls it with “The retained pool against your plan.” when Natural is hidden and with nothing otherwise, so the subtitle returns to today’s line for an enumerated run, while evidence loads and after leaving Overview.
-
-In `compare-runs.tsx`, compute the reason once. It exists when there is a draft, no result, nothing running, and no baseline or no chosen run. While it exists, render it with an ID and point the Other run select’s `aria-describedby` and the action’s `describedBy` at it. Otherwise leave both unset, because the element is gone or shows the count. Keep `running` on the action, which makes the button secondary.
-
-In `sample-views.css`, `.sample-view:not([hidden]) .sample-seed` has `flex: 1 0 172px`, which beats a width on the input. On desktop make it `flex: none` and the input 160px wide. Phones keep the full width. `.sample-wells .analysis-kv-list` always makes three columns. Use `grid-auto-flow: column` with `grid-auto-columns: minmax(0, 1fr)`, so Lower and Upper fill the row when Error is gone.
-
-In `breakdown-view/parts.tsx`, change `Exact` inside `Facts`, and add an info icon button that `InspectorHeading` shares. The figure is text in `.breakdown-exact`, and the button and the open `<small>` are its direct children. Do not wrap the figure and button together, because `breakdown-view.test.tsx` looks for “1/250” in the button’s parent. Outside `Facts`, `Exact` keeps its title and description. In `breakdowns.css`, delete the dotted underline, set `.breakdown-exact` to `white-space: nowrap` and its `<small>` back to `normal`, and give `.breakdown-figures` `grid-auto-columns: minmax(min-content, 1fr)`. Keep the phone rule that hides small print in the figures away from `.breakdown-exact > small`.
-
-Pass the shared line from `breakdown-view.tsx` into each view as its last footer. The Natural play figures panel needs its own class, not `breakdown-panel`, which slice 26 stops at 1100px. Give the heaviest-rounds list its own class, because “How rounds earn it” shares `result-inspector-list`. Give info buttons and replay buttons a 44px target on phones. Math, the API, sampling and replay do not change.
-
-Keep every `data-tour` target. Two tour texts promise natural odds that may not exist. In `tour/analyze-tours.ts`, say “comparing Planned targets with the Final weighted pool, and with Natural odds when Studio can enumerate them”. In `tour/quick-tour.ts`, say “Compare Planned targets and Final pools with exact RTP, hit rate, and percentiles. Natural odds join them when Studio can enumerate the game.” Slice 13 owns the rail and slice 26 the wide layout. In slice 26’s side-by-side Overview, the reason stays in the Payout ranges footer, and “Planned to final” takes the place of “Natural to final” at the same widths. Tables keep their footers inside the 1100px limit, and the Natural play figures panel keeps the full width, like other totals.
-
-**Verify** Compare [51-an-overview](evidence/studio-desktop-ux/shots/51-an-overview.png), [51-an-distribution](evidence/studio-desktop-ux/shots/51-an-distribution.png), [51-an-symbols-lines](evidence/studio-desktop-ux/shots/51-an-symbols-lines.png), [51-an-features](evidence/studio-desktop-ux/shots/51-an-features.png), [51-an-sessions](evidence/studio-desktop-ux/shots/51-an-sessions.png), [51-an-convergence](evidence/studio-desktop-ux/shots/51-an-convergence.png) and [51-an-compare-runs](evidence/studio-desktop-ux/shots/51-an-compare-runs.png).
-
-In `evidence.test.tsx` and `analyze.test.tsx`, test an enumerated run, a run over the limit, an unsupported evaluator and a provisional pool with exact natural odds, on all three metrics. Check that no legend, column, well or description names Natural when it is hidden, that zeros and single missing figures stay, and that the reason appears once on each section. Check the Overview subtitle when switching between an enumerated run and one without natural odds, and after leaving Overview, and that Review for export stays. Two tests in `evidence.test.tsx` change with this. The one that opens Run details for an unsupported evaluator finds “complete-round enumeration is unavailable” once, and now finds it in the footer too. The one that reads the 142× bar expects “Natural Chance, unavailable” before Planned and Final, and that series is gone. In `sampling-view.test.tsx`, run Natural and Final samples with and without a known RTP, and paste, edit, clear and copy a 64-character seed. For Compare runs, test no saved result, results with no baseline, one, two unchosen, two chosen, verifying, failed, and compared with both, one and neither run enumerated, and neither for two different reasons. Check that the select and the button name a reason only while it shows, and that no `aria-describedby` points at a missing element. Follow it through Compare to Review for export, and check that at most one enabled button is filled in each state.
-
-In `breakdown-view.test.tsx`, open an exact fraction and an ID by mouse, Enter and Space, including a value rounded to zero, and check each note in every breakdown, empty states included, and in Natural play before a comparison, with matches and with none. The existing check that opens “1/250” still passes. In the browser at 390px, put `100.00%*` in every Features figure and in the Pool diversity Chance well, and check that no button leaves its cell and that the open fraction shows. Repeat the well at 1280px. Check that payouts in Heaviest rounds share one right edge. Run the browser specs `studio-analysis`, `studio-generation-service` and `studio-grid-dimensions`, and `analyze-export-tours.test.tsx` and `tour/catalog.test.ts`. Queries for “exact fraction” and “Natural to final” on enumerated runs still pass. Check 1440×900, 1280×720 and 390px.
+Analyze leaves Natural out of charts, legends, columns, inspectors and announcements when the run has no natural odds, and gives the reason once in the panel footer. Real zeros and single missing figures stay. Compare runs says what it is waiting for beside the disabled action, offers Open Generate where that is the next step, and names the run that lacks natural odds. Breakdown notes sit in their panel footers, exact fractions and IDs open from an info button, and the sample seed field fits a 64-character seed.
 
 ### Slice 22: Export details and first visible replay
 
-- **Status:** in progress
+- **Status:** merged in #PRNUM
 - **Merge:** on green
 
-Picked for a build by the user on Dec 24, 2026. The user delegated the gated choices on Dec 23, 2026. The [Export mockup](mockups/studio-desktop-ux/22.html) is the result, chosen Dec 24, 2026; its game, figures, rounds and events are sample data.
-
-Export layout:
-
-- Slice 29 already removed the box that said a run matches. Nothing shows for a match, and a mismatch keeps its panel at the top of Package, PAR sheet and Round replay. That does not change here, and neither do Readiness and Package.
-- In the PAR sheet’s Summary & Math, one “Distribution metrics” panel replaces the table and the three pieces around it. The verdict is evidence about these figures, so it sits in the header with its status icon: “Verification: Verified · 2,048 retained · 6,485/10,000 searched · 5/5 buckets”. Development uses the attention icon and Blocked the failed icon. A draft has no verification, so its header has only the title. On phones the line wraps under the title.
-- The panel’s footer holds the natural method line when natural odds were not enumerated. It keeps its current words, including the enumeration limit. When no distribution exists, the panel shows that line in place of the table, and nothing about the ledger, because there are no payouts to list.
-- With Exact payout ledger unticked, the footer adds “Exact payout ledger is off. Turn it on under Include appendices in the inspector.” With it ticked, “Exact payout ledger (5 entries)” keeps its own panel. An empty panel that opens to say it is empty goes. The checkbox decides which one shows, never a missing ledger in the sheet, so the note cannot say “off” about an option that is on.
-- In Modes & Reels, a “Symbols by reel” panel does the same. Strip lengths and total cycle move into its header. Independent cells get “Symbols by weight” with Source and Total weight there. For strips with the option unticked, the footer says “Ordered reel strips are off. Turn on Full reel strips under Include appendices in the inspector.” Independent cells have no strips, so they get no footer. Phone footers say “in Export & Print”.
-
-Downloads:
-
-- The PAR inspector groups three equal buttons, “Markdown”, “CSV” and “HTML”, in one row under a “Download” heading. A menu was rejected because it hides the formats behind a click and saves one row.
-- Copy Markdown sits below that group as a quiet button with a copy icon. It fills the clipboard and saves no file, so it is not one of the downloads.
-- Status messages drop “verified”: “Download started (…).”, “Markdown copied to clipboard.” and “Print dialog opened.” They also appear for draft and Development sheets, where the word is wrong. The chip and the header carry the verdict.
-- Print / Save PDF, a draft’s Go to Generate and Print, appendices, digests, evidence chip and Package settings stay as they are (redesign Decision 52).
-
-Opening event for a round:
-
-- A newly opened round selects its first `grid-revealed` or `cells-revealed` event. That is the first moment the board can show something true. Selecting the last event or the biggest win was rejected, because it starts the round at its end.
-- If the round recorded no grid, it opens on event 1 and the board says “This round recorded no grid” and “Step through its events instead.”
-- “Newly opened” means entering Round replay for a run, choosing a round in the picker, or “Step through →” on Package. A choice of event, by row, slider, Back, Next or Restart, holds while the round stays open, through other Export sections and Retry. Restart always goes to event 1.
-- Where an event has no grid, the board keeps its size and says “No grid yet” and “Event 8 reveals the next one.”, or “No grid at this event” when none follows. It draws no tiles. Today it shows 15 dotted tiles, which read as an empty grid. A recorded empty cell still shows as an empty tile.
-- The event list, counter, slider and inspector all show the opening event, and the list scrolls to it.
-
-**Outcome** J12 replay and PAR sheet, X7 Export ([60-export](evidence/studio-desktop-ux/shots/60-export.png), [62-ex-package](evidence/studio-desktop-ux/shots/62-ex-package.png), [62-ex-par-sheet](evidence/studio-desktop-ux/shots/62-ex-par-sheet.png), [62-ex-round-replay](evidence/studio-desktop-ux/shots/62-ex-round-replay.png)). The first visible frame contains evidence and downloads are grouped.
-
-**Changes for members** In `export/par-sheet-view.tsx`, change `SummaryMathSection`, `ModesReelsSection`, `ParSheetInspector` and the messages in `runExportAction`. Pass `options.includePayoutLedger` and `options.includeReelStrips` into the two sections, which today infer them from the sheet. While a newly ticked option loads, show neither the note nor an empty panel. Reuse `ui-panel`, its header, and `StatusIcon`. Give the panel footer the look slice 21 gives breakdown footers. Remove `studio-par-verification`, `studio-par-meta-line` and `studio-par-download-grid` from `export.css` once nothing uses them. Download buttons keep the accessible names “Download Markdown (.md)”, “Download CSV (.csv)” and “Download HTML (.html)” while idle. Drop the `aria-label` from the one that is running, so its name is the “Downloading…” it shows. The group is a `role="group"` named by its heading, with Copy Markdown outside it. Printed, downloaded and copied documents come from the server and do not change.
-
-In `export/export.tsx`, hold `number | null` for the event, with null meaning not chosen, and set null where `openSampleReplay` and `onSelectOrdinal` set 0 today. Add one tested function in `export/round.tsx` that finds the opening index, and resolve the index once for `RoundReplay` and `EventInspector`. In `ReplayGrid`, replace the dotted fallback with one message, sized from the round’s first recorded grid, or 5×3 without one. Only tiles give the board its height today, so an empty board needs row tracks. Set `--export-grid-rows` beside `--export-grid-cols`, as the larger of 3 and the longest column. In `export.css`, move the replay tile height into `--export-tile`: 96px, and `min(64px, 16.5vw)` on phones. The empty board uses `grid-template-rows: repeat(var(--export-grid-rows), var(--export-tile))`, and the message spans every row and column. Keep the theme attributes on the board. Never fill it from strips, seeds or another event. Give the slider a 44px target on phones.
-
-The tour step `export-replay-step` keeps its targets and text. Next is enabled at the opening event, because a round goes on after its first reveal. Slice 29 owns the verdict, save row, download and mismatch, slice 31 Send this result, slice 1 the evidence chip and slice 26 the wide layout.
-
-**Verify** In `par-sheet-view.test.tsx` and `studio-par-sheet`, test draft, Verified, Development, Blocked and earlier-plan sheets, natural odds enumerated and not, a sheet with no distribution with the ledger on and off, independent cells with strips on and off, each appendix on and off, all three downloads, copy, print, busy and failed states. Three checks change: the ledger summary that `studio-par-sheet` expects while it is off, and the “Verified Markdown copied” and “Print dialog opened for verified PAR sheet” messages.
-
-In `export.test.tsx`, open a round that starts with a reveal at event 8, one with cells only, one on a 6×4 board, and one with no grid. The board keeps one height at every event of a round. Step back and forward across a reveal, across a feature entry that clears the grid, and to both ends. Restart, scrub, search for a seed, switch rounds and return, retry a failed replay, leave for Package and come back, and use “Step through →”. After each, the counter, list, slider and inspector agree, and the board shows only that event’s recorded grid. The tests that expect “Waiting for grid reveal” or “Event 1 of” on opening change, in `export.test.tsx` and `studio-generation-service`. Tests that press Next to reach the first grid no longer need to.
-
-Run `studio-feature-export`, `studio-full-workflow`, `studio-visual-kit`, `studio-lines-journey`, `studio-showcase-starters` and the Export tour tests. Check 1440×900, 1280×720 and 390px, and the keyboard on the downloads, slider and event list. Reopen generated packages and apply the [download checks](../studio-design/math.md#required-checks-before-download).
+A newly opened round selects its first revealed grid. An event without a grid says when the next one comes and keeps the board’s size, and a chosen event holds while the round stays open. The PAR sheet puts its verdict in the Distribution metrics header and its missing-evidence notes in panel footers, with strip and weight facts heading their tables. The inspector groups Markdown, CSV and HTML under Download, keeps Copy Markdown apart, and its status messages no longer say “verified”.
 
 ### Slice 23: Stage marks backed by evidence
 
