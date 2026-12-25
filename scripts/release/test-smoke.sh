@@ -114,8 +114,37 @@ class Handler(BaseHTTPRequestHandler):
             with open(os.path.join(static, "verify.html"), "rb") as f:
                 body = f.read()
             self.send(status, body, "text/html", cache)
+        elif self.path == "/api/changelog":
+            self.changelog()
         else:
             self.send(404, b"{}", "application/json", "no-store")
+
+    def changelog(self):
+        if not cfg.get("changelog_open") and self.headers.get("Cookie") != f"{COOKIE}={TOKEN}":
+            self.send(401, b'{"error":{"code":"unauthenticated"}}', "application/json", "private, no-store")
+            return
+        if "changelog_body" in cfg:
+            self.send(200, cfg["changelog_body"].encode(), "application/json", "private, no-store")
+            return
+        # Like the service, answer only from an activated release folder whose
+        # history starts with the running release.
+        try:
+            current = os.path.dirname(static)
+            root = os.path.dirname(current)
+            release_id = os.path.basename(os.path.realpath(current))
+            with open(os.path.join(root, "ready-release")) as f:
+                activated = f.read() == release_id + "\n"
+            activated = activated and os.path.islink(current) and os.path.realpath(current) == os.path.join(
+                os.path.realpath(root), "releases", release_id)
+            with open(os.path.join(static, ".vite", "release-history.json"), "rb") as f:
+                history = f.read()
+            newest = json.loads(history)["entries"][0]["sha"]
+        except (OSError, ValueError, KeyError, IndexError):
+            activated = False
+        if not activated or (newest != release and not cfg.get("changelog_unchecked")):
+            self.send(503, b'{"error":{"code":"changelog_unavailable"}}', "application/json", "private, no-store")
+            return
+        self.send(cfg.get("changelog_status", 200), history, "application/json", "private, no-store")
 
     def same_origin(self):
         return self.headers.get("Origin") == "http://" + (self.headers.get("Host") or "")
@@ -185,6 +214,7 @@ make_release() {
   printf '<!doctype html><title>fake verify</title>\n' >"$dir/web/verify.html"
   mkdir -p "$dir/web/.vite"
   printf '{"sign-in.html":{"file":"assets/sign-in.js","isEntry":true},"verify.html":{"file":"assets/verify.js","isEntry":true}}\n' >"$dir/web/.vite/manifest.json"
+  printf '{"entries":[{"sha":"%s"}]}' "${NEWEST_SHA:-$sha}" >"$dir/web/.vite/release-history.json"
   if [[ -n "${OMIT_FILE:-}" ]]; then rm -f "$dir/$OMIT_FILE"; fi
   printf 'body{}\n' >"$dir/web/assets/app.css"
   if [[ -n "${RAW_RELEASE_TXT+x}" ]]; then
@@ -206,6 +236,7 @@ PYEOF
 }
 
 # run_case <name> <pass|fail> <overrides-json> [release.txt content] [max seconds]
+# WANT names text that the output must have, to show which check failed.
 run_case() {
   local name="$1" expect="$2" overrides="$3" txt="${4-$sha}" max="${5:-120}"
   local dir="$work/case-$RANDOM"
@@ -215,6 +246,7 @@ run_case() {
   local took=$((SECONDS - start)) ok=1
   if [[ "$expect" == pass && $status -ne 0 ]]; then ok=0; fi
   if [[ "$expect" == fail && $status -eq 0 ]]; then ok=0; fi
+  if [[ -n "${WANT:-}" ]] && ! grep -qF "$WANT" "$dir/out.txt"; then ok=0; echo "  output lacks: $WANT"; fi
   if ((took > max)); then ok=0; echo "  took ${took}s, limit ${max}s"; fi
   local pid
   pid="$(cat "$dir/pid" 2>/dev/null || true)"
@@ -243,6 +275,16 @@ run_case "signed-in / with Cache-Control no-store fails" fail '{"signed_in_cache
 OMIT_FILE=web/sign-in.html run_case "missing sign-in.html fails" fail '{}'
 OMIT_FILE=web/verify.html run_case "missing verify.html fails" fail '{}'
 OMIT_FILE=web/.vite/manifest.json run_case "missing .vite/manifest.json fails" fail '{}'
+OMIT_FILE=web/.vite/release-history.json run_case "missing .vite/release-history.json fails" fail '{}'
+WANT="GET /api/changelog returned 503" run_case "changelog status 503 fails" fail '{"changelog_status":503}'
+NEWEST_SHA=ffffffffffffffffffffffffffffffffffffffff WANT="GET /api/changelog returned 503" \
+  run_case "changelog refused for another newest entry fails" fail '{}'
+NEWEST_SHA=ffffffffffffffffffffffffffffffffffffffff WANT="the newest changelog entry is not release" \
+  run_case "changelog served with another newest entry fails" fail '{"changelog_unchecked":true}'
+WANT="is not byte-identical to web/.vite/release-history.json" \
+  run_case "changelog that differs from the packaged history fails" fail '{"changelog_body":"{\"entries\":[{\"sha\":\"'"$sha"'\"}],\"other\":1}"}'
+WANT="GET /api/changelog without a session returned 200" \
+  run_case "changelog open without a session fails" fail '{"changelog_open":true}'
 run_case "signed-out /verify status 500 fails" fail '{"verify_status":500}'
 run_case "signed-out /verify bytes differ fails" fail '{"verify_body":"<html>other</html>\n"}'
 run_case "signed-out /verify with wrong Cache-Control fails" fail '{"verify_cache":"no-store"}'
@@ -362,7 +404,8 @@ printf 'corepack %s\n' "$*" >>"$STUB_BUILD_LOG"
 printf 'env NX_DAEMON=%s SOURCE_DATE_EPOCH=%s TZ=%s LC_ALL=%s\n' \
   "${NX_DAEMON:-}" "${SOURCE_DATE_EPOCH:-}" "${TZ:-}" "${LC_ALL:-}" >>"$STUB_BUILD_LOG"
 if [[ "$*" == "pnpm nx run studio:build --skip-nx-cache" && -n "${STUB_WRITE_DIST:-}" ]]; then
-  for probe in "docs/plans.md:z-[741]" ".github/workflows/ci.yml:z-[742]" "apps/studio/src/studio.test.tsx:z-[743]" "apps/studio/e2e/studio.spec.ts:z-[744]"; do
+  for probe in "docs/plans.md:z-[741]" ".github/workflows/ci.yml:z-[742]" "scripts/release/rule.ts:z-[742]" "deploy/ci/deploy.sh:z-[742]" \
+    "apps/studio/src/left-out.test.tsx:z-[743]" "apps/studio/e2e/left-out.spec.ts:z-[744]" "apps/studio/project.json:z-[745]"; do
     file="${probe%%:*}"
     needle="${probe#*:}"
     if ! grep -qF "$needle" "$file"; then
@@ -370,6 +413,16 @@ if [[ "$*" == "pnpm nx run studio:build --skip-nx-cache" && -n "${STUB_WRITE_DIS
       exit 1
     fi
   done
+  for left_out in docs/guide.md apps/studio/src/studio.test.tsx apps/studio/e2e/studio.spec.ts crates/api/tests/http.rs; do
+    if [[ -e "$left_out" ]]; then
+      echo "$left_out adds no version, but the independent build has it" >&2
+      exit 1
+    fi
+  done
+  # Fail like a bundler when the app imports a file that is not there.
+  while IFS= read -r import; do
+    [[ -f "apps/studio/src/$import" ]] || { echo "cannot resolve $import" >&2; exit 1; }
+  done < <(sed -n 's/^import "\.\/\(.*\)";$/\1/p' apps/studio/src/main.tsx)
   mkdir -p apps/studio/dist
   if [[ "${STUB_MISMATCH:-0}" == 1 ]]; then
     printf '<html><body>Changed Studio</body></html>\n' >apps/studio/dist/index.html
@@ -466,17 +519,24 @@ fi
 repro="$work/repro-repo"
 mkdir -p "$repro/docs" "$repro/.github/workflows" "$repro/apps/studio/src" \
   "$repro/apps/studio/e2e" "$repro/apps/studio/dist" "$repro/scripts/release" \
+  "$repro/crates/api/tests" "$repro/deploy/ci" \
   "$repro/target/release"
 printf '# Plans\n' >"$repro/docs/plans.md"
+printf '# Guide\n' >"$repro/docs/guide.md"
+printf 'echo deploy\n' >"$repro/deploy/ci/deploy.sh"
+printf '// test\n' >"$repro/crates/api/tests/http.rs"
+printf '{"name":"studio"}\n' >"$repro/apps/studio/project.json"
+printf 'import "./app.tsx";\n' >"$repro/apps/studio/src/main.tsx"
+printf '// app\n' >"$repro/apps/studio/src/app.tsx"
 printf 'name: CI\n' >"$repro/.github/workflows/ci.yml"
 printf '// test\n' >"$repro/apps/studio/src/studio.test.tsx"
 printf '// e2e\n' >"$repro/apps/studio/e2e/studio.spec.ts"
-cp "$here/build.sh" "$here/reproducibility.sh" "$here/stamp.ts" "$here/history-github.ts" "$repro/scripts/release/"
+cp "$here/build.sh" "$here/reproducibility.sh" "$here/stamp.ts" "$here/history-github.ts" \
+  "$here/rule.ts" "$here/draft-rule.json" "$repro/scripts/release/"
 (
   cd "$repro" || exit 1
   git init --quiet
-  git add docs/plans.md .github/workflows/ci.yml apps/studio/src/studio.test.tsx \
-    apps/studio/e2e/studio.spec.ts scripts/release/
+  git add docs .github apps/studio/src apps/studio/e2e apps/studio/project.json crates deploy scripts
   git -c user.name='Release fixture' -c user.email=release@example.invalid -c commit.gpgSign=false \
     commit --quiet -m 'chore: initial fixture'
 )
@@ -507,6 +567,35 @@ else
   fail "reproducibility.sh --studio-only fails when Studio digests differ"
   sed 's/^/  | /' "$bdir/repro-diff.out"
 fi
+
+# repro_fails <label> <expected output>: an audit of the committed fixture must fail.
+repro_fails() {
+  local label="$1" want="$2" rc=0
+  : >"$bdir/repro-fails.log"
+  PATH="$bdir/bin:$PATH" STUB_FORBID_CARGO=1 STUB_WRITE_DIST=1 STUB_BUILD_LOG="$bdir/repro-fails.log" \
+    bash "$repro/scripts/release/reproducibility.sh" --studio-only "$repro" >"$bdir/repro-fails.out" 2>&1 || rc=$?
+  if ((rc != 0)) && grep -qF "$want" "$bdir/repro-fails.out"; then
+    pass "$label"
+  else
+    fail "$label (exit $rc)"
+    sed 's/^/  | /' "$bdir/repro-fails.out"
+  fi
+}
+repro_commit() {
+  git -C "$repro" add apps/studio/src scripts
+  git -C "$repro" -c user.name='Release fixture' -c user.email=release@example.invalid -c commit.gpgSign=false \
+    commit --quiet -m 'test: change the fixture'
+}
+printf 'import "./app.tsx";\nimport "./studio.test.tsx";\n' >"$repro/apps/studio/src/main.tsx"
+repro_commit
+repro_fails "reproducibility.sh fails when the app imports a file that adds no version" "cannot resolve studio.test.tsx"
+printf 'import "./app.tsx";\n' >"$repro/apps/studio/src/main.tsx"
+printf '{"include":["**"],"exclude":[]}\n' >"$repro/scripts/release/draft-rule.json"
+repro_commit
+repro_fails "reproducibility.sh fails when the version rule leaves nothing out" "leaves out no test or document"
+printf '{}\n' >"$repro/scripts/release/draft-rule.json"
+repro_commit
+repro_fails "reproducibility.sh fails on a broken version rule" "Version rule:"
 
 if ((failures)); then
   echo "$failures case(s) failed"

@@ -1,0 +1,22 @@
+{
+  "include": [
+    "apps/emotiona/**",
+    "libs/emotiona/**",
+    "Cargo.toml",
+    "Cargo.lock",
+    "rust-toolchain.toml"
+  ],
+  "exclude": [
+    "**/*.md",
+    "**/*.test.ts",
+    "**/*.test.tsx",
+    "apps/emotiona/studio/e2e/**",
+    "apps/emotiona/api/tests/**/*.rs",
+    "libs/emotiona/*/tests/**/*.rs",
+    "**/project.json",
+    "**/eslint.config.*",
+    "**/vitest.config.*",
+    "**/playwright.config.*",
+    "apps/emotiona/release-rule.json"
+  ]
+}

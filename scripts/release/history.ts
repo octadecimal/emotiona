@@ -1,6 +1,6 @@
-import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { github, isPr, isSha, MetadataLag, retry, type MergedPull, type Wait } from './history-github.ts';
+import { git, versionStates } from './rule.ts';
 
 const rootSha = 'df01c60a851f1d7dfe1898c0db484e25236be76c';
 const defaultRepository = 'octadecimal/emotiona';
@@ -31,23 +31,9 @@ type Entry = { sha: string; version: string; date: string; summary: string; pr?:
 type Integration = { landed: Commit; range: Commit[]; rebase?: Rebase };
 type Bump = 'major' | 'minor' | 'patch';
 
-function git(cwd: string, ...args: string[]): string {
-  try {
-    return execFileSync('git', args, {
-      cwd,
-      encoding: 'utf8',
-      env: { ...process.env, GIT_NO_REPLACE_OBJECTS: '1' },
-      maxBuffer: 64 * 1024 * 1024,
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
-  } catch {
-    throw new Error(`Git could not read ${args.join(' ')}`);
-  }
-}
-
 function gitLog(cwd: string, ...args: string[]): Commit[] {
   // Git's %s joins the whole first paragraph, potentially including private text.
-  const output = git(cwd, 'log', '-z', '--format=%H%x00%P%x00%cs%x00%B', ...args);
+  const output = git(cwd, ['log', '-z', '--format=%H%x00%P%x00%cs%x00%B', ...args]);
   const fields = output.split('\0');
   if (fields.pop() !== '' || fields.length % 4 !== 0) throw new Error('Invalid Git log records');
   const result: Commit[] = [];
@@ -185,7 +171,7 @@ export async function generateHistory(target: string, options: Options = {}): Pr
   const reviewed = options.reviewed ?? reviewedHistory.get(repository) ?? {};
   const direct = new Set(reviewed.direct ?? []);
   if (!Array.from(direct).every(isSha)) throw new Error('Invalid reviewed direct SHA');
-  if (git(cwd, 'rev-parse', '--is-shallow-repository').trim() !== 'false') throw new Error('Release history requires a non-shallow Git checkout');
+  if (git(cwd, ['rev-parse', '--is-shallow-repository']).trim() !== 'false') throw new Error('Release history requires a non-shallow Git checkout');
   const ancestry = gitLog(cwd, '--first-parent', '--reverse', target, '--');
   const initial = ancestry[0];
   const tip = ancestry.at(-1);
@@ -204,11 +190,14 @@ export async function generateHistory(target: string, options: Options = {}): Pr
     reconcile(await remote.merged(prefix, `merged PRs through ${target}`), units, direct, known, root, preview, target), wait,
   );
 
+  const versionState = versionStates(cwd, units.flatMap(({ range }) => range));
   let version: Version = [0, 0, 0];
   const entries: Entry[] = [{
     sha: root, version: version.join('.'), date: initial.date, summary: initial.subject, subjects: [initial.subject],
   }];
   for (const { landed, range, rebase } of units) {
+    // Every commit needs its merged PR, checked above, even when it gets no version.
+    if (range.every((commit) => versionState(commit) === 'uncounted')) continue;
     const { sha, date, subject, parents } = landed;
     const pull = mappings.get(sha);
     const merge = parents.length > 1;
@@ -234,6 +223,7 @@ export async function generateHistory(target: string, options: Options = {}): Pr
     entries.push({ sha, version: version.join('.'), date, summary: stripSuffix(summary, pr), pr, subjects });
   }
 
+  // A preview always gets a provisional entry, so its PR can rehearse a full release.
   if (preview) {
     const { pr, head } = preview;
     const changes = introduced(cwd, tip);

@@ -1,0 +1,21 @@
+{
+  "include": [
+    "apps/studio/**",
+    "crates/**",
+    "packages/emotiona-consumer/**",
+    "Cargo.toml",
+    "Cargo.lock",
+    "rust-toolchain.toml"
+  ],
+  "exclude": [
+    "**/*.md",
+    "**/*.test.ts",
+    "**/*.test.tsx",
+    "apps/studio/e2e/**",
+    "crates/*/tests/**/*.rs",
+    "**/project.json",
+    "**/eslint.config.*",
+    "**/vitest.config.*",
+    "**/playwright.config.*"
+  ]
+}

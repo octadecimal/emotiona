@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { lstatSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { isPr, isSha } from './history-github.ts';
+import type { VersionState } from './rule.ts';
 
 type BuildKind = 'preview' | 'release';
 type Entry = { sha: string; version: string; date: string; summary: string; pr?: number; subjects: string[] };
@@ -133,17 +134,34 @@ function runtimeDigest(binary: string, web: string, index: string): string {
   return sha256(JSON.stringify(manifest));
 }
 
+function isVersionState(value: unknown): value is VersionState {
+  return value === 'off' || value === 'counted' || value === 'uncounted';
+}
+
 function escapedLine(text: string): string {
   // Encode punctuation as entities and keep the line in a text-only HTML block
   // so Markdown links, mentions and HTML from GitHub stay literal.
   return text.replace(/[^\p{L}\p{N} ]/gu, (character) => `&#${character.codePointAt(0)};`);
 }
 
-function summary(history: History, kind: BuildKind): string {
+function summary(value: unknown, target: string, kind: BuildKind, state: VersionState): string {
+  if (state === 'uncounted') return noVersion(value, target, kind);
+  const history = historyFrom(value, target, kind);
   const head = history.entries[0]!;
   const title = kind === 'preview' ? 'Predicted version' : 'Release version';
   const lines = [head.summary, ...head.subjects.map((subject) => `  - ${subject}`)];
   return `## ${title} ${head.version}\n\n<pre>${lines.map(escapedLine).join('\n')}</pre>\n`;
+}
+
+// A preview history starts with the provisional entry. On main an uncounted commit is absent.
+function noVersion(value: unknown, target: string, kind: BuildKind): string {
+  const newest = object(value) && Array.isArray(value.entries) && object(value.entries[0]) ? value.entries[0].sha : undefined;
+  const { entries } = historyFrom(value, kind === 'preview' ? target : String(newest), kind);
+  if (kind === 'release' && entries.some(({ sha }) => sha === target)) {
+    throw new Error('History gives a version to a commit that does not count');
+  }
+  const current = entries[kind === 'preview' ? 1 : 0]!;
+  return `## No new version\n\nThis change does not affect the app. Emotiona stays at ${current.version}.\n`;
 }
 
 function run(args: string[]): void {
@@ -156,18 +174,19 @@ function run(args: string[]): void {
     return;
   }
 
-  const [historyPath, target, kind, dir] = parameters;
-  const historyOnly = command === 'validate' || command === 'summary';
-  if ((!historyOnly && command !== 'stamp' && command !== 'verify') ||
-      parameters.length !== (historyOnly ? 3 : 4) || !isSha(target) || (kind !== 'preview' && kind !== 'release')) {
-    throw new Error('Usage: stamp.ts <validate|summary|stamp|verify> <history.json> <sha> <preview|release> [release directory], or stamp.ts digest <binary> <web directory>');
+  const [historyPath, target, kind, last] = parameters;
+  if (!['validate', 'summary', 'stamp', 'verify'].includes(command) ||
+      parameters.length !== (command === 'validate' ? 3 : 4) || !isSha(target) || (kind !== 'preview' && kind !== 'release') ||
+      (command === 'summary' && !isVersionState(last))) {
+    throw new Error('Usage: stamp.ts validate <history.json> <sha> <preview|release>, stamp.ts summary <history.json> <sha> <preview|release> <off|counted|uncounted>, stamp.ts <stamp|verify> <history.json> <sha> <preview|release> <release directory>, or stamp.ts digest <binary> <web directory>');
+  }
+  if (command === 'summary') {
+    process.stdout.write(summary(parseHistory(historyPath), target, kind, last));
+    return;
   }
   const history = historyFrom(parseHistory(historyPath), target, kind);
   if (command === 'validate') return;
-  if (command === 'summary') {
-    process.stdout.write(summary(history, kind));
-    return;
-  }
+  const dir = last;
 
   if (!regularBytes(join(dir, 'release.txt')).equals(Buffer.from(`${target}\n`))) {
     throw new Error('release.txt does not match the build SHA');

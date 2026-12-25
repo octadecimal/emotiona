@@ -126,6 +126,44 @@ test('required check accepts skipped Rust on a push only when it confirmed the s
   }
 });
 
+test('required check wants a release from a counted push and none from an uncounted one', () => {
+  const push = (release, state, rustConfirmed = false) => checkJobs(
+    'false', 'regular', 'success', 'success', 'skipped', 'success', 'success', 'success', release, 'skipped',
+    rustConfirmed ? 'false' : 'true', 'true', 'true', 'push', rustConfirmed, state,
+  );
+  for (const state of ['off', 'counted']) {
+    push('success', state);
+    for (const release of ['skipped', 'failure', 'cancelled', undefined]) {
+      assert.throws(() => push(release, state), /Required CI jobs/, `${state} ${release}`);
+    }
+  }
+  push('skipped', 'uncounted');
+  push('skipped', 'uncounted', true);
+  for (const release of ['success', 'failure', 'cancelled', undefined]) {
+    assert.throws(() => push(release, 'uncounted'), /Required CI jobs/, `uncounted ${release}`);
+  }
+  for (const state of ['', 'on', null]) assert.throws(() => push('success', state), /Required CI jobs/, `state ${state}`);
+
+  // A counted push never takes the short path. Without the rule, documents still do.
+  const documents = (event, state) => checkJobs(
+    'true', 'none', 'success', 'skipped', 'skipped', 'skipped', 'skipped', 'skipped', 'skipped', 'skipped', 'false', 'false', 'false', event, false, state,
+  );
+  documents('push', 'off');
+  documents('push', 'uncounted');
+  documents('pull_request', 'uncounted');
+  assert.throws(() => documents('push', 'counted'), /Required CI jobs/);
+
+  // A pull request rehearses the release whether or not it will count.
+  const pull = (release, preview, releaseChanged, state) => checkJobs(
+    'false', 'regular', 'success', 'success', 'skipped', 'success', 'skipped', 'success', release, preview, 'false', 'false', releaseChanged, 'pull_request', false, state,
+  );
+  for (const state of ['off', 'counted', 'uncounted']) {
+    pull('success', 'skipped', 'true', state);
+    pull('skipped', 'success', 'false', state);
+    assert.throws(() => pull('skipped', 'skipped', 'true', state), /Required CI jobs/, state);
+  }
+});
+
 test('required check enforces release and release_studio_preview mutual exclusivity', () => {
   for (const args of [
     // docs_only=true requires both release jobs to be skipped
@@ -171,7 +209,7 @@ test('ci.yml workflow contract keeps release clean from source and isolates rele
   assert.doesNotMatch(release, /--studio-only/);
   assert.match(
     release,
-    /if:\s*\$\{\{\s*!cancelled\(\)\s*&&\s*needs\.hygiene\.result == 'success'\s*&&\s*needs\.hygiene\.outputs\.docs_only == 'false'\s*&&\s*\(github\.event_name != 'pull_request'\s*\|\|\s*needs\.hygiene\.outputs\.rust_changed != 'false'\s*\|\|\s*needs\.hygiene\.outputs\.release_changed != 'false'\)\s*\}\}/,
+    /if:\s*\$\{\{\s*!cancelled\(\)\s*&&\s*needs\.hygiene\.result == 'success'\s*&&\s*needs\.hygiene\.outputs\.docs_only == 'false'\s*&&\s*\(github\.event_name != 'pull_request'\s*&&\s*needs\.hygiene\.outputs\.version_state != 'uncounted'\s*\|\|\s*github\.event_name == 'pull_request'\s*&&\s*\(needs\.hygiene\.outputs\.rust_changed != 'false'\s*\|\|\s*needs\.hygiene\.outputs\.release_changed != 'false'\)\)\s*\}\}/,
   );
   assert.match(release, /uses:\s*actions\/upload-artifact@/);
 
@@ -206,6 +244,8 @@ test('ci.yml workflow contract keeps release clean from source and isolates rele
   assert.deepEqual(workflow.match(/^    environment:.*$/gm), ['    environment: dev']);
   assert.match(deploy, /^    needs:\s*\[check,\s*release\]$/m);
   assert.doesNotMatch(deploy, /\brelease_studio_preview\b/);
+  // An uncounted push skips release, so this also keeps it from deploying.
+  assert.match(deploy, /needs\.release\.result == 'success'/);
 });
 
 test('ci.yml gives hygiene and check the same deployment switch and the read access to confirm a Rust skip', () => {
@@ -226,7 +266,9 @@ test('ci.yml gives hygiene and check the same deployment switch and the read acc
   assert.match(check, /^          DEPLOY_ENABLED: \*deploy-enabled$/m);
   assert.match(hygiene, /^      rust_reference: \$\{\{ steps\.changes\.outputs\.rust_reference \}\}$/m);
   assert.match(check, /^          RUST_REFERENCE: \$\{\{ needs\.hygiene\.outputs\.rust_reference \}\}$/m);
-  assert.match(check, /"\$GITHUB_EVENT_NAME" "\$RUST_REFERENCE"$/m);
+  assert.match(hygiene, /^      version_state: \$\{\{ steps\.changes\.outputs\.version_state \}\}$/m);
+  assert.match(check, /^          VERSION_STATE: \$\{\{ needs\.hygiene\.outputs\.version_state \}\}$/m);
+  assert.match(check, /"\$GITHUB_EVENT_NAME" "\$RUST_REFERENCE" "\$VERSION_STATE"$/m);
 });
 
 test('ci.yml runs, names and verifies exactly the browser shards that the guard expects', () => {

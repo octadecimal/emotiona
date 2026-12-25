@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Smoke-test an extracted release by running its binary with production-like
 # settings and checking health, the signed-out sign-in page, sign-in, the
-# signed-in index page, a plan request and shutdown.
+# signed-in index page, the changelog, a plan request and shutdown.
 # Usage: smoke.sh <extracted-dir> <sha>
 set -euo pipefail
 
@@ -74,16 +74,29 @@ printf '%s\n' "$sha" | cmp -s - "$dir/release.txt" || fail "release.txt does not
 [[ -f "$dir/web/sign-in.html" ]] || fail "web/sign-in.html is missing"
 [[ -f "$dir/web/verify.html" ]] || fail "web/verify.html is missing"
 [[ -f "$dir/web/.vite/manifest.json" ]] || fail "web/.vite/manifest.json is missing"
+[[ -f "$dir/web/.vite/release-history.json" ]] || fail "web/.vite/release-history.json is missing"
 if [[ -n "$(find "$dir" -type l -print -quit)" ]]; then
   fail "release contains a symlink: $(find "$dir" -type l -print -quit)"
 fi
-ok "release.txt, binary, web/index.html, web/sign-in.html, web/verify.html, web/.vite/manifest.json, no symlinks"
+ok "release.txt, binary, web/index.html, web/sign-in.html, web/verify.html, web/.vite manifest and history, no symlinks"
+
+# The service serves its changelog only from an activated release, so lay out the
+# folders as deploy/vps/activate-release.sh does and run the release from there.
+check "release folder"
+root="$tmp/root"
+release_id="$sha-1"
+mkdir -p "$root/releases"
+cp -R "$dir" "$root/releases/$release_id"
+ln -s "releases/$release_id" "$root/current"
+printf '%s\n' "$release_id" >"$root/ready-release"
+current="$root/current"
+ok "current points to releases/$release_id"
 
 check "create root account"
 mkdir "$tmp/data"
 printf 'test\n' | env -i PATH="$PATH" \
   EMOTIONA_DATA_DIR="$tmp/data" \
-  "$dir/bin/emotiona-api" create-root smoke-root 2>"$tmp/create-root.log" ||
+  "$current/bin/emotiona-api" create-root smoke-root 2>"$tmp/create-root.log" ||
   fail "create-root failed: $(cat "$tmp/create-root.log")"
 ok "created smoke-root"
 
@@ -91,11 +104,11 @@ check "start service"
 env -i PATH="$PATH" \
   EMOTIONA_ADDR=127.0.0.1:0 \
   EMOTIONA_DATA_DIR="$tmp/data" \
-  EMOTIONA_STATIC_DIR="$dir/web" \
+  EMOTIONA_STATIC_DIR="$current/web" \
   EMOTIONA_RELEASE="$sha" \
   EMOTIONA_MAX_RUNS=1 \
   EMOTIONA_DRAIN_SECONDS=10 \
-  "$dir/bin/emotiona-api" 2>"$log" &
+  "$current/bin/emotiona-api" 2>"$log" &
 pid=$!
 
 addr=""
@@ -134,6 +147,29 @@ cmp -s "$tmp/verify.body" "$dir/web/verify.html" || fail "signed-out GET /verify
 cache="$(header_value "$tmp/verify.headers" cache-control)"
 [[ "$cache" == no-cache ]] || fail "Cache-Control on signed-out /verify is '$cache', expected 'no-cache'"
 ok "200, same bytes as web/verify.html, Cache-Control: no-cache"
+
+check "signed-out changelog"
+status="$(get /api/changelog "$tmp/changelog.anon.body" "$tmp/changelog.anon.headers")"
+[[ "$status" == 401 ]] || fail "GET /api/changelog without a session returned $status, expected 401"
+ok "401 without a session"
+
+# The service answers 503 when the newest entry is not the release it runs. No
+# deploy check reads this route, so a mismatch would otherwise reach the site.
+smoke_changelog() {
+  check "changelog"
+  status="$(curl --max-time 10 --silent --show-error -o "$tmp/changelog.body" -D "$tmp/changelog.headers" \
+    -w '%{http_code}' -H "Cookie: $1" "http://$addr/api/changelog")"
+  [[ "$status" == 200 ]] || fail "GET /api/changelog returned $status, expected 200: $(cat "$tmp/changelog.body")"
+  cmp -s "$tmp/changelog.body" "$dir/web/.vite/release-history.json" ||
+    fail "GET /api/changelog is not byte-identical to web/.vite/release-history.json"
+  python3 -I - "$tmp/changelog.body" "$sha" <<'PYEOF' || fail "the newest changelog entry is not release $sha"
+import json, sys
+with open(sys.argv[1], encoding="utf-8") as f:
+    entries = json.load(f)["entries"]
+sys.exit(0 if entries and entries[0]["sha"] == sys.argv[2] else 1)
+PYEOF
+  ok "200, same bytes as the packaged history, newest entry is $sha"
+}
 
 # The plan request needs a session: the unauthenticated request must get 401,
 # then the smoke signs in as smoke-root and repeats it with the session cookie
@@ -185,6 +221,8 @@ PYEOF
   cache="$(header_value "$tmp/index.headers" cache-control)"
   [[ "$cache" == no-cache ]] || fail "Cache-Control on signed-in / is '$cache', expected 'no-cache'"
   ok "signed-in / is web/index.html with Cache-Control: no-cache"
+
+  smoke_changelog "$cookie"
 
   status="$(curl --max-time 10 --silent --show-error -o "$tmp/plan.body" -D "$tmp/plan.headers" \
     -w '%{http_code}' -X POST -H 'Content-Type: application/json' \

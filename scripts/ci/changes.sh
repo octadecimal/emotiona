@@ -6,6 +6,7 @@ set -euo pipefail
 #   bash scripts/ci/changes.sh confirm-rust-skip SHA   Succeed only when this push may skip the
 #                                                      Rust checks because SHA passed them.
 
+here="$(dirname "${BASH_SOURCE[0]}")"
 base_sha="${BASE_SHA-}"
 if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
   # The event base may be stale; the pinned test merge records the actual base.
@@ -128,7 +129,7 @@ rust_matches_passing_release() {
     return 1
   fi
   # Require the printed run ID as well as the exit status.
-  if ! run_id=$(node "$(dirname "${BASH_SOURCE[0]}")/passing-run.mjs" "$reference") || [[ ! "$run_id" =~ ^[1-9][0-9]*$ ]]; then
+  if ! run_id=$(node "$here/passing-run.mjs" "$reference") || [[ ! "$run_id" =~ ^[1-9][0-9]*$ ]]; then
     printf 'Cannot confirm that %s passed CI on main; the Rust checks are needed.\n' "$reference" >&2
     return 1
   fi
@@ -147,6 +148,31 @@ if [[ "$GITHUB_EVENT_NAME" == pull_request || "$GITHUB_EVENT_NAME" == push ]]; t
   fi
 fi
 
+# Whether this commit gets a version and a release (scripts/release/rule.ts). A pull
+# request's test merge is judged too, for its summary. "off" means that there is no
+# rule file, so every path below works without the rule.
+version_state=$(node "$here/../release/rule.ts" state HEAD)
+case "$version_state" in
+  off | uncounted) ;;
+  # A counted push builds and deploys a release, so it never takes the short path.
+  counted) [[ "$GITHUB_EVENT_NAME" == pull_request ]] || docs_only=false ;;
+  *) echo "Unexpected version state '$version_state'." >&2; exit 1 ;;
+esac
+
+# With a rule file here, a change that can alter the runtime package list needs the
+# check in scripts/release/runtime-packages.ts.
+packages_changed=false
+if [[ -e apps/emotiona/release-rule.json ]]; then
+  packages_status=0
+  git diff --quiet --no-renames "$base_sha" HEAD -- pnpm-lock.yaml pnpm-workspace.yaml \
+    ':(glob)**/package.json' ':(glob)**/runtime-packages.json' || packages_status=$?
+  case "$packages_status" in
+    0) ;;
+    1) packages_changed=true ;;
+    *) echo "Unable to determine whether packages changed (git diff status $packages_status)." >&2; exit "$packages_status" ;;
+  esac
+fi
+
 # On main pushes with deploy enabled, read the live release once. Docs-only pushes
 # and the Rust checks are both compared with it.
 live_sha=""
@@ -163,8 +189,12 @@ if [[ "$GITHUB_EVENT_NAME" == push && "${GITHUB_REF:-}" == refs/heads/main && "$
   if [[ $health_rc -eq 0 && $health_body =~ $health_pattern ]]; then
     live_sha="${BASH_REMATCH[1]}"
     # Do not let a docs-only push skip CI/deploy while undeployed non-docs changes
-    # exist since the live release.
-    if [[ "$docs_only" != true ]]; then
+    # exist since the live release. An uncounted push has no release to deploy, so
+    # it only warns, and documents keep the short path.
+    if [[ "$version_state" == uncounted ]]; then
+      node "$here/undeployed.mjs" "$live_sha" ||
+        echo '::warning::Cannot tell whether an earlier app change is still waiting to deploy.' >&2
+    elif [[ "$docs_only" != true ]]; then
       :
     elif git merge-base --is-ancestor "$live_sha" HEAD 2>/dev/null; then
       if ! is_docs_only_diff "$live_sha"; then
@@ -177,6 +207,8 @@ if [[ "$GITHUB_EVENT_NAME" == push && "${GITHUB_REF:-}" == refs/heads/main && "$
       printf '::warning::Live release %s is not in the history of HEAD; running full CI to avoid masking an undeployed change.\n' "$live_sha" >&2
       docs_only=false
     fi
+  elif [[ "$version_state" == uncounted ]]; then
+    printf '::warning::Cannot read the live release from %s/api/health, or tell whether an earlier app change is still waiting to deploy.\n' "${PUBLIC_URL:-<unset>}" >&2
   else
     printf '::warning::Cannot read the live release from %s/api/health; running full CI to avoid masking an undeployed change.\n' "${PUBLIC_URL:-<unset>}" >&2
     docs_only=false
@@ -196,5 +228,6 @@ elif [[ -n "$live_sha" ]] && rust_matches_passing_release "$live_sha"; then
   rust_changed=false
   rust_reference="$live_sha"
 fi
-printf 'base_sha=%s\ndocs_only=%s\nrust_changed=%s\ndeploy_changed=%s\nrelease_changed=%s\nrust_reference=%s\n' \
-  "$base_sha" "$docs_only" "$rust_changed" "$deploy_changed" "$release_changed" "$rust_reference" >> "$GITHUB_OUTPUT"
+printf 'base_sha=%s\ndocs_only=%s\nrust_changed=%s\ndeploy_changed=%s\nrelease_changed=%s\nrust_reference=%s\nversion_state=%s\npackages_changed=%s\n' \
+  "$base_sha" "$docs_only" "$rust_changed" "$deploy_changed" "$release_changed" "$rust_reference" \
+  "$version_state" "$packages_changed" >> "$GITHUB_OUTPUT"

@@ -77,9 +77,26 @@ test('publishes one inert signed-in stamp, identical to the private JSON and bou
   rejected(/already contains/, 'verify', ...args('preview'), dir);
 });
 
+test('says that an uncounted change adds no version and names the current one', (t) => {
+  const preview = fixture(t);
+  assert.equal(success('summary', ...preview.args('preview'), 'uncounted'),
+    '## No new version\n\nThis change does not affect the app. Emotiona stays at 0.0.0.');
+  // On main the history of an uncounted commit starts with an earlier one.
+  const main = fixture(t, newer);
+  assert.equal(success('summary', ...main.args(), 'uncounted'),
+    '## No new version\n\nThis change does not affect the app. Emotiona stays at 0.0.1.');
+  for (const command of ['validate', 'stamp', 'verify']) {
+    rejected(/History head does not match/, command, ...main.args(), ...(command === 'validate' ? [] : [main.dir]));
+  }
+  for (const state of ['off', 'counted']) rejected(/History head does not match/, 'summary', ...main.args(), state);
+  rejected(/gives a version to a commit that does not count/, 'summary', ...preview.args(), 'uncounted');
+  for (const state of [[], [''], ['other']]) rejected(/Usage/, 'summary', ...preview.args(), ...state);
+});
+
 test('shows the predicted version and changes in the summary without interpreting markup', (t) => {
   const { args } = fixture(t);
-  const markdown = success('summary', ...args('preview'));
+  const markdown = success('summary', ...args('preview'), 'off');
+  assert.equal(success('summary', ...args('preview'), 'counted'), markdown);
   assert.match(markdown, /^## Predicted version 0\.0\.1\n\n<pre>/);
   assert.doesNotMatch(markdown, /alert\(1\)|@org|<script>|\]\(https:/i);
   const block = markdown.match(/<pre>([\s\S]+)<\/pre>$/)?.[1];
