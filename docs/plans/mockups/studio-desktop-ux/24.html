@@ -741,10 +741,22 @@
         background: var(--action-soft);
         color: var(--action);
       }
+      .st > span {
+        flex: none;
+      }
       .st small {
+        min-width: 0;
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
+      }
+      .st.cur.lock {
+        color: var(--fg);
+      }
+      .st.cur.lock i {
+        border-style: solid;
+        border-color: var(--action);
+        color: var(--action);
       }
       .st small.warn {
         color: var(--warning);
@@ -934,6 +946,91 @@
         gap: 8px;
         padding: 8px 16px 16px;
       }
+
+      /* Loading rows and the confirmation, as Studio draws them today */
+      .skel {
+        padding: 0 16px;
+      }
+      .skel p {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        height: 40px;
+        border-top: 1px solid var(--line);
+      }
+      .skel p:first-child {
+        border-top: 0;
+      }
+      .skel i {
+        height: 10px;
+        border-radius: 4px;
+        background: var(--raised);
+      }
+      .skel b {
+        flex: 1;
+      }
+      .scrim {
+        position: absolute;
+        z-index: 9;
+        inset: 52px 0 0;
+        background: rgba(5, 8, 13, 0.62);
+      }
+      .dialog {
+        position: absolute;
+        z-index: 10;
+        top: 50%;
+        left: 50%;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        width: 424px;
+        padding: 16px;
+        border: 1px solid var(--strong);
+        border-radius: 12px;
+        background: var(--card);
+        box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5);
+        translate: -50% -50%;
+      }
+      .dialog h2 {
+        font-size: 15px;
+      }
+      .dialog p {
+        color: var(--secondary);
+      }
+      .dialog div {
+        display: flex;
+        justify-content: flex-end;
+        gap: 10px;
+        margin-top: 8px;
+      }
+      .button.danger {
+        border: 1px solid var(--danger);
+        color: var(--danger);
+        font-weight: 700;
+      }
+      .phone .dialog {
+        top: auto;
+        bottom: 0;
+        left: 0;
+        gap: 14px;
+        width: 100%;
+        padding: 8px 16px 24px;
+        border-width: 1px 0 0;
+        border-radius: 20px 20px 0 0;
+        translate: none;
+      }
+      .phone .dialog::before {
+        content: "";
+        align-self: center;
+        width: 36px;
+        height: 4px;
+        margin-bottom: 2px;
+        border-radius: 2px;
+        background: var(--strong);
+      }
+      .phone .dialog div {
+        flex-direction: column-reverse;
+      }
     </style>
   </head>
   <body>
@@ -1096,27 +1193,41 @@
                 item[3] && type === "kid"
                   ? `<div class="eyebrow">${item[3]}</div>`
                   : "";
-              return `${head}<button type="button" class="${type} ${cur && type === "kid" ? "cur" : ""} ${lock ? "lock" : ""}" data-section="${esc(item[0])}" ${cur ? 'aria-current="page"' : ""} ${lock ? `aria-disabled="true" aria-description="${LOCKED}"` : ""}>${esc(item[1])}${lock ? icon("lock", 12) : ""}</button>`;
+              return `${head}<button type="button" class="${type} ${cur && type === "kid" ? "cur" : ""} ${lock ? "lock" : ""}" data-section="${esc(item[0])}" ${cur ? 'aria-current="page"' : ""} ${lock ? 'aria-disabled="true" aria-describedby="lock-why"' : ""}>${esc(item[1])}${lock ? icon("lock", 12) : ""}</button>`;
             })
             .join("");
+        // The open stage drops its note and text, but keeps "optional" and its lock reason.
+        const visible = (id, cur) => {
+          const { mark: kind, note, detail } = v.marks[id];
+          if (kind === "lock") return { says: 'aria-describedby="lock-why"' };
+          if (cur)
+            return note === "optional"
+              ? { shown: note, says: 'aria-description="Optional"' }
+              : { says: "" };
+          return {
+            shown: note,
+            says: detail ? `aria-description="${esc(detail)}"` : "",
+          };
+        };
         const stage = (id, i) => {
-          const { mark: kind = "", note, tone = "", detail } = v.marks[id];
+          const { mark: kind = "", tone = "" } = v.marks[id];
           const cur = current(id);
           const badge = { done: "tick", dash: "dash", lock: "lock" }[kind];
+          const { shown, says } = visible(id, cur);
           const text = v.slim
             ? ""
-            : `<span>${names[id]}</span>${!cur && note ? `<small class="${tone}" aria-hidden="true">${esc(note)}</small>` : ""}`;
+            : `<span>${names[id]}</span>${shown ? `<small class="${tone}" aria-hidden="true">${esc(shown)}</small>` : ""}`;
           const kids =
             cur && !v.slim && sections[id]
               ? `<div class="kids" role="group" aria-label="${sections[id].label}">${sectionButtons(id, "kid")}</div>`
               : "";
-          return `<button type="button" class="st ${cur ? "cur" : kind}" data-stage="${id}" ${v.slim ? `aria-label="${names[id]}"` : ""} ${cur ? 'aria-current="page"' : detail ? `aria-description="${esc(detail)}"` : ""}><i aria-hidden="true">${badge && !cur ? icon(badge) : i + 1}</i>${text}</button>${kids}`;
+          return `<button type="button" class="st ${cur ? "cur" : ""} ${cur && kind !== "lock" ? "" : kind}" data-stage="${id}" ${v.slim ? `aria-label="${names[id]}"` : ""} ${cur ? 'aria-current="page"' : ""} ${says}><i aria-hidden="true">${badge && !cur ? icon(badge) : i + 1}</i>${text}</button>${kids}`;
         };
         const tab = (id) => {
-          const { mark: kind = "", detail } = v.marks[id];
+          const { mark: kind = "" } = v.marks[id];
           const cur = current(id);
           const badge = cur ? "" : { done: "tick", dash: "dash" }[kind];
-          return `<button type="button" class="${cur ? "cur" : kind === "lock" ? "lock" : ""}" data-stage="${id}" ${cur ? 'aria-current="page"' : detail ? `aria-description="${esc(detail)}"` : ""}>${icon(id, 18)}${badge ? `<em class="${kind}" aria-hidden="true">${icon(badge, 10, 3.4)}</em>` : ""}<span>${names[id]}</span></button>`;
+          return `<button type="button" class="${cur ? "cur" : ""} ${kind === "lock" ? "lock" : ""}" data-stage="${id}" ${cur ? 'aria-current="page"' : ""} ${visible(id, cur).says}>${icon(id, 18)}${badge ? `<em class="${kind}" aria-hidden="true">${icon(badge, 10, 3.4)}</em>` : ""}<span>${names[id]}</span></button>`;
         };
         const notice = v.notice
           ? `<div class="notice"><span class="state">${icon("warn")}</span><p role="status">${esc(v.notice)}</p>${v.noticeActions ?? '<button type="button" class="button" data-act="dismiss">Dismiss</button>'}</div>`
@@ -1131,8 +1242,9 @@
         const main = `<main class="main"><div class="head"><h1 tabindex="-1">${esc(v.title)}</h1>${phone || v.home ? "" : primary}</div>${notice}<div class="work">${v.content}</div></main>`;
         if (v.home)
           return `<header class="${phone ? "ptop" : "top"}"><span class="brand">${mark}${phone ? "" : "Emotiona"}</span><span class="sp"></span><span class="avatar">D</span></header>${main}${toast}`;
+        const why = `<span id="lock-why" hidden>${LOCKED}</span>`;
         if (phone)
-          return `<header class="ptop"><span class="brand">${mark}</span><div class="ptitle">${v.name ?? "Orchard Free Spins"}<small ${quiet ? 'style="color: var(--muted)"' : ""}>${v.save}</small></div><button type="button" class="button icon" aria-label="Jump to" data-act="jump">${icon("search", 18)}</button><button type="button" class="button icon" aria-label="Playtest" data-act="playtest" aria-pressed="${Boolean(v.playtest)}">${play(16)}</button><button type="button" class="button icon" aria-label="More" data-act="more">${icon("more", 18)}</button></header>
+          return `${why}<header class="ptop"><span class="brand">${mark}</span><div class="ptitle">${v.name ?? "Orchard Free Spins"}<small ${quiet ? 'style="color: var(--muted)"' : ""}>${v.save}</small></div><button type="button" class="button icon" aria-label="Jump to" data-act="jump">${icon("search", 18)}</button><button type="button" class="button icon" aria-label="Playtest" data-act="playtest" aria-pressed="${Boolean(v.playtest)}">${play(16)}</button><button type="button" class="button icon" aria-label="More" data-act="more">${icon("more", 18)}</button></header>
       ${sections[v.stage] && !v.playtest ? `<nav class="strip" aria-label="${sections[v.stage].label}">${sectionButtons(v.stage, "pill")}</nav>` : ""}
       ${main}${primary ? `<div class="dock">${primary}</div>` : ""}
       <nav class="bnav" aria-label="Studio stages">${order.map(tab).join("")}</nav>${toast}`;
@@ -1140,7 +1252,7 @@
           [v.slim ? "RTP" : "Target RTP", "96%"],
           [v.slim ? "Hit" : "Hit rate", "35%"],
         ];
-        return `<header class="top"><span class="brand">${mark}Emotiona</span><span class="sep"></span><button type="button" class="button" data-act="more">${v.name ?? "Orchard Free Spins"} ${icon("down")}</button><span class="chip" ${quiet ? 'style="background: var(--raised); color: var(--secondary)"' : ""}>${v.save}</span><span class="sp"></span><button type="button" class="button jump" data-act="jump">${icon("search", 16)} Jump to <span class="key">Ctrl K</span></button><button type="button" class="button icon" aria-label="Undo" data-act="undo" ${v.undo ? "" : "disabled"}>${icon("undo", 18)}</button><button type="button" class="button icon" aria-label="Redo" data-act="redo" ${v.redo ? "" : "disabled"}>${icon("redo", 18)}</button><button type="button" class="button outline" data-act="playtest" aria-pressed="${Boolean(v.playtest)}">${play()} Playtest</button><button type="button" class="button icon" aria-label="Help" data-act="help" data-own="24a">${icon("help", 18)}</button><span class="avatar">D</span></header>
+        return `${why}<header class="top"><span class="brand">${mark}Emotiona</span><span class="sep"></span><button type="button" class="button" data-act="more">${v.name ?? "Orchard Free Spins"} ${icon("down")}</button><span class="chip" ${quiet ? 'style="background: var(--raised); color: var(--secondary)"' : ""}>${v.save}</span><span class="sp"></span><button type="button" class="button jump" data-act="jump">${icon("search", 16)} Jump to <span class="key">Ctrl K</span></button><button type="button" class="button icon" aria-label="Undo" data-act="undo" ${v.undo ? "" : "disabled"}>${icon("undo", 18)}</button><button type="button" class="button icon" aria-label="Redo" data-act="redo" ${v.redo ? "" : "disabled"}>${icon("redo", 18)}</button><button type="button" class="button outline" data-act="playtest" aria-pressed="${Boolean(v.playtest)}">${play()} Playtest</button><button type="button" class="button icon" aria-label="Help" data-act="help" data-own="24a">${icon("help", 18)}</button><span class="avatar">D</span></header>
       <div class="body"><div class="rail ${v.slim ? "slim" : ""}">${v.slim ? "" : '<div class="eyebrow">Workflow</div>'}<nav aria-label="Studio stages" class="stages">${order.map(stage).join("")}</nav><div class="tool"></div><button type="button" class="st ${v.playtest ? "cur" : ""}" data-act="playtest" ${v.slim ? 'aria-label="Playtest"' : ""} aria-pressed="${Boolean(v.playtest)}"><i class="${v.playtest ? "" : "plain"}" aria-hidden="true">${play(12)}</i>${v.slim ? "" : '<span>Playtest</span><small aria-hidden="true"><span class="key">P</span></small>'}</button>
       <div class="foot" data-own="13"><dl>${figures.map(([name, value]) => `<div><dt>${name}</dt><dd>${value}</dd></div>`).join("")}</dl><button type="button" class="button icon" data-act="slim" aria-label="${v.slim ? "Expand" : "Collapse"} rail" aria-expanded="${!v.slim}">${icon("panel")}</button></div></div>
       ${main}<aside class="insp" aria-label="Inspector"><div class="insp-head"><b>Inspector</b></div><div class="insp-body">${v.inspector ?? ""}</div></aside></div>${toast}`;
@@ -1155,13 +1267,11 @@
           return;
         const slim = Boolean(target.closest(".slim"));
         const id = target.dataset.stage;
-        let text = target.getAttribute("aria-description");
-        if (!text && slim)
-          text = target.matches(".cur")
-            ? "current"
-            : id
-              ? "ready"
-              : "rail tool";
+        let text = target.hasAttribute("aria-describedby")
+          ? LOCKED
+          : target.getAttribute("aria-description");
+        if (slim && target.matches(".cur")) text = "current";
+        if (!text && slim) text = id ? "ready" : "rail tool";
         if (!text) return;
         const box = frame.getBoundingClientRect();
         const at = target.getBoundingClientRect();
@@ -1195,6 +1305,8 @@
       let tour = false;
       let notice = "";
       let toast = "";
+      // The game or template waiting on "Discard unsaved changes?".
+      let asking = null;
       let tokens = 0;
       let pushed = false;
       let log = [];
@@ -1294,12 +1406,11 @@
           open.sec[next] = sections[next].open;
           notice = LOCKED;
         }
-        const from = open.stage;
+        // Every ordinary way into Export starts on Readiness.
+        if (next === "export" && open.stage !== "export")
+          open.sec.export = "Readiness";
         open.stage = next;
         push();
-        // Export starts on Readiness again each time it is left, as today.
-        if (from === "export" && next !== "export")
-          open.sec.export = "Readiness";
       }
       function goSection(id, stage = open.stage) {
         if (pending) return;
@@ -1313,6 +1424,7 @@
         const word = to < at ? "Back" : "Forward";
         notice = "";
         toast = "";
+        asking = null;
         if (tour) {
           tour = false;
           note("Stayed", `${word} ended the tour. Both entries are unchanged`);
@@ -1339,12 +1451,9 @@
           }
           const moved =
             open.stage !== goal.stage || open.sec[goal.stage] !== goal.section;
-          const from = open.stage;
           at = to;
           open.stage = goal.stage;
           if (goal.section) open.sec[goal.stage] = goal.section;
-          if (from === "export" && goal.stage !== "export")
-            open.sec.export = "Readiness";
           if (moved) playtest = false;
           surface = "draft";
           note("Restored", `${word}: ${place(open)}, nothing reloaded`);
@@ -1454,6 +1563,26 @@
             push();
           },
         ],
+        behind: [
+          "Home, with unsaved edits open behind it",
+          () => {
+            begin("7c1e", "ready");
+            steps(["game", "Reels"]);
+            open.dirty = true;
+            at = 0;
+            surface = "home";
+          },
+        ],
+        draftBehind: [
+          "Home, with an unsaved draft open behind it",
+          () => {
+            begin(null, "none");
+            steps(["game", "Symbols"]);
+            open.dirty = true;
+            at = 0;
+            surface = "home";
+          },
+        ],
         closed: [
           "Closed the game",
           () => {
@@ -1500,7 +1629,7 @@
       function load() {
         log = [];
         notice = toast = "";
-        pending = null;
+        pending = asking = null;
         tour = playtest = false;
         cases[id][1]();
         if (!log.length) note("Start", cases[id][0]);
@@ -1513,14 +1642,16 @@
       };
       function content() {
         if (surface === "home")
-          return `<section class="panel"><h2>Saved games</h2><div class="games">${Object.entries(
+          return `${open && !open.game ? '<div><button type="button" class="button outline" data-act="reopen">Reopen draft</button></div>' : ""}<section class="panel"><h2>Saved games</h2><div class="games">${Object.entries(
             library,
           )
             .map(
               ([game, name]) =>
                 `<button type="button" class="button outline" data-game="${game}">${name}</button>`,
             )
-            .join("")}</div></section>`;
+            .join(
+              "",
+            )}</div></section><section class="panel"><h2>Start from a template</h2><div class="games"><button type="button" class="button outline" data-game="new">Start 5×3 Lines</button></div></section>`;
         const link = editorLinks[`${open.stage}/${open.sec[open.stage]}`];
         const here = pending && open.stage === "game";
         const acts = here
@@ -1528,6 +1659,11 @@
           : link && !pending
             ? `<button type="button" class="button outline" data-act="link">${link[0]}</button>`
             : "";
+        const linked = sections[open.stage]?.items.find(
+          (item) => item[0] === open.sec[open.stage],
+        );
+        if (open.run === "checking" && linked?.[2] === "!" && !playtest)
+          return `<section class="panel" aria-busy="true"><span class="sr" role="status">Checking the result</span><div class="skel" aria-hidden="true">${[72, 54, 64, 48].map((w) => `<p><i style="width: 24px; height: 24px"></i><i style="width: ${w}%"></i><b></b><i style="width: 40px"></i></p>`).join("")}</div></section>`;
         return `<section class="panel"><h2>${playtest ? "Reels" : `${names[open.stage]} content`}</h2>${rows(
           [
             [
@@ -1584,7 +1720,10 @@
                   home: true,
                   title: "Your games",
                   content: content(),
-                })
+                }) +
+                (asking
+                  ? `<div class="scrim"></div><div class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="ask-title" aria-describedby="ask-text"><h2 id="ask-title">${open.game ? "Discard unsaved changes?" : "Discard session-only changes?"}</h2><p id="ask-text">Opening another game clears unsaved changes in this tab.</p><div><button type="button" class="button outline" data-act="cancel">Cancel</button><button type="button" class="button danger" data-act="replace">Discard and open</button></div></div>`
+                  : "")
               : shell({
                   width,
                   name: open.name,
@@ -1625,6 +1764,9 @@
                   inspector:
                     '<p class="small">The main area stands in for each section. This slice changes no layout.</p>',
                 }));
+        if (asking)
+          for (const part of frame.children)
+            part.inert = !part.matches(".dialog, .browser");
         $("case").value = id;
         for (const b of $("sizes").children)
           b.setAttribute("aria-pressed", b.dataset.size === size);
@@ -1690,6 +1832,34 @@
           render("h1");
         },
       };
+      function opened(game) {
+        asking = null;
+        act("Opened from Home", () => {
+          if (game === "new") {
+            draft(null, {}, "none");
+            open.name = "5×3 Lines";
+          } else draft(game, {}, "ready");
+          push();
+        });
+        frame.querySelector("h1").focus();
+      }
+      // The game is already open behind Home, so nothing loads.
+      function resume() {
+        act("Returned to the open draft", () => {
+          surface = "draft";
+          push();
+        });
+        frame.querySelector("h1").focus();
+      }
+      function cancel() {
+        const from = asking;
+        asking = null;
+        note("No entry", "Kept the open draft");
+        render(`[data-game="${from}"]`);
+      }
+      frame.addEventListener("keydown", (event) => {
+        if (asking && event.key === "Escape") cancel();
+      });
       frame.addEventListener("click", (event) => {
         const target = event.target.closest("button");
         if (!target) return;
@@ -1697,13 +1867,16 @@
         if (target.id === "back") return travel(at - 1);
         if (target.id === "forward") return travel(at + 1);
         if (target.id === "reload") return reload();
+        if (game && game === open?.game) return resume();
         if (game) {
-          act("Opened from Home", () => {
-            draft(game, {}, "ready");
-            push();
-          });
-          return frame.querySelector("h1").focus();
+          if (!open?.dirty && !pending) return opened(game);
+          asking = game;
+          note("No entry", "Asked before replacing the open draft");
+          return render('[data-act="cancel"]');
         }
+        if (what === "reopen") return resume();
+        if (what === "cancel") return cancel();
+        if (what === "replace") return opened(asking);
         if (stage) {
           const same = stage === open.stage && !playtest;
           act(same ? `${names[stage]} is already open` : "Stage", () =>

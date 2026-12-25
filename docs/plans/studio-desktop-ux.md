@@ -598,22 +598,22 @@ Choices, made Dec 24, 2026 under that delegation. They amend the [redesign’s D
 | --- | --- | --- |
 | Game | Passed, with no unapplied Game edit | Done: the game is valid |
 | Targets | Passed, with no unapplied Targets edit, and the active wager’s mix adds up | Done: the payout mix adds up |
-| Optimize | An “Apply candidate fit” step is in the active history, and the current game and mix equal one an Apply produced in this session | Done: candidate applied |
+| Optimize | An “Apply candidate fit” step is in the active history, and the current game, mix and feature targets equal one an Apply produced in this session | Done: candidate applied |
 | Generate | The selected result is verified, belongs to this draft, matches it and has no gaps | Done: the result matches this game |
 | Analyze, Export | Never | Locks and their reason stay as they are |
 
-When there is no tick, the badge keeps its number unless the table says dash, and the open rail shows a short note where “optional” sits:
+When there is no tick, the badge keeps its number unless the table says dash, and the open rail shows a short note where “optional” sits. The Targets rows apply once Targets is passed:
 
 | Situation | Note | Tooltip and description |
 | --- | --- | --- |
-| Unapplied edit in a passed stage | unapplied edit, amber | Not done: unapplied edit |
+| Unapplied edit, passed or not | unapplied edit, amber | Not done: unapplied edit |
 | Feature target above the overall RTP | needs attention, amber | Not done: the feature target is above the overall RTP |
 | Feature target, but no feature | needs attention, amber | Not done: the feature target has no feature |
 | The wager’s default mix can’t be built | needs attention, amber | Not done: this wager has no valid targets |
 | The mix throws, is unresolved or has no contribution | needs attention, amber | Not done: the payout mix does not add up |
 | Optimize, not passed | optional | Optional |
 | Optimize, passed without Apply, Apply undone, or reopened | optional, with a dash badge | Optional: no candidate applied in this session |
-| Optimize, game, mix or wager changed after Apply | optional, with a dash badge | Optional: changed after a candidate was applied |
+| Optimize, game, any target or wager changed after Apply | optional, with a dash badge | Optional: changed after a candidate was applied |
 | No result selected, once that is known | none | none |
 | Result, link or comparison still being checked | none | Checking the result |
 | Result belongs to another game | other game | Not done: this result belongs to another game |
@@ -624,6 +624,8 @@ When there is no tick, the badge keeps its number unless the table says dash, an
 
 For Generate, use the first row that applies. The words match the badges in Generate’s Saved results.
 
+The open stage shows its number and none of this, because its own page says it. Two things stay as they are today: Optimize keeps “optional” while it has no tick, and a locked stage keeps its reason.
+
 **Changes for members**
 
 Evidence:
@@ -631,19 +633,22 @@ Evidence:
 - Add an optional `evidence(draft)` to `StudioEditor` in [the registry types](../../apps/studio/src/model/registry.ts). It returns `{ done, note?, tone?, detail }` for the committed draft. Register it for Game and Targets in [production](../../apps/studio/src/studio/production.ts). A stage without it never ticks. Stop reading `issueCount` in [stage state](../../apps/studio/src/studio/shell/stage-state.ts), and leave it to the Issues badge.
 - Game’s evidence is the committed revision itself. `createStudioDraft` decodes every edit, and [decoding](../../apps/studio/src/model/lines-draft/decode.ts) already rejects invalid symbols, strips and rules and math that does not resolve, for the base game and every enabled wager. Add tests that prove those rejections instead of resolving again.
 - Targets’ evidence reuses `resolveActiveTargets`, `buildAllocationLedger`, `targetFeatures` and `featureContributionSummary`. Catch a throwing ledger. Move the `over` and no-feature tests out of [feature contributions](../../apps/studio/src/targets/feature-contributions.tsx) into one shared function, so the panel and the rail cannot disagree.
-- Stage state handles unapplied edits for all four stages, from `draft.pendingEditor()`. The tick goes as soon as the edit starts and returns on Discard, or on Apply if the evidence holds.
+- An unapplied edit marks only the stage `draft.pendingEditor()` names, whether or not that stage is passed. It never changes another stage’s mark, so Generate keeps its tick until the edit is applied. The owner’s tick goes as soon as the edit starts and returns on Discard, or on Apply if the evidence holds.
 - “Passed” means a later stage has been opened in this session, as `visited` records today, or a Generate tick has shown in this session. Once passed, a stage stays passed until the draft closes.
 - Compute the current identity once with `currentRunDraft` and share it between Optimize and Generate. Until it resolves for this exact revision, neither ticks: Generate says “Checking the result”, and Optimize says “Optional” with a dash once passed. If it cannot be resolved, Generate is “not confirmed” and Optimize loses its tick and says “Optional”.
-- For Optimize, have the [fit session](../../apps/studio/src/fit/fit-session.ts) keep the drafts its Applies produced, and compare their math hash and payout plan with the current ones. Theme and name edits therefore keep the tick. Undo removes it and Redo restores it.
+- For Optimize, have the [fit session](../../apps/studio/src/fit/fit-session.ts) keep the drafts its Applies produced, and compare their math hash, payout plan and active wager’s `roundTargets` with the current ones. `currentRunDraft` leaves out `roundTargets`, which hold the feature targets. Compare them for Optimize only, so Generate keeps agreeing with slice 28. Theme and name edits therefore keep the tick. Undo removes it and Redo restores it.
 - For Generate, require both payout plans to be known, as [the run comparison](../../apps/studio/src/runs/draft-notice.tsx) does. Remove the looser `identitiesMatch`, which passes when a plan is unknown.
-- A result belongs to a saved game when its history row’s `associatedGameId` is that game, which keeps Decision 5. Before the first save, and until those runs are linked, it belongs when the draft’s [own run list](../../apps/studio/src/runs/draft-runs.ts) holds it. Expose that as `has(id)`. With no history row, the link is unknown. A tour’s in-memory runs always belong to its sandbox.
+- A result belongs to a saved game when its history row’s `associatedGameId` is that game, which keeps Decision 5. Before the first save, and until those runs are linked, it belongs when the draft’s [own run list](../../apps/studio/src/runs/draft-runs.ts) holds it. A tour’s in-memory runs always belong to its sandbox.
+- Expose the run list as `has(id)`. Today a run leaves the list as soon as the server links it, before history reloads. Keep the IDs the server answered “linked” in a second set, and let `has` read both. Clear that set when the game is deleted or the draft is saved as another game. An ID the server refused is in neither.
+- Searches on a saved game never enter that list, so they depend on history. In the [selection provider](../../apps/studio/src/runs/selection.tsx), load history quietly when the selected run has no row, once per run, and expose whether that run’s link is still loading. It counts as loading from the moment the run is selected, so no frame says “not confirmed” first.
+- Read the link in this order: `has(id)` or a row for this game belongs, a row that is still loading is “Checking the result”, any other row says what it says, and a finished or failed load with no row is “not confirmed”. A quiet reload never takes away a link already known.
 
 Rail and phone bar:
 
-- Keep the number on the current stage, the current tick and lock drawings, the 20px badge and slice 13’s footer. The dash uses `StatusIcon`’s skipped glyph at 14px in `--color-muted`, inside the plain `--color-line-strong` ring.
-- Notes are 11px. Amber ones use `--color-warning`, the rest `--color-muted`. A note shortens with an ellipsis before the stage name does.
-- Show the tooltip on hover and keyboard focus whenever a stage has a description, with the rail open or collapsed. Collapsed keeps the stage name and its keys. With no description it says “current” or “ready”, as today.
-- Give every stage button that text as `aria-description`, in the rail and the phone bar. Button names stay as they are, because tests and tours find them by name. Hide the note from screen readers so it is not read twice. Locked stages keep `aria-describedby`.
+- Keep the number on the current stage, the current tick and lock drawings, the 20px badge and slice 13’s footer. For the dash, add a 14px `ShellDashIcon` with the path `M6 12h12` to `shell/icons.tsx`, in `--color-muted` inside the plain `--color-line-strong` ring. Do not nest `StatusIcon`, which draws its own 20px circle.
+- Notes are 11px. Amber ones use `--color-warning`, the rest `--color-muted`. Set `flex: none` on `.studio-shell-stage-label`, and `min-width: 0` with an ellipsis on `.studio-shell-stage-meta`, so the note shortens and the stage name never does.
+- Show the tooltip on hover and keyboard focus whenever a stage has a description, with the rail open or collapsed. Collapsed keeps the stage name and its keys, and says “current” for the open stage and “ready” with no description, as today.
+- Give stage buttons that text as `aria-description`, in the rail and the phone bar. Locked stages use only `aria-describedby`, as today, including while open. Button names stay as they are, because tests and tours find them by name. Hide the note from screen readers so it is not read twice.
 - On phones, replace the 6px dot with a 14px circle at the icon’s upper right: a tick in `--color-action-ink` on `--color-action`, or a dash in `--color-foreground` on `--color-line-strong`. Both have a 2px `--color-chrome` ring. Notes have no room there, so only the description carries them.
 - Marks change silently. Do not add a live region or an animation.
 - While Playtest is open no stage is current, so every stage shows its mark, as today.
@@ -651,8 +656,9 @@ Rail and phone bar:
 
 **Verify**
 
-- In `shell.test`, give the test registry injected evidence and selections. Cover every row of both tables, plus: a new game, defaults passed by a direct link to Generate, Discard and Apply, Undo and Redo across Apply, two Applies, a wager change and back, a theme edit after Apply, and a registry with no `evidence`. Assert no tick at every step while a comparison is unresolved.
-- Unit-test the shared Targets function and `has(id)` before and after linking.
+- In `shell.test`, give the test registry injected evidence and selections. Cover every row of both tables, plus: a new game, defaults passed by a direct link to Generate, Discard and Apply, Undo and Redo across Apply, two Applies, a wager change and back, a theme edit after Apply, a feature target changed after Apply, and a registry with no `evidence`. Open each stage in turn and check that its note and text go, except “optional” and the lock reason. Check that a locked button has one description. Assert no tick at every step while a comparison is unresolved.
+- Unit-test the shared Targets function, and `has(id)` before linking, after it, after a refusal, after a delete and after saving as another game.
+- In `selection.test`, delay and fail the history load for a first save, a new search on a saved game, and a run picked in Analyze or Export on an unsaved draft. Generate says “Checking the result” until the load ends, then the right state. It never says “not confirmed” in between.
 - In `studio-full-workflow`, go from defaults through Apply, Generate and save, then edit and undo. Reload with a result and without one. In `studio-shell`, check the rail open and collapsed, a tooltip by keyboard, and phone descriptions.
 - Run `studio-tour` and `tour`’s unit tests. `stage-*` targets do not move, and the sandbox still ticks Generate after its own run.
 - Compare the mockup’s “No colour” view with the build in greyscale.
@@ -670,8 +676,8 @@ Choices, made Dec 24, 2026 under that delegation:
 
 - **One entry per action.** Back undoes one click, whether it changed the stage, the section or both. An entry per signal change would make a cross-stage jump take two Backs. No section entries at all is X12.
 - **The query is `studio-section`.** Its value is the registry ID in lowercase with each run of other characters as one hyphen: `win-rules`, `symbols-lines`, `par-sheet`. IDs are stable, while labels are copy. The first section of a stage is left out, so existing links and addresses stay the same.
-- **An explicit Export link wins.** `studio-section=package` opens Package once the result check ends, if a result is selected. Every other way into Export still starts on Readiness. The link does not name a run; the game’s selected result decides what it shows.
-- **History never reloads or replaces an open draft.** Today, after a reload, Back to an older entry can reload the saved game and lose unsaved edits. That stops.
+- **An explicit Export link wins.** `studio-section=package` opens Package once the result check ends, if a result is selected. Every other way into Export starts on Readiness, which today fails when a result is selected. The link does not name a run; the game’s selected result decides what it shows.
+- **An open draft is never replaced without asking.** Today, after a reload, Back to an older entry reloads the saved game and drops unsaved edits, because Home keeps `studio-draft` in the address. The same happens when Back reaches another game’s entry. Choosing a game on Home also replaces a draft left open behind it. All three stop.
 
 What each navigation does to history:
 
@@ -679,8 +685,9 @@ What each navigation does to history:
 | --- | --- |
 | Rail stage or section, phone tabs and section strip, Jump to, G then a number, Continue, links inside editors, going to a pending edit | Push one, if the stage or section changes |
 | Start a new draft from Home or New game | Push, as today |
-| Open a saved game from Home, or a different game from the game menu | Push. Today it replaces, so Back skips Home |
-| Open a game or section from an address or a reload; open the same game again | Replace |
+| Open a saved game from Home, or a copy from the game menu: Duplicate, Fork, or a Personal library copy | Push. Today it replaces, so Back skips Home |
+| Choose the game that is already open behind Home, or “Reopen draft” for an unsaved one | Push the open draft’s stage and section. Nothing loads |
+| Open a game or section from an address or a reload | Replace |
 | First save | Replace: adds `studio-draft` to the current entry |
 | Locked section, unknown section, unavailable stage | Replace with the section that opened |
 | Analyze and Export changing section because the selected result changed | Replace |
@@ -695,31 +702,48 @@ What Back and Forward restore, using the first row that applies:
 | --- | --- |
 | A tour is running | End the tour and return to the entry it covered. No entry changes |
 | The phone inspector sheet holds an unapplied edit | Stay, as today |
-| The entry belongs to the open draft, but would change the section of a stage while an edit is unapplied | Stay and show the toast “Apply or discard the unapplied win rule edit first.” From Home, open the draft on the section it was on and replace the entry |
+| The entry belongs to the open draft, but would change the section of a stage while an edit is unapplied | Stay and show the toast “Apply or discard the unapplied win rule edit first.” From Home, open the entry’s stage on that stage’s current section, and replace the entry |
 | The entry belongs to the open draft | Show its stage and section in place. Nothing reloads |
 | No game is open and the entry names a saved game | Load it at that stage and section, with today’s archived and no-access messages |
-| Anything else: Home, a draft that was closed, or another game while one is open | Show Home and remove Studio’s parameters from that entry. An open draft stays open behind Home, as today |
+| Anything else: Home, an unsaved draft that was closed, or another game while one is open | Show Home and remove `studio-preview`, `studio-section` and `studio-draft` from that entry. Keep `account-page` and unrelated values. An open draft stays open behind Home, as today |
 
 An entry belongs to the open draft when its history state holds that draft’s ID, or its `studio-draft` is that saved game. The second test covers entries from before a reload.
 
+Choosing on Home while a draft is open behind it:
+
+- The same saved game returns to the open draft with its edits, undo history, stage and section. Check the ID before loading, so it also works offline. For an unsaved draft, “Reopen draft” does the same. Without one, that button works as [slice 12](#slice-12-home-for-new-and-returning-designers) leaves it.
+- Anything else replaces the draft: another saved game, a template, New game, Quick start, a copy from Home’s actions, Personal library, or a shared or archived-link card. If the draft has unsaved or unapplied edits, ask first with the existing dialog. Its titles stay “Discard unsaved changes?” and “Discard session-only changes?”. The text is “Opening another game clears unsaved changes in this tab.”, and the buttons are “Cancel” and “Discard and open”. With no such edits, open at once.
+- Cancel and Escape keep Home and the open draft, and return focus to the button that was used. A copy the server already made stays in the list.
+
 **Changes for members**
+
+Land first, as its own commit with its regression tests, because it fixes lost work: the Home rules above, removing all three parameters when Back or Forward shows Home, and restoring an older entry of the open saved game in place.
+
+- Put the check in the host’s `openSaved` and `start`, which every path uses, after `finishEdit` as `requestExit` does. Skip it only when no draft is open. The game menu already blocks Duplicate, Fork and library copies while edits are unsaved, so it never asks twice.
+- `SavedChooser` loads a game before it calls `open`. Give it a function from the host that returns to the open draft for a matching ID, and call it in `openById` first. Drop a load that finishes after Home has closed.
+- Render the dialog outside the hidden draft, so Home can show it.
 
 Writing history:
 
 - Keep [the host](../../apps/studio/src/studio/host.tsx) as the only writer of stage and section entries. Move reading, slugs and writing into a small `studio/route.ts`. Read `studio-section` only against the items of the stage that opened. Drop it for a stage without sections, an unknown value and Home. Leave unrelated query values alone.
-- Watch the open draft’s section signal for the active stage only. Its listeners run synchronously. The first change in an action pushes, and later ones before the current microtask ends update that entry. Do nothing when the address and draft are unchanged. `jumpToSection` changes stage and then section, and some editor links do the reverse, so test both.
+- Write once per action, from one queued commit. `onStage` records the requested stage in a ref at once, and a user change to a section signal of the open draft only asks for a commit. The first request queues a microtask. The commit reads the recorded stage and that stage’s section, compares them with the address, and pushes once if they differ. `jumpToSection` sets the stage and then the section before React renders, and some editor links do the reverse, so both end in one final entry. A section change on a stage that is not open therefore adds nothing by itself.
+- The host’s stage effect stops writing entries for a change that has a commit queued. It still remembers the stage.
 - Mark automatic changes so they replace. Shell redirects already pass `automatic: true` to `select`. The result resets in [Analyze](../../apps/studio/src/analysis/analyze.tsx) and [Export](../../apps/studio/src/export/export.tsx) set their signal directly, so send them through one shared helper that does the same.
+- Export’s effect cannot reset the section on leaving, because React stops the effects of a hidden stage. Remove that branch. In `openStage`, set Readiness as an automatic change when Export opens from another stage. `jumpToSection` sets its own section afterwards, and addresses and Back do not use `openStage`, so they keep theirs.
 - Never watch the tour’s sandbox draft. While a tour runs, the address belongs to the draft or Home beneath it.
-- Browsers can refuse `pushState` when it is called too often. Catch that: the view still changes and the address catches up on the next write.
+- Browsers can refuse `pushState` when it is called too often. Catch that: the view still changes and the address catches up on the next write. Change `routePosition` only after the call succeeds.
 
 Restoring:
 
 - Set the section and stage together, with history writing off until both are applied. Then rewrite the entry’s draft ID, `studio-draft` and position, so older entries match from then on.
-- Read `routePosition` from `history.state` at startup and treat a missing one as zero. To stay, call `history.go` with the difference and ignore the `popstate` that arrives back. Write nothing in between, because the browser is already on the other entry.
-- Ending a tour today lets the layout effect overwrite the entry the browser moved to. Skip that write until the browser is back.
+- Read `routePosition` from `history.state` at startup. Showing Home after Back or Forward always writes that entry’s position, 0 if it had none, so Studio can find its way back to it.
+- To stay, first read `window.history.state`. If its position already equals `routePosition`, the browser never moved: do nothing. Otherwise call `history.go` once with the difference. For an entry with no position, use `routePosition` as the difference, or 1 when that is 0. Never call `history.go(0)`, which reloads the page.
+- Then hold a guard with the expected position, and write no entries while it is held. The `popstate` that lands on that position ends the guard and changes nothing else. If a different entry arrives first, the person pressed Back again: wait until 100ms pass without a `popstate`, then correct once more from `history.state`. The guard also ends on the next explicit navigation, or after one second, so a refused `history.go` cannot leave it held.
+- Ending a tour today lets the layout effect overwrite the entry the browser moved to. The same guard prevents that.
 - Check for an unapplied edit before `finishEdit`. Compare the entry’s section with that stage’s own current section, not the visible one. A change of stage alone stays allowed, as it is from the rail. Take the toast’s name from `pendingEdit`; without one say “Apply or discard the unapplied edit first.”
 - Loading a saved game from Home depends on `surface`, which does not change between two Home entries. Make it follow the address as well. When a load ends, use the stage and section the address names now, and drop the result if it names another game or none.
-- Decide locks only after the selection settles, as `lockActive` does. Until then the linked section stays open with its own loading state. If nothing is selected, open the stage’s `defaultUnlockedId` with “Generate or select a result first”, and replace that one entry. Back then goes to the entry before it, so it cannot loop.
+- Decide locks only after the selection settles, as `lockActive` does. Until then the linked section stays open. If nothing is selected, open the stage’s `defaultUnlockedId` with “Generate or select a result first”, and replace that one entry. Back then goes to the entry before it, so it cannot loop.
+- Neither stage has a loading state for that wait today: Export shows Readiness’s content under a Package heading, and Analyze asks for a result. While `settled` is false and no run is selected, show `Skeleton` with four rows and the label “Checking the result” in place of the content of every section with `requiresResult`. Readiness, PAR sheet, Compare runs and Parameter sweep stay as they are.
 - The section in an address wins over the remembered stage. With no section, open the first one, including on Back. Do not remember sections anywhere else.
 - Close Playtest only when Back or Forward changes the stage or section. Going to Home and back keeps it, as today.
 - Focus the `h1` after Back or Forward changes the stage or section, and “Your games” on Home. A section picked in the rail keeps focus where it is, as today.
@@ -728,11 +752,17 @@ Known limits: entries of a draft that was closed without saving each show Home. 
 
 **Verify**
 
+- Regression tests for the first commit. The first three, and asking in the fourth, fail on today’s code:
+  - Save a game, open another stage, reload, edit, then press Back to the entry from before the reload. The edit survives, the stage changes and no draft request is sent.
+  - Open a saved game, open another stage, use Studio home, start a template, edit it, then press Back twice to reach the saved game’s entry. Home shows, the address has none of the three parameters, and going Forward to the template’s entry shows the edited draft.
+  - Start a template from Home, save it, edit it and press Back to Home, then choose it in the list. The edits and undo history are there and nothing loads. Repeat offline, and with an unsaved draft and “Reopen draft”.
+  - From the same Home, choose another game, a template, New game and a Personal library copy. Each asks. Cancel keeps the edit and the focus, and “Discard and open” opens the new game. Repeat with an unapplied edit, and with no edits, which does not ask.
 - Unit-test `route.ts`: every registry ID’s slug is unique and round-trips, the first section is omitted, unknown and wrong-stage values open the first section, a repeated parameter uses its first value, and unrelated parameters survive.
-- In `shell.test` and a host test, check the address, history length and visible section after every row of both tables. Include two sections in one stage, a jump that changes both in each order, the same section twice, and a refused `pushState`.
-- In `studio-shell` and `studio-jump`, use real Back and Forward at 1440px and 390px. A cross-stage jump takes one Back. Forward returns after a stay. A locked entry followed by Back never returns to itself.
-- In `studio-loading`, delay the result check for a Package and a Sessions link, with and without a result. Press Back during the check and during a slow game load.
-- Save a game, reload, edit, then press Back through older entries. The edit survives, and no draft request is sent. Repeat with a second game open, and with an archived and an inaccessible game.
+- In `shell.test` and a host test, check the address, history length and visible section after every row of both tables. Include two sections in one stage, a jump that changes both in each order, the same section twice, a refused `pushState` followed by Back, and a synthetic `popstate` that moves nothing. After each of the last two, the next navigation still writes an entry.
+- In `studio-shell` and `studio-jump`, use real Back and Forward at 1440px and 390px. A cross-stage jump takes one Back. Forward returns after a stay. Two quick Back presses against an unapplied edit still end on its entry. A locked entry followed by Back never returns to itself.
+- With a result selected, leave Export on Package and return from the rail, Continue and G then 6. Each opens Readiness. Back to the earlier entry opens Package.
+- In `studio-loading`, delay the result check for a Package and a Sessions link, with and without a result. Both show the loading rows, never another section’s content. Press Back during the check and during a slow game load.
+- Repeat the first regression test with a second game open. With no game open, go Back to an archived and an inaccessible game.
 - In `studio-tour`, press Back in a tour started from Home and from a draft. The address, entries and draft match those from before, and the next Back works. Keep the `controller.test` case that sends `popstate` with no state.
 - Update tests that counted stage entries only. In `studio-symbols-preview`, Back with an unapplied symbol name used to reach Home; it now stays, so jump to the Home entry to test that the edit survives there. `studio-paths-preview` compares whole addresses and needs the Win rules section.
 

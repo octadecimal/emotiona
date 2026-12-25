@@ -741,10 +741,22 @@
         background: var(--action-soft);
         color: var(--action);
       }
+      .st > span {
+        flex: none;
+      }
       .st small {
+        min-width: 0;
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
+      }
+      .st.cur.lock {
+        color: var(--fg);
+      }
+      .st.cur.lock i {
+        border-style: solid;
+        border-color: var(--action);
+        color: var(--action);
       }
       .st small.warn {
         color: var(--warning);
@@ -1028,27 +1040,41 @@
                 item[3] && type === "kid"
                   ? `<div class="eyebrow">${item[3]}</div>`
                   : "";
-              return `${head}<button type="button" class="${type} ${cur && type === "kid" ? "cur" : ""} ${lock ? "lock" : ""}" data-section="${esc(item[0])}" ${cur ? 'aria-current="page"' : ""} ${lock ? `aria-disabled="true" aria-description="${LOCKED}"` : ""}>${esc(item[1])}${lock ? icon("lock", 12) : ""}</button>`;
+              return `${head}<button type="button" class="${type} ${cur && type === "kid" ? "cur" : ""} ${lock ? "lock" : ""}" data-section="${esc(item[0])}" ${cur ? 'aria-current="page"' : ""} ${lock ? 'aria-disabled="true" aria-describedby="lock-why"' : ""}>${esc(item[1])}${lock ? icon("lock", 12) : ""}</button>`;
             })
             .join("");
+        // The open stage drops its note and text, but keeps "optional" and its lock reason.
+        const visible = (id, cur) => {
+          const { mark: kind, note, detail } = v.marks[id];
+          if (kind === "lock") return { says: 'aria-describedby="lock-why"' };
+          if (cur)
+            return note === "optional"
+              ? { shown: note, says: 'aria-description="Optional"' }
+              : { says: "" };
+          return {
+            shown: note,
+            says: detail ? `aria-description="${esc(detail)}"` : "",
+          };
+        };
         const stage = (id, i) => {
-          const { mark: kind = "", note, tone = "", detail } = v.marks[id];
+          const { mark: kind = "", tone = "" } = v.marks[id];
           const cur = current(id);
           const badge = { done: "tick", dash: "dash", lock: "lock" }[kind];
+          const { shown, says } = visible(id, cur);
           const text = v.slim
             ? ""
-            : `<span>${names[id]}</span>${!cur && note ? `<small class="${tone}" aria-hidden="true">${esc(note)}</small>` : ""}`;
+            : `<span>${names[id]}</span>${shown ? `<small class="${tone}" aria-hidden="true">${esc(shown)}</small>` : ""}`;
           const kids =
             cur && !v.slim && sections[id]
               ? `<div class="kids" role="group" aria-label="${sections[id].label}">${sectionButtons(id, "kid")}</div>`
               : "";
-          return `<button type="button" class="st ${cur ? "cur" : kind}" data-stage="${id}" ${v.slim ? `aria-label="${names[id]}"` : ""} ${cur ? 'aria-current="page"' : detail ? `aria-description="${esc(detail)}"` : ""}><i aria-hidden="true">${badge && !cur ? icon(badge) : i + 1}</i>${text}</button>${kids}`;
+          return `<button type="button" class="st ${cur ? "cur" : ""} ${cur && kind !== "lock" ? "" : kind}" data-stage="${id}" ${v.slim ? `aria-label="${names[id]}"` : ""} ${cur ? 'aria-current="page"' : ""} ${says}><i aria-hidden="true">${badge && !cur ? icon(badge) : i + 1}</i>${text}</button>${kids}`;
         };
         const tab = (id) => {
-          const { mark: kind = "", detail } = v.marks[id];
+          const { mark: kind = "" } = v.marks[id];
           const cur = current(id);
           const badge = cur ? "" : { done: "tick", dash: "dash" }[kind];
-          return `<button type="button" class="${cur ? "cur" : kind === "lock" ? "lock" : ""}" data-stage="${id}" ${cur ? 'aria-current="page"' : detail ? `aria-description="${esc(detail)}"` : ""}>${icon(id, 18)}${badge ? `<em class="${kind}" aria-hidden="true">${icon(badge, 10, 3.4)}</em>` : ""}<span>${names[id]}</span></button>`;
+          return `<button type="button" class="${cur ? "cur" : ""} ${kind === "lock" ? "lock" : ""}" data-stage="${id}" ${cur ? 'aria-current="page"' : ""} ${visible(id, cur).says}>${icon(id, 18)}${badge ? `<em class="${kind}" aria-hidden="true">${icon(badge, 10, 3.4)}</em>` : ""}<span>${names[id]}</span></button>`;
         };
         const notice = v.notice
           ? `<div class="notice"><span class="state">${icon("warn")}</span><p role="status">${esc(v.notice)}</p>${v.noticeActions ?? '<button type="button" class="button" data-act="dismiss">Dismiss</button>'}</div>`
@@ -1063,8 +1089,9 @@
         const main = `<main class="main"><div class="head"><h1 tabindex="-1">${esc(v.title)}</h1>${phone || v.home ? "" : primary}</div>${notice}<div class="work">${v.content}</div></main>`;
         if (v.home)
           return `<header class="${phone ? "ptop" : "top"}"><span class="brand">${mark}${phone ? "" : "Emotiona"}</span><span class="sp"></span><span class="avatar">D</span></header>${main}${toast}`;
+        const why = `<span id="lock-why" hidden>${LOCKED}</span>`;
         if (phone)
-          return `<header class="ptop"><span class="brand">${mark}</span><div class="ptitle">${v.name ?? "Orchard Free Spins"}<small ${quiet ? 'style="color: var(--muted)"' : ""}>${v.save}</small></div><button type="button" class="button icon" aria-label="Jump to" data-act="jump">${icon("search", 18)}</button><button type="button" class="button icon" aria-label="Playtest" data-act="playtest" aria-pressed="${Boolean(v.playtest)}">${play(16)}</button><button type="button" class="button icon" aria-label="More" data-act="more">${icon("more", 18)}</button></header>
+          return `${why}<header class="ptop"><span class="brand">${mark}</span><div class="ptitle">${v.name ?? "Orchard Free Spins"}<small ${quiet ? 'style="color: var(--muted)"' : ""}>${v.save}</small></div><button type="button" class="button icon" aria-label="Jump to" data-act="jump">${icon("search", 18)}</button><button type="button" class="button icon" aria-label="Playtest" data-act="playtest" aria-pressed="${Boolean(v.playtest)}">${play(16)}</button><button type="button" class="button icon" aria-label="More" data-act="more">${icon("more", 18)}</button></header>
       ${sections[v.stage] && !v.playtest ? `<nav class="strip" aria-label="${sections[v.stage].label}">${sectionButtons(v.stage, "pill")}</nav>` : ""}
       ${main}${primary ? `<div class="dock">${primary}</div>` : ""}
       <nav class="bnav" aria-label="Studio stages">${order.map(tab).join("")}</nav>${toast}`;
@@ -1072,7 +1099,7 @@
           [v.slim ? "RTP" : "Target RTP", "96%"],
           [v.slim ? "Hit" : "Hit rate", "35%"],
         ];
-        return `<header class="top"><span class="brand">${mark}Emotiona</span><span class="sep"></span><button type="button" class="button" data-act="more">${v.name ?? "Orchard Free Spins"} ${icon("down")}</button><span class="chip" ${quiet ? 'style="background: var(--raised); color: var(--secondary)"' : ""}>${v.save}</span><span class="sp"></span><button type="button" class="button jump" data-act="jump">${icon("search", 16)} Jump to <span class="key">Ctrl K</span></button><button type="button" class="button icon" aria-label="Undo" data-act="undo" ${v.undo ? "" : "disabled"}>${icon("undo", 18)}</button><button type="button" class="button icon" aria-label="Redo" data-act="redo" ${v.redo ? "" : "disabled"}>${icon("redo", 18)}</button><button type="button" class="button outline" data-act="playtest" aria-pressed="${Boolean(v.playtest)}">${play()} Playtest</button><button type="button" class="button icon" aria-label="Help" data-act="help" data-own="24a">${icon("help", 18)}</button><span class="avatar">D</span></header>
+        return `${why}<header class="top"><span class="brand">${mark}Emotiona</span><span class="sep"></span><button type="button" class="button" data-act="more">${v.name ?? "Orchard Free Spins"} ${icon("down")}</button><span class="chip" ${quiet ? 'style="background: var(--raised); color: var(--secondary)"' : ""}>${v.save}</span><span class="sp"></span><button type="button" class="button jump" data-act="jump">${icon("search", 16)} Jump to <span class="key">Ctrl K</span></button><button type="button" class="button icon" aria-label="Undo" data-act="undo" ${v.undo ? "" : "disabled"}>${icon("undo", 18)}</button><button type="button" class="button icon" aria-label="Redo" data-act="redo" ${v.redo ? "" : "disabled"}>${icon("redo", 18)}</button><button type="button" class="button outline" data-act="playtest" aria-pressed="${Boolean(v.playtest)}">${play()} Playtest</button><button type="button" class="button icon" aria-label="Help" data-act="help" data-own="24a">${icon("help", 18)}</button><span class="avatar">D</span></header>
       <div class="body"><div class="rail ${v.slim ? "slim" : ""}">${v.slim ? "" : '<div class="eyebrow">Workflow</div>'}<nav aria-label="Studio stages" class="stages">${order.map(stage).join("")}</nav><div class="tool"></div><button type="button" class="st ${v.playtest ? "cur" : ""}" data-act="playtest" ${v.slim ? 'aria-label="Playtest"' : ""} aria-pressed="${Boolean(v.playtest)}"><i class="${v.playtest ? "" : "plain"}" aria-hidden="true">${play(12)}</i>${v.slim ? "" : '<span>Playtest</span><small aria-hidden="true"><span class="key">P</span></small>'}</button>
       <div class="foot" data-own="13"><dl>${figures.map(([name, value]) => `<div><dt>${name}</dt><dd>${value}</dd></div>`).join("")}</dl><button type="button" class="button icon" data-act="slim" aria-label="${v.slim ? "Expand" : "Collapse"} rail" aria-expanded="${!v.slim}">${icon("panel")}</button></div></div>
       ${main}<aside class="insp" aria-label="Inspector"><div class="insp-head"><b>Inspector</b></div><div class="insp-body">${v.inspector ?? ""}</div></aside></div>${toast}`;
@@ -1087,13 +1114,11 @@
           return;
         const slim = Boolean(target.closest(".slim"));
         const id = target.dataset.stage;
-        let text = target.getAttribute("aria-description");
-        if (!text && slim)
-          text = target.matches(".cur")
-            ? "current"
-            : id
-              ? "ready"
-              : "rail tool";
+        let text = target.hasAttribute("aria-describedby")
+          ? LOCKED
+          : target.getAttribute("aria-description");
+        if (slim && target.matches(".cur")) text = "current";
+        if (!text && slim) text = id ? "ready" : "rail tool";
         if (!text) return;
         const box = frame.getBoundingClientRect();
         const at = target.getBoundingClientRect();
@@ -1131,6 +1156,10 @@
           { stage: "targets", reached: 1, pending: "game" },
         ],
         targetEdit: ["Unapplied Targets edit", { ...past, pending: "targets" }],
+        early: [
+          "Unapplied edit in a stage not passed yet",
+          { reached: 1, pending: "targets" },
+        ],
         over: [
           "Feature target above the RTP",
           { ...past, targets: "the feature target is above the overall RTP" },
@@ -1148,7 +1177,7 @@
           { ...past, applied: ["apply"], at: 1 },
         ],
         moved: [
-          "Edited after Apply",
+          "Game or any target edited after Apply",
           { ...past, applied: ["apply", "edit"], at: 2 },
         ],
         matches: ["Result matches", { ...later, run: matched }],
@@ -1179,6 +1208,15 @@
         opening: [
           "Reopening, result still being checked",
           { save: "Saved", settled: false },
+        ],
+        listing: [
+          "Search finished, its game link still loading",
+          {
+            ...past,
+            stage: "optimize",
+            save: "Saved",
+            run: { ...matched, linked: "loading" },
+          },
         ],
         reopened: ["Reopened with its result", { save: "Saved", run: matched }],
         nothing: ["Reopened without a result", { save: "Saved" }],
@@ -1211,6 +1249,7 @@
         const { settled, run } = facts;
         if (!settled) return { detail: "Checking the result" };
         if (!run) return {};
+        if (run.linked === "loading") return { detail: "Checking the result" };
         if (run.linked === "other")
           return notDone("other game", "this result belongs to another game");
         if (run.linked === "none")
@@ -1257,10 +1296,11 @@
           analyze: {},
           export: {},
         };
-        if (pending)
-          out[pending] = notDone("unapplied edit", "unapplied edit", "warn");
         if (reached < 1) out.game = {};
         if (reached < 2) out.targets = {};
+        // An unapplied edit shows on the stage that owns it, passed or not.
+        if (pending)
+          out[pending] = notDone("unapplied edit", "unapplied edit", "warn");
         if (settled && !run)
           out.analyze = out.export = { mark: "lock", detail: LOCKED };
         return out;
@@ -1283,6 +1323,7 @@
         const result = run
           ? {
               game: "Result 384dec58",
+              loading: "Result 384dec58, link loading",
               unknown: "Result 384dec58",
               other: "A result from another game",
               none: "A result linked to no game",
@@ -1360,7 +1401,14 @@
           `<caption>What each stage shows and says</caption><thead><tr><th>Stage</th><th>Mark</th><th>Text in the open rail</th><th>Tooltip and screen reader description</th></tr></thead><tbody>${order
             .map((key, i) => {
               const cur = !playtest && key === stage;
-              const own = cur ? {} : m[key];
+              const locked = m[key].mark === "lock";
+              const own = !cur
+                ? m[key]
+                : locked
+                  ? { detail: LOCKED }
+                  : m[key].note === "optional"
+                    ? { note: "optional", detail: "Optional" }
+                    : {};
               return `<tr><td>${names[key]}</td><td>${cur ? "Number, current" : (words[own.mark] ?? "Number")}</td><td>${own.note ?? "–"}</td><td>${own.detail ?? "–"}</td></tr>`;
             })
             .join("")}</tbody>`;
