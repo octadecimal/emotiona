@@ -202,6 +202,57 @@ describe("AuthGate", () => {
     },
   );
 
+  it.each(["account menu", "phone More sheet"] as const)(
+    "explains the development build from Home and the %s without closing it",
+    async (menu) => {
+      const user = userEvent.setup();
+      window.history.replaceState(null, "", "/");
+      vi.stubGlobal("matchMedia", (query: string) => ({
+        matches: menu === "phone More sheet" && query === phoneMediaQuery,
+        addEventListener: () => undefined,
+        removeEventListener: () => undefined,
+      }));
+      stubApi(emptyWorkspace);
+      const gate = render(<AuthGate />);
+      const popover = () =>
+        screen.queryByRole("dialog", { name: "Development build" });
+      async function openAndDismiss() {
+        const trigger = screen.getByRole("button", { name: "Development" });
+        await user.click(trigger);
+        await user.click(screen.getByText(/This copy was built from source/u));
+        expect(popover()).toBeVisible();
+        await user.keyboard("{Escape}");
+        expect(popover()).toBeNull();
+        await waitFor(() => expect(trigger).toHaveFocus());
+        return trigger;
+      }
+      try {
+        await screen.findByRole("heading", { name: /^Your games$/u });
+        await openAndDismiss();
+
+        await user.click(screen.getByRole("button", { name: "From template" }));
+        await screen.findByRole("heading", { name: "Game configuration" });
+        await user.click(
+          screen.getByRole("button", {
+            name: menu === "account menu" ? /^Account menu/u : "More",
+          }),
+        );
+        const holder = screen.getByRole("dialog");
+        const trigger = await openAndDismiss();
+        expect(holder).toBeVisible();
+        // A click elsewhere in the menu closes only the popover.
+        await user.click(trigger);
+        await user.click(holder);
+        expect(popover()).toBeNull();
+        expect(holder).toBeVisible();
+      } finally {
+        gate.unmount();
+        window.history.replaceState(null, "", "/");
+        sessionStorage.clear();
+      }
+    },
+  );
+
   it("shows a connection error when the check cannot reach the service", async () => {
     const { replace } = stubLocation("/");
     vi.stubGlobal("fetch", () => Promise.reject(new TypeError("offline")));

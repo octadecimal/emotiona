@@ -68,9 +68,10 @@ test("keeps Welcome actions usable on phones and wide desktops", async ({
   await expect(
     page.getByRole("button", { name: "Start tour here →" }),
   ).toHaveCount(0);
+  // Without scrolling, on the narrowest phone too.
   await expect(
     page.getByRole("button", { name: "Quick start", exact: true }),
-  ).toBeVisible();
+  ).toBeInViewport({ ratio: 1 });
   const templates = page.getByRole("region", { name: "Templates" });
   const cards = templates.getByRole("button");
   await expect(cards).toHaveCount(8);
@@ -85,7 +86,7 @@ test("keeps Welcome actions usable on phones and wide desktops", async ({
       exact: true,
     });
     await expect(button).toBeVisible();
-    await expect(button.locator(".studio-home-chip")).toHaveText(
+    await expect(button.locator(".studio-home-template-kind")).toHaveText(
       showcase.badge,
     );
   }
@@ -101,7 +102,8 @@ test("keeps Welcome actions usable on phones and wide desktops", async ({
     expect(box.right).toBeLessThanOrEqual(width);
   }
   const rows = new Set(boxes.map((box) => Math.round(box.top)));
-  expect(rows.size).toBe(isMobile ? 8 : 2);
+  // Two columns at every width.
+  expect(rows.size).toBe(4);
   const footer = page.locator("footer.studio-preview-start-footer");
   await expect(
     footer.getByRole("link", { name: "Dylan Heyes" }),
@@ -116,7 +118,7 @@ test("keeps Welcome actions usable on phones and wide desktops", async ({
     footer.getByRole("link", { name: /Built with\s*Upshot/u }),
   ).toHaveAttribute("href", "https://www.upshot-plugin.com");
   if (!isMobile) {
-    // Tablet (761-1039px) uses a 2x4 grid with zero horizontal overflow.
+    // Tablet (761-1039px) keeps the 2x4 grid with zero horizontal overflow.
     await page.setViewportSize({ width: 900, height: 900 });
     const tabletBoxes = await cards.evaluateAll((buttons) =>
       buttons.map((button) => {

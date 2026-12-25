@@ -38,6 +38,7 @@ export async function closePhonePanelSheet(page: Page): Promise<void> {
     .getByRole("dialog")
     .getByRole("button", { name: "Done", exact: true });
   const deadline = Date.now() + 10_000;
+  let clickError = "";
   while (Date.now() < deadline) {
     if (!(await closeButton.isVisible())) return;
     const remaining = Math.max(1, deadline - Date.now());
@@ -50,12 +51,13 @@ export async function closePhonePanelSheet(page: Page): Promise<void> {
     }
     try {
       const clickRemaining = Math.max(1, deadline - Date.now());
-      await handle.click({ timeout: Math.min(2_000, clickRemaining) });
-    } catch {
+      await handle.click({ timeout: clickRemaining });
+    } catch (error) {
       // The sheet can auto-close (detaching this exact button) while a
       // triggering action finishes; clicking the resolved ElementHandle
       // immediately rejects on detach instead of leaking a background click
-      // onto a later phone sheet.
+      // onto a later phone sheet. Keep the reason in case it stays open.
+      clickError = String(error);
     } finally {
       await handle.dispose();
     }
@@ -64,7 +66,7 @@ export async function closePhonePanelSheet(page: Page): Promise<void> {
       return;
     }
   }
-  await expect(closeButton).toBeHidden();
+  await expect(closeButton, clickError).toBeHidden();
 }
 
 export function gameMenuDialog(page: Page): Locator {

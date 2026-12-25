@@ -206,6 +206,11 @@ export interface StudioSource {
   readonly description?: string;
   readonly badge?: string;
   readonly category?: "classic" | "showcase";
+  /** The first three stops of five reels, row by row, drawn on Home. */
+  readonly preview?: readonly {
+    readonly icon: string;
+    readonly color: string;
+  }[];
   readonly kind: "quick" | "template" | "custom";
   readonly input: () => unknown;
 }

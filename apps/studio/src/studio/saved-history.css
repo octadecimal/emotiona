@@ -6,37 +6,6 @@
   min-width: 0;
 }
 
-.studio-preview .studio-saved-browser {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 12px;
-  padding-block: 2px;
-}
-
-.studio-preview .studio-saved-browser > .studio-saved-banner,
-.studio-preview .studio-saved-browser > .studio-saved-recovery-card,
-.studio-preview .studio-saved-browser > .studio-saved-panel,
-.studio-preview .studio-saved-browser > .ui-error,
-.studio-preview .studio-saved-browser > [role="status"],
-.studio-preview .studio-saved-browser > [role="alert"],
-.studio-preview .studio-saved-browser > .studio-library[open] {
-  flex: 1 0 100%;
-}
-
-.studio-preview .studio-saved-browser > .studio-saved-toolbar {
-  flex: 1 1 24rem;
-}
-
-.studio-preview .studio-saved-browser > .studio-library:not([open]) {
-  flex: 0 0 auto;
-  width: auto;
-}
-
-.studio-preview .studio-saved-browser > .studio-library[open] {
-  order: 2;
-}
-
 .studio-preview .studio-saved-banner,
 .studio-preview .studio-saved-recovery-card {
   display: grid;
@@ -314,13 +283,6 @@
 }
 
 @media (max-width: 640px) {
-  .studio-preview .studio-saved-browser {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    align-items: stretch;
-    gap: 8px;
-  }
-
   .studio-preview .studio-saved-toolbar {
     flex-direction: column;
     align-items: stretch;
