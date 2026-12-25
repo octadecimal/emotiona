@@ -1,0 +1,204 @@
+import { existsSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { layoutProblems, type GraphProject } from "./layout.ts";
+import type { Library } from "./libraries.ts";
+import { writeLibrary } from "./new-library.ts";
+import { TemporaryWorkspace } from "./workspace.test-support.ts";
+
+// The command's libraries, checked with the real commands and the real Nx graph.
+
+const core = fileURLToPath(new URL("../../engine/core", import.meta.url));
+
+let workspace: TemporaryWorkspace;
+let projects: GraphProject[];
+const made: Library[] = [];
+
+beforeAll(async () => {
+  workspace = new TemporaryWorkspace();
+  workspace.copy(core, "libs/mechanaria/engine/core", "mechanaria-engine-core");
+  workspace.link("zod", join(core, "node_modules/zod"));
+  for (const [type, ...names] of [
+    ["module", "round-picker", "backend"],
+    ["module", "reels", "frontend"],
+    ["group", "reel-set", "frontend"],
+    ["game", "demo"],
+    ["systems", "frontend"],
+    ["app", "server"],
+  ] as const) {
+    made.push(await writeLibrary(workspace.root, type, ...names));
+  }
+  projects = workspace.projects();
+}, 120_000);
+
+afterAll(() => workspace.remove());
+
+describe("the command", () => {
+  it("names each library after its folder", () => {
+    expect(made.map(({ name }) => name)).toEqual([
+      "mechanaria-round-picker-backend",
+      "mechanaria-reels-frontend",
+      "mechanaria-reel-set-frontend",
+      "mechanaria-demo",
+      "mechanaria-engine-frontend",
+      "mechanaria-server",
+    ]);
+  });
+
+  it("makes libraries that follow the layout", () => {
+    expect(layoutProblems(workspace.root, projects)).toEqual([]);
+  });
+
+  it.each([
+    ["formatting", "prettier/bin/prettier.cjs", ["--check", "."]],
+    ["lint", "eslint/bin/eslint.js", ["."]],
+    ["types", "typescript/bin/tsc", []],
+    ["shipped types", "typescript/bin/tsc", ["-p", "tsconfig.src.json"]],
+    ["tests", "vitest/vitest.mjs", ["run"]],
+  ])(
+    "makes libraries that pass %s",
+    (_, script, args) => {
+      for (const { folder, type } of made) {
+        // TypeScript refuses a folder that holds no code yet.
+        if (type === "systems") workspace.write(`${folder}/src/a/index.ts`, "");
+        const path = join(workspace.root, "node_modules", script);
+        expect(() => workspace.run(path, args, folder)).not.toThrow();
+      }
+    },
+    180_000,
+  );
+
+  it("refuses a name that has no place, and a library that exists", async () => {
+    const { root } = workspace;
+    await expect(
+      writeLibrary(root, "module", "Reels", "frontend"),
+    ).rejects.toThrow("lower case");
+    await expect(writeLibrary(root, "module", "wild")).rejects.toThrow(
+      "Use one of these",
+    );
+    await expect(writeLibrary(root, "game", "demo")).rejects.toThrow(
+      "already holds a library",
+    );
+  });
+});
+
+describe("the layout check fails", () => {
+  const folder = "libs/mechanaria/modules/reels/frontend";
+
+  /** The problems after one file changes. Without a text, the file is deleted. */
+  function after(file: string, change: (text: string) => string | undefined) {
+    const path = `${folder}/${file}`;
+    const isThere = existsSync(join(workspace.root, path));
+    const before = isThere ? workspace.read(path) : "";
+    const text = change(before);
+    if (text === undefined) rmSync(join(workspace.root, path));
+    else workspace.write(path, text);
+    try {
+      return layoutProblems(workspace.root, workspace.projects());
+    } finally {
+      if (isThere) workspace.write(path, before);
+      else rmSync(join(workspace.root, path));
+    }
+  }
+
+  it.each([
+    [
+      "a missing tag",
+      "project.json",
+      (text: string) => text.replace('"type:module",', ""),
+      "the tag list",
+    ],
+    [
+      "a missing product tag",
+      "project.json",
+      (text: string) => text.replace('"product:mechanaria",', ""),
+      "the tag list",
+    ],
+    [
+      "a wrong tag",
+      "project.json",
+      (text: string) => text.replace("side:frontend", "side:backend"),
+      "the tag list",
+    ],
+    [
+      "a wrong project name",
+      "project.json",
+      (text: string) => text.replace("mechanaria-reels-frontend", "reels"),
+      "the Nx project name",
+    ],
+    [
+      "a wrong package name",
+      "package.json",
+      (text: string) => text.replace("mechanaria-reels-frontend", "reels"),
+      "the package name",
+    ],
+    [
+      "a version that differs from its descriptor's",
+      "src/descriptor.json",
+      (text: string) => text.replace("0.1.0", "0.2.0"),
+      "the version in src/descriptor.json",
+    ],
+    [
+      "a name that differs from its descriptor's",
+      "src/descriptor.json",
+      (text: string) => text.replace("mechanaria-reels-frontend", "reels"),
+      "the name in src/descriptor.json",
+    ],
+    [
+      "a missing descriptor",
+      "src/descriptor.json",
+      () => undefined,
+      "src/descriptor.json is missing",
+    ],
+    [
+      "TypeScript settings of its own",
+      "tsconfig.json",
+      (text: string) => text.replace('"types"', '"strict": false, "types"'),
+      "tsconfig.json is",
+    ],
+    [
+      "lint settings of its own",
+      "eslint.config.mjs",
+      () => "export default [];\n",
+      "eslint.config.mjs does not hold the shared settings",
+    ],
+    [
+      "a settings file that wins over the shared one",
+      "eslint.config.js",
+      () => "export default [];\n",
+      "eslint.config.js replaces the shared settings",
+    ],
+    [
+      "a command of its own",
+      "project.json",
+      (text: string) => text.replace("eslint .", "eslint src"),
+      "the lint target",
+    ],
+    [
+      "another version of a shared package",
+      "package.json",
+      (text: string) => text.replace(/"vitest": "[^"]+"/, '"vitest": "4.0.0"'),
+      "the development package vitest",
+    ],
+  ])(
+    "a library with %s",
+    (_, file, change, problem) => {
+      const problems = after(file, change);
+      expect(problems).not.toEqual([]);
+      expect(problems[0]).toContain(`${folder}: ${problem}`);
+    },
+    60_000,
+  );
+
+  it("a project in a folder where no library belongs", () => {
+    const project = {
+      name: "mechanaria-stray",
+      root: "libs/mechanaria/stray",
+      tags: ["product:mechanaria"],
+    };
+    expect(layoutProblems(workspace.root, [project])).toEqual([
+      "libs/mechanaria/stray: no Mechanaria library belongs in this folder",
+    ]);
+  });
+});

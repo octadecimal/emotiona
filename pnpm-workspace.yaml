@@ -1,6 +1,10 @@
 packages:
   - apps/*/*
   - libs/*/*
+  - libs/mechanaria/engine/*
+  - libs/mechanaria/modules/*/*
+  - libs/mechanaria/groups/*/*
+  - libs/mechanaria/games/*
 
 allowBuilds:
   nx@24.1.1: true
