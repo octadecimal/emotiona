@@ -212,6 +212,8 @@ function createFitSession(draft: Draft) {
   const applying = signal(false);
   const payoutWarnings = signal<readonly string[]>([]);
   const appliedRevision = signal<Revision | undefined>(undefined);
+  /** Every draft an Apply produced here, including any since undone. */
+  const appliedDrafts = signal<readonly LinesDraft[]>([]);
   const priority = signal<Priority>({
     mode: "basic",
     preset: "rtp",
@@ -287,7 +289,9 @@ function createFitSession(draft: Draft) {
       genetic: geneticState.get(),
     };
     appliedChampionIndex.set(championIndex);
-    appliedRevision.set(draft.revision.get());
+    const revision = draft.revision.get();
+    appliedRevision.set(revision);
+    appliedDrafts.set([...appliedDrafts.get(), revision.value]);
     reset("idle");
     saved.set(snapshot);
   }
@@ -426,6 +430,7 @@ function createFitSession(draft: Draft) {
     state,
     geneticState,
     appliedRevision,
+    appliedDrafts,
     appliedChampionIndex,
     appliedResults: saved,
     applying,

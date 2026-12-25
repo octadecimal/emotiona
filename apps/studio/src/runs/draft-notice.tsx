@@ -71,6 +71,16 @@ export type RunMatch = "checking" | "matches" | "changed" | "unconfirmed";
 
 export type RunChange = "math" | "plan";
 
+/** Compares two known drafts. A payout plan nobody could read confirms nothing. */
+export function matchRun(
+  current: RunDraftIdentity | null,
+  frozen: RunDraftIdentity | null,
+): Exclude<RunMatch, "checking"> {
+  const { changed, matches } = comparison(current, frozen);
+  if (changed) return "changed";
+  return matches ? "matches" : "unconfirmed";
+}
+
 /**
  * How a run's frozen draft compares with every committed edit since. `frozen`
  * is undefined until the run is read, and null when it cannot be read. While a
@@ -106,8 +116,8 @@ export function useRunComparison(
   }, [wanted]);
   if (frozen === null) return { match: "unconfirmed" };
   if (!frozen || !current) return { match: "checking" };
-  const { changed, matches } = comparison(current.identity, frozen);
-  if (!changed) return { match: matches ? "matches" : "unconfirmed" };
+  const match = matchRun(current.identity, frozen);
+  if (match !== "changed") return { match };
   const math = current.identity?.mathHash !== frozen.mathHash;
   return { match: "changed", change: math ? "math" : "plan" };
 }

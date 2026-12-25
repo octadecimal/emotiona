@@ -111,6 +111,7 @@ vi.mock("../runs/draft-identity", async (importOriginal) => {
   const actual =
     await importOriginal<typeof import("../runs/draft-identity")>();
   return {
+    ...actual,
     currentRunDraft: vi.fn(actual.currentRunDraft),
     readRunDraft: vi.fn(actual.readRunDraft),
   };

@@ -1764,7 +1764,10 @@ describe("SavedHistory in-draft lifecycle and cross-tab recovery", () => {
     ).toBeNull();
   });
 
-  function renderHistory(initialDraft = orchardLines) {
+  function renderHistory(
+    initialDraft = orchardLines,
+    runs = createDraftRuns(),
+  ) {
     const draft = createStudioDraft(
       decodeLinesDraft(initialDraft),
       decodeLinesDraft,
@@ -1782,21 +1785,23 @@ describe("SavedHistory in-draft lifecycle and cross-tab recovery", () => {
         value: draft.revision.get().value,
       });
       return (
-        <div className="studio-preview">
-          <persistence.History
-            draft={draft}
-            saved={saved}
-            name={saved.title}
-            attach={(next) => {
-              attach(next);
-              setSaved(next);
-            }}
-            onOpening={onOpening}
-            open={open}
-            close={close}
-          />
-          <DraftHistorySlot />
-        </div>
+        <DraftRunsProvider value={runs}>
+          <div className="studio-preview">
+            <persistence.History
+              draft={draft}
+              saved={saved}
+              name={saved.title}
+              attach={(next) => {
+                attach(next);
+                setSaved(next);
+              }}
+              onOpening={onOpening}
+              open={open}
+              close={close}
+            />
+            <DraftHistorySlot />
+          </div>
+        </DraftRunsProvider>
       );
     }
     const view = render(<Host />);
@@ -2607,6 +2612,30 @@ describe("SavedHistory in-draft lifecycle and cross-tab recovery", () => {
       ),
     );
     expect(server.games.get(GAME_NEW)?.editor).toContain("Brand New Gem");
+  });
+
+  it("lets go of the draft's linked runs when a save finds the game deleted", async () => {
+    const user = userEvent.setup();
+    const server = createMockGamesServer([makeGame(GAME_1, "My Slot")]);
+    const id = "c".repeat(32);
+    const runs = createDraftRuns();
+    await runs.track(id, () => Promise.resolve());
+    runs.claim(OWNER, GAME_1, () =>
+      Promise.resolve(new Map([[id, "linked" as const]])),
+    );
+    const { draft } = renderHistory(undefined, runs);
+    draft.edit("Unsaved work", (value) => ({
+      ...value,
+      symbols: value.symbols.map((symbol, i) =>
+        i === 0 ? { ...symbol, name: "Late Gem" } : symbol,
+      ),
+    }));
+    expect(runs.has(id)).toBe(true);
+    server.games.delete(GAME_1);
+    await user.click(screen.getByText("Save draft"));
+    await screen.findByRole("region", { name: "Deleted draft recovery" });
+    expect(runs.has(id)).toBe(false);
+    expect(runs.deletedGame.get()).toBe(GAME_1);
   });
 
   it("recovers from cross-tab 404 game_not_found, omits dead sourceGameId from PersonalLibrary, and saves as new game or discards", async () => {

@@ -1,5 +1,5 @@
 import { createContext, useContext } from "react";
-import { signal, useStudioValue } from "../model/draft";
+import { signal, useStudioSelector, useStudioValue } from "../model/draft";
 import { jobIdPattern } from "./client";
 
 export type LinkResult = "linked" | "refused" | "notFound";
@@ -86,11 +86,39 @@ interface Claim {
  */
 export function createDraftRuns() {
   const runs: Runs = new Map();
+  /** Runs the server linked, which history may not show yet. */
+  const gained = new Set<string>();
+  const changed = signal(0);
   const linked = signal(0);
   const stuck = signal(false);
+  const deletedGame = signal<string | undefined>(undefined);
   let claim: Claim | undefined;
   /** The game that could take these runs is deleted, or another replaced it. */
   let closed = false;
+
+  const publish = () => changed.set(changed.get() + 1);
+
+  /** The runs lose their game, or stay with the one this draft left. */
+  function close() {
+    closed = true;
+    runs.clear();
+    gained.clear();
+    publish();
+  }
+
+  /** A deleted game takes its runs with it, including the ones just linked. */
+  function gameDeleted(gameId: string) {
+    deletedGame.set(gameId);
+    // The draft may have been saved as another game since.
+    if (claim && claim.gameId !== gameId) return;
+    if (claim) {
+      claim.stopped = true;
+      clearTimeout(claim.retry);
+      changeStored(claim.key, (stored) => stored.clear());
+    }
+    stuck.set(false);
+    close();
+  }
 
   /** A claim that is over leaves storage alone: its game may be deleted. */
   function store(change: (runs: Runs) => void) {
@@ -134,23 +162,23 @@ export function createDraftRuns() {
           batch.map(([id]) => id),
           current.abort.signal,
         );
-        if (over(current)) return;
+        if (over(current) || current.stopped) return;
         if (typeof answer === "string") {
           current.stopped = true;
           stuck.set(false);
-          if (answer === "deleted") {
-            closed = true;
-            runs.clear();
-            changeStored(current.key, (stored) => stored.clear());
-          }
+          if (answer === "deleted") gameDeleted(current.gameId);
           return;
         }
         const done = batch.flatMap(([id, settled]) => {
           const result = answer.get(id);
-          if (result === "linked") found = true;
+          if (result === "linked") {
+            found = true;
+            gained.add(id);
+          }
           return result !== "notFound" || settled ? [id] : [];
         });
         for (const id of done) runs.delete(id);
+        if (done.length) publish();
         changeStored(current.key, (stored) => {
           for (const id of done) stored.delete(id);
         });
@@ -158,7 +186,7 @@ export function createDraftRuns() {
       current.failures = 0;
       stuck.set(false);
     } catch {
-      if (over(current)) return;
+      if (over(current) || current.stopped) return;
       current.failures += 1;
       if (current.failures === failuresBeforeAlert) stuck.set(true);
       current.retry = setTimeout(
@@ -179,6 +207,7 @@ export function createDraftRuns() {
     // An earlier sweep can still submit points after its game is gone.
     if (closed || (source !== undefined && !runs.has(source))) return work();
     runs.set(id, false);
+    publish();
     store((stored) => stored.set(id, false));
     try {
       const result = await work();
@@ -193,8 +222,15 @@ export function createDraftRuns() {
 
   return {
     track,
+    /** Whether this draft made the run, unless the server refused to link it. */
+    has: (id: string) => runs.has(id) || gained.has(id),
+    /** Changes whenever `has` may answer differently. */
+    changed,
     /** Changes whenever runs gain their game. */
     linked,
+    gameDeleted,
+    /** The last game of this draft that was found deleted. */
+    deletedGame,
     /** Attempts keep failing and nobody has dismissed the alert. */
     stuck,
     dismiss: () => stuck.set(false),
@@ -202,10 +238,7 @@ export function createDraftRuns() {
     claim(owner: string, gameId: string, send: LinkRuns): () => void {
       const key = unlinkedRunsKey(owner, gameId);
       // A game made from this draft's edits claims none of the first game's runs.
-      if (claim && claim.key !== key) {
-        closed = true;
-        runs.clear();
-      }
+      if (claim && claim.key !== key) close();
       const current: Claim = {
         gameId,
         key,
@@ -223,6 +256,7 @@ export function createDraftRuns() {
         runs.set(id, settled);
         if (!settled) settleLater(id);
       }
+      publish();
       if (runs.size)
         changeStored(current.key, (stored) => {
           for (const [id, settled] of runs) stored.set(id, settled);
@@ -253,6 +287,28 @@ export function useTrackRun(): TrackRun {
 }
 
 const neverLinked = signal(0);
+
+/** Whether the open draft made this run. Renders again only when that changes. */
+export function useOwnRun(id: string | undefined) {
+  const runs = useContext(DraftRunsContext);
+  return useStudioSelector(runs?.changed ?? neverLinked, () =>
+    Boolean(id !== undefined && runs?.has(id)),
+  );
+}
+
+const neverDeleted = signal<string | undefined>(undefined);
+
+/** The open draft's game, once it is known to be deleted. */
+export function useDeletedGame() {
+  return useStudioValue(
+    useContext(DraftRunsContext)?.deletedGame ?? neverDeleted,
+  );
+}
+
+/** Lets go of a deleted game's runs. Does nothing in a tour. */
+export function useGameDeleted() {
+  return useContext(DraftRunsContext)?.gameDeleted;
+}
 
 /** A number that changes when the open draft's runs gain their game. */
 export function useLinkedRuns() {
