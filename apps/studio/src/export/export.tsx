@@ -21,6 +21,7 @@ import { useLinkedRuns } from "../runs/draft-runs";
 import { formatRunLabel, formatRunLabels } from "../runs/run-label";
 import { useGenerationSelection } from "../runs/selection";
 import type { SavedGenerationRun } from "../runs/selection";
+import { changeSectionAutomatically } from "../model/automatic-section";
 import { useStudioValue } from "../model/draft";
 import { exportChrome, exportView, exportViews } from "../model/export-view";
 import type { ExportView } from "../model/export-view";
@@ -170,22 +171,14 @@ export function Export({
       previousRunKey.current = runKey;
       return;
     }
-    const currentView = viewSignal.get();
-    if (stage !== "export") {
-      viewSignal.set("Readiness");
-    } else if (runKey === null && settled) {
-      if (currentView !== "Readiness" && currentView !== "PAR sheet") {
-        viewSignal.set("Readiness");
-      }
-    } else if (
-      previousRunKey.current !== null &&
-      previousRunKey.current !== runKey &&
-      currentView !== "PAR sheet"
-    ) {
-      viewSignal.set("Readiness");
-    }
+    if (
+      viewSignal.get() !== "PAR sheet" &&
+      ((runKey === null && settled) ||
+        (previousRunKey.current !== null && previousRunKey.current !== runKey))
+    )
+      changeSectionAutomatically(() => viewSignal.set("Readiness"));
     previousRunKey.current = runKey;
-  }, [viewSignal, runKey, settled, stage, tourHost?.active]);
+  }, [viewSignal, runKey, settled, tourHost?.active]);
   if (stage !== "export") return null;
   if (selection && run) {
     return (

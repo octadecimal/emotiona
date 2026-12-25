@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { GamesError } from "../../games/client";
 import { validGameId } from "../../games/ids";
 import { operationId } from "../../games/revision-client";
+import { untilTurnEnds } from "../../model/opening-turn";
 import { Skeleton } from "../../stage-kit/skeleton";
 import { StatusIcon } from "../../stage-kit/status-row";
 import type { BeginOpening } from "../host";
@@ -74,12 +75,15 @@ export function SharedCard({
   disabled,
   onOpening,
   open,
+  onCopied,
 }: {
   client: Client;
   shared: ReturnType<typeof useSharedRevision>;
   disabled: boolean;
   onOpening: BeginOpening;
   open: PreviewOpen;
+  /** The copy is in the member's games, even if it doesn't open. */
+  onCopied: () => void;
 }) {
   const { gameId, state } = shared;
   const [copying, setCopying] = useState(false);
@@ -93,15 +97,20 @@ export function SharedCard({
   ) {
     setCopying(true);
     setError("");
-    const turn = onOpening(trigger);
     request.current ??= { title: game?.title ?? name, key: operationId() };
+    const { title, key } = request.current;
     try {
-      const { title, key } = request.current;
-      const saved = await client.load(
-        await client.copy(gameId, id, title, key),
-      );
-      clearSharedLink();
-      open(saved, turn);
+      await untilTurnEnds(onOpening(trigger), async (turn) => {
+        const copied = await client.copy(gameId, id, title, key);
+        try {
+          const saved = await client.load(copied, turn);
+          if (turn.aborted) return;
+          clearSharedLink();
+          open(saved, turn);
+        } finally {
+          onCopied();
+        }
+      });
     } catch (err) {
       if (notFound(err)) shared.gone();
       else setError(message(err));

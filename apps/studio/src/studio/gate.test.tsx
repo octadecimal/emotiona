@@ -405,6 +405,7 @@ describe("AuthGate", () => {
   it("still loads the entry path’s game after Studio moves to its own path", async () => {
     const user = userEvent.setup();
     window.history.replaceState(null, "", `/?studio-draft=${gameId}`);
+    window.history.pushState(null, "", "/");
     const fetch = stubApi((path, init) =>
       typeof init?.body === "string" && init.body.includes('"type":"detail"')
         ? new Response("", { status: 500 })
@@ -414,8 +415,6 @@ describe("AuthGate", () => {
       operations(fetch).filter(({ type }) => type === "detail").length;
     const gate = render(<AuthGate />);
     try {
-      await screen.findByRole("alert");
-      expect(loads()).toBe(1);
       await user.click(
         await screen.findByRole("button", { name: "From template" }),
       );
@@ -432,8 +431,9 @@ describe("AuthGate", () => {
         await screen.findByRole("button", { name: "Back to Studio" }),
       );
       await screen.findByRole("heading", { name: "Your games" });
-      act(() => window.history.back());
-      await waitFor(() => expect(loads()).toBe(2));
+      expect(loads()).toBe(0);
+      act(() => window.history.go(-2));
+      await waitFor(() => expect(loads()).toBe(1));
       expect(window.location.pathname + window.location.search).toBe(
         `/?studio-draft=${gameId}`,
       );

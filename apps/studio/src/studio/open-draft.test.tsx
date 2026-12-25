@@ -63,7 +63,7 @@ function Editor({ draft, stage }: { draft: Draft; stage: string }) {
         onClick={() =>
           draft.setPendingEdit({
             stage: "game",
-            name: "win rule edit",
+            name: "win rule",
             discard: { label: "Discard", run: () => {} },
           })
         }
@@ -117,7 +117,8 @@ const saved = (id: string): SavedDraft<LinesDraft> => {
     });
   return { id, title: game.title, version: 1, value: orchardLines };
 };
-const load = vi.fn<(id: string) => Promise<SavedDraft<LinesDraft>>>();
+const load =
+  vi.fn<(id: string, turn?: AbortSignal) => Promise<SavedDraft<LinesDraft>>>();
 const addCopy = (title: string) => {
   games = [
     ...games.filter(({ gameId }) => gameId !== copyId),
@@ -562,6 +563,69 @@ it("drops a game that loads after Back reaches another Home entry", async () => 
   ).toBeEnabled();
 });
 
+const openings: [string, string | RegExp, () => Promise<unknown>][] = [
+  ["a game", "Open Alpha", () => click("Open Alpha")],
+  [
+    "a copy of an archived game",
+    "Actions for Old",
+    async () => {
+      await click(/^Archived/u);
+      await click("Actions for Old");
+      await click("Duplicate and open Old");
+    },
+  ],
+  ["a shared copy", /^Copy/u, () => click("Copy to your games")],
+  [
+    "a Personal library copy",
+    "Fork template",
+    async () => {
+      await user.click(screen.getByText("Personal library"));
+      await user.selectOptions(
+        await screen.findByLabelText("Saved template"),
+        template,
+      );
+      await click("Preview template");
+      await click("Fork template");
+    },
+  ],
+];
+it.each(openings)(
+  "frees Home at once when Back leaves %s that is slow to load",
+  async (_name, used, choose) => {
+    games.push(entry(copyId.replaceAll("4", "7"), "Old", true));
+    window.history.pushState(
+      null,
+      "",
+      `/?studio-share=${beta}&revision=${revision}`,
+    );
+    show();
+    await screen.findByRole("button", { name: "Copy to your games" });
+    let fail: (error: Error) => void = () => {};
+    load.mockImplementation(
+      () => new Promise((_resolve, reject) => (fail = reject)),
+    );
+    await choose();
+    await waitFor(() => expect(load).toHaveBeenCalledOnce());
+    const button = () => screen.getByRole("button", { name: used });
+    expect(button()).toBeDisabled();
+    window.history.pushState(null, "", window.location.href);
+    await go(-1);
+    await waitFor(() => expect(button()).toBeEnabled());
+    expect(load.mock.calls[0]![1]!.aborted).toBe(true);
+    await act(async () => {
+      fail(new Error("The slow load failed."));
+      await Promise.resolve();
+    });
+    expect(screen.queryByText("The slow load failed.")).toBeNull();
+    if (used !== "Open Alpha") {
+      await click(/^Active/u);
+      await screen.findByRole("button", {
+        name: /^Open (?:Old \(Copy\)|Theirs|Kept template)$/u,
+      });
+    }
+  },
+);
+
 it("drops a copy made in a game once Back shows Home", async () => {
   show();
   await click("Start 5×3 Lines");
@@ -701,7 +765,7 @@ it("keeps the draft open behind Home when a tour started there ends", async () =
   await go(-1);
   await home();
   expect(load).not.toHaveBeenCalled();
-  await go(2);
+  await go(1);
   expect(await editorOf("game")).toHaveTextContent("Name Edited, 1 steps");
 });
 

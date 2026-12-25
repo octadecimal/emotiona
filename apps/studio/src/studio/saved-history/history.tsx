@@ -9,6 +9,7 @@ import {
 import type { LibraryClient } from "../../library/client";
 import { useStudioValue } from "../../model/draft";
 import type { LinesDraft } from "../../model/lines-draft";
+import { untilTurnEnds } from "../../model/opening-turn";
 import type { DraftSaveOutcome } from "../../model/registry";
 import { FieldError } from "../../stage-kit/field-error";
 import { DraftIcon } from "../../stage-kit/icons";
@@ -370,16 +371,17 @@ export function SavedHistory({
         className={manageClass}
         disabled={busy || dirty || pending || conflict}
         onClick={({ currentTarget }) =>
-          void doWork(async () => {
-            const turn = onOpening(currentTarget);
-            const sig = `duplicate:${gameId}`;
-            const receipt = await client.duplicateGame(
-              gameId,
-              stableLifecycleOpId(sig),
-            );
-            clearLifecycleRetry(sig);
-            open(await client.load(receipt.gameId), turn);
-          })
+          void doWork(() =>
+            untilTurnEnds(onOpening(currentTarget), async (turn) => {
+              const sig = `duplicate:${gameId}`;
+              const receipt = await client.duplicateGame(
+                gameId,
+                stableLifecycleOpId(sig),
+              );
+              clearLifecycleRetry(sig);
+              open(await client.load(receipt.gameId, turn), turn);
+            }),
+          )
         }
       >
         Duplicate

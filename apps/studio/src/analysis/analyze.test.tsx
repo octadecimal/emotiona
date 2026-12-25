@@ -2,6 +2,8 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { cloneElement } from "react";
 import { expect, it, vi } from "vitest";
+import { analyzeView } from "../model/analyze-view";
+import { sectionChangeIsAutomatic } from "../model/automatic-section";
 import { createStudioDraft } from "../model/draft";
 import { decodeLinesDraft } from "../model/lines-draft";
 import { orchardLines } from "../model/lines-starter";
@@ -53,7 +55,7 @@ function setup(saved: readonly (typeof active)[]) {
       openStage={vi.fn()}
     />
   );
-  return { ...render(view), view, selection, select };
+  return { ...render(view), view, draft, selection, select };
 }
 
 it("shows the active Run even when there are no saved options", () => {
@@ -105,4 +107,27 @@ it("keeps an evicted Run selected and verifies switching to the newest saved run
       "option",
     ),
   ).toHaveLength(16);
+});
+
+it("marks the section it opens for a changed result as automatic", () => {
+  const { view, draft, selection, rerender } = setup([]);
+  const section = analyzeView(draft);
+  section.set("Sessions");
+  const changes: [string, boolean][] = [];
+  section.subscribe(() =>
+    changes.push([section.get(), sectionChangeIsAutomatic()]),
+  );
+  for (const current of [{ ...active, id: "0".repeat(32) }, null]) {
+    vi.mocked(useGenerationSelection).mockReturnValue({
+      ...selection,
+      current,
+    });
+    rerender(cloneElement(view));
+  }
+  expect(changes).toEqual([
+    ["Overview", true],
+    ["Parameter Sweep", true],
+  ]);
+  section.set("Compare Runs");
+  expect(changes.at(-1)).toEqual(["Compare Runs", false]);
 });

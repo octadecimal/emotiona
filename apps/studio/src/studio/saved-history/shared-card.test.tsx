@@ -39,6 +39,7 @@ function setup(
         disabled={false}
         onOpening={() => turn}
         open={open}
+        onCopied={() => {}}
       />
     );
   }

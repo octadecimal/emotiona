@@ -550,6 +550,8 @@ afterEach(() => {
   window.history.replaceState(null, "", "/");
 });
 
+const onOpening = () => new AbortController().signal;
+
 describe("SavedChooser lifecycle management", () => {
   it("makes list actions available while summary batches fail or finish out of order", async () => {
     const user = userEvent.setup();
@@ -590,7 +592,7 @@ describe("SavedChooser lifecycle management", () => {
         ],
       });
     const persistence = createPreviewPersistence(OWNER, () => null);
-    render(<persistence.Chooser onOpening={vi.fn()} open={vi.fn()} />);
+    render(<persistence.Chooser onOpening={onOpening} open={vi.fn()} />);
 
     expect(
       await screen.findByRole("button", { name: "Open Alpha Fruit" }),
@@ -687,7 +689,7 @@ describe("SavedChooser lifecycle management", () => {
       return requests.length === 1 ? initial.promise : reply(second, 0.93);
     });
     const persistence = createPreviewPersistence(OWNER, () => null);
-    render(<persistence.Chooser onOpening={vi.fn()} open={vi.fn()} />);
+    render(<persistence.Chooser onOpening={onOpening} open={vi.fn()} />);
 
     await user.click(await screen.findByRole("button", { name: "More games" }));
     expect(await screen.findByText("93.00%")).toBeVisible();
@@ -751,7 +753,7 @@ describe("SavedChooser lifecycle management", () => {
       return Response.json({ games });
     });
     const persistence = createPreviewPersistence(OWNER, () => null);
-    render(<persistence.Chooser onOpening={vi.fn()} open={vi.fn()} />);
+    render(<persistence.Chooser onOpening={onOpening} open={vi.fn()} />);
     const search = await screen.findByRole("searchbox", {
       name: "Search saved games",
     });
@@ -817,7 +819,7 @@ describe("SavedChooser lifecycle management", () => {
 
     render(
       <div className="studio-preview">
-        <persistence.Chooser onOpening={vi.fn()} open={open} />
+        <persistence.Chooser onOpening={onOpening} open={open} />
       </div>,
     );
 
@@ -998,7 +1000,7 @@ describe("SavedChooser lifecycle management", () => {
     const persistence = createPreviewPersistence(OWNER, () => null);
     render(
       <div className="studio-preview">
-        <persistence.Chooser onOpening={vi.fn()} open={vi.fn()} />
+        <persistence.Chooser onOpening={onOpening} open={vi.fn()} />
       </div>,
     );
     expect(await screen.findByText("First")).toBeVisible();
@@ -1194,7 +1196,7 @@ describe("SavedChooser lifecycle management", () => {
     const persistence = createPreviewPersistence(OWNER, () => null);
     render(
       <div className="studio-preview">
-        <persistence.Chooser onOpening={vi.fn()} open={vi.fn()} />
+        <persistence.Chooser onOpening={onOpening} open={vi.fn()} />
       </div>,
     );
 
@@ -1280,7 +1282,7 @@ describe("saved games without a Studio draft", () => {
       }),
     ]);
     const persistence = createPreviewPersistence(OWNER, () => null);
-    render(<persistence.Chooser onOpening={vi.fn()} open={vi.fn()} />);
+    render(<persistence.Chooser onOpening={onOpening} open={vi.fn()} />);
 
     const active = await screen.findByRole("table", {
       name: "Active saved games",
@@ -1707,7 +1709,7 @@ describe("SavedHistory in-draft lifecycle and cross-tab recovery", () => {
               draft={draft}
               saved={saved}
               name={source.name}
-              onOpening={vi.fn()}
+              onOpening={onOpening}
               open={vi.fn()}
               close={vi.fn()}
               attach={setSaved}
@@ -1789,7 +1791,7 @@ describe("SavedHistory in-draft lifecycle and cross-tab recovery", () => {
               attach(next);
               setSaved(next);
             }}
-            onOpening={vi.fn()}
+            onOpening={onOpening}
             open={open}
             close={close}
           />
@@ -2005,7 +2007,7 @@ describe("SavedHistory in-draft lifecycle and cross-tab recovery", () => {
                 draft={draft}
                 saved={saved}
                 name={source.name}
-                onOpening={vi.fn()}
+                onOpening={onOpening}
                 open={vi.fn()}
                 close={close}
                 attach={setSaved}

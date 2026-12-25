@@ -4,6 +4,7 @@ import { useStudioValue } from "../model/draft";
 import type { StudioDraft } from "../model/draft";
 import type { LinesDraft } from "../model/lines-draft";
 import { orchardLines } from "../model/lines-starter";
+import { untilTurnEnds } from "../model/opening-turn";
 import { encodeEditor, operationId } from "../games/revision-client";
 import { maxImportBytes, tableHeaders } from "./input";
 import {
@@ -457,21 +458,26 @@ function LibraryPanel({
               type="button"
               disabled={blocked || dirty || !draftName.trim()}
               onClick={({ currentTarget }) =>
-                void action(async () => {
-                  const turn = onOpening(currentTarget);
-                  const title = draftName.trim();
-                  const id = keyFor(`copy:${title}`, operationId);
-                  const game =
-                    "templateId" in preview.source
-                      ? await client.fork(preview.source.templateId, title, id)
-                      : await client.importDraft(
-                          title,
-                          preview.value,
-                          preview.source.format,
-                          id,
-                        );
-                  await open(game, turn);
-                })
+                void action(() =>
+                  untilTurnEnds(onOpening(currentTarget), async (turn) => {
+                    const title = draftName.trim();
+                    const id = keyFor(`copy:${title}`, operationId);
+                    const game =
+                      "templateId" in preview.source
+                        ? await client.fork(
+                            preview.source.templateId,
+                            title,
+                            id,
+                          )
+                        : await client.importDraft(
+                            title,
+                            preview.value,
+                            preview.source.format,
+                            id,
+                          );
+                    await open(game, turn);
+                  }),
+                )
               }
             >
               {"templateId" in preview.source

@@ -22,7 +22,11 @@ import { ConnectionStrip } from "../stage-kit/connection-strip";
 import { ErrorState } from "../stage-kit/error-state";
 import { TourHostContext } from "../stage-kit/signals";
 import type { TourHostContextValue, TourLaunchId } from "../stage-kit/signals";
-import { ToastHost } from "../stage-kit/toast";
+import { showToast, ToastHost } from "../stage-kit/toast";
+import {
+  sectionChangeIsAutomatic,
+  selectAutomatically,
+} from "../model/automatic-section";
 import { createStudioDraft, useStudioValue } from "../model/draft";
 import type { StudioDraft, StudioSelection } from "../model/draft";
 import { ReturnIcon, StrokeIcon } from "../stage-kit/icons";
@@ -45,24 +49,16 @@ import { onDemand, preloadWhenIdle } from "./on-demand";
 import type { AccountGameContext } from "./account-top-bar";
 import { HomeTourCard, HomeTemplates } from "./home";
 import { NewGameDialog } from "./new-game";
+import {
+  createStudioHistory,
+  readEntry,
+  readSection,
+  sectionParam,
+} from "./route";
+import type { StudioEntry, StudioRoute } from "./route";
 import { StudioShell } from "./shell";
 import { pendingTourBlockedMessage } from "./shell/actions";
 import type { ShellAccountActions, StudioShellHandle } from "./shell";
-
-const routeKey = "studio-preview";
-const sectionKey = "studio-section";
-const savedKey = "studio-draft";
-const historyKey = "emotionaStudioPreviewDraft";
-const routePositionKey = "emotionaStudioRoutePosition";
-let routePosition = 0;
-
-function readRoutePosition(state: unknown) {
-  const position =
-    state && typeof state === "object" && routePositionKey in state
-      ? state[routePositionKey]
-      : undefined;
-  return typeof position === "number" ? position : undefined;
-}
 
 const tourController = onDemand(
   async () => (await import("../tour/controller")).TourController,
@@ -228,45 +224,17 @@ function lastingTrigger(trigger: HTMLElement): HTMLElement | null {
     : trigger;
 }
 
-/** Writes an open draft's stage to the current entry, or Home without one. */
-function writeRoute(
-  route?: {
-    readonly stage: Stage;
-    readonly draftId: string;
-    readonly savedId: string | undefined;
-  },
-  method: "pushState" | "replaceState" = "replaceState",
-  pathname?: string,
+/** Shows an address's section, or the stage's first one, in a new draft. */
+function showSection<Draft>(
+  { editors }: StudioRegistry<Draft>,
+  draft: StudioDraft<Draft>,
+  stage: Stage,
+  param: string | null,
 ) {
-  const url = new URL(window.location.href);
-  if (pathname) url.pathname = pathname;
-  const current: unknown = window.history.state;
-  const state = typeof current === "object" && current ? current : {};
-  const previousId = historyKey in state ? state[historyKey] : undefined;
-  if (route) url.searchParams.set(routeKey, route.stage);
-  else {
-    url.searchParams.delete(routeKey);
-    url.searchParams.delete(sectionKey);
-  }
-  if (route?.savedId) url.searchParams.set(savedKey, route.savedId);
-  else url.searchParams.delete(savedKey);
-  const position = readRoutePosition(state);
-  routePosition = (position ?? 0) + Number(method === "pushState");
-  if (
-    method === "pushState" ||
-    position === undefined ||
-    url.href !== window.location.href ||
-    previousId !== route?.draftId
-  )
-    window.history[method](
-      {
-        ...state,
-        [historyKey]: route?.draftId,
-        [routePositionKey]: routePosition,
-      },
-      "",
-      url,
-    );
+  const sections = editors[stage]?.sections;
+  const id = sections && readSection(sections.items, param);
+  if (id && id !== sections.read(draft).get())
+    selectAutomatically(sections, draft, id);
 }
 
 export function StudioHost<Draft>({
@@ -321,25 +289,27 @@ export function StudioHost<Draft>({
     return source && name ? { ...source, name } : source;
   }
   const [opened, setOpened] = useState<OpenDraft<Draft> | null>(() => {
-    const search = new URLSearchParams(window.location.search);
+    const entry = readEntry();
     if (
       !canEnter ||
-      window.location.pathname !== entryPath ||
-      !search.has(routeKey)
+      entry.pathname !== entryPath ||
+      !entry.opensDraft ||
+      (persistence && entry.savedId !== null)
     )
       return null;
-    if (persistence && search.has(savedKey)) return null;
     const source = recentSource();
     if (!source) return null;
     const requested = landingStage(
       available,
       source.kind,
-      readStage(search.get(routeKey)),
+      entry.stage,
       readStage(preference(stageKey(source))),
     );
     if (!requested) return null;
     try {
-      return openDraft(registry, source, requested);
+      const next = openDraft(registry, source, requested);
+      showSection(registry, next.draft, requested, entry.section);
+      return next;
     } catch {
       // A retired or invalid starter cannot resume.
       return null;
@@ -376,14 +346,13 @@ export function StudioHost<Draft>({
     null,
   );
   const [loadingSaved, setLoadingSaved] = useState(false);
-  // Set while Home loads the game its address names.
-  const addressLoad = useRef<AbortController | null>(null);
   // The member's latest choice of where to go. Each one ends the one before, so
   // a game that loads later, or a question about edits, is dropped with it.
   const turn = useRef(new AbortController());
   // Counts Back and Forward between Home entries.
   const [homeMoves, setHomeMoves] = useState(0);
   const choiceHeading = useRef<HTMLHeadingElement>(null);
+  const [route] = useState(createStudioHistory);
   const [activeGameCount, setActiveGameCount] = useState<number>();
   const stage = opened
     ? landingStage(available, opened.source.kind, opened.requested)
@@ -409,29 +378,127 @@ export function StudioHost<Draft>({
     tourRequestRef.current = request;
     setTourRequest(request);
   }, []);
+  const cancelTourRequest = useCallback(() => requestTour(null), [requestTour]);
 
   const nextTurn = useCallback(() => {
+    route.release();
+    draftShellRef.current?.closeSignOut();
     turn.current.abort();
     turn.current = new AbortController();
-    addressLoad.current = null;
     setLoadingSaved(false);
     requestTour(null);
     setConfirmExit(false);
     setReplacing(null);
     return turn.current;
-  }, [requestTour]);
-
-  /** Starts a turn on this screen. It wins over a game the address still loads. */
-  const choose = useCallback(() => {
-    if (addressLoad.current) writeRoute();
-    return nextTurn().signal;
-  }, [nextTurn]);
+  }, [requestTour, route]);
 
   // What is on screen now, for callbacks that finish after a later render.
   const view = useRef({ surface, opened });
   useLayoutEffect(() => {
     view.current = { surface, opened };
   }, [surface, opened]);
+
+  // The stage last asked for, which can be ahead of the one React shows.
+  const stageNow = useRef(stage);
+  // An entry to write once the action that asked for it is over.
+  const queued = useRef<"pushState" | "replaceState" | null>(null);
+  // The entry the browser refused. The next one written catches up.
+  const refused = useRef("");
+
+  const writeRoute = useCallback(
+    (
+      next?: StudioRoute,
+      method?: "pushState" | "replaceState",
+      pathname?: string,
+    ) => {
+      queued.current = null;
+      const written = route.write(next, method, pathname);
+      refused.current = written ? "" : JSON.stringify(next);
+    },
+    [route],
+  );
+
+  const routeOf = useCallback(
+    ({ id, draft, saved }: OpenDraft<Draft>, stage: Stage): StudioRoute => {
+      const sections = registry.editors[stage]?.sections;
+      return {
+        stage,
+        section:
+          sections && sectionParam(sections.items, sections.read(draft).get()),
+        draftId: id,
+        savedId: saved?.id,
+      };
+    },
+    [registry],
+  );
+
+  const writeQueued = useCallback(() => {
+    const { surface, opened } = view.current;
+    const stage = stageNow.current;
+    const method = queued.current;
+    if (method === "pushState") route.release();
+    if (!method || route.held()) return;
+    queued.current = null;
+    if (surface !== "draft" || !opened || !stage) return;
+    const next = routeOf(opened, stage);
+    const entry = readEntry();
+    writeRoute(
+      next,
+      entry.stage === next.stage && entry.section === (next.section ?? null)
+        ? "replaceState"
+        : method,
+    );
+  }, [route, routeOf, writeRoute]);
+
+  /**
+   * Shows the open draft's stage and section in the address. One action can
+   * change both, in either order, so it is written once the action is over.
+   */
+  const queueRoute = useCallback(
+    (method: "pushState" | "replaceState") => {
+      if (queued.current !== "pushState") queued.current = method;
+      queueMicrotask(writeQueued);
+    },
+    [writeQueued],
+  );
+
+  // A tour has its own draft, so its sections never reach the address.
+  const watchedDraft = opened?.draft;
+  useLayoutEffect(() => {
+    if (!watchedDraft) return;
+    const stops = Object.values(registry.editors).map((editor) =>
+      editor.sections
+        ?.read(watchedDraft)
+        .subscribe(() =>
+          queueRoute(sectionChangeIsAutomatic() ? "replaceState" : "pushState"),
+        ),
+    );
+    return () => {
+      for (const stop of stops) stop?.();
+    };
+  }, [queueRoute, registry, watchedDraft]);
+
+  useEffect(() => {
+    route.onEnd(() => {
+      writeQueued();
+      // Home waited to load the game its address names.
+      setHomeMoves((moves) => moves + 1);
+    });
+    return () => {
+      route.release();
+      queued.current = null;
+    };
+  }, [route, writeQueued]);
+
+  /**
+   * Starts a turn on this screen. It wins over a game the address still names,
+   * which has not opened if Home has nothing behind it.
+   */
+  const choose = useCallback(() => {
+    const { surface, opened } = view.current;
+    if (surface === "chooser" && !opened && readEntry().named) writeRoute();
+    return nextTurn().signal;
+  }, [nextTurn, writeRoute]);
 
   /** Asks first if the open draft has edits that `open` would drop. */
   function replaceDraft(open: () => void) {
@@ -442,7 +509,8 @@ export function StudioHost<Draft>({
     else open();
   }
 
-  function openSaved(saved: SavedDraft<Draft>, requestedStage?: Stage) {
+  /** Opens a loaded game, at the stage and section an address names, if any. */
+  function openSaved(saved: SavedDraft<Draft>, address?: StudioEntry) {
     const source: StudioSource = {
       id: saved.id,
       name: saved.title,
@@ -453,19 +521,23 @@ export function StudioHost<Draft>({
     const requested = landingStage(
       available,
       source.kind,
-      requestedStage,
+      address?.stage,
       readStage(savedPosition(stageKey(source))),
     );
     if (!requested) return;
-    const next = openDraft(registry, source, requested);
+    const next = { ...openDraft(registry, source, requested), saved };
+    if (address) showSection(registry, next.draft, requested, address.section);
     const stored = savedPosition(`${key}:selection:${saved.id}`);
     if (stored) {
       const [kind, id] = stored.split("\n");
       if (kind && id) next.draft.select({ kind, id });
     }
     replaceDraft(() => {
-      writeRoute({ stage: requested, draftId: next.id, savedId: saved.id });
-      setOpened({ ...next, saved });
+      writeRoute(
+        routeOf(next, requested),
+        address ? "replaceState" : "pushState",
+      );
+      setOpened(next);
       setSourceError("");
       setArchivedLink(null);
       setSurface("draft");
@@ -481,7 +553,7 @@ export function StudioHost<Draft>({
   function returnToDraft(title?: string) {
     if (!opened || !stage) return;
     choose();
-    writeRoute({ stage, draftId: opened.id, savedId }, "pushState");
+    writeRoute(routeOf(opened, stage), "pushState");
     setSourceError("");
     // Home may have renamed the game while its draft was open.
     if (opened.saved && title && title !== opened.saved.title)
@@ -500,30 +572,27 @@ export function StudioHost<Draft>({
 
   const restoreSaved = useEffectEvent(openSaved);
   useEffect(() => {
+    const { pathname, savedId: id } = readEntry();
     if (
       !persistence ||
       surface !== "chooser" ||
       draftOpen ||
-      !ownPaths.includes(window.location.pathname)
+      !ownPaths.includes(pathname) ||
+      !id ||
+      route.held()
     )
       return;
-    const search = new URLSearchParams(window.location.search);
-    const id = search.get(savedKey);
-    const requested = readStage(search.get(routeKey));
-    if (!id) return;
     const load = nextTurn();
-    addressLoad.current = load;
     setLoadingSaved(true);
     void persistence.load(id, load.signal).then(
       (saved) => {
         if (load.signal.aborted) return;
-        addressLoad.current = null;
         setLoadingSaved(false);
-        restoreSaved(saved, requested);
+        const entry = readEntry();
+        if (entry.savedId === id) restoreSaved(saved, entry);
       },
       (error: unknown) => {
         if (load.signal.aborted) return;
-        addressLoad.current = null;
         setLoadingSaved(false);
         const archived = persistence.archived?.(error) ?? null;
         if (archived) {
@@ -551,8 +620,20 @@ export function StudioHost<Draft>({
         );
       },
     );
-    return () => load.abort();
-  }, [persistence, ownPaths, surface, draftOpen, homeMoves, nextTurn]);
+    return () => {
+      load.abort();
+      setLoadingSaved(false);
+    };
+  }, [
+    persistence,
+    ownPaths,
+    surface,
+    draftOpen,
+    homeMoves,
+    nextTurn,
+    route,
+    writeRoute,
+  ]);
 
   useEffect(() => {
     if (!savedId || !opened) return;
@@ -580,11 +661,24 @@ export function StudioHost<Draft>({
   }, [surface]);
 
   useLayoutEffect(() => {
+    stageNow.current = stage;
     if (surface !== "draft" || !stage || !opened || !lastStageKey) return;
     remember(lastStageKey, stage);
     if (opened.saved) savedPosition(lastStageKey, stage);
-    writeRoute({ stage, draftId: opened.id, savedId: opened.saved?.id });
-  }, [surface, stage, opened, lastStageKey]);
+    const next = routeOf(opened, stage);
+    if (route.held()) queueRoute("replaceState");
+    else if (!queued.current && refused.current !== JSON.stringify(next))
+      writeRoute(next);
+  }, [
+    surface,
+    stage,
+    opened,
+    lastStageKey,
+    queueRoute,
+    route,
+    routeOf,
+    writeRoute,
+  ]);
 
   const endTour = useCallback(() => {
     void cancelAllTourEphemeralJobs();
@@ -641,7 +735,7 @@ export function StudioHost<Draft>({
       setSurface(current.priorSurface);
       return null;
     });
-  }, [opened, viewer]);
+  }, [opened, viewer, writeRoute]);
 
   function tourBlocked() {
     if (surface !== "draft" || !opened?.draft.pending.get()) return false;
@@ -778,66 +872,84 @@ export function StudioHost<Draft>({
     if (draftOpen) return preloadWhenIdle(onDemandStages(registry));
   }, [draftOpen, registry]);
 
-  const onPopState = useEffectEvent((event: PopStateEvent) => {
+  const onPopState = useEffectEvent(() => {
+    if (route.arrived()) return;
     if (surface === "tour") {
+      route.stay();
       endTour();
       return;
     }
-    const historyState: unknown = event.state;
-    const position = readRoutePosition(historyState);
     if (draftShellRef.current?.holdsPendingSheet()) {
-      // Return to the current entry while leaving both history entries intact.
-      const delta = position === undefined ? 1 : routePosition - position;
-      if (delta) window.history.go(delta);
+      route.stay();
       return;
     }
-    routePosition = position ?? 0;
-    nextTurn();
-    const url = new URL(window.location.href);
-    const historyDraftId =
-      typeof historyState === "object" &&
-      historyState &&
-      historyKey in historyState
-        ? historyState[historyKey]
-        : undefined;
-    const requested = readStage(url.searchParams.get(routeKey));
-    const entryGame = persistence && url.searchParams.get(savedKey);
-    setNewGame(null);
-    opened?.draft.finishEdit();
+    const entry = readEntry();
     // A reload gives the draft a new ID, so its older entries match by game.
     if (
       opened &&
-      (historyDraftId === opened.id
-        ? requested
-        : savedId && entryGame === savedId)
+      (entry.draftId === opened.id
+        ? entry.stage
+        : savedId && entry.savedId === savedId)
     ) {
-      setOpened({ ...opened, requested: requested ?? opened.requested });
+      const { draft } = opened;
+      const requested = landingStage(
+        available,
+        opened.source.kind,
+        entry.stage,
+        opened.requested,
+      );
+      const sections = requested && registry.editors[requested]?.sections;
+      const section = sections && readSection(sections.items, entry.section);
+      let moved = section !== sections?.read(draft).get();
+      if (moved && draft.pending.get()) {
+        if (surface === "draft") {
+          route.stay();
+          const edit = draft.pendingEdit.get();
+          showToast({
+            status: "attention",
+            message: `Apply or discard the unapplied ${edit ? `${edit.name} edit` : "edit"} first.`,
+          });
+          return;
+        }
+        // Home can't show the edit, so open its section and not the entry's.
+        moved = false;
+      }
+      nextTurn();
+      setNewGame(null);
+      draft.finishEdit();
+      route.adopt();
+      if (moved || requested !== stage) draftShellRef.current?.showEntry();
+      if (moved && sections && section)
+        selectAutomatically(sections, draft, section);
+      if (requested) {
+        stageNow.current = requested;
+        writeRoute(routeOf(opened, requested));
+        setOpened({ ...opened, requested });
+      }
       setSurface("draft");
       return;
     }
+    nextTurn();
+    setNewGame(null);
+    opened?.draft.finishEdit();
+    route.adopt();
     setArchivedLink(null);
     setHomeMoves((moves) => moves + 1);
-    const ownPath = ownPaths.includes(url.pathname);
-    if (!opened && entryGame && ownPath) {
+    if (surface === "chooser" && !covered) choiceHeading.current?.focus();
+    const ownPath = ownPaths.includes(entry.pathname);
+    if (!opened && persistence && entry.savedId && ownPath) {
       // Home loads the game this entry names.
       setSourceError("");
       return;
     }
     if (surface === "draft") setSourceError("");
-    if (
-      historyDraftId ||
-      (ownPath &&
-        [routeKey, sectionKey, savedKey].some((name) =>
-          url.searchParams.has(name),
-        ))
-    )
-      writeRoute();
+    if (entry.draftId || (ownPath && entry.named)) writeRoute();
     setSurface("chooser");
   });
 
   useEffect(() => {
     if (!canEnter && !draftId) return;
-    const onPop = (event: PopStateEvent) => onPopState(event);
+    const onPop = () => onPopState();
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
   }, [canEnter, draftId]);
@@ -857,11 +969,7 @@ export function StudioHost<Draft>({
       replaceDraft(() => {
         remember(sourceKey, source.id);
         remember(nameKey, source.name);
-        writeRoute(
-          { stage: requested, draftId: next.id, savedId: undefined },
-          "pushState",
-          directPath,
-        );
+        writeRoute(routeOf(next, requested), "pushState", directPath);
         setSourceError("");
         setArchivedLink(null);
         setOpened(next);
@@ -1011,13 +1119,11 @@ export function StudioHost<Draft>({
                       renderCovered: (game) =>
                         renderCovered(game, requestWelcomeFromAccount),
                     })}
-                  onOpenPlaytest={() => requestTour(null)}
+                  onOpenPlaytest={cancelTourRequest}
                   onStage={(requested) => {
                     if (requested === stage) return;
-                    writeRoute(
-                      { stage: requested, draftId: opened.id, savedId },
-                      "pushState",
-                    );
+                    stageNow.current = requested;
+                    queueRoute("pushState");
                     setOpened({ ...opened, requested });
                   }}
                   savedHistory={
@@ -1334,7 +1440,9 @@ export function StudioHost<Draft>({
                     archivedDeepLink={archivedLink}
                     onClearArchivedDeepLink={() => {
                       setArchivedLink(null);
-                      writeRoute();
+                      // The member may have opened another game by now.
+                      const { surface, opened } = view.current;
+                      if (surface === "chooser" && !opened) writeRoute();
                     }}
                   />
                 </section>

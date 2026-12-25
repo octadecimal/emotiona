@@ -20,6 +20,7 @@ import {
   usePreference,
   useSyncMotionAttribute,
 } from "../preferences";
+import { selectAutomatically } from "../model/automatic-section";
 import { useStudioValue } from "../model/draft";
 import type { PendingEditRegistration, StudioDraft } from "../model/draft";
 import {
@@ -40,6 +41,7 @@ import { ConnectionStrip } from "../stage-kit/connection-strip";
 import { PreferencesMenu } from "../stage-kit/preferences-menu";
 import { useWideToggleAvailable } from "../stage-kit/sticky-chrome";
 import { useTourHost } from "../stage-kit/signals";
+import { Skeleton } from "../stage-kit/skeleton";
 import { ToastHost } from "../stage-kit/toast";
 import { WagerModeSwitcher } from "../stage-kit/wager-mode-switcher";
 import { WAGER_MODES_UI_ENABLED } from "../model/wager-modes";
@@ -297,6 +299,7 @@ export function StudioShell<Draft>({
     redirectNotice,
     setRedirectNotice,
     clearRedirectNotice,
+    checkingResult,
     summary,
   } = useStageState({
     draft,
@@ -355,15 +358,17 @@ export function StudioShell<Draft>({
         if (next === stage) return;
         playtestReturnScrollRef.current = null;
       }
+      const nextSections = registry.editors[next]?.sections;
       if (stageMarks[next] === "lock") {
-        const nextSections = registry.editors[next]?.sections;
-        if (nextSections?.defaultUnlockedId) {
-          nextSections.select(draft, nextSections.defaultUnlockedId, {
-            automatic: true,
-          });
-        }
+        if (nextSections?.defaultUnlockedId)
+          selectAutomatically(
+            nextSections,
+            draft,
+            nextSections.defaultUnlockedId,
+          );
         setRedirectNotice(LOCKED_STAGE_REASON);
-      }
+      } else if (next === "export" && next !== stage && nextSections?.items[0])
+        selectAutomatically(nextSections, draft, nextSections.items[0].id);
       onStage(next);
     },
     [
@@ -579,8 +584,33 @@ export function StudioShell<Draft>({
       openPlaytest,
       holdsPendingSheet: () => phone && phoneSheetOpen && draft.pending.get(),
       requestSignOut,
+      closeSignOut: () => {
+        signOutReturnFocus.current = heading.current;
+        setConfirmSignOut(false);
+      },
+      showEntry: () => {
+        setDraftMenuOpen(false);
+        setAccountMenuOpen(false);
+        setPreferencesOpen(false);
+        setHelpOpen(false);
+        setPhoneSheetOpen(false);
+        if (phone) setPanel(null);
+        playtestReturnScrollRef.current = null;
+        setPlaytestState((previous) =>
+          previous.open ? { ...previous, open: false } : previous,
+        );
+        clearRedirectNotice();
+        setJumpFocus("heading");
+      },
     }),
-    [openPlaytest, phone, phoneSheetOpen, draft, requestSignOut],
+    [
+      clearRedirectNotice,
+      openPlaytest,
+      phone,
+      phoneSheetOpen,
+      draft,
+      requestSignOut,
+    ],
   );
 
   const issueCount = useRegisteredIssueCount(
@@ -1288,7 +1318,10 @@ export function StudioShell<Draft>({
                   return (
                     View &&
                     (id === stage || visited.includes(id)) && (
-                      <Activity key={id} mode={active ? "visible" : "hidden"}>
+                      <Activity
+                        key={id}
+                        mode={active && !checkingResult ? "visible" : "hidden"}
+                      >
                         <StageInspectorScopeProvider
                           stageId={id}
                           active={active}
@@ -1314,6 +1347,11 @@ export function StudioShell<Draft>({
                     )
                   );
                 })}
+                {checkingResult && !playtestOpen && (
+                  <div className="ui-panel studio-result-loading">
+                    <Skeleton rows={4} label="Checking the result" />
+                  </div>
+                )}
                 {playtestState.visited && PlaytestView && (
                   // Playtest listens to the whole window, so it stops while Welcome
                   // or a tour covers this game.
