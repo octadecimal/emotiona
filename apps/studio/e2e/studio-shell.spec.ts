@@ -1424,28 +1424,58 @@ test("fits the Tour button in both top bars with a long game name", async ({
 
 test("gives phone section pills a 44px tap target at their 36px size", async ({
   page,
-  isMobile,
 }) => {
-  test.skip(!isMobile, "Only the phone shell has the section strip.");
+  await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
   await page.getByRole("button", { name: "Start 5×3 Lines" }).click();
   await expect(
     page.getByRole("heading", { level: 1, name: "Overview", exact: true }),
   ).toBeVisible();
-  const reach = await page
-    .locator(".studio-shell-strip-pill")
-    .first()
-    .evaluate((pill) => {
-      const { left, width, top, height } = pill.getBoundingClientRect();
-      const x = left + width / 2;
-      const middle = top + height / 2;
-      const hits = (y: number) => document.elementFromPoint(x, y) === pill;
-      // Just inside each edge of a 44px target.
+  const pills = page.locator(".studio-shell-strip-pill");
+  // The first pill, and one with a neighbour on each side.
+  for (const index of [0, 2]) {
+    const reach = await pills.nth(index).evaluate((pill) => {
+      pill.scrollIntoView({ block: "nearest", inline: "center" });
+      const box = pill.getBoundingClientRect();
+      const strip = pill.parentElement!.getBoundingClientRect();
+      const x = box.left + box.width / 2;
+      const middle = box.top + box.height / 2;
+      const at = (px: number, py: number) =>
+        document
+          .elementFromPoint(px, py)
+          ?.closest(".studio-shell-strip-pill") ?? null;
+      const before = pill.previousElementSibling;
+      const after = pill.nextElementSibling;
+      const left = before?.matches("button") ? before : null;
       return {
-        height,
-        above: hits(middle - 21.5),
-        below: hits(middle + 21.5),
+        height: box.height,
+        // Just inside each edge of a 44px target, and just outside it.
+        above: at(x, middle - 21.5) === pill,
+        below: at(x, middle + 21.5) === pill,
+        tooFar: at(x, middle - 23.5) === pill || at(x, middle + 23.5) === pill,
+        // Inside the strip, it can't cover a control above or below.
+        inStrip: middle - 22 >= strip.top && middle + 22 <= strip.bottom,
+        // Each neighbour keeps its own edge, and the gap stays free.
+        left:
+          !left ||
+          (at(left.getBoundingClientRect().right - 1, middle) === left &&
+            at(box.left - 1, middle) !== pill),
+        right:
+          !!after &&
+          at(after.getBoundingClientRect().left + 1, middle) === after &&
+          at(box.right + 1, middle) !== pill,
+        hasLeft: !!left,
       };
     });
-  expect(reach).toEqual({ height: 36, above: true, below: true });
+    expect(reach).toEqual({
+      height: 36,
+      above: true,
+      below: true,
+      tooFar: false,
+      inStrip: true,
+      left: true,
+      right: true,
+      hasLeft: index > 0,
+    });
+  }
 });
