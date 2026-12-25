@@ -1421,3 +1421,31 @@ test("fits the Tour button in both top bars with a long game name", async ({
     if (width < 1100) expect(size?.width, `Tour at ${width}px`).toBe(32);
   }
 });
+
+test("gives phone section pills a 44px tap target at their 36px size", async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(!isMobile, "Only the phone shell has the section strip.");
+  await page.goto("/");
+  await page.getByRole("button", { name: "Start 5×3 Lines" }).click();
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Overview", exact: true }),
+  ).toBeVisible();
+  const reach = await page
+    .locator(".studio-shell-strip-pill")
+    .first()
+    .evaluate((pill) => {
+      const { left, width, top, height } = pill.getBoundingClientRect();
+      const x = left + width / 2;
+      const middle = top + height / 2;
+      const hits = (y: number) => document.elementFromPoint(x, y) === pill;
+      // Just inside each edge of a 44px target.
+      return {
+        height,
+        above: hits(middle - 21.5),
+        below: hits(middle + 21.5),
+      };
+    });
+  expect(reach).toEqual({ height: 36, above: true, below: true });
+});

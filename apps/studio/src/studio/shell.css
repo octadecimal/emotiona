@@ -1327,8 +1327,16 @@ button.studio-shell-ptop-mark:hover {
 }
 
 .studio-shell-strip-pill {
+  position: relative;
   font: var(--font-weight-medium) var(--text-body)/1 var(--font-sans);
   cursor: pointer;
+}
+
+/* A 44px tap target around the 36px pill, inside the strip's padding. */
+.studio-shell-strip-pill::after {
+  content: "";
+  position: absolute;
+  inset: -5px -1px;
 }
 
 .studio-shell-strip-pill.is-lock,
