@@ -1,16 +1,25 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
 import { createStudioDraft } from "../model/draft";
 import { StudioHost } from "../studio/host";
 import { decodeLinesDraft, resizeDraftDimensions } from "../model/lines-draft";
+import type { LinesDraft } from "../model/lines-draft";
 import * as scenarioClient from "./lines-scenario-client";
 import { orchardLines } from "../model/lines-starter";
 import { orchardFreeSpins } from "../model/orchard-free-spins";
 import { classicWinRules } from "../round-contract/win-rules";
 import { studioRegistry } from "../studio/production";
 import { StudioShell } from "../studio/shell";
-import { LinesPreview } from "./symbols-library";
+import { LinesPreview, SymbolsLibrary } from "./symbols-library";
+import { gameView } from "../model/lines-game-view";
 import { symbolPays, symbolPaySummary } from "./symbol-pays";
 
 async function openSymbolsInspector(
@@ -260,26 +269,29 @@ it("summarizes the selected mode's win rules without changing the draft", async 
 
   const revision = draft.revision.get().id;
   await user.click(screen.getByRole("button", { name: "Symbols" }));
-  const base = "6 symbols · 100 total weight · 5×3 Lines";
-  const freeSpins = "6 symbols · 100 total weight · 5×3 Ways · Free Spins";
-  expect(screen.getByText(base)).toBeVisible();
+  const header = () =>
+    within(document.querySelector<HTMLElement>('[data-tour="symbols-card"]')!);
+  const gridRow = () =>
+    within(screen.getByRole("region", { name: "Game summary" })).getByText(
+      "Grid",
+    ).nextElementSibling;
+  expect(header().getByText("6 symbols · weight 100")).toBeVisible();
+  expect(gridRow()).toHaveTextContent("5×3 Lines");
 
   const picker = screen.getByRole("combobox", { name: "Game mode" });
   const diamond = screen.getByRole("button", { name: "Diamond" });
   expect(diamond).toHaveAccessibleDescription(/3×/u);
   await user.click(diamond);
   await user.selectOptions(picker, "free-spins");
-  expect(screen.getByText(freeSpins)).toBeVisible();
+  expect(header().getByText("6 symbols · weight 100")).toBeVisible();
   expect(diamond).toHaveAccessibleDescription(/No pays/u);
   expect(screen.getByText("No pays", { selector: "p" })).toBeVisible();
   await user.click(screen.getByRole("button", { name: "Cherry" }));
   expect(screen.getByText("0.5× per way")).toBeVisible();
-  await user.click(screen.getByRole("button", { name: "Overview" }));
-  expect(screen.queryByText(freeSpins)).not.toBeInTheDocument();
-  await user.click(screen.getByRole("button", { name: "Symbols" }));
-  expect(screen.getByText(freeSpins)).toBeVisible();
+  act(() => draft.select(null));
+  expect(gridRow()).toHaveTextContent("5×3 Ways");
   await user.selectOptions(picker, "base");
-  expect(screen.getByText(base)).toBeVisible();
+  expect(gridRow()).toHaveTextContent("5×3 Lines");
   expect(draft.revision.get().id).toBe(revision);
 });
 
@@ -380,4 +392,208 @@ it("isolates LinesPreview inactive cells from overview tile classes", () => {
   expect(
     windowEl!.querySelectorAll(".studio-overview-tile-inactive"),
   ).toHaveLength(0);
+});
+
+function openLibrary(value: LinesDraft, mode = "base") {
+  const draft = createStudioDraft(value, decodeLinesDraft, mode);
+  gameView(draft).set("Symbols");
+  const view = render(
+    <SymbolsLibrary
+      draft={draft}
+      stage="game"
+      available={["game"]}
+      inspect={draft.select}
+      openStage={() => undefined}
+      shellSections
+    />,
+  );
+  const card = within(
+    view.container.querySelector<HTMLElement>('[data-tour="symbols-card"]')!,
+  );
+  const row = (name: string) => card.getByRole("button", { name });
+  const readout = () =>
+    view.container.querySelector(".studio-symbol-share-readout")!.textContent;
+  const legend = () =>
+    within(card.getByRole("list", { name: "Share of weight" }))
+      .getAllByRole("listitem")
+      .map((item) => item.textContent);
+  const bar = () =>
+    [...view.container.querySelectorAll<HTMLElement>(".studio-symbol-mix span")]
+      .map((part) => part.style.flexGrow)
+      .join(" ");
+  return { ...view, draft, card, row, readout, legend, bar };
+}
+
+/** Hand counts: five reels of 10 stops hold Cherry 15, Lemon 10, Bell 10 and 5 of each other symbol. */
+it("compares each symbol's weight share with its share of equal reel stops", async () => {
+  const user = userEvent.setup();
+  const { card, row, readout, legend, bar } = openLibrary(orchardLines);
+  expect(card.getByText("6 symbols · weight 100")).toBeVisible();
+  expect(legend()).toEqual([
+    "Cherry 30.0%",
+    "Lemon 25.0%",
+    "Bell 20.0%",
+    "Star 12.0%",
+    "Diamond 8.0%",
+    "Seven 5.0%",
+  ]);
+  expect(bar()).toBe("30 25 20 12 8 5");
+  const rest =
+    "Point to or select a symbol to compare its weight with its reel stops.";
+  expect(readout()).toBe(rest);
+  const star = "12.0% of weight, 10.0% of reel stops (5 of 50)";
+  expect(row("Star")).toHaveAccessibleDescription(
+    new RegExp(star.replace(/[()]/gu, "\\$&"), "u"),
+  );
+  await user.hover(row("Star"));
+  expect(readout()).toBe(`Star: ${star}`);
+  expect(card.getByTestId("symbol-mix")).toHaveAttribute("data-dimmed");
+  await user.unhover(row("Star"));
+  expect(readout()).toBe(rest);
+  expect(card.getByTestId("symbol-mix")).not.toHaveAttribute("data-dimmed");
+});
+
+it("shows the hovered symbol before the focused one, and that before the selected one", async () => {
+  const user = userEvent.setup();
+  const { draft, row, readout, container } = openLibrary(orchardLines);
+  act(() => draft.select({ kind: "symbol", id: "bell" }));
+  expect(readout()).toMatch(/^Bell: /u);
+  act(() => row("Star").focus());
+  expect(readout()).toMatch(/^Star: /u);
+  const segment = container.querySelector<HTMLElement>(
+    '.studio-symbol-mix span[data-symbol="seven"]',
+  )!;
+  await user.hover(segment);
+  expect(readout()).toMatch(/^Seven: /u);
+  expect(segment).not.toHaveAttribute("tabindex");
+  await user.unhover(segment);
+  expect(readout()).toMatch(/^Star: /u);
+  act(() => row("Star").blur());
+  expect(readout()).toMatch(/^Bell: /u);
+});
+
+it("counts stops across reels of different lengths", () => {
+  const [first = [], second = [], ...others] = orchardLines.strips;
+  const { row } = openLibrary({
+    ...orchardLines,
+    strips: [[...first, "star"], [...second, "cherry", "cherry"], ...others],
+  });
+  // 53 stops: Star 6, Cherry 17.
+  expect(row("Star")).toHaveAccessibleDescription(
+    /12\.0% of weight, 11\.3% of reel stops \(6 of 53\)/u,
+  );
+  expect(row("Cherry")).toHaveAccessibleDescription(
+    /30\.0% of weight, 32\.1% of reel stops \(17 of 53\)/u,
+  );
+});
+
+it("counts the active mode's own reels", () => {
+  const override = orchardFreeSpins.modeOverrides!["free-spins"]!;
+  const [first = [], ...others] = override.reels!.strips;
+  const value: LinesDraft = {
+    ...orchardFreeSpins,
+    modeOverrides: {
+      "free-spins": {
+        ...override,
+        reels: {
+          ...override.reels!,
+          source: "cyclic",
+          strips: [[...first, "star"], ...others],
+        },
+      },
+    },
+  };
+  // Base: 60 stops with 5 Stars. Free Spins, made cyclic: 61 with 6.
+  expect(openLibrary(value).row("Star")).toHaveAccessibleDescription(
+    /8\.3% of reel stops \(5 of 60\)/u,
+  );
+  cleanup();
+  const child = openLibrary(value, "free-spins");
+  expect(child.row("Star")).toHaveAccessibleDescription(
+    /9\.8% of reel stops \(6 of 61\)/u,
+  );
+  expect(
+    child.card.getByText(/Symbols are shared across all game modes\./u),
+  ).toBeVisible();
+});
+
+it.each([
+  [undefined, "12.0%"],
+  // Star's own cell weight of 24 replaces 12: 24 of 112.
+  [[["star", 24]] as const, "21.4%"],
+])(
+  "shows the chance per cell with independent cells (%#)",
+  async (cellWeights, chance) => {
+    const user = userEvent.setup();
+    const { card, row, readout } = openLibrary({
+      ...orchardLines,
+      source: "independent",
+      ...(cellWeights && { cellWeights }),
+    });
+    expect(readout()).toBe(
+      "Point to or select a symbol to compare its weight with its chance per cell.",
+    );
+    await user.hover(row("Star"));
+    expect(readout()).toBe(`Star: 12.0% of weight, ${chance} chance per cell`);
+    expect(
+      card.getByText(
+        "Weights set each cell’s chance, unless you set cell weights in Reels.",
+      ),
+    ).toBeVisible();
+  },
+);
+
+it("leaves a disabled symbol out of the bar, legend and total", async () => {
+  const user = userEvent.setup();
+  const { card, row, readout, legend, bar } = openLibrary({
+    ...orchardLines,
+    symbols: orchardLines.symbols.map((symbol) =>
+      symbol.id === "seven" ? { ...symbol, enabled: false } : symbol,
+    ),
+    strips: orchardLines.strips.map((strip) =>
+      strip.map((id) => (id === "seven" ? "cherry" : id)),
+    ),
+  });
+  expect(card.getByText("6 symbols · weight 95")).toBeVisible();
+  expect(legend()).toHaveLength(5);
+  expect(bar()).toBe("30 25 20 12 8");
+  expect(row("Star")).toHaveAccessibleDescription(/12\.6% of weight/u);
+  await user.hover(row("Seven"));
+  expect(readout()).toBe("Seven: disabled, so it has no share");
+  expect(row("Seven")).toHaveAccessibleDescription(
+    /disabled, so it has no share/u,
+  );
+  expect(card.getByTestId("symbol-mix")).not.toHaveAttribute("data-dimmed");
+});
+
+it("moves the bar with a weight but not the stop share until the reels change", () => {
+  const { draft, row, bar } = openLibrary(orchardLines);
+  act(() =>
+    draft.edit("Weigh Star", (value) => ({
+      ...value,
+      symbols: value.symbols.map((symbol) =>
+        symbol.id === "star"
+          ? { ...symbol, weight: { ...symbol.weight, value: 24 } }
+          : symbol,
+      ),
+    })),
+  );
+  expect(bar()).toBe("30 25 20 24 8 5");
+  expect(row("Star")).toHaveAccessibleDescription(
+    /21\.4% of weight, 10\.0% of reel stops \(5 of 50\)/u,
+  );
+});
+
+it("shows 0.0% rather than NaN with nothing to share", () => {
+  const { row } = openLibrary({
+    ...orchardLines,
+    symbols: orchardLines.symbols.map((symbol) => ({
+      ...symbol,
+      weight: { ...symbol.weight, value: 0 },
+    })),
+    strips: orchardLines.strips.map(() => []),
+  });
+  expect(row("Star")).toHaveAccessibleDescription(
+    /0\.0% of weight, 0\.0% of reel stops \(0 of 0\)/u,
+  );
 });

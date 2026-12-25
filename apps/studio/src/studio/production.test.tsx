@@ -330,7 +330,13 @@ it("opens Game overview with a 5×3 grid and Symbols editor through the producti
     expect(figures).toHaveLength(1);
     for (const figure of figures) expect(figure).toBeVisible();
   }
+  // The summary and the library header replace these sections' subtitles.
+  expect(document.querySelector(".studio-shell-shead-sub")).toBeNull();
+  expect(
+    screen.getByRole("region", { name: "Game summary" }),
+  ).toHaveTextContent("Next step: Continue to Targets.");
   await user.click(screen.getByRole("button", { name: "Symbols" }));
+  expect(document.querySelector(".studio-shell-shead-sub")).toBeNull();
   expect(screen.getByRole("heading", { name: "Symbol library" })).toBeVisible();
   await user.click(screen.getByRole("button", { name: "Diamond" }));
   expect(screen.getByRole("heading", { name: "Diamond" })).toBeVisible();

@@ -388,15 +388,16 @@ export function StageHeader<Draft>({
     ? (registry.stageSubtitle?.(draft, source, stage) ?? source.name)
     : source.name;
   const attention = stage && registry.stageAttention?.(draft, stage);
-  const runSuffix =
+  const run =
     registry.contextualHelp &&
     stage !== "generate" &&
     stage !== "optimize" &&
     stage !== "analyze" &&
     selection?.report &&
     selection.current
-      ? ` · Selected run ${selection.current.id.slice(0, 8)}`
+      ? `Selected run ${selection.current.id.slice(0, 8)}`
       : "";
+  const subtitle = [baseSubtitle, run].filter(Boolean).join(" · ");
 
   return (
     <div ref={setHeader} className="studio-shell-shead" data-badged={goodBadge}>
@@ -429,11 +430,8 @@ export function StageHeader<Draft>({
             </span>
           )}
         </div>
-        {!(phone && goodBadge) && (
-          <div className="studio-shell-shead-sub">
-            {baseSubtitle}
-            {runSuffix}
-          </div>
+        {subtitle && !(phone && goodBadge) && (
+          <div className="studio-shell-shead-sub">{subtitle}</div>
         )}
       </div>
       {tool && (

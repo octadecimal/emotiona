@@ -325,7 +325,7 @@ it("keeps all-zero weights dormant after a cyclic symbol remap", () => {
   const remap = (value: typeof initial) =>
     changeSymbolParticipation(value, "cherry", "disable", "bell");
   expect(() => draft.edit("Disable Cherry", remap)).toThrow(
-    /positive independent weight/,
+    /only symbol with a cell weight above 0/u,
   );
   draft.edit("Use cyclic strips", (value) => ({ ...value, source: "cyclic" }));
   draft.edit("Disable Cherry", remap);

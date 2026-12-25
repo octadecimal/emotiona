@@ -55,12 +55,8 @@ import {
   vaultHoldSpin,
 } from "../model/showcase-starters";
 import { SymbolGlyph, SymbolThemeScope } from "../stage-kit/symbol-glyph";
-import {
-  LinesPreview,
-  selectGameView,
-  SymbolsLibrary,
-  symbolsSubtitle,
-} from "../editor/symbols-library";
+import { selectGameView } from "../editor/select-game-view";
+import { LinesPreview, SymbolsLibrary } from "../editor/symbols-library";
 
 const symbolsEditor = {
   requires: ["lines-symbols"],
@@ -537,8 +533,10 @@ export const studioRegistry: StudioRegistry<LinesDraft> = {
         return `${active.strips.length} reels · ${lengths} · cyclic`;
       }
     }
-    if (stage === "game" && gameView(draft).get() === "Symbols") {
-      return symbolsSubtitle(draft);
+    // The Game summary and the library header say what these would.
+    const view = gameView(draft).get();
+    if (stage === "game" && (view === "Overview" || view === "Symbols")) {
+      return "";
     }
     const dims = draftDimensions(value);
     if (stage === "game" && gameView(draft).get() === "Paytable") {

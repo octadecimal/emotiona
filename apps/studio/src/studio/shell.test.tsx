@@ -2646,6 +2646,95 @@ describe("status footerSummary hook, Overview Shuffle grid, and header draft con
     expect(screen.queryByText("Hit rate")).toBeNull();
   });
 
+  it("shortens rail figures, keeps the full ones readable and shows them in a tooltip", async () => {
+    localStorage.clear();
+    createMediaController(false);
+    const user = userEvent.setup();
+    const draft = createStudioDraft(0, Number, "base");
+    const { container } = render(
+      <StudioShell
+        available={["game", "targets", "optimize"]}
+        draft={draft}
+        registry={{
+          ...registry,
+          footerSummary: (current) =>
+            current.revision.get().value
+              ? { targetRtp: "95%", hitRate: "30%" }
+              : { targetRtp: "96.25%", hitRate: "34.782609%" },
+        }}
+        source={source}
+        modes={[]}
+        stage={undefined}
+        visible
+        onStage={() => undefined}
+        exitButton={null}
+      />,
+    );
+    const foot = () =>
+      container.querySelector<HTMLElement>(".studio-shell-rail-foot")!;
+    const figures = () => foot().querySelector("dl")!;
+    const shown = () =>
+      [...figures().querySelectorAll("dt, dd")].map((item) =>
+        [
+          item.querySelector("[aria-hidden]")?.textContent ?? item.textContent,
+          item.querySelector(".studio-preview-sr-only")?.textContent,
+        ].filter((text) => text !== undefined),
+      );
+    const tip = () => screen.queryByRole("tooltip")?.textContent;
+    const full = "Target RTP 96.25%Hit rate 34.782609%";
+
+    // Open: only the figure that needs more than two decimals is shortened.
+    expect(shown()).toEqual([
+      ["Target RTP"],
+      ["96.25%"],
+      ["Hit rate"],
+      ["34.78%", "34.782609%"],
+    ]);
+    expect(figures().querySelector("[tabindex], button")).toBeNull();
+    await user.hover(figures());
+    expect(tip()).toBe(full);
+    await user.unhover(figures());
+    expect(tip()).toBeUndefined();
+
+    const toggle = screen.getByRole("button", { name: "Collapse rail" });
+    act(() => toggle.focus());
+    await user.keyboard("{Shift}");
+    act(() => toggle.blur());
+    await user.tab();
+    while (document.activeElement !== toggle) await user.tab();
+    expect(tip()).toBe(full);
+
+    await user.keyboard("{Enter}");
+    expect(shown()).toEqual([
+      ["RTP", "Target RTP"],
+      ["96%", "96.25%"],
+      ["Hit", "Hit rate"],
+      ["35%", "34.782609%"],
+    ]);
+    await user.hover(figures());
+    expect(tip()).toBe(full);
+    await user.unhover(figures());
+
+    // Whole figures need no tooltip when open, but the collapsed rail keeps one.
+    act(() => draft.edit("Retarget", () => 1));
+    expect(shown()).toEqual([
+      ["RTP", "Target RTP"],
+      ["95%"],
+      ["Hit", "Hit rate"],
+      ["30%"],
+    ]);
+    await user.hover(figures());
+    expect(tip()).toBe("Target RTP 95%Hit rate 30%");
+    await user.unhover(figures());
+    await user.click(screen.getByRole("button", { name: "Expand rail" }));
+    expect(shown()).toEqual([["Target RTP"], ["95%"], ["Hit rate"], ["30%"]]);
+    await user.hover(figures());
+    expect(tip()).toBeUndefined();
+    expect(
+      screen.getByRole("button", { name: "Targets" }),
+    ).not.toHaveAccessibleDescription();
+  });
+
   it("shuffles the Game Overview 5×3 grid deterministically without mutating draft revision, dirty, or undo history", async () => {
     const user = userEvent.setup();
     const initial = decodeLinesDraft(orchardLines);
