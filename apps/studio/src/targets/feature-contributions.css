@@ -341,3 +341,9 @@
   flex-basis: 100%;
   margin: 0;
 }
+
+@media (min-width: 1600px) {
+  .studio-preview[data-wide="true"] .studio-feature-panel {
+    max-width: 1100px;
+  }
+}

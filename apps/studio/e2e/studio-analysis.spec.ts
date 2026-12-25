@@ -4,9 +4,11 @@ import {
   closePhonePanelSheet,
   isPhoneViewport,
   openStage,
+  openDraftMenu,
   openUtilityPanel,
   utilityPanel,
 } from "./studio-panels";
+import { expectCappedRows, expectNoPageScroll, rect } from "./wide-layout";
 
 test.use({ storageState: { cookies: [], origins: [] } });
 
@@ -73,6 +75,10 @@ async function createRun(
   cap: string,
   strip = ["A", "B", "B", "B"],
   exacts = [{ payout: cap, probability: { numerator: "1", denominator: "1" } }],
+  awards = [
+    { symbolId: "A", count: 5, amount: ["6"], quantize: "exact" as const },
+  ],
+  enumerationLimit = strip.length,
 ) {
   const id = randomBytes(16).toString("hex");
   const url = `/api/generation/jobs/${id}`;
@@ -92,12 +98,10 @@ async function createRun(
         modes: [
           {
             id: "base",
-            symbols: ["A", "B"],
+            symbols: [...new Set(["A", "B", ...strip])],
             strips: [strip, ["A"], ["A"], ["A"], ["A"]],
             lines: [{ id: "middle", rows: [1, 1, 1, 1, 1] }],
-            awards: [
-              { symbolId: "A", count: 5, amount: ["6"], quantize: "exact" },
-            ],
+            awards,
           },
         ],
       },
@@ -110,7 +114,7 @@ async function createRun(
         seedPrefix: Array<number>(24).fill(0),
         seedBudget: 64,
         evidenceSeeds: 0,
-        enumerationLimit: strip.length,
+        enumerationLimit,
         maxRetained: 64,
       },
     },
@@ -184,9 +188,10 @@ test("keeps ordinary Natural and Final percentages on one line", async ({
     .click();
   const summary = page.getByRole("region", { name: "Natural to final" });
   await expect(summary).toBeVisible();
-  const widths = isPhoneViewport(page) ? [320, 390] : [1280];
+  // From 1600px the card shares its row with Payout ranges.
+  const widths = isPhoneViewport(page) ? [320, 390] : [1280, 1600];
   for (const width of widths) {
-    await page.setViewportSize({ width, height: width === 1280 ? 800 : 844 });
+    await page.setViewportSize({ width, height: width > 640 ? 800 : 844 });
     await page.evaluate(() => document.fonts.ready.then(() => undefined));
     for (const [label, [natural, final]] of [
       ["RTP", ["114.2857%", "120.4936%"]],
@@ -350,6 +355,7 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
   await navigation.getByRole("button", { name: "Distribution" }).click();
   const chart = analyze.getByRole("group", { name: "Exact payouts chart" });
   const bar = chart.getByRole("button", { name: "4× payout" });
+  await expectCappedRows(page, analyze.locator(".result-payout-card"));
   await bar.click();
   await expect(inspector).toContainText("4× per paid round");
   await expect(inspector.getByText("25%", { exact: true })).toBeVisible();
@@ -525,6 +531,7 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
   await expect(
     symbols.getByText("400.00", { exact: true }).first(),
   ).toBeVisible();
+  await expectCappedRows(page, symbols.locator(".breakdown-panel"));
   await symbols
     .getByRole("group", { name: "Attribution dimension" })
     .getByRole("button", { name: "Paylines" })
@@ -598,6 +605,7 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
   await expect(
     diversity.getByText("Distinct experiences", { exact: true }),
   ).toBeVisible();
+  await expectCappedRows(page, diversity.locator(".breakdown-panel"));
   await diversity
     .getByRole("button", { name: "Experiences", exact: true })
     .click();
@@ -705,6 +713,7 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
   await expect(ranks).toBeVisible();
   await expect(review).toHaveClass(/button-primary/u);
   const naturalRanks = await ranks.innerText();
+  await expectCappedRows(page, sessions.locator(".sample-rows"));
   const lowest = ranks.getByRole("button", { name: /Lowest/u });
   await lowest.click();
   if (!isPhoneViewport(page)) {
@@ -788,6 +797,7 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
     convergence.locator("svg.analysis-plot-deep circle.analysis-plot-dot"),
   ).toHaveCount(4);
   await page.evaluate(() => document.fonts.ready);
+  await expectCappedRows(page, convergence.locator(".sample-rows"));
   const plot = convergence.locator("svg.analysis-plot-deep");
   expect(
     await plot.evaluate((svg: SVGSVGElement) =>
@@ -883,6 +893,7 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
     comparison.getByRole("heading", { name: "Where return changed" }),
   ).toBeVisible();
   await expect(comparison.locator(".comparison-range")).toHaveCount(1);
+  await expectCappedRows(page, comparison.locator(".sample-rows"));
   await expect(review).toHaveClass(/button-primary/u);
   if (isPhoneViewport(page)) {
     await openUtilityPanel(page, "Inspector");
@@ -1058,4 +1069,121 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
     symbolsInspector.getByText("Credited", { exact: true }),
   ).toHaveCount(0);
   await closePhonePanelSheet(page);
+});
+
+test("keeps wide charts and totals across the window and stops rows at 1100px", async ({
+  page,
+}, testInfo) => {
+  test.setTimeout(120_000);
+  const owner =
+    testInfo.project.name === "desktop" ? "analysis-desktop" : "analysis-phone";
+  const phone = isPhoneViewport(page);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/");
+  await page.getByLabel("Username").fill(owner);
+  await page.getByLabel("Password").fill("test");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Your games", exact: true }),
+  ).toBeVisible();
+  // Forty payouts, one per first-reel symbol: more bars than the chart can hold.
+  const values = Array.from({ length: 40 }, (_, index) => index + 1);
+  const wideRun = (enumerationLimit: number) =>
+    createRun(
+      page,
+      owner,
+      "40000000",
+      values.map((value) => `S${value}`),
+      values.map((value) => ({
+        payout: `${value}000000`,
+        probability: { numerator: "1", denominator: "40" },
+      })),
+      values.map((value) => ({
+        symbolId: `S${value}`,
+        count: 1,
+        amount: [String(value)],
+        quantize: "exact" as const,
+      })),
+      enumerationLimit,
+    );
+  async function openRun(run: Awaited<ReturnType<typeof createRun>>) {
+    await page.evaluate(
+      ({ owner, run }) => {
+        localStorage.setItem(
+          `emotiona:generation-results:${owner}`,
+          JSON.stringify({ runs: [run], selected: null }),
+        );
+      },
+      { owner, run },
+    );
+    await page.goto("/");
+    await page
+      .getByRole("button", { name: "Quick start", exact: true })
+      .click();
+    await openStage(page, "Analyze");
+    await page
+      .getByRole("combobox", { name: "Run" })
+      .selectOption({ index: 1 });
+  }
+  // Natural odds are known only when the enumeration covers all 40 stops.
+  const unknown = await wideRun(1);
+  await openRun(await wideRun(values.length));
+  const menu = await openDraftMenu(page);
+  await menu.getByRole("button", { name: "Preferences", exact: true }).click();
+  await page
+    .getByRole("dialog", { name: "Studio preferences" })
+    .getByRole("radio", { name: "High (4 dec.)", exact: true })
+    .click();
+  await page.keyboard.press("Escape");
+  const navigation = page.getByRole("navigation", { name: "Analysis views" });
+  const analyze = page.getByRole("region", { name: "Analyze", exact: true });
+
+  async function checkOverview() {
+    await navigation.getByRole("button", { name: "Overview" }).click();
+    // The card shares its row and keeps each high-precision figure on one line.
+    if (!phone) await page.setViewportSize({ width: 1600, height: 900 });
+    const panels = analyze.locator(".analysis-overview-panels > section");
+    await expect(panels.nth(1)).toBeVisible();
+    const ranges = await rect(panels.nth(0));
+    const totals = await rect(panels.nth(1));
+    if (phone) expect(totals.y).toBeGreaterThanOrEqual(ranges.bottom);
+    else {
+      expect(totals.x).toBeGreaterThanOrEqual(ranges.right);
+      const lines = await panels
+        .nth(1)
+        .locator("th, td")
+        .evaluateAll((cells) =>
+          cells.map((cell) => {
+            const range = document.createRange();
+            range.selectNodeContents(cell);
+            const rows = Array.from(range.getClientRects(), (box) =>
+              Math.round(box.top + box.height / 2),
+            );
+            return Math.max(...rows) - Math.min(...rows) < 8
+              ? ""
+              : cell.textContent;
+          }),
+        );
+      expect(lines.filter(Boolean)).toEqual([]);
+      await expectNoPageScroll(page);
+    }
+  }
+  await checkOverview();
+  await openRun(unknown);
+  await checkOverview();
+
+  await navigation.getByRole("button", { name: "Distribution" }).click();
+  const chart = analyze.getByRole("group", { name: "Exact payouts chart" });
+  await expect(chart).toBeVisible();
+  if (!phone) {
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    const card = analyze.locator(".result-distribution");
+    expect((await rect(card)).width).toBeGreaterThan(1100);
+    expect(
+      await card
+        .locator(".result-chart-viewport")
+        .evaluate((element) => element.scrollWidth - element.clientWidth),
+    ).toBeGreaterThan(0);
+    await expectCappedRows(page, analyze.locator(".result-payout-card"));
+  }
 });

@@ -584,3 +584,10 @@
 .studio-round-inspector:not(:empty) + .studio-round-inspector-fallback {
   display: none;
 }
+
+@media (min-width: 1600px) {
+  .studio-preview[data-wide="true"]
+    :is(.studio-round-targets, .studio-round-check) {
+    max-width: 1100px;
+  }
+}

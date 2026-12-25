@@ -10,7 +10,9 @@ import {
   utilityPanel,
   expectSingleMode,
   openPayAdvanced,
+  openRulesGrid,
 } from "./studio-panels";
+import { expectNoPageScroll, rect } from "./wide-layout";
 
 async function openSymbols(page: Page, starter = "Start 5×3 Lines") {
   await page.goto("/?studio-preview=paytable");
@@ -733,4 +735,128 @@ test("portals paytable settings, unlock toggle, and reel navigation while keepin
       () => document.documentElement.scrollWidth <= innerWidth,
     ),
   ).toBe(true);
+});
+
+async function renameSymbol(page: Page, from: string, to: string) {
+  await page
+    .getByRole("group", { name: "Symbol library" })
+    .getByRole("button", { name: from, exact: true })
+    .click();
+  const inspector = utilityPanel(page, "Inspector");
+  const name = inspector.getByLabel("Name", { exact: true });
+  if (!(await name.isVisible()))
+    await inspector.getByText("Symbol settings").click();
+  await name.fill(to);
+  await inspector.getByRole("button", { name: "Apply changes" }).click();
+}
+
+/** The longest names the editor allows, in its widest letter. */
+const longName = (letter: string) => letter.repeat(48);
+
+test("keeps a wide symbol library whole with long names, a disabled symbol and Free Spins", async ({
+  page,
+}) => {
+  // Phones are edited at a desktop width, then checked at their own.
+  const phone = isPhoneViewport(page);
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await openSymbols(page, "Start Orchard Free Spins");
+
+  const library = page.getByRole("group", { name: "Symbol library" });
+  await library.getByRole("button", { name: "Cherry", exact: true }).click();
+  const inspector = utilityPanel(page, "Inspector");
+  await inspector.getByText("Symbol settings").click();
+  await inspector.getByRole("button", { name: "Disable", exact: true }).click();
+  await inspector.getByLabel("Replacement symbol").selectOption("bell");
+  await inspector
+    .getByRole("button", { name: "Remap and disable Cherry" })
+    .click();
+  await renameSymbol(page, "Lemon", longName("W"));
+  await renameSymbol(page, "Bell", longName("M"));
+  if (phone) await page.setViewportSize({ width: 390, height: 844 });
+
+  const card = page.locator(".studio-symbol-catalog");
+  const head = await rect(card.locator(".studio-symbol-catalog-header"));
+  const table = await rect(card.locator(".studio-symbol-list"));
+  if (phone) {
+    expect(table.y).toBeGreaterThanOrEqual(head.bottom - 0.5);
+    return;
+  }
+  await expectNoPageScroll(page);
+  expect(table.x).toBeGreaterThanOrEqual(head.right - 0.5);
+  const whole = await rect(card);
+  expect(table.right).toBeLessThanOrEqual(whole.right);
+  expect((await rect(card.locator("table"))).right).toBeLessThanOrEqual(
+    table.right + 0.5,
+  );
+
+  // The notes hold no controls, so Tab leaves the last row for the Inspector.
+  await library.getByRole("button").last().focus();
+  await page.keyboard.press("Tab");
+  await expect(
+    page.getByRole("complementary", { name: "Inspector" }).locator(":focus"),
+  ).toHaveCount(1);
+});
+
+test("grows a wide paytable past 1100px before its matrix scrolls", async ({
+  page,
+}) => {
+  const phone = isPhoneViewport(page);
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await openSymbols(page);
+  await renameSymbol(page, "Lemon", longName("W"));
+  const views = page.getByRole("group", { name: "Game views" });
+  await views.getByRole("button", { name: "Win rules", exact: true }).click();
+  await openRulesGrid(page);
+  await page
+    .getByRole("group", { name: "Grid dimension presets" })
+    .getByRole("button", { name: "7×7", exact: true })
+    .click();
+  await views.getByRole("button", { name: "Paytable", exact: true }).click();
+
+  const panel = page.locator(".studio-pay-table-panel");
+  const matrix = page.locator(".studio-pay-matrix");
+  const scrolls = () =>
+    matrix.evaluate((element) => element.scrollWidth - element.clientWidth);
+  const whole = () => rect(page.locator(".studio-paytable"));
+  if (phone) await page.setViewportSize({ width: 390, height: 844 });
+  await expectNoPageScroll(page);
+  if (phone) {
+    expect((await rect(panel)).width).toBeCloseTo((await whole()).width, 0);
+    return;
+  }
+
+  expect((await rect(panel)).width).toBeGreaterThan(1100);
+  expect((await rect(panel)).width).toBeLessThanOrEqual((await whole()).width);
+  expect(await scrolls()).toBeLessThanOrEqual(0);
+
+  await page.setViewportSize({ width: 1600, height: 900 });
+  expect((await rect(panel)).width).toBeCloseTo((await whole()).width, 0);
+  expect(await scrolls()).toBeGreaterThan(0);
+  await expectNoPageScroll(page);
+
+  // Arrow keys reach every cell, scrolled out of sight or not.
+  const rows = page
+    .getByRole("table", { name: "Paytable" })
+    .locator("tbody tr");
+  const height = await rows.count();
+  const width = await rows
+    .first()
+    .locator("[data-tour='paytable-cell']")
+    .count();
+  expect(width).toBe(5);
+  await rows.first().locator("[data-tour='paytable-cell']").first().focus();
+  for (let row = 0; row < height; row += 1) {
+    for (let step = 0; step < width; step += 1) {
+      const column = row % 2 ? width - 1 - step : step;
+      const cell = rows
+        .nth(row)
+        .locator("[data-tour='paytable-cell']")
+        .nth(column);
+      await expect(cell).toBeFocused();
+      await expect(cell).toBeInViewport();
+      if (step < width - 1)
+        await page.keyboard.press(row % 2 ? "ArrowLeft" : "ArrowRight");
+    }
+    if (row < height - 1) await page.keyboard.press("ArrowDown");
+  }
 });

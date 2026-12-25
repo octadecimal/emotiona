@@ -579,3 +579,30 @@
     width: 100%;
   }
 }
+
+@media (min-width: 1600px) {
+  .studio-preview[data-wide="true"]
+    .analysis-overview-panels
+    .result-table
+    :is(th, td) {
+    padding-inline: 12px;
+  }
+
+  .studio-preview[data-wide="true"]
+    .analysis-overview-panels
+    .result-table
+    :is(th, td):first-child {
+    padding-left: 16px;
+  }
+
+  .studio-preview[data-wide="true"]
+    .analysis-overview-panels
+    .result-table
+    :is(th, td):last-child {
+    padding-right: 16px;
+  }
+
+  .studio-preview[data-wide="true"] .result-payout-card {
+    max-width: 1100px;
+  }
+}

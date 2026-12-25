@@ -3,6 +3,7 @@ import type { Locator, Page } from "@playwright/test";
 import { sessionDraftTest as test } from "./session-draft-reads";
 import {
   clickStudioHome,
+  openDraftMenu,
   closePhonePanelSheet,
   expectUndoDisabled,
   isPhoneViewport,
@@ -13,6 +14,7 @@ import {
   undoDraft,
   utilityPanel,
 } from "./studio-panels";
+import { expectNoPageScroll, rect } from "./wide-layout";
 
 async function openPreviewChooser(page: Page) {
   await page.goto("/?studio-preview=export");
@@ -633,5 +635,131 @@ test("fits the header status beside the actions at every width", async ({
         ),
       ).toBe(true);
     }
+  }
+});
+
+/** Elements that stick out of their card, or whose own text is cut off. */
+function clipped(card: Locator) {
+  return card.evaluate((root) => {
+    const limit = root.getBoundingClientRect().right + 0.5;
+    return [...root.querySelectorAll("h2, button, b, strong, small, span, li")]
+      .filter((element) => {
+        const box = element.getBoundingClientRect();
+        if (box.width <= 1) return false;
+        const button = element.tagName === "BUTTON";
+        return (
+          box.right > limit ||
+          (button && element.scrollWidth > element.clientWidth)
+        );
+      })
+      .map((element) => element.textContent);
+  });
+}
+
+test("keeps the left column of a wide Payout mix whole and in tab order", async ({
+  page,
+}) => {
+  const phone = isPhoneViewport(page);
+  await page.setViewportSize(
+    phone ? { width: 390, height: 844 } : { width: 1600, height: 900 },
+  );
+  await page.route("**/api/studio/lines-feasibility", (route) =>
+    route.fulfill({
+      json: {
+        support: { method: "enumerated" },
+        planHash: null,
+        assessment: {
+          blockers: [
+            { code: "impossible-payout", payout: "1000000" },
+            { code: "empty-range", lower: "5000000", upper: "10000000" },
+            { code: "empty-range", lower: "20000000", upper: "100000000" },
+          ],
+          coverageGaps: [],
+          export: "blocked",
+        },
+      },
+    }),
+  );
+  await choosePreview(page, "Quick start");
+
+  const menu = await openDraftMenu(page);
+  await menu.getByRole("button", { name: "Preferences", exact: true }).click();
+  const preferences = page.getByRole("dialog", { name: "Studio preferences" });
+  await preferences
+    .getByRole("radio", { name: "High (4 dec.)", exact: true })
+    .click();
+  await page.keyboard.press("Escape");
+
+  // A range at 0%.
+  await page.locator('[data-tour="targets-row-3"]').click();
+  if (phone) await openUtilityPanel(page, "Inspector");
+  const chance = utilityPanel(page, "Inspector").getByRole("textbox", {
+    name: "Chance (% of paid rounds)",
+  });
+  await chance.fill("0");
+  await chance.press("Enter");
+  await closePhonePanelSheet(page);
+
+  // A custom RTP, which no preset matches.
+  if (phone)
+    await page.getByRole("button", { name: "Change", exact: true }).click();
+  else await page.getByRole("button", { name: "Custom", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Custom RTP (%)").fill("95.4321");
+  await dialog.getByRole("button", { name: "Apply RTP" }).click();
+  await dialog.getByRole("button", { name: "Done", exact: true }).click();
+
+  const mix = page.locator(".studio-payout-mix");
+  const shape = mix.locator(".studio-payout-shape");
+  const feasibility = mix.locator(".studio-mix-feasibility");
+  const table = mix.locator(".studio-payout-panel");
+  const details = feasibility.getByRole("button", { name: "Details" });
+  await feasibility.getByRole("button", { name: "Check feasibility" }).click();
+  // A conflict opens Details by itself.
+  await expect(details).toHaveAttribute("aria-expanded", "true");
+  await expect(feasibility.getByRole("listitem")).toHaveCount(3);
+  await expectNoPageScroll(page);
+
+  if (phone) {
+    expect((await rect(table)).y).toBeGreaterThanOrEqual(
+      (await rect(feasibility)).bottom,
+    );
+    return;
+  }
+
+  expect(await clipped(shape)).toEqual([]);
+  expect(await clipped(feasibility)).toEqual([]);
+  expect(await clipped(table)).toEqual([]);
+  const open = await rect(table);
+  await details.click();
+  expect((await rect(table)).y).toBeCloseTo(open.y, 0);
+  expect((await rect(table)).x).toBeGreaterThanOrEqual(
+    (await rect(shape)).right,
+  );
+
+  // Two presets per row in the narrow column, and RTP on one row.
+  const profiles = shape.getByRole("group", { name: "Volatility profiles" });
+  const first = await rect(profiles.getByRole("button").nth(0));
+  expect((await rect(profiles.getByRole("button").nth(1))).y).toBe(first.y);
+  expect((await rect(profiles.getByRole("button").nth(2))).y).toBeGreaterThan(
+    first.y,
+  );
+  const presets = shape.getByRole("group", { name: "Target RTP presets" });
+  const custom = shape.getByRole("button", { name: "Custom", exact: true });
+  for (const preset of await presets.getByRole("button").all())
+    expect((await rect(preset)).y).toBeCloseTo((await rect(custom)).y, 0);
+
+  const stops = [
+    ...(await presets.getByRole("button").all()),
+    custom,
+    details,
+    feasibility.getByRole("button", { name: "Check feasibility" }),
+    table.getByRole("button", { name: "View feature contributions" }),
+    table.locator('[data-tour^="targets-row-"]').first(),
+  ];
+  await profiles.getByRole("button").last().focus();
+  for (const stop of stops) {
+    await page.keyboard.press("Tab");
+    await expect(stop).toBeFocused();
   }
 });

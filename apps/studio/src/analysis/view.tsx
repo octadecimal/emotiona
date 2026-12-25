@@ -1101,7 +1101,7 @@ function ExactPayoutsTable({
           logarithmic
         />
       </section>
-      <section className="ui-panel result-card">
+      <section className="ui-panel result-card result-payout-card">
         <table
           className="result-table result-payout-table"
           aria-label="Exact payout distribution"
