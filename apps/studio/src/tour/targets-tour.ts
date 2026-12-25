@@ -113,7 +113,7 @@ export const targetsSteps: readonly TourStepDef[] = [
     kind: "action",
     target: '[data-tour="targets-inspector-controls"]',
     title: "Adjust share or lock a range",
-    body: "Nudge the chance slider or click Lock range chance in the Inspector. Studio auto-balances unlocked ranges immediately to preserve your exact 96% RTP and 35% hit rate.",
+    body: "Nudge the chance slider or turn on Lock chance in the Inspector. Studio auto-balances unlocked ranges immediately to preserve your exact 96% RTP and 35% hit rate.",
     autoAdvance: false,
     entry: { stage: "targets" },
     before: async (ctx, signal) => {

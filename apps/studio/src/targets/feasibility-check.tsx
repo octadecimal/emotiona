@@ -1,177 +1,193 @@
-import {
-  useCallback,
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
-import { checkFeasibility, feasibilityPlan } from "../runs/feasibility-client";
-import type { LinesAllocationLedger } from "../model/lines-allocation";
+import { useId } from "react";
 import type { StudioDraft } from "../model/draft";
 import type { LinesDraft } from "../model/lines-draft";
-import { targetFeasibilityAction } from "./tools-state";
+import type { FeasibilityReport } from "../runs/feasibility-client";
+import { ChevronDownIcon } from "../stage-kit/icons";
+import { StatusIcon, type StatusValue } from "../stage-kit/status-row";
+import {
+  runFeasibilityCheck,
+  setFeasibilityDetails,
+  useFeasibility,
+} from "./feasibility-state";
 
-type Report = Awaited<ReturnType<typeof checkFeasibility>>;
-type Result =
-  | { kind: "idle" }
-  | { kind: "checking" }
-  | { kind: "error"; message: string }
-  | { kind: "complete"; report: Report };
+function Row({
+  status,
+  name,
+  value,
+  notes = [],
+}: {
+  status: StatusValue;
+  name: string;
+  value: string;
+  notes?: readonly string[];
+}) {
+  return (
+    <div className="studio-feasibility-row">
+      <StatusIcon status={status} />
+      <div>
+        <b>{name}</b>
+        <span>{value}</span>
+      </div>
+      {notes.length > 0 && (
+        <ul>
+          {notes.map((note, index) => (
+            <li key={index}>{note}</li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
 
-function FeasibilityCheck({
-  body,
+function Details({
+  report,
   independent,
   payoutOnly,
-  draft,
 }: {
-  body: string;
+  report: FeasibilityReport;
   independent: boolean;
   payoutOnly: boolean;
-  draft?: StudioDraft<LinesDraft> | undefined;
+}) {
+  const enumerated = report.method === "enumerated";
+  const conflicts = report.blockers.filter((entry) => !entry.needsEvidence);
+  const gaps = report.coverage.map((gap) => gap.text);
+  const exhausted = report.coverage.some((gap) => gap.status === "exhausted");
+  return (
+    <>
+      <Row
+        status={enumerated ? "passed" : "skipped"}
+        name="Payout support"
+        value={
+          !enumerated
+            ? "Used payout bounds. Some returns still need discovery."
+            : independent
+              ? "Checked weighted cell combinations."
+              : "Checked all reel-stop combinations."
+        }
+      />
+      {conflicts.length ? (
+        <Row
+          status="failed"
+          name="Allocation"
+          value={`${conflicts.length} ${conflicts.length === 1 ? "conflict" : "conflicts"}`}
+          notes={conflicts.map((entry) => entry.text)}
+        />
+      ) : report.frozen ? (
+        <Row
+          status="passed"
+          name="Allocation"
+          value={
+            payoutOnly
+              ? "Exact payout allocation ready for payout-only discovery."
+              : "Exact allocation ready for discovery."
+          }
+        />
+      ) : (
+        <Row
+          status="skipped"
+          name="Allocation"
+          value="Some ranges have no proven payouts yet."
+          notes={report.blockers.map((entry) => entry.text)}
+        />
+      )}
+      {report.blockers.length ? (
+        <Row
+          status="skipped"
+          name="Seed coverage"
+          value="Not checked. The allocation has to pass first."
+        />
+      ) : gaps.length ? (
+        <Row
+          status={exhausted ? "attention" : "skipped"}
+          name="Seed coverage"
+          value={
+            exhausted
+              ? "A search ended before it found these seeds."
+              : "Not searched yet. Generate looks for these seeds, and Export waits for them."
+          }
+          notes={gaps}
+        />
+      ) : (
+        <Row
+          status="passed"
+          name="Seed coverage"
+          value="No seeds are missing."
+        />
+      )}
+      {!conflicts.length && (
+        <p className="ui-label studio-feasibility-caveat">
+          A feasible plan can still run out of seeds or fail verification.
+        </p>
+      )}
+    </>
+  );
+}
+
+export function LinesFeasibility({
+  draft,
+}: {
+  draft: StudioDraft<LinesDraft>;
 }) {
   const heading = useId();
-  const currentCheck = useRef<AbortController | null>(null);
-  const [result, setResult] = useState<Result>({ kind: "idle" });
-  useEffect(
-    () => () => {
-      currentCheck.current?.abort();
-      // A hidden Activity keeps its state when the user returns to Targets.
-      setResult((previous) =>
-        previous.kind === "checking" ? { kind: "idle" } : previous,
-      );
-    },
-    [],
-  );
-
-  const check = useCallback(async () => {
-    currentCheck.current?.abort();
-    const request = new AbortController();
-    currentCheck.current = request;
-    setResult({ kind: "checking" });
-    try {
-      const report = await checkFeasibility(body, request.signal);
-      if (!request.signal.aborted) setResult({ kind: "complete", report });
-    } catch (error) {
-      if (!request.signal.aborted) {
-        setResult({
-          kind: "error",
-          message:
-            error instanceof Error
-              ? error.message
-              : "Feasibility check failed.",
-        });
-      }
-    }
-  }, [body]);
-
-  const report = result.kind === "complete" ? result.report : null;
-  const checking = result.kind === "checking";
-  const label = payoutOnly ? "Check payout feasibility" : "Check feasibility";
-  useLayoutEffect(() => {
-    if (!draft) return;
-    const slot = targetFeasibilityAction(draft);
-    const action = { label, disabled: checking, onClick: () => void check() };
-    slot.set(action);
-    return () => {
-      if (slot.get() === action) slot.set(undefined);
-    };
-  }, [draft, label, checking, check]);
+  const more = useId();
+  const status = useFeasibility(draft);
+  const { payoutOnly, open, icon } = status;
+  const checking = status.state === "checking";
+  const report = "report" in status ? status.report : undefined;
   return (
     <section
       aria-labelledby={heading}
       className="studio-preview-card studio-mix-feasibility"
     >
-      <div className="studio-payout-feasibility-head">
+      <div className="studio-feasibility-head">
         <h2 className="ui-heading" id={heading}>
           {payoutOnly ? "Payout feasibility" : "Feasibility"}
         </h2>
-        {result.kind === "idle" && (
-          <span className="ui-chip studio-payout-feasibility-idle">
-            Not checked since last edit
-          </span>
+        <div className="studio-feasibility-say">
+          {icon === "checking" ? (
+            <span className="ui-status" data-status="checking">
+              <span className="ui-dot ui-dot-live" />
+            </span>
+          ) : (
+            <StatusIcon status={icon} />
+          )}
+          <span role="status">{status.sentence}</span>
+        </div>
+        {report && (
+          <button
+            type="button"
+            className="button studio-feasibility-toggle"
+            aria-expanded={open}
+            aria-controls={more}
+            onClick={() => setFeasibilityDetails(draft, !open)}
+          >
+            Details <ChevronDownIcon />
+          </button>
         )}
         <button
           type="button"
-          className="button button-secondary"
-          disabled={checking}
-          onClick={() => void check()}
+          className="button button-secondary studio-feasibility-check"
+          aria-disabled={checking}
+          onClick={() => runFeasibilityCheck(draft)}
         >
-          {label}
+          {payoutOnly ? "Check payout feasibility" : "Check feasibility"}
         </button>
       </div>
       {payoutOnly && (
-        <p>
+        <p className="ui-label studio-feasibility-scope">
           This check covers payout support and coverage. Check applied
           composition and patterns under Feature contributions → Round check.
         </p>
       )}
-      <div role="status">
-        {result.kind === "checking" && (
-          <p>Checking the current game and targets…</p>
-        )}
-        {result.kind === "error" && <p>{result.message}</p>}
-        {report && (
-          <>
-            <p>
-              {report.method === "enumerated"
-                ? independent
-                  ? "Checked weighted cell combinations."
-                  : "Checked all reel-stop combinations."
-                : "Used payout bounds. Some returns still need discovery."}
-            </p>
-            {report.frozen && (
-              <p>
-                {payoutOnly
-                  ? "Exact payout allocation ready for payout-only discovery."
-                  : "Exact allocation ready for discovery."}
-              </p>
-            )}
-            {report.coverage.length > 0 && (
-              <details>
-                <summary>Export is blocked by missing seed coverage.</summary>
-                <ul>
-                  {report.coverage.map((message, index) => (
-                    <li key={index}>{message}</li>
-                  ))}
-                </ul>
-              </details>
-            )}
-            {report.blockers.length > 0 && (
-              <ul>
-                {report.blockers.map((message, index) => (
-                  <li key={index}>{message}</li>
-                ))}
-              </ul>
-            )}
-          </>
-        )}
-      </div>
+      {report && (
+        <div id={more} className="studio-feasibility-more" hidden={!open}>
+          <Details
+            report={report}
+            independent={status.independent}
+            payoutOnly={payoutOnly}
+          />
+        </div>
+      )}
     </section>
-  );
-}
-
-export function LinesFeasibility({
-  authoring,
-  ledger,
-  independent = false,
-  payoutOnly = false,
-  draft,
-}: {
-  authoring: string;
-  ledger: LinesAllocationLedger;
-  independent?: boolean;
-  payoutOnly?: boolean;
-  draft?: StudioDraft<LinesDraft>;
-}) {
-  const body = `{"draft":${authoring},"plan":${JSON.stringify(feasibilityPlan(ledger))}}`;
-  return (
-    <FeasibilityCheck
-      key={body}
-      body={body}
-      independent={independent}
-      payoutOnly={payoutOnly}
-      draft={draft}
-    />
   );
 }
