@@ -1,43 +1,35 @@
 import { Fragment, useEffect, useId, useState } from "react";
 import type { CSSProperties, ReactNode, RefObject } from "react";
 import { createPortal } from "react-dom";
-import type { StudioDraft } from "../../model/draft";
 import { stageOrder, stages } from "../../model/registry";
 import type {
   PlaytestLaunchOptions,
   Stage,
   StudioFooterSummary,
-  StudioRegistry,
   StudioStageSection,
   StudioStageSections,
 } from "../../model/registry";
 import {
   ShellCheckIcon,
+  ShellDashIcon,
   ShellLockIcon,
   ShellPanelIcon,
   ShellPlayIcon,
 } from "./icons";
 import {
-  formatCompactPercent,
-  LOCKED_STAGE_REASON,
+  readStageMark,
+  useStageMarks,
   type StageMark,
-} from "./stage-state";
+  type StageMarkInputs,
+} from "./stage-marks";
+import { formatCompactPercent, LOCKED_STAGE_REASON } from "./stage-state";
 import { preloadOnIntent } from "./view-slot";
 
 const figuresTipKey = "figures";
 
-function stageTooltipStatus(
-  id: Stage,
-  isCurrent: boolean,
-  ready: boolean,
-  mark: StageMark,
-): string {
-  if (!ready) return "unavailable";
-  if (isCurrent) return "current";
-  if (mark === "done") return "done";
-  if (mark === "lock") return LOCKED_STAGE_REASON;
-  if (mark === "optional") return "optional";
-  return "ready";
+/** What a stage's mark means, in words. */
+function markText({ kind, detail }: StageMark) {
+  return kind === "lock" ? LOCKED_STAGE_REASON : detail;
 }
 
 /** At most two decimals, which is what an open footer column holds. */
@@ -60,14 +52,9 @@ function Spoken({ shown, full }: { shown: string; full: string }) {
 export function DesktopRail<Draft>({
   slim,
   onToggleSlim,
-  stage,
   available,
-  registry,
-  draft,
   pending,
   playtestOpen,
-  stageMarks,
-  stageMetas,
   stageButtons,
   currentSections,
   activeSectionId,
@@ -77,17 +64,13 @@ export function DesktopRail<Draft>({
   onSelectSection,
   onLockedAttempt,
   onOpenPlaytest,
-}: {
+  ...inputs
+}: StageMarkInputs<Draft> & {
   slim: boolean;
   onToggleSlim: () => void;
-  stage: Stage | undefined;
   available: readonly Stage[];
-  registry: StudioRegistry<Draft>;
-  draft: StudioDraft<Draft>;
   pending: boolean;
   playtestOpen: boolean;
-  stageMarks: Record<Stage, StageMark>;
-  stageMetas: Partial<Record<Stage, string>>;
   stageButtons: RefObject<Partial<Record<Stage, HTMLButtonElement | null>>>;
   currentSections: StudioStageSections<Draft> | undefined;
   activeSectionId: string;
@@ -98,7 +81,9 @@ export function DesktopRail<Draft>({
   onLockedAttempt: () => void;
   onOpenPlaytest: (options?: PlaytestLaunchOptions) => void;
 }) {
+  const { stage, registry, draft } = inputs;
   const lockedReasonId = useId();
+  const marks = useStageMarks(inputs);
   const [hoveredTip, setHoveredTip] = useState<{
     readonly key: string;
     readonly anchor: HTMLElement;
@@ -182,41 +167,46 @@ export function DesktopRail<Draft>({
         {stageOrder.map((id, index) => {
           const ready = available.includes(id);
           const isCurrent = !playtestOpen && stage === id;
-          const mark = ready ? stageMarks[id] : "";
-          const isDone = !isCurrent && mark === "done";
-          const isLocked = ready && mark === "lock";
-          const meta = stageMetas[id];
+          const mark = readStageMark(marks, id, ready, isCurrent);
+          const { kind, note, tone, detail } = mark;
+          const isLocked = kind === "lock";
+          const says = markText(mark);
           const tipKey = `stage:${id}`;
-          const showTip = hoveredTip?.key === tipKey && (slim || isLocked);
-          if (showTip) {
+          const hasTip = slim || says !== undefined;
+          if (hasTip && hoveredTip?.key === tipKey) {
             tooltipContent = slim ? (
               <>
                 <b>{stages[id]}</b>
-                <span className="ui-label">
-                  {stageTooltipStatus(id, isCurrent, ready, mark)}
+                <span>
+                  {!ready
+                    ? "unavailable"
+                    : isCurrent
+                      ? "current"
+                      : (says ?? "ready")}
                 </span>
                 <span className="ui-key">G</span>
                 <span className="ui-key">{index + 1}</span>
               </>
             ) : (
-              <span className="ui-label">{LOCKED_STAGE_REASON}</span>
+              <span>{says}</span>
             );
           }
 
-          const badge = isCurrent ? (
-            index + 1
-          ) : isDone ? (
-            <ShellCheckIcon size={14} />
-          ) : isLocked ? (
-            <ShellLockIcon size={14} />
-          ) : (
-            index + 1
-          );
+          const badge =
+            isCurrent || !kind ? (
+              index + 1
+            ) : kind === "done" ? (
+              <ShellCheckIcon size={14} />
+            ) : kind === "dash" ? (
+              <ShellDashIcon size={14} />
+            ) : (
+              <ShellLockIcon size={14} />
+            );
 
           const stageClass = [
             "studio-shell-stage",
             isCurrent ? "is-cur" : "",
-            isDone ? "is-done" : "",
+            kind === "done" ? "is-done" : "",
             isLocked ? "is-lock" : "",
           ]
             .filter(Boolean)
@@ -244,18 +234,17 @@ export function DesktopRail<Draft>({
                       : `${stages[id]} Unavailable`
                     : undefined
                 }
-                aria-description={meta}
+                aria-description={detail}
                 aria-describedby={isLocked ? lockedReasonId : undefined}
                 disabled={!ready}
                 onPointerEnter={(event) => {
                   preload?.onPointerEnter();
-                  if (slim || isLocked)
-                    showTooltip(tipKey, event.currentTarget);
+                  showTooltip(tipKey, event.currentTarget);
                 }}
                 onPointerLeave={() => hideTooltip(tipKey)}
                 onFocus={(event) => {
                   preload?.onFocus();
-                  if (slim || isLocked)
+                  if (event.currentTarget.matches(":focus-visible"))
                     showTooltip(tipKey, event.currentTarget);
                 }}
                 onBlur={() => hideTooltip(tipKey)}
@@ -275,12 +264,12 @@ export function DesktopRail<Draft>({
                         Unavailable
                       </span>
                     )}
-                    {meta && (
+                    {note && (
                       <span
-                        className="studio-shell-stage-meta"
+                        className={`studio-shell-stage-meta${tone ? " is-attention" : ""}`}
                         aria-hidden="true"
                       >
-                        {meta}
+                        {note}
                       </span>
                     )}
                   </>
@@ -303,9 +292,7 @@ export function DesktopRail<Draft>({
                     const secTipKey = `sec:${id}:${section.id}`;
                     const showSecTip = locked && hoveredTip?.key === secTipKey;
                     if (showSecTip) {
-                      tooltipContent = (
-                        <span className="ui-label">{LOCKED_STAGE_REASON}</span>
-                      );
+                      tooltipContent = <span>{LOCKED_STAGE_REASON}</span>;
                     }
                     return (
                       <Fragment key={section.id}>
@@ -422,7 +409,7 @@ export function DesktopRail<Draft>({
         ((tooltipContent = (
           <>
             <b>Playtest</b>
-            <span className="ui-label">rail tool</span>
+            <span>rail tool</span>
             <span className="ui-key">P</span>
           </>
         )),

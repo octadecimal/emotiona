@@ -10,12 +10,19 @@ import type {
   StudioStageSections,
 } from "../../model/registry";
 import {
+  ShellCheckIcon,
+  ShellDashIcon,
   ShellLockIcon,
   ShellMoreIcon,
   ShellPlayIcon,
   ShellStageIcon,
 } from "./icons";
-import { LOCKED_STAGE_REASON, type StageMark } from "./stage-state";
+import {
+  readStageMark,
+  useStageMarks,
+  type StageMarkInputs,
+} from "./stage-marks";
+import { LOCKED_STAGE_REASON } from "./stage-state";
 import { preloadOnIntent } from "./view-slot";
 import { StudioHome } from "./studio-home";
 
@@ -165,23 +172,20 @@ export function PhoneSectionStrip<Draft>({
 }
 
 export function PhoneStageBar<Draft>({
-  stage,
   available,
-  registry,
   playtestOpen,
-  stageMarks,
   stageButtons,
   onOpenStage,
-}: {
-  stage: Stage | undefined;
+  ...inputs
+}: StageMarkInputs<Draft> & {
   available: readonly Stage[];
-  registry: StudioRegistry<Draft>;
   playtestOpen: boolean;
-  stageMarks: Record<Stage, StageMark>;
   stageButtons: RefObject<Partial<Record<Stage, HTMLButtonElement | null>>>;
   onOpenStage: (next: Stage) => void;
 }) {
+  const { stage, registry } = inputs;
   const lockedReasonId = useId();
+  const marks = useStageMarks(inputs);
   return (
     <nav className="studio-shell-bnav" aria-label="Studio stages">
       <span id={lockedReasonId} className="studio-preview-sr-only">
@@ -190,13 +194,11 @@ export function PhoneStageBar<Draft>({
       {stageOrder.map((id) => {
         const ready = available.includes(id);
         const isCurrent = !playtestOpen && stage === id;
-        const mark = ready ? stageMarks[id] : "";
-        const isDone = !isCurrent && mark === "done";
-        const isLocked = ready && mark === "lock";
+        const { kind, detail } = readStageMark(marks, id, ready, isCurrent);
+        const isLocked = kind === "lock";
         const cls = [
           "studio-shell-bnav-btn",
           isCurrent ? "is-cur" : "",
-          isDone ? "is-done" : "",
           isLocked ? "is-lock" : "",
         ]
           .filter(Boolean)
@@ -212,12 +214,25 @@ export function PhoneStageBar<Draft>({
             data-stage={id}
             data-tour={`stage-${id}`}
             aria-current={isCurrent ? "page" : undefined}
+            aria-description={detail}
             aria-describedby={isLocked ? lockedReasonId : undefined}
             disabled={!ready}
             {...(ready && preloadOnIntent(registry.editors[id]?.View))}
             onClick={() => onOpenStage(id)}
           >
             <ShellStageIcon stage={id} size={18} />
+            {(kind === "done" || kind === "dash") && (
+              <span
+                className={`studio-shell-bnav-mark is-${kind}`}
+                aria-hidden="true"
+              >
+                {kind === "done" ? (
+                  <ShellCheckIcon size={10} />
+                ) : (
+                  <ShellDashIcon size={10} />
+                )}
+              </span>
+            )}
             <span className="studio-shell-bnav-label">{stages[id]}</span>
             {!ready && (
               <span className="studio-preview-sr-only"> Unavailable</span>

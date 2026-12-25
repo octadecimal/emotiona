@@ -410,90 +410,19 @@ A newly opened round selects its first revealed grid. An event without a grid sa
 
 ### Slice 23: Stage marks backed by evidence
 
-- **Status:** in progress
-- **Depends on:** Slice 13
+- **Status:** merged in #0000
 - **Merge:** on green
 
-Picked for a build by the user on Dec 24, 2026. The user delegated the gated choices on Dec 23, 2026. The [stage marks mockup](mockups/studio-desktop-ux/23.html) is the result; its game and runs are sample data.
+A stage tick now says what Studio can prove about the current draft, and a visit alone never earns one. When there is no tick, the open rail shows a short note, and the tooltip and description give the full reason. A passed Optimize without a candidate shows a dash. Phones draw the tick or dash as a 14px badge on the stage icon and carry the reason in the description.
 
-**Outcome** X10 ([70-playtest](evidence/studio-desktop-ux/shots/70-playtest.png), [80-1920-targets](evidence/studio-desktop-ux/shots/80-1920-targets.png)). A tick says what Studio can prove about the current draft. A visit alone never earns one.
+Rules:
 
-Choices, made Dec 24, 2026 under that delegation. They amend the [redesign’s Done rule](studio-redesign.md#stage-state):
-
-- **Untouched defaults count.** A valid default is a real choice once the designer has moved past the stage. Requiring an edit would leave a good starter unticked for good.
-- **A matching result also counts as passing Game, Targets and Optimize.** The result was made from this exact game and mix, so it proves the first two. A reopened game then agrees with itself, which X10 asked for, and Studio saves no new milestones.
-- **A skipped Optimize shows a dash.** Studio never says “skipped”, because a reopened game has no edit history to tell it so.
-- **Blockers are an unapplied edit or something that stops the stage’s own output being usable.** Paytable suggestions and feasibility stay advice.
-- **A result ticks Generate only when it belongs to this draft.** Any selected result still opens Analyze and Export.
-
-| Stage | Tick | Says when ticked |
-| --- | --- | --- |
-| Game | Passed, with no unapplied Game edit | Done: the game is valid |
-| Targets | Passed, with no unapplied Targets edit, and the active wager’s mix adds up | Done: the payout mix adds up |
-| Optimize | An “Apply candidate fit” step is in the active history, and the current game, mix and feature targets equal one an Apply produced in this session | Done: candidate applied |
-| Generate | The selected result is verified, belongs to this draft, matches it and has no gaps | Done: the result matches this game |
-| Analyze, Export | Never | Locks and their reason stay as they are |
-
-When there is no tick, the badge keeps its number unless the table says dash, and the open rail shows a short note where “optional” sits. The Targets rows apply once Targets is passed:
-
-| Situation | Note | Tooltip and description |
-| --- | --- | --- |
-| Unapplied edit, passed or not | unapplied edit, amber | Not done: unapplied edit |
-| Feature target above the overall RTP | needs attention, amber | Not done: the feature target is above the overall RTP |
-| Feature target, but no feature | needs attention, amber | Not done: the feature target has no feature |
-| The wager’s default mix can’t be built | needs attention, amber | Not done: this wager has no valid targets |
-| The mix throws, is unresolved or has no contribution | needs attention, amber | Not done: the payout mix does not add up |
-| Optimize, not passed | optional | Optional |
-| Optimize, passed without Apply, Apply undone, or reopened | optional, with a dash badge | Optional: no candidate applied in this session |
-| Optimize, game, any target or wager changed after Apply | optional, with a dash badge | Optional: changed after a candidate was applied |
-| No result selected, once that is known | none | none |
-| Result, link or comparison still being checked | none | Checking the result |
-| Result belongs to another game | other game | Not done: this result belongs to another game |
-| Result is linked to no game | account run | Not done: this result is not linked to this game |
-| Draft changed since the result | earlier version | Not done: the game, targets or wager changed after this result |
-| Link, payout plan or comparison unknown | not confirmed | Not done: Studio could not confirm this result for this game |
-| Matching result with missing keys or shortfalls | shortfall, amber | Not done: this result has a shortfall |
-
-For Generate, use the first row that applies. The words match the badges in Generate’s Saved results.
-
-The open stage shows its number and none of this, because its own page says it. Two things stay as they are today: Optimize keeps “optional” while it has no tick, and a locked stage keeps its reason.
-
-**Changes for members**
-
-Evidence:
-
-- Add an optional `evidence(draft)` to `StudioEditor` in [the registry types](../../apps/studio/src/model/registry.ts). It returns `{ done, note?, tone?, detail }` for the committed draft. Register it for Game and Targets in [production](../../apps/studio/src/studio/production.ts). A stage without it never ticks. Stop reading `issueCount` in [stage state](../../apps/studio/src/studio/shell/stage-state.ts), and leave it to the Issues badge.
-- Game’s evidence is the committed revision itself. `createStudioDraft` decodes every edit, and [decoding](../../apps/studio/src/model/lines-draft/decode.ts) already rejects invalid symbols, strips and rules and math that does not resolve, for the base game and every enabled wager. Add tests that prove those rejections instead of resolving again.
-- Targets’ evidence reuses `resolveActiveTargets`, `buildAllocationLedger`, `targetFeatures` and `featureContributionSummary`. Catch a throwing ledger. Move the `over` and no-feature tests out of [feature contributions](../../apps/studio/src/targets/feature-contributions.tsx) into one shared function, so the panel and the rail cannot disagree.
-- An unapplied edit marks only the stage `draft.pendingEditor()` names, whether or not that stage is passed. It never changes another stage’s mark, so Generate keeps its tick until the edit is applied. The owner’s tick goes as soon as the edit starts and returns on Discard, or on Apply if the evidence holds.
-- “Passed” means a later stage has been opened in this session, as `visited` records today, or a Generate tick has shown in this session. Once passed, a stage stays passed until the draft closes.
-- Compute the current identity once with `currentRunDraft` and share it between Optimize and Generate. Until it resolves for this exact revision, neither ticks: Generate says “Checking the result”, and Optimize says “Optional” with a dash once passed. If it cannot be resolved, Generate is “not confirmed” and Optimize loses its tick and says “Optional”.
-- For Optimize, have the [fit session](../../apps/studio/src/fit/fit-session.ts) keep the drafts its Applies produced, and compare their math hash, payout plan and active wager’s `roundTargets` with the current ones. `currentRunDraft` leaves out `roundTargets`, which hold the feature targets. Compare them for Optimize only, so Generate keeps agreeing with slice 28. Theme and name edits therefore keep the tick. Undo removes it and Redo restores it.
-- For Generate, require both payout plans to be known, as [the run comparison](../../apps/studio/src/runs/draft-notice.tsx) does. Remove the looser `identitiesMatch`, which passes when a plan is unknown.
-- A result belongs to a saved game when its history row’s `associatedGameId` is that game, which keeps Decision 5. Before the first save, and until those runs are linked, it belongs when the draft’s [own run list](../../apps/studio/src/runs/draft-runs.ts) holds it. A tour’s in-memory runs always belong to its sandbox.
-- Expose the run list as `has(id)`. Today a run leaves the list as soon as the server links it, before history reloads. Keep the IDs the server answered “linked” in a second set, and let `has` read both. Clear that set when the game is deleted or the draft is saved as another game. An ID the server refused is in neither.
-- Searches on a saved game never enter that list, so they depend on history. In the [selection provider](../../apps/studio/src/runs/selection.tsx), load history quietly when the selected run has no row, once per run, and expose whether that run’s link is still loading. It counts as loading from the moment the run is selected, so no frame says “not confirmed” first.
-- Read the link in this order: `has(id)` or a row for this game belongs, a row that is still loading is “Checking the result”, any other row says what it says, and a finished or failed load with no row is “not confirmed”. A quiet reload never takes away a link already known.
-
-Rail and phone bar:
-
-- Keep the number on the current stage, the current tick and lock drawings, the 20px badge and slice 13’s footer. For the dash, add a 14px `ShellDashIcon` with the path `M6 12h12` to `shell/icons.tsx`, in `--color-muted` inside the plain `--color-line-strong` ring. Do not nest `StatusIcon`, which draws its own 20px circle.
-- Notes are 11px. Amber ones use `--color-warning`, the rest `--color-muted`. Set `flex: none` on `.studio-shell-stage-label`, and `min-width: 0` with an ellipsis on `.studio-shell-stage-meta`, so the note shortens and the stage name never does.
-- Show the tooltip on hover and keyboard focus whenever a stage has a description, with the rail open or collapsed. Collapsed keeps the stage name and its keys, and says “current” for the open stage and “ready” with no description, as today.
-- Give stage buttons that text as `aria-description`, in the rail and the phone bar. Locked stages use only `aria-describedby`, as today, including while open. Button names stay as they are, because tests and tours find them by name. Hide the note from screen readers so it is not read twice.
-- On phones, replace the 6px dot with a 14px circle at the icon’s upper right: a tick in `--color-action-ink` on `--color-action`, or a dash in `--color-foreground` on `--color-line-strong`. Both have a 2px `--color-chrome` ring. Notes have no room there, so only the description carries them.
-- Marks change silently. Do not add a live region or an animation.
-- While Playtest is open no stage is current, so every stage shows its mark, as today.
-- Update Rule 7 and the stage mark table in the [style guide](../studio-design/style-guide.md#selection-and-position).
-
-**Verify**
-
-- In `shell.test`, give the test registry injected evidence and selections. Cover every row of both tables, plus: a new game, defaults passed by a direct link to Generate, Discard and Apply, Undo and Redo across Apply, two Applies, a wager change and back, a theme edit after Apply, a feature target changed after Apply, and a registry with no `evidence`. Open each stage in turn and check that its note and text go, except “optional” and the lock reason. Check that a locked button has one description. Assert no tick at every step while a comparison is unresolved.
-- Unit-test the shared Targets function, and `has(id)` before linking, after it, after a refusal, after a delete and after saving as another game.
-- In `selection.test`, delay and fail the history load for a first save, a new search on a saved game, and a run picked in Analyze or Export on an unsaved draft. Generate says “Checking the result” until the load ends, then the right state. It never says “not confirmed” in between.
-- In `studio-full-workflow`, go from defaults through Apply, Generate and save, then edit and undo. Reload with a result and without one. In `studio-shell`, check the rail open and collapsed, a tooltip by keyboard, and phone descriptions.
-- Run `studio-tour` and `tour`’s unit tests. `stage-*` targets do not move, and the sandbox still ticks Generate after its own run.
-- Compare the mockup’s “No colour” view with the build in greyscale.
+- Untouched defaults count once a later stage has been opened, and a matching result counts as passing Game, Targets and Optimize. A passed stage stays passed until the draft closes.
+- Game and Targets register their own `evidence` in the stage registry. A stage without it never ticks. Issue counts, Paytable suggestions and feasibility do not affect a mark.
+- An unapplied edit marks only the stage that owns it, passed or not.
+- Optimize ticks while an Apply is in the active history and the game, mix, wager and feature targets equal a draft that an Apply produced in this session.
+- Generate ticks for a verified result that belongs to this game, matches it and has no gaps. It says “Checking the result” until the result, its link and the comparison are all known.
+- The open stage shows its number and no note, except “optional” and a lock’s reason. Analyze and Export never tick.
 
 ### Slice 24: Section links and browser history
 

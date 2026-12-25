@@ -288,8 +288,7 @@ export function StudioShell<Draft>({
   });
 
   const {
-    stageMarks,
-    stageMetas,
+    stageLocked,
     currentSections,
     activeSectionId,
     activeSection,
@@ -302,7 +301,6 @@ export function StudioShell<Draft>({
     draft,
     registry,
     stage,
-    visited,
     available,
     sandbox,
   });
@@ -355,7 +353,7 @@ export function StudioShell<Draft>({
         if (next === stage) return;
         playtestReturnScrollRef.current = null;
       }
-      if (stageMarks[next] === "lock") {
+      if (stageLocked(next)) {
         const nextSections = registry.editors[next]?.sections;
         if (nextSections?.defaultUnlockedId) {
           nextSections.select(draft, nextSections.defaultUnlockedId, {
@@ -376,7 +374,7 @@ export function StudioShell<Draft>({
       stage,
       registry.editors,
       setRedirectNotice,
-      stageMarks,
+      stageLocked,
     ],
   );
 
@@ -1115,9 +1113,11 @@ export function StudioShell<Draft>({
               registry={registry}
               draft={draft}
               pending={pending}
+              pendingStage={pendingStage}
+              visited={visited}
+              stageLocked={stageLocked}
+              sandbox={sandbox}
               playtestOpen={playtestOpen}
-              stageMarks={stageMarks}
-              stageMetas={stageMetas}
               stageButtons={stageButtons}
               currentSections={currentSections}
               activeSectionId={activeSectionId}
@@ -1367,8 +1367,12 @@ export function StudioShell<Draft>({
             stage={stage}
             available={available}
             registry={registry}
+            draft={draft}
+            pendingStage={pendingStage}
+            visited={visited}
+            stageLocked={stageLocked}
+            sandbox={sandbox}
             playtestOpen={playtestOpen}
-            stageMarks={stageMarks}
             stageButtons={stageButtons}
             onOpenStage={openStage}
           />
