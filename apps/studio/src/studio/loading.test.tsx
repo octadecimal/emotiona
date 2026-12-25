@@ -435,10 +435,13 @@ describe("a tour that loads on demand", () => {
     const persistence: PreviewPersistence<Draft> = {
       load: () => Promise.reject(new Error("Not linked")),
       accessDenied: () => false,
-      Chooser: ({ open }) => (
-        <button type="button" onClick={() => open(saved)}>
-          Open saved game
-        </button>
+      Chooser: ({ open, startBlock }) => (
+        <>
+          <button type="button" onClick={() => open(saved)}>
+            Open saved game
+          </button>
+          {startBlock}
+        </>
       ),
       History: ({ close }) => (
         <button type="button" onClick={close}>

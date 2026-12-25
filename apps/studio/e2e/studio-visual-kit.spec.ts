@@ -546,7 +546,7 @@ test("carries uploaded artwork and a custom theme from Studio to a signed-out /v
   if (!logo) throw new Error("Expected an uploaded logo.");
   const gameLogo = logo;
 
-  const welcome = page.getByRole("region", { name: "Saved Lines drafts" });
+  const welcome = page.getByRole("region", { name: "Saved games" });
   const returnToWelcome = async () => {
     await clickStudioHome(page);
     await welcome.getByLabel("Search saved games").fill(title);

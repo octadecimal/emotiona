@@ -3559,7 +3559,10 @@ describe("Home for new and returning designers", () => {
     expectSavedGamesFirst();
     expect(screen.queryByLabelText("Search saved games")).toBeNull();
 
-    await act(async () => first.settle(failedList()));
+    await act(() => {
+      first.settle(failedList());
+      return Promise.resolve();
+    });
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Your saved games didn’t load Nothing was changed. Check your connection and try again.",
     );

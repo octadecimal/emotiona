@@ -277,7 +277,7 @@ test("authors Ante Bet and Buy Bonus, isolates Ante Bet reels, undoes and redoes
   const title = `Wager modes ${project} ${Date.now().toString(36)}`;
   await saveDraft(page, title);
   await page.goto("/");
-  const saved = page.getByRole("region", { name: "Saved Lines drafts" });
+  const saved = page.getByRole("region", { name: "Saved games" });
   await saved.getByLabel("Search saved games").fill(title);
   await saved
     .getByRole("button", { name: `Open ${title}`, exact: true })
