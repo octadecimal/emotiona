@@ -354,6 +354,147 @@ describe("AuthGate", () => {
     }
   });
 
+  it.each(["Home", "an account page"])(
+    "asks before signing out from %s over an edited draft",
+    async (from) => {
+      const user = userEvent.setup();
+      window.history.replaceState(null, "", "/");
+      const fetch = stubApi((path, init) =>
+        path === "/api/auth/logout"
+          ? new Response("", { status: 500 })
+          : emptyWorkspace(path, init),
+      );
+      const signedOut = () =>
+        fetch.mock.calls.some(([path]) => path === "/api/auth/logout");
+      const gate = render(<AuthGate />);
+      try {
+        await user.click(
+          await screen.findByRole("button", { name: "From template" }),
+        );
+        await user.click(
+          await screen.findByRole("button", {
+            name: "Leave an unapplied edit",
+          }),
+        );
+        act(() => window.history.back());
+        await screen.findByRole("heading", { name: "Your games" });
+        if (from !== "Home") {
+          await user.click(
+            screen.getByRole("button", { name: "Your account" }),
+          );
+          await screen.findByRole("heading", { name: "Your account" });
+        }
+        const signOut = async () => {
+          if (from !== "Home")
+            await user.click(
+              screen.getByRole("button", { name: /^Account menu/u }),
+            );
+          await user.click(screen.getByRole("button", { name: "Sign out" }));
+          return screen.findByRole("alertdialog", {
+            name: "Discard session-only changes?",
+          });
+        };
+        const ask = await signOut();
+        expect(ask).toHaveAccessibleDescription(
+          "Signing out clears unsaved changes in this tab.",
+        );
+        await user.click(within(ask).getByRole("button", { name: "Cancel" }));
+        await waitFor(() =>
+          expect(
+            screen.getByRole("button", {
+              name: from === "Home" ? "Sign out" : /^Account menu/u,
+            }),
+          ).toHaveFocus(),
+        );
+        expect(signedOut()).toBe(false);
+        await user.click(
+          within(await signOut()).getByRole("button", {
+            name: "Discard and sign out",
+          }),
+        );
+        await waitFor(() => expect(signedOut()).toBe(true));
+      } finally {
+        gate.unmount();
+        window.history.replaceState(null, "", "/");
+        sessionStorage.clear();
+      }
+    },
+  );
+
+  it("shows no game on an account page opened from Home", async () => {
+    const user = userEvent.setup();
+    window.history.replaceState(null, "", "/");
+    stubApi(emptyWorkspace);
+    const gate = render(<AuthGate />);
+    try {
+      await user.click(
+        await screen.findByRole("button", { name: "From template" }),
+      );
+      await screen.findByRole("textbox", { name: "Scratch" });
+      act(() => window.history.back());
+      await user.click(
+        await screen.findByRole("button", { name: "Your account" }),
+      );
+      await screen.findByRole("heading", { name: "Your account" });
+      const bar = document.querySelector<HTMLElement>(
+        ".studio-account-shell header",
+      )!;
+      expect(bar).not.toHaveTextContent("Shell test");
+      expect(within(bar).queryByRole("button", { name: /Jump/u })).toBeNull();
+      await user.keyboard("{Control>}k{/Control}");
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(window.location.search).toBe("?account-page=account");
+      await user.click(screen.getByRole("button", { name: "Back to Studio" }));
+      await screen.findByRole("heading", { name: "Your games" });
+    } finally {
+      gate.unmount();
+      window.history.replaceState(null, "", "/");
+      sessionStorage.clear();
+    }
+  });
+
+  it("still loads the entry path’s game after Studio moves to its own path", async () => {
+    const user = userEvent.setup();
+    window.history.replaceState(null, "", `/?studio-draft=${gameId}`);
+    const fetch = stubApi((path, init) =>
+      typeof init?.body === "string" && init.body.includes('"type":"detail"')
+        ? new Response("", { status: 500 })
+        : emptyWorkspace(path, init),
+    );
+    const loads = () =>
+      operations(fetch).filter(({ type }) => type === "detail").length;
+    const gate = render(<AuthGate />);
+    try {
+      await screen.findByRole("alert");
+      expect(loads()).toBe(1);
+      await user.click(
+        await screen.findByRole("button", { name: "From template" }),
+      );
+      await screen.findByRole("textbox", { name: "Scratch" });
+      expect(window.location.pathname).toBe("/studio/1");
+      await user.click(
+        screen.getByRole("button", { name: "Emotiona Studio home" }),
+      );
+      // The account page renders Studio again at its own path.
+      await user.click(
+        await screen.findByRole("button", { name: "Your account" }),
+      );
+      await user.click(
+        await screen.findByRole("button", { name: "Back to Studio" }),
+      );
+      await screen.findByRole("heading", { name: "Your games" });
+      act(() => window.history.back());
+      await waitFor(() => expect(loads()).toBe(2));
+      expect(window.location.pathname + window.location.search).toBe(
+        `/?studio-draft=${gameId}`,
+      );
+    } finally {
+      gate.unmount();
+      window.history.replaceState(null, "", "/");
+      sessionStorage.clear();
+    }
+  });
+
   it("signs out through the server then navigates", async () => {
     const { assign } = stubLocation("/");
     const user = userEvent.setup();

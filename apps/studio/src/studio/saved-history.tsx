@@ -85,6 +85,7 @@ export function createPreviewPersistence(
     },
     Chooser: ({
       onOpening,
+      returnToOpen,
       open,
       archivedDeepLink,
       onClearArchivedDeepLink,
@@ -97,6 +98,7 @@ export function createPreviewPersistence(
         library={library}
         onOpening={onOpening}
         open={open}
+        {...(returnToOpen ? { returnToOpen } : {})}
         archivedDeepLink={archivedDeepLink ?? null}
         {...(onCounts ? { onCounts } : {})}
         startBlock={startBlock}

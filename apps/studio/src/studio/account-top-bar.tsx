@@ -24,6 +24,7 @@ export function AccountTopBar({
   account,
   phone,
   releaseVersion,
+  onRequestSignOut,
   onBack,
   onGoToWelcome,
 }: {
@@ -31,6 +32,7 @@ export function AccountTopBar({
   account: ShellAccountActions;
   phone: boolean;
   releaseVersion: ReactNode;
+  onRequestSignOut: (returnFocus?: HTMLElement | null) => void;
   onBack: () => void;
   onGoToWelcome: () => void;
 }) {
@@ -114,10 +116,7 @@ export function AccountTopBar({
         open={menuOpen}
         onOpenChange={setMenuOpen}
         triggerRef={accountButton}
-        onRequestSignOut={() => {
-          if (game) game.onRequestSignOut(accountButton.current);
-          else account.onSignOut();
-        }}
+        onRequestSignOut={() => onRequestSignOut(accountButton.current)}
       />
     </header>
   );

@@ -123,15 +123,22 @@ it("opens the chosen start under its name and keeps it on reopen", async () => {
   expect(sourceName()).toBe("My game");
 });
 
-it("stays closed after a saved game finishes loading over it", async () => {
+it("stays open when a saved game chosen before it finishes loading", async () => {
   let openSaved: (saved: SavedDraft<LinesDraft>) => void = () => undefined;
   const persistence: PreviewPersistence<LinesDraft> = {
     load: () => Promise.reject(new Error("unused")),
     accessDenied: () => false,
-    Chooser: ({ open }) => {
-      openSaved = open;
-      return null;
-    },
+    Chooser: ({ onOpening, open }) => (
+      <button
+        type="button"
+        onClick={(event) => {
+          const turn = onOpening(event.currentTarget);
+          openSaved = (saved) => open(saved, turn);
+        }}
+      >
+        Open saved game
+      </button>
+    ),
     History: () => null,
   };
   const user = userEvent.setup();
@@ -142,6 +149,7 @@ it("stays closed after a saved game finishes loading over it", async () => {
       persistence={persistence}
     />,
   );
+  await user.click(screen.getByRole("button", { name: "Open saved game" }));
   await user.click(screen.getByRole("button", { name: "New game" }));
   act(() =>
     openSaved({
@@ -150,10 +158,9 @@ it("stays closed after a saved game finishes loading over it", async () => {
       value: studioRegistry.decode(studioRegistry.blankSource?.input()),
     } as SavedDraft<LinesDraft>),
   );
-  expect(screen.queryByRole("dialog")).toBeNull();
-  await user.click(screen.getByRole("button", { name: /Studio home/u }));
-  await screen.findByText("Your games");
-  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.getByRole("dialog", { name: "New game" })).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(screen.getByRole("heading", { name: "Your games" })).toBeVisible();
 });
 
 it.each(

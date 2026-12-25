@@ -66,8 +66,8 @@ function DraftLibrary({
 interface LibraryPanelProps {
   client: LibraryClient;
   /** The member chose a new draft to open. Runs before it is created. */
-  onOpening: () => void;
-  open: (id: string) => Promise<void>;
+  onOpening: (trigger: HTMLElement) => AbortSignal;
+  open: (id: string, turn: AbortSignal) => Promise<void>;
   shared?: LibraryRevision;
   name?: string;
   sourceGameId?: string;
@@ -472,9 +472,9 @@ function LibraryPanel({
             <button
               type="button"
               disabled={blocked || dirty || !draftName.trim()}
-              onClick={() =>
+              onClick={({ currentTarget }) =>
                 void action(async () => {
-                  onOpening();
+                  const turn = onOpening(currentTarget);
                   const title = draftName.trim();
                   const id = keyFor(`copy:${title}`, operationId);
                   const game =
@@ -486,7 +486,7 @@ function LibraryPanel({
                           preview.source.format,
                           id,
                         );
-                  await open(game);
+                  await open(game, turn);
                 })
               }
             >

@@ -18,7 +18,7 @@ import { FieldError } from "../../stage-kit/field-error";
 import { StrokeIcon } from "../../stage-kit/icons";
 import { symbolVectors } from "../../showcase/symbol-vectors";
 import { Skeleton } from "../../stage-kit/skeleton";
-import type { ArchivedDraftInfo } from "../host";
+import type { ArchivedDraftInfo, BeginOpening } from "../host";
 import {
   ArchiveConfirmDialog,
   DeleteConfirmDialog,
@@ -68,6 +68,7 @@ export function SavedChooser({
   client,
   library,
   onOpening,
+  returnToOpen,
   open,
   archivedDeepLink = null,
   onClearArchivedDeepLink,
@@ -77,7 +78,8 @@ export function SavedChooser({
   owner: string;
   client: Client;
   library: LibraryClient;
-  onOpening: () => void;
+  onOpening: BeginOpening;
+  returnToOpen?: (gameId: string, title: string, turn: AbortSignal) => boolean;
   open: PreviewOpen;
   archivedDeepLink?: ArchivedDraftInfo | null;
   onClearArchivedDeepLink?: () => void;
@@ -232,9 +234,21 @@ export function SavedChooser({
     }
   }
 
-  async function openById(gameId: string) {
+  /** Home stays while the host asks, so list the game the server just changed. */
+  const openChanged: PreviewOpen = (saved, turn) => {
+    open(saved, turn);
+    reloadGames();
+  };
+
+  async function openById(
+    gameId: string,
+    title: string,
+    turn: AbortSignal,
+    show = openChanged,
+  ) {
+    if (returnToOpen?.(gameId, title, turn)) return;
     try {
-      open(await client.load(gameId));
+      show(await client.load(gameId), turn);
     } catch (err) {
       if (err instanceof ArchivedGame) {
         reloadGames();
@@ -558,11 +572,15 @@ export function SavedChooser({
                               type="button"
                               aria-label={`Open ${game.title}`}
                               disabled={rowsBlocked}
-                              onClick={() =>
-                                void action(() => {
-                                  onOpening();
-                                  return openById(game.gameId);
-                                })
+                              onClick={({ currentTarget }) =>
+                                void action(() =>
+                                  openById(
+                                    game.gameId,
+                                    game.title,
+                                    onOpening(currentTarget),
+                                    open,
+                                  ),
+                                )
                               }
                             >
                               {name}
@@ -760,9 +778,10 @@ export function SavedChooser({
                                           className="ui-menu-item"
                                           aria-label={`Restore and open ${game.title}`}
                                           disabled={rowsBlocked}
-                                          onClick={() =>
+                                          onClick={({ currentTarget }) =>
                                             void action(async () => {
-                                              onOpening();
+                                              const turn =
+                                                onOpening(currentTarget);
                                               const sig = `restore-open:${game.gameId}`;
                                               await client.setArchived(
                                                 game.gameId,
@@ -776,7 +795,11 @@ export function SavedChooser({
                                               ) {
                                                 onClearArchivedDeepLink?.();
                                               }
-                                              await openById(game.gameId);
+                                              await openById(
+                                                game.gameId,
+                                                game.title,
+                                                turn,
+                                              );
                                             })
                                           }
                                         >
@@ -838,9 +861,10 @@ export function SavedChooser({
                                           className="ui-menu-item"
                                           aria-label={`Duplicate and open ${game.title}`}
                                           disabled={rowsBlocked}
-                                          onClick={() =>
+                                          onClick={({ currentTarget }) =>
                                             void action(async () => {
-                                              onOpening();
+                                              const turn =
+                                                onOpening(currentTarget);
                                               const sig = `duplicate-open:${game.gameId}`;
                                               const receipt =
                                                 await client.duplicateGame(
@@ -848,7 +872,11 @@ export function SavedChooser({
                                                   stableOpId(sig),
                                                 );
                                               clearOpRetry(sig);
-                                              await openById(receipt.gameId);
+                                              await openById(
+                                                receipt.gameId,
+                                                receipt.title,
+                                                turn,
+                                              );
                                             })
                                           }
                                         >
@@ -979,7 +1007,7 @@ export function SavedChooser({
         client={library}
         hint="Your own templates and imports"
         onOpening={onOpening}
-        open={async (id) => open(await client.load(id))}
+        open={async (id, turn) => openChanged(await client.load(id), turn)}
         {...(shared.state.kind === "ready" && {
           shared: {
             gameId: shared.gameId,
@@ -1000,7 +1028,7 @@ export function SavedChooser({
         shared={shared}
         disabled={pending}
         onOpening={onOpening}
-        open={open}
+        open={openChanged}
       />
 
       {archivedDeepLink && (
@@ -1039,15 +1067,15 @@ export function SavedChooser({
               type="button"
               className="studio-preview-primary"
               disabled={pending}
-              onClick={() =>
+              onClick={({ currentTarget }) =>
                 void action(async () => {
                   const { gameId, title, hasStudioDraft } = archivedDeepLink;
-                  if (hasStudioDraft) onOpening();
+                  const turn = hasStudioDraft && onOpening(currentTarget);
                   const sig = `${hasStudioDraft ? "restore-open" : "restore"}:${gameId}`;
                   await client.setArchived(gameId, false, stableOpId(sig));
                   clearOpRetry(sig);
                   onClearArchivedDeepLink?.();
-                  if (hasStudioDraft) return openById(gameId);
+                  if (turn) return openById(gameId, title, turn);
                   reloadGames();
                   setStatus(`Restored “${title}” to Active.`);
                 })
@@ -1059,9 +1087,10 @@ export function SavedChooser({
               type="button"
               className="studio-preview-soft"
               disabled={pending}
-              onClick={() =>
+              onClick={({ currentTarget }) =>
                 void action(async () => {
-                  if (archivedDeepLink.hasStudioDraft) onOpening();
+                  const turn =
+                    archivedDeepLink.hasStudioDraft && onOpening(currentTarget);
                   const sig = `duplicate-open:${archivedDeepLink.gameId}`;
                   const receipt = await client.duplicateGame(
                     archivedDeepLink.gameId,
@@ -1069,7 +1098,8 @@ export function SavedChooser({
                   );
                   clearOpRetry(sig);
                   onClearArchivedDeepLink?.();
-                  if (receipt.hasStudioDraft) return openById(receipt.gameId);
+                  if (turn && receipt.hasStudioDraft)
+                    return openById(receipt.gameId, receipt.title, turn);
                   reloadGames();
                   setStatus(`Duplicated “${receipt.title}”.`);
                 })

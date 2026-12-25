@@ -4,7 +4,10 @@ import type { createRevisionClient } from "../../games/revision-client";
 import { unlinkedRunsKey } from "../../runs/draft-runs";
 
 export type Client = ReturnType<typeof createRevisionClient>;
-export type PreviewOpen = (saved: Awaited<ReturnType<Client["load"]>>) => void;
+export type PreviewOpen = (
+  saved: Awaited<ReturnType<Client["load"]>>,
+  turn: AbortSignal,
+) => void;
 
 const savedDates = new Intl.DateTimeFormat(undefined, {
   dateStyle: "medium",

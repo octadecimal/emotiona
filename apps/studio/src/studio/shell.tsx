@@ -393,15 +393,6 @@ export function StudioShell<Draft>({
     playtestReturnScrollRef,
   });
 
-  useImperativeHandle(
-    ref,
-    () => ({
-      openPlaytest,
-      holdsPendingSheet: () => phone && phoneSheetOpen && draft.pending.get(),
-    }),
-    [openPlaytest, phone, phoneSheetOpen, draft],
-  );
-
   const handlePreferencesOpenChange = useCallback(
     (nextOpen: boolean) => {
       if (nextOpen) {
@@ -580,6 +571,16 @@ export function StudioShell<Draft>({
       account.onSignOut();
     },
     [account, draft, protectedDraft, sandbox],
+  );
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      openPlaytest,
+      holdsPendingSheet: () => phone && phoneSheetOpen && draft.pending.get(),
+      requestSignOut,
+    }),
+    [openPlaytest, phone, phoneSheetOpen, draft, requestSignOut],
   );
 
   const issueCount = useRegisteredIssueCount(
