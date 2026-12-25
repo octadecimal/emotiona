@@ -16,6 +16,7 @@ export interface StudioShellHandle {
   readonly closeSignOut: () => void;
   /** Clears the way for a stage or section that Back or Forward reached. */
   readonly showEntry: () => void;
+  readonly focusHeading: () => void;
 }
 
 interface PlaytestState {

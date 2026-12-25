@@ -7,7 +7,14 @@ export function untilTurnEnds(
   work: (turn: AbortSignal) => Promise<void>,
 ): Promise<void> {
   return new Promise((resolve, reject) => {
-    turn.addEventListener("abort", () => resolve(), { once: true });
-    work(turn).then(resolve, reject);
+    if (turn.aborted) {
+      resolve();
+      return;
+    }
+    const stop = () => resolve();
+    turn.addEventListener("abort", stop, { once: true });
+    void work(turn)
+      .then(resolve, reject)
+      .finally(() => turn.removeEventListener("abort", stop));
   });
 }

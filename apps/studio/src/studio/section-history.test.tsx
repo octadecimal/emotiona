@@ -632,6 +632,10 @@ it("ignores a popstate that moves nothing", async () => {
 it.each(["Home", "a draft"])(
   "returns to the covered entry when Back ends a tour started from %s",
   async (from) => {
+    if (from === "Home") {
+      window.history.pushState(null, "", "/?later=1");
+      await go(-1);
+    }
     show(from === "Home" ? "/?kept=1" : undefined);
     if (from === "Home") await click("Start live tour");
     else {
@@ -648,6 +652,8 @@ it.each(["Home", "a draft"])(
     await waitFor(() =>
       expect(document.querySelector("[data-tour-sandbox]")).toBeNull(),
     );
+    // Long enough for a return that missed its entry to go on past it.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 200)));
     expect([window.location.href, window.history.length]).toEqual(before);
     if (from === "Home") return void (await home());
     await heading("Theme");
@@ -655,6 +661,31 @@ it.each(["Home", "a draft"])(
     await heading("Reels");
   },
 );
+
+it("returns to Home when Back is pressed twice to end its tour", async () => {
+  window.history.pushState(null, "", "/?later=1");
+  await go(-1);
+  show("/?kept=1");
+  await click("Start live tour");
+  await waitFor(() =>
+    expect(document.querySelector("[data-tour-sandbox]")).not.toBeNull(),
+  );
+  const { href } = window.location;
+  const jump = window.history.go.bind(window.history);
+  const returns = vi.spyOn(window.history, "go").mockImplementation((delta) => {
+    if (returns.mock.calls.length > 1) return jump(delta);
+    // The second press lands before the first return does.
+    window.addEventListener("popstate", () => jump(delta), { once: true });
+    jump(-1);
+  });
+  await act(async () => {
+    jump(-1);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+  });
+  expect(window.location.href).toBe(href);
+  expect(returns).toHaveBeenCalledTimes(2);
+  await home();
+});
 
 it("closes the Sign out question when Back moves on", async () => {
   window.history.pushState(null, "", "/");
@@ -675,6 +706,29 @@ it("closes the Sign out question when Back moves on", async () => {
   await go(-1);
   await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
   await waitFor(async () => expect(await heading("Overview")).toHaveFocus());
+});
+
+it.each([
+  ["Jump to", "{Control>}k{/Control}"],
+  ["Keyboard shortcuts", "?"],
+])("closes %s when Back moves on", async (name, keys) => {
+  show();
+  await start();
+  await section("Reels");
+  await user.keyboard(keys);
+  await screen.findByRole("dialog", { name });
+  await go(-1);
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  await waitFor(async () => expect(await heading("Overview")).toHaveFocus());
+
+  await user.keyboard(keys);
+  await screen.findByRole("dialog", { name });
+  await go(-1);
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  await waitFor(async () => expect(await home()).toHaveFocus());
+  await go(1);
+  await heading("Overview");
+  expect(screen.queryByRole("dialog")).toBeNull();
 });
 
 it("drops the address’s game once a choice follows a tour that failed", async () => {

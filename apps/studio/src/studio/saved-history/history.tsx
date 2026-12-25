@@ -89,6 +89,15 @@ export function SavedHistory({
     draftSaveRequest,
     share: shell,
   } = useDraftMenuLayout();
+  const dismissals = shell?.dismissals ?? 0;
+  const [seenDismissals, setSeenDismissals] = useState(dismissals);
+  if (seenDismissals !== dismissals) {
+    setSeenDismissals(dismissals);
+    setDialog(null);
+  }
+  useLayoutEffect(() => {
+    opener.current = null;
+  }, [dismissals]);
   const dirty = useStudioValue(draft.dirty);
   // A share names the version it has just saved, before React renders it.
   const latestVersion = useRef(saved?.version ?? 0);
@@ -588,7 +597,7 @@ export function SavedHistory({
           unsaved={dirty || conflict}
           onClose={closeShare}
           onUnblock={unblockShare}
-          restoreFocus={() => shell?.returnFocus.current?.focus()}
+          restoreFocus={() => shell?.restoreFocus()}
         />
       )}
       <button
@@ -652,12 +661,14 @@ export function SavedHistory({
           close
           locked={busy || runsBusy || libraryBusy}
           onClose={() => setDialog(null)}
-          restoreFocus={() =>
-            (opener.current?.isConnected
-              ? opener.current
-              : historyRow.current
-            )?.focus()
-          }
+          restoreFocus={() => {
+            if (!opener.current && shell) shell.restoreFocus();
+            else
+              (opener.current?.isConnected
+                ? opener.current
+                : historyRow.current
+              )?.focus();
+          }}
         >
           <LazyBoundary
             view={historyDialogBody}

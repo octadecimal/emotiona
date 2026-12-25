@@ -88,7 +88,21 @@ export function createStudioHistory() {
     window.history.go(delta);
   }
 
+  /** Gives the entry on screen its place, unless it has one. */
+  function mark() {
+    if (readPosition() !== undefined) return;
+    try {
+      window.history.replaceState(
+        { ...readState(), [positionKey]: position },
+        "",
+      );
+    } catch {
+      // The next write gives it a place.
+    }
+  }
+
   return {
+    mark,
     /** Shows a route in the address, or Home. False if the browser refuses. */
     write(
       route?: StudioRoute,
@@ -129,14 +143,8 @@ export function createStudioHistory() {
     },
     /** Takes the place of an entry that Back or Forward reached. */
     adopt() {
-      const now = readPosition();
-      position = now ?? 0;
-      if (now === undefined)
-        try {
-          window.history.replaceState({ ...readState(), [positionKey]: 0 }, "");
-        } catch {
-          // The next write gives it a place.
-        }
+      position = readPosition() ?? 0;
+      mark();
     },
     /** Returns to the entry on screen after Back or Forward left it. */
     stay: () => goBackTo(false),
@@ -144,7 +152,7 @@ export function createStudioHistory() {
     /** True if a popstate belongs to a return, so nothing else should act. */
     arrived(): boolean {
       if (!hold) return false;
-      if ((readPosition() ?? 0) === position) {
+      if (readPosition() === position) {
         end();
         return true;
       }

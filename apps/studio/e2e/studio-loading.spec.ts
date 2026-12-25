@@ -13,6 +13,8 @@ import {
   gameMenuTrigger,
   isPhoneViewport,
   openAccountMenu,
+  openSavedHistory,
+  openShareDialog,
   openStage,
   playtestTrigger,
   saveDraft,
@@ -88,6 +90,8 @@ const button = (page: Page, name: string) =>
   page.getByRole("button", { name, exact: true });
 const stageHeading = (page: Page, name: string) =>
   page.getByRole("heading", { level: 1, name, exact: true });
+
+const homeHeading = (page: Page) => stageHeading(page, "Your games");
 
 async function openGame(page: Page) {
   await page.goto("/");
@@ -701,6 +705,61 @@ test("Back works while a result check or a saved game is slow", async ({
   load();
   await expect(stageHeading(page, "Overview")).toBeVisible();
   await expect(page).toHaveURL(/studio-preview=game/u);
+});
+
+// Development builds run effects twice, which hides focus that a closing dialog
+// takes back, so these need the built files.
+test("Back and Forward close the dialogs over a section and move focus on", async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  const dialogs = [
+    ["Jump to", () => page.keyboard.press("Control+k")],
+    ["Keyboard shortcuts", () => page.keyboard.press("?")],
+    ["Share", () => openShareDialog(page)],
+    ["Saved history", () => openSavedHistory(page, "Draft steps")],
+  ] as const;
+  const dialog = page.getByRole("dialog");
+  await openGame(page);
+  await openStage(page, "Targets");
+  for (const [name, open] of dialogs)
+    await test.step(name, async () => {
+      await open();
+      await expect(dialog.first()).toBeVisible();
+      await page.goBack();
+      await expect(stageHeading(page, "Overview")).toBeVisible();
+      await expect(dialog).toHaveCount(0);
+      // Saved history opens over the game menu, which has its own button.
+      await expect(
+        name === "Saved history"
+          ? gameMenuTrigger(page)
+          : stageHeading(page, "Overview"),
+      ).toBeFocused();
+
+      await open();
+      await expect(dialog.first()).toBeVisible();
+      await page.goBack();
+      await expect(homeHeading(page)).toBeFocused();
+      await expect(dialog).toHaveCount(0);
+      await page.goForward();
+      await expect(stageHeading(page, "Overview")).toBeFocused();
+      await expect(dialog).toHaveCount(0);
+      await page.goForward();
+      await expect(stageHeading(page, "Payout mix")).toBeFocused();
+    });
+});
+
+test("Discard and open puts focus on the new draft’s heading", async ({
+  page,
+}) => {
+  await openGame(page);
+  await editDraft(page);
+  await page.evaluate(() => window.history.go(-2));
+  await button(page, "Start 5×3 Lines").click();
+  const ask = page.getByRole("alertdialog");
+  await button(page, "Discard and open").click();
+  await expect(ask).toHaveCount(0);
+  await expect(stageHeading(page, "Overview")).toBeFocused();
 });
 
 test.describe("with a result", () => {

@@ -198,14 +198,8 @@ const persistence: PreviewPersistence<LinesDraft> = {
   },
 };
 
-const show = () =>
-  render(
-    <StudioHost
-      registry={registry}
-      viewer="tester"
-      persistence={persistence}
-    />,
-  );
+const show = (kept = persistence) =>
+  render(<StudioHost registry={registry} viewer="tester" persistence={kept} />);
 const user = userEvent.setup();
 const click = async (name: string | RegExp) =>
   user.click(await screen.findByRole("button", { name }));
@@ -436,8 +430,51 @@ it.each(choices)(
     ).toHaveTextContent(`Name`);
     expect(screen.queryByText(/Name Edited/u)).toBeNull();
     expect(screen.queryByRole("heading", { name: "Your games" })).toBeNull();
+    await waitFor(() =>
+      expect(screen.getByRole("heading", { level: 1 })).toHaveFocus(),
+    );
   },
 );
+
+const menuButton = () => document.querySelector(".studio-shell-gsw")!;
+it.each([
+  ["Save this game to share it", () => click("Share")],
+  [
+    "Saved history",
+    async () => {
+      await user.click(menuButton());
+      await click(/^Saved history/u);
+    },
+  ],
+])("closes %s when Back moves on, for good", async (name, open) => {
+  const { History } = createPreviewPersistence("tester", () => null);
+  show({ ...persistence, History });
+  await click("Start 5×3 Lines");
+  await editorOf("game");
+  await openStage("Targets");
+  await editorOf("targets");
+  await open();
+  await screen.findByRole("dialog", { name });
+  await go(-1);
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  // Saved history opens over the game menu, which hands focus to its button.
+  await waitFor(() =>
+    expect(
+      name === "Saved history"
+        ? menuButton()
+        : screen.getByRole("heading", { level: 1 }),
+    ).toHaveFocus(),
+  );
+
+  await open();
+  await screen.findByRole("dialog", { name });
+  await go(-1);
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  await waitFor(async () => expect(await home()).toHaveFocus());
+  await go(1);
+  await editorOf("game");
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
 
 const old = "77777777-7777-4777-8777-777777777777";
 const oldAction = async (name: string) => {

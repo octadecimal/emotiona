@@ -146,6 +146,38 @@ it("corrects once more after another press, when they settle", () => {
   expect(history.arrived()).toBe(false);
 });
 
+it("tells an entry without a position from the one it returns to", () => {
+  vi.useFakeTimers();
+  const history = createStudioHistory();
+  history.mark();
+  expect(position()).toBe(0);
+  const go = vi.spyOn(window.history, "go").mockReturnValue();
+  // Two quick presses: both entries are from before Studio.
+  arrive(null);
+  history.stay();
+  arrive(null);
+  expect(history.arrived()).toBe(true);
+  expect(history.held()).toBe(true);
+  vi.advanceTimersByTime(100);
+  expect(go.mock.calls).toEqual([[1], [1]]);
+  at(0);
+  expect(history.arrived()).toBe(true);
+  expect(history.held()).toBe(false);
+});
+
+it("marks only an entry without a position, and keeps its state", () => {
+  arrive({ kept: true });
+  const history = createStudioHistory();
+  history.mark();
+  expect(window.history.state).toEqual({
+    kept: true,
+    emotionaStudioRoutePosition: 0,
+  });
+  at(4);
+  history.mark();
+  expect(position()).toBe(4);
+});
+
 it("lets go after a second, or when told to", () => {
   vi.useFakeTimers();
   at(3);

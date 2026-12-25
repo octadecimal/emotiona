@@ -149,6 +149,7 @@ export function StudioShell<Draft>({
   alert = "",
   onDismissAlert,
   renderCovered,
+  focusCover,
 }: {
   ref?: Ref<StudioShellHandle>;
   available: readonly Stage[];
@@ -174,6 +175,8 @@ export function StudioShell<Draft>({
   alert?: string;
   onDismissAlert?: () => void;
   renderCovered?: (game: AccountGameContext) => ReactNode;
+  /** Focuses the screen that replaced this one, once a dialog here closes. */
+  focusCover?: () => void;
 }) {
   const tourHost = useTourHost();
   const [visited, setVisited] = useState<readonly Stage[]>(() =>
@@ -528,16 +531,27 @@ export function StudioShell<Draft>({
     stageButtons.current[stageToFocus]?.focus();
   }, [phone]);
 
+  const shareTrigger = useRef<HTMLElement | null>(null);
+  /** Counts the times Studio, not the person, closed the draft's dialogs. */
+  const [dismissals, setDismissals] = useState(0);
+  const closeDraftDialogs = useCallback(() => {
+    shareTrigger.current = null;
+    setShareOpen(false);
+    setDismissals((count) => count + 1);
+  }, []);
+
   // Close menus/sheets when the workspace is covered (e.g. tour starting).
   useEffect(() => {
-    if (visible || draft.pending.get()) return;
-    setDraftMenuOpen(false);
+    if (visible) return;
+    closeDraftDialogs();
     setAccountMenuOpen(false);
     setPreferencesOpen(false);
     setHelpOpen(false);
+    if (draft.pending.get()) return;
+    setDraftMenuOpen(false);
     setPhoneSheetOpen(false);
     if (phone) setPanel(null);
-  }, [draft, phone, visible]);
+  }, [closeDraftDialogs, draft, phone, visible]);
 
   useEffect(() => {
     if (tourBusy || (!visible && !renderCovered)) setShortcutDialog(null);
@@ -586,6 +600,7 @@ export function StudioShell<Draft>({
         signOutReturnFocus.current = heading.current;
         setConfirmSignOut(false);
       },
+      focusHeading: () => heading.current?.focus({ preventScroll: true }),
       showEntry: () => {
         setDraftMenuOpen(false);
         setAccountMenuOpen(false);
@@ -593,6 +608,11 @@ export function StudioShell<Draft>({
         setHelpOpen(false);
         setPhoneSheetOpen(false);
         if (phone) setPanel(null);
+        // A dialog that closes here hands focus to the heading, not its button.
+        shortcutFocus.current = null;
+        returnFromAccount.current = null;
+        setShortcutDialog(null);
+        closeDraftDialogs();
         playtestReturnScrollRef.current = null;
         setPlaytestState((previous) =>
           previous.open ? { ...previous, open: false } : previous,
@@ -603,6 +623,7 @@ export function StudioShell<Draft>({
     }),
     [
       clearRedirectNotice,
+      closeDraftDialogs,
       openPlaytest,
       phone,
       phoneSheetOpen,
@@ -669,7 +690,20 @@ export function StudioShell<Draft>({
   }, [sandbox]);
 
   const menuTriggerRef = phone ? moreButtonRef : gameButtonRef;
-  const shareReturnRef = phone ? moreButtonRef : shareButtonRef;
+  const shareTriggerRef = phone ? moreButtonRef : shareButtonRef;
+  /** Focuses a closed dialog's button, or the heading of what is on screen. */
+  const returnFocusTo = useCallback(
+    (trigger: HTMLElement | null) => {
+      for (const target of [trigger, heading.current, playtestToggle.current]) {
+        if (!target?.isConnected || target.closest("[hidden], [inert]"))
+          continue;
+        target.focus({ preventScroll: true });
+        if (document.activeElement === target) return;
+      }
+      focusCover?.();
+    },
+    [focusCover],
+  );
   const reviewPending =
     draftBlocker?.kind === "pending" ? draftBlocker.open : undefined;
   const reviewPendingRef = useRef(reviewPending);
@@ -681,6 +715,7 @@ export function StudioShell<Draft>({
       open: shareOpen,
       setOpen: (next) => {
         if (next) {
+          shareTrigger.current = shareTriggerRef.current;
           setDraftMenuOpen(false);
           setAccountMenuOpen(false);
           setPreferencesOpen(false);
@@ -696,9 +731,10 @@ export function StudioShell<Draft>({
         setShareOpen(false);
         setDraftMenuOpen(true);
       },
-      returnFocus: shareReturnRef,
+      restoreFocus: () => returnFocusTo(shareTrigger.current),
+      dismissals,
     }),
-    [shareOpen, shareReturnRef],
+    [dismissals, returnFocusTo, shareOpen, shareTriggerRef],
   );
   const shortcutBlocked =
     tourBusy ||
@@ -720,14 +756,6 @@ export function StudioShell<Draft>({
     setShortcutDialog(dialog);
   }
 
-  function focusShortcutSource(trigger: HTMLElement | null) {
-    if (trigger?.isConnected && !trigger.closest("[hidden], [inert]")) {
-      trigger.focus({ preventScroll: true });
-      if (document.activeElement === trigger) return;
-    }
-    (heading.current ?? playtestToggle.current)?.focus({ preventScroll: true });
-  }
-
   function finishShortcutDialog(run?: () => void) {
     const trigger = shortcutFocus.current;
     if (run) {
@@ -736,11 +764,11 @@ export function StudioShell<Draft>({
       run();
       window.requestAnimationFrame(() => {
         if (document.activeElement === document.body && !hasShortcutOverlay()) {
-          focusShortcutSource(trigger);
+          returnFocusTo(trigger);
         }
       });
     } else {
-      focusShortcutSource(trigger);
+      returnFocusTo(trigger);
     }
     shortcutFocus.current = null;
     returnFromAccount.current = null;
@@ -1550,10 +1578,8 @@ export function StudioShell<Draft>({
               signOutReturnFocus.current ??
               (phone ? moreButtonRef.current : accountButtonRef.current);
             signOutReturnFocus.current = null;
-            if (target?.isConnected && !target.closest("[hidden], [inert]")) {
-              event.preventDefault();
-              target.focus({ preventScroll: true });
-            }
+            event.preventDefault();
+            returnFocusTo(target);
           }}
         />
       )}

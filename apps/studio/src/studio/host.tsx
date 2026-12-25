@@ -381,6 +381,7 @@ export function StudioHost<Draft>({
     tourRequestRef.current = request;
     setTourRequest(request);
   }, []);
+  const focusHome = useCallback(() => choiceHeading.current?.focus(), []);
   const cancelTourRequest = useCallback(() => requestTour(null), [requestTour]);
 
   const nextTurn = useCallback(() => {
@@ -485,7 +486,9 @@ export function StudioHost<Draft>({
     route.onEnd(() => {
       writeQueued();
       // Home waited to load the game its address names.
-      setHomeMoves((moves) => moves + 1);
+      const { surface, opened } = view.current;
+      if (surface === "chooser" && !opened && readEntry().savedId !== null)
+        setHomeMoves((moves) => moves + 1);
     });
     return () => {
       route.release();
@@ -838,6 +841,8 @@ export function StudioHost<Draft>({
       }
       // The game Home's address names still loads once the tour ends.
       nextTurn();
+      // Back ends the tour on this entry, so it has to be told from the others.
+      route.mark();
       const request = {
         launchId,
         scrollY: window.scrollY,
@@ -1222,6 +1227,7 @@ export function StudioHost<Draft>({
                   source={opened.source}
                   stage={stage}
                   visible={showDraft && !covered}
+                  focusCover={focusHome}
                   {...(renderCovered &&
                     draftIsContext && {
                       renderCovered: (game) =>
@@ -1371,6 +1377,8 @@ export function StudioHost<Draft>({
             trigger.focus();
           else if (view.current.surface === "chooser")
             choiceHeading.current?.focus();
+          // The dialog held focus while the draft it opened first took it.
+          else draftShellRef.current?.focusHeading();
         }}
       />
 
