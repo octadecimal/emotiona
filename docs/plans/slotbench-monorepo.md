@@ -183,7 +183,7 @@ The slice covers:
 
 ### Slice 2: Version rule, switched off
 
-- **Status:** authorized on Dec 25, 2026
+- **Status:** merged in #603
 - **Merge:** after testing
 - **Depends on:** studio-desktop-ux/12, studio-desktop-ux/24, studio-desktop-ux/26
 - **Risk:** shared protocol
