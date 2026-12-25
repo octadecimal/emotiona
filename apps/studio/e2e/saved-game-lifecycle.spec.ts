@@ -341,7 +341,7 @@ test("completes full Studio 1.x saved-game lifecycle with bookmark reclamation a
       ).toBeVisible();
 
       const browserSection = page.getByRole("region", {
-        name: "Saved Lines drafts",
+        name: "Saved games",
       });
       await browserSection.getByLabel("Search saved games").fill(initialName);
       await expect(

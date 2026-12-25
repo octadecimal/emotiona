@@ -387,7 +387,7 @@ test("saves a disabled line, immediate rule direction and custom theme color tog
   const title = `Game sections ${testInfo.project.name}`;
   await saveDraft(page, title);
   await clickStudioHome(page);
-  const saved = page.getByRole("region", { name: "Saved Lines drafts" });
+  const saved = page.getByRole("region", { name: "Saved games" });
   await saved.getByLabel("Search saved games").fill(title);
   await saved
     .getByRole("button", { name: `Open ${title}`, exact: true })

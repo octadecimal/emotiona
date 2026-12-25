@@ -1,7 +1,9 @@
 import * as Dialog from "@radix-ui/react-dialog";
+import * as Popover from "@radix-ui/react-popover";
 import { useEffect } from "react";
 import { ReleaseList } from "./release-list";
 import { runningBuildKind, runningRelease } from "./running-release";
+import "./build-popover.css";
 
 const current = runningRelease?.entries[0];
 export const releaseVersion = current
@@ -37,14 +39,44 @@ export function ReleaseChangelog({
   );
 }
 
+function DevelopmentBuild() {
+  return (
+    <Popover.Root>
+      <Popover.Trigger asChild>
+        <button
+          className="button button-quiet release-version release-version-dev"
+          type="button"
+        >
+          Development
+        </button>
+      </Popover.Trigger>
+      <Popover.Portal>
+        {/* Menus that hold this button treat a marked click as inside. */}
+        <Popover.Content
+          className="ui-menu release-build-popover"
+          data-studio-dialog=""
+          align="end"
+          sideOffset={6}
+          collisionPadding={12}
+          aria-label="Development build"
+        >
+          <p className="release-build-title">Development build</p>
+          <p>
+            This copy was built from source, so it has no version number or
+            changelog.
+          </p>
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
+  );
+}
+
 export function ReleaseVersion({
   onOpenChange,
 }: { onOpenChange?: (open: boolean) => void } = {}) {
   useEffect(() => () => onOpenChange?.(false), [onOpenChange]);
 
-  if (!releaseVersion) {
-    return <span className="release-version">Development</span>;
-  }
+  if (!releaseVersion) return <DevelopmentBuild />;
 
   return (
     <Dialog.Root {...(onOpenChange ? { onOpenChange } : {})}>

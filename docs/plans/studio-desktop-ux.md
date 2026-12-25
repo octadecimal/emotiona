@@ -264,68 +264,16 @@ Rules:
 
 ### Slice 12: Home for new and returning designers
 
-- **Status:** in progress
+- **Status:** merged in #600
 - **Merge:** on green
 
-Picked for a build by the user on Dec 24, 2026. The user delegated the gated choices on Dec 23, 2026, and [Decision 13](#decisions) records them. The [Home mockup](mockups/studio-desktop-ux/12.html) is the result; its games and dates are sample data.
+A confirmed empty library leads Home with templates and the tour. Every other state shows saved games first at full width, with load errors in the list's place. The [style guide](../studio-design/style-guide.md#rows) describes the result.
 
-Order:
+Rules:
 
-- A library is confirmed empty when the saved-games list has loaded without an error and reports no active and no archived games. Only then does Home show the start block, Personal library and footer, in that order.
-- Every other state shows saved games at the full 1120px, Personal library, the start block and the footer. That includes loading, a failed load, no search matches, no active games and no archived games. The shared-game card and the archived-link card stay first, unchanged.
-- DOM order always matches the visual order. Do not reorder with CSS `order`, because Tab would then jump around the page.
-- Once confirmed, an empty library stays confirmed through later refreshes and failed refreshes, until a response reports a game. An error then shows above the start block. Loading keeps the saved-games-first order, so the start block never jumps from the top to the bottom.
-- Deleting the last game empties the library. After the dialog closes, move focus to the “Your games” heading.
-
-Heading:
-
-- The subtitle for a confirmed empty library is “No saved games yet. Start from a template, or watch the live tour.” It also shows on phones and replaces the large empty panel. With active games, today’s sentence stays. Otherwise it reads “Pick up where you left off, or start from a template.”
-- “Reopen draft” keeps its name, icon and behavior and moves beside New game as a secondary button. On phones it is a full-width row under the heading.
-- Replace both “Verify an archive offline” links with one in the footer at every width, with a 44px target on phones.
-- The “Development” label becomes a button with the same text. It opens a small popover: “Development build”, then “This copy was built from source, so it has no version number or changelog.” Escape closes it and returns focus. Released builds keep their changelog button. The same `ReleaseVersion` also appears in the account menu, the phone More sheet and `AccountTopBar`. Its content therefore needs `data-studio-dialog=""`, so those menus do not treat a click in it as outside, and the same z-index as the help popover (165), above their 41. In all of them, Escape and an outside click inside the menu close only the popover.
-
-Start block, in `HomeTemplates` and `HomeTourCard`:
-
-- The heading is “Start from a template”, followed by “Opens a new draft. Save it to keep your changes.” `HomeTemplates` stays a `section` named “Templates” that holds only its heading and the eight `studio-home-template` buttons. Each keeps `aria-label={source.label}`, such as “Start 5×3 Lines”, and its description as `aria-description`. The tour card is a sibling, outside that region.
-- On desktop, templates fill two columns and four rows, with the still tour card 340px wide at the right and as tall as the list. At 1039px and below, the tour goes under the templates. Templates come first in the DOM at every width.
-- Each template shows an 80px static 5×3 grid, its title, its kind as plain muted text and its description. The grid is `aria-hidden` and shows the first three stops of each reel in the template’s own art. The kind replaces the `studio-home-chip` in `HomeTemplates`, which looked like a control. Remove that chip and the `.studio-home-template .studio-home-chip` rule only. The saved games’ Draft, Generated and Archived chips use the same class and keep it. Hover raises the background and strengthens the border, and focus uses the shared ring.
-- At 760px and below, templates are 56px tiles in two columns with an 8px gap. A tile shows the grid’s middle row, the kind and the title. The visible description is hidden, and `aria-description` still carries it. At 320×640, Start live tour and Quick start both stay in view without scrolling, as the [live tour plan](welcome-live-tour.md) requires.
-
-Saved games, in `saved-chooser.tsx`:
-
-- Today a load error appears below Personal library, while the heading still says “Games you save appear here.” Move it to where the list is, as an `ErrorState` with the title “Your saved games didn’t load”, the description “Nothing was changed. Check your connection and try again.”, Try again, and `details={loadError}`, which adds Copy details. There are three cases:
-  - **First load:** the error replaces the list, with no toolbar.
-  - **Refresh or search in the same scope:** the rows stay and the error shows above them, below the toolbar.
-  - **Switching between Active and Archived:** clear the other scope’s rows, as today. Keep the toolbar and show the error in place of the list.
-- An error never appears beside an empty message, as today. The first load shows skeleton rows in the list’s place, without the toolbar.
-- Delete the `studio-home-open-cue` element. The stretched name button still opens the game and keeps its accessible name.
-- Hovering a row uses `--color-row-hover`. The name underlines only while the open button, not Actions, is hovered. Keyboard focus on the open button draws a 2px inset ring around the whole row. Long names clamp to two lines on desktop and end in an ellipsis on phones.
-- Actions stays a `Popover` whose entries keep their button roles, names and disabled conditions. Style it with `ui-menu` and `ui-menu-item`, left-aligned: the visibility line first (with kind and target RTP on phones), then the actions, a hairline, and “Delete” or “Delete permanently” in the danger color. The popover renders outside `.studio-preview`, so its styles must not depend on that parent. Items are 44px on phones. The confirmation dialogs stay.
-- Search sits at the right of the toolbar, at most 352px wide. Columns, filters, sorting, pagination and the Draft and Generated states stay as redesign Decisions 23 and 26 set them.
-
-Personal library is a bordered disclosure, 48px tall and 56px on phones, with a chevron and the muted text “Your own templates and imports”, which phones hide. Keep “Personal library” in its own element so exact text lookups still find it. Scope the style to Home. The game menu’s Personal library dialog and everything inside the disclosure stay.
-
-**Outcome** J5, X1 Home ([01-home-full](evidence/studio-desktop-ux/shots/01-home-full.png), [74-home-saved](evidence/studio-desktop-ux/shots/74-home-saved.png), [74-home-actions](evidence/studio-desktop-ux/shots/74-home-actions.png), [75-library](evidence/studio-desktop-ux/shots/75-library.png)). Templates lead when the library is empty. Returning designers have room to find and manage games.
-
-**Changes for members** Change `studio/host.tsx`, `studio/home.tsx`, `studio/home.css`, `saved-history/saved-chooser.tsx`, `saved-history.css`, `release-history/release-version.tsx` and the styles for `library/library.tsx`. `SavedChooser` owns the shared-game card, the archived-link card and Personal library, so it also places the start block:
-
-- `host.tsx` builds the start block (templates, then the tour card) and passes it to `SavedChooser` as a `startBlock` slot. Without a `SavedChooser`, the host renders it directly under the heading.
-- `SavedChooser` renders the two cards, then either the list, Personal library and the slot, or, for a confirmed empty library, the slot and Personal library. Give these siblings stable React keys.
-- Its outer element becomes a plain `div` that keeps today’s classes. One `section` named “Saved games” holds only the toolbar, list, status and errors, and replaces both nested regions, “Saved games” and “Saved Lines drafts”. Leave it out when it would be empty. Update the `.studio-saved-browser >` child rules to match, and check that saved-list styles do not reach the start block.
-- Replace `onActiveCount` with `onCounts`, called with the active and archived counts of each successful response. The host uses it for the subtitle and for focus after the last delete.
-
-Add `readonly preview?: readonly { readonly icon: string; readonly color: string }[]` to `StudioSource` in `model/registry.ts`, and draw it with `SymbolGlyph`. It holds 15 items in row-major order: stop 0 of reels 1 to 5, then stop 1, then stop 2. On phones, items 6 to 10 are the middle row. Fill it in `production.ts` from the starters it already imports, so Home downloads nothing extra. A source without one shows no grid.
-
-Update the Home, menu and Home-exception text in the [style guide](../studio-design/style-guide.md). Leave the names and wording from slice 32, the tour’s behavior and the sign-in carousel alone. Slice 24a owns the help launcher.
-
-**Verify**
-
-- In `saved-history.test.tsx`, cover every mockup state: empty, loading, failed load, failed refresh, failed switch to Archived, populated, filtered, no matches, archived and archived only. Check where the error appears in each of the three failure cases and that Try again recovers. The scope-switch and same-scope search tests assert that the alert contains “Could not load saved games.” Change both to “Your saved games didn’t load” and check that Copy details copies the server’s message. Check that only a confirmed empty library changes the order, that a shared-game link opened with an empty library shows its card above the templates, and that focus reaches the heading after the last game is deleted.
-- In `studio-welcome.spec.ts`, update the template rows to four at every width and replace the `.studio-home-chip` lookup with the kind text. Keep the `welcome-live-tour` target and the live tour in view at 320×640, and check Quick start there too. Check that 1920×955 needs no vertical scroll when empty and with two saved games.
-- Update `production.test.tsx`, `new-game.test.tsx`, `draft-runs.test.tsx`, `release-version.test.tsx`, `release-history.test.tsx` and `gate.test.tsx` for the moved and restyled controls. In `gate.test.tsx`, open the Development popover from Home and from the account menu, and check that clicking inside it and pressing Escape leave the menu open. Check the same in the phone More sheet.
-- Change the region name “Saved Lines drafts” to “Saved games” in `release-history.spec.ts`, `saved-game-lifecycle.spec.ts`, `studio-paths-preview.spec.ts`, `studio-visual-kit.spec.ts` and `studio-wager-modes.spec.ts`. The loading check in `release-history.spec.ts` would otherwise pass without testing anything.
-- In `saved-game-lifecycle.spec.ts` and `release-history.spec.ts`, check long names, pagination, unavailable saves, and Enter on a row and on Actions. Actions never open the game. Keep the tour, library, verifier and changelog reachable, and run `studio-library.spec.ts` and the live tour specs.
-- Compare each mockup state at 1440×900 and 390px, and check 1280×720 for the Actions menu and the first template row.
+- A library is confirmed empty only when the saved-games list has loaded without an error and reports no active and no archived games, as [Decision 13](#decisions) says. It stays so through later and failed refreshes until a response reports a game.
+- Page order matches visual order at every width. Do not reorder with CSS `order`.
+- An error never appears beside an empty message.
 
 ### Slice 13: Game overview, summaries and symbols
 
