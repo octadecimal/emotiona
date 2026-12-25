@@ -1,8 +1,26 @@
+import { useSyncExternalStore } from "react";
 import { SkylineArt } from "../skyline-art";
 import type { StudioSource } from "../model/registry";
 import { StrokeIcon } from "../stage-kit/icons";
+import { SymbolGlyph } from "../stage-kit/symbol-glyph";
 import { startingPointCopy } from "./starting-point-copy";
 import "./home.css";
+
+/** Matches the phone rules in home.css. */
+const homePhoneQuery = "(max-width: 760px)";
+
+function watchHomePhone(changed: () => void) {
+  const media = window.matchMedia?.(homePhoneQuery);
+  media?.addEventListener?.("change", changed);
+  return () => media?.removeEventListener?.("change", changed);
+}
+
+export function useHomePhone() {
+  return useSyncExternalStore(
+    watchHomePhone,
+    () => window.matchMedia?.(homePhoneQuery).matches ?? false,
+  );
+}
 
 export function HomeTourCard({
   busy,
@@ -82,25 +100,36 @@ export function HomeTemplates({
             : "Draft changes are session-only."}
         </p>
       </div>
-      <div className="studio-home-template-list">
+      <ul className="studio-home-template-list">
         {sources.map((source) => {
-          const [title, badge, description] = startingPointCopy(source);
+          const [title, kind, description] = startingPointCopy(source);
           return (
-            <button
-              key={source.id}
-              type="button"
-              aria-label={source.label}
-              aria-description={description}
-              className="studio-home-template"
-              onClick={() => onStart(source)}
-            >
-              <span className="studio-home-template-title">{title}</span>
-              {badge && <span className="studio-home-chip">{badge}</span>}
-              {description && <small>{description}</small>}
-            </button>
+            <li key={source.id}>
+              <button
+                type="button"
+                aria-label={source.label}
+                aria-description={description}
+                className="studio-home-template"
+                data-preview={source.preview ? "" : undefined}
+                onClick={() => onStart(source)}
+              >
+                {source.preview && (
+                  <span className="studio-home-mini" aria-hidden="true">
+                    {source.preview.map((symbol, index) => (
+                      <SymbolGlyph key={index} symbol={symbol} />
+                    ))}
+                  </span>
+                )}
+                <span className="studio-home-template-title">{title}</span>
+                {kind && (
+                  <span className="studio-home-template-kind">{kind}</span>
+                )}
+                {description && <small>{description}</small>}
+              </button>
+            </li>
           );
         })}
-      </div>
+      </ul>
     </section>
   );
 }

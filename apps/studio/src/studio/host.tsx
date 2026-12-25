@@ -40,10 +40,11 @@ import type {
 } from "../model/registry";
 import { StudioSavedGameIdProvider } from "../stage-kit/saved-game-id";
 import type { SavedDraft } from "../games/revision-client";
+import type { GameCounts } from "../games/client";
 import { PreviewViewer } from "../stage-kit/viewer";
 import { onDemand, preloadWhenIdle } from "./on-demand";
 import type { AccountGameContext } from "./account-top-bar";
-import { HomeTourCard, HomeTemplates } from "./home";
+import { HomeTourCard, HomeTemplates, useHomePhone } from "./home";
 import { NewGameDialog } from "./new-game";
 import { StudioShell } from "./shell";
 import { pendingTourBlockedMessage } from "./shell/actions";
@@ -138,7 +139,8 @@ export interface PreviewPersistence<Draft> {
     open: (saved: SavedDraft<Draft>) => void;
     archivedDeepLink?: ArchivedDraftInfo | null;
     onClearArchivedDeepLink?: () => void;
-    onActiveCount?: (count: number) => void;
+    onCounts?: (counts: GameCounts) => void;
+    startBlock?: ReactNode;
   }>;
   History: ComponentType<PreviewHistoryProps<Draft>>;
 }
@@ -332,7 +334,18 @@ export function StudioHost<Draft>({
   );
   const [loadingSaved, setLoadingSaved] = useState(false);
   const choiceHeading = useRef<HTMLHeadingElement>(null);
-  const [activeGameCount, setActiveGameCount] = useState<number>();
+  const [gameCounts, setGameCounts] = useState<GameCounts | null>(null);
+  const gameTotal = useRef(0);
+  // The last game can only leave from this list or its game, so hand focus to
+  // the heading once the confirmation that removed it has closed.
+  const onCounts = useCallback((counts: GameCounts) => {
+    const total = counts.active + counts.archived;
+    if (gameTotal.current > 0 && total === 0)
+      window.setTimeout(() => choiceHeading.current?.focus());
+    gameTotal.current = total;
+    setGameCounts(counts);
+  }, []);
+  const phone = useHomePhone();
   const stage = opened
     ? landingStage(available, opened.source.kind, opened.requested)
     : undefined;
@@ -787,6 +800,13 @@ export function StudioHost<Draft>({
       )
     : undefined;
   const liveTourLoading = tourRequest?.launchId === "quick";
+  const emptyLibrary =
+    gameCounts !== null && gameCounts.active + gameCounts.archived === 0;
+  // A new list reads its counts again, so never promise an empty one from the
+  // last visit.
+  const chooserShown =
+    surface === "chooser" || activeTour?.priorSurface === "chooser";
+  if (!chooserShown && emptyLibrary) setGameCounts(null);
   const SavedChooser = persistence?.Chooser;
   const SavedHistory = persistence?.History;
   const previewRefreshSafe = surface === "chooser" && !opened && !loadingSaved;
@@ -827,6 +847,75 @@ export function StudioHost<Draft>({
       return signal.aborted ? null : identity;
     };
   }, [openedDraft, runDraftIdentity]);
+
+  const startBlock = (
+    <div className="studio-home-start">
+      {startingSources.length > 1 && (
+        <HomeTemplates
+          sources={startingSources}
+          onStart={start}
+          persistent={Boolean(persistence)}
+        />
+      )}
+      {registry.tourSource && (
+        <HomeTourCard
+          busy={liveTourLoading}
+          onTour={(launcher) => startTour("quick", launcher)}
+          quickStart={quickStart}
+          onStart={start}
+        />
+      )}
+    </div>
+  );
+  const activeGames = gameCounts?.active ?? 0;
+  const title = (
+    <h1 key="title" ref={choiceHeading} tabIndex={-1}>
+      Your games
+    </h1>
+  );
+  const subtitle = (
+    <p key="subtitle" className={emptyLibrary ? "studio-home-lead" : undefined}>
+      {emptyLibrary
+        ? "No saved games yet. Start from a template, or watch the live tour."
+        : activeGames
+          ? `${activeGames} ${activeGames === 1 ? "game" : "games"} · pick up where you left off, or start from a template.`
+          : "Pick up where you left off, or start from a template."}
+    </p>
+  );
+  const reopen = recent && (
+    <button
+      key="reopen"
+      className="button button-secondary studio-home-reopen"
+      type="button"
+      onClick={() => start(recent, true)}
+    >
+      <ReturnIcon /> Reopen draft
+    </button>
+  );
+  const newButton = newGameSource && (
+    <button
+      key="new"
+      className="button button-primary studio-home-new"
+      type="button"
+      onClick={(event) => {
+        if (newGameChoices.length === 1) {
+          start(newGameSource);
+          return;
+        }
+        cancelTourRequest();
+        setNewGame(event.currentTarget);
+      }}
+    >
+      <StrokeIcon size={16}>
+        <path d="M12 5v14m-7-7h14" />
+      </StrokeIcon>
+      {newGameChoices.length > 1 ? "New game" : newGameSource.label}
+    </button>
+  );
+  // Tab follows the page, so phones order the elements themselves.
+  const homeHeading = phone
+    ? [title, newButton, subtitle, reopen]
+    : [title, subtitle, reopen, newButton];
 
   return (
     <TourHostContext.Provider value={tourHostValue}>
@@ -1076,94 +1165,24 @@ export function StudioHost<Draft>({
             <ConnectionStrip hostClassName="studio-container" />
           )}
           <main className="studio-preview studio-home studio-home-container">
-            <div className="studio-home-heading">
-              <div>
-                <h1 ref={choiceHeading} tabIndex={-1}>
-                  Your games
-                </h1>
-                <p>
-                  {activeGameCount
-                    ? `${activeGameCount} ${activeGameCount === 1 ? "game" : "games"} · pick up where you left off, or start from a template.`
-                    : "Games you save appear here."}
-                </p>
-              </div>
-              <a
-                className="button button-secondary studio-home-verify"
-                href="/verify"
-              >
-                Verify an archive offline
-              </a>
-              {newGameSource && (
-                <button
-                  className="button button-primary"
-                  type="button"
-                  onClick={(event) => {
-                    if (newGameChoices.length === 1) {
-                      start(newGameSource);
-                      return;
-                    }
-                    cancelTourRequest();
-                    setNewGame(event.currentTarget);
-                  }}
-                >
-                  <StrokeIcon size={16}>
-                    <path d="M12 5v14m-7-7h14" />
-                  </StrokeIcon>
-                  {newGameChoices.length > 1 ? "New game" : newGameSource.label}
-                </button>
-              )}
-            </div>
+            <div className="studio-home-heading">{homeHeading}</div>
             {sourceError && <ErrorState title={sourceError} />}
-            <div className="studio-home-grid">
-              {SavedChooser && (
-                <section
-                  className="studio-welcome-saved"
-                  aria-label="Saved games"
-                >
-                  <SavedChooser
-                    onOpening={cancelTourRequest}
-                    open={openSaved}
-                    onActiveCount={setActiveGameCount}
-                    archivedDeepLink={archivedLink}
-                    onClearArchivedDeepLink={() => {
-                      setArchivedLink(null);
-                      routeSaved(undefined);
-                      writeRoute();
-                    }}
-                  />
-                </section>
-              )}
-              {registry.tourSource && (
-                <HomeTourCard
-                  busy={liveTourLoading}
-                  onTour={(launcher) => startTour("quick", launcher)}
-                  quickStart={quickStart}
-                  onStart={start}
-                />
-              )}
-            </div>
-            {recent && (
-              <button
-                className="button studio-home-reopen"
-                type="button"
-                onClick={() => start(recent, true)}
-              >
-                <ReturnIcon /> Reopen draft
-              </button>
-            )}
-            {startingSources.length > 1 && (
-              <HomeTemplates
-                sources={startingSources}
-                onStart={start}
-                persistent={Boolean(persistence)}
+            {SavedChooser ? (
+              <SavedChooser
+                onOpening={cancelTourRequest}
+                open={openSaved}
+                onCounts={onCounts}
+                startBlock={startBlock}
+                archivedDeepLink={archivedLink}
+                onClearArchivedDeepLink={() => {
+                  setArchivedLink(null);
+                  routeSaved(undefined);
+                  writeRoute();
+                }}
               />
+            ) : (
+              startBlock
             )}
-            <a
-              className="button button-secondary studio-home-verify-phone"
-              href="/verify"
-            >
-              Verify an archive offline
-            </a>
             <footer className="studio-preview-start-footer">
               <div className="studio-welcome-footer-meta">
                 <p className="studio-welcome-copyright">
@@ -1184,6 +1203,9 @@ export function StudioHost<Draft>({
                     Noncommercial License
                   </a>
                 </p>
+                <a className="studio-home-verify" href="/verify">
+                  Verify an archive offline
+                </a>
               </div>
               <a
                 className="studio-upshot-badge"

@@ -310,6 +310,17 @@ const exportEditor = {
   },
 } satisfies StudioEditor<LinesDraft>;
 
+/** The stops a template tile shows: row by row, five reels by three stops. */
+function reelPreview(draft: LinesDraft) {
+  const symbols = new Map(draft.symbols.map((symbol) => [symbol.id, symbol]));
+  return [0, 1, 2].flatMap((stop) =>
+    draft.strips.slice(0, 5).flatMap((strip) => {
+      const symbol = symbols.get(strip[stop] ?? "");
+      return symbol ? [{ icon: symbol.icon, color: symbol.color }] : [];
+    }),
+  );
+}
+
 export const studioRegistry: StudioRegistry<LinesDraft> = {
   capabilities: new Set([
     ...symbolsEditor.requires,
@@ -356,6 +367,7 @@ export const studioRegistry: StudioRegistry<LinesDraft> = {
       badge: "Lines",
       category: "classic",
       kind: "template",
+      preview: reelPreview(orchardLines),
       input: () => orchardLines,
     },
     {
@@ -366,6 +378,7 @@ export const studioRegistry: StudioRegistry<LinesDraft> = {
       badge: "Free Spins",
       category: "classic",
       kind: "template",
+      preview: reelPreview(orchardFreeSpins),
       input: () => orchardFreeSpins,
     },
     {
@@ -376,6 +389,7 @@ export const studioRegistry: StudioRegistry<LinesDraft> = {
       badge: "Exact Lines",
       category: "classic",
       kind: "template",
+      preview: reelPreview(pocketLines),
       input: () => pocketLines,
     },
     {
@@ -386,6 +400,7 @@ export const studioRegistry: StudioRegistry<LinesDraft> = {
       badge: "Exact FS",
       category: "classic",
       kind: "template",
+      preview: reelPreview(pocketFreeSpins),
       input: () => pocketFreeSpins,
     },
     {
@@ -396,6 +411,7 @@ export const studioRegistry: StudioRegistry<LinesDraft> = {
       badge: "243 Ways",
       category: "showcase",
       kind: "template",
+      preview: reelPreview(solarWays),
       input: () => solarWays,
     },
     {
@@ -407,6 +423,7 @@ export const studioRegistry: StudioRegistry<LinesDraft> = {
       badge: "Cascades + FS",
       category: "showcase",
       kind: "template",
+      preview: reelPreview(cascadeTemple),
       input: () => cascadeTemple,
     },
     {
@@ -417,6 +434,7 @@ export const studioRegistry: StudioRegistry<LinesDraft> = {
       badge: "Clusters",
       category: "showcase",
       kind: "template",
+      preview: reelPreview(prismClusters),
       input: () => prismClusters,
     },
     {
@@ -427,6 +445,7 @@ export const studioRegistry: StudioRegistry<LinesDraft> = {
       badge: "Hold & Spin",
       category: "showcase",
       kind: "template",
+      preview: reelPreview(vaultHoldSpin),
       input: () => vaultHoldSpin,
     },
   ],

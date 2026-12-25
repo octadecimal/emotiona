@@ -1,0 +1,17 @@
+.release-build-popover {
+  z-index: 165;
+  width: min(264px, calc(100vw - 24px));
+  padding: var(--space-12);
+  color: var(--color-secondary);
+  font: var(--font-weight-normal) var(--text-body) / 1.5 var(--font-sans);
+  text-align: left;
+}
+
+.release-build-popover p {
+  margin: 0;
+}
+
+.release-build-popover .release-build-title {
+  color: var(--color-foreground);
+  font-weight: var(--font-weight-medium);
+}

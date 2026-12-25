@@ -187,7 +187,7 @@ it("renders all eight templates with hidden badges, exact accessible names, and 
     const button = within(templatesRegion).getByRole("button", {
       name: template.label,
     });
-    const badge = button.querySelector(".studio-home-chip");
+    const badge = button.querySelector(".studio-home-template-kind");
     expect(badge).not.toBeNull();
   }
   unmount();

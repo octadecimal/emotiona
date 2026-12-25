@@ -543,6 +543,14 @@ function createMockGamesServer(initial: GameRecord[]) {
   };
 }
 
+async function expectCopiedDetails(
+  user: ReturnType<typeof userEvent.setup>,
+  details: string,
+) {
+  await user.click(screen.getByRole("button", { name: "Copy details" }));
+  expect(await navigator.clipboard.readText()).toBe(details);
+}
+
 afterEach(() => {
   vi.unstubAllGlobals();
   localStorage.clear();
@@ -1088,8 +1096,9 @@ describe("SavedChooser lifecycle management", () => {
 
     await user.click(screen.getByRole("button", { name: /^Archived/u }));
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Could not load saved games.",
+      "Your saved games didn’t load",
     );
+    await expectCopiedDetails(user, "Could not load saved games.");
     expect(
       screen.queryByRole("button", { name: "Open Keep Visible" }),
     ).toBeNull();
@@ -1144,8 +1153,9 @@ describe("SavedChooser lifecycle management", () => {
 
     await user.type(screen.getByLabelText("Search saved games"), "Keep");
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Could not load saved games.",
+      "Your saved games didn’t load",
     );
+    await expectCopiedDetails(user, "Could not load saved games.");
     expect(
       screen.getByRole("button", { name: "Open Keep Visible" }),
     ).toBeVisible();
@@ -3471,5 +3481,195 @@ describe("component-level useStudioSavedGameId() propagation across Generate, Sw
     expect(() =>
       adoptRevisionParts(staggered6x4, highLineRev, ["lines"]),
     ).toThrow(/layout|fork/iu);
+  });
+});
+
+describe("Home for new and returning designers", () => {
+  function renderHome() {
+    return render(
+      <StudioHost
+        registry={studioRegistry}
+        viewer={OWNER}
+        persistence={createPreviewPersistence(OWNER, () => null)}
+      />,
+    );
+  }
+
+  const failedList = () =>
+    Response.json(
+      {
+        error: {
+          code: "internal_error",
+          message: "Storage is busy.",
+          path: null,
+        },
+      },
+      { status: 500 },
+    );
+
+  /** Whether the first element comes before the second in the page. */
+  function precedes(first: Element, second: Element) {
+    return Boolean(
+      first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+  }
+
+  const templates = () => screen.getByRole("region", { name: "Templates" });
+  const library = () => screen.getByText("Personal library");
+  const savedGames = () => screen.getByRole("region", { name: "Saved games" });
+
+  function expectSavedGamesFirst() {
+    expect(precedes(savedGames(), library())).toBe(true);
+    expect(precedes(library(), templates())).toBe(true);
+    expect(
+      screen.queryByText(/^No saved games yet\./u),
+    ).not.toBeInTheDocument();
+  }
+
+  it("leads with templates and the tour for a confirmed empty library", async () => {
+    createMockGamesServer([]);
+    renderHome();
+    expect(
+      await screen.findByText(
+        "No saved games yet. Start from a template, or watch the live tour.",
+      ),
+    ).toBeVisible();
+    expect(screen.queryByRole("region", { name: "Saved games" })).toBeNull();
+    expect(precedes(templates(), library())).toBe(true);
+    expect(within(templates()).getAllByRole("button")).toHaveLength(8);
+    const tour = screen.getByRole("button", { name: "Start live tour" });
+    expect(templates()).not.toContainElement(tour);
+    expect(precedes(templates(), tour)).toBe(true);
+    expect(precedes(tour, library())).toBe(true);
+    expect(
+      screen.getAllByRole("link", { name: "Verify an archive offline" }),
+    ).toHaveLength(1);
+  });
+
+  it("keeps saved games first while loading and after a failed first load", async () => {
+    const user = userEvent.setup();
+    const server = createMockGamesServer([]);
+    const first = deferred<Response>();
+    server.setIntercept((op) =>
+      op.type === "list" ? first.promise : undefined,
+    );
+    renderHome();
+    expect(screen.getByText("Loading saved games…")).toBeInTheDocument();
+
+    expectSavedGamesFirst();
+    expect(screen.queryByLabelText("Search saved games")).toBeNull();
+
+    await act(async () => first.settle(failedList()));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Your saved games didn’t load Nothing was changed. Check your connection and try again.",
+    );
+    expectSavedGamesFirst();
+    expect(screen.queryByLabelText("Search saved games")).toBeNull();
+    expect(screen.queryByText("Loading saved games…")).toBeNull();
+    await expectCopiedDetails(user, "Storage is busy.");
+
+    server.setIntercept(undefined);
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+    expect(await screen.findByText(/^No saved games yet\./u)).toBeVisible();
+    expect(precedes(templates(), library())).toBe(true);
+  });
+
+  it("keeps saved games first with active, filtered, unmatched and archived games", async () => {
+    const user = userEvent.setup();
+    createMockGamesServer([
+      makeGame(GAME_1, "Orchard"),
+      makeGame(GAME_2, "Solar"),
+      makeGame(GAME_3, "Harbor", { archivedAt: 1_700_000_500 }),
+    ]);
+    renderHome();
+    await screen.findByRole("button", { name: "Open Orchard" });
+    expect(
+      screen.getByText(
+        "2 games · pick up where you left off, or start from a template.",
+      ),
+    ).toBeVisible();
+    expectSavedGamesFirst();
+
+    const search = screen.getByLabelText("Search saved games");
+    await user.type(search, "Sol");
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Open Orchard" })).toBeNull(),
+    );
+    expectSavedGamesFirst();
+    await user.type(search, "zzz");
+    expect(await screen.findByText("No matching saved games.")).toBeVisible();
+    expectSavedGamesFirst();
+
+    await user.clear(search);
+    await user.click(screen.getByRole("button", { name: /^Archived/u }));
+    await screen.findByText("Harbor");
+    expectSavedGamesFirst();
+  });
+
+  it("keeps saved games first when every game is archived", async () => {
+    createMockGamesServer([
+      makeGame(GAME_1, "Harbor", { archivedAt: 1_700_000_500 }),
+    ]);
+    renderHome();
+    expect(await screen.findByText("No active saved games.")).toBeVisible();
+    expectSavedGamesFirst();
+    expect(
+      screen.getByText("Pick up where you left off, or start from a template."),
+    ).toBeVisible();
+  });
+
+  it("shows a shared game above the templates of an empty library", async () => {
+    window.history.replaceState(
+      null,
+      "",
+      `/?studio-share=${GAME_1}&revision=${GAME_2}`,
+    );
+    const server = createMockGamesServer([]);
+    server.setIntercept((op) =>
+      op.type === "revision" ? failedList() : undefined,
+    );
+    renderHome();
+    await screen.findByText(/^No saved games yet\./u);
+    const shared = await screen.findByRole("button", { name: "Try again" });
+    expect(precedes(shared, templates())).toBe(true);
+    expect(precedes(templates(), library())).toBe(true);
+  });
+
+  it("leads with templates and focuses the heading after the last game is deleted", async () => {
+    const user = userEvent.setup();
+    createMockGamesServer([makeGame(GAME_1, "Orchard")]);
+    renderHome();
+    await user.click(
+      await screen.findByRole("button", { name: "Actions for Orchard" }),
+    );
+    await user.click(screen.getByRole("button", { name: "Delete Orchard" }));
+    await user.click(
+      within(screen.getByRole("alertdialog")).getByRole("button", {
+        name: /^Delete/u,
+      }),
+    );
+    expect(await screen.findByText(/^No saved games yet\./u)).toBeVisible();
+    await waitFor(() =>
+      expect(screen.getByRole("heading", { name: "Your games" })).toHaveFocus(),
+    );
+    expect(precedes(templates(), library())).toBe(true);
+  });
+
+  it("orders the heading by what each width shows", async () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query === "(max-width: 760px)",
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      addListener: () => {},
+      removeListener: () => {},
+    }));
+    createMockGamesServer([]);
+    renderHome();
+    const lead = await screen.findByText(/^No saved games yet\./u);
+    expect(
+      precedes(screen.getByRole("button", { name: "New game" }), lead),
+    ).toBe(true);
   });
 });
