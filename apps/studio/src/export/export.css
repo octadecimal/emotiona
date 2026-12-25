@@ -982,6 +982,12 @@
   text-align: center;
 }
 
+.studio-export-no-grid strong {
+  color: var(--color-foreground);
+  font-size: var(--text-body);
+  font-weight: var(--font-weight-medium);
+}
+
 .studio-export-grid[data-has-win] .studio-export-tile:not([data-win]) {
   opacity: 0.65;
 }
@@ -1480,6 +1486,7 @@
     order: -1;
     flex-basis: 100%;
     min-height: 44px;
+    margin: 0;
   }
 
   .studio-export-back,

@@ -867,8 +867,10 @@ function ConvergenceResults({
         </table>
         {errorUnknown && naturalReason(natural) && (
           <div className="ui-panel-footer">
-            <p>No error column, because natural RTP is unknown.</p>
-            <NaturalReason natural={natural} />
+            <NaturalReason
+              natural={natural}
+              lead="No error column, because natural RTP is unknown."
+            />
           </div>
         )}
       </div>

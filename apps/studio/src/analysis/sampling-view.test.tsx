@@ -250,11 +250,14 @@ it.each([
     expect(footers).toEqual(
       reason
         ? [
-            "No error column, because natural RTP is unknown.Natural odds are unknown. Complete-round enumeration is unavailable for this game’s evaluator.",
+            "No error column, because natural RTP is unknown. Complete-round enumeration is unavailable for this game’s evaluator.",
           ]
         : [],
     );
     if (reason) {
+      expect(container.querySelector(".ui-panel-footer b")).toHaveTextContent(
+        "No error column, because natural RTP is unknown.",
+      );
       expect(
         screen.getByText("Known RTP").nextElementSibling,
       ).toHaveTextContent("Not available");

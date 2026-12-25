@@ -6,7 +6,11 @@ import { createStudioDraft } from "../model/draft";
 import { decodeLinesDraft } from "../model/lines-draft";
 import { orchardLines } from "../model/lines-starter";
 import { useGenerationSelection } from "../runs/selection";
-import { CompareRuns } from "./compare-runs";
+import {
+  CompareRuns,
+  CompareRunsInspector,
+  type CompareRunsInspectorState,
+} from "./compare-runs";
 import type { Analysis } from "./evidence";
 import { readAnalysisRun } from "./read-run";
 
@@ -82,6 +86,7 @@ const openGenerate = vi.fn();
 function setup(
   current: typeof baseline | null,
   saved: readonly (typeof baseline)[],
+  onInspectorStateChange?: (state: CompareRunsInspectorState | null) => void,
 ) {
   vi.mocked(useGenerationSelection).mockReturnValue({
     owner: "owner",
@@ -103,6 +108,7 @@ function setup(
       draft={draft}
       review={review}
       onOpenGenerate={openGenerate}
+      {...(onInspectorStateChange ? { onInspectorStateChange } : {})}
     />,
   );
   const action = () => analyzeActionState(draft).get().views!["Compare Runs"]!;
@@ -289,4 +295,24 @@ it.each([
       (line) => line.textContent,
     ),
   ).toEqual(footer);
+});
+
+it.each([
+  { natural: unsupported, method: `Unknown. ${roundsReason}` },
+  { natural: overLimit, method: `Unknown. ${limitReason}` },
+])("gives an unknown natural method as $method", async (row) => {
+  const user = userEvent.setup();
+  vi.mocked(readAnalysisRun).mockResolvedValue(evidence(row.natural));
+  let state: CompareRunsInspectorState | null = null;
+  const { action } = setup(baseline, [baseline, other], (next) => {
+    state = next;
+  });
+  await user.selectOptions(select(), other.id);
+  act(() => action().primary.onClick());
+  await screen.findByRole("table", { name: "Compared metrics" });
+  render(<CompareRunsInspector state={state} onOpenSweep={vi.fn()} />);
+  await user.click(screen.getByRole("tab", { name: "Provenance" }));
+  expect(
+    screen.getByText("Natural method").nextElementSibling?.textContent,
+  ).toBe(row.method);
 });

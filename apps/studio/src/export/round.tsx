@@ -315,7 +315,7 @@ function emptyBoard(events: Replay["events"], index: number) {
       ? first.payload.columns
       : undefined;
   return {
-    columns: columns?.length ?? 5,
+    columns: columns?.length || 5,
     rows: Math.max(3, ...(columns ?? []).map((column) => column.length)),
     title: !first
       ? "This round recorded no grid"

@@ -1567,6 +1567,13 @@ describe("Round replay opens on the first recorded grid", () => {
     expect(board().style.getPropertyValue("--export-grid-cols")).toBe("5");
   });
 
+  it("keeps five columns when the recorded grid has none", async () => {
+    mocks.readReplay.mockResolvedValue(replayOf(started, reveal(0), completed));
+    const user = await openReplay();
+    await user.click(screen.getByRole("button", { name: "← Back" }));
+    expect(board().style.getPropertyValue("--export-grid-cols")).toBe("5");
+  });
+
   it("sizes an empty board from the first recorded grid and keeps empty cells as tiles", async () => {
     mocks.readReplay.mockResolvedValue(
       replayOf(started, reveal(6, 4, null), completed),

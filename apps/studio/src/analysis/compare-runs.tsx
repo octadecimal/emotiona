@@ -143,7 +143,9 @@ function RunDetails({
         <dd>
           {analysis.natural.method === "enumerated"
             ? `Exact enumeration · ${analysis.natural.combinations.toLocaleString()} possibilities`
-            : naturalReason(analysis.natural)}
+            : ["Unknown.", naturalReason(analysis.natural)]
+                .filter(Boolean)
+                .join(" ")}
         </dd>
       </dl>
     </section>
