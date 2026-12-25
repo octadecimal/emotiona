@@ -8,6 +8,7 @@ import type { LinesDraft } from "../model/lines-draft";
 import { orchardLines } from "../model/lines-starter";
 import type { StudioRegistry, StudioSource } from "../model/registry";
 import { StudioSavedGameIdProvider } from "../stage-kit/saved-game-id";
+import { SymbolThemeScope } from "../stage-kit/symbol-glyph";
 import { StudioShell } from "../studio/shell";
 import { themePresets, withThemeKit } from "../model/theme-kit";
 import {
@@ -15,6 +16,7 @@ import {
   ParSheetRequestError,
   type ParSheet,
 } from "./par-sheet-client";
+import { VisualKitPreview } from "./par-sheet-visual-preview";
 import { ParSheetWorkspace, type ParSheetSource } from "./par-sheet-view";
 
 const clientMocks = vi.hoisted(() => ({
@@ -1005,5 +1007,38 @@ describe("ParSheetWorkspace sections, mode pills, absent Option rendering, and e
         /Snapshot-only specification prior to pool verification/u,
       ),
     ).toBeNull();
+  });
+});
+
+describe("PAR sheet visual kit symbol frame", () => {
+  it("frames artwork from the sheet's theme kit, not the open draft's", () => {
+    const artId = "2".repeat(64);
+    const draft = createStudioDraft(
+      withThemeKit(decodeLinesDraft(orchardLines), themePresets["neon-arcade"]),
+      decodeLinesDraft,
+      "base",
+    );
+    const { container } = render(
+      <SymbolThemeScope draft={draft}>
+        <VisualKitPreview
+          visuals={{
+            themeKit: themePresets["emerald-velvet"],
+            symbols: [{ id: "cherry", name: "Cherry", assetId: artId }],
+            assets: {
+              [artId]: {
+                mimeType: "image/png",
+                width: 64,
+                height: 64,
+                bytes: 3,
+                dataBase64: "REVG",
+              },
+            },
+          }}
+        />
+      </SymbolThemeScope>,
+    );
+    expect(
+      container.querySelector(".studio-symbol-glyph-custom"),
+    ).toHaveAttribute("data-symbol-frame", "rounded");
   });
 });

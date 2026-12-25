@@ -1,8 +1,9 @@
-import { useCallback } from "react";
+import { useCallback, useMemo } from "react";
 import {
   GameLogo,
   SymbolAssetResolverContext,
   SymbolGlyph,
+  SymbolThemeContext,
 } from "../stage-kit/symbol-glyph";
 import {
   paletteKeys,
@@ -57,32 +58,42 @@ function VisualKit({ visuals }: { readonly visuals: ParSheetVisuals }) {
     },
     [assets],
   );
+  // Likewise the frame and default fit: a frozen run keeps its own.
+  const symbolTheme = useMemo(
+    () => ({
+      frame: themeKit.symbolFrame,
+      fit: themeKit.defaultArtworkFit,
+    }),
+    [themeKit],
+  );
   return (
     <SymbolAssetResolverContext value={resolve}>
-      <div className="studio-par-visual-stage" {...themeKitStage(themeKit)}>
-        {logoAssetId !== undefined && <GameLogo assetId={logoAssetId} />}
-        <ul aria-label="Symbol artwork" className="studio-par-visual-symbols">
-          {symbols.map((symbol) => (
-            <VisualSymbol key={symbol.id} symbol={symbol} visuals={visuals} />
+      <SymbolThemeContext value={symbolTheme}>
+        <div className="studio-par-visual-stage" {...themeKitStage(themeKit)}>
+          {logoAssetId !== undefined && <GameLogo assetId={logoAssetId} />}
+          <ul aria-label="Symbol artwork" className="studio-par-visual-symbols">
+            {symbols.map((symbol) => (
+              <VisualSymbol key={symbol.id} symbol={symbol} visuals={visuals} />
+            ))}
+          </ul>
+        </div>
+        <p className="studio-export-hint">
+          {themePresetLabels[themeKit.presetId]} theme · {themeKit.symbolFrame}{" "}
+          symbol frames · {themeKit.badgeStyle} badges
+        </p>
+        <ul aria-label="Theme palette" className="studio-par-swatches">
+          {paletteKeys.map((key) => (
+            <li key={key}>
+              <i
+                aria-hidden="true"
+                style={{ background: themeKit.palette[key] }}
+              />
+              <span>{paletteLabels[key]}</span>
+              <code>{themeKit.palette[key]}</code>
+            </li>
           ))}
         </ul>
-      </div>
-      <p className="studio-export-hint">
-        {themePresetLabels[themeKit.presetId]} theme · {themeKit.symbolFrame}{" "}
-        symbol frames · {themeKit.badgeStyle} badges
-      </p>
-      <ul aria-label="Theme palette" className="studio-par-swatches">
-        {paletteKeys.map((key) => (
-          <li key={key}>
-            <i
-              aria-hidden="true"
-              style={{ background: themeKit.palette[key] }}
-            />
-            <span>{paletteLabels[key]}</span>
-            <code>{themeKit.palette[key]}</code>
-          </li>
-        ))}
-      </ul>
+      </SymbolThemeContext>
     </SymbolAssetResolverContext>
   );
 }
