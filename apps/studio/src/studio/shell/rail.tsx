@@ -17,22 +17,44 @@ import {
   ShellPanelIcon,
   ShellPlayIcon,
 } from "./icons";
-import { LOCKED_STAGE_REASON, type StageMark } from "./stage-state";
+import {
+  formatCompactPercent,
+  LOCKED_STAGE_REASON,
+  type StageMark,
+} from "./stage-state";
 import { preloadOnIntent } from "./view-slot";
+
+const figuresTipKey = "figures";
 
 function stageTooltipStatus(
   id: Stage,
   isCurrent: boolean,
   ready: boolean,
   mark: StageMark,
-  meta: string | undefined,
 ): string {
   if (!ready) return "unavailable";
   if (isCurrent) return "current";
   if (mark === "done") return "done";
   if (mark === "lock") return LOCKED_STAGE_REASON;
   if (mark === "optional") return "optional";
-  return meta ? `target ${meta}` : "ready";
+  return "ready";
+}
+
+/** At most two decimals, which is what an open footer column holds. */
+function shortPercent(full: string) {
+  const match = /^(\d+(?:\.\d+)?)%$/u.exec(full);
+  return match ? `${Number(Number(match[1]).toFixed(2))}%` : full;
+}
+
+/** Draws the short text and reads out the full one. */
+function Spoken({ shown, full }: { shown: string; full: string }) {
+  if (shown === full) return full;
+  return (
+    <>
+      <span aria-hidden="true">{shown}</span>
+      <span className="studio-preview-sr-only">{full}</span>
+    </>
+  );
 }
 
 export function DesktopRail<Draft>({
@@ -108,12 +130,45 @@ export function DesktopRail<Draft>({
   function tooltipStyle(): CSSProperties | undefined {
     if (!hoveredTip || !hoveredTip.anchor.isConnected) return undefined;
     const rect = hoveredTip.anchor.getBoundingClientRect();
+    if (hoveredTip.key === figuresTipKey) {
+      // Beside the rail, level with the labels.
+      const rail = hoveredTip.anchor.closest(".studio-shell-rail");
+      return rail
+        ? {
+            top: Math.round(rect.top),
+            left: Math.round(rail.getBoundingClientRect().right + 4),
+          }
+        : undefined;
+    }
     if (rect.width === 0 && rect.height === 0) return undefined;
     const centerY = Math.round(rect.top + rect.height / 2);
     const top = Math.max(20, Math.min(window.innerHeight - 20, centerY));
     const left = Math.round(rect.right + 8);
     return { top, left };
   }
+
+  const figures = summary && [
+    {
+      label: "Target RTP",
+      short: "RTP",
+      full: summary.targetRtp ?? "—",
+    },
+    { label: "Hit rate", short: "Hit", full: summary.hitRate ?? "—" },
+  ];
+  // The footer says it all unless it is collapsed or has rounded a figure.
+  const figuresNeedTip = Boolean(
+    figures?.some(({ full }) => slim || shortPercent(full) !== full),
+  );
+  if (figuresNeedTip && hoveredTip?.key === figuresTipKey) {
+    tooltipContent = figures?.map(({ label, full }) => (
+      <span key={label}>
+        {label} <b>{full}</b>
+      </span>
+    ));
+  }
+  const showFiguresTip = (anchor: Element | null | undefined) => {
+    if (anchor instanceof HTMLElement) showTooltip(figuresTipKey, anchor);
+  };
 
   return (
     <div className={`studio-shell-rail${slim ? " is-slim" : ""}`}>
@@ -138,7 +193,7 @@ export function DesktopRail<Draft>({
               <>
                 <b>{stages[id]}</b>
                 <span className="ui-label">
-                  {stageTooltipStatus(id, isCurrent, ready, mark, meta)}
+                  {stageTooltipStatus(id, isCurrent, ready, mark)}
                 </span>
                 <span className="ui-key">G</span>
                 <span className="ui-key">{index + 1}</span>
@@ -377,7 +432,7 @@ export function DesktopRail<Draft>({
         createPortal(
           <div
             role="tooltip"
-            className="studio-preview ui-menu studio-shell-rail-tooltip"
+            className={`studio-preview ui-menu studio-shell-rail-tooltip${hoveredTip?.key === figuresTipKey ? " is-figures" : ""}`}
             style={tooltipStyle()}
           >
             {tooltipContent}
@@ -385,14 +440,31 @@ export function DesktopRail<Draft>({
           document.body,
         )}
       <div className={`studio-shell-rail-foot${slim ? " is-slim" : ""}`}>
-        {!slim && summary && (
-          <>
-            <span className="ui-label">Target RTP</span>
-            <span className="ui-label">Hit rate</span>
-            <span />
-            <b>{summary.targetRtp ?? "—"}</b>
-            <b>{summary.hitRate ?? "—"}</b>
-          </>
+        {figures && (
+          <dl
+            onPointerEnter={(event) =>
+              showFiguresTip(event.currentTarget.firstElementChild)
+            }
+            onPointerLeave={() => hideTooltip(figuresTipKey)}
+          >
+            {figures.map(({ label, short, full }) => (
+              <div key={label}>
+                <dt>
+                  <Spoken shown={slim ? short : label} full={label} />
+                </dt>
+                <dd>
+                  <Spoken
+                    shown={
+                      slim
+                        ? (formatCompactPercent(full) ?? full)
+                        : shortPercent(full)
+                    }
+                    full={full}
+                  />
+                </dd>
+              </div>
+            ))}
+          </dl>
         )}
         <button
           type="button"
@@ -400,6 +472,13 @@ export function DesktopRail<Draft>({
           aria-label={slim ? "Expand rail" : "Collapse rail"}
           title={slim ? "Expand rail" : "Collapse rail"}
           aria-expanded={!slim}
+          onFocus={(event) => {
+            if (event.currentTarget.matches(":focus-visible"))
+              showFiguresTip(
+                event.currentTarget.parentElement?.querySelector("dl > div"),
+              );
+          }}
+          onBlur={() => hideTooltip(figuresTipKey)}
           onClick={onToggleSlim}
         >
           <ShellPanelIcon size={14} />

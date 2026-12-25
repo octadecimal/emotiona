@@ -1,10 +1,17 @@
 import type { GridEffectsConfigV8 } from "../../round-contract/grid-effects";
 import type { WinRules } from "../../round-contract/win-rules";
-import { revertAllSections } from "../mode-overrides";
+import {
+  cellWeightRowsForSymbols,
+  linesMode,
+  modeLabel,
+  revertAllSections,
+} from "../mode-overrides";
 import type { ModeOverride, ModeWinRules } from "../mode-overrides";
 import { remapPayRules } from "../paytable-model";
 import type { PaytableSettings } from "../paytable-model";
 import { assertSymbolRemapCounts } from "../reel-constraints";
+import { cellWeightRows } from "../reel-source";
+import type { CellWeights } from "../reel-source";
 import { cleanupOrphanedWagerModes } from "../wager-modes";
 import { withModeSectionError } from "./decode-modes";
 import { holdSpinModeId, weightRange } from "./types";
@@ -125,71 +132,144 @@ export function symbolReferences(draft: LinesDraft, id: string) {
   };
 }
 
+export type SymbolRemovalCause =
+  | "free-spins-trigger"
+  | "hold-spin-trigger"
+  | "grid-effects"
+  | "win-rules"
+  | "locked-stops"
+  | "locked-count"
+  | "last-enabled"
+  | "only-cell-weight";
+
+/** Why a symbol cannot be disabled or deleted, whatever replaces it. */
+export interface SymbolRemovalBlocker {
+  readonly cause: SymbolRemovalCause;
+  /** The base game, or the mode whose override holds the cause. */
+  readonly modeId: string;
+  /** The Game section that fixes it, when one does. */
+  readonly section: "Features" | "Win Rules" | "Reels" | undefined;
+  readonly message: string;
+}
+
+export function symbolRemovalBlocker(
+  draft: LinesDraft,
+  id: string,
+): SymbolRemovalBlocker | undefined {
+  const symbol = draft.symbols.find((item) => item.id === id);
+  if (!symbol) return;
+  const { name } = symbol;
+  const tail = "before you disable or delete it.";
+  const texts: Record<SymbolRemovalCause, string> = {
+    "free-spins-trigger": `${name} starts Free Spins. Choose another trigger symbol ${tail}`,
+    "hold-spin-trigger": `${name} starts Hold & Spin. Choose another trigger symbol ${tail}`,
+    "grid-effects": `Grid effects uses ${name}. Remove it there ${tail}`,
+    "win-rules": `A win rule uses ${name}. Remove it there ${tail}`,
+    "locked-stops": `${name} is on locked reel stops. Unlock them ${tail}`,
+    "locked-count": `${name} has a locked count on a reel. Unlock it ${tail}`,
+    "last-enabled": `${name} is the only enabled symbol. Enable another symbol ${tail}`,
+    "only-cell-weight": `${name} is the only symbol with a cell weight above 0. Give another symbol a weight ${tail}`,
+  };
+  const sections: Record<SymbolRemovalCause, SymbolRemovalBlocker["section"]> =
+    {
+      "free-spins-trigger": "Features",
+      "hold-spin-trigger": "Features",
+      "grid-effects": "Features",
+      "win-rules": "Win Rules",
+      "locked-stops": "Reels",
+      "locked-count": "Reels",
+      "last-enabled": undefined,
+      "only-cell-weight": "Reels",
+    };
+  const blocker = (
+    cause: SymbolRemovalCause,
+    modeId: string = linesMode.id,
+  ): SymbolRemovalBlocker => {
+    let message = texts[cause];
+    if (modeId !== linesMode.id) {
+      if (cause === "win-rules")
+        message = message.replace(/^A win rule/u, "a win rule");
+      message = `In ${modeLabel(draft, modeId)}, ${message}`;
+    }
+    return { cause, modeId, section: sections[cause], message };
+  };
+  const locksStops = (
+    stops: LinesDraft["lockedStops"],
+    strips: LinesDraft["strips"],
+  ) => stops?.some(({ reel, stop }) => strips[reel]?.[stop] === id);
+  const locksCount = (constraints: LinesDraft["reelConstraints"]) =>
+    constraints?.some(({ counts }) =>
+      counts.some(({ symbolId }) => symbolId === id),
+    );
+  const overrides = Object.entries(draft.modeOverrides ?? {});
+
+  if (draft.freeSpins?.symbolId === id) return blocker("free-spins-trigger");
+  if (draft.holdSpin?.symbolId === id) return blocker("hold-spin-trigger");
+  if (gridEffectsReferencesSymbol(draft.gridEffects, id))
+    return blocker("grid-effects");
+  if (winRulesReferencesSymbol(draft.winRules, id)) return blocker("win-rules");
+  for (const [modeId, override] of overrides) {
+    if (gridEffectsReferencesSymbol(override.gridEffects, id))
+      return blocker("grid-effects", modeId);
+    if (winRulesReferencesSymbol(override.winRules, id))
+      return blocker("win-rules", modeId);
+    if (!override.reels) continue;
+    if (locksStops(override.reels.lockedStops, override.reels.strips))
+      return blocker("locked-stops", modeId);
+    if (locksCount(override.reels.reelConstraints))
+      return blocker("locked-count", modeId);
+  }
+  if (locksStops(draft.lockedStops, draft.strips))
+    return blocker("locked-stops");
+  if (locksCount(draft.reelConstraints)) return blocker("locked-count");
+
+  if (!symbol.enabled) return;
+  if (!draft.symbols.some((item) => item.enabled && item.id !== id))
+    return blocker("last-enabled");
+  const onlyWeighted = (rows: CellWeights) => {
+    const weighted = rows.filter(([, weight]) => weight > 0);
+    return weighted.length === 1 && weighted[0]?.[0] === id;
+  };
+  if (draft.source === "independent" && onlyWeighted(cellWeightRows(draft)))
+    return blocker("only-cell-weight");
+  for (const [modeId, { reels }] of overrides) {
+    if (
+      reels?.source === "independent" &&
+      onlyWeighted(cellWeightRowsForSymbols(draft.symbols, reels.cellWeights))
+    )
+      return blocker("only-cell-weight", modeId);
+  }
+  return;
+}
+
 export function changeSymbolParticipation(
   draft: LinesDraft,
   id: string,
   action: "disable" | "delete",
   replacement: string,
 ): LinesDraft {
-  if (draft.freeSpins?.symbolId === id)
-    throw new Error(
-      "Choose another Free Spins trigger symbol before removing this one.",
+  const blocker = symbolRemovalBlocker(draft, id);
+  if (blocker) throw new Error(blocker.message);
+  // The blocker has ruled out locks on this symbol. These are the replacement's.
+  for (const [modeId, override] of Object.entries(draft.modeOverrides ?? {})) {
+    const { reels } = override;
+    if (!reels) continue;
+    withModeSectionError(modeId, "reels", () =>
+      assertSymbolRemapCounts(
+        {
+          symbols: draft.symbols,
+          strips: reels.strips,
+          ...(reels.reelConstraints !== undefined && {
+            reelConstraints: reels.reelConstraints,
+          }),
+        },
+        id,
+        replacement,
+      ),
     );
-  if (draft.holdSpin?.symbolId === id)
-    throw new Error(
-      "Choose another Hold & Spin trigger symbol before removing this one.",
-    );
-  if (gridEffectsReferencesSymbol(draft.gridEffects, id))
-    throw new Error(
-      "Remove this symbol from Grid Effects before disabling or deleting it.",
-    );
-  if (winRulesReferencesSymbol(draft.winRules, id))
-    throw new Error(
-      "Remove references to disabled symbols in Win Rules first.",
-    );
-  if (draft.modeOverrides) {
-    for (const [modeId, override] of Object.entries(draft.modeOverrides)) {
-      if (gridEffectsReferencesSymbol(override.gridEffects, id))
-        throw new Error(
-          `[${modeId} · gridEffects] Remove this symbol from Grid Effects before disabling or deleting it.`,
-        );
-      if (winRulesReferencesSymbol(override.winRules, id))
-        throw new Error(
-          `[${modeId} · winRules] Remove references to disabled symbols in Win Rules first.`,
-        );
-      if (
-        override.reels?.lockedStops?.some(
-          ({ reel, stop }) => override.reels?.strips[reel]?.[stop] === id,
-        )
-      )
-        throw new Error(
-          `[${modeId} · reels] Unlock this symbol's reel stops before removing it.`,
-        );
-      if (override.reels) {
-        withModeSectionError(modeId, "reels", () =>
-          assertSymbolRemapCounts(
-            {
-              symbols: draft.symbols,
-              strips: override.reels!.strips,
-              ...(override.reels!.reelConstraints !== undefined && {
-                reelConstraints: override.reels!.reelConstraints,
-              }),
-            },
-            id,
-            replacement,
-          ),
-        );
-      }
-    }
   }
 
   const { stopCount, awards } = symbolReferences(draft, id);
-  if (
-    draft.lockedStops?.some(
-      ({ reel, stop }) => draft.strips[reel]?.[stop] === id,
-    )
-  )
-    throw new Error("Unlock this symbol's reel stops before removing it.");
   assertSymbolRemapCounts(draft, id, replacement);
 
   const hasReplacement =
