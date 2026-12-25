@@ -140,14 +140,11 @@ Rules:
 
 ### Slice 4: Settle Collect and Remove Effects on Their Post-Effect Grid
 
-- **Status:** proposed
+- **Status:** merged in #596
 - **Depends on:** Slice 2
+- **Merge:** after testing
 
-Found by the build's independent review of #454 after it merged. The original Slice 2 text says: "`collect` and `remove` run a brief beat on `beforeGrid` (`gm-anim-collect` / `gm-anim-clear`) before settling to `step.grid` so coins/removed symbols animate visibly before disappearing." In `apps/studio/src/playtest/motion.ts`, `stepMotion` emits a single `effect` beat for these operations. That beat renders `beforeGrid` with no wins and never settles to `step.grid`. When a feature sub-spin runs `collect` or `remove` with no following `refill` or cascade, Studio Playtest never shows the emptied slots or any wins credited on the post-effect grid before the next reveal drops.
-
-**Outcome** After the `collect` or `remove` effect beat, Studio Playtest briefly shows `step.grid` with that step's `winCells`, `winLines` and chips before the next step starts. Space, SNAP, Skip feature, Turbo and reduced motion still settle the draw once.
-
-**Verify** A `cabinet.test.tsx` fake-timer case plays a two-spin Free Spins round whose first spin ends on a `collect` or `remove` that clears a cell and credits a win. It shows `data-empty="true"` on the cleared cell and `.is-win` on the credited cells before the second spin's reveal. `corepack pnpm check` passes.
+Studio Playtest follows a `collect` or `remove` effect beat with a short, silent settle beat on the resulting grid, showing its emptied cells, wins and chips before the next step. It skips that beat when a cascade or refill comes next, since each shows that grid itself. Space, SNAP, Skip feature, Turbo and reduced motion still settle the draw once.
 
 ## Considered and set aside
 
