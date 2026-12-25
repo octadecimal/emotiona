@@ -1623,9 +1623,9 @@ describe("a tour that is still loading when a saved game opens", () => {
     "is canceled as soon as the member selects %s in an open game",
     async (_name, find) => {
       const { user, loadTour, hold, held } = setup(`/?studio-draft=${GAME_1}`);
-      await user.click(await screen.findByRole("button", { name: "Help" }));
+      await user.click(await screen.findByRole("button", { name: "Tour" }));
       await user.click(
-        within(screen.getByRole("dialog", { name: "Live tour" })).getByRole(
+        within(screen.getByRole("dialog", { name: "Tour" })).getByRole(
           "button",
           { name: /^Start live tour/u },
         ),
@@ -1656,7 +1656,7 @@ describe("a tour that is still loading when a saved game opens", () => {
     expect(tourIsOpen()).toBe(true);
 
     await user.click(screen.getAllByRole("button", { name: "End tour" })[0]!);
-    expect(await screen.findByRole("button", { name: "Help" })).toBeVisible();
+    expect(await screen.findByRole("button", { name: "Tour" })).toBeVisible();
     expect(tourIsOpen()).toBe(false);
   });
 

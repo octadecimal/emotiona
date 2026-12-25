@@ -18,8 +18,8 @@ import { ensureTourSandboxRun } from "./sandbox-run";
 import {
   clickWelcomeLiveTour,
   getWelcomeLiveTourButton,
-  launchLiveTourFromHelp,
-  launchTourFromHelp,
+  launchLiveTourFromTour,
+  launchTourFromTour,
   loadOnDemandCode,
 } from "./test-helpers";
 
@@ -111,7 +111,7 @@ describe("Studio 1.x interactive tour sandbox integration", () => {
     });
     await user.click(within(liveStep).getByRole("button", { name: "Next" }));
     await screen.findByRole("dialog", { name: "Balance exact payout targets" });
-    await launchTourFromHelp(user, "Game");
+    await launchTourFromTour(user, "Game tour");
 
     // Step 1: Overview explain — Next is primary, no "Your turn" badge
     const step1 = await screen.findByRole("dialog", {
@@ -279,7 +279,7 @@ describe("Studio 1.x interactive tour sandbox integration", () => {
     await user.click(within(step1).getByRole("button", { name: "Next" }));
     await screen.findByRole("dialog", { name: "Balance exact payout targets" });
 
-    await launchLiveTourFromHelp(user);
+    await launchLiveTourFromTour(user);
     expect(
       await screen.findByRole("dialog", { name: "Spin a finished game live" }),
     ).toBeVisible();
@@ -383,7 +383,7 @@ describe("Studio 1.x interactive tour sandbox integration", () => {
     await user.click(
       screen.getByRole("button", { name: "Start Pocket Free Spins" }),
     );
-    await launchLiveTourFromHelp(user);
+    await launchLiveTourFromTour(user);
 
     const choices = await screen.findByRole("group", {
       name: "Choose where to go next",
@@ -430,7 +430,7 @@ describe("Studio 1.x interactive tour sandbox integration", () => {
     const beforeHref = window.location.href;
 
     // Launch Game › Overview from the Help popover while in Targets
-    await launchTourFromHelp(user, "Overview", { expand: "Game subsections" });
+    await launchTourFromTour(user, "Overview tour");
 
     const step1 = await screen.findByRole("dialog", {
       name: /Meet the live 5×3 Game overview/u,

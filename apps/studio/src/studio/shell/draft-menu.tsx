@@ -13,11 +13,10 @@ import type { CSSProperties, ReactNode, RefObject } from "react";
 import { createPortal } from "react-dom";
 import { useStudioValue } from "../../model/draft";
 import type { StudioDraft } from "../../model/draft";
-import { CloseIcon, PanelsIcon } from "../../stage-kit/icons";
+import { CloseIcon, LiveTourIcon, PanelsIcon } from "../../stage-kit/icons";
 import { useTourHost } from "../../stage-kit/signals";
 import type { ShellAccountActions } from "./account-menu";
 import {
-  ShellHelpIcon,
   ShellPanelIcon,
   ShellRedoIcon,
   ShellRightIcon,
@@ -558,8 +557,8 @@ export function DraftMenu<Draft>({
                         onOpenHelp();
                       }}
                     >
-                      <ShellHelpIcon size={18} />
-                      <span>Help for this stage</span>
+                      <LiveTourIcon size={18} />
+                      <span>Tour</span>
                       <span className="studio-shell-sp" />
                       <ShellRightIcon size={14} />
                     </button>

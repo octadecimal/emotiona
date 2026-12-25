@@ -127,7 +127,8 @@ Its stored data is kept and stays readable through the API.
 
 To try the editable game-to-package workflow in Studio 1.x, choose **Start
 Pocket Lines** or **Start Pocket Free Spins**. These are synthetic games. Save
-the draft to reopen it after refresh. **Help** describes the current stage.
+the draft to reopen it after refresh. **Tour** starts the
+live tour or a tour of the section on screen.
 Review the game and its exact allocations in **Targets**, optionally compare a
 candidate in **Optimize**, then continue to **Generate**. For Pocket Lines,
 select **Standard**. For Pocket Free Spins, select **Custom** and set both seed

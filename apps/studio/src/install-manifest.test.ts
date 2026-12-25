@@ -12,7 +12,7 @@ it("links both entry pages to one installable Studio manifest and its icons", ()
       document
         .querySelector('link[rel="apple-touch-icon"]')
         ?.getAttribute("href"),
-    ).toBe("/emotiona-192.png");
+    ).toBe("/emotiona-touch-192.png");
   }
   const manifest = JSON.parse(
     readFileSync("public/manifest.webmanifest", "utf8"),
@@ -50,7 +50,7 @@ it("links both entry pages to one installable Studio manifest and its icons", ()
         type: "image/png",
       }),
       expect.objectContaining({
-        src: "/emotiona-512.png",
+        src: "/emotiona-maskable-512.png",
         sizes: "512x512",
         type: "image/png",
         purpose: "maskable",
@@ -60,6 +60,8 @@ it("links both entry pages to one installable Studio manifest and its icons", ()
   for (const [file, size] of [
     ["emotiona-192.png", 192],
     ["emotiona-512.png", 512],
+    ["emotiona-maskable-512.png", 512],
+    ["emotiona-touch-192.png", 192],
   ] as const) {
     const png = readFileSync(`public/${file}`);
     expect(png.subarray(0, 8)).toEqual(
