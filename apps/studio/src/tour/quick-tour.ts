@@ -1232,7 +1232,7 @@ export const quickTourEntries: readonly QuickTourStepEntry[] = [
   },
   {
     stage: "game",
-    stageLabel: "Game · Win Rules",
+    stageLabel: "Game · Win rules",
     remainingSeconds: 12,
     step: {
       id: "quick-game-win-rules",

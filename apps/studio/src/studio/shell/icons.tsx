@@ -101,21 +101,6 @@ export function ShellRedoIcon({
   );
 }
 
-export function ShellHelpIcon({
-  size = 18,
-  className,
-}: {
-  size?: number;
-  className?: string | undefined;
-}) {
-  return (
-    <ShellIcon size={size} className={className}>
-      <circle cx="12" cy="12" r="9" />
-      <path d="M9.6 9.4a2.5 2.5 0 1 1 3.4 2.4c-.7.3-1 .8-1 1.5v.4M12 16.8v.4" />
-    </ShellIcon>
-  );
-}
-
 export function ShellDownIcon({
   size = 14,
   className,

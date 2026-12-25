@@ -16,7 +16,7 @@ export interface TourMenuStage {
   readonly children: readonly TourMenuLeaf[];
 }
 
-// The Help menu shows this before the tour itself has loaded, so this file must
+// The Tour popover shows this before the tour itself has loaded, so this file must
 // not import the steps.
 export const tourMenu: readonly TourMenuStage[] = [
   {
@@ -29,7 +29,7 @@ export const tourMenu: readonly TourMenuStage[] = [
       { id: "game:reels", label: "Reels", available: true },
       { id: "game:paytable", label: "Paytable", available: true },
       { id: "game:paylines", label: "Paylines", available: true },
-      { id: "game:win-rules", label: "Win Rules", available: true },
+      { id: "game:win-rules", label: "Win rules", available: true },
       { id: "game:features", label: "Features", available: true },
     ],
   },
@@ -75,6 +75,45 @@ export const tourMenu: readonly TourMenuStage[] = [
     ],
   },
 ];
+
+// Registry section IDs that have a tour of their own, or share one.
+const sectionTours: Partial<
+  Record<Stage, Readonly<Record<string, TourLeafId>>>
+> = {
+  game: {
+    Overview: "game:overview",
+    Symbols: "game:symbols",
+    Reels: "game:reels",
+    Paytable: "game:paytable",
+    Paylines: "game:paylines",
+    "Win Rules": "game:win-rules",
+    Features: "game:features",
+  },
+  analyze: {
+    Overview: "analyze:results",
+    Distribution: "analyze:results",
+    Sessions: "analyze:results",
+    "Symbols & Lines": "analyze:breakdowns",
+    Features: "analyze:breakdowns",
+    "Pool Diversity": "analyze:breakdowns",
+    Convergence: "analyze:experiments",
+    "Compare Runs": "analyze:experiments",
+    "Parameter Sweep": "analyze:experiments",
+  },
+  export: {
+    Readiness: "export:readiness",
+    Package: "export:package",
+    "Round replay": "export:replay",
+  },
+};
+
+/** The tour for the section on screen, or for its stage where it has none. */
+export function sectionTour(
+  stage: Stage,
+  sectionId: string | undefined,
+): TourLaunchId {
+  return sectionTours[stage]?.[sectionId ?? ""] ?? stage;
+}
 
 /** The visible name of a running tour: section tours are named by section. */
 export function tourName(launchId: TourLaunchId): string {
