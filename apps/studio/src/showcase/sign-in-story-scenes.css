@@ -1,0 +1,887 @@
+/* Story take on the sign-in carousel. The shell and its timing stay in
+   sign-in-carousel.css. Every rule outside the playing block describes the
+   finished picture, which is what a paused or reduced-motion carousel shows. */
+
+.st-art {
+  position: absolute;
+}
+
+.st-art,
+.st-scene {
+  --st-night: color-mix(in srgb, var(--color-bucket-5) 9%, var(--color-canvas));
+  --st-dusk: color-mix(
+    in srgb,
+    var(--color-symbol-diamond) 30%,
+    var(--st-night)
+  );
+}
+
+.st-scene {
+  --st-text: 1;
+  position: absolute;
+  inset: 0;
+  overflow: clip;
+}
+
+.st-scene > svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+/* ---- Palette ---- */
+
+.st-sky-0 {
+  stop-color: var(--color-canvas);
+}
+.st-sky-1 {
+  stop-color: color-mix(in srgb, var(--color-bucket-5) 17%, var(--st-night));
+}
+.st-sky-2 {
+  stop-color: color-mix(
+    in srgb,
+    var(--color-bucket-2) 12%,
+    color-mix(in srgb, var(--color-symbol-diamond) 26%, var(--st-night))
+  );
+}
+.st-sky-3 {
+  stop-color: color-mix(in srgb, var(--color-symbol-ice) 48%, var(--st-dusk));
+}
+.st-ice {
+  stop-color: var(--color-symbol-ice);
+}
+.st-gem {
+  stop-color: var(--color-symbol-diamond);
+}
+.st-dark {
+  stop-color: var(--color-black);
+}
+.st-metal-0 {
+  stop-color: color-mix(
+    in srgb,
+    var(--color-symbol-ice) 34%,
+    var(--color-line-strong)
+  );
+}
+.st-metal-1 {
+  stop-color: var(--color-line-strong);
+}
+.st-metal-2 {
+  stop-color: var(--color-raised);
+}
+.st-tile-0 {
+  stop-color: var(--color-raised-hover);
+}
+.st-tile-1 {
+  stop-color: var(--color-tile-bottom);
+}
+
+.st-tier-0 {
+  --tier: var(--color-bucket-0);
+}
+.st-tier-1 {
+  --tier: var(--color-bucket-1);
+}
+.st-tier-2 {
+  --tier: var(--color-bucket-2);
+}
+.st-tier-3 {
+  --tier: var(--color-bucket-3);
+}
+.st-tier-4 {
+  --tier: var(--color-bucket-4);
+}
+.st-face-0 {
+  stop-color: var(--tier);
+}
+.st-face-1 {
+  stop-color: color-mix(in srgb, var(--tier) 58%, var(--st-night));
+}
+
+.st-star,
+.st-moon {
+  fill: color-mix(
+    in srgb,
+    var(--color-symbol-ice) 30%,
+    var(--color-foreground)
+  );
+}
+.st-crater {
+  fill: var(--color-symbol-ice);
+  opacity: 0.55;
+}
+.st-ridge-0 {
+  fill: color-mix(in srgb, var(--color-symbol-diamond) 25%, var(--st-night));
+}
+.st-ridge-1 {
+  fill: color-mix(in srgb, var(--color-symbol-diamond) 15%, var(--st-night));
+}
+.st-ridge-2 {
+  fill: color-mix(in srgb, var(--color-symbol-diamond) 7%, var(--st-night));
+}
+.st-ground {
+  fill: var(--color-canvas);
+}
+.st-kerb {
+  fill: none;
+  stroke: color-mix(in srgb, var(--color-symbol-ice) 45%, transparent);
+}
+
+/* ---- Type ---- */
+
+.st-label {
+  fill: var(--color-secondary);
+  font-size: calc(12px * var(--st-text));
+  font-weight: var(--font-weight-medium);
+}
+.st-label-hero {
+  fill: var(--color-foreground);
+}
+.st-figure {
+  fill: var(--color-foreground);
+  font-size: calc(22px * (0.55 + 0.45 * var(--st-text)));
+  font-weight: var(--font-weight-bold);
+}
+.st-changed {
+  fill: var(--color-warning);
+}
+.st-was,
+.st-count,
+.st-points text {
+  opacity: 0;
+}
+.st-count.last,
+.st-points .last {
+  opacity: 1;
+}
+.st-tag {
+  transform: scale(var(--st-text));
+}
+.st-tag-back {
+  fill: var(--color-foreground);
+}
+.st-tag-text {
+  fill: var(--color-canvas);
+  font-size: 12px;
+  font-weight: var(--font-weight-bold);
+}
+.st-lock path {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+}
+.st-lock rect {
+  fill: currentColor;
+}
+.st-tag .st-lock {
+  color: var(--color-canvas);
+}
+
+/* ---- Machine ---- */
+
+.st-body {
+  fill: url(#st-metal);
+  stroke: var(--color-canvas);
+}
+.st-body-edge {
+  fill: none;
+  stroke: color-mix(in srgb, var(--color-symbol-ice) 60%, transparent);
+  stroke-width: 1.2;
+}
+.st-bezel {
+  fill: var(--color-input);
+  stroke: color-mix(
+    in srgb,
+    var(--color-symbol-ice) 55%,
+    var(--color-line-strong)
+  );
+  stroke-width: 1.6;
+}
+.st-tile {
+  fill: url(#st-tile);
+  stroke: var(--color-line);
+}
+.st-won {
+  fill: color-mix(in srgb, var(--color-symbol-diamond) 24%, var(--color-win));
+  stroke: var(--color-foreground);
+  stroke-width: 1.8;
+}
+.st-lost {
+  opacity: 0.42;
+}
+.st-bulbs circle {
+  fill: var(--color-symbol-bell-glint);
+}
+.st-side-lights rect {
+  fill: var(--color-symbol-diamond);
+}
+.st-deck {
+  fill: var(--color-raised-hover);
+}
+.st-edge {
+  fill: none;
+  stroke: color-mix(in srgb, var(--color-symbol-ice) 60%, transparent);
+}
+.st-button {
+  fill: var(--color-foreground);
+  stroke: var(--color-canvas);
+  stroke-width: 1.5;
+}
+.st-deck-keys rect {
+  fill: var(--color-line-strong);
+}
+.st-lever-mount {
+  fill: var(--color-line-strong);
+  stroke: var(--color-canvas);
+}
+.st-lever-arm {
+  fill: none;
+  stroke: var(--color-secondary);
+  stroke-width: 4;
+  stroke-linecap: round;
+}
+.st-lever-ball {
+  fill: var(--color-symbol-cherry);
+}
+.st-lever-glint {
+  fill: var(--color-symbol-pink);
+}
+.st-win-light {
+  opacity: 0.75;
+}
+
+/* ---- City ---- */
+
+.st-rise,
+.st-shift,
+.st-drag {
+  transform: translateY(calc(var(--h) * -3.4px));
+}
+.st-side {
+  fill: color-mix(in srgb, var(--tier) 34%, var(--st-night));
+}
+.st-roof {
+  fill: color-mix(in srgb, var(--tier) 60%, var(--color-foreground));
+}
+.st-mullion {
+  fill: var(--color-canvas);
+  opacity: 0.42;
+}
+.st-unlit {
+  fill: var(--color-canvas);
+  opacity: 0.26;
+}
+.st-plinth {
+  fill: color-mix(in srgb, var(--tier) 46%, var(--st-night));
+}
+.st-sign {
+  fill: var(--tier);
+}
+.st-points {
+  fill: var(--color-canvas);
+  font-size: calc(12px * var(--st-text));
+  font-weight: var(--font-weight-bold);
+  text-anchor: middle;
+}
+.st-planned {
+  fill: none;
+  stroke: var(--color-foreground);
+  stroke-width: 1.6;
+  stroke-dasharray: 4 3;
+}
+.st-cursor {
+  fill: var(--color-foreground);
+  stroke: var(--color-canvas);
+  stroke-width: 1.2;
+  opacity: 0;
+}
+.st-block {
+  opacity: 0;
+  offset-rotate: 0deg;
+}
+.st-block > rect[class] {
+  fill: var(--tier);
+}
+
+/* ---- 03 · Optimize ---- */
+
+.st-a {
+  --gene: var(--color-symbol-ice);
+}
+.st-b {
+  --gene: var(--color-symbol-rose);
+}
+.st-mutated {
+  --gene: var(--color-warning);
+}
+.st-label:is(.st-a, .st-mutated),
+.st-chosen .st-label {
+  fill: var(--gene);
+}
+.st-breed {
+  transform: translateY(var(--g4));
+}
+.st-far {
+  opacity: 0.3;
+}
+.st-rest {
+  opacity: 0.5;
+}
+.st-beam {
+  fill: var(--gene);
+  opacity: 0.1;
+}
+.st-optimize .st-planned {
+  stroke-width: 1.2;
+  stroke-dasharray: 2.5 2;
+}
+.st-born {
+  fill: var(--color-symbol-ice);
+  opacity: 0.12;
+}
+.st-gene-lock {
+  color: var(--color-canvas);
+}
+.st-gene-lock circle {
+  fill: var(--color-foreground);
+  stroke: var(--color-canvas);
+}
+.st-bone {
+  fill: none;
+  stroke: var(--gene);
+  stroke-width: 2.2;
+}
+.st-rungs path {
+  fill: none;
+  stroke: color-mix(in srgb, var(--color-symbol-ice) 55%, transparent);
+  stroke-width: 1.2;
+}
+.st-from-a {
+  --gene: var(--color-symbol-ice);
+}
+.st-from-b {
+  --gene: var(--color-symbol-rose);
+}
+.st-from-mutated {
+  --gene: var(--color-warning);
+}
+.st-from-locked {
+  --gene: var(--color-foreground);
+}
+.st-bead circle {
+  fill: color-mix(in srgb, var(--gene) 24%, var(--color-canvas));
+  stroke: var(--gene);
+  stroke-width: 1.6;
+}
+.st-parent-gene,
+.st-inherited,
+.st-mutant {
+  opacity: 0;
+}
+.st-parent-gene.last,
+.st-inherited.last,
+.st-mutant.last {
+  opacity: 1;
+}
+
+/* ---- 04 · Generate ---- */
+
+.st-empty {
+  transform: scaleY(0);
+}
+.st-empty-side {
+  fill: var(--color-canvas);
+}
+.st-empty-face {
+  fill: color-mix(in srgb, var(--color-bucket-0) 34%, var(--color-canvas));
+}
+.st-vessel {
+  fill: none;
+  stroke: color-mix(in srgb, var(--tier) 55%, var(--color-foreground));
+}
+.st-landed {
+  fill: var(--color-bucket-0);
+}
+.st-flights path {
+  fill: none;
+  stroke: var(--color-symbol-ice);
+  stroke-dasharray: 1 5;
+  stroke-linecap: round;
+  stroke-width: 1.4;
+  opacity: 0.4;
+}
+.st-flights .hero {
+  stroke: var(--color-symbol-diamond);
+  stroke-width: 2;
+  opacity: 0.9;
+}
+.st-handoff {
+  fill: none;
+  stroke: var(--color-symbol-diamond);
+  stroke-dasharray: 1 5;
+  stroke-linecap: round;
+  stroke-width: 2;
+}
+.st-seed {
+  fill: color-mix(in srgb, var(--tier) 50%, var(--color-foreground));
+  opacity: 0;
+}
+.st-hero-seed {
+  opacity: 0;
+  offset-rotate: 0deg;
+}
+
+/* ---- 05 · Export ---- */
+
+.st-case-back {
+  fill: color-mix(in srgb, var(--color-symbol-diamond) 16%, var(--st-night));
+}
+.st-glass {
+  fill: color-mix(in srgb, var(--color-symbol-ice) 7%, transparent);
+  stroke: color-mix(in srgb, var(--color-symbol-ice) 70%, transparent);
+  stroke-width: 1.4;
+}
+.st-glint {
+  fill: color-mix(in srgb, var(--color-foreground) 9%, transparent);
+}
+.st-lid {
+  fill: url(#st-metal);
+  stroke: color-mix(in srgb, var(--color-symbol-ice) 60%, transparent);
+}
+.st-scan {
+  opacity: 0;
+}
+.st-scan-trail {
+  fill: color-mix(in srgb, var(--color-action) 24%, transparent);
+}
+.st-scan-line {
+  fill: none;
+  stroke: var(--color-action);
+  stroke-width: 2;
+}
+.st-check circle {
+  fill: var(--color-action-soft);
+  stroke: var(--color-action);
+  stroke-width: 1.3;
+}
+.st-check path {
+  fill: none;
+  stroke: var(--color-action);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 1;
+}
+.st-export .st-label {
+  fill: var(--color-foreground);
+}
+
+/* ---- Playing ---- */
+
+.sign-in-carousel:not(.is-stopped) .car-slide.on {
+  .st-spins {
+    --pull: 0.25s;
+  }
+  .st-export .st-spins {
+    --pull: 1.8s;
+  }
+  .st-lever {
+    animation: st-pull 0.8s var(--pull) both;
+    transform-origin: 4px 0;
+  }
+  .st-spins .st-strip {
+    animation: st-spin 1.05s calc(var(--pull) + 0.2s + var(--i) * 0.13s)
+      cubic-bezier(0.16, 0.84, 0.3, 1) both;
+  }
+  .st-spins .st-won {
+    animation: st-appear 0.35s calc(var(--pull) + 1.75s) backwards;
+  }
+  .st-spins .st-lost {
+    animation: st-full 0.4s calc(var(--pull) + 1.75s) backwards;
+  }
+  .st-spins .st-bulbs circle {
+    animation: st-chase 0.5s calc(var(--i) * 0.08s) 7 alternate;
+  }
+  .st-win-light {
+    animation: st-appear 0.7s 2s both;
+  }
+  .st-win-tag {
+    animation: st-pop 0.4s 2.15s cubic-bezier(0.2, 1.4, 0.4, 1) both;
+  }
+  .st-export .st-win-light {
+    animation-delay: 3.5s;
+  }
+  .st-export .st-win-tag {
+    animation-delay: 3.6s;
+  }
+
+  .st-targets .st-rise {
+    animation: st-grow 0.7s calc(var(--i) * 0.08s + 0.1s)
+      cubic-bezier(0.2, 0.8, 0.3, 1) both;
+  }
+  .st-drag {
+    animation:
+      st-appear 0.3s 0.8s both,
+      st-drag 0.75s 1.15s cubic-bezier(0.5, 0, 0.2, 1) both;
+  }
+  .st-cursor {
+    animation: st-hold 1.5s 0.8s;
+  }
+  .st-block {
+    animation: st-fly 0.6s calc(1.95s + var(--i) * 0.17s)
+      cubic-bezier(0.45, 0.1, 0.6, 1);
+  }
+  .st-block-new {
+    animation: st-appear 0.6s calc(1.95s + var(--i) * 0.17s) both;
+  }
+  /* A floor block leaves at each step and lands 0.6s later. */
+  .st-shift-2 {
+    animation: st-grow 1.02s 1.95s steps(6, jump-start) both;
+  }
+  .st-shift-3 {
+    animation: st-grow 0.85s 2.55s steps(5, jump-start) both;
+  }
+  .st-shift-1 {
+    animation: st-grow 0.17s 3.4s steps(1, jump-start) both;
+  }
+  /* Each roof counts its floors as the blocks leave and land. */
+  .st-shift-1 {
+    --first: 3.4s;
+  }
+  .st-shift-2 {
+    --first: 1.95s;
+  }
+  .st-shift-3 {
+    --first: 2.55s;
+  }
+  .st-points text {
+    animation: st-hold 0.17s calc(var(--first) + (var(--i) - 1) * 0.17s);
+  }
+  .st-points :first-child {
+    animation: st-hold var(--first);
+  }
+  .st-points .last {
+    animation: st-appear 1ms calc(var(--first) + (var(--i) - 1) * 0.17s - 2ms)
+      both;
+  }
+  .st-points .last:first-child {
+    animation: none;
+  }
+  .st-was {
+    animation: st-hold 1.7s;
+  }
+  .st-now {
+    animation: st-appear 1ms 1.698s both;
+  }
+
+  .st-breed {
+    animation: st-breed 3.85s linear both;
+  }
+  .st-rest,
+  .st-far {
+    animation: st-full 0.4s 0.6s backwards;
+  }
+  .st-chosen {
+    animation: st-appear 0.35s 0.7s both;
+  }
+  .st-wind {
+    animation: st-wind 2.9s 1s cubic-bezier(0.3, 0, 0.3, 1) both;
+  }
+  .st-parent-gene {
+    animation: st-flip var(--for) var(--at);
+  }
+  .st-parent-gene.last {
+    animation-fill-mode: backwards;
+  }
+  .st-inherited {
+    animation: st-inherit var(--for) var(--at) backwards;
+  }
+  .st-mutant {
+    animation: st-mutate var(--for) var(--at) backwards;
+  }
+  .st-crossed {
+    animation: st-appear 0.3s 1.2s both;
+  }
+  .st-operators .st-mutated {
+    animation: st-appear 0.3s 1.7s both;
+  }
+  .st-born {
+    animation: st-born 3.85s linear both;
+  }
+  .st-fits {
+    animation: st-pop 0.4s 3.8s cubic-bezier(0.2, 1.4, 0.4, 1) both;
+  }
+  .st-dawn {
+    animation: st-appear 1.4s 2.6s both;
+  }
+  .st-count {
+    animation: st-hold var(--for) var(--at);
+  }
+  /* The last figure starts early, so no frame falls between two figures. */
+  .st-count.last {
+    animation: st-appear 1ms calc(var(--at) - 2ms) both;
+  }
+
+  .st-empty {
+    animation: st-empty calc(2.2s + var(--i) * 0.12s) 0.9s
+      steps(var(--floors), jump-start) both;
+  }
+  .st-landed {
+    animation: st-appear 2.2s 0.8s both;
+  }
+  .st-seed {
+    animation: st-send 0.85s var(--at) cubic-bezier(0.3, 0.2, 0.7, 0.9);
+  }
+  .st-flights path {
+    animation: st-appear 0.6s 0.2s both;
+  }
+  .st-hero-seed {
+    animation: st-send 0.95s 2.75s cubic-bezier(0.4, 0.1, 0.5, 1);
+  }
+  .st-crest-lit {
+    animation: st-appear 0.2s 3.6s both;
+  }
+  .st-seed-tag {
+    animation: st-pop 0.4s 3.7s cubic-bezier(0.2, 1.4, 0.4, 1) both;
+  }
+
+  .st-case {
+    animation: st-close 0.5s 0.1s cubic-bezier(0.3, 0, 0.2, 1) both;
+  }
+  .st-scan {
+    animation: st-scan 1s 0.55s ease-in-out;
+  }
+  .st-check {
+    animation: st-pop 0.3s calc(var(--i) * 0.3s + 0.75s)
+      cubic-bezier(0.2, 1.4, 0.4, 1) both;
+  }
+  .st-check path {
+    animation: st-draw 0.25s calc(var(--i) * 0.3s + 0.9s) both;
+  }
+  .st-handoff {
+    animation: st-appear 0.5s 1.55s both;
+  }
+  .st-sent-seed {
+    animation: st-sent 0.5s 1.5s cubic-bezier(0.4, 0, 0.2, 1) both;
+  }
+}
+
+@keyframes st-appear {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes st-full {
+  from {
+    opacity: 1;
+  }
+}
+@keyframes st-hold {
+  from,
+  to {
+    opacity: 1;
+  }
+}
+@keyframes st-pop {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.6);
+  }
+}
+@keyframes st-draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes st-pull {
+  30%,
+  42% {
+    transform: rotate(74deg);
+  }
+}
+@keyframes st-spin {
+  from {
+    transform: translateY(-240px);
+  }
+  90% {
+    transform: translateY(4px);
+  }
+  to {
+    transform: none;
+  }
+}
+@keyframes st-chase {
+  from {
+    opacity: 0.25;
+  }
+}
+@keyframes st-grow {
+  from {
+    transform: none;
+  }
+}
+@keyframes st-drag {
+  from {
+    transform: translateY(-85px);
+  }
+}
+@keyframes st-fly {
+  from {
+    offset-distance: 0%;
+    opacity: 1;
+  }
+  to {
+    offset-distance: 100%;
+    opacity: 1;
+  }
+}
+/* Heights change as each generation's child is complete. */
+@keyframes st-breed {
+  from {
+    transform: none;
+  }
+  13%,
+  48% {
+    transform: translateY(var(--g0));
+  }
+  56%,
+  67% {
+    transform: translateY(var(--g1));
+  }
+  73%,
+  81% {
+    transform: translateY(var(--g2));
+  }
+  86%,
+  93% {
+    transform: translateY(var(--g3));
+  }
+  to {
+    transform: translateY(var(--g4));
+  }
+}
+@keyframes st-born {
+  from,
+  42%,
+  66%,
+  80%,
+  93% {
+    opacity: 0;
+  }
+  50%,
+  72%,
+  85%,
+  97% {
+    opacity: 0.34;
+  }
+}
+@keyframes st-wind {
+  from {
+    transform: translateX(calc(var(--turn) * -1));
+  }
+}
+@keyframes st-flip {
+  from {
+    opacity: 0;
+    transform: scaleX(0.1);
+  }
+  10% {
+    opacity: 1;
+  }
+  40%,
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes st-inherit {
+  from {
+    opacity: 0;
+    transform: translate(var(--dx), var(--dy)) scale(0.76);
+  }
+  12% {
+    opacity: 1;
+  }
+  62%,
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes st-mutate {
+  from,
+  50% {
+    opacity: 0;
+    transform: scale(0.2);
+  }
+  72% {
+    opacity: 1;
+    transform: scale(1.4);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes st-empty {
+  from {
+    transform: none;
+  }
+}
+@keyframes st-send {
+  from {
+    offset-distance: 0%;
+    opacity: 0;
+  }
+  12%,
+  90% {
+    opacity: 1;
+  }
+  to {
+    offset-distance: 100%;
+    opacity: 0;
+  }
+}
+@keyframes st-close {
+  from {
+    opacity: 0;
+    transform: translateY(-46px);
+  }
+}
+@keyframes st-scan {
+  from {
+    opacity: 1;
+    transform: translateX(8px);
+  }
+  92% {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+    transform: translateX(196px);
+  }
+}
+@keyframes st-sent {
+  from {
+    opacity: 0;
+    transform: translate(-180px, 40px) scale(0.6);
+  }
+  25% {
+    opacity: 1;
+  }
+}
+
+/* The artboard shrinks on phones, so its text grows to stay readable. */
+@media (max-width: 640px) {
+  .st-scene {
+    --st-text: 1.42;
+  }
+}
+@container (max-width: 330px) {
+  .st-scene {
+    --st-text: 1.6;
+  }
+}

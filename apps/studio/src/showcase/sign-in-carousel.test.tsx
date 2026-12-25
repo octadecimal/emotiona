@@ -7,6 +7,11 @@ import {
   SIGN_IN_CAROUSEL_SLIDES,
   SignInCarousel,
 } from "./sign-in-carousel";
+import {
+  SIGN_IN_STORY_SCENES,
+  STORY_GENERATIONS,
+  STORY_TIERS,
+} from "./sign-in-story-scenes";
 
 function createControllableReducedMotion(initial: boolean) {
   let matches = initial;
@@ -143,6 +148,60 @@ describe("SignInCarousel", () => {
     fireEvent.keyDown(tabs[4]!, { key: "Home" });
     expect(tabs[0]).toHaveFocus();
     expect(tabs[0]).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("plays the story scenes in the same shell, with one scene per slide", () => {
+    vi.useFakeTimers();
+    createControllableReducedMotion(false);
+
+    const { container } = render(
+      <SignInCarousel sceneSet={SIGN_IN_STORY_SCENES} />,
+    );
+    expect(container.querySelectorAll(".car-slide > .st-scene")).toHaveLength(
+      5,
+    );
+    expect(container.querySelectorAll(".st-art")).toHaveLength(1);
+    expect(
+      screen.getAllByRole("tab").map((tab) => tab.textContent?.trim()),
+    ).toEqual(
+      SIGN_IN_CAROUSEL_SLIDES.map(
+        (slide) => `${slide.number} ${slide.tabLabel}`,
+      ),
+    );
+
+    for (const slide of SIGN_IN_STORY_SCENES.slides) {
+      expect(screen.getByRole("tabpanel")).toHaveTextContent(slide.title);
+      act(() => {
+        vi.advanceTimersByTime(DEFAULT_SIGN_IN_CYCLE_MS);
+      });
+    }
+    expect(screen.getByRole("tabpanel")).toHaveTextContent(
+      SIGN_IN_STORY_SCENES.slides[0]!.title,
+    );
+  });
+
+  it("keeps the story's payout plan at 96 RTP points before and after the edit", () => {
+    const total = (key: "before" | "plan") =>
+      STORY_TIERS.reduce((sum, tier) => sum + tier[key], 0);
+    expect(total("before")).toBe(96);
+    expect(total("plan")).toBe(96);
+  });
+
+  it("brings the story's elite closer to the plan each generation, until it fits", () => {
+    const gap = (elite: readonly number[]) =>
+      STORY_TIERS.reduce(
+        (sum, { plan }, tier) => sum + Math.abs(plan - (elite[tier] ?? 0)),
+        0,
+      );
+    const gaps = STORY_GENERATIONS.map(({ elite }) => gap(elite));
+    expect(gaps).toEqual([...new Set(gaps)].sort((a, b) => b - a));
+    expect(gaps.at(-1)).toBe(0);
+
+    // The skyline's floors agree with the RTP gap shown above it.
+    for (const { elite, delta } of STORY_GENERATIONS) {
+      const rtp = elite.reduce((sum, points) => sum + points, 0);
+      expect(Math.abs(96 - rtp)).toBe(Math.round(Number.parseFloat(delta)));
+    }
   });
 
   it("pauses cleanly without stray timers and restarts the active scene on play", () => {

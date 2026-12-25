@@ -107,6 +107,19 @@ describe("sign-in page", () => {
     expect(screen.queryByRole("status")).toBeNull();
   });
 
+  it.each([
+    ["/sign-in", 0],
+    ["/sign-in?carousel=current", 0],
+    ["/sign-in?carousel=story", 5],
+  ])("selects the prototype carousel from %s", async (path, storyScenes) => {
+    stubLocation(path);
+    stubApi(() => unauthenticated());
+    const { container } = render(<SignIn />);
+    await screen.findByRole("heading", { name: "Sign in to Emotiona Studio" });
+    expect(container.querySelectorAll(".car-slide")).toHaveLength(5);
+    expect(container.querySelectorAll(".st-scene")).toHaveLength(storyScenes);
+  });
+
   it("leaves for next when a session already exists", async () => {
     const { replace } = stubLocation("/sign-in?next=%2Fworkspace%3Fa%3D1");
     stubApi(() => Response.json(me));

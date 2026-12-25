@@ -5,6 +5,7 @@ import "../preferences/preferences.css";
 import { useSyncMotionAttribute } from "../preferences/motion";
 import { Landscape } from "../showcase/landscape";
 import { SignInCarousel } from "../showcase/sign-in-carousel";
+import { SIGN_IN_STORY_SCENES } from "../showcase/sign-in-story-scenes";
 import { fetchAccount, safeNext, signIn } from "./client";
 
 type Notice = "expired" | "signed-out";
@@ -38,6 +39,14 @@ function noticeFromLocation(): Notice | undefined {
   return undefined;
 }
 
+// PROTOTYPE ONLY: ?carousel=story shows the story scenes for comparison. Remove
+// this and the losing scenes once one set is chosen.
+function prototypeCarousel() {
+  return new URLSearchParams(window.location.search).get("carousel") === "story"
+    ? { sceneSet: SIGN_IN_STORY_SCENES }
+    : {};
+}
+
 export function SignIn() {
   // Standalone /sign-in has no AuthGate above it, so it syncs the motion
   // attribute itself.
@@ -47,6 +56,7 @@ export function SignIn() {
   const password = useRef<HTMLInputElement>(null);
   const errorId = useId();
   const [notice] = useState(noticeFromLocation);
+  const [carousel] = useState(prototypeCarousel);
   const [submitting, setSubmitting] = useState(false);
   const [problem, setProblem] = useState<Problem | null>(null);
   const [retryAfter, setRetryAfter] = useState(60);
@@ -223,7 +233,7 @@ export function SignIn() {
               </a>
             </div>
           </div>
-          <SignInCarousel />
+          <SignInCarousel {...carousel} />
         </div>
         <footer className="ui-label sign-in-footer">
           © 2026 Dylan Heyes · PolyForm Noncommercial License

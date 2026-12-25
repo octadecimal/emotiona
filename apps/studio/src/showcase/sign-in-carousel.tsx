@@ -8,10 +8,12 @@ import {
   useState,
 } from "react";
 import type {
+  ComponentType,
   CSSProperties,
   FocusEvent,
   KeyboardEvent,
   PointerEvent,
+  ReactNode,
 } from "react";
 import { useReducedMotion } from "../preferences/motion";
 import { symbolVectors } from "./symbol-vectors";
@@ -482,26 +484,30 @@ function PlayIcon() {
   );
 }
 
-function renderScene(index: number, sceneKey: string | number) {
-  switch (index) {
-    case 0:
-      return <SceneReels key={sceneKey} />;
-    case 1:
-      return <SceneTargets key={sceneKey} />;
-    case 2:
-      return <SceneGenetic key={sceneKey} />;
-    case 3:
-      return <SceneGenerate key={sceneKey} />;
-    default:
-      return <SceneExport key={sceneKey} />;
-  }
+/** The slides, and one scene for each, that the carousel plays. */
+export interface SignInCarouselScenes {
+  readonly slides: readonly SignInCarouselSlide[];
+  readonly scenes: readonly ComponentType[];
+  /** Artwork the scenes share. It stays mounted while scenes restart. */
+  readonly art?: ReactNode;
 }
+
+const CURRENT_SCENES: SignInCarouselScenes = {
+  slides: SIGN_IN_CAROUSEL_SLIDES,
+  scenes: [SceneReels, SceneTargets, SceneGenetic, SceneGenerate, SceneExport],
+};
 
 export interface SignInCarouselProps {
   readonly cycleMs?: number | undefined;
+  readonly sceneSet?: SignInCarouselScenes;
 }
 
-export function SignInCarousel({ cycleMs }: SignInCarouselProps) {
+export function SignInCarousel({
+  cycleMs,
+  sceneSet = CURRENT_SCENES,
+}: SignInCarouselProps) {
+  const { slides, scenes, art } = sceneSet;
+  const count = slides.length;
   const safeCycleMs = normalizeCycleMs(cycleMs);
   const baseId = useId();
   const panelId = `${baseId}-panel`;
@@ -590,7 +596,7 @@ export function SignInCarousel({ cycleMs }: SignInCarouselProps) {
       remainingMsRef.current = safeCycleMs;
       setLivePolite(false);
       setSlideState((current) => ({
-        active: (current.active + 1) % SIGN_IN_CAROUSEL_SLIDES.length,
+        active: (current.active + 1) % count,
         cycle: current.cycle + 1,
       }));
     }, delay);
@@ -605,11 +611,10 @@ export function SignInCarousel({ cycleMs }: SignInCarouselProps) {
         startedAtRef.current = null;
       }
     };
-  }, [autoPaused, stopped, slideState.cycle, safeCycleMs]);
+  }, [autoPaused, stopped, slideState.cycle, safeCycleMs, count]);
 
   const selectSlide = useCallback(
     (nextIndex: number) => {
-      const count = SIGN_IN_CAROUSEL_SLIDES.length;
       const target = ((nextIndex % count) + count) % count;
       startedAtRef.current = null;
       remainingMsRef.current = safeCycleMs;
@@ -619,7 +624,7 @@ export function SignInCarousel({ cycleMs }: SignInCarouselProps) {
         cycle: current.cycle + 1,
       }));
     },
-    [safeCycleMs],
+    [safeCycleMs, count],
   );
 
   const handleTogglePause = useCallback(() => {
@@ -666,7 +671,6 @@ export function SignInCarousel({ cycleMs }: SignInCarouselProps) {
 
   const handleTabKeyDown = useCallback(
     (index: number, event: KeyboardEvent<HTMLButtonElement>) => {
-      const count = SIGN_IN_CAROUSEL_SLIDES.length;
       let target: number | null = null;
       if (event.key === "ArrowRight") target = (index + 1) % count;
       else if (event.key === "ArrowLeft") target = (index - 1 + count) % count;
@@ -678,11 +682,10 @@ export function SignInCarousel({ cycleMs }: SignInCarouselProps) {
         tabRefs.current[target]?.focus();
       }
     },
-    [selectSlide],
+    [selectSlide, count],
   );
 
-  const currentSlide =
-    SIGN_IN_CAROUSEL_SLIDES[slideState.active] ?? SIGN_IN_CAROUSEL_SLIDES[0]!;
+  const currentSlide = slides[slideState.active] ?? slides[0]!;
   const tempPaused = !stopped && autoPaused;
   const rootClasses = [
     "sign-in-carousel",
@@ -722,15 +725,17 @@ export function SignInCarousel({ cycleMs }: SignInCarouselProps) {
         </div>
 
         <div className="car-stage" aria-hidden="true">
-          {SIGN_IN_CAROUSEL_SLIDES.map((slide) => {
+          {art}
+          {slides.map((slide) => {
             const active = slide.index === slideState.active;
+            const Scene = scenes[slide.index];
             return (
               <div
                 key={slide.index}
                 className={active ? "car-slide on" : "car-slide"}
                 data-slide={slide.index}
               >
-                {renderScene(slide.index, active ? slideState.cycle : "idle")}
+                {Scene && <Scene key={active ? slideState.cycle : "idle"} />}
               </div>
             );
           })}
@@ -773,7 +778,7 @@ export function SignInCarousel({ cycleMs }: SignInCarouselProps) {
       </div>
 
       <div className="car-tabs" role="tablist" aria-label="Feature highlights">
-        {SIGN_IN_CAROUSEL_SLIDES.map((slide) => {
+        {slides.map((slide) => {
           const selected = slide.index === slideState.active;
           return (
             <button
