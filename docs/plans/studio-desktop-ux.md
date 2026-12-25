@@ -492,14 +492,14 @@ Rules:
 
 ### Slice 21: Analyze evidence and next steps
 
-- **Status:** merged in #PRNUM
+- **Status:** merged in #594
 - **Merge:** on green
 
 Analyze leaves Natural out of charts, legends, columns, inspectors and announcements when the run has no natural odds, and gives the reason once in the panel footer. Real zeros and single missing figures stay. Compare runs says what it is waiting for beside the disabled action, offers Open Generate where that is the next step, and names the run that lacks natural odds. Breakdown notes sit in their panel footers, exact fractions and IDs open from an info button, and the sample seed field fits a 64-character seed.
 
 ### Slice 22: Export details and first visible replay
 
-- **Status:** merged in #PRNUM
+- **Status:** merged in #594
 - **Merge:** on green
 
 A newly opened round selects its first revealed grid. An event without a grid says when the next one comes and keeps the board’s size, and a chosen event holds while the round stays open. The PAR sheet puts its verdict in the Distribution metrics header and its missing-evidence notes in panel footers, with strip and weight facts heading their tables. The inspector groups Markdown, CSV and HTML under Download, keeps Copy Markdown apart, and its status messages no longer say “verified”.
