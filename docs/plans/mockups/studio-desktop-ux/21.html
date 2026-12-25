@@ -1,0 +1,3154 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Slice 21: Analyze evidence and next steps</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      :root {
+        --canvas: #0b0f16;
+        --card: #131923;
+        --input: #0c111a;
+        --raised: #1a2230;
+        --raised-hover: #232d3d;
+        --row-hover: #161d29;
+        --chrome: #0e131b;
+        --line: #252d39;
+        --strong: #364557;
+        --fg: #f1f5fc;
+        --secondary: #bcc7d8;
+        --muted: #a5b6cc;
+        --locked: #7d8aa0;
+        --action: #68e5ca;
+        --action-hover: #86ecd6;
+        --ink: #092622;
+        --action-soft: #203b3d;
+        --warning: #ffc384;
+        --warning-soft: #382925;
+        --danger: #ff8f9c;
+        --tile-top: #1a2332;
+        --tile-bottom: #141b27;
+      }
+      body {
+        margin: 0;
+        padding: 24px;
+        background: #05070b;
+        color: var(--fg);
+        font:
+          400 13px/20px "Inter Variable",
+          Inter,
+          system-ui,
+          sans-serif;
+        font-variant-numeric: tabular-nums;
+      }
+      button,
+      input,
+      select {
+        font: inherit;
+        color: inherit;
+      }
+      button {
+        cursor: pointer;
+      }
+      h1,
+      h2,
+      h3,
+      h4,
+      p,
+      dl,
+      dd,
+      ul {
+        margin: 0;
+        padding: 0;
+      }
+      :focus-visible {
+        outline: 2px solid var(--action);
+        outline-offset: 2px;
+      }
+      .sr {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+      }
+
+      /* Mockup controls, not part of the design */
+      .note {
+        max-width: 940px;
+        margin-top: 4px;
+        color: var(--muted);
+        font-size: 12px;
+      }
+      .mock-title {
+        font-size: 20px;
+        line-height: 26px;
+        letter-spacing: -0.3px;
+      }
+      .controls {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px 16px;
+        margin: 16px 0;
+      }
+      .controls > div {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px;
+      }
+      .controls button,
+      .controls select {
+        min-height: 28px;
+        padding: 0 10px;
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        background: var(--canvas);
+        color: var(--secondary);
+        font-size: 12px;
+      }
+      .controls button[aria-pressed="true"] {
+        border-color: var(--strong);
+        background: var(--raised);
+        color: var(--fg);
+        box-shadow: inset 0 -2px var(--action);
+      }
+      .controls label {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        color: var(--secondary);
+        font-size: 12px;
+      }
+      .said {
+        min-height: 20px;
+        margin-bottom: 8px;
+        color: var(--muted);
+        font-size: 12px;
+      }
+      .stage {
+        overflow-x: auto;
+      }
+      .frame {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+        border: 1px solid var(--line);
+        background: var(--canvas);
+      }
+      .owners [data-own] {
+        outline: 1px dashed var(--warning);
+        outline-offset: 1px;
+      }
+      .owners [data-own]::before {
+        content: attr(data-own);
+        position: absolute;
+        z-index: 9;
+        translate: 0 -12px;
+        padding: 0 5px;
+        border-radius: 3px;
+        background: var(--warning);
+        color: #1c1206;
+        font: 700 10px/15px system-ui;
+      }
+
+      /* Shared controls */
+      .button {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        flex: none;
+        height: var(--h, 32px);
+        padding: 0 12px;
+        border: 1px solid transparent;
+        border-radius: 8px;
+        background: none;
+        color: var(--secondary);
+        font-weight: 550;
+        line-height: 1;
+        white-space: nowrap;
+      }
+      .button:hover {
+        background: var(--raised);
+        color: var(--fg);
+      }
+      .primary,
+      .primary:hover {
+        background: var(--action);
+        color: var(--ink);
+        font-weight: 700;
+      }
+      .primary:hover {
+        background: var(--action-hover);
+      }
+      .outline {
+        border-color: var(--strong);
+        background: var(--raised);
+        color: var(--fg);
+      }
+      .outline:hover {
+        background: var(--raised-hover);
+      }
+      .icon {
+        width: var(--h, 32px);
+        padding: 0;
+      }
+      .button:disabled {
+        opacity: 0.42;
+        pointer-events: none;
+      }
+      .eyebrow {
+        color: var(--muted);
+        font-size: 11px;
+        font-weight: 550;
+        line-height: 16px;
+        letter-spacing: 0.07em;
+        text-transform: uppercase;
+      }
+      h2,
+      h3 {
+        font-size: 15px;
+        font-weight: 700;
+        line-height: 20px;
+        letter-spacing: -0.1px;
+      }
+      h4 {
+        font-size: 13px;
+        font-weight: 550;
+      }
+      .small {
+        color: var(--muted);
+        font-size: 12px;
+        line-height: 17px;
+      }
+      .panel {
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        background: var(--card);
+      }
+      .key {
+        padding: 0 5px;
+        border: 1px solid var(--line);
+        border-radius: 4px;
+        background: var(--raised);
+        color: var(--muted);
+        font:
+          550 11px/16px ui-monospace,
+          Consolas,
+          monospace;
+      }
+      .field {
+        width: 100%;
+        min-width: 0;
+        height: var(--h, 32px);
+        padding: 0 10px;
+        border: 1px solid var(--strong);
+        border-radius: 8px;
+        background: var(--input);
+        font-weight: 550;
+      }
+      .state {
+        display: inline-grid;
+        flex: none;
+        place-items: center;
+        width: 20px;
+        height: 20px;
+        border-radius: 50%;
+      }
+
+      /* Desktop shell */
+      .top {
+        display: flex;
+        flex: none;
+        align-items: center;
+        gap: 8px;
+        height: 48px;
+        padding: 0 12px 0 16px;
+        border-bottom: 1px solid var(--line);
+        background: var(--chrome);
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 15px;
+        font-weight: 700;
+        letter-spacing: -0.3px;
+      }
+      .brand svg {
+        width: 22px;
+        height: 22px;
+      }
+      .sep {
+        width: 1px;
+        height: 20px;
+        margin: 0 6px;
+        background: var(--line);
+      }
+      .chip {
+        display: inline-flex;
+        align-items: center;
+        height: 20px;
+        padding: 0 7px;
+        border-radius: 4px;
+        background: var(--warning-soft);
+        color: var(--warning);
+        font-size: 11px;
+        font-weight: 550;
+      }
+      .sp {
+        flex: 1;
+        min-width: 0;
+      }
+      .jump {
+        width: 220px;
+        justify-content: flex-start;
+        border-color: var(--line);
+        background: var(--input);
+        font-weight: 400;
+      }
+      .jump .key {
+        margin-left: auto;
+      }
+      .avatar {
+        display: grid;
+        place-items: center;
+        width: 28px;
+        height: 28px;
+        border: 1px solid var(--strong);
+        border-radius: 50%;
+        background: var(--raised);
+        color: var(--secondary);
+        font-size: 12px;
+        font-weight: 700;
+      }
+      .body {
+        display: flex;
+        flex: 1;
+        min-height: 0;
+      }
+      .rail {
+        position: relative;
+        display: flex;
+        flex: none;
+        flex-direction: column;
+        gap: 2px;
+        width: 216px;
+        padding: 16px 8px 12px;
+        border-right: 1px solid var(--line);
+        background: var(--chrome);
+        overflow: hidden auto;
+      }
+      .rail > .eyebrow {
+        padding: 0 8px 8px;
+      }
+      .st {
+        position: relative;
+        display: flex;
+        flex: none;
+        align-items: center;
+        gap: 10px;
+        width: 100%;
+        height: 36px;
+        padding: 0 8px;
+        border: 0;
+        border-radius: 8px;
+        background: none;
+        color: var(--secondary);
+        font-weight: 550;
+        text-align: left;
+      }
+      .st:hover {
+        background: var(--row-hover);
+        color: var(--fg);
+      }
+      .st.cur {
+        background: var(--raised);
+        color: var(--fg);
+      }
+      .st.cur::before {
+        content: "";
+        position: absolute;
+        inset: 8px auto 8px -8px;
+        width: 3px;
+        border-radius: 0 3px 3px 0;
+        background: var(--action);
+      }
+      .st.lock {
+        color: var(--locked);
+      }
+      .st i {
+        display: grid;
+        flex: none;
+        place-items: center;
+        width: 20px;
+        height: 20px;
+        border: 1.5px solid var(--strong);
+        border-radius: 50%;
+        color: var(--muted);
+        font-size: 11px;
+        font-style: normal;
+        font-weight: 700;
+      }
+      .st.cur i {
+        border-color: var(--action);
+        color: var(--action);
+      }
+      .st.lock i {
+        border-style: dashed;
+        color: var(--locked);
+      }
+      .st i.plain {
+        border-color: transparent;
+      }
+      .st small {
+        margin-left: auto;
+        color: var(--muted);
+        font-size: 11px;
+        font-weight: 400;
+      }
+      .kids {
+        display: flex;
+        flex-direction: column;
+        gap: 1px;
+        margin: 2px 0 6px 18px;
+        padding-left: 12px;
+        border-left: 1px solid var(--line);
+      }
+      .kid {
+        height: 30px;
+        padding: 0 10px;
+        border: 0;
+        border-radius: 6px;
+        background: none;
+        color: var(--muted);
+        text-align: left;
+      }
+      .kid:hover {
+        background: var(--row-hover);
+        color: var(--fg);
+      }
+      .kid.cur {
+        background: var(--raised);
+        color: var(--fg);
+        font-weight: 550;
+      }
+      .tool {
+        flex: none;
+        height: 1px;
+        margin: 8px;
+        background: var(--line);
+      }
+      .foot {
+        display: grid;
+        grid-template-columns: 1fr 1fr auto;
+        gap: 2px 8px;
+        align-items: end;
+        margin-top: auto;
+        padding: 12px 8px 0;
+        border-top: 1px solid var(--line);
+      }
+      .foot dl {
+        display: contents;
+      }
+      .foot dl > div {
+        display: grid;
+        gap: 2px;
+      }
+      .foot dt {
+        color: var(--muted);
+        font-size: 12px;
+      }
+      .foot dd {
+        font-size: 15px;
+        font-weight: 700;
+      }
+      .foot .button {
+        width: 24px;
+        height: 24px;
+      }
+      .main {
+        flex: 1;
+        min-width: 0;
+        overflow-y: auto;
+      }
+      .head {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 18px 24px 14px;
+      }
+      .head h1 {
+        flex: 1;
+        font-size: 20px;
+        line-height: 26px;
+        letter-spacing: -0.3px;
+      }
+      .head-tools {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .seg {
+        display: inline-flex;
+        gap: 2px;
+        padding: 2px;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: var(--input);
+      }
+      .seg button {
+        min-height: 26px;
+        padding: 4px 10px;
+        border: 0;
+        border-radius: 6px;
+        background: none;
+        color: var(--muted);
+        font-size: 12px;
+        font-weight: 550;
+        line-height: 16px;
+      }
+      .seg [aria-pressed="true"] {
+        background: var(--raised);
+        color: var(--fg);
+        box-shadow: inset 0 -2px var(--action);
+      }
+      .work {
+        display: grid;
+        gap: 14px;
+        padding: 4px 24px 24px;
+      }
+      .insp {
+        display: flex;
+        flex: none;
+        flex-direction: column;
+        width: 320px;
+        border-left: 1px solid var(--line);
+        background: var(--chrome);
+      }
+      .insp-head {
+        display: flex;
+        flex: none;
+        align-items: center;
+        gap: 4px;
+        height: 48px;
+        padding: 0 12px;
+        border-bottom: 1px solid var(--line);
+      }
+      .insp-head .button {
+        height: 28px;
+        padding: 0 10px;
+        font-size: 12px;
+      }
+      .insp-head [aria-selected="true"] {
+        background: var(--raised);
+        color: var(--fg);
+      }
+      .insp-body {
+        flex: 1;
+        min-height: 0;
+        padding: 16px;
+        overflow-y: auto;
+      }
+
+      /* Phone shell */
+      .phone {
+        --h: 44px;
+        font-size: 14px;
+      }
+      .ptop {
+        display: flex;
+        flex: none;
+        align-items: center;
+        gap: 4px;
+        height: 52px;
+        padding: 0 6px 0 14px;
+        border-bottom: 1px solid var(--line);
+        background: var(--chrome);
+      }
+      .ptop .brand svg {
+        width: 24px;
+        height: 24px;
+        margin: 0 10px;
+      }
+      .ptitle {
+        flex: 1;
+        min-width: 0;
+        font-size: 15px;
+        font-weight: 700;
+        line-height: 18px;
+      }
+      .ptitle small {
+        display: block;
+        color: var(--warning);
+        font-size: 12px;
+        font-weight: 550;
+        line-height: 16px;
+      }
+      .strip {
+        display: flex;
+        flex: none;
+        gap: 6px;
+        padding: 10px 14px;
+        border-bottom: 1px solid var(--line);
+        overflow-x: auto;
+        scrollbar-width: none;
+      }
+      .strip button {
+        flex: none;
+        height: 36px;
+        padding: 0 14px;
+        border: 1px solid var(--line);
+        border-radius: 99px;
+        background: var(--card);
+        color: var(--muted);
+        font-weight: 550;
+      }
+      .strip [aria-current] {
+        border-color: var(--strong);
+        background: var(--raised);
+        color: var(--fg);
+        box-shadow: inset 0 -2px var(--action);
+      }
+      .phone .head {
+        padding: 12px 14px 8px;
+      }
+      .phone .work {
+        padding: 0 14px 16px;
+      }
+      .dock {
+        flex: none;
+        padding: 10px 14px;
+        border-top: 1px solid var(--line);
+        background: var(--chrome);
+      }
+      .dock .button {
+        width: 100%;
+      }
+      .bnav {
+        display: grid;
+        flex: none;
+        grid-template-columns: repeat(6, minmax(0, 1fr));
+        height: 64px;
+        padding-bottom: 8px;
+        border-top: 1px solid var(--line);
+        background: var(--chrome);
+        color: var(--muted);
+        font-size: 11px;
+        font-weight: 550;
+        text-align: center;
+      }
+      .bnav span {
+        position: relative;
+        display: grid;
+        align-content: center;
+        justify-items: center;
+        gap: 3px;
+      }
+      .bnav .cur {
+        color: var(--fg);
+      }
+      .bnav .cur::before {
+        content: "";
+        position: absolute;
+        inset: 0 22% auto;
+        height: 3px;
+        border-radius: 0 0 3px 3px;
+        background: var(--action);
+      }
+      .bnav .lock {
+        color: var(--locked);
+      }
+      .scrim {
+        position: absolute;
+        z-index: 10;
+        inset: 0;
+        background: rgb(5 8 13 / 62%);
+      }
+      .sheet {
+        position: absolute;
+        z-index: 11;
+        inset: auto 0 0;
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+        max-height: 80%;
+        padding: 8px 16px 24px;
+        border-top: 1px solid var(--strong);
+        border-radius: 20px 20px 0 0;
+        background: var(--card);
+        overflow-y: auto;
+      }
+      .grab {
+        flex: none;
+        width: 36px;
+        height: 4px;
+        margin: 0 auto 2px;
+        border-radius: 2px;
+        background: var(--strong);
+      }
+      .sheet > .outline {
+        flex: none;
+        position: sticky;
+        bottom: 0;
+        box-shadow:
+          0 0 0 12px var(--card),
+          0 16px 0 16px var(--card);
+      }
+
+      /* Shared by the Analyze and Export mockups */
+      .chip {
+        gap: 5px;
+        background: var(--raised);
+        color: var(--secondary);
+        line-height: 1;
+        white-space: nowrap;
+      }
+      .chip.good {
+        background: var(--action-soft);
+        color: var(--action);
+      }
+      .chip.warn {
+        background: var(--warning-soft);
+        color: var(--warning);
+      }
+      .chip.saved::before {
+        content: "";
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: currentColor;
+      }
+      .primary:disabled {
+        border-color: var(--line);
+        background: var(--raised);
+        color: var(--muted);
+        opacity: 1;
+      }
+      .kids .eyebrow {
+        padding: 8px 10px 4px;
+      }
+      .kids .eyebrow:first-child {
+        padding-top: 0;
+      }
+      .kid {
+        flex: none;
+      }
+      .st i.done {
+        border-color: transparent;
+        background: var(--action-soft);
+        color: var(--action);
+      }
+      .head > div:first-child {
+        flex: 1;
+        min-width: 0;
+      }
+      .head p {
+        overflow: hidden;
+        color: var(--muted);
+        font-size: 12px;
+        line-height: 17px;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .head h1 {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .work {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 12px;
+        align-content: start;
+      }
+      .run {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        color: var(--muted);
+        font-size: 12px;
+      }
+      select.field {
+        width: auto;
+        max-width: 240px;
+        font-size: 13px;
+      }
+      .phone select.field {
+        max-width: 180px;
+      }
+      .tabs {
+        display: grid;
+        grid-auto-columns: minmax(0, 1fr);
+        grid-auto-flow: column;
+        margin-bottom: 18px;
+        border-bottom: 1px solid var(--line);
+      }
+      .tabs button {
+        min-height: 32px;
+        padding: 0;
+        border: 0;
+        background: none;
+        color: var(--muted);
+        font-size: 12px;
+        font-weight: 550;
+      }
+      .tabs [aria-selected="true"] {
+        color: var(--fg);
+        box-shadow: inset 0 -2px var(--action);
+      }
+      .phone .tabs button {
+        min-height: 44px;
+      }
+      .phead {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        min-height: 48px;
+        padding: 6px 16px;
+      }
+      .phead > :last-child:not(:first-child) {
+        margin-left: auto;
+      }
+      .pfoot {
+        display: grid;
+        gap: 4px;
+        padding: 10px 16px;
+        border-top: 1px solid var(--line);
+        color: var(--muted);
+        font-size: 12px;
+        line-height: 17px;
+      }
+      .pfoot p {
+        max-width: 760px;
+      }
+      .pfoot b,
+      .pfoot strong {
+        color: var(--secondary);
+        font-weight: 550;
+      }
+      .kpis {
+        display: grid;
+        grid-auto-columns: minmax(0, 1fr);
+        grid-auto-flow: column;
+      }
+      .kpis > div {
+        min-width: 0;
+        padding: 11px 16px;
+      }
+      .kpis > div + div {
+        border-left: 1px solid var(--line);
+      }
+      .kpis dt {
+        color: var(--muted);
+        font-size: 12px;
+        line-height: 17px;
+      }
+      .kpis dd {
+        font-size: 22px;
+        font-weight: 700;
+        line-height: 26px;
+        letter-spacing: -0.3px;
+        overflow-wrap: anywhere;
+      }
+      .kpis small {
+        display: block;
+        color: var(--muted);
+        font-size: 12px;
+        font-weight: 400;
+        line-height: 16px;
+        letter-spacing: 0;
+      }
+      .wells {
+        display: grid;
+        grid-auto-columns: minmax(0, 1fr);
+        grid-auto-flow: column;
+        gap: 8px;
+      }
+      .wells > div {
+        min-width: 0;
+        padding: 8px 10px;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: var(--input);
+      }
+      .wells dt {
+        color: var(--muted);
+        font-size: 12px;
+      }
+      .wells dd {
+        font-size: 15px;
+        font-weight: 700;
+        overflow-wrap: anywhere;
+      }
+      .facts > div {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        min-height: 32px;
+        border-top: 1px solid var(--line);
+      }
+      .facts dt {
+        color: var(--muted);
+        font-size: 12px;
+      }
+      .facts dd {
+        min-width: 0;
+        font-weight: 550;
+        text-align: right;
+        overflow-wrap: anywhere;
+      }
+      .side {
+        display: grid;
+        gap: 12px;
+        align-content: start;
+      }
+      .side p {
+        color: var(--muted);
+        font-size: 12px;
+        line-height: 17px;
+      }
+      .side .button {
+        justify-self: start;
+      }
+      code {
+        font:
+          12px/17px ui-monospace,
+          Consolas,
+          monospace;
+        overflow-wrap: anywhere;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+      }
+      th,
+      td {
+        height: 36px;
+        padding: 0 16px;
+        border-top: 1px solid var(--line);
+        text-align: right;
+      }
+      th:first-child {
+        text-align: left;
+      }
+      thead th {
+        color: var(--muted);
+        font-size: 12px;
+        font-weight: 400;
+      }
+      tbody th {
+        color: var(--secondary);
+        font-weight: 550;
+      }
+      .soft {
+        color: var(--muted);
+      }
+      .phone th,
+      .phone td {
+        height: 48px;
+        padding: 0 14px;
+      }
+      .phone .seg {
+        padding-block: 0;
+      }
+      .phone .seg button {
+        min-width: 44px;
+        min-height: 44px;
+      }
+      .phone .head {
+        display: block;
+        min-height: 0;
+      }
+      .dock {
+        display: flex;
+        gap: 8px;
+      }
+      .dock .button {
+        flex: 1;
+      }
+      .dock .icon {
+        flex: none;
+        width: 44px;
+      }
+      .passed {
+        color: var(--action);
+      }
+      .attention {
+        color: var(--warning);
+      }
+      .failed {
+        color: var(--danger);
+      }
+      .state.passed {
+        background: var(--action-soft);
+      }
+      .state.attention {
+        background: var(--warning-soft);
+      }
+      .state.failed {
+        background: #3a222b;
+      }
+      .sheet .tabs {
+        margin-bottom: 4px;
+      }
+      .sheet > * {
+        flex: none;
+      }
+      .ptitle small {
+        color: var(--muted);
+      }
+      .bnav svg {
+        display: block;
+      }
+      .frame ::placeholder {
+        color: var(--locked);
+        opacity: 1;
+      }
+
+      /* Analyze */
+      .plot {
+        display: flex;
+        --plot: 136px;
+        --below: 46px;
+      }
+      .plot.log {
+        --plot: 104px;
+        --below: 32px;
+      }
+      .phone .plot {
+        --plot: 150px;
+      }
+      .phone .plot.log {
+        --plot: 120px;
+      }
+      .axis {
+        position: relative;
+        flex: 0 0 45px;
+        height: var(--plot);
+        color: var(--muted);
+        font-size: 12px;
+      }
+      .axis span {
+        position: absolute;
+        right: 8px;
+        transform: translateY(50%);
+      }
+      .points {
+        position: relative;
+        display: flex;
+        flex: 1;
+        gap: 3px;
+        min-width: 0;
+      }
+      .lines {
+        position: absolute;
+        inset: 0 0 auto;
+        height: var(--plot);
+        pointer-events: none;
+      }
+      .lines i {
+        position: absolute;
+        right: 0;
+        left: 0;
+        border-top: 1px solid var(--line);
+      }
+      .point {
+        display: grid;
+        flex: 1;
+        grid-template-rows: var(--plot) var(--below);
+        min-width: 0;
+        padding: 0;
+        border: 1px solid transparent;
+        border-radius: 8px;
+        background: none;
+        font-size: 12px;
+        font-weight: 550;
+      }
+      .phone .point {
+        flex: 1 0 44px;
+        min-width: auto;
+      }
+      .phone .points {
+        overflow-x: auto;
+      }
+      .point[aria-pressed="true"] {
+        border-color: var(--strong);
+        background: color-mix(in srgb, var(--shade) 12%, transparent);
+      }
+      .point:focus-visible {
+        outline-offset: -2px;
+      }
+      .cols {
+        position: relative;
+        display: flex;
+        align-items: flex-end;
+        justify-content: center;
+        gap: 3px;
+        height: 100%;
+      }
+      .cols i {
+        width: min(34%, 34px);
+        border-radius: 3px 3px 0 0;
+        background: var(--shade);
+      }
+      .cols .natural,
+      .legend .natural {
+        opacity: 0.38;
+      }
+      .cols .planned {
+        position: absolute;
+        width: min(90%, 77px);
+        height: 0;
+        border-top: 2px dashed var(--shade);
+        border-radius: 0;
+        background: none;
+        filter: brightness(1.55);
+      }
+      .under {
+        display: grid;
+        align-content: center;
+        justify-items: center;
+        white-space: nowrap;
+      }
+      .under small {
+        color: var(--muted);
+        font-size: 12px;
+        font-weight: 550;
+        line-height: 16px;
+      }
+      .plot-wrap {
+        padding: 12px 16px 14px;
+      }
+      .legend {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px 16px;
+        margin-top: 10px;
+        color: var(--secondary);
+        font-size: 12px;
+      }
+      .legend span {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+      }
+      .legend .hint {
+        margin-left: auto;
+        color: var(--muted);
+      }
+      .legend i,
+      .sw {
+        display: inline-block;
+        flex: none;
+        width: 10px;
+        height: 10px;
+        border-radius: 3px;
+        background: var(--secondary);
+      }
+      .legend .planned {
+        width: 14px;
+        height: 0;
+        border-top: 2px dashed currentColor;
+        border-radius: 0;
+        background: none;
+      }
+      .legend .line {
+        width: 14px;
+        height: 2px;
+        border-radius: 1px;
+        background: var(--fg);
+      }
+      .phone .legend .hint {
+        margin-left: 0;
+      }
+      .phone .plot-wrap,
+      .phone .phead,
+      .phone .pfoot {
+        padding-right: 14px;
+        padding-left: 14px;
+      }
+      td.natural {
+        color: var(--muted);
+      }
+      td.final {
+        font-weight: 550;
+      }
+      .to {
+        color: var(--muted);
+        font-weight: 400;
+      }
+      .rowbtn {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        width: 100%;
+        min-height: 35px;
+        padding: 0 8px 0 16px;
+        border: 0;
+        background: none;
+        font-weight: 550;
+        text-align: left;
+      }
+      .rowbtn:focus-visible {
+        outline-offset: -3px;
+      }
+      .payouts tbody th {
+        padding: 0;
+      }
+      .payouts .child .rowbtn {
+        padding-left: 58px;
+      }
+      .payouts .sel {
+        background: var(--raised);
+      }
+      .phone .rowbtn {
+        min-height: 47px;
+        padding-left: 10px;
+      }
+      .phone .payouts .child .rowbtn {
+        padding-left: 40px;
+      }
+      details.panel summary {
+        padding: 12px 16px;
+        font-weight: 550;
+        cursor: pointer;
+      }
+      .phone details.panel summary {
+        min-height: 44px;
+      }
+      .stats {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+        gap: 12px 20px;
+        padding: 0 16px 12px;
+      }
+      .title {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .title .sw {
+        width: 14px;
+        height: 14px;
+      }
+      .rounds {
+        display: grid;
+        grid-template-columns: auto 1fr auto var(--h, 32px);
+        gap: 0 12px;
+        list-style: none;
+      }
+      .rounds li {
+        display: grid;
+        grid-column: 1 / -1;
+        grid-template-columns: subgrid;
+        align-items: center;
+        min-height: var(--h, 32px);
+        border-top: 1px solid var(--line);
+      }
+      .rounds small {
+        color: var(--muted);
+        font-size: 12px;
+      }
+      .rounds strong {
+        text-align: right;
+      }
+      .info {
+        position: relative;
+        display: inline-grid;
+        flex: none;
+        place-items: center;
+        width: 20px;
+        height: 20px;
+        padding: 0;
+        border: 0;
+        border-radius: 6px;
+        background: none;
+        color: var(--muted);
+        vertical-align: middle;
+      }
+      .info:hover,
+      .info[aria-expanded="true"] {
+        background: var(--raised);
+        color: var(--fg);
+      }
+      .phone .info::after {
+        content: "";
+        position: absolute;
+        inset: -12px;
+      }
+      .exact {
+        white-space: nowrap;
+      }
+      .exact .info {
+        margin-left: 2px;
+      }
+      .exact .frac {
+        white-space: normal;
+      }
+      .frac {
+        display: block;
+        color: var(--muted);
+        font-size: 12px;
+        font-weight: 400;
+        line-height: 16px;
+        letter-spacing: 0;
+        overflow-wrap: anywhere;
+      }
+      sup {
+        line-height: 0;
+      }
+      /* A cell is never narrower than its figure and button. */
+      .kpis[class*="strip"],
+      .wells {
+        grid-auto-columns: minmax(min-content, 1fr);
+      }
+      .phone .kpis[class*="strip"] > div {
+        padding: 10px 14px;
+      }
+      .phone .kpis[class*="strip"] dd {
+        font-size: 20px;
+      }
+      .phone .setup .seg.wide {
+        flex: 1 1 100%;
+      }
+      .phone .kpis.strip-3 > div {
+        padding-inline: 10px;
+      }
+      .phone .kpis.strip-3 dd {
+        font-size: 15px;
+      }
+      .phone .strip-4 {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        grid-auto-flow: row;
+      }
+      .phone .strip-4 > :nth-child(3) {
+        border-left: 0;
+      }
+      .phone .strip-4 > :nth-child(n + 3) {
+        border-top: 1px solid var(--line);
+      }
+      .pair {
+        display: grid;
+        gap: 3px;
+      }
+      .pair i {
+        height: 6px;
+        border-radius: 3px;
+      }
+      .phone .pair {
+        grid-column: 1 / -1;
+      }
+      .brow.contain {
+        min-height: 44px;
+      }
+      .phone .brow.contain {
+        gap: 8px;
+        padding-block: 10px 12px;
+      }
+      .phone .kpis > div {
+        padding-inline: 11px;
+      }
+      .phone .facts > div {
+        min-height: 44px;
+      }
+      .setup {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+        padding: 10px 14px;
+      }
+      .setup label {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        color: var(--muted);
+        font-size: 12px;
+      }
+      .setup .end {
+        display: flex;
+        gap: 8px;
+        margin-left: auto;
+        color: var(--muted);
+        font-size: 12px;
+      }
+      .seed {
+        width: 160px;
+        font:
+          12px/18px ui-monospace,
+          Consolas,
+          monospace;
+      }
+      .seed[aria-invalid="true"] {
+        border-color: var(--danger);
+      }
+      .bad {
+        flex: 1 1 100%;
+        color: var(--danger);
+        font-size: 12px;
+      }
+      .phone .setup label,
+      .phone .stack label,
+      .stack label {
+        display: grid;
+        flex: 1 1 100%;
+        gap: 4px;
+      }
+      .phone .setup .seed,
+      .stack .seed,
+      .stack select.field,
+      .phone .setup select.field {
+        width: 100%;
+        max-width: none;
+      }
+      .phone .seg.wide,
+      .stack .seg {
+        display: flex;
+      }
+      .phone .seg.wide button,
+      .stack .seg button {
+        flex: 1;
+      }
+      .stack {
+        display: grid;
+        gap: 14px;
+      }
+      .empty {
+        display: grid;
+        gap: 8px;
+        align-content: center;
+        justify-items: center;
+        min-height: 260px;
+        padding: 24px 16px;
+        text-align: center;
+      }
+      .phone .empty {
+        min-height: 142px;
+      }
+      .empty p {
+        max-width: 430px;
+        color: var(--secondary);
+        font-size: 12px;
+      }
+      .empty h2 {
+        font-size: 13px;
+      }
+      .recorded {
+        color: var(--secondary);
+        font-size: 12px;
+      }
+      .wide-only {
+        display: table-cell;
+      }
+      .phone .wide-only {
+        display: none;
+      }
+      .detail {
+        display: block;
+        color: var(--muted);
+        font-size: 12px;
+        font-weight: 400;
+        line-height: 16px;
+      }
+      .trace {
+        display: block;
+        width: 100%;
+        height: 186px;
+      }
+      .brow {
+        display: grid;
+        align-items: center;
+        gap: 12px;
+        width: 100%;
+        min-height: 40px;
+        padding: 0 16px;
+        border: 0;
+        border-top: 1px solid var(--line);
+        background: none;
+        color: var(--secondary);
+        text-align: right;
+      }
+      .brow > :first-child {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        color: var(--fg);
+        font-weight: 550;
+        text-align: left;
+      }
+      .brow b {
+        color: var(--fg);
+        font-weight: 550;
+      }
+      button.brow:hover {
+        background: var(--row-hover);
+      }
+      button.brow[aria-pressed="true"] {
+        background: var(--raised);
+        box-shadow: inset 2px 0 var(--action);
+      }
+      button.brow:focus-visible {
+        outline-offset: -3px;
+      }
+      .brow.labels {
+        min-height: 34px;
+        color: var(--muted);
+        font-size: 12px;
+      }
+      .brow.labels > :first-child {
+        color: var(--muted);
+        font-weight: 400;
+      }
+      .phone .brow {
+        min-height: 56px;
+        padding: 0 14px;
+      }
+      .phone .brow.labels {
+        min-height: 34px;
+      }
+      .meter {
+        display: block;
+        height: 6px;
+        border-radius: 3px;
+        background: var(--input);
+        overflow: hidden;
+      }
+      .meter i {
+        display: block;
+        height: 100%;
+      }
+      .mix {
+        display: flex;
+        gap: 2px;
+        height: 14px;
+        margin: 0 16px 14px;
+        border-radius: 4px;
+        overflow: hidden;
+      }
+      .setup .payout {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        height: var(--h, 32px);
+        padding-left: 10px;
+        border: 1px solid var(--strong);
+        border-radius: 8px;
+        background: var(--input);
+        color: var(--muted);
+        font-size: 12px;
+      }
+      .payout select {
+        height: 100%;
+        border: 0;
+        background: none;
+        color: var(--fg);
+        font-size: 13px;
+        font-weight: 550;
+      }
+      .status {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 10px 14px;
+        border-top: 1px solid var(--line);
+      }
+      .phone .payout,
+      .phone .payout select {
+        height: 44px;
+      }
+      .notice {
+        padding: 12px 16px;
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        background: var(--card);
+        color: var(--warning);
+        font-size: 12px;
+      }
+    </style>
+  </head>
+  <body>
+    <h1 class="mock-title">Slice 21: Analyze evidence and next steps</h1>
+    <p class="note">
+      Pick a section in the rail, then change the evidence. A Natural series
+      that cannot be enumerated leaves the charts, legends, columns and
+      inspector together, and one line says why. Real zeros and single missing
+      figures stay. Compare runs has its own states. Figures are samples: this
+      mockup calls no service. “Show context” outlines what another slice owns
+      or this one leaves alone.
+    </p>
+    <div class="controls">
+      <div role="group" aria-label="Size" id="sizes"></div>
+      <label id="evidence-label"
+        >Natural evidence
+        <select id="evidence"></select
+      ></label>
+      <label id="compare-label"
+        >Compare state
+        <select id="compare"></select
+      ></label>
+      <label id="longest-label"
+        ><input type="checkbox" id="longest" /> Longest figures</label
+      >
+      <label><input type="checkbox" id="owners" /> Show context</label>
+    </div>
+    <p class="said" role="status" id="said"></p>
+    <div class="stage"><div class="frame" id="frame"></div></div>
+    <script>
+      const $ = (id) => document.getElementById(id);
+      const frame = $("frame");
+      const wanted = new URLSearchParams(location.hash.slice(1));
+      const sizes = {
+        "1440x900": [1440, 900],
+        "1280x720": [1280, 720],
+        "390x844": [390, 844],
+      };
+      const pick = (key, choices, fallback) =>
+        choices.includes(wanted.get(key)) ? wanted.get(key) : fallback;
+      let size = pick("size", Object.keys(sizes), "1440x900");
+      let sheet = false;
+      const phone = () => sizes[size][0] < 641;
+      const say = (text) => ($("said").textContent = text);
+      const stroke = (d, px = 14, cls = "") =>
+        `<svg class="${cls}" width="${px}" height="${px}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
+      const icons = {
+        panel: "M4 5h16v14H4zM9 5v14",
+        passed: "M5 12.5l4.5 4.5L19 7.5",
+        attention: "M12 4l9 16H3zM12 10v4M12 17v.5",
+        close: "M6 6l12 12M18 6L6 18",
+        arrow: "M5 12h14m-6-6 6 6-6 6",
+        right: "M9 6l6 6-6 6",
+        down: "M6 9l6 6 6-6",
+        search: "M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM16 16l4 4",
+        more: "M5 12h.01M12 12h.01M19 12h.01",
+        share: "M12 16V3m-4 4 4-4 4 4M5 13v7h14v-7",
+        undo: "M8 6L4 10l4 4M4 10h10a5 5 0 0 1 0 10h-4",
+        redo: "M16 6l4 4-4 4M20 10H10a5 5 0 0 0 0 10h4",
+        help: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM9.6 9.4a2.5 2.5 0 1 1 3.4 2.4c-.7.3-1 .8-1 1.5v.4M12 16.8v.4",
+        info: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v5.5M12 7.6v.4",
+        inspector: "M4 7h16M4 12h16M4 17h10",
+        download: "M12 4v11M8 11l4 4 4-4M5 20h14",
+        copy: "M9 9h11v11H9zM5 15H4V4h11v1",
+        restart: "M5 9a7 7 0 1 1 0 6M5 4v5h5",
+        again:
+          "M3 11a9 9 0 0 1 15-6l3 3m0-5v5h-5m5 5a9 9 0 0 1-15 6l-3-3m0 5v-5h5",
+        file: "M6 3h8l4 4v14H6zM14 3v4h4",
+        tabs: [
+          "M4 5h16v14H4zM9 5v14M15 5v14",
+          "M12 20a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z",
+          "M4 8h9M17 8h3M15 6v4M4 16h3M11 16h9M9 14v4",
+          "M12 4l2 6 6 2-6 2-2 6-2-6-6-2 6-2z",
+          "M5 20V11M10 20V5M15 20v-6M20 20V9",
+          "M12 4v11M8 11l4 4 4-4M5 20h14",
+        ],
+      };
+      const play = (px = 14) =>
+        `<svg width="${px}" height="${px}" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5l11 7-11 7z"/></svg>`;
+      const petals = Array.from(
+        { length: 10 },
+        (_, i) =>
+          `<ellipse cx="20" cy="10" rx="4.3" ry="9" transform="rotate(${i * 36} 20 20)"/>`,
+      ).join("");
+      const mark = `<svg viewBox="0 0 40 40" aria-hidden="true"><g fill="#68e5ca">${petals}</g><circle cx="20" cy="20" r="5.2" fill="#0e131b"/></svg>`;
+      const stageNames = [
+        "Game",
+        "Targets",
+        "Optimize",
+        "Generate",
+        "Analyze",
+        "Export",
+      ];
+
+      function rail(stage, view, kids) {
+        const kid = (item) =>
+          item.group
+            ? `<div class="eyebrow">${item.group}</div>`
+            : `<button type="button" class="kid ${item.id === view ? "cur" : ""}" data-view="${item.id}" ${item.id === view ? 'aria-current="page"' : ""}>${item.title}</button>`;
+        const row = (name, i) => {
+          const current = i === stage;
+          const done = i === 0 || i === 1 || i === 3;
+          return `<button type="button" class="st ${current ? "cur" : ""}" data-say="Other stages are unchanged."><i class="${done ? "done" : ""}">${done ? stroke(icons.passed, 12) : i + 1}</i>${name}${i === 1 ? "<small>96%</small>" : i === 2 ? "<small>optional</small>" : ""}</button>${current ? `<div class="kids" role="group" aria-label="${name} sections">${kids.map(kid).join("")}</div>` : ""}`;
+        };
+        return `<div class="rail" data-own="23, 24"><div class="eyebrow">Workflow</div>${stageNames.map(row).join("")}<div class="tool"></div><button type="button" class="st" data-say="Playtest is unchanged."><i class="plain">${play(12)}</i>Playtest<small><span class="key">P</span></small></button>
+    <div class="foot" data-own="13"><dl><div><dt>Target RTP</dt><dd>96%</dd></div><div><dt>Hit rate</dt><dd>35%</dd></div></dl><button type="button" class="button icon" aria-label="Collapse rail">${stroke(icons.panel)}</button></div></div>`;
+      }
+      // stage: 4 Analyze, 5 Export. tools: header run field and chips.
+      function shell(options) {
+        const {
+          stage,
+          view,
+          kids,
+          game,
+          title,
+          badge = "",
+          subtitle,
+        } = options;
+        const {
+          tools,
+          actions,
+          work,
+          side,
+          sheetTitle = "Inspector",
+        } = options;
+        const [width, height] = sizes[size];
+        const top = options.keep
+          ? (frame.querySelector(".main")?.scrollTop ?? 0)
+          : 0;
+        const across = frame.querySelector(".strip")?.scrollLeft ?? 0;
+        const owners = $("owners").checked;
+        frame.style.width = `${width + 2}px`;
+        frame.style.height = `${height + 2}px`;
+        frame.className = `frame ${phone() ? "phone" : ""} ${owners ? "owners" : ""}`;
+        const heading = `<div class="head"><div><h1>${title}${badge}</h1>${subtitle ? `<p title="${subtitle.replace(/<[^>]+>/g, "")}">${subtitle}</p>` : ""}</div>${phone() ? "" : `<div class="head-tools">${tools}${actions}</div>`}</div>`;
+        const utility = `<div class="insp-head" role="tablist" aria-label="Panel"><button type="button" class="button" role="tab" aria-selected="true">Inspector</button><button type="button" class="button" role="tab" aria-selected="false" data-say="Preview is unchanged.">Preview</button>`;
+        frame.innerHTML = phone()
+          ? `<header class="ptop"><span class="brand">${mark}</span><div class="ptitle">${game}<small>Saved</small></div><button type="button" class="button icon" aria-label="Jump to">${stroke(icons.search, 18)}</button><button type="button" class="button icon" aria-label="Playtest">${play(16)}</button><button type="button" class="button icon" aria-label="More">${stroke(icons.more, 18)}</button></header>
+      <nav class="strip" aria-label="${stageNames[stage]} sections" data-hscroll>${kids
+        .filter((item) => item.id)
+        .map(
+          (item) =>
+            `<button type="button" data-view="${item.id}" ${item.id === view ? 'aria-current="page"' : ""}>${item.title}</button>`,
+        )
+        .join("")}</nav>
+      <main class="main">${options.bare ? `<h1 class="sr">${title}</h1><div style="height: 12px"></div>` : heading}<div class="work">${work}</div></main>
+      <div class="dock">${actions}</div>
+      <div class="bnav" aria-hidden="true">${stageNames.map((name, i) => `<span class="${i === stage ? "cur" : ""}">${stroke(icons.tabs[i], 18)}${name}</span>`).join("")}</div>
+      ${sheet ? `<div class="scrim" id="scrim"></div><div class="sheet" role="dialog" aria-modal="true" aria-label="${sheetTitle}"><div class="grab"></div>${options.sheetBody ?? side}<button type="button" class="button outline" id="done">Done</button></div>` : ""}`
+          : `<header class="top"><span class="brand">${mark}Emotiona</span><span class="sep"></span><button type="button" class="button">${game} ${stroke(icons.down)}</button><span class="chip saved">Saved</span><span class="sp"></span><button type="button" class="button jump">${stroke(icons.search, 16)} Jump to <span class="key">Ctrl K</span></button><button type="button" class="button icon" aria-label="Undo" disabled>${stroke(icons.undo, 18)}</button><button type="button" class="button icon" aria-label="Redo" disabled>${stroke(icons.redo, 18)}</button><button type="button" class="button outline" data-own="31">${stroke(icons.share, 16)} Share</button><button type="button" class="button outline">${play()} Playtest</button><button type="button" class="button icon" aria-label="Help" data-own="24a">${stroke(icons.help, 18)}</button><span class="avatar">T</span></header>
+      <div class="body">${rail(stage, view, kids)}<main class="main">${heading}<div class="work">${work}</div></main>
+      <aside class="insp" aria-label="Inspector">${utility}<span class="sp"></span><button type="button" class="button icon" aria-label="Close" style="width: 28px; padding: 0">${stroke(icons.close)}</button></div><div class="insp-body">${side}</div></aside></div>`;
+        frame.querySelector(".main").scrollTop = top;
+        const strip = frame.querySelector(".strip");
+        if (strip) {
+          strip.scrollLeft = across;
+          const current = strip.querySelector("[aria-current]");
+          const left = current.offsetLeft - 14;
+          const right = left + current.offsetWidth + 28;
+          if (left < strip.scrollLeft) strip.scrollLeft = left;
+          else if (right > strip.scrollLeft + strip.clientWidth)
+            strip.scrollLeft = right - strip.clientWidth;
+        }
+      }
+      frame.addEventListener("keydown", (event) => {
+        const open = frame.querySelector(".sheet");
+        if (!open) return;
+        if (event.key === "Escape") return $("done").click();
+        if (event.key !== "Tab") return;
+        const items = [
+          ...open.querySelectorAll(
+            ":is(button, input, select, summary):not(:disabled)",
+          ),
+        ];
+        const edge = event.shiftKey ? items[0] : items.at(-1);
+        if (event.target !== edge) return;
+        event.preventDefault();
+        (event.shiftKey ? items.at(-1) : items[0]).focus();
+      });
+      function sizePicker(render) {
+        $("sizes").innerHTML = Object.keys(sizes)
+          .map(
+            (id) =>
+              `<button type="button" data-size="${id}">${id.replace("x", "×")}</button>`,
+          )
+          .join("");
+        const press = () => {
+          for (const button of $("sizes").children)
+            button.setAttribute("aria-pressed", button.dataset.size === size);
+        };
+        $("sizes").onclick = ({ target }) => {
+          if (!target.dataset.size) return;
+          size = target.dataset.size;
+          sheet = false;
+          press();
+          render();
+        };
+        press();
+        $("owners").onchange = () => render();
+      }
+      const fill = (id, options, value) => {
+        $(id).innerHTML = options
+          .map(
+            ([key, name]) =>
+              `<option value="${key}" ${key === value ? "selected" : ""}>${name}</option>`,
+          )
+          .join("");
+      };
+      const colors = [
+        "#64748a",
+        "#5ebef2",
+        "#a18aff",
+        "#ed91ce",
+        "#ffbd7d",
+        "#6789fd",
+      ];
+      const ranges = [
+        ["0×", "No win"],
+        ["<1×", "Partial return"],
+        ["1–5×", "1× to <5×"],
+        ["5–20×", "5× to <20×"],
+        ["20–100×", "20× to <100×"],
+        ["100×+", "100× and up"],
+      ];
+      const rangeOf = (pay) =>
+        pay === 0
+          ? 0
+          : pay < 1
+            ? 1
+            : pay < 5
+              ? 2
+              : pay < 20
+                ? 3
+                : pay < 100
+                  ? 4
+                  : 5;
+      const kids = [
+        { group: "Results" },
+        { id: "overview", title: "Overview" },
+        { id: "distribution", title: "Distribution" },
+        { id: "sessions", title: "Sessions" },
+        { group: "Breakdowns" },
+        { id: "symbols", title: "Symbols & lines" },
+        { id: "features", title: "Features" },
+        { id: "diversity", title: "Pool diversity" },
+        { group: "Experiments" },
+        { id: "convergence", title: "Convergence" },
+        { id: "compare", title: "Compare runs" },
+        { id: "sweep", title: "Parameter sweep" },
+      ];
+      const pocket = {
+        name: "Pocket Lines",
+        run: "Dec 24, 6:42 PM · 10k seeds · 1,889 kept",
+        id: "1d95bc8afdc05a387f89d2911e320c4b",
+        kept: "1,889",
+        drawn: "10,000",
+        natural: [
+          [0, 576 / 1024],
+          [1, 192 / 1024],
+          [2, 112 / 1024],
+          [3, 112 / 1024],
+          [4, 20 / 1024],
+          [5, 8 / 1024],
+          [6, 4 / 1024],
+        ],
+        planned: [
+          [0, 0.65],
+          [1, 0.07],
+          [2, 0.07],
+          [3, 0.09],
+          [4, 0.12],
+        ],
+        rounds: [["#0", "#3", "#4"], [], ["#5", "#9", "#21"], [], [], []],
+        seeds: [831, 0, 1058, 0, 0, 0],
+      };
+      pocket.final = pocket.planned;
+      const orchard = {
+        name: "Orchard Free Spins",
+        run: "Dec 24, 6:39 PM · 10k seeds · 2,048 kept",
+        id: "c5cbc21670147916ff4d9e0ce73d1f34",
+        kept: "2,048",
+        drawn: "6,485",
+        planned: [
+          [0, 0.65],
+          [0.5, 0.12],
+          [1, 0.08],
+          [2, 0.085],
+          [10, 0.065],
+        ],
+        rounds: [
+          ["#0", "#1", "#2"],
+          ["#6", "#8", "#13"],
+          ["#3", "#7", "#11"],
+          ["#4", "#17", "#25"],
+          [],
+          [],
+        ],
+        seeds: [845, 354, 589, 260, 0, 0],
+      };
+      orchard.final = orchard.planned;
+      const evidences = {
+        exact: { label: "Exact: 1,024 possibilities", game: pocket },
+        limit: {
+          label: "Over the limit: 248,832 possibilities",
+          game: { ...orchard, name: "Orchard Lines" },
+          why: "248,832 possibilities exceed the enumeration limit of 10,000. Search observations do not estimate natural odds.",
+        },
+        rounds: {
+          label: "Unsupported: free-spin rounds",
+          game: orchard,
+          why: "Complete-round enumeration is unavailable for this game’s evaluator.",
+        },
+        partial: {
+          label: "Exact natural, provisional pool",
+          game: {
+            ...pocket,
+            kept: "1,204",
+            final: pocket.planned.filter(([pay]) => pay !== 4),
+            seeds: [831, 0, 373, 0, 0, 0],
+          },
+          partial: true,
+        },
+      };
+      const compares = {
+        none: "No saved results",
+        baseline: "Saved results, no baseline",
+        one: "One saved result",
+        two: "Two, none chosen",
+        chosen: "Two, one chosen",
+        checking: "Verifying",
+        exact: "Compared: both exact",
+        mixed: "Compared: one exact",
+        unknown: "Compared: neither exact",
+        differs: "Compared: neither exact, two reasons",
+      };
+      let view = pick(
+        "view",
+        kids.map(({ id }) => id).filter(Boolean),
+        "overview",
+      );
+      let evidence = pick("evidence", Object.keys(evidences), "rounds");
+      let compare = pick("compare", Object.keys(compares), "one");
+      let metric = pick("metric", ["chance", "rtp", "variance"], "chance");
+      let range = Number(wanted.get("range") ?? 0);
+      let payout = null;
+      let expanded = range;
+      let tab = pick("tab", ["details", "run"], "details");
+      let source = pick("source", ["natural", "final"], "natural");
+      let sampled = wanted.has("sample");
+      let seed = wanted.get("seed") ?? "";
+      let part = 0;
+      let stats = wanted.has("stats");
+      let longest = wanted.has("longest");
+      let pool = pick("pool", ["ranges", "experiences", "natural"], "ranges");
+      let within = pick("within", ["", "1", "10"], "");
+      let drawn = wanted.has("drawn");
+      const shown = new Set(
+        (wanted.get("shown") ?? "").split(",").filter(Boolean),
+      );
+      const longSeed =
+        "a2975abd453d2fac58bfcec6c4a76e18bd053d98d31b82656888a293ea334053";
+      if (seed === "long") seed = longSeed;
+
+      const n = (value, digits = 4) =>
+        value === null ? "—" : String(Number(value.toFixed(digits)));
+      const pct = (value) => (value === null ? "—" : `${n(100 * value)}%`);
+      function summary(rows) {
+        if (!rows) return null;
+        const mass = rows.reduce((sum, [, p]) => sum + p, 0);
+        const rtp = rows.reduce((sum, [pay, p]) => sum + pay * p, 0);
+        const whole = Math.abs(mass - 1) < 1e-9;
+        const variance = rows.reduce(
+          (sum, [pay, p]) => sum + p * (pay - rtp) ** 2,
+          0,
+        );
+        const share = (pay, p) => ({
+          chance: p,
+          rtp: pay * p,
+          variance: whole ? (p * (pay - rtp) ** 2) / variance : null,
+        });
+        const groups = ranges.map(() => ({
+          chance: 0,
+          rtp: 0,
+          variance: whole ? 0 : null,
+        }));
+        const pays = new Map();
+        for (const [pay, p] of rows) {
+          const item = share(pay, p);
+          pays.set(pay, item);
+          const group = groups[rangeOf(pay)];
+          group.chance += item.chance;
+          group.rtp += item.rtp;
+          if (whole) group.variance += item.variance;
+        }
+        const above = (limit) =>
+          rows.reduce((sum, [pay, p]) => sum + (pay > limit ? p : 0), 0);
+        return {
+          mass,
+          rtp,
+          whole,
+          hit: above(0),
+          profit: above(1),
+          sd: Math.sqrt(variance),
+          groups,
+          pays,
+        };
+      }
+      const current = () => {
+        const { game, why, partial } = evidences[evidence];
+        const sources = [
+          ["Natural", summary(why ? null : game.natural)],
+          ["Planned", summary(game.planned)],
+          ["Final", summary(game.final)],
+        ].filter(([, value]) => value);
+        const [planned, final] = sources.slice(-2).map(([, value]) => value);
+        return {
+          game,
+          why,
+          partial,
+          sources,
+          planned,
+          final,
+          natural: why ? null : sources[0][1],
+        };
+      };
+      const absent = (why, lead = "Natural odds are unknown.") =>
+        why ? `<p><b>${lead}</b> ${why}</p>` : "";
+      const foot = (...lines) => {
+        const text = lines.filter(Boolean).join("");
+        return text ? `<div class="pfoot">${text}</div>` : "";
+      };
+      const unit = () => (metric === "rtp" ? " pp" : "%");
+      const show = (value) =>
+        value === null || value === undefined
+          ? "—"
+          : `${n(100 * value)}${unit()}`;
+      const metricName = {
+        chance: "Chance",
+        rtp: "RTP contribution",
+        variance: "Variance share",
+      };
+      const metricSwitch = () =>
+        `<div class="seg" role="group" aria-label="Metric">${[
+          ["chance", "Chance"],
+          ["rtp", "RTP"],
+          ["variance", phone() ? "Var." : "Variance"],
+        ]
+          .map(
+            ([id, name]) =>
+              `<button type="button" data-metric="${id}" aria-pressed="${id === metric}">${name}</button>`,
+          )
+          .join("")}</div>`;
+      const described = (sources, read) =>
+        sources
+          .map(([name, value]) => {
+            const figure = read(value);
+            return `${name} ${metricName[metric]}, ${figure === null ? "unavailable" : show(figure)}`;
+          })
+          .join(" ");
+      const legend = (sources, hint) =>
+        `<div class="legend" aria-label="Series legend">${[
+          "Natural",
+          "Final",
+          "Planned",
+        ]
+          .filter((name) => sources.some(([label]) => label === name))
+          .map(
+            (name) =>
+              `<span><i class="${name.toLowerCase()}"></i>${name}</span>`,
+          )
+          .join("")}${hint ? `<span class="hint">${hint}</span>` : ""}</div>`;
+      function plot(points, sources, log) {
+        const values = points.flatMap(({ values }) =>
+          values.map((value) => 100 * (value ?? 0)),
+        );
+        let ticks;
+        let height;
+        if (log) {
+          const low = Math.log10(0.25);
+          ticks = [1, 10, 100].map((value) => [
+            (100 * (Math.log10(value) - low)) / (2 - low),
+            value,
+          ]);
+          height = (value) =>
+            value > 0
+              ? Math.max(1, (100 * (Math.log10(100 * value) - low)) / (2 - low))
+              : 0;
+        } else {
+          const ideal = Math.max(...values, 1) / 4;
+          const power = 10 ** Math.floor(Math.log10(ideal));
+          const step =
+            [1, 2, 5, 10].find((factor) => factor * power >= ideal) * power;
+          const count = Math.ceil(Math.max(...values, 1) / step);
+          ticks = Array.from({ length: count + 1 }, (_, i) => [
+            (100 * i) / count,
+            i * step,
+          ]);
+          height = (value) => (100 * 100 * value) / (count * step);
+        }
+        return `<div class="plot ${log ? "log" : ""}" role="group" aria-label="${log ? "Exact payouts chart" : "Payout ranges chart"}"><div class="axis" aria-hidden="true">${ticks.map(([at, value]) => `<span style="bottom: ${at}%">${n(value)}${unit()}</span>`).join("")}</div><div class="points" data-hscroll><div class="lines" aria-hidden="true">${ticks.map(([at]) => `<i style="bottom: ${at}%"></i>`).join("")}</div>${points
+          .map(
+            (point) =>
+              `<button type="button" class="point" ${point.attrs} aria-pressed="${point.active}" aria-label="${point.name}" aria-description="${point.described}" style="--shade: ${colors[point.range]}"><span class="cols" aria-hidden="true">${sources
+                .map(([name], i) => {
+                  const value = point.values[i];
+                  if (value === null || (log && !value)) return "";
+                  return `<i class="${name.toLowerCase()}" style="${name === "Planned" ? "bottom" : "height"}: ${height(value)}%"></i>`;
+                })
+                .join(
+                  "",
+                )}</span><span class="under"><span>${log && phone() ? point.label.replace("×", "") : point.label}</span>${log ? "" : `<small>${show(point.values.at(-1))}</small>`}</span></button>`,
+          )
+          .join("")}</div></div>`;
+      }
+      function overview(data) {
+        const { sources, planned, final, natural, why, game, partial } = data;
+        const small = (kind) => {
+          const source = natural ?? planned;
+          const name = natural ? "natural" : "planned";
+          return `${name} ${kind === "hit" ? pct(source.hit) : `${n(source.sd)}×`}`;
+        };
+        const cells = [
+          [
+            final.whole ? "Final RTP" : "Assigned RTP",
+            pct(final.rtp),
+            `planned ${pct(planned.rtp)}`,
+          ],
+          [
+            final.whole ? "Hit rate" : "Assigned hit probability",
+            pct(final.hit),
+            small("hit"),
+          ],
+          [
+            "Std. deviation",
+            final.whole ? `${n(final.sd)}×` : "—",
+            small("sd"),
+          ],
+          ...(phone()
+            ? []
+            : [["Retained seeds", game.kept, `of ${game.drawn} drawn`]]),
+        ];
+        const points = ranges.map(([label], i) => ({
+          label,
+          range: i,
+          active: i === range,
+          name: `Payout range ${label}`,
+          attrs: `data-range="${i}"`,
+          values: sources.map(([, value]) => value.groups[i][metric]),
+          described: described(sources, (value) => value.groups[i][metric]),
+        }));
+        const rows = [
+          [
+            "RTP",
+            (value) => pct(value.rtp),
+            (a, b) => 100 * (a.rtp - b.rtp),
+            " pp",
+            true,
+          ],
+          [
+            "Hit rate",
+            (value) => (value.whole ? pct(value.hit) : "—"),
+            (a, b) => 100 * (a.hit - b.hit),
+            " pp",
+          ],
+          [
+            "Profit (over 1×)",
+            (value) => (value.whole ? pct(value.profit) : "—"),
+            (a, b) => 100 * (a.profit - b.profit),
+            " pp",
+          ],
+          [
+            "Std deviation",
+            (value) => (value.whole ? `${n(value.sd)}×` : "—"),
+            (a, b) => a.sd - b.sd,
+            "×",
+          ],
+        ];
+        const delta = (read, suffix, always) => {
+          if (!final.whole && !always) return "—";
+          const value = read(final, planned);
+          return Math.abs(value) < 1e-9
+            ? "0"
+            : `${value < 0 ? "−" : "+"}${n(Math.abs(value))}${suffix}`;
+        };
+        // On a phone the table keeps two series: Natural, or Planned without it.
+        const columns = phone() ? [sources[0], sources.at(-1)] : sources;
+        const from = natural ? "Natural" : "Planned";
+        return `${partial ? '<p class="notice" role="status">Provisional pool. Final chances and RTP show assigned mass. Full-pool moments and percentiles are unavailable.</p>' : ""}
+    <dl class="panel kpis">${cells.map(([name, value, note]) => `<div><dt>${name}</dt><dd>${value}${phone() ? "" : `<small>${note}</small>`}</dd></div>`).join("")}</dl>
+    <section class="panel" aria-label="Payout ranges"><div class="phead"><h2>Payout ranges</h2>${metricSwitch()}</div><div class="plot-wrap">${plot(points, sources, false)}${legend(sources, phone() ? "" : "Bars take each range’s colour from Targets.")}</div>${foot(absent(why))}</section>
+    <section class="panel" aria-label="${from} to final"><div class="phead"><h2>${from} to final</h2>${phone() ? `<span class="small">${from.toLowerCase()} → final</span>` : final.whole ? `<span class="chip good">${stroke(icons.passed)}Final matches plan</span>` : ""}</div><table><thead class="${phone() ? "sr" : ""}"><tr><th scope="col">Metric</th>${columns.map(([name]) => `<th scope="col">${name}</th>`).join("")}${phone() ? "" : '<th scope="col">Final − planned</th>'}</tr></thead><tbody>${rows
+      .map(
+        ([name, read, change, suffix, always]) =>
+          `<tr><th scope="row">${name}</th>${columns.map(([label, value]) => `<td class="${label.toLowerCase()}">${phone() && label === "Final" ? '<span class="to" aria-hidden="true">→ </span>' : ""}${read(value)}</td>`).join("")}${phone() ? "" : `<td class="soft">${delta(change, suffix, always)}</td>`}</tr>`,
+      )
+      .join("")}</tbody></table></section>
+    <details class="panel" id="stats" ${stats ? "open" : ""}><summary>Round statistics and limits</summary><div class="stats">${sources
+      .map(
+        ([name, value]) =>
+          `<section><h3>${name}</h3><dl class="facts">${[
+            ["Expectation", value.whole ? `${n(value.rtp)}×` : "—"],
+            ["Hit (>0×)", value.whole ? pct(value.hit) : "—"],
+            ["Profit (>1×)", value.whole ? pct(value.profit) : "—"],
+            ["Std. deviation (wager)", value.whole ? `${n(value.sd)}×` : "—"],
+          ]
+            .map(([key, text]) => `<div><dt>${key}</dt><dd>${text}</dd></div>`)
+            .join("")}</dl></section>`,
+      )
+      .join(
+        "",
+      )}</div><dl class="facts" style="padding: 0 16px"><div><dt>Configured cap</dt><dd>${natural ? "8×" : "10×"}</dd></div><div><dt>Provable uncapped maximum</dt><dd>${natural ? "8×" : "Unknown"}</dd></div></dl><div class="pfoot"><p>— indicates an undefined or unavailable value. Percentiles use the first return at or above the cumulative probability shown.</p></div></details>`;
+      }
+      function distribution(data) {
+        const { sources, why } = data;
+        const pays = [
+          ...new Set(sources.flatMap(([, value]) => [...value.pays.keys()])),
+        ].sort((a, b) => a - b);
+        const read = (pay) => (value) =>
+          value.pays.get(pay)?.[metric] ??
+          (metric === "variance" && !value.whole ? null : 0);
+        const points = pays.map((pay) => ({
+          label: `${pay}×`,
+          range: rangeOf(pay),
+          active: pay === payout,
+          name: `${pay}× payout`,
+          attrs: `data-payout="${pay}"`,
+          values: sources.map(([, value]) => read(pay)(value)),
+          described: described(sources, read(pay)),
+        }));
+        const columns = phone() ? [sources[0], sources.at(-1)] : sources;
+        const cells = (get) =>
+          columns
+            .map(
+              ([name, value]) =>
+                `<td class="${name.toLowerCase()}">${show(get(value))}</td>`,
+            )
+            .join("");
+        return `${phone() ? `<div>${metricSwitch()}</div>` : ""}<section class="panel" aria-label="Exact payouts"><div class="phead"><h2>Exact payouts</h2>${phone() ? '<span class="small">payout × wager</span>' : `<span class="small">${pays.length} distinct payouts</span>${metricSwitch()}`}</div><div class="plot-wrap">${plot(points, sources, true)}${legend(sources, "Log scale")}</div>${foot(absent(why))}</section>
+    <section class="panel" style="overflow: hidden"><table class="payouts" aria-label="Exact payout distribution"><thead><tr><th scope="col">Payout</th>${columns.map(([name]) => `<th scope="col">${name}</th>`).join("")}<th scope="col" class="wide-only">Exact payouts</th></tr></thead><tbody>${ranges
+      .map(([label, name], i) => {
+        const inside = pays.filter((pay) => rangeOf(pay) === i);
+        const open = expanded === i;
+        return `<tr><th scope="row"><button type="button" class="rowbtn" data-expand="${i}" aria-expanded="${open}" aria-label="Payout range ${label}" aria-description="${described(sources, (value) => value.groups[i][metric])}">${stroke(open ? icons.down : icons.right, 14, "soft")}<i class="sw" style="background: ${colors[i]}"></i>${name}</button></th>${cells((value) => value.groups[i][metric])}<td class="soft wide-only">${inside.length}</td></tr>${
+          open
+            ? inside.length
+              ? inside
+                  .map(
+                    (pay) =>
+                      `<tr class="child ${pay === payout ? "sel" : ""}"><th scope="row"><button type="button" class="rowbtn" data-payout="${pay}" aria-pressed="${pay === payout}" aria-label="Inspect ${pay}× return" aria-description="${described(sources, read(pay))}">${pay}×</button></th>${cells(read(pay))}<td class="wide-only"></td></tr>`,
+                  )
+                  .join("")
+              : `<tr class="child"><th scope="row"><span class="rowbtn soft">No represented returns</span></th><td colspan="${columns.length + (phone() ? 0 : 1)}"></td></tr>`
+            : ""
+        }`;
+      })
+      .join("")}</tbody></table></section>`;
+      }
+      const tabs = (first) =>
+        `<div class="tabs" role="tablist" aria-label="Run inspector views">${[
+          ["details", first],
+          ["run", "Run details"],
+        ]
+          .map(
+            ([id, name]) =>
+              `<button type="button" role="tab" data-tab="${id}" aria-selected="${tab === id}">${name}</button>`,
+          )
+          .join("")}</div>`;
+      function runDetails({ game, why, final }) {
+        return `<div class="side"><p>Run <code>${game.id}</code></p><p>Natural · ${why ? `Unknown. ${why}` : "Exact enumeration of 1,024 possibilities. Sampling confidence does not apply."}</p><p>Planned · Exact frozen allocation. Final · Exact weight of replayable complete rounds.</p><p>Probability represented ${pct(final.mass)} · Missing ${pct(1 - final.mass)} · ${game.kept} retained from ${game.drawn} searched</p></div>`;
+      }
+      function rangeInspector(data) {
+        const { sources, game, final } = data;
+        const [label, name] = ranges[range];
+        const group = final.groups[range];
+        const seeds = game.seeds[range];
+        const pick = (value) =>
+          payout === null
+            ? value.groups[range][metric]
+            : (value.pays.get(payout)?.[metric] ??
+              (metric === "variance" && !value.whole ? null : 0));
+        const rounds = seeds ? game.rounds[range] : [];
+        const inside = [...final.pays.keys()].filter(
+          (pay) => rangeOf(pay) === range,
+        );
+        return `${tabs(payout === null ? "Range" : "Payout")}${
+          tab === "run"
+            ? runDetails(data)
+            : `<div class="side"><div class="title"><i class="sw" style="background: ${colors[range]}"></i><div><h2>${payout === null ? name : `Exactly ${payout}×`}</h2><p>${payout === null ? `${label} per paid round · Range ${range + 1} of 6` : `${payout}× per paid round · In ${name}`} · ${seeds.toLocaleString()} retained seeds</p></div></div>
+      <dl class="wells" aria-label="${metricName[metric]}">${sources.map(([key, value]) => `<div><dt>${key}</dt><dd>${show(pick(value))}</dd></div>`).join("")}</dl>
+      <dl class="facts"><div><dt>RTP contribution</dt><dd>${n(100 * group.rtp)} pp</dd></div><div><dt>Average pay</dt><dd>${group.chance ? `${n(group.rtp / group.chance)}×` : "—"}</dd></div><div><dt>Distinct payouts</dt><dd>${inside.length}</dd></div><div><dt>Largest weight</dt><dd>${seeds ? `${n(100 / seeds, 2)}% of range` : "—"}</dd></div></dl>
+      <h3>Heaviest rounds in this range</h3>${
+        rounds.length
+          ? `<ul class="rounds">${rounds
+              .map(
+                (id, i) =>
+                  `<li><span>${id}</span><small>weight ${n(100 / seeds, 2)}%</small><strong>${inside[0]}×</strong>${i ? `<button type="button" class="button icon" aria-label="Replay ${id}" data-say="Replays ${id} here, as today.">${play()}</button>` : ""}</li>`,
+              )
+              .join(
+                "",
+              )}</ul><button type="button" class="button outline" data-say="Replays ${rounds[0]} here, as today.">${play()} Replay ${rounds[0]}</button>`
+          : "<p>No retained rounds in this range.</p>"
+      }<button type="button" class="button outline" data-view="${view === "distribution" ? "overview" : "distribution"}">${view === "distribution" ? "Overview" : "All payouts →"}</button></div>`
+        }`;
+      }
+
+      // Rounded figure with its exact fraction behind an info button.
+      // “Longest figures” swaps in a wider sample than any real value.
+      const exact = (key, value, fraction) => {
+        const text = longest ? "100.00%" : value;
+        return `<span class="exact">${text}${longest ? '<sup aria-hidden="true">*</sup>' : ""}<button type="button" class="info" data-shown="${key}" aria-expanded="${shown.has(key)}" aria-label="${text}, exact fraction" title="${fraction}">${stroke(icons.info)}</button>${shown.has(key) ? `<small class="frac">Exact fraction <bdi>${fraction}</bdi></small>` : ""}</span>`;
+      };
+      const heading = (item) =>
+        `<div class="title"><i class="sw" style="background: ${item.color}"></i><div><h2>${item.name} <button type="button" class="info" data-shown="id" aria-expanded="${shown.has("id")}" aria-label="${item.name}, identifier" title="${item.id}">${stroke(icons.info)}</button></h2><p>${item.detail}</p>${shown.has("id") ? `<p>Identifier <code>${item.id}</code></p>` : ""}</div></div>`;
+      const makeParts = () => ({
+        features: {
+          title: "Features",
+          subtitle: "How much of the return each mode pays.",
+          tab: "Feature",
+          kpis: [
+            [
+              "Base game",
+              exact("base", "32.16", "201/625 × 100"),
+              "33.50% of RTP",
+            ],
+            [
+              "Features",
+              exact("feat", "63.84", "399/625 × 100"),
+              "66.50% of RTP",
+            ],
+            ["Total RTP", exact("total", "96.00%", "24/25"), "planned 96.00%"],
+          ],
+          panel: ["RTP by mode", "Base game underlined"],
+          columns: [
+            "Mode",
+            "Contribution",
+            "Entry rate",
+            "Visits per round",
+            "RTP points",
+          ],
+          grid: "minmax(0, 1fr) 28% 16% 17% 15%",
+          note: "Entry rate counts each paid round once. Visits count every entry, and a retrigger extends the same visit.",
+          rows: [
+            {
+              name: "Base game",
+              id: "base",
+              color: "#a5b6cc",
+              size: 50,
+              mass: 32.16,
+              cells: ["Every round", "1"],
+              points: "32.16",
+              share: "33.50%",
+              detail: "Per paid round",
+              phone: "Every round · 1 visit",
+              fractions: ["201/625 × 100", "67/200"],
+              facts: [
+                ["Entry rate", "Every round"],
+                ["Visits per round", "1"],
+              ],
+            },
+            {
+              name: "Free Spins",
+              id: "free-spins",
+              color: "#6789fd",
+              size: 100,
+              mass: 63.84,
+              cells: ["9.51%", "0.10"],
+              points: "63.84",
+              share: "66.50%",
+              detail: "Per paid round",
+              phone: "9.51% of rounds · 0.10 visits",
+              fractions: ["399/625 × 100", "133/200"],
+              facts: [
+                ["Entry rate", exact("entry", "9.51%", "951/10000")],
+                ["Visits per round", exact("visits", "0.10", "1027/10000")],
+              ],
+            },
+          ],
+        },
+        symbols: {
+          title: "Symbols & lines",
+          subtitle: "Which symbol and line each credit went to.",
+          total: "96.00",
+          tab: "Symbol",
+          panel: ["RTP by symbol", "All modes, one paying symbol per award"],
+          columns: ["Symbol", "Contribution", "Share", "RTP points"],
+          grid: "minmax(0, 1fr) 36% 16% 18%",
+          note: "Each credit is assigned once, to its winning symbol, line or rule, and mode.",
+          rows: [
+            [
+              "Cherry",
+              "cherry",
+              "#ef5372",
+              38.4,
+              "40.00%",
+              "48/125 × 100",
+              "2/5",
+            ],
+            [
+              "Lemon",
+              "lemon",
+              "#ffd95a",
+              26.88,
+              "28.00%",
+              "168/625 × 100",
+              "7/25",
+            ],
+            [
+              "Bell",
+              "bell",
+              "#ffbd5e",
+              17.28,
+              "18.00%",
+              "108/625 × 100",
+              "9/50",
+            ],
+            [
+              "Diamond",
+              "diamond",
+              "#5ebef2",
+              13.44,
+              "14.00%",
+              "84/625 × 100",
+              "7/50",
+            ],
+          ].map(([name, id, color, mass, share, a, b]) => ({
+            name,
+            id,
+            color,
+            mass,
+            size: (100 * mass) / 38.4,
+            cells: [share],
+            points: mass.toFixed(2),
+            share,
+            detail: "All modes and lines",
+            phone: `${share} of RTP`,
+            fractions: [a, b],
+            facts: [],
+          })),
+        },
+        diversity: {
+          title: "Pool diversity",
+          subtitle: "How varied the retained rounds are.",
+          tab: "Range",
+          kpis: [
+            ["Distinct seeds", "2,048", "retained in this pool"],
+            ["Distinct grids", "2,036", "99.41% of seeds"],
+            ["Distinct patterns", "231", "of wins and positions"],
+            ["Distinct experiences", "2,036", "99.41% of seeds"],
+          ],
+          panel: [
+            "Variety within payouts",
+            "Where the seeds are, and where the chance is",
+          ],
+          columns: ["Range", "Seeds", "Exact payouts", "Chance"],
+          grid: "minmax(0, 1fr) 60px 96px 72px",
+          note: "Different seeds can reveal the same grids. Patterns track winning paths and positions. Experiences include grids, awards and round progression.",
+          rows: ranges.map(([name], i) => {
+            const seeds = orchard.seeds[i];
+            const chance = [65, 12, 16.5, 6.5, 0, 0][i];
+            const pays = [1, 1, 2, 1, 0, 0][i];
+            const fraction = [
+              "13/20",
+              "3/25",
+              "33/200",
+              "13/200",
+              "0/1",
+              "0/1",
+            ][i];
+            return {
+              name,
+              color: colors[i],
+              mass: chance,
+              cells: [seeds.toLocaleString(), String(pays)],
+              points: `${chance.toFixed(2)}%`,
+              detail: "Retained seeds",
+              phone: `${chance.toFixed(2)}% chance · ${pays} ${pays === 1 ? "payout" : "payouts"}`,
+              wells: [
+                ["Chance", exact("chance", `${chance.toFixed(2)}%`, fraction)],
+                ["Seeds", seeds.toLocaleString()],
+                ["Payouts", pays],
+              ],
+              facts: [],
+            };
+          }),
+        },
+      });
+      let parts = makeParts();
+      const coverage =
+        "<p>Figures count all paid rounds. Final pool, exact assigned weights: 100.00% of probability represented, 0.00% missing.</p>";
+      const strip = (items) =>
+        `<dl class="kpis strip-${items.length}">${items.map(([name, value, note]) => `<div><dt>${name}</dt><dd>${value}${phone() ? "" : `<small>${note}</small>`}</dd></div>`).join("")}</dl>`;
+      // Natural play has its own two panels. The shared line always ends the last one.
+      const natural = {
+        1: {
+          seeds: 317,
+          retained: "0.33%",
+          observed: "0.41%",
+          matching: 82,
+          color: colors[2],
+          rows: [
+            ["Cherry ×3", "Credited patterns", 41.46, 37.85],
+            ["Free Spins", "Feature events", 0, 3.15],
+            ["Reel 1 · Lemon", "Symbols on the opening grid", 57.32, 54.26],
+            [
+              "Several credited lines on one grid",
+              "Multiline wins",
+              12.2,
+              18.3,
+            ],
+          ],
+        },
+        10: {
+          seeds: 260,
+          retained: "0.39%",
+          observed: "Unavailable",
+          matching: 0,
+          color: colors[3],
+          rows: [],
+        },
+      };
+      function naturalPlay() {
+        const data = natural[within];
+        const title = within
+          ? `Compare ${within}× with natural play`
+          : "Choose an exact payout";
+        if (!data || !drawn)
+          return `<section class="panel" aria-label="Natural play"><div class="empty"><h2>${title}</h2><p>${data ? `Studio draws 1,024 independent natural rounds, keeps the ones that pay ${within}×, and compares them with the ${data.seeds} retained seeds.` : "Natural and retained rounds are compared within one payout at a time."}</p>${data ? '<button type="button" class="button outline" data-draw>Compare natural draws</button>' : ""}</div>${foot(coverage)}</section>`;
+        const pc = (value) => `${n(value, 2)}%`;
+        const style = phone()
+          ? "minmax(0, 1fr) auto"
+          : "minmax(0, 1fr) 26% 16% 16%";
+        const pair = (a, b) =>
+          `<span class="pair" aria-hidden="true"><i style="width: ${a}%; opacity: 0.38; background: ${data.color}"></i><i style="width: ${b}%; background: ${data.color}"></i></span>`;
+        const table = data.matching
+          ? `<section class="panel" style="overflow: hidden" aria-label="What ${within}× rounds contain"><div class="phead"><h2>What ${within}× rounds contain</h2><div class="legend" style="padding: 0"><span><i class="sw" style="opacity: 0.38; background: ${data.color}"></i>Natural</span><span><i class="sw" style="background: ${data.color}"></i>Final</span></div></div>
+    <div class="brow labels" aria-hidden="true" style="grid-template-columns: ${style}">${(phone() ? ["Characteristic", "Final"] : ["Characteristic", "Share of rounds", "Natural", "Final"]).map((name, i) => `<span style="${i === 1 && !phone() ? "text-align: left" : ""}">${name}</span>`).join("")}</div>${data.rows.map(([name, family, a, b]) => `<div class="brow contain" style="grid-template-columns: ${style}"><span><span>${name}<span class="detail">${family}</span></span></span>${phone() ? "" : `${pair(a, b)}<span>${pc(a)}</span>`}<b>${pc(b)}${phone() ? `<span class="detail">natural ${pc(a)}</span>` : ""}</b>${phone() ? pair(a, b) : ""}</div>`).join("")}${foot("<p>The characteristics overlap, so they do not add up.</p>", coverage)}</section>`
+          : "";
+        return `<section class="panel" aria-label="Natural play at ${within}×">${strip(
+          [
+            ["Natural estimate", data.observed, "two draws alike"],
+            ["Final weighted pool", data.retained, "two draws alike"],
+            ["Natural matches", data.matching, "of 1,024 draws"],
+            ["Retained seeds", data.seeds, `pay exactly ${within}×`],
+          ],
+        )}${foot("<p>The first two figures are the chance that two draws show the same experience within this payout. Natural figures are estimates.</p>", data.matching ? "" : coverage)}</section>${table}`;
+      }
+      function breakdown() {
+        const item = parts[view];
+        const bars = view !== "diversity";
+        const kpis = item.kpis;
+        const picker =
+          view === "diversity"
+            ? `<div class="seg wide" role="group" aria-label="Pool diversity views">${[
+                ["ranges", "Ranges"],
+                ["experiences", "Experiences"],
+                ["natural", "Natural play"],
+              ]
+                .map(
+                  ([id, name]) =>
+                    `<button type="button" data-pool="${id}" aria-pressed="${id === pool}">${name}</button>`,
+                )
+                .join("")}</div>`
+            : "";
+        const chosen = view === "diversity" ? within : "";
+        const setup = `<div class="panel setup"><span class="payout">Payout <select id="within" aria-label="Breakdown payout">${[
+          ["", "All payouts"],
+          ...(view === "diversity"
+            ? [
+                ["1", "1×"],
+                ["10", "10×"],
+              ]
+            : []),
+        ]
+          .map(
+            ([id, name]) =>
+              `<option value="${id}" ${id === chosen ? "selected" : ""}>${name}</option>`,
+          )
+          .join(
+            "",
+          )}</select></span><span class="small">${chosen ? natural[chosen].seeds : "2,048"} retained seeds</span>${picker}</div>`;
+        if (view === "diversity" && pool === "natural")
+          return setup + naturalPlay();
+        if (view === "diversity" && pool === "experiences")
+          return `${setup}<section class="panel" aria-label="Experiences"><div class="phead"><h2>Experiences</h2></div><p class="small" style="padding: 0 16px 12px" data-own="Unchanged">The figures and rows stay as today. The footer is the same as in Ranges.</p>${foot(`<p>${item.note}</p>`, coverage)}</section>`;
+        const style = phone() ? "minmax(0, 1fr) auto" : item.grid;
+        return `${setup}
+    ${kpis ? `<div class="panel">${strip(kpis)}</div>` : ""}
+    <section class="panel" style="overflow: hidden" aria-label="${item.panel[0]}"><div class="phead"><h2>${item.panel[0]}</h2>${phone() ? "" : `<span class="small">${item.panel[1]}</span>`}</div><div class="mix" aria-hidden="true">${item.rows.map((row) => `<i style="flex: ${row.mass}; background: ${row.color}"></i>`).join("")}</div>
+    <div class="brow labels" aria-hidden="true" style="grid-template-columns: ${style}">${(phone() ? [item.columns[0], item.columns.at(-1)] : item.columns).map((name, i) => `<span style="${bars && i === 1 && !phone() ? "text-align: left" : ""}">${name}</span>`).join("")}</div>${item.rows
+      .map(
+        (row, i) =>
+          `<button type="button" class="brow" data-part="${i}" aria-pressed="${i === part}" style="grid-template-columns: ${style}"><span><i class="sw" style="background: ${row.color}"></i><span>${row.name}${phone() ? `<span class="detail">${row.phone}</span>` : ""}</span></span>${phone() ? "" : `${bars ? `<span class="meter"><i style="width: ${row.size}%; background: ${row.color}"></i></span>` : ""}${row.cells.map((cell) => `<span>${cell}</span>`).join("")}`}<b>${row.points}</b></button>`,
+      )
+      .join(
+        "",
+      )}${item.total ? `<div class="brow" style="grid-template-columns: ${style}"><span>Total credited RTP</span>${phone() ? "" : `<span></span><span>100.00%</span>`}<b>${item.total}</b></div>` : ""}${foot(`<p>${item.note}</p>`, coverage)}</section>`;
+      }
+      function breakdownInspector(data) {
+        const item = parts[view];
+        const row = item.rows[Math.min(part, item.rows.length - 1)];
+        const wells = row.wells ?? [
+          ["RTP points", exact("points", row.points, row.fractions[0])],
+          ["Share of RTP", exact("share", row.share, row.fractions[1])],
+        ];
+        return `${tabs(item.tab)}${tab === "run" ? runDetails(data) : `<div class="side">${row.id ? heading(row) : `<div class="title"><i class="sw" style="background: ${row.color}"></i><div><h2>${row.name}</h2><p>${row.detail}</p></div></div>`}<dl class="wells">${wells.map(([name, value]) => `<div><dt>${name}</dt><dd>${value}</dd></div>`).join("")}</dl>${row.facts.length ? `<dl class="facts">${row.facts.map(([name, value]) => `<div><dt>${name}</dt><dd>${value}</dd></div>`).join("")}</dl>` : ""}<p data-own="Unchanged">Recorded rounds and the view’s own buttons follow, as today.</p></div>`}`;
+      }
+
+      const valid = () => !seed || /^[0-9a-f]{64}$/i.test(seed);
+      function fields(stacked) {
+        const sessions = view === "sessions";
+        const name = stacked || phone() ? "Sample seed" : "Seed";
+        const choice = `<div class="seg wide" role="group" aria-label="Sample source">${["natural", "final"].map((id) => `<button type="button" data-source="${id}" aria-pressed="${source === id}" ${id === "final" && evidence === "partial" ? "disabled" : ""}>${id === "natural" ? "Natural" : "Final"}</button>`).join("")}</div>`;
+        const small = phone()
+          ? '<span class="small">Clear it to pick a new seed.</span>'
+          : "";
+        return `${phone() ? `<label style="flex: 1 1 100%">Draw from${choice}</label>` : choice}<label>${phone() ? (sessions ? "Rounds per session" : "Largest sample") : ""}<select class="field" aria-label="${sessions ? "Rounds per session" : "Maximum sample size"}"><option>${sessions ? "25 rounds" : "Up to 5,000 rounds"}</option></select></label><label>${name}<input class="field seed" id="seed" value="${seed}" aria-label="Sample seed" aria-invalid="${!valid()}" maxlength="64" spellcheck="false" placeholder="New each time" />${small}</label>`;
+      }
+      const invalid = () =>
+        valid()
+          ? ""
+          : '<p class="bad" role="alert">Enter 64 hexadecimal characters, or clear the field for a new seed.</p>';
+      function sampleSetup() {
+        const sessions = view === "sessions";
+        if (phone() && sampled)
+          return `<div class="panel setup"><div><span class="small">${sessions ? "100 sessions of 25 rounds" : "One sample, up to 5,000 rounds"}</span><br /><b>${source === "natural" ? "Natural rules" : "Final weighted pool"} · seed ${seed.slice(0, 8)}</b></div><span class="end"><button type="button" class="button outline" id="edit">Edit</button></span></div>`;
+        return `<div class="panel setup">${fields()}<span class="end">${sampled ? '<button type="button" class="button outline" data-run>Run again</button><button type="button" class="button outline" data-run="new">New sample</button>' : "1× a round"}</span>${invalid()}</div>`;
+      }
+      const selectedRun = ({ why, final, natural, game }) =>
+        `<h3 class="small">Selected run</h3><dl class="facts">${[
+          [final.whole ? "Final RTP" : "Assigned RTP", pct(final.rtp)],
+          ...(natural ? [["Natural RTP", pct(natural.rtp)]] : []),
+          [
+            final.whole ? "Hit rate" : "Assigned hit probability",
+            pct(final.hit),
+          ],
+          ["Std. deviation", final.whole ? `${n(final.sd, 2)}×` : "—"],
+          ["Retained seeds", game.kept],
+        ]
+          .map(
+            ([name, value]) => `<div><dt>${name}</dt><dd>${value}</dd></div>`,
+          )
+          .join("")}</dl>${absent(why)}`;
+      const checkpoints = [
+        [100, 94, 23.94, 0],
+        [250, 94, 15.52, 0],
+        [500, 88.2, 10.73, 0],
+        [1000, 87.1, 7.66, 0],
+        [2500, 89.4, 4.83, 0],
+        [5000, 88.42, 3.43, 0],
+      ];
+      function sessionResult(data) {
+        const known = (source === "final" ? data.final : data.natural)?.rtp;
+        const rows = [
+          ["Lowest", "#25", "−17×", "32%", "2×", "17×"],
+          ["5th", "#91", "−13×", "48%", "5×", "16×"],
+          ["Median", "#59", "−4×", "84%", "4×", "9×"],
+          ["95th", "#32", "7×", "128%", "3×", "4×"],
+          ["Highest", "#23", "12×", "148%", "6×", "5×"],
+        ];
+        return `<dl class="panel kpis">${[
+          [
+            "Realized RTP",
+            "86.56%",
+            known === undefined ? "2,500 paid rounds" : `known ${pct(known)}`,
+          ],
+          ["Ended ahead", "24%", "24 of 100 sessions"],
+          ...(phone()
+            ? []
+            : [
+                ["Included a 100×+ award", "0%", "0 of 100 sessions"],
+                ["Included a feature entry", "0%", "0 of 100 sessions"],
+              ]),
+        ]
+          .map(
+            ([name, value, note]) =>
+              `<div><dt>${name}</dt><dd>${value}<small>${note}</small></dd></div>`,
+          )
+          .join(
+            "",
+          )}</dl><section class="panel" style="overflow: hidden" data-own="Unchanged"><table><thead><tr><th scope="col">Session by ending balance</th><th scope="col">Net</th><th scope="col">RTP</th><th scope="col" class="wide-only">Largest win</th><th scope="col" class="wide-only">Drawdown</th></tr></thead><tbody>${rows.map(([name, id, net, rtp, win, down]) => `<tr><th scope="row">${name} <span class="soft">${id}</span></th><td><b>${net}</b></td><td>${rtp}</td><td class="wide-only">${win}</td><td class="wide-only">${down}</td></tr>`).join("")}</tbody></table></section>`;
+      }
+      const exactRtp = (data) => {
+        const mean = (source === "final" ? data.final : data.natural)?.rtp;
+        return mean === undefined ? null : 100 * mean;
+      };
+      const points = (value) =>
+        `${value < 0 ? "−" : "+"}${n(Math.abs(value), 2)} pp`;
+      function convergenceResult(data) {
+        const known = exactRtp(data);
+        const width = phone() ? 360 : 820;
+        const x = (i) => 40 + (i * (width - 80)) / 5;
+        const y = (value) => 150 - ((value - 70) * 130) / 48;
+        const band = [
+          ...checkpoints.map(
+            ([, mean, half], i) => `${x(i)},${y(mean + half)}`,
+          ),
+          ...checkpoints
+            .map(([, mean, half], i) => `${x(i)},${y(mean - half)}`)
+            .reverse(),
+        ].join(" ");
+        const size = (value) => (value < 1000 ? value : `${value / 1000}k`);
+        return `<section class="panel" aria-label="RTP estimate by rounds played"><div class="phead"><h2>RTP estimate by rounds played</h2></div><div class="plot-wrap"><svg class="trace" viewBox="0 0 ${width} 180" preserveAspectRatio="${phone() ? "xMidYMid meet" : "none"}" role="img" aria-label="Cumulative RTP estimate and pointwise uncertainty by paid rounds"><polygon points="${band}" fill="#f1f5fc" opacity="0.18"/>${known === null ? "" : `<path d="M40 ${y(known)}H${width - 40}" stroke="#f1f5fc" stroke-dasharray="4 4"/>`}<polyline points="${checkpoints.map(([, mean], i) => `${x(i)},${y(mean)}`).join(" ")}" fill="none" stroke="#f1f5fc" stroke-width="2.5"/>${checkpoints.map(([rounds], i) => `<text x="${x(i)}" y="174" fill="#bcc7d8" font-size="12" text-anchor="middle">${size(rounds)}</text>`).join("")}</svg><div class="legend"><span><i class="line"></i>Estimate</span><span><i class="natural"></i>Approx. 95% interval</span>${known === null ? "" : `<span><i class="planned"></i>Known ${n(known)}%</span>`}</div></div></section>
+    <section class="panel" style="overflow: hidden"><table aria-label="Convergence checkpoints"><thead><tr><th scope="col">Rounds</th><th scope="col">Estimated RTP</th><th scope="col" class="wide-only">Approx. 95% interval</th>${known === null ? "" : '<th scope="col" class="wide-only">Error</th>'}<th scope="col" class="wide-only">100×+ awards</th></tr></thead><tbody>${checkpoints
+      .map(([rounds, mean, half, large], i) => {
+        const interval = `${(mean - half).toFixed(2)}% to ${(mean + half).toFixed(2)}%`;
+        return `<tr class="${i === 5 ? "sel" : ""}"><th scope="row">${rounds.toLocaleString()} rounds${phone() ? `<span class="detail">${interval}</span>` : ""}</th><td><b>${n(mean, 2)}%</b></td><td class="wide-only">${interval}</td>${known === null ? "" : `<td class="wide-only">${points(mean - known)}</td>`}<td class="wide-only">${large}</td></tr>`;
+      })
+      .reverse()
+      .join(
+        "",
+      )}</tbody></table>${known === null ? foot(absent(data.why, "No error column, because natural RTP is unknown.")) : ""}</section>`;
+      }
+      function sample(data) {
+        const sessions = view === "sessions";
+        return `${sampleSetup()}${
+          sampled
+            ? `${phone() ? "" : `<p class="recorded">${sessions ? "Simulated" : "Estimated"} · ${source === "natural" ? "Natural rules" : "Final weighted pool"} · ${sessions ? "25 rounds per session" : "5,000 rounds"} · seed <code title="${seed}">${seed.slice(0, 8)}</code></p>`}${sessions ? sessionResult(data) : convergenceResult(data)}`
+            : `<div class="panel empty"><h2>No sample yet</h2><p>${sessions ? "Studio draws 100 independent sessions and ranks them by ending balance. Replay any of them round by round." : "Studio plays one growing sample and checks its average return at each step, from 100 rounds up. Compare the estimate and its interval with the known RTP."}</p></div>`
+        }`;
+      }
+      function sampleInspector(data) {
+        const sessions = view === "sessions";
+        const known = exactRtp(data);
+        const wells = [
+          ["Lower", "84.99%"],
+          ["Upper", "91.85%"],
+          ...(known === null ? [] : [["Error", points(88.42 - known)]]),
+        ];
+        const body = !sampled
+          ? `<h2>${sessions ? "Session replay" : "Convergence"}</h2><p>${sessions ? "Run a session sample to replay individual rounds and inspect drawdowns, streaks, and largest awards." : "Run a sample to inspect each checkpoint."}</p>${selectedRun(data)}`
+          : sessions
+            ? `<h2>Session #59</h2><p>Median of 100 · 25 rounds · ${source === "natural" ? "Natural rules" : "Final weighted pool"}</p><dl class="wells"><div><dt>Net</dt><dd>−4×</dd></div><div><dt>Largest win</dt><dd>4×</dd></div><div><dt>RTP</dt><dd>84%</dd></div></dl><p data-own="Unchanged">Round and full-session figures follow, as today.</p>`
+            : `<h2>5,000 rounds</h2><p>Estimated ${source} RTP</p><b style="font-size: 22px">88.42%</b><dl class="wells">${wells.map(([name, value]) => `<div><dt>${name}</dt><dd>${value}</dd></div>`).join("")}</dl><dl class="facts"><div><dt>Sample standard error</dt><dd>1.75 pp</dd></div><div><dt>Known RTP</dt><dd>${known === null ? "Not available" : `${n(known)}%`}</dd></div><div><dt>Expected at this size</dt><dd>${known === null ? "Not available" : "0"}</dd></div></dl><p>Known natural RTP comes from exact enumeration when available. The final weighted pool has its own distribution.</p>`;
+        return `${tabs(sessions ? "Session" : "Checkpoint")}${tab === "run" ? runDetails(data) : `<div class="side">${body}</div>`}`;
+      }
+
+      const reasons = {
+        none: "Needs two saved results",
+        baseline: "Needs a baseline",
+        one: "Needs a second saved result",
+        two: "Choose a saved result first",
+      };
+      const compared = () =>
+        ["exact", "mixed", "unknown", "differs"].includes(compare);
+      const runs = {
+        exact: [pocket, "Dec 24, 6:48 PM · 10k seeds · 1,864 kept"],
+        mixed: [pocket, "Dec 24, 7:05 PM · 10k seeds · 2,048 kept"],
+        unknown: [orchard, "Dec 24, 7:12 PM · 10k seeds · 2,031 kept"],
+        differs: [
+          { ...orchard, name: "Orchard Lines" },
+          "Dec 24, 7:20 PM · 10k seeds · 2,048 kept",
+        ],
+      };
+      function compareView() {
+        const none = compare === "none" || compare === "baseline";
+        const locked = none || compare === "one";
+        const [game, other] = runs[compare] ?? runs.exact;
+        const picked =
+          compared() || compare === "chosen" || compare === "checking";
+        const reason = reasons[compare] ?? "1 other saved result";
+        const chosen = other;
+        const setup =
+          phone() && compared()
+            ? `<div class="setup"><div><span class="small">Compared with</span><br /><b>bf70a569</b></div><span class="end"><button type="button" class="button outline" data-compare="two">Change</button></span></div>`
+            : `<div class="setup"><span class="small">Compare</span><strong>${none ? "No baseline" : game.run}</strong><span class="small">with</span><select class="field" id="other" aria-label="Other run" ${reasons[compare] ? 'aria-describedby="compare-reason"' : ""} style="max-width: ${phone() ? "none" : "295px"}" ${locked || compare === "checking" ? "disabled" : ""}><option value="">Choose a saved result</option>${locked ? "" : `<option value="1" ${picked ? "selected" : ""}>${chosen}</option>`}</select><span class="end">${compared() ? '<button type="button" class="button outline" data-compare="checking">Compare again</button>' : `<span ${reasons[compare] ? 'id="compare-reason"' : ""}>${reason}</span>`}</span></div>`;
+        const empties = {
+          none: [
+            "No saved results yet",
+            "Run two searches in Generate, then come back to compare them.",
+            true,
+          ],
+          baseline: [
+            "Choose a baseline first",
+            "Select a saved result in Generate. It becomes the baseline here.",
+            true,
+          ],
+          one: [
+            "Nothing to compare yet",
+            "Run another search in Generate, then come back to compare the two.",
+            true,
+          ],
+          two: [
+            "Choose a result to compare",
+            "Studio verifies both runs, checks that their payouts can be compared, then shows where return moved and which settings differ.",
+          ],
+        };
+        empties.chosen = empties.two;
+        const runRow =
+          none && !phone()
+            ? `<div class="run">Run <select class="field" aria-label="Run"><option>${compare === "none" ? "None selected" : "Choose a run"}</option></select></div>`
+            : "";
+        if (compare === "checking")
+          return `<div class="panel">${setup}</div><p class="panel" style="padding: 12px 16px" role="status">Verifying both runs…</p>`;
+        if (!compared()) {
+          const [title, text, go] = empties[compare];
+          return `${runRow}<div class="panel">${setup}</div><div class="panel empty"><h2>${title}</h2><p>${text}</p>${go ? '<button type="button" class="button primary" data-generate>Open Generate</button>' : ""}</div>`;
+        }
+        const natural = {
+          exact: [
+            ["Natural RTP", "87.5%", "87.5%", "+0 pp"],
+            ["Natural hit rate", "43.75%", "43.75%", "+0 pp"],
+          ],
+          mixed: [
+            ["Natural RTP", "87.5%", "—", "—"],
+            ["Natural hit rate", "43.75%", "—", "—"],
+          ],
+          unknown: [],
+          differs: [],
+        }[compare];
+        const rows = [
+          ...natural,
+          ["Planned RTP", "96%", "96%", "+0 pp"],
+          ["Final assigned RTP", "96%", "96%", "+0 pp"],
+          [
+            "Final represented probability",
+            "100%",
+            "100%",
+            compare === "exact" ? "+0 pp" : "—",
+          ],
+        ];
+        const why = {
+          exact: "",
+          mixed: absent(
+            evidences.limit.why,
+            "Other run: natural odds are unknown.",
+          ),
+          unknown: absent(
+            evidences.rounds.why,
+            "Natural odds are unknown for both runs.",
+          ),
+          differs: `<p><b>Natural odds are unknown for both runs.</b></p><p><b>Baseline:</b> ${evidences.limit.why}</p><p><b>Other run:</b> ${evidences.rounds.why}</p>`,
+        }[compare];
+        const changed = {
+          exact: "Search inputs changed",
+          mixed: "Math, plan, and search inputs changed",
+          unknown: "Search inputs changed",
+          differs: "Math, plan, and search inputs changed",
+        }[compare];
+        const status = `<div class="status"><span class="state passed">${stroke(icons.passed, 12)}</span><span style="flex: 1">${phone() ? `<b>These runs can be compared</b><span class="detail">${changed}</span>` : "Payout units, execution versions and limit policy align."}</span>${phone() ? "" : `<span class="small">${changed}</span>`}${stroke(icons.right)}</div>`;
+        return `<div class="panel" style="overflow: hidden">${setup}${status}</div><p class="panel small" style="padding: 12px 16px" data-own="Unchanged">Where return changed keeps its chart here.</p>
+    <section class="panel" style="overflow: hidden"><table aria-label="Compared metrics">${phone() ? "" : '<thead><tr><th scope="col">Metric</th><th scope="col">Baseline</th><th scope="col">Other run</th><th scope="col">Change</th></tr></thead>'}<tbody>${rows.map(([name, left, right, change]) => (phone() ? `<tr><th scope="row">${name}<span class="detail">Baseline ${left}</span></th><td><b>${right}</b><span class="detail">${change}</span></td></tr>` : `<tr><th scope="row">${name}</th><td>${left}</td><td><b>${right}</b></td><td class="soft">${change}</td></tr>`)).join("")}</tbody></table>${foot(why)}</section>`;
+      }
+      let compareTab = pick(
+        "ctab",
+        ["differences", "provenance"],
+        "differences",
+      );
+      let otherSide = true;
+      function compareInspector() {
+        const done = compared();
+        const top = `<div class="tabs" role="tablist" aria-label="Comparison inspector">${[
+          ["differences", "Differences"],
+          ["provenance", "Provenance"],
+        ]
+          .map(
+            ([id, name]) =>
+              `<button type="button" role="tab" data-ctab="${id}" aria-selected="${(done ? compareTab : "differences") === id}" ${!done && id === "provenance" ? 'disabled style="opacity: 0.42"' : ""}>${name}</button>`,
+          )
+          .join("")}</div>`;
+        if (!done)
+          return `${top}<div class="side"><h2>No comparison yet</h2><p>Select another saved generation run and compare it against your baseline to inspect configuration and RTP changes.</p><button type="button" class="button outline" style="justify-self: stretch" data-say="Parameter sweep is unchanged.">Open Parameter sweep</button></div>`;
+        if (compareTab === "differences")
+          return `${top}<div class="side"><h2>What differs</h2><dl class="facts">${[
+            [
+              "Math snapshot",
+              ["mixed", "differs"].includes(compare) ? "Changed" : "Same",
+            ],
+            [
+              "Allocation plan",
+              ["mixed", "differs"].includes(compare) ? "Changed" : "Same",
+            ],
+            ["Search inputs", "Changed"],
+          ]
+            .map(([a, b]) => `<div><dt>${a}</dt><dd>${b}</dd></div>`)
+            .join(
+              "",
+            )}</dl><p>Natural figures use complete-round enumeration when available. Planned and final figures use exact allocation weights. Missing pool mass and different plans limit comparison.</p></div>`;
+        const method =
+          compare === "exact" || (compare === "mixed" && !otherSide)
+            ? "Exact enumeration · 1,024 possibilities"
+            : compare === "mixed" || (compare === "differs" && !otherSide)
+              ? `Unknown. ${evidences.limit.why}`
+              : `Unknown. ${evidences.rounds.why}`;
+        return `${top}<div class="side"><div class="seg" role="group" aria-label="Run provenance" style="justify-self: start"><button type="button" data-side="0" aria-pressed="${!otherSide}">Baseline</button><button type="button" data-side="1" aria-pressed="${otherSide}">Other run</button></div><h3>Natural method</h3><p>${method}</p><p data-own="Unchanged">Run ID, hashes, execution and search evidence stay above it, as today.</p></div>`;
+      }
+
+      function render(focus, keep = true) {
+        parts = makeParts();
+        const data = current();
+        const isCompare = view === "compare";
+        const sampling = view === "sessions" || view === "convergence";
+        const results = view === "overview" || view === "distribution";
+        const review = (kind) =>
+          phone() && kind === "outline"
+            ? `<button type="button" class="button outline icon" aria-label="Review for export" data-review>${stroke(icons.share, 18)}</button>`
+            : `<button type="button" class="button ${kind}" data-review>Review for export ${stroke(icons.arrow, 16)}</button>`;
+        let actions = review("primary");
+        if (sampling && !sampled)
+          actions = `${review("outline")}<button type="button" class="button primary" data-run ${valid() ? "" : "disabled"}>Run sample</button>`;
+        if (sampling && sampled && phone())
+          actions = `<button type="button" class="button outline icon" aria-label="Run again" data-run>${stroke(icons.again, 18)}</button>${actions}`;
+        if (isCompare && !compared()) {
+          const ready = compare === "chosen";
+          const none = compare === "none" || compare === "baseline";
+          actions = `${none ? "" : review("outline")}<button type="button" class="button ${compare === "checking" ? "outline" : "primary"}" data-compare="exact" ${reasons[compare] ? 'aria-describedby="compare-reason"' : ""} ${ready ? "" : "disabled"}>${compare === "checking" ? "Verifying runs…" : "Compare"}</button>`;
+        }
+        const game = isCompare
+          ? (runs[compare]?.[0] ?? pocket)
+          : view in parts
+            ? orchard
+            : data.game;
+        const title = kids.find(({ id }) => id === view).title;
+        const subtitles = {
+          overview: data.natural
+            ? "The retained pool against natural play and your plan."
+            : "The retained pool against your plan.",
+          distribution:
+            "Every exact payout in the retained pool, grouped by range.",
+          sessions: sampled
+            ? "100 sessions drawn from this run."
+            : "What 100 short sessions might look like.",
+          convergence: "How fast the average return settles.",
+          compare: "The selected run against another saved result.",
+          sweep: "Try one award at several values.",
+        };
+        const noRun =
+          isCompare && (compare === "none" || compare === "baseline");
+        const picker = noRun
+          ? ""
+          : `<div class="run">Run <select class="field" aria-label="Run"><option>${game.run}</option></select></div>`;
+        const match =
+          view === "overview"
+            ? `<span class="chip good">${stroke(icons.passed)}${phone() ? "Matches plan" : "Matches current plan"}</span>`
+            : "";
+        const badge =
+          sampling && sampled
+            ? `<span class="chip">${view === "sessions" ? "Simulated" : "Estimated"}</span>`
+            : "";
+        const content = isCompare
+          ? compareView()
+          : view === "sweep"
+            ? '<div class="panel empty" data-own="Unchanged"><h2>Parameter sweep is unchanged</h2><p>Its natural figures come from exact enumeration or a labelled sample at every point.</p></div>'
+            : view in parts
+              ? breakdown()
+              : sampling
+                ? sample(data)
+                : view === "overview"
+                  ? overview(data)
+                  : distribution(data);
+        const side = isCompare
+          ? compareInspector()
+          : view === "sweep"
+            ? '<div class="side"><p>Unchanged.</p></div>'
+            : view in parts
+              ? breakdownInspector({
+                  ...current(),
+                  ...(evidence === "exact" || evidence === "partial"
+                    ? {
+                        game: orchard,
+                        why: evidences.rounds.why,
+                        final: summary(orchard.final),
+                      }
+                    : {}),
+                })
+              : sampling
+                ? sampleInspector(data)
+                : rangeInspector(data);
+        shell({
+          stage: 4,
+          view,
+          kids,
+          game: game.name,
+          title,
+          badge,
+          subtitle: subtitles[view] ?? parts[view]?.subtitle,
+          tools: `${match}${picker}`,
+          actions,
+          work: `${phone() ? `<div class="run" style="flex-wrap: wrap">${picker}${match}</div>` : ""}${content}`,
+          side,
+          bare: phone() && results,
+          keep,
+          sheetTitle:
+            sampling && sampled && sheet === "edit"
+              ? "Sample setup"
+              : "Inspector",
+          sheetBody:
+            sheet === "edit"
+              ? `<h2>Sample setup</h2><div class="stack">${fields(true)}${invalid()}<button type="button" class="button outline" data-run>Run again</button></div>`
+              : undefined,
+        });
+        $("evidence-label").hidden =
+          isCompare || view in parts || view === "sweep";
+        $("compare-label").hidden = !isCompare;
+        $("longest-label").hidden = !(view in parts);
+        $("longest").checked = longest;
+        history.replaceState(
+          null,
+          "",
+          `#size=${size}&view=${view}&evidence=${evidence}&compare=${compare}${sampled ? "&sample" : ""}${metric === "chance" ? "" : `&metric=${metric}`}${view === "diversity" ? `&pool=${pool}${within ? `&within=${within}` : ""}${drawn ? "&drawn" : ""}` : ""}${longest ? "&longest" : ""}`,
+        );
+        if (focus) frame.querySelector(focus)?.focus();
+      }
+      frame.addEventListener("input", ({ target }) => {
+        if (target.id !== "seed") return;
+        seed = target.value;
+        const at = target.selectionStart;
+        render("#seed");
+        $("seed").setSelectionRange(at, at);
+      });
+      frame.addEventListener("change", ({ target }) => {
+        if (target.id === "within") {
+          within = target.value;
+          drawn = false;
+          return render("#within");
+        }
+        if (target.id !== "other") return;
+        compare = target.value ? "chosen" : "two";
+        $("compare").value = compare;
+        render("#other");
+      });
+      frame.addEventListener(
+        "toggle",
+        ({ target }) => target.id === "stats" && (stats = target.open),
+        true,
+      );
+      document.addEventListener("click", (event) => {
+        const target = event.target.closest("button, #scrim");
+        if (!target || target.closest("#sizes")) return;
+        const data = target.dataset;
+        const select = (selector) => {
+          if (phone()) sheet = true;
+          render(phone() ? "#done" : selector);
+        };
+        if (target.id === "done" || target.id === "scrim") {
+          const back =
+            sheet === "edit"
+              ? "#edit"
+              : view in parts
+                ? `[data-part="${part}"]`
+                : payout === null
+                  ? `:is([data-range="${range}"], [data-expand="${range}"])`
+                  : `[data-payout="${payout}"]`;
+          sheet = false;
+          return render(back);
+        }
+        if (target.id === "edit") {
+          sheet = "edit";
+          return render("#seed");
+        }
+        if (data.view) {
+          view = data.view;
+          sheet = false;
+          part = 0;
+          tab = "details";
+          return render(`:is(.kid, .strip button)[data-view="${view}"]`, false);
+        }
+        if (data.pool) {
+          pool = data.pool;
+          return render(`[data-pool="${pool}"]`);
+        }
+        if ("draw" in data) {
+          drawn = true;
+          say(
+            natural[within].matching
+              ? "Two panels: the overlap note and the shared line end the second."
+              : "No natural draw paid this, so the figures panel is last and holds the shared line.",
+          );
+          return render("#within");
+        }
+        if (data.metric) {
+          metric = data.metric;
+          return render(`[data-metric="${metric}"]`);
+        }
+        if (data.range) {
+          range = Number(data.range);
+          expanded = range;
+          payout = null;
+          return select(`[data-range="${range}"]`);
+        }
+        if (data.expand) {
+          const next = Number(data.expand);
+          if (expanded === next) {
+            expanded = null;
+            return render(`[data-expand="${next}"]`);
+          }
+          expanded = range = next;
+          payout = null;
+          return render(`[data-expand="${next}"]`);
+        }
+        if (data.payout) {
+          payout = Number(data.payout);
+          range = expanded = rangeOf(payout);
+          return select(`.child [data-payout="${payout}"]`);
+        }
+        if (data.part) {
+          part = Number(data.part);
+          shown.clear();
+          return select(`[data-part="${part}"]`);
+        }
+        if (data.shown) {
+          if (!shown.delete(data.shown)) shown.add(data.shown);
+          return render(
+            `${sheet ? ".sheet " : ""}[data-shown="${data.shown}"]`,
+          );
+        }
+        if (data.tab) {
+          tab = data.tab;
+          return render(`[data-tab="${tab}"]`);
+        }
+        if (data.ctab) {
+          compareTab = data.ctab;
+          return render(`[data-ctab="${compareTab}"]`);
+        }
+        if (data.side) {
+          otherSide = data.side === "1";
+          return render(`[data-side="${data.side}"]`);
+        }
+        if (data.source) {
+          source = data.source;
+          return render(`[data-source="${source}"]`);
+        }
+        if ("run" in data) {
+          if (!valid()) return;
+          if (!seed || data.run === "new")
+            seed =
+              data.run === "new" ? [...longSeed].reverse().join("") : longSeed;
+          sampled = true;
+          sheet = false;
+          say(
+            "The field now holds the full 64-character seed. Select all to copy it.",
+          );
+          return render("[data-run], [data-review]");
+        }
+        if ("generate" in data)
+          return say(
+            "Opens Generate. A finished search is saved, so coming back offers it here.",
+          );
+        if ("review" in data)
+          return say(
+            "Opens Export › Readiness for the selected run, as today.",
+          );
+        if (data.compare) {
+          compare = data.compare;
+          $("compare").value = compare;
+          return render(compared() ? "[data-review]" : "#other");
+        }
+        if (data.say) say(data.say);
+      });
+      fill(
+        "evidence",
+        Object.entries(evidences).map(([id, { label }]) => [id, label]),
+        evidence,
+      );
+      fill("compare", Object.entries(compares), compare);
+      $("evidence").onchange = ({ target }) => {
+        evidence = target.value;
+        payout = null;
+        if (evidence === "partial") source = "natural";
+        render();
+      };
+      $("longest").onchange = ({ target }) => {
+        longest = target.checked;
+        render();
+      };
+      $("compare").onchange = ({ target }) => {
+        compare = target.value;
+        render();
+      };
+      if (wanted.has("payout")) {
+        payout = Number(wanted.get("payout"));
+        range = expanded = rangeOf(payout);
+      }
+      if (wanted.has("part")) part = Number(wanted.get("part"));
+      if (sampled && !seed) seed = longSeed;
+      if (wanted.has("sheet")) sheet = wanted.get("sheet") || true;
+      sizePicker(render);
+      render();
+    </script>
+  </body>
+</html>
