@@ -4,6 +4,7 @@ import { validGameId } from "../../games/ids";
 import { operationId } from "../../games/revision-client";
 import { Skeleton } from "../../stage-kit/skeleton";
 import { StatusIcon } from "../../stage-kit/status-row";
+import type { BeginOpening } from "../host";
 import { clearSharedLink, message } from "./helpers";
 import type { Client, PreviewOpen } from "./helpers";
 import "./share.css";
@@ -77,7 +78,7 @@ export function SharedCard({
   client: Client;
   shared: ReturnType<typeof useSharedRevision>;
   disabled: boolean;
-  onOpening: () => void;
+  onOpening: BeginOpening;
   open: PreviewOpen;
 }) {
   const { gameId, state } = shared;
@@ -86,10 +87,13 @@ export function SharedCard({
   // The title can change on a reload, but one copy keeps the title it asked for.
   const request = useRef<{ title: string; key: string } | null>(null);
 
-  async function copy({ id, name, game }: SharedRevision) {
+  async function copy(
+    { id, name, game }: SharedRevision,
+    trigger: HTMLElement,
+  ) {
     setCopying(true);
     setError("");
-    onOpening();
+    const turn = onOpening(trigger);
     request.current ??= { title: game?.title ?? name, key: operationId() };
     try {
       const { title, key } = request.current;
@@ -97,7 +101,7 @@ export function SharedCard({
         await client.copy(gameId, id, title, key),
       );
       clearSharedLink();
-      open(saved);
+      open(saved, turn);
     } catch (err) {
       if (notFound(err)) shared.gone();
       else setError(message(err));
@@ -144,7 +148,7 @@ export function SharedCard({
           type="button"
           className="button button-secondary"
           disabled={disabled || copying}
-          onClick={() => void copy(revision)}
+          onClick={(event) => void copy(revision, event.currentTarget)}
         >
           {copying ? "Copying…" : "Copy to your games"}
         </button>
