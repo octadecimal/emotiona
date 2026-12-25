@@ -1,0 +1,11 @@
+{
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "name": "chat-scripts",
+  "tags": ["product:emotiona"],
+  "targets": {
+    "test": {
+      "command": "node --test scripts/chat/send.test.ts",
+      "cache": false
+    }
+  }
+}

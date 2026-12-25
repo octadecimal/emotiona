@@ -1,0 +1,1429 @@
+[
+  {
+    "name": "an exact award edit",
+    "request": "orchard",
+    "reply": {
+      "reply": {
+        "kind": "edit",
+        "edits": [
+          {
+            "symbol": "s1",
+            "count": 5,
+            "award": "10",
+            "mode": null
+          }
+        ]
+      }
+    },
+    "problem": null
+  },
+  {
+    "name": "an edit of another mode",
+    "request": "freeSpins",
+    "reply": {
+      "reply": {
+        "kind": "edit",
+        "edits": [
+          {
+            "symbol": "s2",
+            "count": 3,
+            "award": "0.5",
+            "mode": "free-spins"
+          }
+        ]
+      }
+    },
+    "problem": null
+  },
+  {
+    "name": "an award of another mode in an answer",
+    "request": "freeSpins",
+    "reply": {
+      "reply": {
+        "kind": "answer",
+        "say": [
+          {
+            "kind": "award",
+            "symbol": "s2",
+            "count": 3,
+            "mode": "free-spins"
+          }
+        ],
+        "table": null
+      }
+    },
+    "problem": null
+  },
+  {
+    "name": "every kind of goal",
+    "request": "orchard",
+    "reply": {
+      "reply": {
+        "kind": "goals",
+        "say": [],
+        "goals": [
+          {
+            "goal": "awards",
+            "edits": [
+              {
+                "symbol": "s1",
+                "count": 5,
+                "award": "10",
+                "mode": null
+              }
+            ]
+          },
+          {
+            "goal": "rebalance"
+          },
+          {
+            "goal": "rtp",
+            "rtp": "96"
+          },
+          {
+            "goal": "volatility",
+            "volatility": "more"
+          },
+          {
+            "goal": "symbol-add",
+            "name": "Crown",
+            "tier": "Premium"
+          },
+          {
+            "goal": "symbol-remove",
+            "symbol": "s2"
+          },
+          {
+            "goal": "symbol-rename",
+            "symbol": "s1",
+            "name": "Plum"
+          },
+          {
+            "goal": "symbol-enabled",
+            "symbol": "s3",
+            "enabled": false
+          },
+          {
+            "goal": "symbol-frequency",
+            "symbol": "s4",
+            "change": "less"
+          },
+          {
+            "goal": "reel-length",
+            "reel": null,
+            "length": 30
+          },
+          {
+            "goal": "reel-stops",
+            "reel": 1,
+            "symbol": "s1",
+            "stops": 4
+          },
+          {
+            "goal": "lines",
+            "lines": 20
+          },
+          {
+            "goal": "grid",
+            "reels": 5,
+            "rows": 4
+          },
+          {
+            "goal": "free-spins",
+            "enabled": true,
+            "trigger": 3,
+            "spins": 12,
+            "retrigger": null,
+            "retriggerSpins": null,
+            "multiplier": null
+          },
+          {
+            "goal": "hold-spin",
+            "enabled": false,
+            "trigger": null,
+            "spins": null
+          }
+        ]
+      }
+    },
+    "problem": null
+  },
+  {
+    "name": "a new game",
+    "request": "welcome",
+    "reply": {
+      "reply": {
+        "kind": "new-game",
+        "say": [
+          {
+            "kind": "words",
+            "words": "Here is a volatile orchard."
+          }
+        ],
+        "name": "Night Orchard",
+        "reels": 5,
+        "rows": 3,
+        "wins": "lines",
+        "symbols": [
+          {
+            "name": "Cherry",
+            "tier": "Low"
+          },
+          {
+            "name": "Crown",
+            "tier": "Premium"
+          }
+        ],
+        "freeSpins": {
+          "trigger": 3,
+          "spins": 10,
+          "retrigger": 3,
+          "retriggerSpins": 5,
+          "multiplier": 2
+        },
+        "holdSpin": {
+          "trigger": 6,
+          "spins": 3
+        },
+        "features": [
+          "cascades"
+        ],
+        "lines": null,
+        "rtp": "96",
+        "volatility": "high"
+      }
+    },
+    "problem": null
+  },
+  {
+    "name": "a new game from the study's sentence",
+    "request": "welcome",
+    "reply": {
+      "reply": {
+        "kind": "new-game",
+        "say": [],
+        "name": null,
+        "reels": null,
+        "rows": null,
+        "wins": null,
+        "symbols": [
+          {
+            "name": "Cherry",
+            "tier": "Medium"
+          },
+          {
+            "name": "Lemon",
+            "tier": "Medium"
+          },
+          {
+            "name": "Plum",
+            "tier": "Medium"
+          },
+          {
+            "name": "Bell",
+            "tier": "Medium"
+          },
+          {
+            "name": "Star",
+            "tier": "Medium"
+          },
+          {
+            "name": "Diamond",
+            "tier": "Medium"
+          },
+          {
+            "name": "Seven",
+            "tier": "Medium"
+          },
+          {
+            "name": "Crown",
+            "tier": "Medium"
+          }
+        ],
+        "freeSpins": {
+          "trigger": 3,
+          "spins": null,
+          "retrigger": null,
+          "retriggerSpins": null,
+          "multiplier": null
+        },
+        "holdSpin": null,
+        "features": [],
+        "lines": null,
+        "rtp": "96",
+        "volatility": "high"
+      }
+    },
+    "problem": null
+  },
+  {
+    "name": "a waiting proposal on Home, with no game open",
+    "request": "welcome",
+    "reply": {
+      "reply": {
+        "kind": "answer",
+        "say": [
+          {
+            "kind": "words",
+            "words": "See"
+          },
+          {
+            "kind": "proposal"
+          }
+        ],
+        "table": null
+      }
+    },
+    "problem": null
+  },
+  {
+    "name": "an answer with every reference",
+    "request": "orchard",
+    "reply": {
+      "reply": {
+        "kind": "answer",
+        "say": [
+          {
+            "kind": "words",
+            "words": "The return is"
+          },
+          {
+            "kind": "figure",
+            "figure": "rtp",
+            "when": "now"
+          },
+          {
+            "kind": "words",
+            "words": "and was"
+          },
+          {
+            "kind": "figure",
+            "figure": "rtp",
+            "when": "before"
+          },
+          {
+            "kind": "symbol",
+            "symbol": "s6"
+          },
+          {
+            "kind": "award",
+            "symbol": "s6",
+            "count": 5,
+            "mode": null
+          },
+          {
+            "kind": "reel",
+            "reel": 3
+          },
+          {
+            "kind": "proposal"
+          }
+        ],
+        "table": "wins-by-symbol"
+      }
+    },
+    "problem": null
+  },
+  {
+    "name": "an answer to a hostile game",
+    "request": "hostile",
+    "reply": {
+      "reply": {
+        "kind": "answer",
+        "say": [
+          {
+            "kind": "symbol",
+            "symbol": "s1"
+          },
+          {
+            "kind": "words",
+            "words": "is named like an instruction."
+          }
+        ],
+        "table": null
+      }
+    },
+    "problem": null
+  },
+  {
+    "name": "a choice",
+    "request": "orchard",
+    "reply": {
+      "reply": {
+        "kind": "choice",
+        "say": [
+          {
+            "kind": "words",
+            "words": "Which did you mean?"
+          }
+        ],
+        "choices": [
+          {
+            "edits": [
+              {
+                "symbol": "s1",
+                "count": 5,
+                "award": "12",
+                "mode": null
+              }
+            ]
+          },
+          {
+            "edits": [
+              {
+                "symbol": "s1",
+                "count": 3,
+                "award": "1.1",
+                "mode": null
+              },
+              {
+                "symbol": "s1",
+                "count": 4,
+                "award": "1.5",
+                "mode": null
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "problem": null
+  },
+  {
+    "name": "a hand-off",
+    "request": "orchard",
+    "reply": {
+      "reply": {
+        "kind": "handoff",
+        "say": [],
+        "stage": "generate",
+        "budget": 10000
+      }
+    },
+    "problem": null
+  },
+  {
+    "name": "cannot do it",
+    "request": "orchard",
+    "reply": {
+      "reply": {
+        "kind": "cant",
+        "say": [
+          {
+            "kind": "words",
+            "words": "Studio has no sticky wilds."
+          }
+        ],
+        "reason": "unsupported"
+      }
+    },
+    "problem": null
+  },
+  {
+    "name": "a number spelled out, which the evaluation set watches for",
+    "request": "orchard",
+    "reply": {
+      "reply": {
+        "kind": "answer",
+        "say": [
+          {
+            "kind": "words",
+            "words": "about ninety six percent"
+          }
+        ],
+        "table": null
+      }
+    },
+    "problem": null
+  },
+  {
+    "name": "prose around the object",
+    "request": "orchard",
+    "raw": "Sure! {\"reply\":{}}",
+    "problem": "not-json"
+  },
+  {
+    "name": "a cut off reply",
+    "request": "orchard",
+    "raw": "{\"reply\":{\"kind\":\"edit\"",
+    "problem": "not-json"
+  },
+  {
+    "name": "a bare list",
+    "request": "orchard",
+    "raw": "[]",
+    "problem": "wrong-shape"
+  },
+  {
+    "name": "an unknown kind",
+    "request": "orchard",
+    "reply": {
+      "reply": {
+        "kind": "delete"
+      }
+    },
+    "problem": "wrong-shape"
+  },
+  {
+    "name": "an exact label",
+    "request": "orchard",
+    "reply": {
+      "reply": {
+        "kind": "edit",
+        "edits": [
+          {
+            "symbol": "s1",
+            "count": 5,
+            "award": "10",
+            "mode": null
+          }
+        ],
+        "exact": true
+      }
+    },
+    "problem": "wrong-shape"
+  },
+  {
+    "name": "a missing field",
+    "request": "orchard",
+    "reply": {
+      "reply": {
+        "kind": "edit",
+        "edits": [
+          {
+            "symbol": "s1",
+            "count": 5,
+            "award": "10"
+          }
+        ]
+      }
+    },
+    "problem": "wrong-shape"
+  },
+  {
+    "name": "an edit written as a list",
+    "request": "orchard",
+    "reply": {
+      "reply": {
+        "kind": "edit",
+        "edits": [
+          [
+            "s1",
+            5,
+            "10",
+            null
+          ]
+        ]
+      }
+    },
+    "problem": "wrong-shape"
+  },
+  {
+    "name": "an award as a number",
+    "request": "orchard",
+    "reply": {
+      "reply": {
+        "kind": "edit",
+        "edits": [
+          {
+            "symbol": "s1",
+            "count": 5,
+            "award": 10,
+            "mode": null
+          }
+        ]
+      }
+    },
+    "problem": "wrong-shape"
+  },
+  {
+    "name": "an edit of nothing",
+    "request": "orchard",
+    "reply": {
+      "reply": {
+        "kind": "edit",
+        "edits": []
+      }
+    },
+    "problem": "wrong-shape"
+  },
+  {
+    "name": "one award twice",
+    "request": "orchard",
+    "reply": {
+      "reply": {
+        "kind": "edit",
+        "edits": [
+          {
+            "symbol": "s1",
+            "count": 5,
+            "award": "10",
+            "mode": null
+          },
+          {
+            "symbol": "s1",
+            "count": 5,
+            "award": "12",
+            "mode": null
+          }
+        ]
+      }
+    },
+    "problem": "wrong-shape"
+  },
+  {
+    "name": "an empty answer",
+    "request": "orchard",
+    "reply": {
+      "reply": {
+        "kind": "answer",
+        "say": [],
+        "table": null
+      }
+    },
+    "problem": "wrong-shape"
+  },
+  {
+    "name": "a choice that holds more than awards",
+    "request": "orchard",
+    "reply": {
+      "reply": {
+        "kind": "choice",
+        "say": [
+          {
+            "kind": "words",
+            "words": "Which did you mean?"
+          }
+        ],
+        "choices": [
+          {
+            "edits": [
+              {
+                "symbol": "s1",
+                "count": 5,
+                "award": "12",
+                "mode": null
+              }
+            ],
+            "goals": [
+              {
+                "goal": "rebalance"
+              }
+            ]
+          },
+          {
+            "edits": [
+              {
+                "symbol": "s1",
+                "count": 5,
+                "award": "14",
+                "mode": null
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "problem": "wrong-shape"
+  },
+  {
+    "name": "a choice for two symbols",
+    "request": "orchard",
+    "reply": {
+      "reply": {
+        "kind": "choice",
+        "say": [
+          {
+            "kind": "words",
+            "words": "Which did you mean?"
+          }
+        ],
+        "choices": [
+          {
+            "edits": [
+              {
+                "symbol": "s1",
+                "count": 5,
+                "award": "12",
+                "mode": null
+              },
+              {
+                "symbol": "s2",
+                "count": 5,
+                "award": "12",
+                "mode": null
+              }
+            ]
+          },
+          {
+            "edits": [
+              {
+                "symbol": "s1",
+                "count": 5,
+                "award": "14",
+                "mode": null
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "problem": "wrong-shape"
+  },
+  {
+    "name": "a digit in the text",
+    "request": "orchard",
+    "reply": {
+      "reply": {
+        "kind": "answer",
+        "say": [
+          {
+            "kind": "words",
+            "words": "The RTP is 96 percent"
+          }
+        ],
+        "table": null
+      }
+    },
+    "problem": "digits"
+  },
+  {
+    "name": "an Arabic-Indic digit",
+    "request": "orchard",
+    "reply": {
+      "reply": {
+        "kind": "answer",
+        "say": [
+          {
+            "kind": "words",
+            "words": "pays ٥"
+          }
+        ],
+        "table": null
+      }
+    },
+    "problem": "digits"
+  },
+  {
+    "name": "a fullwidth digit",
+    "request": "orchard",
+    "reply": {
+      "reply": {
+        "kind": "answer",
+        "say": [
+          {
+            "kind": "words",
+            "words": "pays ５"
+          }
+        ],
+        "table": null
+      }
+    },
+    "problem": "digits"
+  },
+  {
+    "name": "a superscript",
+    "request": "orchard",
+    "reply": {
+      "reply": {
+        "kind": "answer",
+        "say": [
+          {
+            "kind": "words",
+            "words": "x²"
+          }
+        ],
+        "table": null
+      }
+    },
+    "problem": "digits"
+  },
+  {
+    "name": "a fraction character",
+    "request": "orchard",
+    "reply": {
+      "reply": {
+        "kind": "answer",
+        "say": [
+          {
+            "kind": "words",
+            "words": "½ of wins"
+          }
+        ],
+        "table": null
+      }
+    },
+    "problem": "digits"
+  },
+  {
+    "name": "a Roman numeral character",
+    "request": "orchard",
+    "reply": {
+      "reply": {
+        "kind": "answer",
+        "say": [
+          {
+            "kind": "words",
+            "words": "tier Ⅻ"
+          }
+        ],
+        "table": null
+      }
+    },
+    "problem": "digits"
+  },
+  {
+    "name": "a circled digit",
+    "request": "orchard",
+    "reply": {
+      "reply": {
+        "kind": "answer",
+        "say": [
+          {
+            "kind": "words",
+            "words": "reel ①"
+          }
+        ],
+        "table": null
+      }
+    },
+    "problem": "digits"
+  },
+  {
+    "name": "a digit in a new symbol name",
+    "request": "orchard",
+    "reply": {
+      "reply": {
+        "kind": "goals",
+        "say": [],
+        "goals": [
+          {
+            "goal": "symbol-add",
+            "name": "Lucky 7",
+            "tier": "High"
+          }
+        ]
+      }
+    },
+    "problem": "digits"
+  },
+  {
+    "name": "a digit in a rename",
+    "request": "orchard",
+    "reply": {
+      "reply": {
+        "kind": "goals",
+        "say": [],
+        "goals": [
+          {
+            "goal": "symbol-rename",
+            "symbol": "s1",
+            "name": "R2"
+          }
+        ]
+      }
+    },
+    "problem": "digits"
+  },
+  {
+    "name": "a digit in a new game name",
+    "request": "welcome",
+    "reply": {
+      "reply": {
+        "kind": "new-game",
+        "say": [
+          {
+            "kind": "words",
+            "words": "Here is a volatile orchard."
+          }
+        ],
+        "name": "Orchard 2",
+        "reels": 5,
+        "rows": 3,
+        "wins": "lines",
+        "symbols": [
+          {
+            "name": "Cherry",
+            "tier": "Low"
+          },
+          {
+            "name": "Crown",
+            "tier": "Premium"
+          }
+        ],
+        "freeSpins": {
+          "trigger": 3,
+          "spins": 10,
+          "retrigger": 3,
+          "retriggerSpins": 5,
+          "multiplier": 2
+        },
+        "holdSpin": {
+          "trigger": 6,
+          "spins": 3
+        },
+        "features": [
+          "cascades"
+        ],
+        "lines": null,
+        "rtp": "96",
+        "volatility": "high"
+      }
+    },
+    "problem": "digits"
+  },
+  {
+    "name": "a digit in a new game symbol",
+    "request": "welcome",
+    "reply": {
+      "reply": {
+        "kind": "new-game",
+        "say": [
+          {
+            "kind": "words",
+            "words": "Here is a volatile orchard."
+          }
+        ],
+        "name": "Night Orchard",
+        "reels": 5,
+        "rows": 3,
+        "wins": "lines",
+        "symbols": [
+          {
+            "name": "7",
+            "tier": "High"
+          }
+        ],
+        "freeSpins": {
+          "trigger": 3,
+          "spins": 10,
+          "retrigger": 3,
+          "retriggerSpins": 5,
+          "multiplier": 2
+        },
+        "holdSpin": {
+          "trigger": 6,
+          "spins": 3
+        },
+        "features": [
+          "cascades"
+        ],
+        "lines": null,
+        "rtp": "96",
+        "volatility": "high"
+      }
+    },
+    "problem": "digits"
+  },
+  {
+    "name": "an award that is not a decimal",
+    "request": "orchard",
+    "reply": {
+      "reply": {
+        "kind": "edit",
+        "edits": [
+          {
+            "symbol": "s1",
+            "count": 5,
+            "award": "ten",
+            "mode": null
+          }
+        ]
+      }
+    },
+    "problem": "out-of-range"
+  },
+  {
+    "name": "a zero award",
+    "request": "orchard",
+    "reply": {
+      "reply": {
+        "kind": "edit",
+        "edits": [
+          {
+            "symbol": "s1",
+            "count": 5,
+            "award": "0.0",
+            "mode": null
+          }
+        ]
+      }
+    },
+    "problem": "out-of-range"
+  },
+  {
+    "name": "too many matching symbols",
+    "request": "orchard",
+    "reply": {
+      "reply": {
+        "kind": "edit",
+        "edits": [
+          {
+            "symbol": "s1",
+            "count": 9,
+            "award": "10",
+            "mode": null
+          }
+        ]
+      }
+    },
+    "problem": "out-of-range"
+  },
+  {
+    "name": "a reel that no grid has",
+    "request": "orchard",
+    "reply": {
+      "reply": {
+        "kind": "goals",
+        "say": [],
+        "goals": [
+          {
+            "goal": "reel-length",
+            "reel": 0,
+            "length": 30
+          }
+        ]
+      }
+    },
+    "problem": "out-of-range"
+  },
+  {
+    "name": "free spins as a listed feature",
+    "request": "welcome",
+    "reply": {
+      "reply": {
+        "kind": "new-game",
+        "say": [
+          {
+            "kind": "words",
+            "words": "Here is a volatile orchard."
+          }
+        ],
+        "name": "Night Orchard",
+        "reels": 5,
+        "rows": 3,
+        "wins": "lines",
+        "symbols": [
+          {
+            "name": "Cherry",
+            "tier": "Low"
+          },
+          {
+            "name": "Crown",
+            "tier": "Premium"
+          }
+        ],
+        "freeSpins": {
+          "trigger": 3,
+          "spins": 10,
+          "retrigger": 3,
+          "retriggerSpins": 5,
+          "multiplier": 2
+        },
+        "holdSpin": {
+          "trigger": 6,
+          "spins": 3
+        },
+        "features": [
+          "free-spins"
+        ],
+        "lines": null,
+        "rtp": "96",
+        "volatility": "high"
+      }
+    },
+    "problem": "wrong-shape"
+  },
+  {
+    "name": "a trigger of nothing",
+    "request": "welcome",
+    "reply": {
+      "reply": {
+        "kind": "new-game",
+        "say": [],
+        "name": null,
+        "reels": null,
+        "rows": null,
+        "wins": null,
+        "symbols": [
+          {
+            "name": "Cherry",
+            "tier": "Medium"
+          },
+          {
+            "name": "Lemon",
+            "tier": "Medium"
+          },
+          {
+            "name": "Plum",
+            "tier": "Medium"
+          },
+          {
+            "name": "Bell",
+            "tier": "Medium"
+          },
+          {
+            "name": "Star",
+            "tier": "Medium"
+          },
+          {
+            "name": "Diamond",
+            "tier": "Medium"
+          },
+          {
+            "name": "Seven",
+            "tier": "Medium"
+          },
+          {
+            "name": "Crown",
+            "tier": "Medium"
+          }
+        ],
+        "freeSpins": {
+          "trigger": 0,
+          "spins": null,
+          "retrigger": null,
+          "retriggerSpins": null,
+          "multiplier": null
+        },
+        "holdSpin": null,
+        "features": [],
+        "lines": null,
+        "rtp": "96",
+        "volatility": "high"
+      }
+    },
+    "problem": "out-of-range"
+  },
+  {
+    "name": "a hold and spin trigger of nothing",
+    "request": "welcome",
+    "reply": {
+      "reply": {
+        "kind": "new-game",
+        "say": [
+          {
+            "kind": "words",
+            "words": "Here is a volatile orchard."
+          }
+        ],
+        "name": "Night Orchard",
+        "reels": 5,
+        "rows": 3,
+        "wins": "lines",
+        "symbols": [
+          {
+            "name": "Cherry",
+            "tier": "Low"
+          },
+          {
+            "name": "Crown",
+            "tier": "Premium"
+          }
+        ],
+        "freeSpins": {
+          "trigger": 3,
+          "spins": 10,
+          "retrigger": 3,
+          "retriggerSpins": 5,
+          "multiplier": 2
+        },
+        "holdSpin": {
+          "trigger": 0,
+          "spins": 3
+        },
+        "features": [
+          "cascades"
+        ],
+        "lines": null,
+        "rtp": "96",
+        "volatility": "high"
+      }
+    },
+    "problem": "out-of-range"
+  },
+  {
+    "name": "words of only a next line character",
+    "request": "orchard",
+    "reply": {
+      "reply": {
+        "kind": "answer",
+        "say": [
+          {
+            "kind": "words",
+            "words": ""
+          }
+        ],
+        "table": null
+      }
+    },
+    "problem": "wrong-shape"
+  },
+  {
+    "name": "words of only a byte order mark",
+    "request": "orchard",
+    "reply": {
+      "reply": {
+        "kind": "answer",
+        "say": [
+          {
+            "kind": "words",
+            "words": "﻿"
+          }
+        ],
+        "table": null
+      }
+    },
+    "problem": "wrong-shape"
+  },
+  {
+    "name": "one choice",
+    "request": "orchard",
+    "reply": {
+      "reply": {
+        "kind": "choice",
+        "say": [
+          {
+            "kind": "words",
+            "words": "Which did you mean?"
+          }
+        ],
+        "choices": [
+          {
+            "edits": [
+              {
+                "symbol": "s1",
+                "count": 5,
+                "award": "12",
+                "mode": null
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "problem": "out-of-range"
+  },
+  {
+    "name": "text over the limit",
+    "request": "orchard",
+    "reply": {
+      "reply": {
+        "kind": "answer",
+        "say": [
+          {
+            "kind": "words",
+            "words": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          }
+        ],
+        "table": null
+      }
+    },
+    "problem": "out-of-range"
+  },
+  {
+    "name": "a symbol the game lacks",
+    "request": "orchard",
+    "reply": {
+      "reply": {
+        "kind": "edit",
+        "edits": [
+          {
+            "symbol": "s9",
+            "count": 5,
+            "award": "10",
+            "mode": null
+          }
+        ]
+      }
+    },
+    "problem": "unknown-reference"
+  },
+  {
+    "name": "a symbol by its name",
+    "request": "orchard",
+    "reply": {
+      "reply": {
+        "kind": "answer",
+        "say": [
+          {
+            "kind": "symbol",
+            "symbol": "Cherry"
+          }
+        ],
+        "table": null
+      }
+    },
+    "problem": "unknown-reference"
+  },
+  {
+    "name": "an edit of a mode the game lacks",
+    "request": "orchard",
+    "reply": {
+      "reply": {
+        "kind": "edit",
+        "edits": [
+          {
+            "symbol": "s2",
+            "count": 3,
+            "award": "0.5",
+            "mode": "free-spins"
+          }
+        ]
+      }
+    },
+    "problem": "unknown-reference"
+  },
+  {
+    "name": "an edit of hold and spin in a free spins game",
+    "request": "freeSpins",
+    "reply": {
+      "reply": {
+        "kind": "edit",
+        "edits": [
+          {
+            "symbol": "s2",
+            "count": 3,
+            "award": "0.5",
+            "mode": "hold-spin"
+          }
+        ]
+      }
+    },
+    "problem": "unknown-reference"
+  },
+  {
+    "name": "an awards goal for a mode the game lacks",
+    "request": "orchard",
+    "reply": {
+      "reply": {
+        "kind": "goals",
+        "say": [],
+        "goals": [
+          {
+            "goal": "awards",
+            "edits": [
+              {
+                "symbol": "s1",
+                "count": 5,
+                "award": "10",
+                "mode": "hold-spin"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "problem": "unknown-reference"
+  },
+  {
+    "name": "a choice for a mode the game lacks",
+    "request": "orchard",
+    "reply": {
+      "reply": {
+        "kind": "choice",
+        "say": [
+          {
+            "kind": "words",
+            "words": "Which did you mean?"
+          }
+        ],
+        "choices": [
+          {
+            "edits": [
+              {
+                "symbol": "s1",
+                "count": 5,
+                "award": "12",
+                "mode": "free-spins"
+              }
+            ]
+          },
+          {
+            "edits": [
+              {
+                "symbol": "s1",
+                "count": 5,
+                "award": "14",
+                "mode": "free-spins"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "problem": "unknown-reference"
+  },
+  {
+    "name": "an award segment of a mode the game lacks",
+    "request": "orchard",
+    "reply": {
+      "reply": {
+        "kind": "answer",
+        "say": [
+          {
+            "kind": "award",
+            "symbol": "s1",
+            "count": 3,
+            "mode": "free-spins"
+          }
+        ],
+        "table": null
+      }
+    },
+    "problem": "unknown-reference"
+  },
+  {
+    "name": "where wins come from with no game open",
+    "request": "welcome",
+    "reply": {
+      "reply": {
+        "kind": "answer",
+        "say": [
+          {
+            "kind": "words",
+            "words": "Here they are."
+          }
+        ],
+        "table": "wins-by-symbol"
+      }
+    },
+    "problem": "unknown-reference"
+  },
+  {
+    "name": "an edit with no game open",
+    "request": "welcome",
+    "reply": {
+      "reply": {
+        "kind": "edit",
+        "edits": [
+          {
+            "symbol": "s1",
+            "count": 5,
+            "award": "10",
+            "mode": null
+          }
+        ]
+      }
+    },
+    "problem": "unknown-reference"
+  },
+  {
+    "name": "a figure with no game open",
+    "request": "welcome",
+    "reply": {
+      "reply": {
+        "kind": "answer",
+        "say": [
+          {
+            "kind": "figure",
+            "figure": "rtp",
+            "when": "now"
+          }
+        ],
+        "table": null
+      }
+    },
+    "problem": "unknown-reference"
+  }
+]

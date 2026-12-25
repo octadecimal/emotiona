@@ -1,4 +1,4 @@
-use emotiona_api::{Auth, AuthError, Config, default_run_limit};
+use emotiona_api::{Auth, AuthError, ChatConfig, Config, default_run_limit};
 use emotiona_contract::compute::{ComputePool, MAX_COMPUTE_THREADS, default_compute_threads};
 use std::{
     env,
@@ -153,6 +153,32 @@ fn configured_drain(value: Result<String, env::VarError>) -> io::Result<Duration
         .map(|seconds| Duration::from_secs(seconds.into()))
 }
 
+/// The chat's two test settings. `EMOTIONA_CHAT_ACCESS=everyone` offers it to
+/// every account, and `EMOTIONA_CHAT_SOURCE=recorded` answers from recorded
+/// replies. Both are for tests and local previews: the service starts with
+/// neither a configured release nor a public listener.
+fn configured_chat(
+    access: Option<OsString>,
+    source: Option<OsString>,
+    release_configured: bool,
+    address: SocketAddr,
+) -> io::Result<ChatConfig> {
+    let setting = |name, value: Option<OsString>, expected: &str| match value {
+        None => Ok(false),
+        Some(value) if value == expected && !release_configured && address.ip().is_loopback() => {
+            Ok(true)
+        }
+        Some(_) => Err(invalid(
+            name,
+            format!("expected {expected}, on a loopback listener with no EMOTIONA_RELEASE"),
+        )),
+    };
+    let mut chat = ChatConfig::default();
+    chat.open_to_members = setting("EMOTIONA_CHAT_ACCESS", access, "everyone")?;
+    chat.recorded = setting("EMOTIONA_CHAT_SOURCE", source, "recorded")?;
+    Ok(chat)
+}
+
 type Signal = Pin<Box<dyn Future<Output = ()> + Send>>;
 
 /// Resolves on SIGTERM or Ctrl-C (Ctrl-C only where there is no SIGTERM).
@@ -204,6 +230,13 @@ async fn run() -> io::Result<bool> {
         }
     };
 
+    let chat = configured_chat(
+        env::var_os("EMOTIONA_CHAT_ACCESS"),
+        env::var_os("EMOTIONA_CHAT_SOURCE"),
+        env::var_os("EMOTIONA_RELEASE").is_some(),
+        address,
+    )?;
+
     let auth = Auth::open(&data_dir).map_err(io::Error::other)?;
     let run_limit = Arc::new(Semaphore::new(max_runs as usize));
     let listener = TcpListener::bind(address).await?;
@@ -222,6 +255,7 @@ async fn run() -> io::Result<bool> {
     config.run_limit = run_limit;
     config.generation_stub = generation_stub;
     config.compute_pool = Some(Arc::new(compute_pool));
+    config.chat = chat;
     emotiona_api::serve(listener, config, signal, drain).await
 }
 
@@ -544,6 +578,52 @@ mod tests {
             invalid(
                 configured_drain(Ok(value.into())).unwrap_err(),
                 "EMOTIONA_DRAIN_SECONDS",
+            );
+        }
+    }
+
+    #[test]
+    fn chat_settings_open_it_for_tests_and_local_previews_only() {
+        let local: SocketAddr = "127.0.0.1:8080".parse().unwrap();
+        let public: SocketAddr = "0.0.0.0:8080".parse().unwrap();
+        let chat = configured_chat(None, None, true, public).unwrap();
+        assert!(!chat.open_to_members && !chat.recorded);
+        let chat = configured_chat(
+            Some("everyone".into()),
+            Some("recorded".into()),
+            false,
+            local,
+        )
+        .unwrap();
+        assert!(chat.open_to_members && chat.recorded);
+
+        for (name, access, source) in [
+            ("EMOTIONA_CHAT_ACCESS", Some("everyone"), None),
+            ("EMOTIONA_CHAT_SOURCE", None, Some("recorded")),
+        ] {
+            let access = access.map(OsString::from);
+            let source = source.map(OsString::from);
+            for (release, address) in [(true, local), (false, public)] {
+                invalid(
+                    configured_chat(access.clone(), source.clone(), release, address).unwrap_err(),
+                    name,
+                );
+            }
+        }
+        for (name, access, source) in [
+            ("EMOTIONA_CHAT_ACCESS", Some(""), None),
+            ("EMOTIONA_CHAT_ACCESS", Some("root"), None),
+            ("EMOTIONA_CHAT_SOURCE", None, Some("openrouter")),
+        ] {
+            invalid(
+                configured_chat(
+                    access.map(OsString::from),
+                    source.map(OsString::from),
+                    false,
+                    local,
+                )
+                .unwrap_err(),
+                name,
             );
         }
     }

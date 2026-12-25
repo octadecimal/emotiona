@@ -1,0 +1,103 @@
+{
+  "anyOf": [
+    {
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "integer",
+          "enum": [1]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["reply"]
+        },
+        "source": {
+          "type": "string",
+          "enum": ["subscription", "openrouter", "recorded"]
+        },
+        "reply": {
+          "type": "string"
+        },
+        "model": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "cost": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": ["version", "status", "source", "reply", "model", "cost"],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "integer",
+          "enum": [1]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["error"]
+        },
+        "error": {
+          "type": "string",
+          "enum": [
+            "invalid-request",
+            "message-too-long",
+            "too-large",
+            "not-offered",
+            "rate-limited",
+            "already-answering",
+            "server-busy",
+            "timed-out",
+            "restarting",
+            "reply-too-large",
+            "off",
+            "busy",
+            "slow",
+            "failed",
+            "out-of-quota",
+            "too-old",
+            "untested-version",
+            "not-connected",
+            "key-rejected",
+            "no-credit",
+            "daily-limit",
+            "no-private-provider",
+            "format-unsupported",
+            "model-busy",
+            "model-gone",
+            "no-free-model",
+            "outage"
+          ]
+        },
+        "resetsAt": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": ["version", "status", "error", "resetsAt"],
+      "additionalProperties": false
+    }
+  ]
+}
