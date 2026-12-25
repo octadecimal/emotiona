@@ -206,7 +206,7 @@ async function readMathHash(page: Page) {
   await openGameView(page, "Features");
   const hash = page.getByLabel("Math hash");
   await expect(hash).toHaveText(/^[a-f0-9]{64}$/u);
-  return hash.textContent();
+  return (await hash.textContent()) ?? "";
 }
 
 /** Opens the stage inspector, whose phone sheet takes the inspector's title. */

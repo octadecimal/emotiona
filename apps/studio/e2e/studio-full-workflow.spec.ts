@@ -141,7 +141,7 @@ test("fits, forks, resumes, sweeps and exports the original feature run", async 
   await closePhonePanelSheet(page);
   const hash = page.getByLabel("Math hash");
   await expect(hash).toHaveText(/^[a-f0-9]{64}$/u);
-  const originalHash = await hash.textContent();
+  const originalHash = (await hash.textContent()) ?? "";
   await page
     .getByRole("tablist", { name: "Feature views" })
     .getByRole("tab", { name: "Test", exact: true })
