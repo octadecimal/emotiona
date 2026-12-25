@@ -16,6 +16,7 @@ import {
   optimizeActions,
   optimizeActionState,
 } from "../fit/optimize-action-state";
+import { targetsEvidence } from "../targets/evidence";
 import { LiveMix } from "../targets/live-mix-view";
 import { TargetTools } from "../targets/tools";
 import { FeasibilityChip } from "../targets/feasibility-chip";
@@ -65,6 +66,8 @@ import { LinesPreview, SymbolsLibrary } from "../editor/symbols-library";
 
 const symbolsEditor = {
   requires: ["lines-symbols"],
+  // Decoding rejects a game that does not resolve, so a commit is the proof.
+  evidence: () => ({ done: true, detail: "Done: the game is valid" }),
   View: onDemand(async () => {
     await import("../editor/game-sections.css");
     return SymbolsLibrary;
@@ -127,6 +130,7 @@ const symbolsEditor = {
 
 const targetsEditor = {
   requires: ["lines-targets"],
+  evidence: targetsEvidence,
   View: LiveMix,
   actionState: feasibilityRecord,
   heading: (draft) => ({

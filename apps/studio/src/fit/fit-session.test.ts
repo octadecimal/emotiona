@@ -326,6 +326,8 @@ it("can adopt either equal-return candidate by hash, then undo the exact prior d
   expect(ready.comparison.report.ranked.map((row) => row.snapshotHash)).toEqual(
     report.ranked.map((row) => row.snapshotHash),
   );
+  const applied: LinesDraft[] = [];
+  expect(fit.appliedDrafts.get()).toEqual(applied);
   for (const [expected, strip] of [
     [candidate, changed],
     [second, changedAgain],
@@ -353,6 +355,9 @@ it("can adopt either equal-return candidate by hash, then undo the exact prior d
       "Opened draft",
       "Apply candidate fit",
     ]);
+    applied.push(draft.revision.get().value);
+    // Undo keeps them, so a stage mark can recognize any applied candidate.
+    expect(fit.appliedDrafts.get()).toEqual(applied);
     expect(draft.revision.get().value).toEqual({
       ...original,
       strips: [strip, ...original.strips.slice(1)],

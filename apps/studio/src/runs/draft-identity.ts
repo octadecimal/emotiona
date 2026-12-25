@@ -94,6 +94,20 @@ export function readRunDraft(input: unknown): RunDraftIdentity | null {
   }
 }
 
+/**
+ * Drafts with the same key have the same identity, and a key costs far less.
+ * Names, the theme and feature targets are absent from both.
+ */
+export function runDraftKey(value: LinesDraft): string {
+  const { mix, wager } = resolveActiveTargets(value);
+  const plan = JSON.stringify(
+    { ...mix, roundTargets: undefined },
+    (_key, part: unknown) =>
+      typeof part === "bigint" ? part.toString() : part,
+  );
+  return `${linesAuthoringJson(value)}\n${wager}\n${plan}`;
+}
+
 export async function currentRunDraft(
   value: LinesDraft,
 ): Promise<RunDraftIdentity> {

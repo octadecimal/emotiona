@@ -842,6 +842,66 @@ test("locks Analyze and Export result-only sections without a result, keeps Para
   ).toBeVisible();
 });
 
+test("says what each stage mark means in the rail and the phone bar", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Start 5×3 Lines" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Overview", level: 1 }),
+  ).toBeVisible();
+  const stages = page.getByRole("navigation", { name: "Studio stages" });
+  const stage = (name: string) =>
+    stages.getByRole("button", { name, exact: true });
+  await expect(stage("Targets")).toHaveAccessibleDescription("");
+  await expect(stage("Optimize")).toHaveAccessibleDescription("Optional");
+  await openStage(page, "Generate");
+  const game = "Done: the game is valid";
+  const optimize = "Optional: no candidate applied in this session";
+  await expect(stage("Game")).toHaveAccessibleDescription(game);
+  await expect(stage("Optimize")).toHaveAccessibleDescription(optimize);
+  await expect(stage("Generate")).toHaveAccessibleDescription("");
+  await expect(stage("Analyze")).toHaveAccessibleDescription(
+    "Generate or select a result first",
+  );
+
+  if (isPhoneViewport(page)) {
+    // The badge sits at the icon's upper right, clear of the label.
+    for (const [name, kind] of [
+      ["Game", "done"],
+      ["Optimize", "dash"],
+    ] as const) {
+      const badge = await stage(name)
+        .locator(`.studio-shell-bnav-mark.is-${kind}`)
+        .boundingBox();
+      const label = await stage(name)
+        .locator(".studio-shell-bnav-label")
+        .boundingBox();
+      expect(badge).toMatchObject({ width: 14, height: 14 });
+      expect(badge!.y + badge!.height).toBeLessThanOrEqual(label!.y);
+    }
+    await expect(
+      stage("Generate").locator(".studio-shell-bnav-mark"),
+    ).toHaveCount(0);
+    await expect(stage("Optimize")).toHaveText("Optimize");
+    return;
+  }
+
+  await expect(stage("Optimize")).toContainText("optional");
+  const tip = page.getByRole("tooltip");
+  await stage("Targets").focus();
+  await page.keyboard.press("Shift+Tab");
+  await expect(stage("Game")).toBeFocused();
+  await expect(tip).toHaveText(game);
+  await page.getByRole("button", { name: "Collapse rail" }).click();
+  await expect(stage("Optimize")).not.toContainText("optional");
+  await expect(stage("Optimize")).toHaveAccessibleDescription(optimize);
+  await stage("Targets").focus();
+  await page.keyboard.press("Tab");
+  await expect(stage("Optimize")).toBeFocused();
+  await expect(tip).toHaveText(`Optimize${optimize}G3`);
+});
+
 test("waits for a stored generation run to settle on a slow connection before locking Analyze or Export", async ({
   page,
 }) => {

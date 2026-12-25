@@ -80,6 +80,18 @@ export function contributionColor(feature: boolean) {
 
 type Summary = ReturnType<typeof featureContributionSummary>;
 
+/** Why a feature target cannot hold, for this panel and the Targets stage mark. */
+export function featureTargetProblems(
+  features: ReturnType<typeof targetFeatures>,
+  summary: Summary,
+  total: AllocationFraction | null,
+) {
+  return {
+    over: total !== null && lessThan(total, summary.freeSpins),
+    orphan: features.length === 0 && summary.targeted,
+  };
+}
+
 export function FeatureContributions({
   features,
   summary,
@@ -116,7 +128,7 @@ export function FeatureContributions({
   const noFeatures = features.length === 0;
   const bonus = summary.freeSpins;
   const share = summary.shareSet ? bonus : null;
-  const over = total !== null && lessThan(total, bonus);
+  const { over, orphan } = featureTargetProblems(features, summary, total);
   const taken = summary.shareSet && bonus.numerator > 0n;
   const width = (part: AllocationFraction | null) =>
     total && total.numerator > 0n && part
@@ -241,7 +253,7 @@ export function FeatureContributions({
           <h2 className="ui-heading" id={title}>
             Feature contributions
           </h2>
-          {total && !over && !(noFeatures && summary.targeted) && (
+          {total && !over && !orphan && (
             <span className="ui-chip studio-payout-status">
               <StrokeIcon size={14}>
                 <path d="M5 12.5l4.5 4.5L19 7.5" />
@@ -257,7 +269,7 @@ export function FeatureContributions({
             raise the overall RTP.
           </p>
         )}
-        {noFeatures && summary.targeted && (
+        {orphan && (
           <div className="studio-feature-orphan">
             <p className="studio-mix-feedback bad" role="status">
               This game has no features. Add a feature to check the saved

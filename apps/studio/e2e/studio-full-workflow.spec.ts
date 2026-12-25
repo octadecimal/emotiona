@@ -1,4 +1,4 @@
-import { openFeatureContributions } from "./targets-controls";
+import { openFeatureContributions, openTargetShape } from "./targets-controls";
 import { expect, test, type Page } from "@playwright/test";
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
@@ -14,6 +14,7 @@ import {
   openStage,
   saveDraft,
   selectSweepSetting,
+  undoDraft,
   utilityPanel,
 } from "./studio-panels";
 import { openTourPopover } from "./tour-steps";
@@ -419,4 +420,136 @@ test("fits, forks, resumes, sweeps and exports the original feature run", async 
   ).toBeVisible();
   await button(page, "Features").click();
   await expect(hash).toHaveText(originalHash);
+});
+
+test("marks each stage with what the open game can prove", async ({
+  page,
+}, info) => {
+  test.setTimeout(120_000);
+  const stage = (name: string) =>
+    page
+      .getByRole("navigation", { name: "Studio stages" })
+      .getByRole("button", { name, exact: true });
+  const says = async (marks: Readonly<Record<string, string>>) => {
+    for (const [name, text] of Object.entries(marks))
+      await expect(stage(name)).toHaveAccessibleDescription(text);
+  };
+  const gameDone = "Done: the game is valid";
+  const targetsDone = "Done: the payout mix adds up";
+  const applied = "Done: candidate applied";
+  const matches = "Done: the result matches this game";
+  const notApplied = "Optional: no candidate applied in this session";
+  const locked = "Generate or select a result first";
+
+  await page.goto("/studio/1");
+  await page
+    .getByLabel("Username")
+    .fill(
+      info.project.name === "desktop" ? "workflow-desktop" : "workflow-phone",
+    );
+  await page.getByLabel("Password").fill("test");
+  await button(page, "Sign in").click();
+  await button(page, "Quick start").click();
+  await expectStageLoaded(page);
+  // Quick start opens on Targets, which passes Game and nothing else.
+  await says({ Game: gameDone, Targets: "" });
+  await says({ Optimize: "Optional", Generate: "" });
+  await says({ Analyze: locked, Export: locked });
+
+  await openStage(page, "Generate");
+  await says({ Game: gameDone, Targets: targetsDone, Optimize: notApplied });
+
+  await openStage(page, "Optimize");
+  await says({ Optimize: "Optional", Generate: "" });
+  if (isPhoneViewport(page))
+    await page.locator('[data-tour="optimize-priorities-trigger"]').click();
+  await page.getByRole("radio", { name: "Step search" }).click();
+  await page.getByLabel("Step search scope").selectOption("arrangement");
+  await closePhonePanelSheet(page);
+  await page.locator('[data-tour="optimize-run"]').click();
+  const candidate = page
+    .locator('[data-tour="optimize-candidates"] button.studio-fit-row-trigger')
+    .first();
+  await expect(candidate).toBeVisible({ timeout: 30_000 });
+  if (isPhoneViewport(page)) await candidate.click();
+  await page.locator('[data-tour="optimize-apply"]').click();
+  await confirmCandidatePayoutWarning(page);
+  await closePhonePanelSheet(page);
+
+  // From here on, no frame may call the run unconfirmed or another game's.
+  await page.evaluate(() => {
+    const heard: string[] = [];
+    Object.assign(window, { heard });
+    new MutationObserver((changes) => {
+      for (const { target } of changes)
+        if (target instanceof HTMLElement && target.dataset.stage)
+          heard.push(target.getAttribute("aria-description") ?? "");
+    }).observe(document.body, {
+      subtree: true,
+      attributeFilter: ["aria-description"],
+    });
+  });
+  await openStage(page, "Generate");
+  await says({ Game: gameDone, Targets: targetsDone, Optimize: applied });
+  const start = button(page, "Start search");
+  if (!(await start.isVisible())) await button(page, "Budget").first().click();
+  const submitted = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === jobs &&
+      response.request().method() === "POST",
+  );
+  await start.click();
+  const { id } = (await (await submitted).json()) as { id: string };
+  await closePhonePanelSheet(page);
+  const result = page
+    .getByRole("region", { name: "Saved results" })
+    .locator(`li[data-run-id="${id}"] button`)
+    .first();
+  await expect(result).toBeVisible({ timeout: 60_000 });
+  if ((await result.getAttribute("aria-pressed")) !== "true")
+    await result.click();
+  await expect(result).toHaveAttribute("aria-pressed", "true");
+  await says({ Generate: "" });
+  await openStage(page, "Game");
+  await says({ Generate: matches, Analyze: "", Export: "" });
+  await saveDraft(page);
+  await says({ Optimize: applied, Generate: matches });
+
+  await openStage(page, "Targets");
+  await (
+    await openTargetShape(page)
+  )
+    .getByRole("group", { name: "Volatility profiles" })
+    .getByRole("button", { name: /^High/u })
+    .click();
+  await closePhonePanelSheet(page);
+  await says({
+    Game: gameDone,
+    Optimize: "Optional: changed after a candidate was applied",
+    Generate: "Not done: the game, targets or wager changed after this result",
+  });
+  await undoDraft(page);
+  await says({ Optimize: applied, Generate: matches });
+  const heard = await page.evaluate(
+    () => (window as unknown as { heard: string[] }).heard,
+  );
+  expect(heard).toContain(matches);
+  expect(heard.filter((text) => /confirm|another|linked/u.test(text))).toEqual(
+    [],
+  );
+
+  // A reopened game remembers no Apply, but its result still passes each stage.
+  // Save the undone draft first, or the reload can reopen the edited one.
+  await saveDraft(page);
+  await page.reload();
+  await says({ Game: gameDone, Optimize: notApplied, Generate: matches });
+
+  await page.goto("/studio/1");
+  await button(page, "Start 5×3 Lines").click();
+  await expectStageLoaded(page);
+  await saveDraft(page);
+  await page.reload();
+  await expectStageLoaded(page);
+  await says({ Game: "", Targets: "", Optimize: "Optional", Generate: "" });
+  await says({ Analyze: locked, Export: locked });
 });
