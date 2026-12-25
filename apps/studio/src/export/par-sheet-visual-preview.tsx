@@ -59,13 +59,8 @@ function VisualKit({ visuals }: { readonly visuals: ParSheetVisuals }) {
     [assets],
   );
   // Likewise the frame and default fit: a frozen run keeps its own.
-  const symbolTheme = useMemo(
-    () => ({
-      frame: themeKit.symbolFrame,
-      fit: themeKit.defaultArtworkFit,
-    }),
-    [themeKit],
-  );
+  const { symbolFrame: frame, defaultArtworkFit: fit } = themeKit;
+  const symbolTheme = useMemo(() => ({ frame, fit }), [frame, fit]);
   return (
     <SymbolAssetResolverContext value={resolve}>
       <SymbolThemeContext value={symbolTheme}>

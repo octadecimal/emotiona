@@ -17,6 +17,7 @@ import type { LinesDraft } from "../model/lines-draft";
 import type { Stage, StageActions } from "../model/registry";
 import { exportChrome } from "../model/export-view";
 import { StrokeIcon } from "../stage-kit/icons";
+import { StatusIcon } from "../stage-kit/status-row";
 import { useStudioSavedGameId } from "../stage-kit/saved-game-id";
 import { formatWagerModeBadge } from "../model/wager-modes";
 import { Skeleton } from "../stage-kit/skeleton";
@@ -53,6 +54,12 @@ const parSheetSections = [
   "Modes & Reels",
   "Paytable & Rules",
   "Contributions & Tail",
+] as const;
+
+const downloadFormats = [
+  ["markdown", "Markdown", "md"],
+  ["csv", "CSV", "csv"],
+  ["html", "HTML", "html"],
 ] as const;
 
 type ParSheetSection = (typeof parSheetSections)[number];
@@ -445,7 +452,7 @@ function ParSheetViewBody({
           }
           if (!controller.signal.aborted) {
             setActionStatus({
-              message: "Print dialog opened for verified PAR sheet.",
+              message: "Print dialog opened.",
               failed: false,
             });
           }
@@ -453,7 +460,7 @@ function ParSheetViewBody({
           await copyParSheetMarkdown(target, options, controller.signal);
           if (!controller.signal.aborted) {
             setActionStatus({
-              message: "Verified Markdown copied to clipboard.",
+              message: "Markdown copied to clipboard.",
               failed: false,
             });
           }
@@ -467,7 +474,7 @@ function ParSheetViewBody({
           );
           if (!controller.signal.aborted) {
             setActionStatus({
-              message: `Verified download started (${filename}).`,
+              message: `Download started (${filename}).`,
               failed: false,
             });
           }
@@ -718,13 +725,17 @@ function ParSheetViewBody({
                 {options.includeVisualKit && (
                   <VisualKitPreview visuals={loadState.sheet.visuals} />
                 )}
-                <SummaryMathSection sheet={loadState.sheet} />
+                <SummaryMathSection
+                  sheet={loadState.sheet}
+                  includeLedger={options.includePayoutLedger}
+                />
               </div>
             )}
             {section === "Modes & Reels" && activeMode && (
               <ModesReelsSection
                 sheet={loadState.sheet}
                 activeMode={activeMode}
+                includeStrips={options.includeReelStrips}
                 onSelectMode={setSelectedModeId}
               />
             )}
@@ -818,10 +829,62 @@ function ModePills({
   );
 }
 
-function SummaryMathSection({ sheet }: { readonly sheet: ParSheet }) {
+const verdicts = {
+  verified: { word: "Verified", status: "passed" },
+  development: { word: "Development", status: "attention" },
+  blocked: { word: "Blocked", status: "failed" },
+} as const;
+
+/** A panel of figures: its title and evidence, the figures, then what they lack. */
+function ParPanel({
+  title,
+  evidence,
+  notes = [],
+  children,
+}: {
+  readonly title: string;
+  readonly evidence?: ReactNode;
+  readonly notes?: readonly (string | false)[];
+  readonly children: ReactNode;
+}) {
+  const titleId = useId();
+  const lines = notes.filter((note): note is string => Boolean(note));
+  return (
+    <section className="ui-panel studio-par-panel" aria-labelledby={titleId}>
+      <div className="ui-panel-header studio-par-panel-header">
+        <h3 id={titleId} className="ui-heading">
+          {title}
+        </h3>
+        {evidence}
+      </div>
+      {children}
+      {lines.length > 0 && (
+        <div className="ui-panel-footer">
+          {lines.map((line) => (
+            <p key={line}>{line}</p>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
+/** Where the appendix checkboxes are, as a panel footer words it. */
+function appendixPlace(phone: boolean): string {
+  return phone ? "in Export & Print" : "in the inspector";
+}
+
+function SummaryMathSection({
+  sheet,
+  includeLedger,
+}: {
+  readonly sheet: ParSheet;
+  readonly includeLedger: boolean;
+}) {
   const phone = usePhoneLayout();
   const distributions = activeDistributions(sheet);
   const primary = primaryDistribution(sheet);
+  const { verification } = sheet;
   const ledgerSource =
     sheet.finalPool?.payoutLedger ??
     sheet.planned?.payoutLedger ??
@@ -854,80 +917,152 @@ function SummaryMathSection({ sheet }: { readonly sheet: ParSheet }) {
         </div>
       </dl>
 
-      {distributions.length > 0 ? (
-        <div className="studio-par-table-wrap">
-          <table className="studio-par-table studio-par-metrics">
-            <thead>
-              <tr>
-                <th scope="col">Metric</th>
-                {distributions.map((dist) => (
-                  <th key={dist.id} scope="col" className="num">
-                    {dist.label}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                <th scope="row">Coverage</th>
-                {distributions.map((dist) => (
-                  <td key={dist.id} className="num" data-distribution={dist.id}>
-                    {formatParPercent(dist.summary.coverage)}
-                  </td>
-                ))}
-              </tr>
-              <tr>
-                <th scope="row">RTP</th>
-                {distributions.map((dist) => (
-                  <td key={dist.id} className="num" data-distribution={dist.id}>
-                    {formatParPercent(dist.summary.rtp, 4)}
-                  </td>
-                ))}
-              </tr>
-              <tr>
-                <th scope="row">Hit rate</th>
-                {distributions.map((dist) => (
-                  <td key={dist.id} className="num" data-distribution={dist.id}>
-                    {formatParPercent(dist.summary.hitRate)}
-                  </td>
-                ))}
-              </tr>
-              <tr>
-                <th scope="row">Std. deviation</th>
-                {distributions.map((dist) => (
-                  <td key={dist.id} className="num" data-distribution={dist.id}>
-                    {formatParDecimal(dist.summary.standardDeviation, 4)}
-                  </td>
-                ))}
-              </tr>
-              <tr>
-                <th scope="row">Volatility index (95%)</th>
-                {distributions.map((dist) => (
-                  <td key={dist.id} className="num" data-distribution={dist.id}>
-                    {formatParDecimal(dist.summary.volatilityIndex, 4)}
-                  </td>
-                ))}
-              </tr>
-              <tr>
-                <th scope="row">Coeff. of variation</th>
-                {distributions.map((dist) => (
-                  <td key={dist.id} className="num" data-distribution={dist.id}>
-                    {formatParDecimal(dist.summary.coefficientOfVariation, 4)}
-                  </td>
-                ))}
-              </tr>
-              <tr>
-                <th scope="row">Skewness</th>
-                {distributions.map((dist) => (
-                  <td key={dist.id} className="num" data-distribution={dist.id}>
-                    {formatParDecimal(dist.summary.skewness, 4)}
-                  </td>
-                ))}
-              </tr>
-              {phone ? (
-                (["p50", "p95", "p99"] as const).map((key) => (
-                  <tr key={key}>
-                    <th scope="row">{key.toUpperCase()}</th>
+      <ParPanel
+        title="Distribution metrics"
+        evidence={
+          verification && (
+            <div className="studio-par-evidence">
+              <StatusIcon status={verdicts[verification.eligibility].status} />
+              <span>
+                <strong>
+                  Verification: {verdicts[verification.eligibility].word}
+                </strong>
+                {` · ${verification.retainedSeeds.toLocaleString()} retained · ${verification.searchedSeeds.toLocaleString()}/${verification.seedBudget.toLocaleString()} searched · ${verification.coveredBuckets}/${verification.totalBuckets} buckets`}
+              </span>
+            </div>
+          )
+        }
+        notes={
+          distributions.length > 0
+            ? [
+                sheet.natural.status !== "enumerated" &&
+                  `Natural: ${formatNaturalNote(sheet.natural)}`,
+                !includeLedger &&
+                  `Exact payout ledger is off. Turn it on under Include appendices ${appendixPlace(phone)}.`,
+              ]
+            : []
+        }
+      >
+        {distributions.length > 0 ? (
+          <div className="studio-par-table-wrap">
+            <table className="studio-par-table studio-par-metrics">
+              <thead>
+                <tr>
+                  <th scope="col">Metric</th>
+                  {distributions.map((dist) => (
+                    <th key={dist.id} scope="col" className="num">
+                      {dist.label}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <th scope="row">Coverage</th>
+                  {distributions.map((dist) => (
+                    <td
+                      key={dist.id}
+                      className="num"
+                      data-distribution={dist.id}
+                    >
+                      {formatParPercent(dist.summary.coverage)}
+                    </td>
+                  ))}
+                </tr>
+                <tr>
+                  <th scope="row">RTP</th>
+                  {distributions.map((dist) => (
+                    <td
+                      key={dist.id}
+                      className="num"
+                      data-distribution={dist.id}
+                    >
+                      {formatParPercent(dist.summary.rtp, 4)}
+                    </td>
+                  ))}
+                </tr>
+                <tr>
+                  <th scope="row">Hit rate</th>
+                  {distributions.map((dist) => (
+                    <td
+                      key={dist.id}
+                      className="num"
+                      data-distribution={dist.id}
+                    >
+                      {formatParPercent(dist.summary.hitRate)}
+                    </td>
+                  ))}
+                </tr>
+                <tr>
+                  <th scope="row">Std. deviation</th>
+                  {distributions.map((dist) => (
+                    <td
+                      key={dist.id}
+                      className="num"
+                      data-distribution={dist.id}
+                    >
+                      {formatParDecimal(dist.summary.standardDeviation, 4)}
+                    </td>
+                  ))}
+                </tr>
+                <tr>
+                  <th scope="row">Volatility index (95%)</th>
+                  {distributions.map((dist) => (
+                    <td
+                      key={dist.id}
+                      className="num"
+                      data-distribution={dist.id}
+                    >
+                      {formatParDecimal(dist.summary.volatilityIndex, 4)}
+                    </td>
+                  ))}
+                </tr>
+                <tr>
+                  <th scope="row">Coeff. of variation</th>
+                  {distributions.map((dist) => (
+                    <td
+                      key={dist.id}
+                      className="num"
+                      data-distribution={dist.id}
+                    >
+                      {formatParDecimal(dist.summary.coefficientOfVariation, 4)}
+                    </td>
+                  ))}
+                </tr>
+                <tr>
+                  <th scope="row">Skewness</th>
+                  {distributions.map((dist) => (
+                    <td
+                      key={dist.id}
+                      className="num"
+                      data-distribution={dist.id}
+                    >
+                      {formatParDecimal(dist.summary.skewness, 4)}
+                    </td>
+                  ))}
+                </tr>
+                {phone ? (
+                  (["p50", "p95", "p99"] as const).map((key) => (
+                    <tr key={key}>
+                      <th scope="row">{key.toUpperCase()}</th>
+                      {distributions.map((dist) => (
+                        <td
+                          key={dist.id}
+                          className="num"
+                          data-distribution={dist.id}
+                        >
+                          {dist.summary.quantiles
+                            ? formatParWagerMultiple(
+                                dist.summary.quantiles[key],
+                              )
+                            : PAR_SHEET_ABSENT}
+                        </td>
+                      ))}
+                    </tr>
+                  ))
+                ) : (
+                  <tr>
+                    <th scope="row">P50 / P95 / P99</th>
                     {distributions.map((dist) => (
                       <td
                         key={dist.id}
@@ -935,83 +1070,44 @@ function SummaryMathSection({ sheet }: { readonly sheet: ParSheet }) {
                         data-distribution={dist.id}
                       >
                         {dist.summary.quantiles
-                          ? formatParWagerMultiple(dist.summary.quantiles[key])
+                          ? `${formatParWagerMultiple(dist.summary.quantiles.p50)} / ${formatParWagerMultiple(dist.summary.quantiles.p95)} / ${formatParWagerMultiple(dist.summary.quantiles.p99)}`
                           : PAR_SHEET_ABSENT}
                       </td>
                     ))}
                   </tr>
-                ))
-              ) : (
+                )}
                 <tr>
-                  <th scope="row">P50 / P95 / P99</th>
+                  <th scope="row">Cap frequency</th>
                   {distributions.map((dist) => (
                     <td
                       key={dist.id}
                       className="num"
                       data-distribution={dist.id}
                     >
-                      {dist.summary.quantiles
-                        ? `${formatParWagerMultiple(dist.summary.quantiles.p50)} / ${formatParWagerMultiple(dist.summary.quantiles.p95)} / ${formatParWagerMultiple(dist.summary.quantiles.p99)}`
-                        : PAR_SHEET_ABSENT}
+                      {formatParPercent(dist.summary.capFrequency, 4)}
                     </td>
                   ))}
                 </tr>
-              )}
-              <tr>
-                <th scope="row">Cap frequency</th>
-                {distributions.map((dist) => (
-                  <td key={dist.id} className="num" data-distribution={dist.id}>
-                    {formatParPercent(dist.summary.capFrequency, 4)}
-                  </td>
-                ))}
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      ) : (
-        <p className="studio-export-muted">
-          {formatNaturalNote(sheet.natural)}
-        </p>
-      )}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <p className="studio-par-absent">
+            {formatNaturalNote(sheet.natural)}
+          </p>
+        )}
+      </ParPanel>
 
-      {sheet.natural.status !== "enumerated" && distributions.length > 0 && (
-        <p className="studio-export-hint">
-          Natural: {formatNaturalNote(sheet.natural)}
-        </p>
-      )}
-
-      {sheet.verification && (
-        <div className="studio-par-verification">
-          <strong>
-            Verification:{" "}
-            {sheet.verification.eligibility === "verified"
-              ? "Verified"
-              : sheet.verification.eligibility === "development"
-                ? "Development"
-                : "Blocked"}
-          </strong>
-          <span>
-            {sheet.verification.retainedSeeds.toLocaleString()} retained ·{" "}
-            {sheet.verification.searchedSeeds.toLocaleString()}/
-            {sheet.verification.seedBudget.toLocaleString()} searched ·{" "}
-            {sheet.verification.coveredBuckets}/
-            {sheet.verification.totalBuckets} buckets
-          </span>
-        </div>
-      )}
-
-      <details className="studio-par-details">
-        <summary className="studio-par-touch">
-          Exact payout ledger{" "}
-          <span className="studio-export-muted">
-            {ledgerSource
-              ? `(${ledgerSource.length} entries)`
-              : "(off by default)"}
-          </span>
-        </summary>
-        {ledgerSource && ledgerSource.length > 0 ? (
+      {includeLedger && ledgerSource && ledgerSource.length > 0 && (
+        <details className="studio-par-details studio-par-panel" open>
+          <summary className="studio-par-touch">
+            Exact payout ledger{" "}
+            <span className="studio-export-muted">
+              ({ledgerSource.length} entries)
+            </span>
+          </summary>
           <div className="studio-par-table-wrap">
-            <table className="studio-par-table">
+            <table className="studio-par-table studio-par-wide">
               <thead>
                 <tr>
                   <th scope="col">Payout</th>
@@ -1046,13 +1142,8 @@ function SummaryMathSection({ sheet }: { readonly sheet: ParSheet }) {
               </tbody>
             </table>
           </div>
-        ) : (
-          <p className="studio-export-muted">
-            Enable <strong>Exact payout ledger</strong> in the PAR sheet export
-            panel to include every discrete payout row.
-          </p>
-        )}
-      </details>
+        </details>
+      )}
     </div>
   );
 }
@@ -1060,12 +1151,15 @@ function SummaryMathSection({ sheet }: { readonly sheet: ParSheet }) {
 function ModesReelsSection({
   sheet,
   activeMode,
+  includeStrips,
   onSelectMode,
 }: {
   readonly sheet: ParSheet;
   readonly activeMode: ParSheetModeSpec;
+  readonly includeStrips: boolean;
   readonly onSelectMode: (modeId: string) => void;
 }) {
+  const phone = usePhoneLayout();
   const { inheritance, source } = activeMode;
   return (
     <div className="studio-par-stack">
@@ -1102,54 +1196,64 @@ function ModesReelsSection({
 
       {source.kind === "cyclic" ? (
         <>
-          <div className="studio-par-meta-line">
-            <span>
-              Strip lengths: <strong>{source.stripLengths.join(" · ")}</strong>
-            </span>
-            <span>
-              Total cycle: <code>{source.totalCycle}</code>
-            </span>
-          </div>
-          <div className="studio-par-table-wrap">
-            <table className="studio-par-table">
-              <thead>
-                <tr>
-                  <th scope="col">Symbol</th>
-                  {source.stripLengths.map((len, idx) => (
-                    <th key={idx} scope="col" className="num">
-                      R{idx + 1} ({len})
-                    </th>
-                  ))}
-                  <th scope="col" className="num">
-                    Total
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {source.symbolMatrix.map((row) => (
-                  <tr key={row.symbolId}>
-                    <td>{row.symbolId}</td>
-                    {row.counts.map((count, idx) => (
-                      <td key={idx} className="num">
-                        {count} ({formatParPercent(row.probabilities[idx], 1)})
-                      </td>
+          <ParPanel
+            title="Symbols by reel"
+            evidence={
+              <div className="studio-par-evidence">
+                <span>
+                  Strip lengths:{" "}
+                  <strong>{source.stripLengths.join(" · ")}</strong>
+                </span>
+                <span>
+                  Total cycle: <code>{source.totalCycle}</code>
+                </span>
+              </div>
+            }
+            notes={[
+              !includeStrips &&
+                `Ordered reel strips are off. Turn on Full reel strips under Include appendices ${appendixPlace(phone)}.`,
+            ]}
+          >
+            <div className="studio-par-table-wrap">
+              <table className="studio-par-table studio-par-wide">
+                <thead>
+                  <tr>
+                    <th scope="col">Symbol</th>
+                    {source.stripLengths.map((len, idx) => (
+                      <th key={idx} scope="col" className="num">
+                        R{idx + 1} ({len})
+                      </th>
                     ))}
-                    <td className="num">{row.totalStops}</td>
+                    <th scope="col" className="num">
+                      Total
+                    </th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <details className="studio-par-details">
-            <summary className="studio-par-touch">
-              Ordered reel strips{" "}
-              <span className="studio-export-muted">
-                {source.orderedStrips
-                  ? `(${source.orderedStrips.length} reels)`
-                  : "(off by default)"}
-              </span>
-            </summary>
-            {source.orderedStrips ? (
+                </thead>
+                <tbody>
+                  {source.symbolMatrix.map((row) => (
+                    <tr key={row.symbolId}>
+                      <td>{row.symbolId}</td>
+                      {row.counts.map((count, idx) => (
+                        <td key={idx} className="num">
+                          {count} ({formatParPercent(row.probabilities[idx], 1)}
+                          )
+                        </td>
+                      ))}
+                      <td className="num">{row.totalStops}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </ParPanel>
+          {includeStrips && source.orderedStrips && (
+            <details className="studio-par-details studio-par-panel" open>
+              <summary className="studio-par-touch">
+                Ordered reel strips{" "}
+                <span className="studio-export-muted">
+                  ({source.orderedStrips.length} reels)
+                </span>
+              </summary>
               <div className="studio-par-strips">
                 {source.orderedStrips.map((strip, idx) => (
                   <div key={idx} className="studio-par-strip-row">
@@ -1158,54 +1262,55 @@ function ModesReelsSection({
                   </div>
                 ))}
               </div>
-            ) : (
-              <p className="studio-export-muted">
-                Enable <strong>Full reel strips</strong> in the PAR sheet export
-                panel to include stop-by-stop sequences.
-              </p>
-            )}
-          </details>
+            </details>
+          )}
         </>
       ) : (
         <>
-          <div className="studio-par-meta-line">
-            <span>
-              Source: <strong>Independent cell weights</strong>
-            </span>
-            <span>
-              Total weight: <strong>{source.totalWeight}</strong>
-            </span>
-          </div>
-          <div className="studio-par-table-wrap">
-            <table className="studio-par-table">
-              <thead>
-                <tr>
-                  <th scope="col">Symbol</th>
-                  <th scope="col" className="num">
-                    Weight
-                  </th>
-                  <th scope="col" className="num">
-                    Probability
-                  </th>
-                  <th scope="col" className="num">
-                    1 in N
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {source.weights.map((entry) => (
-                  <tr key={entry.symbolId}>
-                    <td>{entry.symbolId}</td>
-                    <td className="num">{entry.weight}</td>
-                    <td className="num">
-                      {formatParPercent(entry.probability, 2)}
-                    </td>
-                    <td className="num">{formatParOneIn(entry.oneIn)}</td>
+          <ParPanel
+            title="Symbols by weight"
+            evidence={
+              <div className="studio-par-evidence">
+                <span>
+                  Source: <strong>Independent cell weights</strong>
+                </span>
+                <span>
+                  Total weight: <strong>{source.totalWeight}</strong>
+                </span>
+              </div>
+            }
+          >
+            <div className="studio-par-table-wrap">
+              <table className="studio-par-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Symbol</th>
+                    <th scope="col" className="num">
+                      Weight
+                    </th>
+                    <th scope="col" className="num">
+                      Probability
+                    </th>
+                    <th scope="col" className="num">
+                      1 in N
+                    </th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody>
+                  {source.weights.map((entry) => (
+                    <tr key={entry.symbolId}>
+                      <td>{entry.symbolId}</td>
+                      <td className="num">{entry.weight}</td>
+                      <td className="num">
+                        {formatParPercent(entry.probability, 2)}
+                      </td>
+                      <td className="num">{formatParOneIn(entry.oneIn)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </ParPanel>
         </>
       )}
 
@@ -1666,6 +1771,7 @@ function ParSheetInspector({
   readonly onOptionsChange: (next: ParSheetOptions) => void;
   readonly onAction: (action: ParSheetAction) => void;
 }) {
+  const downloadId = useId();
   const busy = activeAction !== null;
   const actionsDisabled = disabled || busy || !sheet;
 
@@ -1780,8 +1886,8 @@ function ParSheetInspector({
         </fieldset>
       </div>
 
-      <div className="studio-export-line studio-par-actions">
-        {showPrint && (
+      {showPrint && (
+        <div className="studio-export-line studio-par-actions">
           <button
             type="button"
             className="button button-secondary studio-par-touch"
@@ -1790,43 +1896,48 @@ function ParSheetInspector({
           >
             {activeAction === "print" ? "Preparing print…" : "Print / Save PDF"}
           </button>
-        )}
-        <div className="studio-par-download-grid">
-          <button
-            type="button"
-            className="button button-secondary studio-par-touch"
-            disabled={actionsDisabled}
-            onClick={() => onAction("markdown")}
-          >
-            {activeAction === "markdown"
-              ? "Downloading…"
-              : "Download Markdown (.md)"}
-          </button>
-          <button
-            type="button"
-            className="button button-secondary studio-par-touch"
-            disabled={actionsDisabled}
-            onClick={() => onAction("csv")}
-          >
-            {activeAction === "csv" ? "Downloading…" : "Download CSV (.csv)"}
-          </button>
-          <button
-            type="button"
-            className="button button-secondary studio-par-touch"
-            disabled={actionsDisabled}
-            onClick={() => onAction("html")}
-          >
-            {activeAction === "html" ? "Downloading…" : "Download HTML (.html)"}
-          </button>
-          <button
-            type="button"
-            className="button button-secondary studio-par-touch"
-            disabled={actionsDisabled}
-            onClick={() => onAction("copy-markdown")}
-          >
-            {activeAction === "copy-markdown" ? "Copying…" : "Copy Markdown"}
-          </button>
         </div>
+      )}
+
+      <div className="studio-export-line studio-par-downloads">
+        <div
+          role="group"
+          aria-labelledby={downloadId}
+          className="studio-par-download"
+        >
+          <h3 id={downloadId} className="ui-heading">
+            Download
+          </h3>
+          <div className="studio-par-formats">
+            {downloadFormats.map(([format, name, extension]) => (
+              <button
+                key={format}
+                type="button"
+                className="button button-secondary studio-par-touch"
+                aria-label={
+                  activeAction === format
+                    ? undefined
+                    : `Download ${name} (.${extension})`
+                }
+                disabled={actionsDisabled}
+                onClick={() => onAction(format)}
+              >
+                {activeAction === format ? "Downloading…" : name}
+              </button>
+            ))}
+          </div>
+        </div>
+        <button
+          type="button"
+          className="button studio-par-copy studio-par-touch"
+          disabled={actionsDisabled}
+          onClick={() => onAction("copy-markdown")}
+        >
+          <StrokeIcon size={14}>
+            <path d="M9 9h11v11H9zM5 15H4V4h11v1" />
+          </StrokeIcon>
+          {activeAction === "copy-markdown" ? "Copying…" : "Copy Markdown"}
+        </button>
       </div>
 
       {status && (

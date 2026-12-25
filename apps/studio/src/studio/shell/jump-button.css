@@ -13,11 +13,21 @@
   font-size: var(--text-label);
   white-space: nowrap;
   cursor: pointer;
+  /* A crowded bar squeezes it; nothing in it may spill onto Undo. */
+  container-type: inline-size;
+  overflow: hidden;
 }
 
 .studio-jump-trigger .ui-key {
   margin-left: auto;
   flex: none;
+}
+
+/* The content width that "Jump to" and its key need side by side. */
+@container (width < 120px) {
+  .studio-jump-trigger .ui-key {
+    display: none;
+  }
 }
 
 .studio-jump-trigger.is-phone {

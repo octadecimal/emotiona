@@ -16,7 +16,7 @@ import {
   selectSweepSetting,
   utilityPanel,
 } from "./studio-panels";
-import { openHelpTourPopover } from "./tour-steps";
+import { openTourPopover } from "./tour-steps";
 
 const jobs = "/api/generation/jobs";
 const button = (page: Page, name: string) =>
@@ -122,14 +122,18 @@ test("fits, forks, resumes, sweeps and exports the original feature run", async 
   await page.getByLabel("Password").fill("test");
   await button(page, "Sign in").click();
   await button(page, "Start Pocket Free Spins").click();
-  const gameHelp = await openHelpTourPopover(page);
+  const gameTours = await openTourPopover(page);
   await expect(
-    gameHelp.getByRole("button", { name: /Game\s+Current/u }),
+    gameTours.getByRole("button", { name: "Start Overview tour" }),
+  ).toBeEnabled();
+  await gameTours.getByRole("button", { name: "All tours" }).click();
+  await expect(
+    gameTours.getByRole("button", { name: "Overview tour Current" }),
   ).toHaveAttribute("aria-current", "location");
   await fitsViewport(page);
   await page.keyboard.press("Escape");
   await expect(
-    isPhoneViewport(page) ? gameMenuTrigger(page) : button(page, "Help"),
+    isPhoneViewport(page) ? gameMenuTrigger(page) : button(page, "Tour"),
   ).toBeFocused();
 
   await button(page, "Features").click();
@@ -229,9 +233,10 @@ test("fits, forks, resumes, sweeps and exports the original feature run", async 
       .getByRole("button", { name: "Budget", exact: true });
     await expect(budget).toHaveCSS("border-top-color", "rgb(54, 69, 87)");
   }
-  const generateHelp = await openHelpTourPopover(page);
+  const generateTours = await openTourPopover(page);
+  await generateTours.getByRole("button", { name: "All tours" }).click();
   await expect(
-    generateHelp.getByRole("button", { name: /Generate\s+Current/u }),
+    generateTours.getByRole("button", { name: "Generate tour Current" }),
   ).toHaveAttribute("aria-current", "location");
   await page.keyboard.press("Escape");
   if (isPhoneViewport(page)) {
@@ -366,6 +371,17 @@ test("fits, forks, resumes, sweeps and exports the original feature run", async 
   const grid = page.getByRole("table", { name: "Revealed grid" });
   await expect(grid).toBeVisible();
   await fitsViewport(page);
+  const board = page.locator(".studio-export-grid");
+  const height = (await board.boundingBox())?.height;
+  await position.press("Home");
+  await expect(page.getByText("No grid yet")).toBeVisible();
+  await expect(page.getByText(/reveals the next one\./u)).toBeVisible();
+  expect((await board.boundingBox())?.height).toBeCloseTo(height ?? 0, 0);
+  await stream
+    .getByRole("button", { name: /Grid revealed/u })
+    .first()
+    .click();
+  await closePhonePanelSheet(page);
 
   const roundLabel = await page
     .getByRole("button", { name: /^Round #/u })

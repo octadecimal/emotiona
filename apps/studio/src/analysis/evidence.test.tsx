@@ -9,6 +9,10 @@ import {
   StageInspectorScopeProvider,
   useStageInspectorHost,
 } from "../stage-kit/inspector-slot";
+import { analyzeActionState } from "../model/analyze-actions";
+import { createStudioDraft } from "../model/draft";
+import { decodeLinesDraft } from "../model/lines-draft";
+import { orchardLines } from "../model/lines-starter";
 import { resetPreferences, updatePreferences } from "../preferences/store";
 import { readBreakdown } from "./breakdown";
 import {
@@ -566,9 +570,12 @@ describe("analysis evidence", () => {
       screen.getByText("400%", { exact: true, selector: ".analysis-kpis *" }),
     ).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Run details" }));
-    expect(
-      screen.getByText(/complete-round enumeration is unavailable/iu),
-    ).toBeVisible();
+    const found = screen.getAllByText(
+      /complete-round enumeration is unavailable/iu,
+    );
+    // Once in Run details and once in the Payout ranges footer.
+    expect(found).toHaveLength(2);
+    for (const line of found) expect(line).toBeVisible();
     expect(screen.queryByText(/exact enumeration of/iu)).toBeNull();
   });
 
@@ -1289,8 +1296,184 @@ describe("analysis evidence", () => {
     const chart = screen.getByRole("group", { name: "Exact payouts chart" });
     expect(
       within(chart).getByRole("button", { name: "142× payout" }),
+    ).toHaveAccessibleDescription("Planned Chance, 50% Final Chance, 50%");
+  });
+});
+
+describe("Natural evidence that a run does not have", () => {
+  const half = { numerator: "1", denominator: "2" };
+  const provisionalResult = {
+    ...result,
+    data: {
+      ...result.data,
+      allocation: {
+        ...result.data.allocation,
+        exacts: [
+          { payout: "0", probability: half },
+          { payout: cap, probability: half },
+        ],
+        rtp: { numerator: "2", denominator: "1" },
+        hitRate: half,
+      },
+      pool: {
+        ...result.data.pool,
+        buckets: [
+          {
+            payout: "0",
+            probability: half,
+            conditionalShare: null,
+            missingStatus: "unsearched",
+            outcomes: [],
+          },
+          {
+            payout: cap,
+            probability: half,
+            conditionalShare: one,
+            missingStatus: null,
+            outcomes: [{ payout: cap, ordinal: 2 }],
+          },
+        ],
+        assignedRtp: { numerator: "2", denominator: "1" },
+        assignedHitRate: half,
+        missingProbability: half,
+      },
+    },
+  };
+  const decode = (
+    distribution: unknown,
+    outcome: Parameters<typeof decodeAnalysis>[2] = result,
+  ) =>
+    decodeAnalysis(identity, input, outcome, {
+      ...natural,
+      distribution,
+    });
+  const hidden = [
+    [
+      "a run over the enumeration limit",
+      { method: "unavailable", combinations: "248832", limit: 10000 },
+      "Natural odds are unknown. 248,832 possibilities exceed the enumeration limit of 10,000. Search observations do not estimate natural odds.",
+    ],
+    [
+      "an unsupported evaluator",
+      { method: "unsupported", evaluatorVersion: 5 },
+      "Natural odds are unknown. Complete-round enumeration is unavailable for this game’s evaluator.",
+    ],
+  ] as const;
+  const reasons = (container: HTMLElement) =>
+    [...container.querySelectorAll(".ui-panel-footer p")]
+      .map((line) => line.textContent)
+      .filter((text) => text?.startsWith("Natural odds are unknown."));
+  const namesNatural = (container: HTMLElement) =>
+    [
+      ...container.querySelectorAll(
+        ".result-legend, .result-table thead, .result-inspector-series, .analysis-source-stats, .analysis-visually-hidden",
+      ),
+    ].filter((node) => /natural/iu.test(node.textContent ?? ""));
+  const metricNames = [/^Chance$/u, /^RTP$/u, /^Variance$/u];
+
+  it.each(hidden)(
+    "leaves Natural out of every series for %s and says why once",
+    async (_name, distribution, reason) => {
+      const user = userEvent.setup();
+      const { container } = render(
+        <AnalysisReport analysis={decode(distribution)} />,
+      );
+      expect(screen.getByText(/^planned 100%/u)).toBeVisible();
+      expect(screen.getByText(/^planned \d[\d.]*×$/u)).toBeVisible();
+      expect(
+        screen.getByRole("heading", { name: "Planned to final" }),
+      ).toBeVisible();
+      expect(screen.getByText("planned → final")).toBeInTheDocument();
+      expect(screen.queryByText(/natural to final/iu)).toBeNull();
+      expect(
+        screen.getByText("Provable uncapped maximum").nextElementSibling,
+      ).toHaveTextContent("Unknown");
+      for (const view of ["Overview", "Distribution"]) {
+        await user.click(screen.getByRole("button", { name: view }));
+        for (const metric of metricNames) {
+          await user.click(screen.getByRole("button", { name: metric }));
+          expect(namesNatural(container)).toEqual([]);
+          expect(reasons(container)).toEqual([reason]);
+        }
+      }
+    },
+  );
+
+  it("keeps Natural, its real zeros and single missing figures for an enumerated run", async () => {
+    const user = userEvent.setup();
+    const lost = decode({
+      method: "enumerated",
+      combinations: "4",
+      counts: { "0": 4 },
+      uncappedMaximum: "0",
+    });
+    const { container } = render(<AnalysisReport analysis={lost} />);
+    expect(screen.getByText("natural 0%")).toBeVisible();
+    expect(
+      screen.getByRole("heading", { name: "Natural to final" }),
+    ).toBeVisible();
+    expect(reasons(container)).toEqual([]);
+    await user.click(screen.getByRole("button", { name: /^Variance$/u }));
+    expect(
+      screen.getByRole("button", { name: "Payout range 1–5×" }),
     ).toHaveAccessibleDescription(
-      "Natural Chance, unavailable Planned Chance, 50% Final Chance, 50%",
+      "Natural Variance share, unavailable Planned Variance share, unavailable Final Variance share, unavailable",
     );
+  });
+
+  it("keeps enumerated natural odds beside a provisional pool", async () => {
+    const user = userEvent.setup();
+    const { container } = render(
+      <AnalysisReport
+        analysis={decode(natural.distribution, provisionalResult)}
+      />,
+    );
+    expect(screen.getByText("natural 25%")).toBeVisible();
+    expect(reasons(container)).toEqual([]);
+    const bar = () => screen.getByRole("button", { name: "Payout range 1–5×" });
+    for (const [metric, figure] of [
+      [/^Chance$/u, "Natural Chance, 25%"],
+      [/^RTP$/u, "Natural RTP contribution, 100 pp"],
+      [/^Variance$/u, "Natural Variance share, 75%"],
+    ] as const) {
+      await user.click(screen.getByRole("button", { name: metric }));
+      expect(bar()).toHaveAccessibleDescription(
+        expect.stringContaining(figure) as string,
+      );
+    }
+    expect(bar()).toHaveAccessibleDescription(
+      expect.stringContaining("Final Variance share, unavailable") as string,
+    );
+  });
+
+  it("sets the Overview subtitle only while the shown run lacks natural odds", () => {
+    const draft = createStudioDraft(
+      decodeLinesDraft(orchardLines),
+      decodeLinesDraft,
+      "subtitle",
+    );
+    const review = { label: "Review for export", onClick: () => undefined };
+    const subtitle = () =>
+      analyzeActionState(draft).get().presentation?.Overview?.subtitle;
+    const page = (analysis: ReturnType<typeof decode> | undefined) => (
+      <AnalysisReport
+        {...(analysis && { analysis })}
+        studioDraft={draft}
+        review={review}
+      />
+    );
+    const unknown = decode(hidden[1][1]);
+    const { rerender, unmount } = render(page(unknown));
+    expect(subtitle()).toBe("The retained pool against your plan.");
+    expect(analyzeActionState(draft).get().views?.Overview).toBeUndefined();
+    rerender(page(decode(natural.distribution)));
+    expect(subtitle()).toBeUndefined();
+    rerender(page(unknown));
+    expect(subtitle()).toBe("The retained pool against your plan.");
+    rerender(page(undefined));
+    expect(subtitle()).toBeUndefined();
+    rerender(page(unknown));
+    unmount();
+    expect(subtitle()).toBeUndefined();
   });
 });

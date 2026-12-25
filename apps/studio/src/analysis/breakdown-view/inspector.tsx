@@ -42,6 +42,7 @@ import type {
 import {
   Bar,
   EmptyBreakdown,
+  InfoButton,
   EventButtons,
   Exact,
   Facts,
@@ -244,12 +245,29 @@ function InspectorHeading({
   icon?: React.ReactNode;
   id?: string;
 }) {
+  const [shownId, setShownId] = useState<string>();
+  const shown = id !== undefined && shownId === id;
   return (
-    <header className="breakdown-inspector-heading" title={id}>
+    <header className="breakdown-inspector-heading">
       {icon}
       <div>
-        <h2>{title}</h2>
+        <div className="breakdown-inspector-title">
+          <h2>{title}</h2>
+          {id !== undefined && (
+            <InfoButton
+              label={`${title}, identifier`}
+              title={id}
+              expanded={shown}
+              onToggle={() => setShownId(shown ? undefined : id)}
+            />
+          )}
+        </div>
         {detail && <small>{detail}</small>}
+        {shown && (
+          <small className="breakdown-identifier">
+            Identifier <code>{id}</code>
+          </small>
+        )}
       </div>
     </header>
   );

@@ -1,6 +1,5 @@
 import { useRef, useState } from "react";
 import type { ReactNode } from "react";
-import type { Stage } from "../model/registry";
 import { AccountMenu } from "./shell/account-menu";
 import type { ShellAccountActions } from "./shell/account-menu";
 import { JumpButton } from "./shell/jump-button";
@@ -14,7 +13,8 @@ export interface AccountGameContext {
   name: string;
   saveLabel: string;
   saveAttention: boolean;
-  stage: Stage | undefined;
+  /** Set while an edit is unapplied, so no tour can start. */
+  tourBlockedMessage?: string;
   openJump?: (trigger: Element | null, onBack: () => void) => void;
   onRequestSignOut: (returnFocus?: HTMLElement | null) => void;
 }
@@ -90,7 +90,8 @@ export function AccountTopBar({
             </span>
           </>
         ))}
-      <div className="studio-shell-sp" />
+      {/* On a phone the game's name takes the room itself. */}
+      {(!phone || !game) && <div className="studio-shell-sp" />}
       {openJump && (
         <JumpButton
           phone={phone}
@@ -108,7 +109,11 @@ export function AccountTopBar({
           }
         }
       >
-        <WorkflowHelp stage={game?.stage ?? "game"} phone={phone} />
+        <WorkflowHelp
+          phone={phone}
+          pendingBlocked={game?.tourBlockedMessage !== undefined}
+          pendingMessage={game?.tourBlockedMessage}
+        />
       </TourHostContext.Provider>
       <AccountMenu
         account={account}

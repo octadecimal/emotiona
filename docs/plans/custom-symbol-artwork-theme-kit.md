@@ -2,7 +2,7 @@
 
 **Status:** complete
 
-Completed on Dec 19, 2026 across all seven merged slices (`#429`, `#437`, `#447`, `#453`, `#448`, `#458`, and `#459`), following merged Plan PR #425 (`c24d4e939800dfb9b532d9338f3f3e83829b1618`). Authorized by the owner on Dec 18, 2026 for cleanest modern architecture with zero backwards-compatibility shims (preserving existing `v1..=v8` `.tar` archives, `mathHash`/`planHash`/`runHash`/`distributionHash` digests, and non-artwork PAR sheets 100% byte-identical), isolated worktree subagent slices under one coordinator thread, local-first adversary reviews, and merge on green across the plan and all slices.
+Completed on Dec 19, 2026 across all seven merged slices (`#429`, `#437`, `#447`, `#453`, `#448`, `#458`, and `#459`), following merged Plan PR #425 (`c24d4e939800dfb9b532d9338f3f3e83829b1618`). Follow-up slice 8 (#598) later added the PAR sheet decoder's artwork cap and framed its thumbnails from the sheet's own theme. Authorized by the owner on Dec 18, 2026 for cleanest modern architecture with zero backwards-compatibility shims (preserving existing `v1..=v8` `.tar` archives, `mathHash`/`planHash`/`runHash`/`distributionHash` digests, and non-artwork PAR sheets 100% byte-identical), isolated worktree subagent slices under one coordinator thread, local-first adversary reviews, and merge on green across the plan and all slices.
 
 [Planning index](../plans.md) · [Studio game configuration](studio-game.md) · [Studio Interactive Playtest](studio-playtest.md) · [Human-readable PAR sheet export](par-sheet-export.md) · [TypeScript consumer SDK and offline drop-to-verify player](consumer-sdk-verify-player.md) · [Admin Ops and Worker Observability Dashboard](admin-ops-observability.md)
 

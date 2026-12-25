@@ -6,9 +6,10 @@ Future design accompanying [Studio Shell Slice 5](../plans/studio-shell.md#slice
 
 These names apply to the tours in Studio today:
 
-- **Live tour** is the hands-free walk started from Studio home or Help. It opens on Playtest and ends with Game.
+- **Live tour** is the hands-free walk started from Studio home or Tour. It opens on Playtest and ends with Game.
 - **Full tour** is the longer interactive walk through all six stages.
 - A section tour is called by its section, such as **Reels tour**.
+- **Tour** is the button that offers the live tour, the tour for the section on screen and, under All tours, every stage and section tour.
 - **Studio home** is the page with **Your games**.
 
 ## Practice tour
