@@ -44,10 +44,11 @@ import type {
 } from "../model/registry";
 import { StudioSavedGameIdProvider } from "../stage-kit/saved-game-id";
 import type { SavedDraft } from "../games/revision-client";
+import type { GameCounts } from "../games/client";
 import { PreviewViewer } from "../stage-kit/viewer";
 import { onDemand, preloadWhenIdle } from "./on-demand";
 import type { AccountGameContext } from "./account-top-bar";
-import { HomeTourCard, HomeTemplates } from "./home";
+import { HomeHeading, HomeTourCard, HomeTemplates } from "./home";
 import { NewGameDialog } from "./new-game";
 import {
   createStudioHistory,
@@ -148,7 +149,8 @@ export interface PreviewPersistence<Draft> {
     open: (saved: SavedDraft<Draft>, turn: AbortSignal) => void;
     archivedDeepLink?: ArchivedDraftInfo | null;
     onClearArchivedDeepLink?: () => void;
-    onActiveCount?: (count: number) => void;
+    onCounts?: (counts: GameCounts) => void;
+    startBlock?: ReactNode;
   }>;
   History: ComponentType<PreviewHistoryProps<Draft>>;
 }
@@ -353,7 +355,8 @@ export function StudioHost<Draft>({
   const [homeMoves, setHomeMoves] = useState(0);
   const choiceHeading = useRef<HTMLHeadingElement>(null);
   const [route] = useState(createStudioHistory);
-  const [activeGameCount, setActiveGameCount] = useState<number>();
+  const [gameCounts, setGameCounts] = useState<GameCounts | null>(null);
+  const gameTotal = useRef(0);
   const stage = opened
     ? landingStage(available, opened.source.kind, opened.requested)
     : undefined;
@@ -499,6 +502,23 @@ export function StudioHost<Draft>({
     if (surface === "chooser" && !opened && readEntry().named) writeRoute();
     return nextTurn().signal;
   }, [nextTurn, writeRoute]);
+
+  // The last game can leave from Home's list, so hand focus to the heading once
+  // the confirmation that removed it has closed.
+  const onCounts = useCallback((counts: GameCounts) => {
+    const total = counts.active + counts.archived;
+    if (gameTotal.current > 0 && total === 0)
+      window.setTimeout(() => {
+        if (view.current.surface === "chooser") choiceHeading.current?.focus();
+      });
+    gameTotal.current = total;
+    setGameCounts((previous) =>
+      previous?.active === counts.active &&
+      previous.archived === counts.archived
+        ? previous
+        : counts,
+    );
+  }, []);
 
   /** Asks first if the open draft has edits that `open` would drop. */
   function replaceDraft(open: () => void) {
@@ -1048,6 +1068,16 @@ export function StudioHost<Draft>({
       )
     : undefined;
   const liveTourLoading = tourRequest?.launchId === "quick";
+  const emptyLibrary =
+    gameCounts !== null && gameCounts.active + gameCounts.archived === 0;
+  // Home stays mounted under a tour started from it. Each new list reads its
+  // counts again, so nothing from the last visit is shown or compared.
+  const chooserShown =
+    surface === "chooser" || activeTour?.priorSurface === "chooser";
+  if (!chooserShown && gameCounts !== null) setGameCounts(null);
+  useLayoutEffect(() => {
+    if (!chooserShown) gameTotal.current = 0;
+  }, [chooserShown]);
   const SavedChooser = persistence?.Chooser;
   const SavedHistory = persistence?.History;
   const previewRefreshSafe = surface === "chooser" && !opened && !loadingSaved;
@@ -1092,6 +1122,74 @@ export function StudioHost<Draft>({
     };
   }, [openedDraft, runDraftIdentity]);
 
+  const startBlock = (
+    <div className="studio-home-start">
+      {startingSources.length > 1 && (
+        <HomeTemplates
+          sources={startingSources}
+          onStart={start}
+          persistent={Boolean(persistence)}
+        />
+      )}
+      {registry.tourSource && (
+        <HomeTourCard
+          busy={liveTourLoading}
+          onTour={(launcher) => startTour("quick", launcher)}
+          quickStart={quickStart}
+          onStart={start}
+        />
+      )}
+    </div>
+  );
+  const activeGames = gameCounts?.active ?? 0;
+  const title = (
+    <h1 key="title" ref={choiceHeading} tabIndex={-1}>
+      Your games
+    </h1>
+  );
+  const subtitle = (
+    <p key="subtitle" className={emptyLibrary ? "studio-home-lead" : undefined}>
+      {emptyLibrary
+        ? "No saved games yet. Start from a template, or watch the live tour."
+        : activeGames
+          ? `${activeGames} ${activeGames === 1 ? "game" : "games"} · pick up where you left off, or start from a template.`
+          : "Pick up where you left off, or start from a template."}
+    </p>
+  );
+  const reopen = recent && (
+    <button
+      key="reopen"
+      className="button button-secondary studio-home-reopen"
+      type="button"
+      onClick={(event) =>
+        unsavedBehind
+          ? returnToDraft()
+          : start(recent, event.currentTarget, true)
+      }
+    >
+      <ReturnIcon /> Reopen draft
+    </button>
+  );
+  const newButton = newGameSource && (
+    <button
+      key="new"
+      className="button button-primary studio-home-new"
+      type="button"
+      onClick={(event) => {
+        if (newGameChoices.length === 1) {
+          start(newGameSource, event.currentTarget);
+          return;
+        }
+        choose();
+        setNewGame(event.currentTarget);
+      }}
+    >
+      <StrokeIcon size={16}>
+        <path d="M12 5v14m-7-7h14" />
+      </StrokeIcon>
+      {newGameChoices.length > 1 ? "New game" : newGameSource.label}
+    </button>
+  );
   return (
     <TourHostContext.Provider value={tourHostValue}>
       {renderReleaseUpdate?.(previewRefreshSafe)}
@@ -1369,7 +1467,7 @@ export function StudioHost<Draft>({
 
       {/* Keep the loaded list and its height so returning never waits for a
           second saved-games request or scrolls again after user input. */}
-      {(surface === "chooser" || activeTour?.priorSurface === "chooser") && (
+      {chooserShown && (
         <div
           className="studio-welcome-shell"
           hidden={showTour}
@@ -1390,108 +1488,39 @@ export function StudioHost<Draft>({
             <ConnectionStrip hostClassName="studio-container" />
           )}
           <main className="studio-preview studio-home studio-home-container">
-            <div className="studio-home-heading">
-              <div>
-                <h1 ref={choiceHeading} tabIndex={-1}>
-                  Your games
-                </h1>
-                <p>
-                  {activeGameCount
-                    ? `${activeGameCount} ${activeGameCount === 1 ? "game" : "games"} · pick up where you left off, or start from a template.`
-                    : "Games you save appear here."}
-                </p>
-              </div>
-              <a
-                className="button button-secondary studio-home-verify"
-                href="/verify"
-              >
-                Verify an archive offline
-              </a>
-              {newGameSource && (
-                <button
-                  className="button button-primary"
-                  type="button"
-                  onClick={(event) => {
-                    if (newGameChoices.length === 1) {
-                      start(newGameSource, event.currentTarget);
-                      return;
-                    }
-                    choose();
-                    setNewGame(event.currentTarget);
-                  }}
-                >
-                  <StrokeIcon size={16}>
-                    <path d="M12 5v14m-7-7h14" />
-                  </StrokeIcon>
-                  {newGameChoices.length > 1 ? "New game" : newGameSource.label}
-                </button>
-              )}
-            </div>
+            <HomeHeading
+              title={title}
+              subtitle={subtitle}
+              reopen={reopen}
+              newButton={newButton}
+            />
             {sourceError && <ErrorState title={sourceError} />}
-            <div className="studio-home-grid">
-              {SavedChooser && (
-                <section
-                  className="studio-welcome-saved"
-                  aria-label="Saved games"
-                >
-                  <SavedChooser
-                    onOpening={onOpening}
-                    returnToOpen={(gameId, title, chosen) => {
-                      if (
-                        chosen.aborted ||
-                        view.current.opened?.saved?.id !== gameId
-                      )
-                        return false;
-                      returnToDraft(title);
-                      return true;
-                    }}
-                    open={openLoaded}
-                    onActiveCount={setActiveGameCount}
-                    archivedDeepLink={archivedLink}
-                    onClearArchivedDeepLink={() => {
-                      setArchivedLink(null);
-                      // The member may have opened another game by now.
-                      const { surface, opened } = view.current;
-                      if (surface === "chooser" && !opened) writeRoute();
-                    }}
-                  />
-                </section>
-              )}
-              {registry.tourSource && (
-                <HomeTourCard
-                  busy={liveTourLoading}
-                  onTour={(launcher) => startTour("quick", launcher)}
-                  quickStart={quickStart}
-                  onStart={start}
-                />
-              )}
-            </div>
-            {recent && (
-              <button
-                className="button studio-home-reopen"
-                type="button"
-                onClick={(event) =>
-                  unsavedBehind
-                    ? returnToDraft()
-                    : start(recent, event.currentTarget, true)
-                }
-              >
-                <ReturnIcon /> Reopen draft
-              </button>
-            )}
-            {startingSources.length > 1 && (
-              <HomeTemplates
-                sources={startingSources}
-                onStart={start}
-                persistent={Boolean(persistence)}
+            {SavedChooser ? (
+              <SavedChooser
+                onOpening={onOpening}
+                returnToOpen={(gameId, title, chosen) => {
+                  if (
+                    chosen.aborted ||
+                    view.current.opened?.saved?.id !== gameId
+                  )
+                    return false;
+                  returnToDraft(title);
+                  return true;
+                }}
+                open={openLoaded}
+                onCounts={onCounts}
+                startBlock={startBlock}
+                archivedDeepLink={archivedLink}
+                onClearArchivedDeepLink={() => {
+                  setArchivedLink(null);
+                  // The member may have opened another game by now.
+                  const { surface, opened } = view.current;
+                  if (surface === "chooser" && !opened) writeRoute();
+                }}
               />
+            ) : (
+              startBlock
             )}
-            <a
-              className="button button-secondary studio-home-verify-phone"
-              href="/verify"
-            >
-              Verify an archive offline
-            </a>
             <footer className="studio-preview-start-footer">
               <div className="studio-welcome-footer-meta">
                 <p className="studio-welcome-copyright">
@@ -1512,6 +1541,9 @@ export function StudioHost<Draft>({
                     Noncommercial License
                   </a>
                 </p>
+                <a className="studio-home-verify" href="/verify">
+                  Verify an archive offline
+                </a>
               </div>
               <a
                 className="studio-upshot-badge"

@@ -125,7 +125,7 @@ test("opens the running build's compact changelog from both signed-in views", as
   if (narrow) await expectCompactAccountRow(page);
   await expect(
     page
-      .getByRole("region", { name: "Saved Lines drafts" })
+      .getByRole("region", { name: "Saved games" })
       .getByText("Loading saved games…", { exact: true }),
   ).toHaveCount(0);
 

@@ -153,6 +153,10 @@ const client = {
     );
     return Promise.resolve(receipt(id));
   },
+  deleteGame: (id: string) => {
+    games = games.filter(({ gameId }) => gameId !== id);
+    return Promise.resolve(null);
+  },
   renameGame: (id: string, title: string) => {
     games = games.map((game) =>
       game.gameId === id ? { ...game, title } : game,
@@ -435,23 +439,197 @@ it.each(choices)(
   },
 );
 
-it.each(choices)(
-  "asks before %s replaces an unapplied edit",
-  async (_name, choose) => {
-    show();
-    await leaveTemplateOpen("type");
+const old = "77777777-7777-4777-8777-777777777777";
+const oldAction = async (name: string) => {
+  await click(/^Archived/u);
+  await click("Actions for Old");
+  await click(`${name} Old`);
+};
+/** Every way to open something from Home, and the saved game it leads to. */
+const ways: [string, () => Promise<unknown>, string | null][] = [
+  ...choices.map(
+    (
+      [name, choose],
+      index,
+    ): [string, () => Promise<unknown>, string | null] => [
+      name,
+      choose,
+      [alpha, null, null, null, copyId][index]!,
+    ],
+  ),
+  ["Restore & Open", () => oldAction("Restore and open"), old],
+  ["Duplicate & Open", () => oldAction("Duplicate and open"), copyId],
+  ["a shared copy", () => click("Copy to your games"), copyId],
+];
+function showEveryWay() {
+  games.push(entry(old, "Old", true));
+  window.history.replaceState(
+    null,
+    "",
+    `/?studio-share=${beta}&revision=${revision}&kept=1`,
+  );
+  show();
+}
+async function expectOpened(id: string | null) {
+  await waitFor(() =>
+    expect(screen.queryByRole("heading", { name: "Your games" })).toBeNull(),
+  );
+  const shown = await screen.findByRole("region", { name: /editor$/u });
+  expect(shown).toHaveTextContent(/, 0 steps(?!,)/u);
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  expect(params().get("studio-draft")).toBe(id);
+  expect(params().has("studio-preview")).toBe(true);
+  expect(params().get("kept")).toBe("1");
+  await go(-1);
+  await home();
+  expectNoGameInAddress();
+}
+
+it.each(ways)(
+  "opens %s in its own entry when Home has no edits behind it",
+  async (_name, choose, id) => {
+    showEveryWay();
+    await leaveTemplateOpen();
     await choose();
-    await dialog();
+    await expectOpened(id);
   },
 );
 
-it.each(choices)("opens %s at once without edits", async (_name, choose) => {
+it.each(
+  ways.flatMap(([name, choose, id]) =>
+    (["edit", "type"] as const).map(
+      (edit) => [name, edit, choose, id] as const,
+    ),
+  ),
+)(
+  "asks before %s replaces a draft (%s), and keeps it on Cancel",
+  async (name, edit, choose, id) => {
+    showEveryWay();
+    await leaveTemplateOpen(edit);
+    await choose();
+    await user.click(
+      within(await dialog()).getByRole("button", { name: "Cancel" }),
+    );
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    await home();
+    expectNoGameInAddress();
+    await click("Reopen draft");
+    expect(await editorOf("game")).toHaveTextContent(
+      edit === "edit" ? "Name Edited, 1 steps" : "0 steps, unapplied",
+    );
+
+    await go(-1);
+    // The first try already restored or copied this game, so the list has it.
+    if (name === "Restore & Open") await click("Open Old");
+    else if (name === "a shared copy") await click("Open Theirs");
+    else await choose();
+    await user.click(
+      within(await dialog()).getByRole("button", { name: "Discard and open" }),
+    );
+    await expectOpened(id);
+  },
+);
+
+it.each([
+  ["Restore & Open", old],
+  ["Duplicate", copyId],
+])("opens an archived link’s game with %s", async (button, id) => {
+  games.push(entry(old, "Old", true));
+  window.history.replaceState(
+    null,
+    "",
+    `/?studio-draft=${old}&studio-preview=game&kept=1`,
+  );
   show();
-  await leaveTemplateOpen();
-  await choose();
-  await screen.findByRole("region", { name: /editor$/u });
-  expect(screen.queryByRole("alertdialog")).toBeNull();
+  const card = await screen.findByRole("region", {
+    name: "Archived saved game",
+  });
+  await user.click(within(card).getByRole("button", { name: button }));
+  await expectOpened(id);
 });
+
+it.each(["edit", "type"] as const)(
+  "keeps a draft (%s) while Home’s other row actions run",
+  async (edit) => {
+    show();
+    await leaveTemplateOpen(edit);
+    const row = async (action: string, title: string) => {
+      await waitFor(() =>
+        expect(
+          screen.getByRole("button", { name: `Actions for ${title}` }),
+        ).toBeEnabled(),
+      );
+      await click(`Actions for ${title}`);
+      await click(`${action} ${title}`);
+    };
+    await row("Rename", "Beta");
+    const title = await screen.findByRole("textbox", { name: /title|name/iu });
+    await user.clear(title);
+    await user.type(title, "Gamma");
+    await user.click(
+      within(screen.getByRole("dialog")).getByRole("button", {
+        name: /^(Rename|Save)/u,
+      }),
+    );
+    await screen.findByRole("button", { name: "Open Gamma" });
+    await row("Duplicate", "Gamma");
+    await screen.findByRole("button", { name: "Open Old (Copy)" });
+    await row("Archive", "Gamma");
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Open Gamma" })).toBeNull(),
+    );
+    await row("Delete", "Alpha");
+    await user.click(
+      within(await dialog()).getByRole("button", {
+        name: "Delete permanently",
+      }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Open Alpha" })).toBeNull(),
+    );
+    expectNoGameInAddress();
+    expect(load).not.toHaveBeenCalled();
+    await click("Reopen draft");
+    expect(await editorOf("game")).toHaveTextContent(
+      edit === "edit" ? "Name Edited, 1 steps" : "0 steps, unapplied",
+    );
+  },
+);
+
+it.each(["edit", "type"] as const)(
+  "keeps a draft (%s) when the last saved game goes and Home rearranges",
+  async (edit) => {
+    games = [entry(alpha, "Alpha")];
+    show();
+    await leaveTemplateOpen(edit);
+    await click("Actions for Alpha");
+    await click("Delete Alpha");
+    await user.click(
+      within(await dialog()).getByRole("button", {
+        name: "Delete permanently",
+      }),
+    );
+    await screen.findByText(/^No saved games yet\./u);
+    await waitFor(() =>
+      expect(screen.getByRole("heading", { name: "Your games" })).toHaveFocus(),
+    );
+    await click("Start Pocket Lines");
+    await user.click(
+      within(await dialog()).getByRole("button", { name: "Cancel" }),
+    );
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Start Pocket Lines" }),
+      ).toHaveFocus(),
+    );
+    await go(1);
+    expect(await editorOf("game")).toHaveTextContent(
+      edit === "edit" ? "Name Edited, 1 steps" : "0 steps, unapplied",
+    );
+    await go(-1);
+    expect(await home()).toHaveFocus();
+  },
+);
 
 it("names a saved game’s edits as unsaved", async () => {
   show();
@@ -742,32 +920,41 @@ it("opens the member’s choice over a slower game in the address", async () => 
   expect(params().get("studio-draft")).toBe(beta);
 });
 
-it("keeps the draft open behind Home when a tour started there ends", async () => {
-  window.history.replaceState(
-    null,
-    "",
-    `/?studio-draft=${alpha}&studio-preview=game`,
-  );
-  show();
-  await editorOf("game");
-  await openStage("Targets");
-  await click(/Studio home/u);
-  await click("Start 5×3 Lines");
-  await editorOf("game");
-  await click("Edit game");
-  await go(-1);
-  await home();
-  load.mockClear();
-  await click("Start live tour");
-  await waitFor(() =>
-    expect(document.querySelector("[data-tour-sandbox]")).not.toBeNull(),
-  );
-  await go(-1);
-  await home();
-  expect(load).not.toHaveBeenCalled();
-  await go(1);
-  expect(await editorOf("game")).toHaveTextContent("Name Edited, 1 steps");
-});
+it.each([undefined, "edit", "type"] as const)(
+  "keeps the draft open behind Home when a tour started there ends (%s)",
+  async (edit) => {
+    window.history.replaceState(
+      null,
+      "",
+      `/?studio-draft=${alpha}&studio-preview=game`,
+    );
+    show();
+    await editorOf("game");
+    await openStage("Targets");
+    await click(/Studio home/u);
+    await click("Start 5×3 Lines");
+    await editorOf("game");
+    if (edit === "edit") await click("Edit game");
+    if (edit === "type") await click("Type in game");
+    await go(-1);
+    await home();
+    load.mockClear();
+    await click("Start live tour");
+    await waitFor(() =>
+      expect(document.querySelector("[data-tour-sandbox]")).not.toBeNull(),
+    );
+    await go(-1);
+    await home();
+    expect(load).not.toHaveBeenCalled();
+    await go(1);
+    expect(await editorOf("game")).toHaveTextContent(
+      { edit: "Name Edited, 1 steps", type: "unapplied", none: "0 steps" }[
+        edit ?? "none"
+      ],
+    );
+    expect(params().has("studio-draft")).toBe(false);
+  },
+);
 
 const endTour = async () => {
   await waitFor(() =>

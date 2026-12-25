@@ -1,5 +1,6 @@
 import * as Popover from "@radix-ui/react-popover";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
+import type { ReactNode } from "react";
 import type {
   GameCounts,
   GameCursor,
@@ -72,7 +73,8 @@ export function SavedChooser({
   open,
   archivedDeepLink = null,
   onClearArchivedDeepLink,
-  onActiveCount,
+  onCounts,
+  startBlock,
 }: {
   owner: string;
   client: Client;
@@ -82,7 +84,9 @@ export function SavedChooser({
   open: PreviewOpen;
   archivedDeepLink?: ArchivedDraftInfo | null;
   onClearArchivedDeepLink?: () => void;
-  onActiveCount?: (count: number) => void;
+  onCounts?: (counts: GameCounts) => void;
+  /** Templates and the tour. They lead Home while the library is empty. */
+  startBlock?: ReactNode;
 }) {
   const [scope, setScope] = useState<"owned" | "archived">("owned");
   const [loadedScope, setLoadedScope] = useState<"owned" | "archived">("owned");
@@ -407,117 +411,33 @@ export function SavedChooser({
   }
 
   useEffect(() => {
-    if (counts) onActiveCount?.(counts.active);
-  }, [counts, onActiveCount]);
+    if (counts) onCounts?.(counts);
+  }, [counts, onCounts]);
 
   const totalGames = (counts?.active ?? 0) + (counts?.archived ?? 0);
   const scopeStale = loadedScope !== scope;
   const rowsBlocked = pending || loading || scopeStale;
-  const showBrowser =
-    totalGames > 0 || games.length > 0 || search.trim() !== "";
+  // Counts change only with a successful response or a change made here, so
+  // an empty library stays empty while it refreshes or a refresh fails.
+  const emptyLibrary = counts !== null && totalGames === 0;
+  const showToolbar = counts !== null && !emptyLibrary;
   const showLoadedList = games.length > 0 && !scopeStale;
-  const showLoadingSkeleton =
-    !showLoadedList && (loading || (scopeStale && !loadError));
-  const showEmptyState = !showLoadedList && !showLoadingSkeleton && !loadError;
+  // A failed load stands in the list's place, never beside an empty message.
+  const showPanel = showLoadedList || (!loadError && !emptyLibrary);
+  const showLoadingSkeleton = !showLoadedList && (loading || scopeStale);
   const deepLinkTimestamp = archivedDeepLink
     ? formatTimestamp(archivedDeepLink.archivedAt)
     : null;
 
-  return (
+  const showSection =
+    showToolbar || showPanel || Boolean(loadError || status || error);
+  const saved = showSection && (
     <section
-      className="studio-saved-controls studio-saved-browser"
-      aria-label="Saved Lines drafts"
+      key="saved"
+      className="studio-saved-section studio-welcome-saved"
+      aria-label="Saved games"
     >
-      <SharedCard
-        client={client}
-        shared={shared}
-        disabled={pending}
-        onOpening={onOpening}
-        open={open}
-        onCopied={reloadGames}
-      />
-
-      {archivedDeepLink && (
-        <div
-          className="studio-saved-recovery-card"
-          role="region"
-          aria-label="Archived saved game"
-        >
-          <div className="studio-saved-recovery-head">
-            <span className="studio-saved-row-title">
-              {archivedDeepLink.title}
-            </span>
-            <span className="studio-saved-badge studio-saved-badge-archived">
-              Archived
-            </span>
-            <span className="studio-saved-badge">
-              {archivedDeepLink.hasStudioDraft ? "Lines" : "No Studio draft"}
-            </span>
-            {deepLinkTimestamp && (
-              <span className="studio-saved-time">
-                Archived{" "}
-                <time dateTime={deepLinkTimestamp.iso}>
-                  {deepLinkTimestamp.label}
-                </time>
-              </span>
-            )}
-          </div>
-          <p className="studio-saved-recovery-copy">
-            {archivedDeepLink.hasStudioDraft
-              ? "This saved game is archived and cannot be edited until restored. Restore it to open, duplicate it as a new active game, or delete it permanently."
-              : "This saved game is archived and has no Studio draft, so it can't be opened. You can restore it, duplicate it or delete it permanently."}
-          </p>
-          <div className="studio-saved-row-actions">
-            <button
-              type="button"
-              className="studio-preview-primary"
-              disabled={pending}
-              onClick={({ currentTarget }) =>
-                linkedAction(archivedDeepLink, currentTarget, restoreLinked)
-              }
-            >
-              {archivedDeepLink.hasStudioDraft ? "Restore & Open" : "Restore"}
-            </button>
-            <button
-              type="button"
-              className="studio-preview-soft"
-              disabled={pending}
-              onClick={({ currentTarget }) =>
-                linkedAction(archivedDeepLink, currentTarget, duplicateLinked)
-              }
-            >
-              Duplicate
-            </button>
-            <button
-              type="button"
-              className="studio-preview-outline studio-saved-danger-btn"
-              disabled={pending}
-              onClick={() => {
-                setDialogError("");
-                setDeleteTarget({
-                  gameId: archivedDeepLink.gameId,
-                  title: archivedDeepLink.title,
-                  fromDeepLink: true,
-                });
-              }}
-            >
-              Delete permanently
-            </button>
-            {onClearArchivedDeepLink && (
-              <button
-                type="button"
-                className="studio-preview-outline"
-                disabled={pending}
-                onClick={onClearArchivedDeepLink}
-              >
-                Dismiss
-              </button>
-            )}
-          </div>
-        </div>
-      )}
-
-      {showBrowser && (
+      {showToolbar && (
         <div className="studio-saved-toolbar">
           <div
             className="studio-saved-scopes"
@@ -583,7 +503,18 @@ export function SavedChooser({
         </div>
       )}
 
-      {(showLoadedList || showLoadingSkeleton || showEmptyState) && (
+      {loadError && (
+        <ErrorState
+          title="Your saved games didn’t load"
+          description="Nothing was changed. Check your connection and try again."
+          details={loadError}
+          onRetry={() => {
+            setLoadError("");
+            reloadGames();
+          }}
+        />
+      )}
+      {showPanel && (
         <div className="studio-saved-panel">
           {showLoadedList ? (
             <div className="studio-saved-list-scroll">
@@ -611,7 +542,7 @@ export function SavedChooser({
                   </tr>
                 </thead>
                 <tbody role="rowgroup">
-                  {games.map((game, index) => {
+                  {games.map((game) => {
                     const edited = formatTimestamp(game.savedAt, true);
                     const summary = game.studioSummary;
                     const stage = summary?.generated
@@ -649,7 +580,10 @@ export function SavedChooser({
                           </svg>
                         </span>
                         <span className="studio-home-game-title">
-                          <span className="studio-saved-row-title">
+                          <span
+                            className="studio-saved-row-title"
+                            title={game.title}
+                          >
                             {game.title}
                           </span>
                           <span className="studio-home-game-kind">
@@ -743,12 +677,16 @@ export function SavedChooser({
                           {rtp}
                         </td>
                         <td className="studio-home-game-status" role="cell">
-                          <span
-                            className="studio-home-chip"
-                            data-status={status}
-                          >
-                            {status}
-                          </span>
+                          {status === "—" ? (
+                            status
+                          ) : (
+                            <span
+                              className="studio-home-chip"
+                              data-status={status}
+                            >
+                              {status}
+                            </span>
+                          )}
                         </td>
                         <td className="studio-home-game-edited" role="cell">
                           {edited ? (
@@ -758,14 +696,6 @@ export function SavedChooser({
                           )}
                         </td>
                         <td className="studio-home-game-actions" role="cell">
-                          {loadedScope === "owned" && game.hasStudioDraft && (
-                            <span
-                              className="studio-home-open-cue"
-                              aria-hidden="true"
-                            >
-                              {index === 0 ? "Open" : "›"}
-                            </span>
-                          )}
                           <Popover.Root>
                             <Popover.Trigger asChild>
                               <button
@@ -786,15 +716,18 @@ export function SavedChooser({
                               <Popover.Content
                                 sideOffset={4}
                                 align="end"
-                                className="studio-home-game-popover"
+                                className="ui-menu studio-home-game-popover"
                                 aria-label={`Actions for ${game.title}`}
                               >
-                                {summary && (
-                                  <p className="studio-home-phone-details">
-                                    {kind} · Target RTP {rtp}
-                                  </p>
-                                )}
-                                <p>
+                                <p className="studio-home-menu-note">
+                                  {summary && (
+                                    <span className="studio-home-phone-details">
+                                      {kind} ·{" "}
+                                      {rtp === "—"
+                                        ? "No target RTP"
+                                        : `${rtp} target RTP`}
+                                    </span>
+                                  )}
                                   {game.visibility === "public"
                                     ? "Public"
                                     : "Private"}
@@ -804,7 +737,7 @@ export function SavedChooser({
                                     <Popover.Close asChild>
                                       <button
                                         type="button"
-                                        className="studio-preview-outline"
+                                        className="ui-menu-item"
                                         aria-label={`Rename ${game.title}`}
                                         disabled={rowsBlocked}
                                         onClick={() => {
@@ -818,7 +751,7 @@ export function SavedChooser({
                                     <Popover.Close asChild>
                                       <button
                                         type="button"
-                                        className="studio-preview-outline"
+                                        className="ui-menu-item"
                                         aria-label={`Duplicate ${game.title}`}
                                         disabled={rowsBlocked}
                                         onClick={() =>
@@ -843,7 +776,7 @@ export function SavedChooser({
                                     <Popover.Close asChild>
                                       <button
                                         type="button"
-                                        className="studio-preview-outline"
+                                        className="ui-menu-item"
                                         aria-label={`Archive ${game.title}`}
                                         disabled={rowsBlocked}
                                         onClick={() => {
@@ -858,10 +791,12 @@ export function SavedChooser({
                                         Archive
                                       </button>
                                     </Popover.Close>
+                                    <div className="ui-menu-divider" />
                                     <Popover.Close asChild>
                                       <button
                                         type="button"
-                                        className="studio-preview-outline studio-saved-danger-btn"
+                                        className="ui-menu-item"
+                                        data-tone="danger"
                                         aria-label={`Delete ${game.title}`}
                                         disabled={rowsBlocked}
                                         onClick={() => {
@@ -882,7 +817,7 @@ export function SavedChooser({
                                       <Popover.Close asChild>
                                         <button
                                           type="button"
-                                          className="studio-preview-soft"
+                                          className="ui-menu-item"
                                           aria-label={`Restore and open ${game.title}`}
                                           disabled={rowsBlocked}
                                           onClick={({ currentTarget }) =>
@@ -918,7 +853,7 @@ export function SavedChooser({
                                     <Popover.Close asChild>
                                       <button
                                         type="button"
-                                        className="studio-preview-outline"
+                                        className="ui-menu-item"
                                         aria-label={`Restore ${game.title}`}
                                         disabled={rowsBlocked}
                                         onClick={() =>
@@ -966,7 +901,7 @@ export function SavedChooser({
                                       <Popover.Close asChild>
                                         <button
                                           type="button"
-                                          className="studio-preview-outline"
+                                          className="ui-menu-item"
                                           aria-label={`Duplicate and open ${game.title}`}
                                           disabled={rowsBlocked}
                                           onClick={({ currentTarget }) =>
@@ -993,10 +928,12 @@ export function SavedChooser({
                                         </button>
                                       </Popover.Close>
                                     )}
+                                    <div className="ui-menu-divider" />
                                     <Popover.Close asChild>
                                       <button
                                         type="button"
-                                        className="studio-preview-outline studio-saved-danger-btn"
+                                        className="ui-menu-item"
+                                        data-tone="danger"
                                         aria-label={`Delete ${game.title}`}
                                         disabled={rowsBlocked}
                                         onClick={() => {
@@ -1090,36 +1027,29 @@ export function SavedChooser({
             />
           ) : (
             <EmptyState
-              align={showBrowser ? "start" : "center"}
+              align="start"
               className="studio-saved-empty"
-              icon={
-                !showBrowser ? (
-                  <span className="studio-home-game-tile" aria-hidden="true">
-                    <svg viewBox="0 0 48 48">{symbolVectors["🍒"]}</svg>
-                  </span>
-                ) : undefined
-              }
-              description={
-                !showBrowser
-                  ? "Start from a template below, or watch the live tour."
-                  : undefined
-              }
               title={
-                !showBrowser
-                  ? "No saved games yet"
-                  : search.trim()
-                    ? "No matching saved games."
-                    : scope === "archived"
-                      ? "No archived games."
-                      : "No active saved games."
+                search.trim()
+                  ? "No matching saved games."
+                  : scope === "archived"
+                    ? "No archived games."
+                    : "No active saved games."
               }
             />
           )}
         </div>
       )}
 
+      {status && <p role="status">{status}</p>}
+      <FieldError>{error}</FieldError>
+    </section>
+  );
+  const personalLibrary = (
+    <div key="library" className="studio-home-library">
       <PersonalLibrary
         client={library}
+        hint="Your own templates and imports"
         onOpening={onOpening}
         open={(id, turn) => openById(id, "", turn)}
         {...(shared.state.kind === "ready" && {
@@ -1130,18 +1060,106 @@ export function SavedChooser({
           },
         })}
       />
+    </div>
+  );
+  const start = <Fragment key="start">{startBlock}</Fragment>;
 
-      {status && <p role="status">{status}</p>}
-      {loadError && (
-        <ErrorState
-          title={loadError}
-          onRetry={() => {
-            setLoadError("");
-            reloadGames();
-          }}
-        />
+  return (
+    <div className="studio-saved-controls studio-saved-browser">
+      <SharedCard
+        key="shared"
+        client={client}
+        shared={shared}
+        disabled={pending}
+        onOpening={onOpening}
+        open={open}
+        onCopied={reloadGames}
+      />
+
+      {archivedDeepLink && (
+        <div
+          key="archived"
+          className="studio-saved-recovery-card"
+          role="region"
+          aria-label="Archived saved game"
+        >
+          <div className="studio-saved-recovery-head">
+            <span className="studio-saved-row-title">
+              {archivedDeepLink.title}
+            </span>
+            <span className="studio-saved-badge studio-saved-badge-archived">
+              Archived
+            </span>
+            <span className="studio-saved-badge">
+              {archivedDeepLink.hasStudioDraft ? "Lines" : "No Studio draft"}
+            </span>
+            {deepLinkTimestamp && (
+              <span className="studio-saved-time">
+                Archived{" "}
+                <time dateTime={deepLinkTimestamp.iso}>
+                  {deepLinkTimestamp.label}
+                </time>
+              </span>
+            )}
+          </div>
+          <p className="studio-saved-recovery-copy">
+            {archivedDeepLink.hasStudioDraft
+              ? "This saved game is archived and cannot be edited until restored. Restore it to open, duplicate it as a new active game, or delete it permanently."
+              : "This saved game is archived and has no Studio draft, so it can't be opened. You can restore it, duplicate it or delete it permanently."}
+          </p>
+          <div className="studio-saved-row-actions">
+            <button
+              type="button"
+              className="studio-preview-primary"
+              disabled={pending}
+              onClick={({ currentTarget }) =>
+                linkedAction(archivedDeepLink, currentTarget, restoreLinked)
+              }
+            >
+              {archivedDeepLink.hasStudioDraft ? "Restore & Open" : "Restore"}
+            </button>
+            <button
+              type="button"
+              className="studio-preview-soft"
+              disabled={pending}
+              onClick={({ currentTarget }) =>
+                linkedAction(archivedDeepLink, currentTarget, duplicateLinked)
+              }
+            >
+              Duplicate
+            </button>
+            <button
+              type="button"
+              className="studio-preview-outline studio-saved-danger-btn"
+              disabled={pending}
+              onClick={() => {
+                setDialogError("");
+                setDeleteTarget({
+                  gameId: archivedDeepLink.gameId,
+                  title: archivedDeepLink.title,
+                  fromDeepLink: true,
+                });
+              }}
+            >
+              Delete permanently
+            </button>
+            {onClearArchivedDeepLink && (
+              <button
+                type="button"
+                className="studio-preview-outline"
+                disabled={pending}
+                onClick={onClearArchivedDeepLink}
+              >
+                Dismiss
+              </button>
+            )}
+          </div>
+        </div>
       )}
-      <FieldError>{error}</FieldError>
+
+      {emptyLibrary
+        ? [saved, start, personalLibrary]
+        : [saved, personalLibrary, start]}
 
       <RenameDialog
         open={renameTarget !== null}
@@ -1186,6 +1204,6 @@ export function SavedChooser({
           if (deleteTarget) void runDelete(deleteTarget);
         }}
       />
-    </section>
+    </div>
   );
 }

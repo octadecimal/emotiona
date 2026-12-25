@@ -89,9 +89,14 @@ export function LibraryControls({
   );
 }
 
-export function PersonalLibrary(
-  props: LibraryPanelProps & { draft?: StudioDraft<LinesDraft> },
-) {
+export function PersonalLibrary({
+  hint,
+  ...props
+}: LibraryPanelProps & {
+  draft?: StudioDraft<LinesDraft>;
+  /** A line beside the title, where the disclosure stands as its own block. */
+  hint?: string;
+}) {
   const [expanded, setExpanded] = useState(false);
   return (
     <details
@@ -99,7 +104,18 @@ export function PersonalLibrary(
       open={expanded}
       onToggle={(event) => setExpanded(event.currentTarget.open)}
     >
-      <summary>Personal library</summary>
+      <summary>
+        {hint ? (
+          <>
+            <span>Personal library</span> <small>{hint}</small>
+            <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+              <path d="M6 9l6 6 6-6" />
+            </svg>
+          </>
+        ) : (
+          "Personal library"
+        )}
+      </summary>
       {expanded && <LibraryControls {...props} />}
     </details>
   );

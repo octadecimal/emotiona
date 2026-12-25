@@ -124,7 +124,7 @@ let history: PreviewHistoryProps<LinesDraft>;
 const persistence: PreviewPersistence<LinesDraft> = {
   load,
   accessDenied: () => false,
-  Chooser: ({ onOpening, returnToOpen, open }) => (
+  Chooser: ({ onOpening, returnToOpen, open, startBlock }) => (
     <>
       {[alpha, beta].map((id) => (
         <button
@@ -140,6 +140,7 @@ const persistence: PreviewPersistence<LinesDraft> = {
           Open {saved(id).title}
         </button>
       ))}
+      {startBlock}
     </>
   ),
   History: (props) => {
