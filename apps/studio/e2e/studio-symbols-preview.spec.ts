@@ -554,9 +554,11 @@ test("says what blocks a delete, leads to Features and leaves a cancelled delete
   await expect(
     library.getByRole("button", { name: "Cherry", exact: true }),
   ).toBeVisible();
-  await expect(
-    page.getByRole("button", { name: "Undo", exact: true }),
-  ).toBeDisabled();
+  // Phones keep Undo in the draft menu.
+  if (!phone)
+    await expect(
+      page.getByRole("button", { name: "Undo", exact: true }),
+    ).toBeDisabled();
 });
 
 test("falls back from an invalid route and opens Export directly in an opted-in tab", async ({
