@@ -44,6 +44,7 @@ Mint fill is for one thing per screen: the action that moves the game on. Mint l
 - **Desktop:** The filled button is always top right of the stage header.
 - **Phone:** The filled button is always in the dock above the stage bar.
 - **In a tour:** The card's Next is the one filled button. The target is spotlit and the rest dims.
+- **When it cannot run yet:** If the stage's own button is disabled until something is made on another screen, the button that goes there may be filled inside the empty panel. The disabled button is not mint, so one filled button remains. An example is Open Generate in Compare runs.
 
 ### Rule 3a: Status is an icon that carries the colour
 
@@ -69,6 +70,8 @@ Natural, planned and final are the same quantity at three moments, so they take 
 - **Phone:** The same chart, five groups across. The legend wraps.
 
 In Analyze, each range or payout chart control announces its series and values. The exact payouts chart uses a labelled log scale. Its rows use the same figures, including unavailable values, and keep the planned figure in the inspector on phone.
+
+When a run has no natural odds at all, leave Natural out of the chart, legend, columns, inspector and announcements together, and give the reason once in the panel’s footer. Phone tables then show Planned beside Final. Never leave it out for a zero or a single missing figure.
 
 ### Rule 5: One place for the next step
 
@@ -240,7 +243,13 @@ One mint fill per screen. Height `--control-height`, radius 8, side padding 12px
 | Icon        | Square, quiet or secondary, with a title      | As its kind              |
 | Destructive | Red outline and red text, no fill, never mint |                          |
 
-Disabled is 42% opacity and takes no pointer. A disabled primary button is instead raised, with a `--color-line` border and muted text at full opacity.
+Disabled is 42% opacity and takes no pointer. A disabled primary button is instead raised, with a `--color-line` border and muted text at full opacity. When the screen does not already show why, say what it waits for beside the control that would enable it.
+
+An exact fraction or an identifier behind a figure or heading opens from a 20px quiet info icon button after it, with a 44px target on the phone. The text itself has no dotted underline.
+
+### Notes on a panel
+
+A note about a panel’s figures sits in that panel, not loose below it. A verdict on the figures goes in the header with its status icon. A method, limit or coverage note goes in a footer above a `--color-line` hairline, in muted label text.
 
 ### Tour steps
 

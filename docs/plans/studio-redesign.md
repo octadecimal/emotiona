@@ -422,7 +422,7 @@ Analyze adds a verified run picker, Review for export in the stage header and ph
 Rules:
 
 - Register a view's primary action through `useAnalyzeViewActions` in `model/analyze-actions.ts`. The view can supply its own action, with Review for export and the run picker provided by the Analyze frame.
-- Use the same metric values for a chart and its rows. Announce the series and value for each chart control, and keep unavailable values distinct from zero.
+- Use the same metric values for a chart and its rows. Announce the series and value for each chart control, and keep unavailable values distinct from zero. A run with no natural odds at all leaves Natural out and gives the reason instead (Dec 24, 2026, [desktop UX slice 21](studio-desktop-ux.md#slice-21-analyze-evidence-and-next-steps)).
 - Use the range colour for Natural, Planned and Final. Distinguish them with a faded fill, a dashed mark and a solid fill respectively.
 
 ### Slice 16: Analyze › Parameter sweep
