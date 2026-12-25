@@ -556,6 +556,11 @@
       }
       .message .button {
         justify-self: start;
+      }
+      .err-acts {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
         margin-top: 4px;
       }
       .err {
@@ -644,8 +649,11 @@
         grid-template-columns: minmax(0, 1fr) 340px;
         gap: 12px 16px;
       }
+      .pick {
+        display: grid;
+        gap: 12px;
+      }
       .start-head {
-        grid-column: 1 / -1;
         display: flex;
         flex-wrap: wrap;
         align-items: baseline;
@@ -1382,6 +1390,8 @@
         empty: "Empty",
         loading: "Loading",
         failed: "Load failed",
+        refreshfailed: "Refresh failed",
+        scopefailed: "Archived failed",
         populated: "Populated",
         filtered: "Filtered",
         nomatch: "No matches",
@@ -1409,7 +1419,8 @@
       function setState(next) {
         clearTimeout(timer);
         state = next;
-        scope = next === "archived" ? "archived" : "active";
+        scope =
+          next === "archived" || next === "scopefailed" ? "archived" : "active";
         more = next === "populated";
         games =
           next === "empty"
@@ -1449,11 +1460,12 @@
     <td class="cell-actions"><button type="button" class="more" data-menu="${g.id}" aria-label="Actions for ${esc(g.title)}" aria-haspopup="dialog" aria-expanded="false">${stroke("M5 12h.01M12 12h.01M19 12h.01", 16, 3)}</button></td>
   </tr>`;
       }
+      const failure = () =>
+        `<div class="surface message" role="group" aria-label="Load error"><div class="err"><span class="status">${stroke("M6 6l12 12M18 6L6 18", 14)}</span><div role="alert"><b>Your saved games didn’t load</b><p>Nothing was changed. Check your connection and try again.</p></div></div><div class="err-acts"><button type="button" class="button outline" id="retry">Try again</button><button type="button" class="button" data-say="Copies the server’s message.">Copy details</button></div></div>`;
       function list() {
+        if (state === "failed" || state === "scopefailed") return failure();
         if (state === "loading")
           return `<div class="surface" role="status" aria-label="Loading saved games…">${[220, 170].map((width) => `<div class="bone"><i></i><i style="width: ${width}px"></i><i></i></div>`).join("")}</div>`;
-        if (state === "failed")
-          return `<div class="surface message" role="alert"><div class="err"><span class="status">${stroke("M6 6l12 12M18 6L6 18", 14)}</span><div><b>Your saved games didn’t load</b><p>Nothing was changed. Check your connection and try again.</p></div></div><button type="button" class="button outline" id="retry">Try again</button></div>`;
         const wanted = search.trim().toLowerCase();
         const shown = games.filter(
           (g) =>
@@ -1468,7 +1480,7 @@
               : "No active saved games.";
           return `<div class="surface message"><b>${text}</b></div>`;
         }
-        return `<table class="surface games" aria-label="${scope === "archived" ? "Archived" : "Active"} saved games">
+        return `${state === "refreshfailed" ? failure() : ""}<table class="surface games" aria-label="${scope === "archived" ? "Archived" : "Active"} saved games">
     <thead><tr><th>Game</th><th>Progress</th><th class="num">Target RTP</th><th>Status</th><th>Edited</th><th><span class="sr">Actions</span></th></tr></thead>
     <tbody>${shown.map(row).join("")}</tbody></table>
     ${more && scope === "active" && !wanted ? '<button type="button" class="button outline next" id="more">More games</button>' : ""}`;
@@ -1482,22 +1494,23 @@
         return `<section class="saved" aria-label="Saved games">${known() ? toolbar : ""}<div id="list" class="saved">${list()}</div></section>`;
       }
       const library = () =>
-        `<details class="surface library"><summary>Personal library <small>Your own templates and imports</small>${stroke("M6 9l6 6 6-6")}</summary><div>The contents stay as they are today: search personal templates, import a definition or table, and review a template before opening a copy.</div></details>`;
+        `<details class="surface library"><summary><span>Personal library</span> <small>Your own templates and imports</small>${stroke("M6 9l6 6 6-6")}</summary><div>The contents stay as they are today: search personal templates, import a definition or table, and review a template before opening a copy.</div></details>`;
       const template = ([
         id,
         title,
         kind,
         text,
-      ]) => `<li><button type="button" class="template" data-template="${esc(title)}">
+      ]) => `<li><button type="button" class="template" data-template="${esc(title)}" aria-label="Start ${esc(title)}" aria-description="${esc(text)}">
   <span class="mini" aria-hidden="true">${grids[id].map(svg).join("")}</span><b>${esc(title)}</b><span class="kind">${esc(kind)}</span><small>${text}</small></button></li>`;
-      const start = () => `<section class="start" aria-label="Start a game">
+      const start =
+        () => `<div class="start"><section class="pick" aria-label="Templates">
   <div class="start-head"><h2>Start from a template</h2><p>Opens a new draft. Save it to keep your changes.</p></div>
-  <ul class="templates">${templates.map(template).join("")}</ul>
+  <ul class="templates">${templates.map(template).join("")}</ul></section>
   <section class="tour" aria-label="Live tour">
     <svg class="art" viewBox="0 0 340 160" preserveAspectRatio="xMidYMax slice" aria-hidden="true"><defs><linearGradient id="fade" x2="0" y2="1"><stop stop-color="#131923"/><stop offset="1" stop-color="#1f3843"/></linearGradient></defs><rect width="340" height="160" fill="url(#fade)"/><path fill="#172d39" d="M0 160V118l14-20 12 18 16-26 14 24 18-22 14 26 18-14 16 20 20-12 18 18 22-20 16 16 20-26 18 26 16-20 18 22 16-28 18 24 14-18 14 20v54z"/><path fill="#0e202c" d="M0 160v-22l20-22 18 22 24-26 20 26 30-16 28 20 34-16 30 14 26-22 24 24 26-28 22 26 20-18 18 16v22z"/></svg>
     <div data-own="32: wording"><div class="eyebrow">Hands-free tour · about 2 min</div><h2>Watch a finished game play, then see how it was made</h2><p>Drives a real game through all six stages. Pause or take over at any point.</p></div>
     <div class="acts"><button type="button" class="button sun" data-say="Start live tour opens the tour, as today.">${play} Start live tour</button><button type="button" class="button outline" data-say="Quick start opens Orchard Lines in Targets, as today.">Quick start</button></div>
-  </section></section>`;
+  </section></div>`;
       function subtitle() {
         if (isEmpty())
           return '<p class="lead">No saved games yet. Start from a template, or watch the live tour.</p>';
@@ -1661,6 +1674,7 @@
           );
         if (nextScope) {
           scope = nextScope;
+          if (state === "scopefailed") state = "populated";
           render();
           return frame.querySelector(`[data-scope="${scope}"]`).focus();
         }

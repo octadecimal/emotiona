@@ -494,6 +494,24 @@
         width: 24px;
         height: 24px;
       }
+      .tip {
+        position: absolute;
+        z-index: 5;
+        display: flex;
+        gap: 12px;
+        padding: 8px 10px;
+        border: 1px solid var(--strong);
+        border-radius: 10px;
+        background: var(--card);
+        color: var(--secondary);
+        font-size: 12px;
+        white-space: nowrap;
+        pointer-events: none;
+      }
+      .tip b {
+        color: var(--fg);
+        font-weight: 550;
+      }
       .slim {
         width: 56px;
         align-items: center;
@@ -505,6 +523,7 @@
       }
       .slim .tool {
         width: 28px;
+        margin-inline: 0;
       }
       .slim .foot {
         display: grid;
@@ -1087,6 +1106,9 @@
         background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23a5b6cc' stroke-width='1.8'%3E%3Cpath d='M9 6l6 6-6 6'/%3E%3C/svg%3E")
           right center no-repeat;
       }
+      .phone .pick {
+        min-height: 44px;
+      }
       .phone .pick .glyph {
         width: 28px;
         height: 28px;
@@ -1244,6 +1266,7 @@
       >
       <label><input type="checkbox" id="issues" /> Paytable issues</label>
       <label><input type="checkbox" id="slim" /> Collapsed rail</label>
+      <label><input type="checkbox" id="frac" /> Fractional targets</label>
       <label><input type="checkbox" id="off" /> Seven disabled</label>
       <label><input type="checkbox" id="owners" /> Show context</label>
     </div>
@@ -1395,7 +1418,7 @@
       let replacement = "";
       let turns = 0;
       $("source").value = wanted.get("source") ?? "equal";
-      for (const id of ["issues", "slim", "off"])
+      for (const id of ["issues", "slim", "off", "frac"])
         $(id).checked = wanted.has(id);
 
       const say = (text) => ($("said").textContent = text);
@@ -1472,6 +1495,14 @@
           ? "disabled, so it has no share"
           : `${shares(symbol).weight} of weight, ${shares(symbol).actual}`;
 
+      const targets = () =>
+        $("frac").checked ? ["96.25%", "34.782609%"] : ["96%", "35%"];
+      const short = (value, digits) =>
+        `${Number(Number.parseFloat(value).toFixed(digits))}%`;
+      const spoken = (shown, full) =>
+        shown === full
+          ? full
+          : `<span aria-hidden="true">${shown}</span><span class="sr">${full}</span>`;
       function summary() {
         const n = $("issues").checked ? 2 : 0;
         const issue = n
@@ -1485,8 +1516,8 @@
         const facts = [
           ...(phone()
             ? [
-                ["Target RTP", "96%"],
-                ["Hit rate", "35%"],
+                ["Target RTP", targets()[0]],
+                ["Hit rate", targets()[1]],
               ]
             : []),
           ["Grid", "5×3 Lines"],
@@ -1595,13 +1626,13 @@
           `<button type="button" class="st ${kind}" ${slim ? `aria-label="${name}" title="${name}"` : ""} ${kind === "cur" ? 'aria-current="page"' : `data-say="${kind ? "Locked until a result exists, as today." : `Opens ${name}, as today.`}"`}><i ${n ? "" : 'class="plain"'}>${kind === "lock" ? stroke(icons.lock, 12) : n || play(12)}</i>${slim ? "" : `${name}${meta}`}</button>`;
         const kids = `<div class="kids" role="group" aria-label="Game sections">${views.map((name) => `<button type="button" class="kid ${name === view ? "cur" : ""}" data-view="${name}" ${name === view ? 'aria-current="page"' : ""}>${name}</button>`).join("")}</div>`;
         const figures = [
-          [slim ? "RTP" : "Target RTP", "Target RTP", "96%"],
-          [slim ? "Hit" : "Hit rate", "Hit rate", "35%"],
+          [slim ? "RTP" : "Target RTP", "Target RTP", targets()[0]],
+          [slim ? "Hit" : "Hit rate", "Hit rate", targets()[1]],
         ];
         return `<div class="rail ${slim ? "slim" : ""}">${slim ? "" : '<div class="eyebrow">Workflow</div>'}
     ${stage("Game", 1, "cur")}${slim ? "" : kids}${stage("Targets", 2)}${stage("Optimize", 3, "", '<small data-own="23">optional</small>')}${stage("Generate", 4)}${stage("Analyze", 5, "lock")}${stage("Export", 6, "lock")}
     <div class="tool"></div>${stage("Playtest", 0, "", '<small><span class="key">P</span></small>')}
-    <div class="foot"><dl>${figures.map(([short, full, value]) => `<div><dt><span ${slim ? 'aria-hidden="true"' : ""}>${short}</span>${slim ? `<span class="sr">${full}</span>` : ""}</dt><dd>${value}</dd></div>`).join("")}</dl><button type="button" class="button icon" id="collapse" aria-label="${slim ? "Expand" : "Collapse"} rail" aria-expanded="${!slim}">${stroke(icons.panel)}</button></div></div>`;
+    <div class="foot"><dl>${figures.map(([name, full, value]) => `<div><dt>${spoken(name, full)}</dt><dd>${spoken(short(value, slim ? 0 : 2), value)}</dd></div>`).join("")}</dl><button type="button" class="button icon" id="collapse" aria-label="${slim ? "Expand" : "Collapse"} rail" aria-expanded="${!slim}">${stroke(icons.panel)}</button></div></div>`;
       }
       function render(focus) {
         const [width, height] = sizes[size];
@@ -1629,7 +1660,7 @@
         $("selected").value = selected;
         for (const b of $("sizes").children)
           b.setAttribute("aria-pressed", b.dataset.size === size);
-        const flags = ["issues", "slim", "off"]
+        const flags = ["issues", "slim", "off", "frac"]
           .filter((id) => $(id).checked)
           .map((id) => `&${id}=1`)
           .join("");
@@ -1727,6 +1758,31 @@
       });
       const near = (event) => event.target.closest?.("[data-row], [data-part]");
       const partId = (el) => el?.dataset.row ?? el?.dataset.part;
+      // The rail tooltip shows the full figures when the footer is collapsed or rounds them.
+      function figureTip(event) {
+        frame.querySelector(".tip")?.remove();
+        const foot = frame.querySelector(".foot");
+        const over =
+          event.type === "pointerover"
+            ? event.target.closest(".foot dl")
+            : event.target.closest("#collapse")?.matches(":focus-visible");
+        const rounded = targets().some((value) => short(value, 2) !== value);
+        if (!foot || !over || !($("slim").checked || rounded)) return;
+        const box = frame.getBoundingClientRect();
+        const at = foot.querySelector("dl > div").getBoundingClientRect();
+        const tip = document.createElement("div");
+        tip.className = "tip";
+        tip.setAttribute("role", "tooltip");
+        tip.innerHTML = `<span>Target RTP <b>${targets()[0]}</b></span><span>Hit rate <b>${targets()[1]}</b></span>`;
+        tip.style.left = `${foot.closest(".rail").getBoundingClientRect().right - box.left + 4}px`;
+        tip.style.top = `${at.top - box.top}px`;
+        frame.append(tip);
+      }
+      frame.addEventListener("pointerover", figureTip);
+      frame.addEventListener("focusin", figureTip);
+      frame.addEventListener("focusout", () =>
+        frame.querySelector(".tip")?.remove(),
+      );
       frame.addEventListener("pointerover", (event) =>
         highlight(partId(near(event))),
       );
@@ -1750,7 +1806,7 @@
         if (target.value) settings = true;
         render();
       };
-      for (const id of ["source", "issues", "slim", "off"])
+      for (const id of ["source", "issues", "slim", "off", "frac"])
         $(id).onchange = () => render();
       $("owners").onchange = ({ target }) =>
         frame.classList.toggle("owners", target.checked);
