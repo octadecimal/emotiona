@@ -870,6 +870,18 @@ it.each([
   },
 );
 
+it("says an entry target left without its feature only sets entry", () => {
+  showFeatureTargets(
+    decodeLinesDraft({
+      ...orchardLines,
+      targets: { ...orchardLines.targets, roundTargets: [entryTarget] },
+    }),
+  );
+  const totals = screen.getByLabelText("Feature contribution totals");
+  expect(within(totals).getByText("entry target only")).toBeVisible();
+  expect(within(totals).queryByText("no features")).toBeNull();
+});
+
 function showMix(initial: LinesDraft) {
   const draft = createStudioDraft<LinesDraft>(
     initial,

@@ -216,10 +216,10 @@ export function FeatureContributions({
             entry ?? "—",
             award
               ? `${award} average award`
-              : noFeatures
-                ? "no features"
-                : summary.visits
-                  ? "entry target only"
+              : summary.visits
+                ? "entry target only"
+                : noFeatures
+                  ? "no features"
                   : summary.targeted
                     ? "no entry target"
                     : "no target yet",
