@@ -523,6 +523,10 @@ async function checkFeasibility(page: Page) {
   const report = (await response.json()) as FeasibilityReport;
   expect(report.assessment.blockers).toEqual([]);
   expect(report.planHash).toMatch(/^[0-9a-f]{64}$/u);
+  const details = page.getByRole("button", { name: "Details", exact: true });
+  if ((await details.getAttribute("aria-expanded")) === "false") {
+    await details.click();
+  }
   await expect(
     page.getByText("Exact allocation ready for discovery."),
   ).toBeVisible();
@@ -536,6 +540,10 @@ test("scales Targets to each wager cost and applies a discovered Buy Free Spins 
   await openStudio(page, testInfo.project.name);
   await startBuyFreeSpinsGame(page);
   await openStage(page, "Targets");
+  let checks = 0;
+  page.on("request", (request) => {
+    if (request.url().endsWith("/api/studio/lines-feasibility")) checks += 1;
+  });
   const feedback = page
     .locator(".studio-mix-feedback")
     .filter({ hasText: /targets for this wager mode/u });
@@ -582,6 +590,8 @@ test("scales Targets to each wager cost and applies a discovered Buy Free Spins 
   expect(await mix.innerText()).toBe(baseMix);
   expect(await totals.innerText()).toBe(baseTotals);
   expect(await checkFeasibility(page)).toEqual(base);
+  // Wager mode switches and edits never send a check of their own.
+  expect(checks).toBe(4);
   await selectWagerMode(page, "Buy Free Spins · 100×");
   await expect(feedback).toContainText("Editing dedicated targets");
   expect(await totals.innerText()).toBe(buyTotals);

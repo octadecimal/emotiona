@@ -651,7 +651,8 @@ test("regenerates a reel atomically and switches live feasibility to independent
   );
   await check.click();
   expect((await reply).ok()).toBe(true);
-  await expect(feasibility.getByRole("status")).toContainText(
+  await feasibility.getByRole("button", { name: "Details" }).click();
+  await expect(feasibility).toContainText(
     "Checked weighted cell combinations.",
   );
 
@@ -659,7 +660,9 @@ test("regenerates a reel atomically and switches live feasibility to independent
   await selectSource("cyclic");
   await expect(cherryStop).toHaveAccessibleName(/locked/u);
   await openStage(page, "Targets");
-  await expect(feasibility.getByRole("status")).toBeEmpty();
+  await expect(feasibility.getByRole("status")).toHaveText(
+    "The game or mix changed after the last check.",
+  );
   await openStage(page, "Game");
   await undoDraft(page);
   await expect(weights.getByText("Applied 100.00%")).toBeVisible();
