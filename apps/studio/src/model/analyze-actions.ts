@@ -79,3 +79,32 @@ export function useAnalyzeViewActions(
     };
   }, [actions, badge, draft, subtitle, view]);
 }
+
+/**
+ * A subtitle for a view without actions of its own. It leaves the views alone,
+ * so the shared next action and run picker stay.
+ */
+export function useAnalyzeViewSubtitle(
+  draft: StudioDraft<unknown> | undefined,
+  view: AnalyzeView,
+  subtitle: string | undefined,
+) {
+  useLayoutEffect(() => {
+    if (!draft || !subtitle) return;
+    const state = analyzeActionState(draft);
+    const written = { badge: undefined, subtitle };
+    state.set({
+      ...state.get(),
+      presentation: { ...state.get().presentation, [view]: written },
+    });
+    return () => {
+      const current = state.get();
+      if (current.presentation?.[view] === written) {
+        state.set({
+          ...current,
+          presentation: { ...current.presentation, [view]: undefined },
+        });
+      }
+    };
+  }, [draft, subtitle, view]);
+}

@@ -22,6 +22,8 @@ import {
   type AllocationFraction,
 } from "../round-contract/allocation-fraction";
 import { emitTourEvent } from "../stage-kit/signals";
+import { useAnalyzeViewSubtitle } from "../model/analyze-actions";
+import { NaturalFooter, naturalReason } from "./natural-reason";
 import {
   BreakdownInspector,
   BreakdownView,
@@ -118,7 +120,7 @@ const navTourIds: Readonly<Record<AnalyzeView, string>> = {
 type Experiments = { compare: ReactNode; sweep: ReactNode };
 type Source = {
   readonly label: "Natural" | "Planned" | "Final";
-  readonly summary: ReturnSummary | null;
+  readonly summary: ReturnSummary;
 };
 
 const number = new Intl.NumberFormat(undefined, { maximumFractionDigits: 4 });
@@ -374,31 +376,14 @@ function Navigation({
 }
 
 function NaturalMethod({ natural }: { natural: Analysis["natural"] }) {
-  switch (natural.method) {
-    case "enumerated":
-      return (
-        <p>
-          Natural · Exact enumeration of {natural.combinations.toLocaleString()}{" "}
-          possibilities. Sampling confidence does not apply.
-        </p>
-      );
-    case "unavailable":
-      return (
-        <p>
-          Natural · Unknown. {natural.combinations.toLocaleString()}{" "}
-          possibilities exceed the enumeration limit of{" "}
-          {natural.limit.toLocaleString()}. Search observations do not estimate
-          natural odds.
-        </p>
-      );
-    case "unsupported":
-      return (
-        <p>
-          Natural · Unknown. Complete-round enumeration is unavailable for this
-          game’s evaluator.
-        </p>
-      );
-  }
+  return natural.method === "enumerated" ? (
+    <p>
+      Natural · Exact enumeration of {natural.combinations.toLocaleString()}{" "}
+      possibilities. Sampling confidence does not apply.
+    </p>
+  ) : (
+    <p>Natural · Unknown. {naturalReason(natural)}</p>
+  );
 }
 
 function RunDetails({
@@ -443,8 +428,11 @@ function RunDetails({
 
 function OverviewKpis({ analysis }: { analysis: Analysis }) {
   const { final, planned, natural } = analysis;
-  const naturalSummary =
-    natural.method === "enumerated" ? natural.summary : null;
+  // Without natural odds the small lines compare with the plan instead.
+  const [name, compared] =
+    natural.method === "enumerated"
+      ? ["natural", natural.summary]
+      : ["planned", planned];
   const kpiRatio = useKpiRatio();
   const { display: preferences, formatMultiplierMetric } =
     useDisplayFormatters();
@@ -466,11 +454,15 @@ function OverviewKpis({ analysis }: { analysis: Analysis }) {
       </Definition>
       <Definition name={final.mean ? "Hit rate" : "Assigned hit probability"}>
         {kpiRatio(final.hit)}
-        <small>natural {ratioCompact(naturalSummary?.hit)}</small>
+        <small>
+          {name} {ratioCompact(compared.hit)}
+        </small>
       </Definition>
       <Definition name="Std. deviation">
         <span>{deviation(final)}</span>
-        <small>natural {deviation(naturalSummary)}</small>
+        <small>
+          {name} {deviation(compared)}
+        </small>
       </Definition>
       <Definition name="Retained seeds">
         {analysis.retained.toLocaleString()}
@@ -490,21 +482,25 @@ type ChartPoint = {
   activate: () => void;
 };
 
-function ChartLegend({ logarithmic }: { logarithmic: boolean }) {
+const legendOrder = ["Natural", "Final", "Planned"] as const;
+
+function ChartLegend({
+  sources,
+  logarithmic,
+}: {
+  sources: readonly Source[];
+  logarithmic: boolean;
+}) {
   return (
     <div className="result-legend" aria-label="Series legend">
-      <span>
-        <i data-series="Natural" />
-        Natural
-      </span>
-      <span>
-        <i data-series="Final" />
-        Final
-      </span>
-      <span>
-        <i data-series="Planned" />
-        Planned
-      </span>
+      {legendOrder
+        .filter((name) => sources.some(({ label }) => label === name))
+        .map((name) => (
+          <span key={name}>
+            <i data-series={name} />
+            {name}
+          </span>
+        ))}
       <span>
         {logarithmic
           ? "Log scale"
@@ -661,7 +657,7 @@ function ResultsChart({
                       </span>
                     )}
                     {!logarithmic && (
-                      <small>{ratioCompact(values[2], 100, unit)}</small>
+                      <small>{ratioCompact(values.at(-1), 100, unit)}</small>
                     )}
                   </span>
                   {sources.map(({ label: series }, i) => (
@@ -679,7 +675,7 @@ function ResultsChart({
           </div>
         </div>
       </div>
-      <ChartLegend logarithmic={logarithmic} />
+      <ChartLegend sources={sources} logarithmic={logarithmic} />
     </div>
   );
 }
@@ -691,6 +687,7 @@ function PayoutRangesChart({
   setMetric,
   selected,
   chooseRange,
+  natural,
 }: {
   sources: readonly Source[];
   final: ReturnSummary;
@@ -698,6 +695,7 @@ function PayoutRangesChart({
   setMetric: (metric: Metric) => void;
   selected: number;
   chooseRange: (index: number) => void;
+  natural: Analysis["natural"];
 }) {
   const points = rangesForWager(final.wager).map(({ label }, index) => ({
     key: label,
@@ -715,6 +713,7 @@ function PayoutRangesChart({
         <MetricSwitch metric={metric} setMetric={setMetric} />
       </div>
       <ResultsChart points={points} sources={sources} metric={metric} />
+      <NaturalFooter natural={natural} />
     </section>
   );
 }
@@ -756,7 +755,8 @@ function NaturalToFinalCard({
     );
     return n === 0n ? "0" : `${n < 0n ? "−" : "+"}${text}`;
   };
-  const spread = (summary: ReturnSummary | null) => summary?.standardDeviation;
+  const from = sources[0]?.label ?? "Planned";
+  const spread = (summary: ReturnSummary) => summary.standardDeviation;
   const spreadValue = ({ coefficient, exponent }: ScientificNumber) =>
     coefficient * 10 ** exponent;
   const finalSpread = spread(final);
@@ -764,24 +764,22 @@ function NaturalToFinalCard({
   const rows = [
     {
       label: "RTP",
-      render: (summary: ReturnSummary | null) => ratio(summary?.rtp),
+      render: (summary: ReturnSummary) => ratio(summary.rtp),
       delta: delta("rtp"),
     },
     {
       label: "Hit rate",
-      render: (summary: ReturnSummary | null) =>
-        ratio(summary?.mean && summary.hit),
+      render: (summary: ReturnSummary) => ratio(summary.mean && summary.hit),
       delta: delta("hit"),
     },
     {
       label: `Profit (over ${payout(final.wager)})`,
-      render: (summary: ReturnSummary | null) =>
-        ratio(summary?.mean && summary.profit),
+      render: (summary: ReturnSummary) => ratio(summary.mean && summary.profit),
       delta: delta("profit"),
     },
     {
       label: "Std deviation",
-      render: (summary: ReturnSummary | null) => {
+      render: (summary: ReturnSummary) => {
         const value = spread(summary);
         return value ? `${display(value)}×` : "—";
       },
@@ -797,7 +795,7 @@ function NaturalToFinalCard({
   return (
     <section className="ui-panel result-card" aria-labelledby="analysis-n2f">
       <div className="result-card-header">
-        <h2 id="analysis-n2f">Natural to final</h2>
+        <h2 id="analysis-n2f">{from} to final</h2>
         {final.missing.numerator === 0n && (
           <span className="ui-chip ui-chip-good">
             <StrokeIcon>
@@ -806,9 +804,12 @@ function NaturalToFinalCard({
             Final matches plan
           </span>
         )}
-        <span className="result-n2f-phone">natural → final</span>
+        <span className="result-n2f-phone">{from.toLowerCase()} → final</span>
       </div>
-      <table className="result-table result-n2f">
+      <table
+        className="result-table result-n2f"
+        data-natural={from === "Natural" || undefined}
+      >
         <thead>
           <tr>
             <th scope="col">Metric</th>
@@ -866,94 +867,88 @@ function RoundStatisticsDetails({
         {sources.map(({ label, summary }) => (
           <section key={label}>
             <h3>{label}</h3>
-            {summary ? (
-              <dl>
-                <Definition name="Expectation">
-                  {ratio(summary.mean, 1, "×")}
-                </Definition>
-                <Definition name="Hit (>0×)">
-                  {ratio(summary.mean && summary.hit)}
-                </Definition>
-                <Definition name={`Profit (>${payout(summary.wager)})`}>
-                  {ratio(summary.mean && summary.profit)}
-                </Definition>
-                <Definition name={`Break-even (=${payout(summary.wager)})`}>
-                  {ratio(summary.mean && summary.breakEven)}
-                </Definition>
+            <dl>
+              <Definition name="Expectation">
+                {ratio(summary.mean, 1, "×")}
+              </Definition>
+              <Definition name="Hit (>0×)">
+                {ratio(summary.mean && summary.hit)}
+              </Definition>
+              <Definition name={`Profit (>${payout(summary.wager)})`}>
+                {ratio(summary.mean && summary.profit)}
+              </Definition>
+              <Definition name={`Break-even (=${payout(summary.wager)})`}>
+                {ratio(summary.mean && summary.breakEven)}
+              </Definition>
+              <Definition name={`Partial return (0–${payout(summary.wager)})`}>
+                {ratio(summary.mean && summary.partialReturn)}
+              </Definition>
+              <Definition name="Variance (wager²)">
+                {ratio(summary.variance, 1, "")}
+              </Definition>
+              <Definition name="Std. deviation (wager)">
+                {summary.standardDeviation === null
+                  ? "—"
+                  : `${display(summary.standardDeviation)}×`}
+              </Definition>
+              <Definition name="Coefficient of variation">
+                {summary.coefficientOfVariation === null
+                  ? "—"
+                  : display(summary.coefficientOfVariation)}
+              </Definition>
+              <Definition name="Skew">
+                {summary.skew === null ? "—" : display(summary.skew)}
+              </Definition>
+              {summary.quantiles?.map((quantile, index) => (
                 <Definition
-                  name={`Partial return (0–${payout(summary.wager)})`}
+                  key={index}
+                  name={["P50", "P95", "P99"][index] ?? ""}
                 >
-                  {ratio(summary.mean && summary.partialReturn)}
+                  {payout(quantile)}
                 </Definition>
-                <Definition name="Variance (wager²)">
-                  {ratio(summary.variance, 1, "")}
-                </Definition>
-                <Definition name="Std. deviation (wager)">
-                  {summary.standardDeviation === null
-                    ? "—"
-                    : `${display(summary.standardDeviation)}×`}
-                </Definition>
-                <Definition name="Coefficient of variation">
-                  {summary.coefficientOfVariation === null
-                    ? "—"
-                    : display(summary.coefficientOfVariation)}
-                </Definition>
-                <Definition name="Skew">
-                  {summary.skew === null ? "—" : display(summary.skew)}
-                </Definition>
-                {summary.quantiles?.map((quantile, index) => (
-                  <Definition
-                    key={index}
-                    name={["P50", "P95", "P99"][index] ?? ""}
-                  >
-                    {payout(quantile)}
-                  </Definition>
-                )) ?? <Definition name="P50 / P95 / P99">—</Definition>}
-                {rangesForWager(summary.wager)
-                  .slice(-3)
-                  .map(({ label: rangeLabel }, offset) => {
-                    const tail = summary.ranges
-                      .slice(offset + 3)
-                      .map((range) => range.probability)
-                      .reduce(sum);
-                    const suffix = summary.wager === wager ? "" : " cost";
-                    return (
-                      <Definition
-                        key={rangeLabel}
-                        name={`At least ${rangeLabel.split(/[–+]/u)[0] ?? ""}${rangeLabel.includes("–") ? "×" : ""}${suffix}`}
-                      >
-                        {ratio(summary.mean && tail)}
-                      </Definition>
-                    );
-                  })}
-                <Definition
-                  name={
-                    label === "Final"
-                      ? "Observed maximum"
-                      : label === "Natural"
-                        ? uncapped
-                          ? "Reachable maximum"
-                          : "Reachable capped maximum"
-                        : "Highest allocated return"
-                  }
-                >
-                  {payout(summary.maximum)}
-                </Definition>
-                <Definition
-                  name={
-                    maximumReturn
-                      ? "Probability at threshold"
-                      : summary.mean
-                        ? "Cap frequency"
-                        : "Assigned cap probability"
-                  }
-                >
-                  {ratio(summary.capFrequency)}
-                </Definition>
-              </dl>
-            ) : (
-              <p>Unavailable</p>
-            )}
+              )) ?? <Definition name="P50 / P95 / P99">—</Definition>}
+              {rangesForWager(summary.wager)
+                .slice(-3)
+                .map(({ label: rangeLabel }, offset) => {
+                  const tail = summary.ranges
+                    .slice(offset + 3)
+                    .map((range) => range.probability)
+                    .reduce(sum);
+                  const suffix = summary.wager === wager ? "" : " cost";
+                  return (
+                    <Definition
+                      key={rangeLabel}
+                      name={`At least ${rangeLabel.split(/[–+]/u)[0] ?? ""}${rangeLabel.includes("–") ? "×" : ""}${suffix}`}
+                    >
+                      {ratio(summary.mean && tail)}
+                    </Definition>
+                  );
+                })}
+              <Definition
+                name={
+                  label === "Final"
+                    ? "Observed maximum"
+                    : label === "Natural"
+                      ? uncapped
+                        ? "Reachable maximum"
+                        : "Reachable capped maximum"
+                      : "Highest allocated return"
+                }
+              >
+                {payout(summary.maximum)}
+              </Definition>
+              <Definition
+                name={
+                  maximumReturn
+                    ? "Probability at threshold"
+                    : summary.mean
+                      ? "Cap frequency"
+                      : "Assigned cap probability"
+                }
+              >
+                {ratio(summary.capFrequency)}
+              </Definition>
+            </dl>
           </section>
         ))}
       </div>
@@ -1011,7 +1006,9 @@ function ExactPayoutsTable({
   selectedPayout,
   choosePayout,
   controlsInFrame,
+  natural,
 }: {
+  natural: Analysis["natural"];
   sources: readonly Source[];
   final: ReturnSummary;
   metric: Metric;
@@ -1100,10 +1097,12 @@ function ExactPayoutsTable({
           metric={metric}
           logarithmic
         />
+        <NaturalFooter natural={natural} />
       </section>
       <section className="ui-panel result-card result-payout-card">
         <table
           className="result-table result-payout-table"
+          data-natural={natural.method === "enumerated" || undefined}
           aria-label="Exact payout distribution"
         >
           <thead>
@@ -1221,7 +1220,7 @@ function ExactPayoutsTable({
                 {expanded && keys.length === 0 && (
                   <tr className="result-payout-row">
                     <th scope="row">No represented returns</th>
-                    <td colSpan={4} />
+                    <td colSpan={sources.length + 1} />
                   </tr>
                 )}
               </tbody>
@@ -1405,7 +1404,7 @@ function RangeInspectorBody({
               </dl>
               <h3>Heaviest rounds in this range</h3>
               {heaviest.length ? (
-                <ul className="result-inspector-list">
+                <ul className="result-inspector-list result-inspector-rounds">
                   {heaviest.map(([ordinal, round]) => (
                     <li key={ordinal}>
                       <span>#{ordinal}</span>
@@ -1647,18 +1646,28 @@ export function AnalysisReport({
     () =>
       analysis
         ? [
-            {
-              label: "Natural",
-              summary:
-                analysis.natural.method === "enumerated"
-                  ? analysis.natural.summary
-                  : null,
-            },
+            // A run without natural odds has no Natural series anywhere.
+            ...(analysis.natural.method === "enumerated"
+              ? [
+                  {
+                    label: "Natural" as const,
+                    summary: analysis.natural.summary,
+                  },
+                ]
+              : []),
             { label: "Planned", summary: analysis.planned },
             { label: "Final", summary: analysis.final },
           ]
         : null,
     [analysis],
+  );
+
+  useAnalyzeViewSubtitle(
+    studioDraft,
+    "Overview",
+    analysis && analysis.natural.method !== "enumerated"
+      ? "The retained pool against your plan."
+      : undefined,
   );
 
   const isBreakdownView =
@@ -1907,6 +1916,7 @@ export function AnalysisReport({
                     setMetric={setMetric}
                     selected={selected}
                     chooseRange={chooseRange}
+                    natural={analysis.natural}
                   />
                   <NaturalToFinalCard
                     sources={sources}
@@ -1927,6 +1937,7 @@ export function AnalysisReport({
                 selectedPayout={selectedPayout}
                 choosePayout={choosePayout}
                 controlsInFrame={Boolean(phoneControls)}
+                natural={analysis.natural}
               />
             )}
           </div>

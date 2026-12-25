@@ -60,7 +60,7 @@ export const analyzeResultsSteps: readonly TourStepDef[] = [
     kind: "explain",
     target: '[data-tour="analyze-overview"]',
     title: "Inspect Overview KPIs and the Range Inspector",
-    body: "Analyze evaluates your verified run’s exact rational math, comparing Natural odds, Planned targets, and Final weighted pools. Click any payout range bar to inspect exact awards in the right-rail Range inspector.",
+    body: "Analyze evaluates your verified run’s exact rational math, comparing Planned targets with the Final weighted pool, and with Natural odds when Studio can enumerate them. Click any payout range bar to inspect exact awards in the right-rail Range inspector.",
     allowTargetInteraction: true,
     entry: { stage: "analyze", analyzeView: "Overview", requiresRun: true },
     before: async (ctx, signal) => {
