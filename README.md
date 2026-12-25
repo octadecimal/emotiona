@@ -10,7 +10,7 @@ Copyright © 2026 Dylan Heyes. Emotiona's own code is licensed under the
 PolyForm Noncommercial License 1.0.0. See [LICENSE](LICENSE). Third-party
 dependencies retain their own licenses. Commercial licensing is available
 separately. For inquiries, contact the project maintainer through
-[GitHub repository issues](https://github.com/octadecimal/emotiona/issues).
+[GitHub repository issues](https://github.com/octadecimal/slotbench/issues).
 
 ## Quick start
 

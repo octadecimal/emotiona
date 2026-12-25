@@ -167,7 +167,7 @@ test("opens the running build's compact changelog from both signed-in views", as
       history.getByRole("link", { name: "Commit for v0.18.1" }),
     ).toHaveAttribute(
       "href",
-      `https://github.com/octadecimal/emotiona/commit/${sha}`,
+      `https://github.com/octadecimal/slotbench/commit/${sha}`,
     );
     const two = history.getByRole("button", {
       name: /v0\.18\.0 Check, export and replay runs 2 commits/i,
@@ -188,7 +188,7 @@ test("opens the running build's compact changelog from both signed-in views", as
     ).toHaveText(["Check and export runs", "Record replay rules"]);
     await expect(pr).toHaveAttribute(
       "href",
-      "https://github.com/octadecimal/emotiona/pull/46",
+      "https://github.com/octadecimal/slotbench/pull/46",
     );
     await page.keyboard.press("Tab");
     await expect(pr).toBeFocused();

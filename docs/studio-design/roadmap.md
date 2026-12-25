@@ -4,7 +4,7 @@
 
 ## Supersession and release boundary
 
-The owner explicitly retired Unified Game Math on 15 December 2026. It entered history through [#150](https://github.com/octadecimal/emotiona/pull/150) at 12:51 Pacific. [#151](https://github.com/octadecimal/emotiona/pull/151) recorded a build selection. Neither that selection, its parallel schedule nor its merge permissions transfer to this design. Preserve useful tests and compatibility evidence after evaluating them against the new contracts.
+The owner explicitly retired Unified Game Math on 15 December 2026. It entered history through [#150](https://github.com/octadecimal/slotbench/pull/150) at 12:51 Pacific. [#151](https://github.com/octadecimal/slotbench/pull/151) recorded a build selection. Neither that selection, its parallel schedule nor its merge permissions transfer to this design. Preserve useful tests and compatibility evidence after evaluating them against the new contracts.
 
 | Earlier proposal | Replacement direction |
 | --- | --- |

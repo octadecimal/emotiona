@@ -2991,7 +2991,7 @@ describe("status footerSummary hook, Overview Shuffle grid, and header draft con
     });
     expect(license).toHaveAttribute(
       "href",
-      "https://github.com/octadecimal/emotiona/blob/main/LICENSE",
+      "https://github.com/octadecimal/slotbench/blob/main/LICENSE",
     );
     expect(license).toHaveAttribute("target", "_blank");
     expect(license).toHaveAttribute("rel", "noopener noreferrer");

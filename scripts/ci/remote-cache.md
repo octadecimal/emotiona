@@ -1,6 +1,6 @@
 # Emotiona CI cache
 
-`corepack pnpm check` uses the local Nx cache by default. CI selects `workspace_trusted` only for a protected main push to `octadecimal/emotiona` with all four repository variables configured:
+`corepack pnpm check` uses the local Nx cache by default. CI selects `workspace_trusted` only for a protected main push to `octadecimal/slotbench` with all four repository variables configured:
 
 | Variable | Value |
 | --- | --- |
@@ -13,7 +13,7 @@ Only the trusted workspace job requests `id-token: write`. If joining the tailne
 
 Infrastructure and activation require separate approval. Before enabling the flag, verify disk headroom, the filesystem quota, and TLS. Configure the [Tailscale federated identity](https://tailscale.com/docs/features/workload-identity-federation?tab=github+actions) with Auth Keys write scoped to `tag:emotiona-cache-ci`. Require the repository and its numeric ID, the `.github/workflows/ci.yml` workflow ref on main, and the protected main push claims. Grant that runner tag access only to the cache listener on its dedicated port. Use the cache identity's Tailscale audience for joining and the separate `emotiona-nx-cache` audience for cache requests.
 
-The client asks GitHub for a token with audience `emotiona-nx-cache`. The service checks the token signature and lifetime against GitHub's issuer and public keys. Its policy requires `octadecimal/emotiona`, the configured repository ID, `.github/workflows/ci.yml`, and a push to protected `refs/heads/main`. Pull requests and forks have no production read or write access.
+The client asks GitHub for a token with audience `emotiona-nx-cache`. The service checks the token signature and lifetime against GitHub's issuer and public keys. Its policy requires `octadecimal/slotbench`, the configured repository ID, `.github/workflows/ci.yml`, and a push to protected `refs/heads/main`. Pull requests and forks have no production read or write access.
 
 The client starts a per-run adapter on loopback and uses the Nx self-hosted HTTP protocol. Each transfer has a three-second deadline, including the OIDC request. The adapter translates upstream failures into misses or skipped uploads. Nx executes once and supplies the exit status. The archive validator accepts successful Nx 24.1.1 results containing only terminal output and an exit code, which covers the current Cargo format, lint, and type checks. Run the focused integration tests before changing the Nx version or cacheable outputs. [Nx self-hosted cache protocol](https://nx.dev/docs/kb/self-hosted-caching)
 

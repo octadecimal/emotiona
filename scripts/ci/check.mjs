@@ -8,7 +8,7 @@ export function selectWorkspace(docsOnly, env = process.env) {
   if (docsOnly !== 'false') throw new Error(`Invalid docs_only result: ${docsOnly}`);
   return env.CACHE_CONFIGURED === 'true'
     && env.GITHUB_EVENT_NAME === 'push'
-    && env.GITHUB_REPOSITORY === 'octadecimal/emotiona'
+    && env.GITHUB_REPOSITORY === 'octadecimal/slotbench'
     && env.GITHUB_REF === 'refs/heads/main'
     && env.GITHUB_REF_PROTECTED === 'true'
     ? 'trusted' : 'regular';

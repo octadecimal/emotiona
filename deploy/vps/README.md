@@ -59,7 +59,7 @@ CI run ID for a build with an unexpired release artifact.
 ```bash
 set -euo pipefail
 read -r -p 'Successful main CI run ID: ' run_id
-repo=octadecimal/emotiona
+repo=octadecimal/slotbench
 release=$(gh run view "$run_id" -R "$repo" --json headSha --jq .headSha)
 artifact=$(gh api "repos/$repo/actions/runs/$run_id/artifacts" \
   --jq '[.artifacts[] | select(.expired == false and (.name | startswith("emotiona-release-")))] | max_by(.id)')

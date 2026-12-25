@@ -82,7 +82,7 @@ The CLI writes one JSON object with an `entries` array, newest first. Each
 entry carries the integration SHA, version, commit calendar date, summary
 and original subjects in PR order. The numeric `pr` is absent for the root
 and verified direct commits. Consumers can link those SHAs to commits in
-`octadecimal/emotiona`. Treat all summaries and subjects as plain text.
+`octadecimal/slotbench`. Treat all summaries and subjects as plain text.
 Only first lines are displayed. Email addresses are replaced with `[email]`.
 
 The [sample packaged snapshot](fixtures/release-history.json) also includes

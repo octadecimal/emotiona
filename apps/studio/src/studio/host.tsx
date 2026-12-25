@@ -1565,7 +1565,7 @@ export function StudioHost<Draft>({
                   </a>
                   <span aria-hidden="true"> · </span>
                   <a
-                    href="https://github.com/octadecimal/emotiona/blob/main/LICENSE"
+                    href="https://github.com/octadecimal/slotbench/blob/main/LICENSE"
                     target="_blank"
                     rel="noopener noreferrer"
                   >
