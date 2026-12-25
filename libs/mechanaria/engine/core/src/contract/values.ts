@@ -8,7 +8,7 @@ export type Json =
   | readonly Json[]
   | { readonly [key: string]: Json };
 
-export const jsonSchema: z.ZodType<Json> = z.json();
+export const jsonSchema: z.ZodType<Json> = z.json().meta({ id: "Json" });
 
 /** The name of a trigger, event, setting, child and so on, as in `countUpTime`. */
 export const nameSchema = z.string().regex(/^[a-z][A-Za-z0-9]*$/);
@@ -46,9 +46,25 @@ export const valueTypeSchema = z
     "sound",
   ])
   .describe(
-    "`money` is an amount in whole minor units. `data` is any JSON, such as a grid. `scene`, `element` and `sound` name one of the game's.",
-  );
+    "`money` is a string of digits, in whole minor units. `data` is any JSON, such as a grid. `scene` and `sound` are ids. `element` is a scene id and an element id, as in `{ scene, element }`.",
+  )
+  .meta({ id: "ValueType" });
 export type ValueType = z.infer<typeof valueTypeSchema>;
+
+const fits: Readonly<Record<ValueType, z.ZodType>> = {
+  boolean: z.boolean(),
+  number: z.number(),
+  text: z.string(),
+  money: z.string().regex(/^(0|[1-9][0-9]*)$/),
+  data: jsonSchema,
+  scene: sceneIdSchema,
+  element: z.strictObject({ scene: sceneIdSchema, element: z.string().min(1) }),
+  sound: soundIdSchema,
+};
+
+export function fitsType(type: ValueType, value: unknown): boolean {
+  return fits[type].safeParse(value).success;
+}
 
 /** What a trigger, an event or a read is given, by name. */
 export const parametersSchema = z

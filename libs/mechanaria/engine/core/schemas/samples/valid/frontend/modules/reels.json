@@ -1,0 +1,110 @@
+{
+  "name": "mechanaria-reels-frontend",
+  "version": "0.1.0",
+  "title": "Reels",
+  "about": "Moves the reel strips: spins them, and stops them one after the other.",
+  "settings": {
+    "speed": {
+      "type": "number",
+      "title": "Spin speed",
+      "default": 28,
+      "unit": "cells/s",
+      "min": 1
+    },
+    "stagger": {
+      "type": "number",
+      "title": "Time between stops",
+      "default": 120,
+      "unit": "ms",
+      "min": 0
+    },
+    "bounce": {
+      "type": "number",
+      "title": "Stop bounce",
+      "default": 0.12,
+      "unit": "cells",
+      "min": 0,
+      "max": 1
+    },
+    "grid": {
+      "type": "field",
+      "title": "Shows",
+      "of": "data",
+      "default": "shown.grid"
+    }
+  },
+  "triggers": {
+    "spin": {
+      "finishes": "spinning"
+    },
+    "stop": {
+      "about": "Stops the reels in turn, on the grid that the model holds.",
+      "finishes": "stopped"
+    },
+    "stopAtOnce": {
+      "finishes": "stopped"
+    }
+  },
+  "events": {
+    "spinning": {
+      "about": "Every reel is at full speed."
+    },
+    "reelStopped": {
+      "with": {
+        "reel": {
+          "type": "number"
+        }
+      }
+    },
+    "stopped": {
+      "about": "Every reel is at rest."
+    }
+  },
+  "reads": {
+    "isSpinning": {
+      "gives": "boolean"
+    }
+  },
+  "references": {
+    "root": {
+      "kind": "element",
+      "title": "Reel area"
+    },
+    "mask": {
+      "kind": "element",
+      "title": "Mask",
+      "part": "mask"
+    },
+    "spinLoop": {
+      "kind": "sound",
+      "title": "Spinning"
+    },
+    "stopSound": {
+      "kind": "sound",
+      "title": "A reel stops"
+    }
+  },
+  "fields": {
+    "shown.grid": {
+      "type": "data",
+      "about": "The symbols on screen: a list for each reel, from the top.",
+      "start": []
+    }
+  },
+  "template": {
+    "sounds": {
+      "spinLoop": {
+        "title": "Reel spin",
+        "kind": "effect",
+        "loops": true,
+        "volume": 0.6,
+        "file": "sounds/reel-spin.wav"
+      },
+      "stopSound": {
+        "title": "Reel stop",
+        "kind": "effect",
+        "file": "sounds/reel-stop.wav"
+      }
+    }
+  }
+}

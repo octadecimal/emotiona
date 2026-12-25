@@ -64,7 +64,7 @@ export function sharedSettings(library: Library) {
     "tsconfig.src.json": {
       extends: platform,
       include: ["src"],
-      exclude: ["src/**/*.test.ts"],
+      exclude: ["src/**/*.test.ts", "src/**/*.test-support.ts"],
     },
     "eslint.config.mjs":
       'import { libraryLint } from "mechanaria-tools/eslint";\n\nexport default libraryLint(import.meta.dirname);\n',

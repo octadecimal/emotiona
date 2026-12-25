@@ -1,0 +1,19 @@
+{
+  "fails": {
+    "rule": 11,
+    "at": "fields/lifecycle"
+  },
+  "why": "The engine already declares `lifecycle`.",
+  "document": {
+    "name": "mechanaria-probe-frontend",
+    "version": "0.1.0",
+    "title": "Probe",
+    "about": "A sample.",
+    "fields": {
+      "lifecycle": {
+        "type": "text",
+        "start": "idle"
+      }
+    }
+  }
+}

@@ -71,7 +71,9 @@ export function createRunning(
       return () => listeners.delete(listener);
     },
     read(name, data = {}) {
-      const part = parts.reads?.[name];
+      const part = Object.hasOwn(offer.reads, name)
+        ? parts.reads?.[name]
+        : undefined;
       if (!part) throw new Error(`There is no read "${name}".`);
       return part(data);
     },

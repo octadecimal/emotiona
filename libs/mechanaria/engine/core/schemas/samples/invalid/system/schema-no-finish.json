@@ -1,0 +1,14 @@
+{
+  "fails": {
+    "rule": "schema",
+    "at": "triggers/play/finishes"
+  },
+  "why": "Every trigger names the event that means it finished.",
+  "document": {
+    "name": "audio",
+    "about": "A sample.",
+    "triggers": {
+      "play": {}
+    }
+  }
+}

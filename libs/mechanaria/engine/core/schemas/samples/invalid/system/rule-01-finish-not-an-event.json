@@ -1,0 +1,16 @@
+{
+  "fails": {
+    "rule": 1,
+    "at": "triggers/play/finishes"
+  },
+  "why": "The system has no event `ended`.",
+  "document": {
+    "name": "audio",
+    "about": "A sample.",
+    "triggers": {
+      "play": {
+        "finishes": "ended"
+      }
+    }
+  }
+}

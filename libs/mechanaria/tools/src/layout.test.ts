@@ -29,6 +29,18 @@ beforeAll(async () => {
   ] as const) {
     made.push(await writeLibrary(workspace.root, type, ...names));
   }
+  workspace.write(
+    "libs/mechanaria/modules/reels/frontend/src/clock.test.ts",
+    `import { createStandInClock } from "mechanaria-engine-core/systems/clock";
+import { expect, it } from "vitest";
+
+it("uses a system by the system's own path", () => {
+  const clock = createStandInClock();
+  clock.advance(5);
+  expect(clock.system.now()).toBe(5);
+});
+`,
+  );
   projects = workspace.projects();
 }, 120_000);
 

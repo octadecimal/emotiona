@@ -1,0 +1,80 @@
+{
+  "name": "mechanaria-counter-frontend",
+  "version": "0.1.0",
+  "title": "Counter",
+  "about": "Counts an amount up.",
+  "settings": {
+    "countUpTime": {
+      "type": "number",
+      "title": "Count-up time",
+      "default": 1200,
+      "unit": "ms",
+      "min": 0
+    },
+    "amount": {
+      "type": "field",
+      "title": "Shows",
+      "of": "money",
+      "default": "shown.win"
+    }
+  },
+  "triggers": {
+    "countTo": {
+      "with": {
+        "amount": {
+          "type": "money"
+        }
+      },
+      "finishes": "counted"
+    },
+    "reset": {
+      "finishes": "wasReset"
+    }
+  },
+  "events": {
+    "counted": {
+      "with": {
+        "amount": {
+          "type": "money"
+        }
+      }
+    },
+    "wasReset": {}
+  },
+  "reads": {
+    "isCounting": {
+      "gives": "boolean"
+    }
+  },
+  "references": {
+    "root": {
+      "kind": "element",
+      "title": "Readout"
+    },
+    "value": {
+      "kind": "element",
+      "title": "Amount",
+      "part": "value"
+    },
+    "tick": {
+      "kind": "sound",
+      "title": "A step of the count"
+    }
+  },
+  "template": {
+    "sounds": {
+      "tick": {
+        "title": "Count-up tick",
+        "kind": "effect",
+        "volume": 0.4,
+        "file": "sounds/count-up-tick.wav"
+      }
+    }
+  },
+  "drawnByCode": [
+    {
+      "what": "The text",
+      "until": "Scenaria has a text element."
+    }
+  ]
+}

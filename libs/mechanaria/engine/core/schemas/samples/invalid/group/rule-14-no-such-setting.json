@@ -1,0 +1,22 @@
+{
+  "fails": {
+    "rule": 14,
+    "at": "children/reels/settings/colour"
+  },
+  "why": "Reels has no setting `colour`.",
+  "document": {
+    "name": "mechanaria-probe-frontend",
+    "version": "0.1.0",
+    "title": "Probe",
+    "about": "A sample.",
+    "children": {
+      "reels": {
+        "library": "mechanaria-reels-frontend",
+        "version": "0.1.0",
+        "settings": {
+          "colour": "red"
+        }
+      }
+    }
+  }
+}

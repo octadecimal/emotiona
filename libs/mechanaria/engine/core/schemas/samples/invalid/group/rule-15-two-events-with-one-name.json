@@ -1,0 +1,46 @@
+{
+  "fails": {
+    "rule": 15,
+    "at": "exposes/triggers/clear"
+  },
+  "why": "The finishing events of both triggers would be `cleared`.",
+  "document": {
+    "name": "mechanaria-probe-frontend",
+    "version": "0.1.0",
+    "title": "Probe",
+    "about": "A sample.",
+    "children": {
+      "highlight": {
+        "library": "mechanaria-win-highlight-frontend",
+        "version": "0.1.0"
+      }
+    },
+    "triggers": {
+      "clearAll": {
+        "finishes": "cleared"
+      }
+    },
+    "exposes": {
+      "triggers": {
+        "clear": {
+          "child": "highlight",
+          "trigger": "clear"
+        }
+      }
+    },
+    "orchestrations": {
+      "clear": {
+        "title": "Probe",
+        "on": {
+          "trigger": "clearAll"
+        },
+        "do": [
+          {
+            "block": "wait-for-time",
+            "ms": 1
+          }
+        ]
+      }
+    }
+  }
+}

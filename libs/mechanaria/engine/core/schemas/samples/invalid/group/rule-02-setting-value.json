@@ -1,0 +1,22 @@
+{
+  "fails": {
+    "rule": 2,
+    "at": "children/reels/settings/bounce"
+  },
+  "why": "The most is 1.",
+  "document": {
+    "name": "mechanaria-probe-frontend",
+    "version": "0.1.0",
+    "title": "Probe",
+    "about": "A sample.",
+    "children": {
+      "reels": {
+        "library": "mechanaria-reels-frontend",
+        "version": "0.1.0",
+        "settings": {
+          "bounce": 2
+        }
+      }
+    }
+  }
+}

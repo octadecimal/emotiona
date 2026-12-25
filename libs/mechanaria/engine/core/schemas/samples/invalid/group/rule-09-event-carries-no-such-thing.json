@@ -1,0 +1,44 @@
+{
+  "fails": {
+    "rule": 9,
+    "at": "orchestrations/probe/do/0/with/amount/from"
+  },
+  "why": "`pressed` carries no `amount`.",
+  "document": {
+    "name": "mechanaria-probe-frontend",
+    "version": "0.1.0",
+    "title": "Probe",
+    "about": "A sample.",
+    "children": {
+      "counter": {
+        "library": "mechanaria-counter-frontend",
+        "version": "0.1.0"
+      },
+      "button": {
+        "library": "mechanaria-button-frontend",
+        "version": "0.1.0"
+      }
+    },
+    "orchestrations": {
+      "probe": {
+        "title": "Probe",
+        "on": {
+          "target": "button",
+          "event": "pressed"
+        },
+        "do": [
+          {
+            "block": "call",
+            "target": "counter",
+            "trigger": "countTo",
+            "with": {
+              "amount": {
+                "from": "event.amount"
+              }
+            }
+          }
+        ]
+      }
+    }
+  }
+}

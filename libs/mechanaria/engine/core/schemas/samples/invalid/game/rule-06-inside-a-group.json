@@ -1,0 +1,55 @@
+{
+  "fails": {
+    "rule": 6,
+    "at": "frontend/children/intro/group/orchestrations/probe/do/0/target"
+  },
+  "why": "A group of the game's own cannot reach out of itself.",
+  "document": {
+    "schemaVersion": 1,
+    "title": "Probe",
+    "math": {
+      "identity": "0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    "scenes": {
+      "table": {
+        "revision": "1"
+      }
+    },
+    "stage": ["table"],
+    "sounds": {
+      "chime": {
+        "title": "Chime",
+        "kind": "effect"
+      }
+    },
+    "frontend": {
+      "children": {
+        "counter": {
+          "library": "mechanaria-counter-frontend",
+          "version": "0.1.0"
+        },
+        "intro": {
+          "title": "Intro",
+          "group": {
+            "orchestrations": {
+              "probe": {
+                "title": "Probe",
+                "on": {
+                  "round": "drawn"
+                },
+                "do": [
+                  {
+                    "block": "call",
+                    "target": "counter",
+                    "trigger": "reset"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "backend": {}
+  }
+}

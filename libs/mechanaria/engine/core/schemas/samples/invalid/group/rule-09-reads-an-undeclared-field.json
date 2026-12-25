@@ -1,0 +1,41 @@
+{
+  "fails": {
+    "rule": 9,
+    "at": "orchestrations/probe/do/0/condition/left/from"
+  },
+  "why": "Nothing declares `shown.lives`.",
+  "document": {
+    "name": "mechanaria-probe-frontend",
+    "version": "0.1.0",
+    "title": "Probe",
+    "about": "A sample.",
+    "orchestrations": {
+      "probe": {
+        "title": "Probe",
+        "on": {
+          "round": "drawn"
+        },
+        "do": [
+          {
+            "block": "if",
+            "condition": {
+              "left": {
+                "from": "shown.lives"
+              },
+              "is": "above",
+              "right": {
+                "value": 0
+              }
+            },
+            "then": [
+              {
+                "block": "wait-for-time",
+                "ms": 1
+              }
+            ]
+          }
+        ]
+      }
+    }
+  }
+}

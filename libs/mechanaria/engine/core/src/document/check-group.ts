@@ -1,4 +1,5 @@
 import {
+  fitsType,
   misfit,
   published,
   type Child,
@@ -9,6 +10,7 @@ import {
   type ModuleDescriptor,
   type Orchestration,
   type Problem,
+  type Setting,
 } from "../contract/index.ts";
 import {
   circularRuns,
@@ -47,7 +49,12 @@ export function moduleProblems(
     ...problems,
     ...Object.entries(descriptor.settings).flatMap(([name, setting]) =>
       setting.type === "field"
-        ? followProblems(setting.default, `settings/${name}/default`, scope)
+        ? followProblems(
+            setting,
+            setting.default,
+            `settings/${name}/default`,
+            scope,
+          )
         : [],
     ),
     ...orchestrationsProblems(descriptor.orchestrations, "", scope),
@@ -209,7 +216,9 @@ function linkProblems(
     } else if (message) {
       problems.push({ rule: 2, at: where, message });
     } else if (setting.type === "field" && typeof value === "string") {
-      problems.push(...followProblems(value, where, { ...world, fields }));
+      problems.push(
+        ...followProblems(setting, value, where, { ...world, fields }),
+      );
     }
   }
   for (const [key, target] of Object.entries(link.references)) {
@@ -353,6 +362,10 @@ function joinFields(
     for (const [name, field] of Object.entries(declared)) {
       const where = join(at, `fields/${name}`);
       const first = own(fields, name) ?? field;
+      if (!fitsType(field.type, field.start)) {
+        const message = `This is not of the type ${field.type}.`;
+        problems.push({ rule: 2, at: `${where}/start`, message });
+      }
       if (own(engineFields, name)) {
         const message = `The engine already declares "${name}".`;
         problems.push({ rule: 11, at: where, message });
@@ -370,11 +383,16 @@ function joinFields(
 }
 
 function followProblems(
+  { of }: Extract<Setting, { type: "field" }>,
   field: string,
   at: string,
   { engineFields, fields }: Pick<Scope, "engineFields" | "fields">,
 ): Problem[] {
-  return own(engineFields, field) || own(fields, field)
+  const followed = own(engineFields, field) ?? own(fields, field);
+  if (!followed) {
+    return [{ rule: 9, at, message: `Nothing declares the field "${field}".` }];
+  }
+  return of === followed.type || of === "data"
     ? []
-    : [{ rule: 9, at, message: `Nothing declares the field "${field}".` }];
+    : [{ rule: 2, at, message: `"${field}" is not of the type ${of}.` }];
 }

@@ -1,0 +1,20 @@
+{
+  "name": "assets",
+  "about": "Loads what the scenes and the sound bank need.",
+  "events": {
+    "loaded": {},
+    "failed": {
+      "with": {
+        "file": {
+          "type": "text"
+        }
+      }
+    }
+  },
+  "reads": {
+    "progress": {
+      "about": "From 0 to 1.",
+      "gives": "number"
+    }
+  }
+}

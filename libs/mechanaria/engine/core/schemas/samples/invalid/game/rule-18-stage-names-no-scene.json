@@ -1,0 +1,28 @@
+{
+  "fails": {
+    "rule": 18,
+    "at": "stage/0"
+  },
+  "why": "The game has no scene `harbor`.",
+  "document": {
+    "schemaVersion": 1,
+    "title": "Probe",
+    "math": {
+      "identity": "0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    "scenes": {
+      "table": {
+        "revision": "1"
+      }
+    },
+    "stage": ["harbor"],
+    "sounds": {
+      "chime": {
+        "title": "Chime",
+        "kind": "effect"
+      }
+    },
+    "frontend": {},
+    "backend": {}
+  }
+}

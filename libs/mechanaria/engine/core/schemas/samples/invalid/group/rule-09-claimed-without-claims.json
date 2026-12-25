@@ -1,0 +1,36 @@
+{
+  "fails": {
+    "rule": 9,
+    "at": "orchestrations/probe/do/0/in/from"
+  },
+  "why": "The orchestration claims no events.",
+  "document": {
+    "name": "mechanaria-probe-frontend",
+    "version": "0.1.0",
+    "title": "Probe",
+    "about": "A sample.",
+    "orchestrations": {
+      "probe": {
+        "title": "Probe",
+        "on": {
+          "round": "drawn"
+        },
+        "do": [
+          {
+            "block": "for-each",
+            "item": "award",
+            "in": {
+              "from": "claimed"
+            },
+            "do": [
+              {
+                "block": "wait-for-time",
+                "ms": 1
+              }
+            ]
+          }
+        ]
+      }
+    }
+  }
+}

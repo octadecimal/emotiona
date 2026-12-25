@@ -1,0 +1,691 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "$schema": { "type": "string" },
+    "schemaVersion": { "type": "number", "const": 1 },
+    "title": { "type": "string", "minLength": 1 },
+    "math": {
+      "type": "object",
+      "properties": {
+        "identity": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$",
+          "description": "The `mathHash` in the package's manifest."
+        }
+      },
+      "required": ["identity"],
+      "additionalProperties": false,
+      "description": "The math the game is made for."
+    },
+    "scenes": {
+      "type": "object",
+      "propertyNames": { "type": "string", "minLength": 1 },
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "revision": { "type": "string", "minLength": 1 },
+          "plays": {
+            "default": [],
+            "description": "The sounds that play while the scene is on stage.",
+            "type": "array",
+            "items": { "type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$" }
+          }
+        },
+        "required": ["revision"],
+        "additionalProperties": false
+      },
+      "description": "Each scene of the game, pinned to one revision."
+    },
+    "stage": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 },
+      "description": "The scenes on stage at the start, front first."
+    },
+    "sounds": {
+      "default": {},
+      "description": "The sound bank. The asset manifest has each file.",
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "title": { "type": "string", "minLength": 1 },
+          "kind": { "type": "string", "enum": ["music", "ambience", "effect"] },
+          "loops": { "default": false, "type": "boolean" },
+          "volume": {
+            "default": 1,
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "placeholder": {
+            "default": false,
+            "description": "Copied from a module's template and not replaced yet.",
+            "type": "boolean"
+          }
+        },
+        "required": ["title", "kind"],
+        "additionalProperties": false
+      }
+    },
+    "text": {
+      "default": {},
+      "description": "The words of each language, by key.",
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "pattern": "^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "propertyNames": { "type": "string", "minLength": 1 },
+        "additionalProperties": { "type": "string" }
+      }
+    },
+    "frontend": { "$ref": "#/$defs/Group" },
+    "backend": { "$ref": "#/$defs/Group" }
+  },
+  "required": [
+    "schemaVersion",
+    "title",
+    "math",
+    "scenes",
+    "stage",
+    "frontend",
+    "backend"
+  ],
+  "additionalProperties": false,
+  "title": "Game document",
+  "$defs": {
+    "Group": {
+      "type": "object",
+      "properties": {
+        "children": {
+          "default": {},
+          "type": "object",
+          "propertyNames": {
+            "type": "string",
+            "pattern": "^[a-z][A-Za-z0-9]*$"
+          },
+          "additionalProperties": { "$ref": "#/$defs/Child" }
+        },
+        "triggers": {
+          "default": {},
+          "description": "The group's own triggers, which its orchestrations answer.",
+          "type": "object",
+          "propertyNames": {
+            "type": "string",
+            "pattern": "^[a-z][A-Za-z0-9]*$"
+          },
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "about": { "type": "string" },
+              "with": {
+                "default": {},
+                "type": "object",
+                "propertyNames": {
+                  "type": "string",
+                  "pattern": "^[a-z][A-Za-z0-9]*$"
+                },
+                "additionalProperties": {
+                  "type": "object",
+                  "properties": {
+                    "type": { "$ref": "#/$defs/ValueType" },
+                    "about": { "type": "string" },
+                    "optional": { "default": false, "type": "boolean" }
+                  },
+                  "required": ["type"],
+                  "additionalProperties": false
+                }
+              },
+              "finishes": {
+                "type": "string",
+                "pattern": "^[a-z][A-Za-z0-9]*$",
+                "description": "The group announces this event when its orchestrations for the trigger have finished."
+              }
+            },
+            "required": ["finishes"],
+            "additionalProperties": false
+          }
+        },
+        "exposes": {
+          "description": "Everything else in the group is out of reach.",
+          "default": {},
+          "type": "object",
+          "properties": {
+            "triggers": {
+              "default": {},
+              "type": "object",
+              "propertyNames": {
+                "type": "string",
+                "pattern": "^[a-z][A-Za-z0-9]*$"
+              },
+              "additionalProperties": {
+                "type": "object",
+                "properties": {
+                  "child": {
+                    "type": "string",
+                    "pattern": "^[a-z][A-Za-z0-9]*$"
+                  },
+                  "trigger": {
+                    "type": "string",
+                    "pattern": "^[a-z][A-Za-z0-9]*$"
+                  }
+                },
+                "required": ["child", "trigger"],
+                "additionalProperties": false
+              }
+            },
+            "events": {
+              "default": {},
+              "type": "object",
+              "propertyNames": {
+                "type": "string",
+                "pattern": "^[a-z][A-Za-z0-9]*$"
+              },
+              "additionalProperties": {
+                "type": "object",
+                "properties": {
+                  "child": {
+                    "type": "string",
+                    "pattern": "^[a-z][A-Za-z0-9]*$"
+                  },
+                  "event": {
+                    "type": "string",
+                    "pattern": "^[a-z][A-Za-z0-9]*$"
+                  }
+                },
+                "required": ["child", "event"],
+                "additionalProperties": false
+              }
+            },
+            "settings": {
+              "default": {},
+              "type": "object",
+              "propertyNames": {
+                "type": "string",
+                "pattern": "^[a-z][A-Za-z0-9]*$"
+              },
+              "additionalProperties": {
+                "type": "object",
+                "properties": {
+                  "child": {
+                    "type": "string",
+                    "pattern": "^[a-z][A-Za-z0-9]*$"
+                  },
+                  "setting": {
+                    "type": "string",
+                    "pattern": "^[a-z][A-Za-z0-9]*(\\.[a-z][A-Za-z0-9]*)*$"
+                  }
+                },
+                "required": ["child", "setting"],
+                "additionalProperties": false
+              }
+            },
+            "children": {
+              "default": {},
+              "description": "Whole children, by the name they have outside.",
+              "type": "object",
+              "propertyNames": {
+                "type": "string",
+                "pattern": "^[a-z][A-Za-z0-9]*$"
+              },
+              "additionalProperties": {
+                "type": "string",
+                "pattern": "^[a-z][A-Za-z0-9]*$"
+              }
+            }
+          },
+          "additionalProperties": false
+        },
+        "fields": {
+          "default": {},
+          "type": "object",
+          "propertyNames": {
+            "type": "string",
+            "pattern": "^[a-z][A-Za-z0-9]*(\\.[a-z][A-Za-z0-9]*)*$"
+          },
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "type": { "$ref": "#/$defs/ValueType" },
+              "about": { "type": "string" },
+              "start": {
+                "description": "The value before anything sets it.",
+                "$ref": "#/$defs/Json"
+              }
+            },
+            "required": ["type", "start"],
+            "additionalProperties": false
+          }
+        },
+        "orchestrations": {
+          "default": {},
+          "type": "object",
+          "propertyNames": {
+            "type": "string",
+            "pattern": "^[a-z][A-Za-z0-9]*$"
+          },
+          "additionalProperties": { "$ref": "#/$defs/Orchestration" }
+        },
+        "locked": {
+          "default": false,
+          "description": "Its settings are open. Its orchestrations cannot be replaced.",
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    },
+    "Child": {
+      "anyOf": [
+        { "$ref": "#/$defs/Link" },
+        {
+          "type": "object",
+          "properties": {
+            "title": { "type": "string", "minLength": 1 },
+            "group": { "$ref": "#/$defs/Group" }
+          },
+          "required": ["title", "group"],
+          "additionalProperties": false
+        }
+      ],
+      "description": "A module or a library group by its link, or a group of its own."
+    },
+    "Link": {
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 1 },
+        "library": { "type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$" },
+        "version": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$"
+        },
+        "settings": {
+          "default": {},
+          "description": "Only the ones that differ from their defaults.",
+          "type": "object",
+          "propertyNames": {
+            "type": "string",
+            "pattern": "^[a-z][A-Za-z0-9]*(\\.[a-z][A-Za-z0-9]*)*$"
+          },
+          "additionalProperties": { "type": ["string", "number", "boolean"] }
+        },
+        "references": {
+          "default": {},
+          "description": "By name, such as `root`. For a group, by child and name, such as `counter.root`.",
+          "type": "object",
+          "propertyNames": {
+            "type": "string",
+            "pattern": "^[a-z][A-Za-z0-9]*(\\.[a-z][A-Za-z0-9]*)*$"
+          },
+          "additionalProperties": { "$ref": "#/$defs/ReferenceTarget" }
+        },
+        "orchestrations": {
+          "default": {},
+          "description": "The group's orchestrations that this game replaces.",
+          "type": "object",
+          "propertyNames": {
+            "type": "string",
+            "pattern": "^[a-z][A-Za-z0-9]*$"
+          },
+          "additionalProperties": { "$ref": "#/$defs/Orchestration" }
+        }
+      },
+      "required": ["library", "version"],
+      "additionalProperties": false
+    },
+    "ReferenceTarget": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "scene": { "type": "string", "minLength": 1 },
+            "element": { "type": "string", "minLength": 1 },
+            "note": {
+              "description": "Why it points here, when that is not the default.",
+              "type": "string"
+            }
+          },
+          "required": ["scene", "element"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "sound": {
+              "type": "string",
+              "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+            },
+            "note": {
+              "description": "Why it points here, when that is not the default.",
+              "type": "string"
+            }
+          },
+          "required": ["sound"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "Orchestration": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "title": { "type": "string", "minLength": 1 },
+            "on": {
+              "description": "What starts it. Without this, only a `run` block starts it.",
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "round": {
+                      "type": "string",
+                      "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+                      "description": "A kind of event that the math records."
+                    },
+                    "claims": {
+                      "description": "The events of these kinds that follow directly are presented here too, so their own answers do not run.",
+                      "minItems": 1,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+                      }
+                    }
+                  },
+                  "required": ["round"],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "target": {
+                      "type": "string",
+                      "pattern": "^[a-z][A-Za-z0-9]*(\\.[a-z][A-Za-z0-9]*)*$",
+                      "description": "A child such as `reelSet`, a child that a group exposes whole such as `winPresentation.counter`, a system such as `audio`, or `self` for the module in its own descriptor."
+                    },
+                    "event": {
+                      "type": "string",
+                      "pattern": "^[a-z][A-Za-z0-9]*$"
+                    }
+                  },
+                  "required": ["target", "event"],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "trigger": {
+                      "type": "string",
+                      "pattern": "^[a-z][A-Za-z0-9]*$",
+                      "description": "One of the group's own triggers."
+                    }
+                  },
+                  "required": ["trigger"],
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "phase": {
+              "default": "main",
+              "type": "string",
+              "enum": ["before", "main", "after"]
+            },
+            "do": { "$ref": "#/$defs/__schema0" }
+          },
+          "required": ["title", "do"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "title": { "type": "string", "minLength": 1 },
+            "on": {
+              "type": "object",
+              "properties": {
+                "round": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+                }
+              },
+              "required": ["round"],
+              "additionalProperties": false
+            },
+            "nothing": { "type": "boolean", "const": true }
+          },
+          "required": ["title", "on", "nothing"],
+          "additionalProperties": false,
+          "description": "The recorded event is answered with nothing, on purpose."
+        }
+      ]
+    },
+    "__schema0": {
+      "minItems": 1,
+      "type": "array",
+      "items": { "$ref": "#/$defs/Block" }
+    },
+    "Block": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "block": { "type": "string", "const": "call" },
+            "target": {
+              "type": "string",
+              "pattern": "^[a-z][A-Za-z0-9]*(\\.[a-z][A-Za-z0-9]*)*$",
+              "description": "A child such as `reelSet`, a child that a group exposes whole such as `winPresentation.counter`, a system such as `audio`, or `self` for the module in its own descriptor."
+            },
+            "trigger": { "type": "string", "pattern": "^[a-z][A-Za-z0-9]*$" },
+            "with": {
+              "default": {},
+              "type": "object",
+              "propertyNames": {
+                "type": "string",
+                "pattern": "^[a-z][A-Za-z0-9]*$"
+              },
+              "additionalProperties": { "$ref": "#/$defs/Value" }
+            },
+            "wait": {
+              "default": true,
+              "description": "Wait for the event that finishes the trigger, or go on.",
+              "type": "boolean"
+            },
+            "into": {
+              "description": "The model field that receives what the finishing event carries.",
+              "type": "string",
+              "pattern": "^[a-z][A-Za-z0-9]*(\\.[a-z][A-Za-z0-9]*)*$"
+            }
+          },
+          "required": ["block", "target", "trigger"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "block": { "type": "string", "const": "wait-for-event" },
+            "target": {
+              "type": "string",
+              "pattern": "^[a-z][A-Za-z0-9]*(\\.[a-z][A-Za-z0-9]*)*$",
+              "description": "A child such as `reelSet`, a child that a group exposes whole such as `winPresentation.counter`, a system such as `audio`, or `self` for the module in its own descriptor."
+            },
+            "event": { "type": "string", "pattern": "^[a-z][A-Za-z0-9]*$" },
+            "into": {
+              "description": "The model field that receives what the event carries.",
+              "type": "string",
+              "pattern": "^[a-z][A-Za-z0-9]*(\\.[a-z][A-Za-z0-9]*)*$"
+            }
+          },
+          "required": ["block", "target", "event"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "block": { "type": "string", "const": "wait-for-time" },
+            "ms": { "type": "number", "minimum": 0 }
+          },
+          "required": ["block", "ms"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "block": { "type": "string", "const": "set" },
+            "field": {
+              "type": "string",
+              "pattern": "^[a-z][A-Za-z0-9]*(\\.[a-z][A-Za-z0-9]*)*$"
+            },
+            "to": { "$ref": "#/$defs/Value" }
+          },
+          "required": ["block", "field", "to"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "block": { "type": "string", "const": "run" },
+            "orchestration": {
+              "type": "string",
+              "pattern": "^[a-z][A-Za-z0-9]*$",
+              "description": "One of the same group."
+            }
+          },
+          "required": ["block", "orchestration"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "block": { "type": "string", "const": "sequence" },
+            "do": { "$ref": "#/$defs/__schema0" }
+          },
+          "required": ["block", "do"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "block": { "type": "string", "const": "together" },
+            "do": {
+              "description": "Each block is one branch.",
+              "$ref": "#/$defs/__schema0"
+            }
+          },
+          "required": ["block", "do"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "block": { "type": "string", "const": "first-of" },
+            "do": {
+              "description": "Each block is one branch. The first to finish cancels the rest.",
+              "$ref": "#/$defs/__schema0"
+            }
+          },
+          "required": ["block", "do"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "block": { "type": "string", "const": "if" },
+            "condition": { "$ref": "#/$defs/Condition" },
+            "then": { "$ref": "#/$defs/__schema0" },
+            "else": { "$ref": "#/$defs/__schema0" }
+          },
+          "required": ["block", "condition", "then"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "block": { "type": "string", "const": "for-each" },
+            "item": { "type": "string", "pattern": "^[a-z][A-Za-z0-9]*$" },
+            "in": { "$ref": "#/$defs/Value" },
+            "do": { "$ref": "#/$defs/__schema0" }
+          },
+          "required": ["block", "item", "in", "do"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "Value": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": { "value": { "$ref": "#/$defs/Json" } },
+          "required": ["value"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "from": {
+              "type": "string",
+              "pattern": "^[a-z][A-Za-z0-9]*(\\.[A-Za-z0-9_-]+)*$"
+            }
+          },
+          "required": ["from"],
+          "additionalProperties": false
+        }
+      ],
+      "description": "Either a fixed value, or a path. A path starts with a model field, `event` for what started the orchestration, `claimed` for the events it claims, or the item of a `for-each`. `count` after a list is its length. Amounts inside a recorded event are in minor units here, like all money in the model."
+    },
+    "Json": { "$ref": "#/$defs/__schema1" },
+    "__schema1": {
+      "anyOf": [
+        { "type": "string" },
+        { "type": "number" },
+        { "type": "boolean" },
+        { "type": "null" },
+        { "type": "array", "items": { "$ref": "#/$defs/__schema1" } },
+        {
+          "type": "object",
+          "propertyNames": { "type": "string" },
+          "additionalProperties": { "$ref": "#/$defs/__schema1" }
+        }
+      ]
+    },
+    "Condition": {
+      "type": "object",
+      "properties": {
+        "left": { "$ref": "#/$defs/Value" },
+        "is": {
+          "type": "string",
+          "enum": [
+            "equal",
+            "not-equal",
+            "above",
+            "at-least",
+            "below",
+            "at-most"
+          ]
+        },
+        "right": { "$ref": "#/$defs/Value" }
+      },
+      "required": ["left", "is", "right"],
+      "additionalProperties": false,
+      "description": "`equal` compares any JSON. The ordered ones compare numbers, and strings of digits by their amount."
+    },
+    "ValueType": {
+      "type": "string",
+      "enum": [
+        "boolean",
+        "number",
+        "text",
+        "money",
+        "data",
+        "scene",
+        "element",
+        "sound"
+      ],
+      "description": "`money` is a string of digits, in whole minor units. `data` is any JSON, such as a grid. `scene` and `sound` are ids. `element` is a scene id and an element id, as in `{ scene, element }`."
+    }
+  }
+}

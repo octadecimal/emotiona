@@ -1,0 +1,20 @@
+{
+  "fails": {
+    "rule": "schema",
+    "at": "settings/tint/type"
+  },
+  "why": "There is no such type of setting.",
+  "document": {
+    "name": "mechanaria-probe-frontend",
+    "version": "0.1.0",
+    "title": "Probe",
+    "about": "A sample.",
+    "settings": {
+      "tint": {
+        "type": "colour",
+        "title": "Tint",
+        "default": "red"
+      }
+    }
+  }
+}

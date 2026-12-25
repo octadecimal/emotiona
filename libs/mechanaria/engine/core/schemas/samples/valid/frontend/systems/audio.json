@@ -1,0 +1,70 @@
+{
+  "name": "audio",
+  "about": "Plays sounds from the sound bank.",
+  "triggers": {
+    "play": {
+      "about": "A sound that loops ends when it is stopped.",
+      "with": {
+        "sound": {
+          "type": "sound"
+        }
+      },
+      "finishes": "ended"
+    },
+    "stop": {
+      "with": {
+        "sound": {
+          "type": "sound"
+        }
+      },
+      "finishes": "stopped"
+    },
+    "fadeTo": {
+      "with": {
+        "sound": {
+          "type": "sound"
+        },
+        "volume": {
+          "type": "number"
+        },
+        "ms": {
+          "type": "number"
+        }
+      },
+      "finishes": "faded"
+    }
+  },
+  "events": {
+    "ended": {
+      "with": {
+        "sound": {
+          "type": "sound"
+        }
+      }
+    },
+    "stopped": {
+      "with": {
+        "sound": {
+          "type": "sound"
+        }
+      }
+    },
+    "faded": {
+      "with": {
+        "sound": {
+          "type": "sound"
+        }
+      }
+    }
+  },
+  "reads": {
+    "isPlaying": {
+      "with": {
+        "sound": {
+          "type": "sound"
+        }
+      },
+      "gives": "boolean"
+    }
+  }
+}

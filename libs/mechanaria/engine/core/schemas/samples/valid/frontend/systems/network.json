@@ -1,0 +1,20 @@
+{
+  "name": "network",
+  "about": "Talks to the backend.",
+  "triggers": {
+    "requestRound": {
+      "about": "Sends the bet with a new request id.",
+      "with": {
+        "bet": {
+          "type": "money"
+        }
+      },
+      "finishes": "roundReceived"
+    }
+  },
+  "events": {
+    "roundReceived": {},
+    "disconnected": {},
+    "reconnected": {}
+  }
+}

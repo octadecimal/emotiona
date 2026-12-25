@@ -1,13 +1,15 @@
-import type {
-  Block,
-  Fields,
-  Group,
-  Offer,
-  Orchestration,
-  Parameters,
-  Problem,
-  SystemDescriptor,
-  Value,
+import {
+  fitsType,
+  type ValueType,
+  type Block,
+  type Fields,
+  type Group,
+  type Offer,
+  type Orchestration,
+  type Parameters,
+  type Problem,
+  type SystemDescriptor,
+  type Value,
 } from "../contract/index.ts";
 import { offerOf, own, type Face } from "./face.ts";
 import type { Game } from "./game.ts";
@@ -118,6 +120,12 @@ function checkBlock(
     case "set":
       checkSet(block.field, `${at}/field`, scope, report);
       checkValue(block.to, `${at}/to`, local, scope, report);
+      checkType(
+        block.to,
+        own(scope.fields, block.field)?.type,
+        `${at}/to`,
+        report,
+      );
       break;
     case "run":
       if (!own(scope.orchestrations, block.orchestration)) {
@@ -189,6 +197,7 @@ function checkCall(
       report(7, where, `${call.trigger} takes no "${name}".`);
     }
     checkValue(value, where, local, scope, report);
+    checkType(value, parameter?.type, where, report);
     if (scope.game && "value" in value && typeof value.value === "string") {
       if (parameter?.type === "sound" && !own(scope.game.sounds, value.value)) {
         report(18, where, `The sound bank has no "${value.value}".`);
@@ -216,6 +225,17 @@ function checkSet(
     report(10, at, `Only the engine sets "${field}".`);
   } else if (!own(fields, field)) {
     report(9, at, `Nothing declares the field "${field}".`);
+  }
+}
+
+function checkType(
+  value: Value,
+  type: ValueType | undefined,
+  at: string,
+  report: Report,
+): void {
+  if ("value" in value && type && !fitsType(type, value.value)) {
+    report(2, `${at}/value`, `This is not of the type ${type}.`);
   }
 }
 

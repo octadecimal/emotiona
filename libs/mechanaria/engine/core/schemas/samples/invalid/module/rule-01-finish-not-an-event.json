@@ -1,0 +1,21 @@
+{
+  "fails": {
+    "rule": 1,
+    "at": "triggers/spin/finishes"
+  },
+  "why": "The module has no event `stopped`.",
+  "document": {
+    "name": "mechanaria-probe-frontend",
+    "version": "0.1.0",
+    "title": "Probe",
+    "about": "A sample.",
+    "triggers": {
+      "spin": {
+        "finishes": "stopped"
+      }
+    },
+    "events": {
+      "spinning": {}
+    }
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "fails": {
+    "rule": 16,
+    "at": "triggers/clear"
+  },
+  "why": "Nothing would ever finish the trigger.",
+  "document": {
+    "name": "mechanaria-probe-frontend",
+    "version": "0.1.0",
+    "title": "Probe",
+    "about": "A sample.",
+    "triggers": {
+      "clear": {
+        "finishes": "cleared"
+      }
+    }
+  }
+}

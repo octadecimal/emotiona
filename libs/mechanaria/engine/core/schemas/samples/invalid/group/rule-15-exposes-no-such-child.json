@@ -1,0 +1,18 @@
+{
+  "fails": {
+    "rule": 15,
+    "at": "exposes/children/meter"
+  },
+  "why": "The group has no child `meter`.",
+  "document": {
+    "name": "mechanaria-probe-frontend",
+    "version": "0.1.0",
+    "title": "Probe",
+    "about": "A sample.",
+    "exposes": {
+      "children": {
+        "meter": "meter"
+      }
+    }
+  }
+}

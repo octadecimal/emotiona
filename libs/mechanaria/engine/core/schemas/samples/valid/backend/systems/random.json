@@ -1,0 +1,15 @@
+{
+  "name": "random",
+  "about": "Draws numbers that nobody can guess.",
+  "reads": {
+    "below": {
+      "about": "A whole number from 0, below the limit.",
+      "with": {
+        "limit": {
+          "type": "number"
+        }
+      },
+      "gives": "number"
+    }
+  }
+}

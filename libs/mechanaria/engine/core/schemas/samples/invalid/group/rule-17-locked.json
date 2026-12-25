@@ -1,0 +1,34 @@
+{
+  "fails": {
+    "rule": 17,
+    "at": "children/operator/orchestrations/settleSpin"
+  },
+  "why": "The structure of a backend flow is for engineers.",
+  "document": {
+    "name": "mechanaria-probe-backend",
+    "version": "0.1.0",
+    "title": "Probe",
+    "about": "A sample.",
+    "children": {
+      "operator": {
+        "library": "mechanaria-play-money-operator-backend",
+        "version": "0.1.0",
+        "orchestrations": {
+          "settleSpin": {
+            "title": "Probe",
+            "on": {
+              "target": "http",
+              "event": "spinRequested"
+            },
+            "do": [
+              {
+                "block": "wait-for-time",
+                "ms": 1
+              }
+            ]
+          }
+        }
+      }
+    }
+  }
+}

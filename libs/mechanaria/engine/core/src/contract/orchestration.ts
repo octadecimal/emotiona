@@ -22,7 +22,7 @@ export const valueSchema = z
     }),
   ])
   .describe(
-    "Either a fixed value, or a path. A path starts with a model field, `event` for what started the orchestration, `claimed` for the events it claims, or the item of a `for-each`. `count` after a list is its length.",
+    "Either a fixed value, or a path. A path starts with a model field, `event` for what started the orchestration, `claimed` for the events it claims, or the item of a `for-each`. `count` after a list is its length. Amounts inside a recorded event are in minor units here, like all money in the model.",
   )
   .meta({ id: "Value" });
 export type Value = z.infer<typeof valueSchema>;
@@ -33,6 +33,9 @@ export const conditionSchema = z
     is: z.enum(["equal", "not-equal", "above", "at-least", "below", "at-most"]),
     right: valueSchema,
   })
+  .describe(
+    "`equal` compares any JSON. The ordered ones compare numbers, and strings of digits by their amount.",
+  )
   .meta({ id: "Condition" });
 export type Condition = z.infer<typeof conditionSchema>;
 

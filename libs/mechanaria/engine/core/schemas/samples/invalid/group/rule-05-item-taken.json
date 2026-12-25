@@ -1,0 +1,36 @@
+{
+  "fails": {
+    "rule": 5,
+    "at": "orchestrations/probe/do/0/item"
+  },
+  "why": "`event` is what started the orchestration.",
+  "document": {
+    "name": "mechanaria-probe-frontend",
+    "version": "0.1.0",
+    "title": "Probe",
+    "about": "A sample.",
+    "orchestrations": {
+      "probe": {
+        "title": "Probe",
+        "on": {
+          "round": "drawn"
+        },
+        "do": [
+          {
+            "block": "for-each",
+            "item": "event",
+            "in": {
+              "from": "round.events"
+            },
+            "do": [
+              {
+                "block": "wait-for-time",
+                "ms": 1
+              }
+            ]
+          }
+        ]
+      }
+    }
+  }
+}

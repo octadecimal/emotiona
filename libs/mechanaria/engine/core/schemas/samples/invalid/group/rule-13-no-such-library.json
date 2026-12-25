@@ -1,0 +1,19 @@
+{
+  "fails": {
+    "rule": 13,
+    "at": "children/meter/library"
+  },
+  "why": "The registry has no such library.",
+  "document": {
+    "name": "mechanaria-probe-frontend",
+    "version": "0.1.0",
+    "title": "Probe",
+    "about": "A sample.",
+    "children": {
+      "meter": {
+        "library": "mechanaria-meter-frontend",
+        "version": "0.1.0"
+      }
+    }
+  }
+}

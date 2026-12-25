@@ -1,0 +1,58 @@
+{
+  "name": "mechanaria-session-backend",
+  "version": "0.1.0",
+  "title": "Session",
+  "about": "Starts a session, or resumes one by its id.",
+  "settings": {
+    "currency": {
+      "type": "text",
+      "title": "Currency",
+      "default": "EUR"
+    },
+    "language": {
+      "type": "text",
+      "title": "Language",
+      "default": "en"
+    },
+    "startBalance": {
+      "type": "number",
+      "title": "Starting balance",
+      "default": 100000,
+      "unit": "minor units",
+      "min": 0
+    },
+    "minimumSpinMs": {
+      "type": "number",
+      "title": "Least time for a spin",
+      "default": 0,
+      "unit": "ms",
+      "min": 0
+    }
+  },
+  "triggers": {
+    "start": {
+      "with": {
+        "session": {
+          "type": "text",
+          "optional": true
+        }
+      },
+      "finishes": "started"
+    }
+  },
+  "events": {
+    "started": {
+      "with": {
+        "session": {
+          "type": "text"
+        },
+        "isNew": {
+          "type": "boolean"
+        },
+        "answer": {
+          "type": "data"
+        }
+      }
+    }
+  }
+}

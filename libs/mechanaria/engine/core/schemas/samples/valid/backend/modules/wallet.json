@@ -1,0 +1,91 @@
+{
+  "name": "mechanaria-wallet-backend",
+  "version": "0.1.0",
+  "title": "Wallet",
+  "about": "Holds the balance. The same id moves money once.",
+  "triggers": {
+    "debit": {
+      "with": {
+        "id": {
+          "type": "text"
+        },
+        "session": {
+          "type": "text"
+        },
+        "amount": {
+          "type": "money"
+        }
+      },
+      "finishes": "debited"
+    },
+    "credit": {
+      "about": "Tries again until the wallet answers.",
+      "with": {
+        "id": {
+          "type": "text"
+        },
+        "session": {
+          "type": "text"
+        },
+        "amount": {
+          "type": "money"
+        }
+      },
+      "finishes": "credited"
+    },
+    "rollBack": {
+      "with": {
+        "id": {
+          "type": "text"
+        },
+        "of": {
+          "type": "text",
+          "about": "The id of the debit."
+        },
+        "session": {
+          "type": "text"
+        }
+      },
+      "finishes": "rolledBack"
+    }
+  },
+  "events": {
+    "debited": {
+      "about": "It has an answer, which can be a refusal.",
+      "with": {
+        "outcome": {
+          "type": "text",
+          "about": "One of done, refused and unknown."
+        },
+        "balance": {
+          "type": "money",
+          "optional": true
+        }
+      }
+    },
+    "credited": {
+      "with": {
+        "balance": {
+          "type": "money"
+        }
+      }
+    },
+    "rolledBack": {
+      "with": {
+        "balance": {
+          "type": "money"
+        }
+      }
+    }
+  },
+  "reads": {
+    "balance": {
+      "with": {
+        "session": {
+          "type": "text"
+        }
+      },
+      "gives": "money"
+    }
+  }
+}

@@ -1,0 +1,28 @@
+{
+  "fails": {
+    "rule": 6,
+    "at": "orchestrations/probe/on/event"
+  },
+  "why": "Input has no event `betPressed`.",
+  "document": {
+    "name": "mechanaria-probe-frontend",
+    "version": "0.1.0",
+    "title": "Probe",
+    "about": "A sample.",
+    "orchestrations": {
+      "probe": {
+        "title": "Probe",
+        "on": {
+          "target": "input",
+          "event": "betPressed"
+        },
+        "do": [
+          {
+            "block": "wait-for-time",
+            "ms": 1
+          }
+        ]
+      }
+    }
+  }
+}

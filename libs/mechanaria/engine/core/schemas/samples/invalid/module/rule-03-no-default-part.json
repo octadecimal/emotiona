@@ -1,0 +1,23 @@
+{
+  "fails": {
+    "rule": 3,
+    "at": "references/value"
+  },
+  "why": "Every element but `root` names the part it takes by default.",
+  "document": {
+    "name": "mechanaria-probe-frontend",
+    "version": "0.1.0",
+    "title": "Probe",
+    "about": "A sample.",
+    "references": {
+      "root": {
+        "kind": "element",
+        "title": "Readout"
+      },
+      "value": {
+        "kind": "element",
+        "title": "Value"
+      }
+    }
+  }
+}

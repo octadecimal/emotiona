@@ -1,0 +1,25 @@
+{
+  "fails": {
+    "rule": 11,
+    "at": "children/reels/fields/shown.grid"
+  },
+  "why": "Reels declares `shown.grid` as data.",
+  "document": {
+    "name": "mechanaria-probe-frontend",
+    "version": "0.1.0",
+    "title": "Probe",
+    "about": "A sample.",
+    "children": {
+      "reels": {
+        "library": "mechanaria-reels-frontend",
+        "version": "0.1.0"
+      }
+    },
+    "fields": {
+      "shown.grid": {
+        "type": "text",
+        "start": ""
+      }
+    }
+  }
+}
