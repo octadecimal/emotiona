@@ -328,11 +328,11 @@ d=$(ssh emotiona 'mktemp -d') && git archive HEAD deploy/vps | ssh emotiona "tar
 ```
 
 Then check the result.
-The two hashes must be equal:
+The two hashes must be equal. `-t` makes Git Bash on Windows print the same lines as Linux:
 
 ```sh
 ssh emotiona 'sha256sum /usr/local/lib/emotiona/installed.sha256'
-(cd deploy/vps && sha256sum activate-release.sh deploy-command.sh emotiona.service install.sh) | sha256sum
+(cd deploy/vps && sha256sum -t activate-release.sh deploy-command.sh emotiona.service install.sh) | sha256sum
 ```
 
 ## Rolling back by hand
