@@ -249,6 +249,17 @@ function LibraryPanel({
     }
   }
 
+  /** The templates, or nothing if a closed library couldn't read them. */
+  async function refreshedList() {
+    try {
+      return await client.list();
+    } catch (error) {
+      // The change was made, so there is nothing to report.
+      if (!closed()) throw error;
+      return undefined;
+    }
+  }
+
   async function saveTemplate(revision?: LibraryRevision) {
     const title = (revision?.title ?? templateName).trim();
     const source = revision?.revisionId ?? (current && encodeEditor(current));
@@ -268,7 +279,8 @@ function LibraryPanel({
     }
     // Saved. A list nobody sees needn't refresh, or report that it couldn't.
     if (closed()) return;
-    const entries = await client.list();
+    const entries = await refreshedList();
+    if (!entries) return;
     retry.current = undefined;
     setTemplates(entries);
     setSelected(id);
@@ -531,7 +543,9 @@ function LibraryPanel({
                   void action(async () => {
                     await client.remove(source.templateId);
                     if (closed()) return;
-                    setTemplates(await client.list());
+                    const entries = await refreshedList();
+                    if (!entries) return;
+                    setTemplates(entries);
                     setSelected("");
                     show();
                     setStatus("Template removed");

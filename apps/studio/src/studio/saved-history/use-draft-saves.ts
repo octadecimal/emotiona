@@ -108,9 +108,6 @@ export function useDraftSaves({
     };
   }
   const gameId = saved?.id;
-  // A rename sent before this menu was rebuilt can land while it saves.
-  const latest = useRef(saved);
-  latest.current = saved;
   const saveRetry = useRef<{
     id: string;
     title: string;
@@ -243,10 +240,11 @@ export function useDraftSaves({
         attempt.id,
       );
       draft.markSaved(attempt.value);
-      // Saving never renames, so keep the title the game has by now.
-      const title =
-        latest.current?.id === id ? latest.current.title : attempt.title;
-      attach({ id, title, value: attempt.value, version });
+      // Saving never renames, and a rename may have landed meanwhile.
+      attach(
+        { id, title: attempt.title, value: attempt.value, version },
+        { keepTitle: true },
+      );
       saveRetry.current = null;
       setRecoveryMode(null);
       setStatus("Draft saved");

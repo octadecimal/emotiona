@@ -99,9 +99,9 @@ export function SavedHistory({
   useLayoutEffect(() => {
     latestVersion.current = saved?.version ?? 0;
   }, [saved?.version]);
-  const attach: typeof attachSaved = (next) => {
+  const attach: typeof attachSaved = (next, options) => {
     latestVersion.current = next.version;
-    attachSaved(next);
+    attachSaved(next, options);
   };
   const pending = useStudioValue(draft.pending);
   const history = useStudioValue(draft.history);

@@ -3504,6 +3504,60 @@ describe("Back or Forward over a saved game's dialogs", () => {
     },
   );
 
+  it.each(["behind a second Back", "in the same turn as the rename"])(
+    "keeps the new title when a save finishes %s",
+    async (when) => {
+      const { user, server, opened, menu } = await openFromHome();
+      const rename = deferred<Response | undefined>();
+      const save = deferred<Response | undefined>();
+      server.setIntercept((op) => {
+        if (op.type === "renameGame") return rename.promise;
+        if (op.type === "saveVersionedDraft") return save.promise;
+        return undefined;
+      });
+      await menu();
+      await user.click(await screen.findByRole("button", { name: "Rename" }));
+      const dialog = await screen.findByRole("dialog", { name: "Rename game" });
+      await user.clear(within(dialog).getByRole("textbox"));
+      await user.type(within(dialog).getByRole("textbox"), "Omega");
+      await user.click(
+        within(dialog).getByRole("button", { name: "Save name" }),
+      );
+      await go(-1);
+      await go(1);
+      await heading("Overview");
+      act(() =>
+        opened.draft!.edit("Rename symbol", (value) => ({
+          ...value,
+          symbols: value.symbols.map((symbol, index) =>
+            index ? symbol : { ...symbol, name: "First" },
+          ),
+        })),
+      );
+      const saves = () =>
+        server.operations.filter((op) => op.type === "saveVersionedDraft");
+      await waitFor(() => expect(saves()).toHaveLength(1), { timeout: 3000 });
+      // A save names no title, so it can't undo the rename on the server.
+      expect(saves()[0]).not.toHaveProperty("title");
+      expect(JSON.stringify(saves()[0])).not.toContain("Alpha");
+
+      if (when === "behind a second Back") await go(-1);
+      // Nothing renders between the two answers.
+      await act(async () => {
+        rename.settle(undefined);
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        save.settle(undefined);
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+      if (when === "behind a second Back") await go(1);
+      await heading("Overview");
+      expect(opened.draft!.dirty.get()).toBe(false);
+      expect(document.querySelector(".studio-shell-gsw")).toHaveTextContent(
+        "Omega",
+      );
+    },
+  );
+
   it.each([
     ["Rename", "Save name", "renameGame", "Renaming"],
     ["Archive", null, "setArchived", "Archiving"],
