@@ -11,11 +11,7 @@ const paths: Record<Exclude<FeasibilityIcon, "checking">, string> = {
 };
 
 /** Text in the Targets header. Only its icon carries colour. */
-export function FeasibilityChip({
-  draft,
-}: {
-  draft: StudioDraft<LinesDraft>;
-}) {
+export function FeasibilityChip({ draft }: { draft: StudioDraft<LinesDraft> }) {
   const { icon, chip } = useFeasibility(draft);
   return (
     <span className="ui-chip studio-feasibility-chip">

@@ -141,7 +141,7 @@ function MixBar({
       >
         {[ledger.zero, ...ledger.ranges].map((bucket, index) => {
           const value = bucket[quantity];
-          if (!value?.numerator) return null;
+          if (!value?.numerator || !total) return null;
           const name = displayRangeLabel(ledger, index - 1, multiplier);
           const description = name + " · " + percent(value);
           return (
@@ -288,6 +288,9 @@ export function LiveMix({
         ? bucket.probability
         : largest,
     zero,
+  );
+  const emptyRanges = [ledger.zero, ...ledger.ranges].some(
+    (bucket) => bucket.probability.numerator === 0n,
   );
   const pendingTargets = pending && draft.pendingEditor() === "targets";
   const balanced =
@@ -461,9 +464,12 @@ export function LiveMix({
             aria-labelledby={title}
           >
             <div className="studio-payout-panel-head">
-              <h2 id={title} className="ui-heading">
-                Planned payout mix
-              </h2>
+              <div className="studio-payout-titles">
+                <h2 id={title} className="ui-heading">
+                  Planned payout mix
+                </h2>
+                <span className="ui-label">Whole round, features included</span>
+              </div>
               {balanced && (
                 <span
                   className="ui-chip studio-payout-status"
@@ -479,7 +485,6 @@ export function LiveMix({
                   </span>
                 </span>
               )}
-              <span className="ui-label studio-payout-whole">Whole round</span>
               <button
                 type="button"
                 className="button button-secondary studio-feature-link"
@@ -487,6 +492,9 @@ export function LiveMix({
                 onClick={() => viewSignal.set("features")}
               >
                 View feature contributions
+                <StrokeIcon size={14}>
+                  <path d="M5 12h14M13 6l6 6-6 6" />
+                </StrokeIcon>
               </button>
             </div>
             <div className="studio-payout-bars">
@@ -502,6 +510,16 @@ export function LiveMix({
                 quantity="contribution"
                 total={ledger.contribution}
               />
+              {emptyRanges && (
+                <p className="ui-label studio-payout-bar-note">
+                  Ranges at 0% are left out of the bars.
+                </p>
+              )}
+              {!ledger.contribution && (
+                <p className="ui-label studio-payout-bar-note">
+                  The RTP split shows once every range has a known return.
+                </p>
+              )}
             </div>
             <div className="studio-payout-table" data-tour="targets-table">
               <div
@@ -514,7 +532,7 @@ export function LiveMix({
                 <span>RTP</span>
                 <span>Avg pay</span>
                 <span>Seeds</span>
-                <span />
+                <span className="studio-payout-lock-label">Lock</span>
               </div>
               {[ledger.zero, ...ledger.ranges].map((bucket, position) => {
                 const range = position - 1;
@@ -536,7 +554,7 @@ export function LiveMix({
                   <div className="studio-mix-group" key={label}>
                     <button
                       type="button"
-                      className="studio-payout-row"
+                      className={`studio-payout-row${bucket.probability.numerator === 0n ? " studio-payout-zero" : ""}`}
                       data-tour={`targets-row-${range}`}
                       aria-label={label}
                       aria-description={describe(

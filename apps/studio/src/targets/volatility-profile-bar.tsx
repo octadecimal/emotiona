@@ -267,10 +267,10 @@ export function VolatilityProfileBar({
             disabled={pending}
             onClick={() => applyProfile(profile.id)}
           >
-            <strong>{profile.label}</strong>
+            <strong>{profile.label}</strong>{" "}
             <small>
-              {percent(profile.hitRate)}
-              {!condensed && " hits"}
+              {percent(profile.hitRate)}{" "}
+              <span className="studio-mix-vol-hits">hits</span>
             </small>
           </button>
         );
@@ -368,7 +368,12 @@ export function VolatilityProfileBar({
           ) : (
             <>
               <div className="studio-payout-shape-control">
-                <span className="ui-label">Volatility</span>
+                <span className="ui-label">
+                  Volatility
+                  <span className="studio-mix-vol-unit" aria-hidden="true">
+                    hit rate
+                  </span>
+                </span>
                 {profiles}
               </div>
               <div className="studio-payout-shape-control">

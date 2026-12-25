@@ -304,7 +304,7 @@ it("keeps locked inspector controls mounted, highlights chance edits, and offers
     />,
   );
   await user.click(screen.getByRole("button", { name: "Quick start" }));
-  expect(screen.getByText("Whole round")).toBeVisible();
+  expect(screen.getByText("Whole round, features included")).toBeVisible();
   expect(screen.getByTitle("Balanced · 96% RTP and 35% hits")).toBeVisible();
   expect(screen.queryByRole("button", { name: "Undo edit" })).toBeNull();
 
@@ -325,14 +325,9 @@ it("keeps locked inspector controls mounted, highlights chance edits, and offers
   expect(screen.getByRole("button", { name: "Undo" })).toBeEnabled();
   expect(screen.getByRole("button", { name: "Undo edit" })).toBeEnabled();
 
-  await user.click(
-    screen.getByRole("button", { name: "Lock conditional chance" }),
-  );
-  const unlock = screen.getByRole("button", {
-    name: "Unlock conditional chance",
-  });
-  expect(unlock).toBeVisible();
-  expect(unlock).toHaveTextContent("Locked");
+  const lock = screen.getByRole("switch", { name: "Lock chance" });
+  await user.click(lock);
+  expect(lock).toBeChecked();
   expect(chanceToggle).toBeVisible();
   expect(rtpToggle).toBeVisible();
   expect(chanceToggle).toBeDisabled();
@@ -345,9 +340,7 @@ it("keeps locked inspector controls mounted, highlights chance edits, and offers
   expect(chanceInput).toBeDisabled();
 
   await user.click(screen.getByRole("button", { name: "Undo" }));
-  expect(
-    screen.getByRole("button", { name: "Lock conditional chance" }),
-  ).toBeVisible();
+  expect(screen.getByRole("switch", { name: "Lock chance" })).not.toBeChecked();
   expect(chanceInput).toBeEnabled();
   await user.click(screen.getByRole("button", { name: "Undo" }));
   expect(chanceInput).toHaveValue("7");
@@ -706,4 +699,298 @@ it("formats Targets KPI and payout labels with display preferences while editabl
     window.localStorage.clear();
     resetPreferences();
   }
+});
+
+const shareTarget = (numerator: bigint, denominator = 100n): TargetRequest => ({
+  label: "Share",
+  constraints: [
+    {
+      metric: "bonus",
+      relation: "=",
+      value: fraction(numerator, denominator),
+    },
+  ],
+});
+const entryTarget: TargetRequest = {
+  label: "Entry chance",
+  constraints: [{ metric: "visits", relation: "=", value: fraction(1n, 150n) }],
+};
+const totals = () =>
+  within(screen.getByLabelText("Feature contribution totals"));
+const featureRow = () =>
+  within(
+    screen.getByRole("region", { name: "Feature contributions" }),
+  ).getByRole("button", { name: /^(Free Spins|All features|Features)/u });
+
+it("shows an unset feature share as a dash and a share set to zero as zero", async () => {
+  const user = userEvent.setup();
+  const draft = showFeatureTargets(featureDraft([]));
+  expect(totals().getAllByText("no target yet")).toHaveLength(2);
+  expect(
+    within(featureRow()).getByText("—", { selector: "strong" }),
+  ).toBeVisible();
+  expect(
+    screen.getByText(
+      "No Free Spins share target yet, so all 96 points count as base game.",
+    ),
+  ).toBeVisible();
+  // Untouched defaults are only a preview until applied.
+  expect(screen.getByText("Preview")).toBeVisible();
+  expect(screen.getByText("Not applied")).toBeVisible();
+  expect(screen.getByText("25 pts")).toBeVisible();
+  const mean = screen.getByRole("spinbutton", { name: "Mean feature award ×" });
+  await user.clear(mean);
+  await user.type(mean, "0");
+  expect(
+    within(featureRow()).getByText("—", { selector: "strong" }),
+  ).toBeVisible();
+  await user.click(
+    screen.getByRole("button", { name: "Apply feature target" }),
+  );
+  expect(
+    within(featureRow()).getByText("0", { exact: false, selector: "strong" }),
+  ).toBeVisible();
+  expect(
+    screen.getByText(
+      "Free Spins is set to 0 points, so the base game takes all 96.",
+    ),
+  ).toBeVisible();
+  expect(screen.getByText("Applied target")).toBeVisible();
+  expect(screen.queryByText("Not applied")).toBeNull();
+  expect(
+    screen.getByRole("button", { name: "Apply feature target" }),
+  ).toBeDisabled();
+  // Unset and zero have the same points, so the summary still has to show.
+  const changes = screen.getByText(
+    "Rebalanced by your last edit",
+  ).parentElement;
+  expect(changes).toHaveTextContent("Free Spins— → 0%");
+  act(() => draft.undo());
+  expect(
+    within(featureRow()).getByText("—", { selector: "strong" }),
+  ).toBeVisible();
+  expect(
+    screen.getByRole("spinbutton", { name: "Mean feature award ×" }),
+  ).toHaveValue(37.5);
+});
+
+it("applies 25 points as 71 base and 25 feature, undone in one step", async () => {
+  const user = userEvent.setup();
+  const draft = showFeatureTargets(featureDraft([]));
+  await user.click(
+    screen.getByRole("button", { name: "Apply feature target" }),
+  );
+  const base = screen.getByRole("button", { name: /^Base game/u });
+  expect(
+    within(base).getByText("71", { exact: false, selector: "strong" }),
+  ).toBeVisible();
+  expect(
+    within(featureRow()).getByText("25", { exact: false, selector: "strong" }),
+  ).toBeVisible();
+  expect(
+    screen.getByText("The base game takes what the feature target leaves."),
+  ).toBeVisible();
+  act(() => draft.undo());
+  expect(
+    within(featureRow()).getByText("—", { selector: "strong" }),
+  ).toBeVisible();
+  expect(draft.history.get().position).toBe(0);
+});
+
+it("keeps an entry-only share unset", () => {
+  showFeatureTargets(featureDraft([entryTarget]));
+  expect(totals().getByText("no share set")).toBeVisible();
+  expect(
+    within(featureRow()).getByText("—", { selector: "strong" }),
+  ).toBeVisible();
+  expect(screen.getByText(/^No Free Spins share target yet/u)).toBeVisible();
+});
+
+it.each([
+  [undefined, /^No feature share target yet, so all 96 points count/u],
+  [0n, /^All features are set to 0 points, so the base game takes all 96\.$/u],
+  [25n, /^The base game takes what the feature target leaves\.$/u],
+])("names all features together in the share line: %s", (points, line) => {
+  showFeatureTargets(
+    decodeLinesDraft({
+      ...orchardFreeSpins,
+      holdSpin: {
+        modeId: holdSpinModeId,
+        priority: 50,
+        symbolId: "bell",
+        entryThreshold: 3,
+        initialSpins: 3,
+        carryTriggerHolds: true,
+        initialMultiplier: 1,
+        multiplierIncrement: 0,
+      },
+      modeOverrides: {
+        ...orchardFreeSpins.modeOverrides,
+        [holdSpinModeId]: { gridEffects: defaultHoldSpinGridEffects("bell") },
+      },
+      targets: {
+        ...orchardLines.targets,
+        roundTargets: points === undefined ? [] : [shareTarget(points)],
+      },
+    }),
+  );
+  expect(screen.getByText(line)).toBeVisible();
+});
+
+it.each([
+  ["over the limit", [shareTarget(98n)]],
+  ["set", [shareTarget(1n, 4n)]],
+])("shows the share line only within the limit: %s", (name, requests) => {
+  showFeatureTargets(featureDraft(requests));
+  expect(
+    screen.queryAllByText(/the base game takes|The base game takes what/u),
+  ).toHaveLength(name === "set" ? 1 : 0);
+});
+
+it.each([
+  ["a share", shareTarget(1n, 4n)],
+  ["only an entry", entryTarget],
+])(
+  "keeps the row and Clear for a feature target with %s and no feature",
+  (_, request) => {
+    showFeatureTargets(
+      decodeLinesDraft({
+        ...orchardLines,
+        targets: { ...orchardLines.targets, roundTargets: [request] },
+      }),
+    );
+    expect(featureRow()).toBeVisible();
+    expect(
+      screen.getByText(/^This game has no features\. Add a feature/u),
+    ).toBeVisible();
+    expect(screen.queryByText(/base game takes/u)).toBeNull();
+    expect(
+      screen.getAllByRole("button", { name: "Clear feature target" })[0],
+    ).toBeVisible();
+  },
+);
+
+function showMix(initial: LinesDraft) {
+  const draft = createStudioDraft<LinesDraft>(
+    initial,
+    (input) => input as LinesDraft,
+    "base",
+  );
+  const props = {
+    draft,
+    stage: "targets",
+    available: ["targets", "game", "generate"],
+    inspect: draft.select,
+    openStage: () => {},
+    shellSections: true,
+  } as const;
+  render(
+    <>
+      <LiveMix {...props} />
+      <TargetInspector {...props} />
+    </>,
+  );
+  return draft;
+}
+
+it("says hits on every preset and names the lock column", () => {
+  showMix(decodeLinesDraft(orchardLines));
+  expect(
+    screen.getByRole("button", { name: /^Low.*44% hits$/u }),
+  ).toBeVisible();
+  expect(screen.getByText("hit rate")).toHaveAttribute("aria-hidden", "true");
+  expect(screen.getByText("Lock", { exact: true })).toBeVisible();
+  expect(screen.getByText("Whole round, features included")).toBeVisible();
+  expect(
+    screen.queryByText("Ranges at 0% are left out of the bars."),
+  ).toBeNull();
+});
+
+it("locks a range and an exact payout with one switch that keeps focus", async () => {
+  const user = userEvent.setup();
+  const draft = showMix(decodeLinesDraft(orchardLines));
+  const lock = () => screen.getByRole("switch", { name: "Lock chance" });
+  expect(lock()).toHaveAttribute("aria-checked", "false");
+  expect(lock()).not.toHaveAttribute("aria-describedby");
+  lock().focus();
+  await user.keyboard(" ");
+  expect(lock()).toHaveAttribute("aria-checked", "true");
+  expect(lock()).toHaveFocus();
+  expect(lock()).toHaveAccessibleDescription(
+    /^Stays at .+% when other ranges change\. Turn off to edit it\.$/u,
+  );
+  expect(screen.getByRole("slider", { name: "Adjust chance" })).toBeDisabled();
+  expect(draft.revision.get().label).toMatch(/^Lock /u);
+  await user.keyboard("{Enter}");
+  expect(lock()).toHaveAttribute("aria-checked", "false");
+  expect(draft.revision.get().label).toMatch(/^Unlock /u);
+
+  await user.click(screen.getByRole("button", { name: "2× payout" }));
+  await user.click(lock());
+  expect(lock()).toHaveAccessibleDescription(
+    "Keeps its share of the range. Turn off to edit it.",
+  );
+  expect(draft.revision.get().label).toBe("Lock 2× payout");
+
+  await user.click(screen.getByRole("button", { name: "No win" }));
+  expect(screen.queryByRole("switch")).toBeNull();
+  expect(screen.getByText(/^Fixed by the .+ hit target\.$/u)).toBeVisible();
+});
+
+it("disables the lock switch while the inspector holds an invalid value", async () => {
+  const user = userEvent.setup();
+  showMix(decodeLinesDraft(orchardLines));
+  const chance = screen.getByRole("textbox", {
+    name: "Chance (% of paid rounds)",
+  });
+  await user.clear(chance);
+  await user.paste("8x");
+  expect(screen.getByRole("switch", { name: "Lock chance" })).toBeDisabled();
+});
+
+it("mutes a range at 0% and says it is left out of the bars", async () => {
+  const user = userEvent.setup();
+  showMix(decodeLinesDraft(orchardLines));
+  const chance = screen.getByRole("textbox", {
+    name: "Chance (% of paid rounds)",
+  });
+  await user.clear(chance);
+  await user.type(chance, "0{Enter}");
+  expect(
+    screen.getByText("Ranges at 0% are left out of the bars."),
+  ).toBeVisible();
+  expect(
+    document.querySelectorAll(".studio-payout-row.studio-payout-zero"),
+  ).toHaveLength(1);
+});
+
+it("leaves the RTP split empty until every range has a known return", () => {
+  // Saving rejects such a mix, so it skips decoding to reach the empty state.
+  showMix({
+    ...decodeLinesDraft(orchardLines),
+    targets: {
+      cap: 10_000_000n,
+      zero: { share: { kind: "locked", value: fraction(65n, 100n) } },
+      ranges: [
+        {
+          lower: 1n,
+          upper: 10_000_000n,
+          share: { kind: "locked", value: fraction(35n, 100n) },
+          exacts: [],
+          remainder: { share: { kind: "flexible", value: fraction(1n) } },
+        },
+      ],
+    },
+  });
+  expect(
+    screen.getByText(
+      "The RTP split shows once every range has a known return.",
+    ),
+  ).toBeVisible();
+  expect(
+    within(
+      screen.getByRole("list", { name: "RTP contribution" }),
+    ).queryAllByRole("listitem"),
+  ).toHaveLength(0);
+  expect(screen.getByText(/Mix needs balancing/u)).toBeVisible();
 });

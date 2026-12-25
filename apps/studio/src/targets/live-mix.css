@@ -162,22 +162,6 @@
   accent-color: var(--color-secondary);
 }
 
-.studio-preview .studio-mix-inspector .studio-mix-lock {
-  font-size: var(--text-label);
-}
-
-.studio-preview .studio-mix-inspector .studio-mix-lock[aria-pressed="true"] {
-  background: transparent;
-  color: var(--color-foreground);
-}
-
-.studio-preview
-  .studio-mix-inspector
-  .studio-mix-lock[aria-pressed="true"]:hover:not(:disabled) {
-  background: var(--color-raised);
-  color: var(--color-white);
-}
-
 .studio-mix-delta {
   min-height: 20px;
 }

@@ -115,8 +115,10 @@ export function FeatureContributions({
   const name = featureTargetName(features);
   const noFeatures = features.length === 0;
   const bonus = summary.freeSpins;
+  const share = summary.shareSet ? bonus : null;
   const over = total !== null && lessThan(total, bonus);
-  const share = (part: AllocationFraction | null) =>
+  const taken = summary.shareSet && bonus.numerator > 0n;
+  const width = (part: AllocationFraction | null) =>
     total && total.numerator > 0n && part
       ? Math.min(
           100,
@@ -132,6 +134,15 @@ export function FeatureContributions({
   const award = summary.meanAward
     ? `${decimalText(summary.meanAward)}×`
     : undefined;
+  // Over the limit, without its feature or without features, other messages show.
+  const note =
+    noFeatures || over || !total
+      ? undefined
+      : !summary.shareSet
+        ? `No ${features.length > 1 ? "feature" : name} share target yet, so all ${decimalText(total, 100n)} points count as base game.`
+        : bonus.numerator === 0n
+          ? `${name} ${features.length > 1 ? "are" : "is"} set to 0 points, so the base game takes all ${decimalText(total, 100n)}.`
+          : "The base game takes what the feature target leaves.";
   const rows = [
     {
       id: "base" as const,
@@ -154,7 +165,7 @@ export function FeatureContributions({
           {
             id: "feature" as const,
             name,
-            value: bonus,
+            value: share,
             entry: entry
               ? `${entry} rounds`
               : summary.targeted
@@ -182,19 +193,21 @@ export function FeatureContributions({
           ["Overall RTP", vital(total), total && `target ${vital(total)}`],
           [
             name,
-            vital(bonus),
+            vital(share),
             noFeatures
               ? "none in this game"
-              : summary.targeted
+              : summary.shareSet
                 ? "with retriggers"
-                : "no target yet",
+                : summary.visits
+                  ? "no share set"
+                  : "no target yet",
           ],
           [
             "Base game",
             vital(summary.base),
             over
               ? "no RTP left"
-              : summary.targeted
+              : taken
                 ? "takes what is left"
                 : "takes all of it",
           ],
@@ -236,9 +249,6 @@ export function FeatureContributions({
               Adds up to {formatPercent(total)}
             </span>
           )}
-          <span className="ui-label studio-feature-note">
-            The base game absorbs changes
-          </span>
         </div>
         {over && (
           <p className="studio-mix-feedback bad" role="status">
@@ -282,7 +292,7 @@ export function FeatureContributions({
                   <li
                     key={id}
                     style={{
-                      flexGrow: share(value),
+                      flexGrow: width(value),
                       backgroundColor: contributionColor(id === "feature"),
                     }}
                     title={`${label} · ${formatPercent(value)}`}
@@ -293,6 +303,7 @@ export function FeatureContributions({
             </ul>
             <strong>{formatPercent(total)}</strong>
           </div>
+          {note && <p className="ui-label studio-payout-bar-note">{note}</p>}
         </div>
         <div
           className="studio-feature-row studio-feature-row-labels ui-label"
@@ -338,12 +349,12 @@ export function FeatureContributions({
               </span>
               <strong className={moved ? "studio-mix-moved" : undefined}>
                 {decimalText(value, 100n)}
-                <span className="studio-feature-percent">%</span>
+                {value && <span className="studio-feature-percent">%</span>}
               </strong>
               <span className="studio-feature-mini" aria-hidden="true">
                 <i
                   style={{
-                    width: `${share(value)}%`,
+                    width: `${width(value)}%`,
                     backgroundColor: contributionColor(id === "feature"),
                   }}
                 />

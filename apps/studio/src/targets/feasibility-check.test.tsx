@@ -172,9 +172,7 @@ test("starts unchecked and checks only when asked", () => {
 
 test("shows a running check, sends one request for two clicks and keeps focus", async () => {
   const request = deferred();
-  const fetch = vi
-    .spyOn(globalThis, "fetch")
-    .mockReturnValue(request.promise);
+  const fetch = vi.spyOn(globalThis, "fetch").mockReturnValue(request.promise);
   show(makeDraft());
   button().focus();
   fireEvent.click(button());
@@ -277,9 +275,7 @@ test("calls bounded support and evidence-only blockers an estimate", async () =>
   await check();
   expect(chip()).toHaveTextContent("Feasibility estimated");
   expect(rows()[1]?.status).toBe("skipped");
-  expect(rows()[1]?.text).toContain(
-    "Some ranges have no proven payouts yet.",
-  );
+  expect(rows()[1]?.text).toContain("Some ranges have no proven payouts yet.");
   expect(rows()[1]?.text).toContain("2× to 5× needs proven remainder payouts.");
   expect(rows()[2]).toEqual({
     status: "skipped",
@@ -395,9 +391,7 @@ test.each([
 test("gives up after 15 seconds", async () => {
   vi.useFakeTimers();
   const request = deferred();
-  const fetch = vi
-    .spyOn(globalThis, "fetch")
-    .mockReturnValue(request.promise);
+  const fetch = vi.spyOn(globalThis, "fetch").mockReturnValue(request.promise);
   show(makeDraft());
   fireEvent.click(button());
   act(() => vi.advanceTimersByTime(14_999));
@@ -435,9 +429,7 @@ test("shows a result again when undo or redo returns to the checked input", asyn
 
 test("aborts on a changed body, drops the late answer and does not revive it", async () => {
   const request = deferred();
-  const fetch = vi
-    .spyOn(globalThis, "fetch")
-    .mockReturnValue(request.promise);
+  const fetch = vi.spyOn(globalThis, "fetch").mockReturnValue(request.promise);
   const draft = makeDraft();
   show(draft);
   fireEvent.click(button());
@@ -479,29 +471,32 @@ test("clears a failure on the next changed body, for good", async () => {
 test.each([
   ["a round target", addRoundTarget],
   ["a theme", editTheme],
-])("keeps a result, a running check and a failure through %s edit", async (_, edit) => {
-  const draft = makeDraft();
-  const fetch = respond(() => report());
-  show(draft);
-  await check();
-  edit(draft);
-  expect(chip()).toHaveTextContent(/^(Feasible|Payouts feasible)$/u);
-  undo(draft);
+])(
+  "keeps a result, a running check and a failure through %s edit",
+  async (_, edit) => {
+    const draft = makeDraft();
+    const fetch = respond(() => report());
+    show(draft);
+    await check();
+    edit(draft);
+    expect(chip()).toHaveTextContent(/^(Feasible|Payouts feasible)$/u);
+    undo(draft);
 
-  const request = deferred();
-  fetch.mockReturnValue(request.promise);
-  fireEvent.click(button());
-  edit(draft);
-  expect(fetch.mock.lastCall?.[1]?.signal?.aborted).toBe(false);
-  expect(chip()).toHaveTextContent("Checking feasibility…");
-  await act(async () => {
-    request.resolve(new Response("", { status: 503 }));
-    await request.promise;
-  });
-  expect(chip()).toHaveTextContent("Feasibility unavailable");
-  undo(draft);
-  expect(chip()).toHaveTextContent("Feasibility unavailable");
-});
+    const request = deferred();
+    fetch.mockReturnValue(request.promise);
+    fireEvent.click(button());
+    edit(draft);
+    expect(fetch.mock.lastCall?.[1]?.signal?.aborted).toBe(false);
+    expect(chip()).toHaveTextContent("Checking feasibility…");
+    await act(async () => {
+      request.resolve(new Response("", { status: 503 }));
+      await request.promise;
+    });
+    expect(chip()).toHaveTextContent("Feasibility unavailable");
+    undo(draft);
+    expect(chip()).toHaveTextContent("Feasibility unavailable");
+  },
+);
 
 test.each([
   ["Undo", (draft: Draft) => undo(draft)],
