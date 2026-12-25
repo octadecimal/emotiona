@@ -1883,10 +1883,10 @@ describe("Help and Return focus restoration across desktop and phone states", ()
     await user.click(screen.getByRole("button", { name: "Start status test" }));
     await user.click(screen.getByRole("button", { name: "Make dirty" }));
 
-    // Desktop: Help in top bar, Studio home in Game menu.
-    const help = screen.getByRole("button", { name: "Help" });
+    // Desktop: Tour in top bar, Studio home in Game menu.
+    const help = screen.getByRole("button", { name: "Tour" });
     await user.click(help);
-    expect(screen.getByRole("dialog", { name: "Live tour" })).toBeVisible();
+    expect(screen.getByRole("dialog", { name: "Tour" })).toBeVisible();
     await user.keyboard("{Escape}");
     expect(help).toHaveFocus();
 
@@ -1898,14 +1898,12 @@ describe("Help and Return focus restoration across desktop and phone states", ()
     expect(screen.queryByRole("alertdialog")).toBeNull();
     expect(gameMenuBtn).toHaveFocus();
 
-    // Phone: Help and Studio home inside More sheet restore focus cleanly to More.
+    // Phone: Tour and Studio home inside More sheet restore focus cleanly to More.
     media.setPhone(true);
     const moreBtn = screen.getByRole("button", { name: "More" });
     await user.click(moreBtn);
-    await user.click(
-      screen.getByRole("button", { name: "Help for this stage" }),
-    );
-    expect(screen.getByRole("dialog", { name: "Live tour" })).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Tour" }));
+    expect(screen.getByRole("dialog", { name: "Tour" })).toBeVisible();
     await user.keyboard("{Escape}");
     expect(moreBtn).toHaveFocus();
 

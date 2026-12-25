@@ -472,7 +472,17 @@ export function StudioHost<Draft>({
     if (restore && surface !== "tour") {
       pendingRestoreRef.current = null;
       window.scrollTo(0, restore.scrollY);
-      restore.focus?.focus({ preventScroll: true });
+      // A tour started on an account page has lost its button by now.
+      const stored = restore.focus;
+      const target =
+        stored?.isConnected && stored !== document.body
+          ? stored
+          : surface === "chooser"
+            ? choiceHeading.current
+            : document.querySelector<HTMLElement>(
+                '.studio-shell-top [data-tour="help-trigger"], .studio-shell-ptop button[aria-label="More"]',
+              );
+      target?.focus({ preventScroll: true });
       return;
     }
     if (surface === "draft" && window.scrollY > 0) window.scrollTo(0, 0);
@@ -580,8 +590,8 @@ export function StudioHost<Draft>({
         opened: sandboxDraft,
         priorSurface: surface === "draft" ? "draft" : "chooser",
         priorScrollY: scrollY,
-        // The control that started the tour can go away while it loads.
-        priorFocus: focus?.isConnected ? focus : focusedElement(),
+        // A control that is gone when the tour ends gives way to Studio's own.
+        priorFocus: focus,
       });
       setSurface("tour");
     } catch {

@@ -328,8 +328,8 @@ describe("Slice 30: pending edit recovery across stages and widths", () => {
     await user.clear(priority);
     await user.type(priority, "5");
 
-    // Opening Help while pending names Apply win rules and Discard rule edits.
-    await user.click(screen.getByRole("button", { name: "Help" }));
+    // Opening Tour while pending names Apply win rules and Discard rule edits.
+    await user.click(screen.getByRole("button", { name: "Tour" }));
     expect(
       screen.getByText(/Use Apply win rules or Discard rule edits.*win rule/i),
     ).toBeVisible();

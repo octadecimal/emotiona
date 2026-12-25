@@ -1,6 +1,7 @@
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
 import {
   clickStudioHome,
   closeDraftMenu,
@@ -926,4 +927,205 @@ test("Preview yields to Inspector only on an actual desktop stage transition", a
     .click();
   await stages.getByRole("button", { name: "Game", exact: true }).click();
   await expect(utility).toBeHidden();
+});
+
+/** The Tour popover's box, with the action buttons it covers. */
+async function tourCoverage(page: Page) {
+  return page.evaluate(() => {
+    const popover = document.querySelector(".studio-help-popover");
+    if (!popover) throw new Error("The Tour popover is not open");
+    const box = popover.getBoundingClientRect();
+    const buttons = [
+      ...document.querySelectorAll<HTMLButtonElement>(
+        ".studio-shell-actions button, .studio-pending-rule-actions button, .studio-preview-notice button",
+      ),
+    ].filter((button) => {
+      const rect = button.getBoundingClientRect();
+      return rect.width > 0 && rect.bottom > 0 && rect.top < innerHeight;
+    });
+    return {
+      x: Math.round(box.x),
+      y: Math.round(box.y),
+      gap: Math.round(innerWidth - box.right),
+      inside: box.left >= 0 && box.top >= 0 && box.bottom <= innerHeight,
+      height: box.height,
+      seen: buttons.map((button) => button.textContent?.trim()),
+      covered: buttons
+        .filter((button) => {
+          const rect = button.getBoundingClientRect();
+          return (
+            rect.right > box.left &&
+            rect.left < box.right &&
+            rect.bottom > box.top &&
+            rect.top < box.bottom
+          );
+        })
+        .map((button) => button.textContent?.trim()),
+    };
+  });
+}
+
+async function expectTourClear(page: Page, state: string) {
+  const coverage = await tourCoverage(page);
+  expect(coverage.covered, state).toEqual([]);
+  expect(coverage.inside, state).toBe(true);
+  expect(coverage.gap, state).toBeGreaterThanOrEqual(12);
+  expect(coverage.height, state).toBeGreaterThan(150);
+  return coverage;
+}
+
+const tourViewports = [
+  { width: 1440, height: 900 },
+  { width: 1280, height: 720 },
+  { width: 900, height: 800 },
+];
+
+async function checkTourPopover(
+  page: Page,
+  state: string,
+  expected: string | RegExp,
+) {
+  for (const layout of ["full width", "centered"]) {
+    await page.setViewportSize({ width: 1600, height: 900 });
+    const menu = await openDraftMenu(page);
+    const toggle = menu.getByRole("button", { name: /^Layout:/u });
+    if (!(await toggle.textContent())?.toLowerCase().includes(layout))
+      await toggle.click();
+    await closeDraftMenu(page);
+    for (const viewport of tourViewports) {
+      await page.setViewportSize(viewport);
+      for (const inspector of ["open", "closed"]) {
+        const close = page.getByRole("button", { name: "Close Inspector" });
+        const trigger = page.locator("[data-inspector-trigger]");
+        if (inspector === "open" && !(await close.isVisible())) {
+          if ((await trigger.isVisible()) && (await trigger.isEnabled()))
+            await trigger.click();
+        } else if (inspector === "closed" && (await close.isVisible())) {
+          if (await close.isEnabled()) await close.click();
+        }
+        const label = `${state}, ${viewport.width}px, ${layout}, inspector ${inspector}`;
+        await page.getByRole("button", { name: "Tour", exact: true }).click();
+        const closed = await expectTourClear(page, label);
+        expect(closed.seen.join("|"), label).toMatch(expected);
+        await page.getByRole("button", { name: "All tours" }).click();
+        const open = await expectTourClear(page, `${label}, All tours`);
+        expect([open.x, open.y], label).toEqual([closed.x, closed.y]);
+        await page.keyboard.press("Escape");
+        await expect(page.locator(".studio-help-popover")).toHaveCount(0);
+      }
+    }
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
+}
+
+test("keeps the Tour popover clear of every visible action button", async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, "Phones show Tour in a sheet");
+  test.setTimeout(240_000);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Start Orchard Free Spins" }).click();
+  await checkTourPopover(page, "Continue", /Continue to Targets/u);
+
+  await page.getByRole("button", { name: "Paytable", exact: true }).click();
+  await page.getByRole("button", { name: /^Cherry, 5 matches/u }).click();
+  const inspector = utilityPanel(page, "Inspector");
+  await inspector.getByRole("switch", { name: "Lock" }).click();
+  await inspector.getByLabel("Award ×").fill("4");
+  await checkTourPopover(page, "Unapplied award", /Apply & lock/u);
+
+  // Scroll the edit's row away, open All tours and resize.
+  await page.addStyleTag({
+    content:
+      ".studio-preview-content::after {content:''; display:block; height: 1600px;}",
+  });
+  await page.evaluate(() => window.scrollTo(0, 600));
+  const tour = page.getByRole("button", { name: "Tour", exact: true });
+  await tour.click();
+  const scrolled = await expectTourClear(page, "scrolled");
+  await page.getByRole("button", { name: "All tours" }).click();
+  const all = await expectTourClear(page, "scrolled, All tours");
+  expect([all.x, all.y]).toEqual([scrolled.x, scrolled.y]);
+  for (const viewport of [...tourViewports].reverse()) {
+    await page.setViewportSize(viewport);
+    await expect
+      .poll(async () => (await tourCoverage(page)).gap)
+      .toBeGreaterThanOrEqual(12);
+    await expectTourClear(page, `scrolled, resized to ${viewport.width}`);
+  }
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await expect.poll(async () => (await tourCoverage(page)).covered).toEqual([]);
+  await page.keyboard.press("Escape");
+
+  await openStage(page, "Targets");
+  await checkTourPopover(page, "Award seen from Targets", /Apply & lock/u);
+  await page
+    .getByRole("group", { name: "Pending paytable award actions" })
+    .getByRole("button", { name: "Discard" })
+    .click();
+
+  await page.getByRole("button", { name: /^2×/u }).click();
+  await openUtilityPanel(page, "Inspector");
+  await page
+    .getByRole("complementary", { name: "Inspector" })
+    .getByLabel("Chance (% of paid rounds)")
+    .fill("abc");
+  await checkTourPopover(page, "Invalid Targets mix", /Discard/u);
+  await page
+    .getByRole("group", { name: "Pending target mix actions" })
+    .getByRole("button", { name: "Discard" })
+    .click();
+
+  await openStage(page, "Generate");
+  await openUtilityPanel(page, "Inspector");
+  await page.getByText("Exhaustive", { exact: true }).click();
+  await page.getByRole("button", { name: "Start search" }).first().click();
+  await expect(
+    page.getByRole("button", { name: "Pause", exact: true }),
+  ).toBeVisible();
+  // Holding the later replies keeps the search on screen as running.
+  await page.route("**/api/generation/jobs/**", () => undefined);
+  await checkTourPopover(page, "Running search", /Pause/u);
+});
+
+test("fits the Tour button in both top bars with a long game name", async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, "Sets its own phone width");
+  const fits = () =>
+    page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
+  const tour = page.getByRole("button", { name: "Tour", exact: true });
+  await page.setViewportSize({ width: 1100, height: 720 });
+  await page.goto("/");
+  await page.getByRole("button", { name: "New game", exact: true }).click();
+  const chooser = page.getByRole("dialog", { name: "New game" });
+  await chooser
+    .getByRole("textbox")
+    .fill("Midnight Valley Extended Edition 40Chars");
+  await chooser.getByRole("button", { name: /^Create/u }).click();
+  await expect(tour).toBeVisible();
+  for (const width of [1100, 1099, 641]) {
+    await page.setViewportSize({ width, height: 720 });
+    // With the inspector closed here, the bar already has no room for its
+    // reopen button, whatever Tour does.
+    const reopen = page.getByRole("button", {
+      name: "Inspector",
+      exact: true,
+    });
+    if (width === 641 && (await reopen.isVisible())) await reopen.click();
+    await expect(tour).toBeInViewport({ ratio: 1 });
+    await expect(tour.locator("span")).toBeVisible({ visible: width >= 1100 });
+    expect(await fits(), `top bar at ${width}px`).toBe(true);
+  }
+
+  await page.getByRole("button", { name: /^Account menu/u }).click();
+  await page.getByRole("button", { name: "Your account" }).click();
+  await page.setViewportSize({ width: 320, height: 640 });
+  await expect(tour).toBeInViewport({ ratio: 1 });
+  const box = await tour.boundingBox();
+  expect([box?.width, box?.height]).toEqual([44, 44]);
+  expect(await fits(), "account bar at 320px").toBe(true);
 });

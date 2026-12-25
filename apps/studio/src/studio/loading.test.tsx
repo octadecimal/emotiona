@@ -12,6 +12,8 @@ import { useEffect, useState } from "react";
 import type { ComponentType } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { EditorProps, StudioRegistry } from "../model/registry";
+import { AccountTopBar } from "./account-top-bar";
+import type { AccountGameContext } from "./account-top-bar";
 import { StudioHost } from "./host";
 import type { PreviewPersistence } from "./host";
 import { onDemand } from "./on-demand";
@@ -121,13 +123,12 @@ const openTest = () =>
   user.click(screen.getByRole("button", { name: "Start test" }));
 const openOptimize = () =>
   user.click(screen.getByRole("button", { name: "Optimize" }));
-async function startTourFromHelp() {
-  await user.click(screen.getByRole("button", { name: "Help" }));
+async function startTourFromTour() {
+  await user.click(screen.getByRole("button", { name: "Tour" }));
   await user.click(
-    within(screen.getByRole("dialog", { name: "Live tour" })).getByRole(
-      "button",
-      { name: /^Start live tour/u },
-    ),
+    within(screen.getByRole("dialog", { name: "Tour" })).getByRole("button", {
+      name: /^Start live tour/u,
+    }),
   );
 }
 function unloadIsStopped() {
@@ -272,8 +273,8 @@ describe("a tour that loads on demand", () => {
     );
     await openTest();
     vi.stubGlobal("scrollY", 120);
-    await startTourFromHelp();
-    const help = screen.getByRole("button", { name: "Help" });
+    await startTourFromTour();
+    const help = screen.getByRole("button", { name: "Tour" });
     expect(help).toHaveAttribute("aria-busy", "true");
     expect(screen.getByText("Loading the tour…")).toHaveAttribute(
       "role",
@@ -287,7 +288,7 @@ describe("a tour that loads on demand", () => {
     await user.click(
       await screen.findByRole("button", { name: "Finish tour" }),
     );
-    expect(screen.getByRole("button", { name: "Help" })).toHaveFocus();
+    expect(screen.getByRole("button", { name: "Tour" })).toHaveFocus();
     expect(scrollTo).toHaveBeenLastCalledWith(0, 120);
   });
 
@@ -298,7 +299,7 @@ describe("a tour that loads on demand", () => {
     );
     await openTest();
     await user.click(screen.getByRole("button", { name: "Edit draft" }));
-    await startTourFromHelp();
+    await startTourFromTour();
     await load.finish();
     await screen.findByRole("button", { name: "Finish tour" });
 
@@ -318,13 +319,72 @@ describe("a tour that loads on demand", () => {
     ).toBeVisible();
   });
 
+  function WithAccountPage({ registry }: { registry: StudioRegistry<Draft> }) {
+    const [covered, setCovered] = useState(false);
+    return (
+      <>
+        <button type="button" onClick={() => setCovered(true)}>
+          Open account
+        </button>
+        <StudioHost
+          registry={registry}
+          viewer="account-tour"
+          covered={covered}
+          {...(covered && {
+            renderCovered: (game?: AccountGameContext) => (
+              <AccountTopBar
+                game={game}
+                account={{
+                  username: "test",
+                  role: "member" as const,
+                  onOpenAccount: () => undefined,
+                  onSignOut: () => undefined,
+                }}
+                phone={false}
+                releaseVersion={null}
+                onBack={() => setCovered(false)}
+                onGoToWelcome={() => undefined}
+              />
+            ),
+          })}
+        />
+      </>
+    );
+  }
+
+  it.each(["a game", "Home"])(
+    "puts focus back in Studio when a tour started from an account page over %s ends",
+    async (place) => {
+      const load = deferred();
+      render(<WithAccountPage registry={makeRegistry(load.importView)} />);
+      if (place === "a game") await openTest();
+      await user.click(screen.getByRole("button", { name: "Open account" }));
+      await user.click(screen.getAllByRole("button", { name: "Tour" }).at(-1)!);
+      await user.click(
+        within(screen.getByRole("dialog", { name: "Tour" })).getByRole(
+          "button",
+          { name: /^Start live tour/u },
+        ),
+      );
+      await load.finish();
+      await user.click(
+        await screen.findByRole("button", { name: "Finish tour" }),
+      );
+      expect(
+        place === "Home"
+          ? screen.getByRole("heading", { name: "Your games" })
+          : screen.getByRole("button", { name: "Tour" }),
+      ).toHaveFocus();
+    },
+  );
+
   it("closes an open menu when the tour starts", async () => {
     const load = deferred();
     render(
       <StudioHost registry={makeRegistry(load.importView)} viewer="menu" />,
     );
     await openTest();
-    await startTourFromHelp();
+    await startTourFromTour();
     await user.click(screen.getByRole("button", { name: "Test game" }));
     expect(screen.getByRole("dialog", { name: "Game menu" })).toBeVisible();
     await load.finish();
@@ -338,7 +398,7 @@ describe("a tour that loads on demand", () => {
       <StudioHost registry={makeRegistry(load.importView)} viewer="failed" />,
     );
     await openTest();
-    await startTourFromHelp();
+    await startTourFromTour();
     await load.fail();
     expect(screen.getByRole("alert")).toHaveTextContent(
       "The tour couldn't load. Save your game, then try again or reload.",
@@ -347,7 +407,7 @@ describe("a tour that loads on demand", () => {
     await user.click(screen.getByRole("button", { name: "Dismiss" }));
     expect(screen.queryByRole("alert")).toBeNull();
 
-    await startTourFromHelp();
+    await startTourFromTour();
     await load.finish();
     expect(
       await screen.findByRole("button", { name: "Finish tour" }),
@@ -377,7 +437,7 @@ describe("a tour that loads on demand", () => {
       <StudioHost registry={makeRegistry(load.importView)} viewer="pending" />,
     );
     await openTest();
-    await startTourFromHelp();
+    await startTourFromTour();
     await user.click(
       screen.getByRole("button", { name: "Leave an edit unapplied" }),
     );
@@ -416,7 +476,7 @@ describe("a tour that loads on demand", () => {
       <StudioHost registry={makeRegistry(load.importView)} viewer="leave" />,
     );
     await openTest();
-    await startTourFromHelp();
+    await startTourFromTour();
     await leave();
     expect(
       await screen.findByRole("heading", { name: "Your games" }),
@@ -459,7 +519,7 @@ describe("a tour that loads on demand", () => {
     expect(screen.getByLabelText("Scratch")).toBeVisible();
     expect(screen.queryByText("Loading the tour…")).toBeNull();
 
-    await startTourFromHelp();
+    await startTourFromTour();
     expect(screen.getByText("Loading the tour…")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Saved game" }));
     await user.click(screen.getByRole("button", { name: "Close saved game" }));
@@ -479,7 +539,7 @@ describe("a tour that loads on demand", () => {
       />,
     );
     await openTest();
-    await startTourFromHelp();
+    await startTourFromTour();
     await user.click(
       within(screen.getByRole("banner")).getByRole("button", {
         name: "Playtest",

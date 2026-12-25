@@ -770,72 +770,18 @@ Known limits: entries of a draft that was closed without saving each show Home. 
 
 ### Slice 24a: Tour entry without a second rail
 
-- **Status:** in progress
+- **Status:** merged in #PRNUM
 - **Merge:** on green
 
-Picked for a build by the user on Dec 24, 2026. The user delegated the gated choices on Dec 23, 2026, and [Decision 15](#decisions) records them. The [tour entry mockup](mockups/studio-desktop-ux/24a.html) is the result; its game, figures and page contents are sample data.
+A button labelled Tour replaces the “?” Help icon. It opens one popover, or a sheet on phones, with the live tour, the tour for the section on screen and a closed All tours list. Account pages offer it too, and every launch the old launcher had stays reachable.
 
-Entry:
+Rules:
 
-- On desktop, a quiet button with the 16px `LiveTourIcon` and the word “Tour” replaces the “?” icon, in the same place before the avatar. Below 1100px the word hides, as Share’s does. Its accessible name is always “Tour”. Its title is “Tour”, or “Loading tour…” while a tour loads. Keep `aria-busy` and `data-tour="help-trigger"`.
-- On phones, the More row “Help for this stage” becomes “Tour”, with the same icon at 18px. The sheet is titled “Tour”, and its button is “Close” instead of “Close help”.
-- On account pages, desktop shows the same button. Phones have no More there, so the account bar shows it as a 44px `button button-icon` with the 18px icon and no visible word, between Jump to and the account menu. Its name, title, `aria-busy` and `data-tour` are the same as on desktop.
-- The “?” shortcut still opens Keyboard shortcuts.
-
-The popover and the sheet hold the same things, in this order:
-
-1. The heading “Tour”. The dialog’s name is “Tour” too. While a tour runs, the chip “Tour active” and a line such as “Reels tour is running.”, from `tourName`.
-2. “Start live tour” with “Hands-free · ~2m”, or “Restart live tour” while the live tour runs. It is `button-secondary`, not mint, because Continue is the page’s one primary action. Under it stays “Drives all 6 stages inside Studio. Pause or take over anytime.”
-3. “End tour”, only while a tour runs. It becomes a quiet `button`, full width, as Decision 1 asks. Today it has a border.
-4. The notice for an unapplied edit, with today’s text and `role="status"`. Every launcher is disabled at 42% opacity, “Start live tour” included, and All tours still opens. On account pages the edit’s buttons are out of reach, so the text starts “Go back to Studio, then use Apply & lock or Discard…”.
-5. The eyebrow “This section” over one button, such as “Start Symbols tour”. The eyebrow reads “This stage” when only the stage has a tour. Hide this part while a tour runs.
-6. A hairline, then “All tours”, a disclosure button with `aria-expanded` and `aria-controls`. It is closed each time Tour opens. Its list is named “All tours” and shows the 6 stage tours, with the 13 section tours indented under their stage. Each name ends in “tour”, such as “Game tour” and “Win rules tour”. The tour from part 5 has `aria-current="location"` and the “Current” chip, except while a tour runs.
-
-This replaces both “Jump to a stage” lists and the arrow button beside each stage. The live tour, 6 stage and 13 section launch IDs all stay in the launcher. `full` is not in it today and still starts only from the live tour’s last card, as the [live tour plan](welcome-live-tour.md) decided.
-
-| Section open | Tour offered |
-| --- | --- |
-| Game: Overview, Symbols, Reels, Paytable, Paylines, Win rules, Features | That section’s tour |
-| Game: Theme | Game tour, “This stage” |
-| Targets (both sections), Optimize, Generate | The stage’s tour, “This stage” |
-| Analyze: Overview, Distribution, Sessions | Results tour |
-| Analyze: Symbols & lines, Features, Pool diversity | Breakdowns tour |
-| Analyze: Convergence, Compare runs, Parameter sweep | Experiments tour |
-| Export: Readiness, Package, Round replay | That section’s tour |
-| Export: PAR sheet | Export tour, “This stage” |
-| Account pages, or no stage | None. Leave part 5 and “Current” out |
-
-Position and size, on desktop:
-
-- The popover is 312px wide. Its right edge sits 12px from the window’s edge and its top 8px under the Tour button.
-- If it would cover a visible action button there, open it 8px under the lowest one it would cover. Check the buttons in `.studio-shell-actions`, `.studio-pending-rule-actions` and `.studio-preview-notice`, whatever their style and whether or not the inspector is open. That covers Continue, Pause and Budget during a run, a Targets edit that offers only Discard, and the notice for an edit made on another stage.
-- With the inspector open above 1000px, nothing is in the way: at 1440px the popover starts at 1116px and Continue ends at 1096px. From 641px to 1000px the inspector floats below the header, so Continue is in the way even when it is open.
-- It is never above 8px under the Tour button, even when those rows have scrolled away. Its height is at most `min(74vh, 460px, 100vh - top - 12px)`, and it scrolls inside.
-- Measure when it opens, when the window resizes, and when an edit or run starts or ends while it is open. Opening All tours changes only the height, never the position.
-- On phones the sheet is at most 85dvh tall and scrolls inside. Every control is at least 44px tall.
-
-**Outcome** J7 ([13-help](evidence/studio-desktop-ux/shots/13-help.png)). The button says what it opens, one click starts the tour for the section on screen, and the list no longer looks like the workflow rail.
-
-**Changes for members** Rework [the launcher](../../apps/studio/src/studio/workflow-help.tsx) and its CSS. On desktop, replace the Radix Popover with a fixed, non-modal Radix Dialog like [the account menu](../../apps/studio/src/studio/shell/account-menu.tsx), with the same handling of clicks on the trigger and outside. Popover aligns to the button instead of the window, and it moves when All tours changes its height. In [the tour menu](../../apps/studio/src/tour/menu.ts), add `sectionTour(stage, sectionId)` for the table above, keyed by registry section IDs such as `"Win Rules"` and `"Symbols & Lines"`, falling back to the stage. That file must not import tour steps. Change its label “Win Rules” to “Win rules”, to match the rail. The Game and full tours build their linking step from that label, so its title becomes “Open Win rules”. In `tour/quick-tour.ts`, change the stage label “Game · Win Rules” the same way. Name every button with `tourName`.
-
-Pass `activeSectionId` from [stage state](../../apps/studio/src/studio/shell/stage-state.ts) through `studio/shell.tsx` to `shell/header.tsx` and the phone sheet, and make `stage` optional. [The account bar](../../apps/studio/src/studio/account-top-bar.tsx) passes neither, because it falls back to Game today and marks it Current on a page with no stage. Change the row in `shell/draft-menu.tsx`. Remove `HelpIcon` and `ShellHelpIcon` once nothing uses them.
-
-On account pages, add an optional `tourBlockedMessage` to `AccountGameContext`. `studio/shell.tsx` sets it while an edit is unapplied, and the bar passes it on, so the launcher blocks there instead of closing the page and showing an alert in Studio. A launch from there closes the account page first, as today. The button that started it is then gone, so when the tour ends today, focus is lost. In `studio/host.tsx`, when the stored control is no longer in the page, focus Studio’s Tour button, More on phones, or “Your games” on Home.
-
-Keep Arrow Up, Arrow Down, Home and End across the enabled buttons, Escape, and focus returning to Tour or to More. A launch still closes the popover first and does nothing while an edit is unapplied. Launching and ending a tour write no history, and the sandbox stays separate from the draft. In `tour/catalog.ts`, the full tour’s last card says “reopen any section anytime from the ? Help menu”. Change the end to “from Tour”. Other tour wording, the steps and the tour card on Home do not change.
-
-In the same PR, replace Help with Tour in the [tour names](../studio-design/guided-tour.md#names), the [design guide](../studio-design/README.md) and the [README](../../README.md), which says Help “describes the current stage”. Record the Tour entry in the [style guide](../studio-design/style-guide.md).
-
-**Verify**
-
-- Unit-test `sectionTour` for every section in the production registry, so a new section cannot be missed. In `workflow-help.test.tsx`, collect the launch IDs from the open launcher and compare them with `quick` plus every ID in `tourMenu`.
-- In the same file, cover the idle, live, section-tour and unapplied-edit states, the account page, All tours closing again on reopen, arrow keys with the list open and closed, and focus after Escape, a launch and End tour. For account pages, cover the phone and desktop button, a loading tour, an unapplied edit, which must keep the page open, and where focus lands when a tour started there ends, in a game and on Home.
-- Update the queries for “Help”, “Help for this stage”, “Close help”, “Live tour”, “Stage tours”, “Switch tour” and “… subsections” in `loading`, `pending-edits`, `production`, `saved-history`, `shell` and `tour/controller` tests, and in `studio-tour.spec.ts`, which also asks for bare names such as “Paytable” and “Breakdowns”, and `admin.spec.ts`. In the helpers `tour/test-helpers.ts` and `e2e/tour-steps.ts`, open All tours before choosing a stage or section tour, also while a tour runs. Use exact names, because “Tour”, “End tour” and “Start live tour” overlap.
-- Run `studio-tour`, `studio-full-workflow`, `studio-loading`, `studio-shell`, `studio-pending-edits` and `admin.spec.ts`. `studio-full-workflow` looks for “Game Current” and “Generate Current”, which become the section button and the chip in All tours. `studio-tour.spec.ts` expects “Open Win Rules” twice and `tour/catalog.test.ts` “Game · Win Rules” once.
-- In `studio-shell`, at 1440×900, 1280×720 and 900×800, with the inspector open and closed and in both layout widths, compare the popover’s box with every visible action button. Cover Continue, a running search, an unapplied Paytable award, the same award seen from Targets, and an invalid Targets mix (Discard only). Then scroll the edit’s row away, open All tours and resize the window. The popover may not cover a button, leave the window or, when All tours opens, move.
-- Check the top bar at 1099px, 1100px and 641px, and the account bar at 320px, for overflow with a long game name.
-- In `studio-tour`, start a tour from Tour, end it, and check that the address, history length, stage, section and draft are what they were.
-- Compare the mockup at 1440×900, 1280×720, 900×800 and 390×844.
+- Keep the order: heading and running state, the live tour, End tour, the unapplied-edit notice, “This section” or “This stage”, then All tours, closed on each opening. Name every tour with `tourName`, ending in “tour”. No launcher is mint.
+- `sectionTour` in `tour/menu.ts` maps each registry section to the tour it offers, falling back to the stage. A page with no stage offers none and marks nothing Current.
+- Keep the popover 312px wide, 12px from the window’s right edge and 8px under the button, or under the lowest visible button in `.studio-shell-actions`, `.studio-pending-rule-actions` or `.studio-preview-notice` that it would cover. Opening All tours changes only its height.
+- An unapplied edit disables every launcher, also on account pages, which stay open. When the control that started a tour is gone at its end, focus goes to Tour, More or “Your games”.
+- From 1000px down the top bar button is as narrow as an icon button, so that Jump to keeps its room beside the Inspector button.
 
 ### Slice 25: Playtest Space shortcut
 
