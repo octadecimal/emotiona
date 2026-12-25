@@ -64,10 +64,12 @@ async function createFixtureRepo(): Promise<FixtureRepo> {
   await mkdir(join(root, "libs", "emotiona", "export", "examples"), {
     recursive: true,
   });
+  await mkdir(join(root, "libs", "emotiona", "contract"), { recursive: true });
+  await mkdir(join(root, "libs", "emotiona", "core"), { recursive: true });
   await mkdir(home, { recursive: true });
   await writeFile(
     join(root, "Cargo.toml"),
-    '[workspace]\nmembers = ["crates/*"]\n',
+    '[workspace]\nmembers = ["libs/emotiona/*"]\n',
     "utf8",
   );
   await writeFile(join(root, "Cargo.lock"), "version = 4\n", "utf8");
@@ -255,7 +257,7 @@ describe("E2E binary cache", () => {
     expect(second).toEqual(first);
     if (first.status !== "ok") return;
 
-    // Non-Rust files outside Cargo.toml/Cargo.lock/rust-toolchain*/crates/ do not change the key.
+    // Non-Rust files outside Cargo.toml, Cargo.lock, rust-toolchain* and the crates do not change the key.
     await writeFile(join(repo.root, "README.md"), "updated docs\n", "utf8");
     const afterDocs = await computeCacheKey(baseOpts);
     expect(afterDocs).toEqual(first);
@@ -275,7 +277,7 @@ describe("E2E binary cache", () => {
     // Cargo.toml edit invalidates key.
     await writeFile(
       join(repo.root, "Cargo.toml"),
-      '[workspace]\nmembers = ["crates/*"]\n# change\n',
+      '[workspace]\nmembers = ["libs/emotiona/*"]\n# change\n',
       "utf8",
     );
     const afterCargoToml = await computeCacheKey(baseOpts);
@@ -403,12 +405,12 @@ describe("E2E binary cache", () => {
     });
     expect(cargoHomeConfigResult.status).toBe("bypass");
 
-    // Symlink inside crates/ fails closed.
+    // Symlink inside a crate fails closed.
     const outsideDir = await makeTempDir("emotiona-symlink-target-");
     await writeFile(join(outsideDir, "lib.rs"), "pub fn x() {}\n", "utf8");
     await symlink(
       outsideDir,
-      join(repo.root, "crates", "linked-crate"),
+      join(repo.root, "libs", "emotiona", "core", "linked"),
       process.platform === "win32" ? "junction" : "dir",
     );
     const symlinkResult = await computeCacheKey({

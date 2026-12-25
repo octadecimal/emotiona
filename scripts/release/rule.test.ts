@@ -8,7 +8,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { newestVersioned, parseRule, rulePath, versionState } from './rule.ts';
 
 const cli = fileURLToPath(new URL('./rule.ts', import.meta.url));
-const rule = readFileSync(new URL('./fixtures/release-rule.json', import.meta.url), 'utf8');
+const rule = readFileSync(new URL(`../../${rulePath}`, import.meta.url), 'utf8');
 
 function fixture(t: TestContext) {
   const cwd = mkdtempSync(join(tmpdir(), 'emotiona-rule-'));
@@ -183,14 +183,12 @@ test('the CLI prints one state, and lists the tracked files that a rule leaves o
   }
 });
 
-// This changes in the move, which adds the rule file and removes the draft.
-test('no rule file exists yet, and every folder in the draft rule holds files', () => {
+test('the rule is on, and every folder in it holds files', () => {
   const checkout = fileURLToPath(new URL('../../', import.meta.url));
-  assert.equal(versionState(checkout, 'HEAD'), 'off');
-  const draft = parseRule(readFileSync(new URL('./draft-rule.json', import.meta.url), 'utf8'), 'the draft');
+  assert.notEqual(versionState(checkout, 'HEAD'), 'off');
   const tracked = execFileSync('git', ['ls-files', '-z'], { cwd: checkout, encoding: 'utf8' }).split('\0').filter(Boolean);
-  // Each folder in the draft holds tracked files, so a typo can't silently leave the app out.
-  for (const pattern of draft.include) {
+  // Each folder in the rule holds tracked files, so a typo can't silently leave the app out.
+  for (const pattern of parseRule(rule, rulePath).include) {
     const prefix = pattern.replace(/\*\*$/, '');
     assert.ok(tracked.some((path) => path === prefix || path.startsWith(prefix)), pattern);
   }

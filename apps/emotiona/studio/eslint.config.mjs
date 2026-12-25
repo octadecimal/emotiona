@@ -51,6 +51,8 @@ function importRules(owner) {
     const group = policy.blockedPackages.length
       ? [
           ...legacyFolderGlobs(verifierPrivateFolders),
+          // The Rust export crate's fixtures, not Studio's export folder.
+          "!**/libs/emotiona/export/**",
           ...verifierPrivateRoots.flatMap((root) =>
             ["./", "../"].flatMap((prefix) =>
               ["", ".ts", ".tsx"].map(

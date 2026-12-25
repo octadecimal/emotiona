@@ -331,6 +331,15 @@ function findDisallowedEnvOverride(
   return match?.[0] ?? "build-affecting environment override";
 }
 
+// Every crate in the Cargo workspace. scripts/ci/cargo-projects.test.mjs compares
+// this list with Cargo's.
+const crateFolders = [
+  "apps/emotiona/api",
+  "libs/emotiona/contract",
+  "libs/emotiona/core",
+  "libs/emotiona/export",
+];
+
 async function collectRustInputFiles(
   repoRoot: string,
 ): Promise<
@@ -402,29 +411,6 @@ async function collectRustInputFiles(
     files.push(entry);
   }
 
-  const cratesDir = join(repoRoot, "crates");
-  let cratesStat;
-  try {
-    cratesStat = await lstat(cratesDir);
-  } catch (error) {
-    return {
-      status: "bypass",
-      reason: `could not inspect crates/: ${errorMessage(error)}`,
-    };
-  }
-  if (cratesStat.isSymbolicLink()) {
-    return {
-      status: "bypass",
-      reason: "symlink encountered in Rust inputs: crates",
-    };
-  }
-  if (!cratesStat.isDirectory()) {
-    return {
-      status: "bypass",
-      reason: "crates is not a directory",
-    };
-  }
-
   const walk = async (
     currentDir: string,
     posixPrefix: string,
@@ -450,16 +436,29 @@ async function collectRustInputFiles(
     return null;
   };
 
-  try {
-    const bypassReason = await walk(cratesDir, "crates");
-    if (bypassReason !== null) {
-      return { status: "bypass", reason: bypassReason };
+  for (const folder of crateFolders) {
+    const crateDir = join(repoRoot, folder);
+    try {
+      const stat = await lstat(crateDir);
+      if (stat.isSymbolicLink()) {
+        return {
+          status: "bypass",
+          reason: `symlink encountered in Rust inputs: ${folder}`,
+        };
+      }
+      if (!stat.isDirectory()) {
+        return { status: "bypass", reason: `${folder} is not a directory` };
+      }
+      const bypassReason = await walk(crateDir, folder);
+      if (bypassReason !== null) {
+        return { status: "bypass", reason: bypassReason };
+      }
+    } catch (error) {
+      return {
+        status: "bypass",
+        reason: `could not walk ${folder}: ${errorMessage(error)}`,
+      };
     }
-  } catch (error) {
-    return {
-      status: "bypass",
-      reason: `could not walk crates/: ${errorMessage(error)}`,
-    };
   }
 
   files.sort(compareCodePoint);

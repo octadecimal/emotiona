@@ -1,7 +1,8 @@
 {
   "$schema": "../../../node_modules/nx/schemas/project-schema.json",
-  "name": "studio",
-  "implicitDependencies": ["rust-workspace"],
+  "name": "emotiona-studio",
+  "tags": ["product:emotiona"],
+  "implicitDependencies": ["emotiona-api"],
   "namedInputs": {
     "studioWorkspace": [
       "{workspaceRoot}/package.json",

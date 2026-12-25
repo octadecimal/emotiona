@@ -429,7 +429,7 @@ test('matches the checkpoint of every past version', async () => {
 
 test('with the version rule on, only app changes get a version and every commit still needs its merged PR', async (t) => {
   const { cwd, root } = fixture(t);
-  const rule = readFileSync(new URL('./fixtures/release-rule.json', import.meta.url), 'utf8');
+  const rule = readFileSync(new URL(`../../${rulePath}`, import.meta.url), 'utf8');
   const pulls: Pull[] = [];
   const land = (subject: string, files: Record<string, string>) => {
     const pr = pulls.length + 1;

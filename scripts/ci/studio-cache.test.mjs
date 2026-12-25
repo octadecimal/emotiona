@@ -46,12 +46,15 @@ test("Nx caches Studio checks, invalidates on source and fixture edits, resolves
 
   for (const path of [
     "nx.json",
-    "project.json",
     "package.json",
     "pnpm-lock.yaml",
     "pnpm-workspace.yaml",
     ".nvmrc",
     ".gitignore",
+    "apps/emotiona/api/project.json",
+    "libs/emotiona/contract/project.json",
+    "libs/emotiona/core/project.json",
+    "libs/emotiona/export/project.json",
     "apps/emotiona/studio/project.json",
     "apps/emotiona/studio/package.json",
     "apps/emotiona/studio/.gitignore",
@@ -122,10 +125,7 @@ test("Nx caches Studio checks, invalidates on source and fixture edits, resolves
       "",
       'describe("consumer probe", () => {',
       '  it("reads export fixture", () => {',
-      "    const content = readFileSync(",
-      '      "../../libs/emotiona/export/tests/fixtures/probe.tar",',
-      '      "utf8",',
-      "    );",
+      '    const content = readFileSync("../export/tests/fixtures/probe.tar", "utf8");',
       "    expect(probeVersion()).toBe(1);",
       '    expect(content).toContain("probe");',
       "  });",
@@ -195,13 +195,13 @@ test("Nx caches Studio checks, invalidates on source and fixture edits, resolves
   }
 
   function run(target, expected, { args = [], env = {} } = {}) {
-    const result = execNx(["run", `studio:${target}`, "--outputStyle=static", ...args], { env });
+    const result = execNx(["run", `emotiona-studio:${target}`, "--outputStyle=static", ...args], { env });
     const output = `${result.stdout}\n${result.stderr}`;
     assert.equal(result.status, 0, output);
     assert.equal(
       output.includes("Nx read the output from the cache"),
       expected === "hit",
-      `studio:${target} expected ${expected}\n${output}`,
+      `emotiona-studio:${target} expected ${expected}\n${output}`,
     );
   }
 
@@ -247,7 +247,7 @@ test("Nx caches Studio checks, invalidates on source and fixture edits, resolves
   run("format", "hit");
   run("typecheck", "hit");
 
-  // Asymmetric affected graph: Studio edits affect only studio; consumer edits affect consumer + studio; Rust/fixture edits affect all.
+  // Asymmetric affected graph: Studio edits affect only studio; consumer edits affect consumer + studio; Rust and fixture edits also affect what builds on them.
   function affectedProjects(files) {
     const result = execNx(["show", "projects", "--affected", `--files=${files.join(",")}`, "--json"]);
     const output = `${result.stdout}\n${result.stderr}`;
@@ -255,11 +255,11 @@ test("Nx caches Studio checks, invalidates on source and fixture edits, resolves
     return JSON.parse(result.stdout).sort();
   }
 
-  assert.deepEqual(affectedProjects([studioSource]), ["studio"]);
-  assert.deepEqual(affectedProjects([consumerSource]), ["emotiona-consumer", "studio"]);
-  assert.deepEqual(affectedProjects([exportFixture]), ["emotiona-consumer", "rust-workspace", "studio"]);
-  assert.deepEqual(affectedProjects([reelFixture]), ["rust-workspace", "studio"]);
-  assert.deepEqual(affectedProjects([contractFixture]), ["rust-workspace", "studio"]);
+  assert.deepEqual(affectedProjects([studioSource]), ["emotiona-studio"]);
+  assert.deepEqual(affectedProjects([consumerSource]), ["emotiona-consumer", "emotiona-studio"]);
+  assert.deepEqual(affectedProjects([exportFixture]), ["emotiona-api", "emotiona-consumer", "emotiona-export", "emotiona-studio"]);
+  assert.deepEqual(affectedProjects([reelFixture]), ["emotiona-api", "emotiona-core", "emotiona-studio"]);
+  assert.deepEqual(affectedProjects([contractFixture]), ["emotiona-api", "emotiona-contract", "emotiona-export", "emotiona-studio"]);
 
   function runConsumer(target, expected, { args = [], env = {} } = {}) {
     const result = execNx(["run", `emotiona-consumer:${target}`, "--outputStyle=static", ...args], { env });

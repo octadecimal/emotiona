@@ -44,7 +44,9 @@ test('every watched path in this repository matches a tracked file', () => {
 });
 
 for (const [folder, expected] of [
-  ['crates', [/ci\.yml: hashFiles.*'crates\/\*\*'/, /project\.json: .*crates/, /bin-cache\.ts.*crates/]],
+  ...['apps/emotiona/api', 'libs/emotiona/contract', 'libs/emotiona/core', 'libs/emotiona/export']
+    .map((crate) => [crate, [new RegExp(`ci\\.yml: hashFiles.*'${crate}/`), new RegExp(`bin-cache\\.ts.*${crate}`)]]),
+  ['libs/emotiona/contract', [/studio\/project\.json: .*libs\/emotiona\/contract/]],
   // Its own project.json moves with it; only the routing table goes stale.
   ['apps/emotiona/studio', [/changes\.sh: .*apps\/emotiona\/studio/]],
   ['libs/emotiona/consumer', [/changes\.sh: .*libs\/emotiona\/consumer/]],
@@ -81,9 +83,9 @@ test('the guard fails closed on what it cannot read', () => {
     assert.match(problems.join('\n'), /changes\.sh: found no watched folders/);
   });
   withFile('apps/emotiona/studio/e2e/bin-cache.ts', 'export {};\n', (problems) => {
-    assert.match(problems.join('\n'), /bin-cache\.ts: found no folder/);
+    assert.match(problems.join('\n'), /bin-cache\.ts: found no crate folder/);
   });
-  withFile('project.json', JSON.stringify({ namedInputs: { a: ['missingInput'] } }), (problems) => {
+  withFile('libs/emotiona/core/project.json', JSON.stringify({ namedInputs: { a: ['missingInput'] } }), (problems) => {
     assert.match(problems.join('\n'), /project\.json: unknown named input 'missingInput'/);
   });
 });

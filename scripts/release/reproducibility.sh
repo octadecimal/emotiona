@@ -44,23 +44,21 @@ git archive "$target" | tar -x -C "$source"
 cd "$source"
 git init --quiet
 git add -A
-# The draft covers today's folders until the rule file exists.
 rule="$original/apps/emotiona/release-rule.json"
-[[ -f "$rule" ]] || rule="$here/draft-rule.json"
 node "$here/rule.ts" left-out "$rule" >"$work/left-out"
 removed=0
 # Tailwind must ignore even valid, distinct utility classes in non-runtime files.
 while IFS= read -r -d '' path; do
   case "$path" in
     # Nx finds the build in this file, so change it instead.
-    apps/*/project.json | packages/*/project.json | libs/*/project.json)
+    apps/*/project.json | libs/*/project.json)
       node -e '
         const { readFileSync, writeFileSync } = require("node:fs");
         const project = JSON.parse(readFileSync(process.argv[1], "utf8"));
         writeFileSync(process.argv[1], JSON.stringify({ ...project, tags: ["z-[745]"] }));
       ' "$path"
       ;;
-    apps/* | crates/* | docs/* | libs/* | packages/* | *.md)
+    apps/* | docs/* | libs/* | *.md)
       rm -- "$path"
       removed=$((removed + 1))
       ;;

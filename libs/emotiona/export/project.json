@@ -1,0 +1,45 @@
+{
+  "$schema": "../../../node_modules/nx/schemas/project-schema.json",
+  "name": "emotiona-export",
+  "tags": ["product:emotiona"],
+  "implicitDependencies": ["emotiona-contract"],
+  "namedInputs": {
+    "cargoWorkspace": [
+      "{workspaceRoot}/Cargo.toml",
+      "{workspaceRoot}/Cargo.lock",
+      "{workspaceRoot}/rust-toolchain*",
+      "{workspaceRoot}/scripts/ci/cargo-cache-input.mjs",
+      { "runtime": "node scripts/ci/cargo-cache-input.mjs" }
+    ],
+    "cargoCrate": ["{projectRoot}/**/*"],
+    "cargoCompile": ["cargoWorkspace", "cargoCrate"]
+  },
+  "targets": {
+    "format": {
+      "command": "cargo fmt -p emotiona-export --check",
+      "cache": true,
+      "inputs": ["cargoWorkspace", "cargoCrate"],
+      "outputs": []
+    },
+    "lint": {
+      "command": "cargo clippy --locked -p emotiona-export --all-targets -- -D warnings",
+      "cache": true,
+      "inputs": ["cargoCompile", "^cargoCrate"],
+      "outputs": []
+    },
+    "typecheck": {
+      "command": "cargo check --locked -p emotiona-export --all-targets",
+      "cache": true,
+      "inputs": ["cargoCompile", "^cargoCrate"],
+      "outputs": []
+    },
+    "test": {
+      "command": "cargo test --locked -p emotiona-export",
+      "cache": false
+    },
+    "build": {
+      "command": "cargo build --locked -p emotiona-export",
+      "cache": false
+    }
+  }
+}

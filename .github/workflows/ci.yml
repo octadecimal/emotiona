@@ -180,7 +180,7 @@ jobs:
         run: node --test scripts/ci/remote-cache.test.mjs
       - name: Test local Nx Cargo cache reuse and invalidation
         if: needs.hygiene.outputs.rust_changed != 'false'
-        run: node --test scripts/ci/cargo-cache.test.mjs
+        run: node --test scripts/ci/cargo-cache.test.mjs scripts/ci/cargo-projects.test.mjs
       - name: Test local Nx Studio cache reuse and invalidation
         run: node --test scripts/ci/studio-cache.test.mjs
       - name: Join the tailnet for Nx caching
@@ -254,7 +254,7 @@ jobs:
           path: |
             target/release/emotiona-api
             target/release/examples/inspect
-          key: browser-api-v1-ubuntu-24.04-${{ runner.arch }}-${{ hashFiles('Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', 'crates/**') }}
+          key: browser-api-v2-ubuntu-24.04-${{ runner.arch }}-${{ hashFiles('Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', 'apps/emotiona/api/**', 'libs/emotiona/contract/**', 'libs/emotiona/core/**', 'libs/emotiona/export/**') }}
       - if: steps.bin-cache.outputs.cache-hit != 'true'
         uses: Swatinem/rust-cache@23869a5bd66c73db3c0ac40331f3206eb23791dc # v2.9.1
       - name: Build the browser API and package consumer
@@ -278,7 +278,7 @@ jobs:
           path: |
             target/release/emotiona-api
             target/release/examples/inspect
-          key: browser-api-v1-ubuntu-24.04-${{ runner.arch }}-${{ hashFiles('Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', 'crates/**') }}
+          key: browser-api-v2-ubuntu-24.04-${{ runner.arch }}-${{ hashFiles('Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', 'apps/emotiona/api/**', 'libs/emotiona/contract/**', 'libs/emotiona/core/**', 'libs/emotiona/export/**') }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         id: upload
         with:

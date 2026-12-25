@@ -34,16 +34,26 @@ test("Nx reuses Cargo verdicts and reruns them when their inputs change", (t) =>
   }
 
   // The real Nx targets run against a tiny offline Cargo workspace.
-  for (const path of ["nx.json", "project.json", "rust-toolchain.toml", ".gitignore", "scripts/ci"]) {
+  const crates = ["apps/emotiona/api", "libs/emotiona/contract", "libs/emotiona/core", "libs/emotiona/export"];
+  const projects = crates.map((crate) => `${crate}/project.json`);
+  for (const path of ["nx.json", ...projects, "rust-toolchain.toml", ".gitignore", "scripts/ci"]) {
     cpSync(join(repo, path), join(workspace, path), { recursive: true });
   }
   write("package.json", '{"name":"probe","private":true}');
-  write("Cargo.toml", '[workspace]\nresolver = "3"\nmembers = ["crates/probe"]\n');
-  write("Cargo.lock", 'version = 4\n\n[[package]]\nname = "probe"\nversion = "0.1.0"\n');
-  write("crates/probe/Cargo.toml", '[package]\nname = "probe"\nversion = "0.1.0"\nedition = "2024"\n');
-  const source = "crates/probe/src/lib.rs";
-  write(source, "pub fn ready() -> bool {\n    true\n}\n");
-  const integration = "crates/probe/tests/reference.rs";
+  write("Cargo.toml", `[workspace]\nresolver = "3"\nmembers = ${JSON.stringify(crates)}\n`);
+  let lock = "version = 4\n";
+  for (const crate of crates) {
+    const name = `emotiona-${crate.split("/").at(-1)}`;
+    const api = name === "emotiona-api";
+    write(`${crate}/Cargo.toml`, `[package]\nname = "${name}"\nversion = "0.1.0"\nedition = "2024"\n`
+      + (api ? '\n[dependencies]\nemotiona-contract = { path = "../../../libs/emotiona/contract" }\n' : ""));
+    write(`${crate}/src/lib.rs`, "pub fn ready() -> bool {\n    true\n}\n");
+    lock += `\n[[package]]\nname = "${name}"\nversion = "0.1.0"\n${api ? 'dependencies = [\n "emotiona-contract",\n]\n' : ""}`;
+  }
+  write("Cargo.lock", lock);
+  const source = "apps/emotiona/api/src/lib.rs";
+  const dependency = "libs/emotiona/contract/src/lib.rs";
+  const integration = "apps/emotiona/api/tests/reference.rs";
   write(
     integration,
     'const REFERENCE: &str = include_str!("../../../../docs/emotiona/solar-ridge/reference/runs.json");\n'
@@ -58,7 +68,7 @@ test("Nx reuses Cargo verdicts and reruns them when their inputs change", (t) =>
   function run(target, expected, { args = [], env = {} } = {}) {
     const result = spawnSync(process.execPath, [
       nx,
-      "run", `rust-workspace:${target}`, "--outputStyle=static", ...args,
+      "run", `emotiona-api:${target}`, "--outputStyle=static", ...args,
     ], {
       cwd: workspace,
       env: {
@@ -101,7 +111,7 @@ test("Nx reuses Cargo verdicts and reruns them when their inputs change", (t) =>
   run("typecheck", "hit");
   assert.equal(existsSync(join(workspace, "target")), false);
 
-  for (const path of [source, integration, "Cargo.toml", "crates/probe/Cargo.toml", "Cargo.lock", "rust-toolchain.toml", fixture, reelFixture]) {
+  for (const path of [source, dependency, integration, "Cargo.toml", "apps/emotiona/api/Cargo.toml", "Cargo.lock", "rust-toolchain.toml", fixture, reelFixture]) {
     write(path, Buffer.concat([readFileSync(join(workspace, path)), Buffer.from("\n")]));
     run("typecheck", "fresh");
     run("typecheck", "hit");

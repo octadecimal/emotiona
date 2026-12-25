@@ -6,7 +6,7 @@
   "scripts": {
     "upshot": "npx --yes github:octadecimal/upshot#8a3fc337e9b732535398e85c3270202042f63ea5",
     "check": "node scripts/ci/remote-cache-client.mjs run-many --targets=format,lint,typecheck,test,build --parallel=1 --nxBail",
-    "check:studio": "node scripts/ci/remote-cache-client.mjs run-many --projects=emotiona-consumer,studio --targets=format,lint,typecheck,test,build --parallel=1 --nxBail",
+    "check:studio": "node scripts/ci/remote-cache-client.mjs run-many --projects=emotiona-consumer,emotiona-studio --targets=format,lint,typecheck,test,build --parallel=1 --nxBail",
     "check:affected": "nx affected --targets=format,lint,typecheck,test,build --parallel=1 --nxBail"
   },
   "devDependencies": {

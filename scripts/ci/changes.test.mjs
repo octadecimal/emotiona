@@ -815,11 +815,21 @@ test('a push to main skips Rust only when nothing but listed paths differ from a
       commit({ [path]: 'changed\n', 'apps/emotiona/studio/src/main.tsx': 'changed\n' });
       assert.deepEqual(await classify(), everything, path);
     }
-    // A rename out of crates/ counts both names.
+    // A rename out of a crate counts both names.
     git('checkout', '-qB', 'path', base);
     git('mv', 'apps/emotiona/api/src/lib.rs', 'apps/emotiona/studio/src/lib.rs');
     commit({});
-    assert.deepEqual(await classify(), everything, 'rename out of crates/');
+    assert.deepEqual(await classify(), everything, 'rename out of a crate');
+
+    // A live release from before Emotiona moved has the old paths, so the move builds everything.
+    const old = commit({ 'apps/studio/src/old.tsx': 'one\n' });
+    live = old;
+    runs = [pushRun(4, old, [passed('check'), passed('release')])];
+    git('mv', 'apps/studio/src/old.tsx', 'apps/emotiona/studio/src/old.tsx');
+    commit({});
+    assert.deepEqual(await classify(), everything, 'the move out of the old Studio folder');
+    studio('after the move');
+    assert.deepEqual(await classify(), everything, 'Studio push while the live release is from before the move');
   } finally {
     await new Promise((done) => server.close(done));
     rmSync(dir, { recursive: true, force: true });
@@ -893,7 +903,7 @@ test('with the version rule on, only a counted push releases, and documents keep
     expectFlags(await classify(), { docs_only: 'false', version_state: 'off' }, 'documents over an outstanding deploy, rule off');
 
     // A Windows checkout can have CRLF line endings, which changes.sh rejects as trailing whitespace.
-    const rule = readFileSync(resolve('scripts/release/fixtures/release-rule.json'), 'utf8').replaceAll('\r\n', '\n');
+    const rule = readFileSync(resolve(rulePath), 'utf8').replaceAll('\r\n', '\n');
     const move = commit({ [rulePath]: rule, 'apps/emotiona/runtime-packages.json': '[]\n' });
     expectFlags(await classify(), { docs_only: 'false', version_state: 'counted', packages_changed: 'true' }, 'the commit that adds the rule');
 

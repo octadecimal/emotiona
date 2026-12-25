@@ -37,8 +37,13 @@ when working on frontend or targeted changes:
 - `corepack pnpm check:studio` runs only Studio checks (`format`, `lint`,
   `typecheck`, `test`, `build`).
 - `corepack pnpm check:affected` runs checks for projects affected relative to
-  `main` (`apps/emotiona/studio/` edits affect only `studio`, while Rust or shared
-  fixture edits affect both `rust-workspace` and `studio`).
+  `main` (`apps/emotiona/studio/` edits affect only `emotiona-studio`, while Rust
+  or shared fixture edits affect their crate, the crates that use it and
+  `emotiona-studio`).
+
+Each crate is its own Nx project, so `corepack pnpm exec nx run emotiona-core:test`
+tests one of them. Its `project.json` lists the crates it uses and the files it
+reads outside its folder, and CI compares that with Cargo.
 
 Nx reuses successful Rust (`format`, `lint`, `typecheck`) and Studio (`format`,
 `lint`, `typecheck`, `test`) verdicts locally with the standard toolchain and
@@ -47,8 +52,8 @@ native compiler, including both Windows MSVC (`vswhere.exe`) and Windows GNU
 shared JSON and text fixtures under `docs/` and
 `libs/emotiona/contract/tests/fixtures/` in their inputs. Rust tests run each
 time because they exercise host networking, filesystem permissions, and timing.
-Builds (`rust-workspace:build` and `emotiona-studio:build`) produce artifacts and also
-run each time.
+Builds (such as `emotiona-api:build` and `emotiona-studio:build`) produce artifacts
+and also run each time.
 
 Cargo configuration, local dotenv files, and custom Rust or native build
 overrides can reference inputs outside the workspace. The cache gives those
