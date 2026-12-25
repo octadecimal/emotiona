@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import {
-  launchTourFromHelp,
+  launchTourFromTour,
   launchWelcomeLiveTour,
   welcomeLiveTourButton,
 } from "./tour-steps";
@@ -335,7 +335,7 @@ test("a tour that can't load leaves the open game and Welcome in place", async (
 
   await button(page, "Start Pocket Lines").click();
   await editDraft(page);
-  await launchTourFromHelp(page, /^Start live tour/u);
+  await launchTourFromTour(page, /^Start live tour/u);
   const alert = page.getByRole("alert");
   await expect(alert).toHaveText(
     "The tour couldn't load. Save your game, then try again or reload.",
@@ -345,12 +345,12 @@ test("a tour that can't load leaves the open game and Welcome in place", async (
   await expectUnsaved(page);
 
   await restore();
-  await launchTourFromHelp(page, /^Start live tour/u);
+  await launchTourFromTour(page, /^Start live tour/u);
   await expect(button(page, "End tour").first()).toBeVisible();
   await button(page, "End tour").first().click();
   await expect(stageHeading(page, "Payout mix")).toBeVisible();
   await expect(
-    button(page, isPhoneViewport(page) ? "More" : "Help"),
+    button(page, isPhoneViewport(page) ? "More" : "Tour"),
   ).toBeFocused();
   await expectUnsaved(page);
 });
@@ -418,7 +418,7 @@ test("opening Playtest cancels a tour that is still loading", async ({
 }) => {
   const release = await holdChunk(page, "src/tour/controller.tsx");
   await openGame(page);
-  await launchTourFromHelp(page, /^Start live tour/u);
+  await launchTourFromTour(page, /^Start live tour/u);
   await expect(page.getByText("Loading the tour…")).toBeVisible();
   await playtestTrigger(page).click();
   await expect(page.locator(stageContent.Playtest)).toBeVisible();

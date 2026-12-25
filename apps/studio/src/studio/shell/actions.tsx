@@ -13,6 +13,17 @@ import { ShellArrowIcon, ShellMoreIcon } from "./icons";
 
 export function pendingTourBlockedMessage(
   pendingEdit: PendingEditRegistration | undefined,
+  /** Says first how to get back to the edit's buttons. */
+  lead = "",
+): string {
+  const message = tourBlockedSteps(pendingEdit);
+  return lead
+    ? `${lead}${message.charAt(0).toLowerCase()}${message.slice(1)}`
+    : message;
+}
+
+function tourBlockedSteps(
+  pendingEdit: PendingEditRegistration | undefined,
 ): string {
   if (!pendingEdit) {
     return "Apply or discard your pending inspector edit before starting a tour.";

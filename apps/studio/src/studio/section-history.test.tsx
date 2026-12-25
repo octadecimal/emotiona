@@ -11,7 +11,7 @@ import type { EditorProps, Stage, StudioRegistry } from "../model/registry";
 import { selectGameView } from "../editor/select-game-view";
 import { targetView } from "../model/live-mix-display";
 import { resetToasts } from "../stage-kit/toast";
-import { launchTourFromHelp, loadOnDemandCode } from "../tour/test-helpers";
+import { launchLiveTourFromTour, loadOnDemandCode } from "../tour/test-helpers";
 import { StudioHost } from "./host";
 import type { PreviewHistoryProps, PreviewPersistence } from "./host";
 import { studioRegistry } from "./production";
@@ -637,7 +637,7 @@ it.each(["Home", "a draft"])(
       await start();
       await section("Reels");
       await section("Theme");
-      await launchTourFromHelp(user, /^Start live tour/u);
+      await launchLiveTourFromTour(user);
     }
     await waitFor(() =>
       expect(document.querySelector("[data-tour-sandbox]")).not.toBeNull(),

@@ -858,7 +858,7 @@ describe("TourController interactive flows", () => {
       ["quick-game-symbols", "Game · Symbols", 4800, 27],
       ["quick-game-reels", "Game · Reels", 4400, 22],
       ["quick-game-paylines-draw", "Game · Paylines", 6400, 18],
-      ["quick-game-win-rules", "Game · Win Rules", 6600, 12],
+      ["quick-game-win-rules", "Game · Win rules", 6600, 12],
       ["quick-game-features-flow", "Game · Features", 5000, 5],
     ] as const);
     expect(

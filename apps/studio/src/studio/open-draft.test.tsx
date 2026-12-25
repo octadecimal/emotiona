@@ -19,7 +19,7 @@ import type { StudioDraft } from "../model/draft";
 import type { LinesDraft } from "../model/lines-draft";
 import { orchardLines } from "../model/lines-starter";
 import type { Stage, StudioRegistry } from "../model/registry";
-import { launchTourFromHelp, loadOnDemandCode } from "../tour/test-helpers";
+import { launchLiveTourFromTour, loadOnDemandCode } from "../tour/test-helpers";
 import { StudioHost } from "./host";
 import type { PreviewHistoryProps, PreviewPersistence } from "./host";
 import { studioRegistry } from "./production";
@@ -827,7 +827,7 @@ it("drops a copy made in a game once a tour has started and ended", async () => 
   await editorOf("game");
   const turn = history.onOpening(document.body);
   const { open } = history;
-  await launchTourFromHelp(user, /^Start live tour/u);
+  await launchLiveTourFromTour(user);
   await endTour();
   act(() => open(saved(beta), turn));
   await editorOf("game");
@@ -889,7 +889,7 @@ it("keeps a tour running when the game under it finishes closing", async () => {
   await click("Open Alpha");
   await editorOf("game");
   const { close } = history;
-  await launchTourFromHelp(user, /^Start live tour/u);
+  await launchLiveTourFromTour(user);
   await waitFor(() =>
     expect(document.querySelector("[data-tour-sandbox]")).not.toBeNull(),
   );
