@@ -215,23 +215,15 @@ Rules:
 
 ### Slice 8: Follow-up hardening for PAR visual decoder cap, frozen-run PAR symbol frame isolation, and `/verify` object-URL swap safety
 
-- **Status:** proposed
+- **Status:** merged in #598
 - **Depends on:** Slice 6
+- **Merge:** after testing
 
-**Outcome** Closes three verified findings from the late cross-provider adversary review of Slice 6 (#458) in client-side PAR sheet decoding, frozen-run PAR sheet preview isolation, and `/verify` object-URL lifecycle handling.
-
-**Changes for members** Frozen-run PAR sheet previews display the run's own symbol frame style even when the open draft uses a different frame, client-side PAR sheet decoding enforces the 4 MiB cumulative visual-kit cap, and swapping `visualKit` props in `/verify` never momentarily references a revoked blob URL.
-
-The slice covers:
-
-- **Enforce 4 MiB cumulative asset byte cap in `readParSheetVisuals` (`apps/studio/src/export/par-sheet-visuals.ts`):** Found in #458 (source: `docs/plans/custom-symbol-artwork-theme-kit.md`, Decision #2: "`<= 32` assets and `<= 4 MiB` (`4_194_304` bytes) total per game"). Sum decoded asset `bytes` across `assets` and reject payloads exceeding `4_194_304` total bytes, with unit test coverage in `par-sheet-client.test.ts`.
-- **Override `SymbolThemeContext` inside PAR sheet `VisualKit` preview (`apps/studio/src/export/par-sheet-visual-preview.tsx`):** Found in #458 (source: `docs/plans/custom-symbol-artwork-theme-kit.md`, Slice 3 Rules: "Exports and run PAR sheets read the kit from the frozen revision's editor when the run has a revision, otherwise from the game's current draft editor."). Provide `SymbolThemeContext` from `sheet.visuals.themeKit` (`symbolFrame` and `defaultArtworkFit`) inside `VisualKit` so frozen-run PAR sheet thumbnails do not inherit the open draft's `data-symbol-frame` from `StudioShell`'s `SymbolThemeScope`, with component test coverage in `par-sheet-view.test.tsx`.
-- **Pair `VisualKitProvider` object URLs with their owning `visualKit` reference (`apps/studio/src/verifier/visual-kit.tsx`):** Found in #458 (source: `docs/plans/custom-symbol-artwork-theme-kit.md`, Slice 6: "Manage object URLs via `@emotiona/consumer`'s `createVisualKitObjectUrls(archive.visualKit)` with deterministic `revoke()` cleanup on archive swap/unmount."). Store `{ kit: visualKit, urls }` in state (returning `noUrls` whenever `state.kit !== visualKit`) so a direct prop swap without remounting never pairs a new manifest with the previous kit's about-to-be-revoked blob URLs, with test coverage in `apps/studio/src/verifier/visual-kit.test.tsx`.
-
-**Verify** `corepack pnpm exec nx run studio:format`, `studio:lint`, `studio:typecheck`, `studio:test`, and `corepack pnpm check` pass.
+Studio's PAR sheet decoder now rejects more than 4,194,304 bytes of decoded artwork. PAR sheet thumbnails take their symbol frame and default fit from the sheet's own theme kit instead of the open draft. The `/verify` object-URL change was not built; see [Considered and set aside](#considered-and-set-aside).
 
 ## Considered and set aside
 
+- **Pairing `VisualKitProvider` object URLs with their `visualKit` in `/verify` (Slice 8):** Set aside because a new kit can meet the old URLs only if the prop changes without a remount. The provider's one use, in [verifier-app.tsx](../../apps/studio/src/verifier/verifier-app.tsx), sets `key={loaded.id}`, and `commitResult` raises that ID on every load, so each archive gets a new provider.
 - **Storing uploaded artwork on the filesystem outside SQLite (`assets/` directory on disk):** Set aside because Emotiona's single-database SQLite architecture (`workspace_games`, `export_packages`, `generation_artifacts`, WAL backups, atomic transactions) guarantees atomic copy-on-duplicate, atomic cascade deletion, and exact quota accounting without orphaned files on crash or extra VPS directory permissions. At `<= 4 MiB` per game and `<= 32 MiB` per account with content-addressed deduplication, SQLite `STRICT` BLOBs are fast, bounded, and directly observable in `GET /api/admin/ops`.
 - **Rendering uploaded SVGs inline in the React DOM (`dangerouslySetInnerHTML` or `<svg>` injection) for CSS `currentColor` inheritance:** Set aside because even with a strict server-side sanitizer, inline DOM SVG injection collapses defense-in-depth into a single layer. Rendering every uploaded asset exclusively via `<img src="...">` (plus `Content-Security-Policy: default-src 'none'; sandbox` on HTTP responses and `img-src data:` in PAR HTML) ensures the browser enforces a second independent script/navigation/style isolation boundary.
 - **Carving out a multipart/raw-binary exception in `auth::http::guard` for asset uploads:** Set aside because `auth::http::guard` enforces `Content-Type: application/json` + `is_same_origin` universally across all mutating `/api/*` endpoints as a core CSRF barrier, and `auth/http.rs` is also touched by concurrent `/verify` work. Encoding `<= 256 KiB` assets as base64 inside a `<= 384 KiB` JSON POST body (and sending `Content-Type: application/json` on `DELETE`) preserves the exact CSRF invariant with negligible overhead (~33% on upload only, while `GET` serves raw immutable binary bytes).
