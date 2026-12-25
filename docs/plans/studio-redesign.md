@@ -54,7 +54,7 @@ The owner confirmed every decision on Dec 19, 2026. Decisions 1 to 16 approve th
     - **Rule 7:** The workflow is the navigation.
 20. The Jump to palette and the shortcut set are part of this plan.
 21. The Math, Issues and Jobs panels stay reachable as further inspector tabs beside Inspector and Preview.
-22. Preferences and Help are restyled in the shell slice on the drawn menu and sheet patterns, with unchanged content and no mockup of their own. That slice's pull request shows before-and-after captures of both.
+22. Preferences and Help are restyled in the shell slice on the drawn menu and sheet patterns, with unchanged content and no mockup of their own. That slice's pull request shows before-and-after captures of both. [Desktop UX Decision 15](studio-desktop-ux.md#decisions) replaces Help with a labelled Tour entry (Dec 24, 2026).
 23. Home keeps the columns as drawn. Where the saved-games response already carries the data, the list derives the column. Where it does not, the Home slice may add a small read-only field to that response. Anything that needs a migration or new stored state goes to the owner before the pull request opens.
 24. Analyze and Export show the lock mark while the game has no generation result, but they stay enterable. Only the sections that need a result are locked, so Analyze › Parameter sweep and the Export draft PAR sheet open as today. Decision 27 keeps both flows there. This refines Decision 6.
 25. Generate's Bucket tab shows the latest kept seeds per bucket, with the base and feature split and "Replay seed", live during a search, as the mockup draws it.
@@ -64,7 +64,7 @@ The owner confirmed every decision on Dec 19, 2026. Decisions 1 to 16 approve th
 29. Convergence loses its checkpoint slider, because every checkpoint is a row. Sessions loses "Playtest interactively", because Playtest is always in the top bar. (Slice 17, Dec 19, 2026)
 30. A sweep starts in one step. The points and the cost show as it is set up, so "Preview sweep" goes away. (Slice 17, Dec 19, 2026)
 31. A finished sweep keeps the figures that Slice 16's mockup leaves out. Final RTP, volatility, feature entry and coverage go in a "More" menu on the chart, and "Reproduce" for the current value goes in the inspector's Sweep tab. (Slice 17, Dec 19, 2026)
-32. The account pages keep the open game's name and save state, Jump to, Help and the account menu in the top bar. Undo, Redo and Playtest are left out, because they act on a game that is not on screen. (Slice 27, Dec 19, 2026)
+32. The account pages keep the open game's name and save state, Jump to, Help and the account menu in the top bar. Undo, Redo and Playtest are left out, because they act on a game that is not on screen. (Slice 27, Dec 19, 2026) [Desktop UX Decision 15](studio-desktop-ux.md#decisions) replaces Help with Tour here too (Dec 24, 2026).
 33. On Accounts, selecting a row opens that account's actions and recent sessions in the inspector, or in a sheet on the phone. (Slice 27, Dec 19, 2026)
 34. "Add member" is the filled button on Accounts. It opens the form in the inspector or a sheet, so the list comes first. (Slice 27, Dec 19, 2026)
 35. Operations gets one overall status: amber for a full limit or a locked sign-in, red for a failed job. A search that runs out of seeds or retained outcomes shows amber in the lists and leaves the overall status alone. (Slice 27, Dec 19, 2026)
