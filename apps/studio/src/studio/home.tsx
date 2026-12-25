@@ -13,7 +13,7 @@ export function HomeTourCard({
   busy: boolean;
   onTour: (launcher: HTMLButtonElement) => void;
   quickStart: StudioSource | undefined;
-  onStart: (source: StudioSource) => void;
+  onStart: (source: StudioSource, trigger: HTMLElement) => void;
 }) {
   return (
     <section className="studio-home-tour" aria-label="Hands-free live tour">
@@ -48,7 +48,7 @@ export function HomeTourCard({
           <button
             type="button"
             className="button button-secondary"
-            onClick={() => onStart(quickStart)}
+            onClick={(event) => onStart(quickStart, event.currentTarget)}
           >
             {quickStart.label}
           </button>
@@ -64,7 +64,7 @@ export function HomeTemplates({
   persistent,
 }: {
   sources: readonly StudioSource[];
-  onStart: (source: StudioSource) => void;
+  onStart: (source: StudioSource, trigger: HTMLElement) => void;
   persistent: boolean;
 }) {
   if (!sources.length) return null;
@@ -92,7 +92,7 @@ export function HomeTemplates({
               aria-label={source.label}
               aria-description={description}
               className="studio-home-template"
-              onClick={() => onStart(source)}
+              onClick={(event) => onStart(source, event.currentTarget)}
             >
               <span className="studio-home-template-title">{title}</span>
               {badge && <span className="studio-home-chip">{badge}</span>}

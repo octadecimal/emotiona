@@ -280,6 +280,7 @@ export function AuthGate() {
   function renderAccountSurface(
     game?: AccountGameContext,
     requestWelcome?: () => void,
+    requestSignOut: (trigger?: HTMLElement | null) => void = handleSignOut,
   ) {
     if (!accountView || !accountSurface || state.kind !== "signed-in")
       return null;
@@ -293,6 +294,7 @@ export function AuthGate() {
           account={shellAccount}
           phone={phone}
           releaseVersion={releaseVersion}
+          onRequestSignOut={game?.onRequestSignOut ?? requestSignOut}
           onBack={onBack}
           onGoToWelcome={() => {
             onBack();
@@ -338,7 +340,7 @@ export function AuthGate() {
             />
           )}
           shellAccount={shellAccount}
-          chooserAccount={
+          chooserAccount={(requestSignOut) => (
             <>
               {state.account.role === "root" && (
                 <AccountsButton onClick={() => openAccountPage("accounts")} />
@@ -349,10 +351,10 @@ export function AuthGate() {
               />
               <SignOutButton
                 username={state.account.username}
-                onClick={handleSignOut}
+                onClick={(event) => requestSignOut(event.currentTarget)}
               />
             </>
-          }
+          )}
           {...(persistence && { persistence })}
         />
       </div>

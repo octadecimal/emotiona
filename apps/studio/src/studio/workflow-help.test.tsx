@@ -216,6 +216,7 @@ describe("Tour on account pages", () => {
           }}
           phone={phone}
           releaseVersion={null}
+          onRequestSignOut={vi.fn()}
           onBack={onBack}
           onGoToWelcome={vi.fn()}
         />
