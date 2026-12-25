@@ -5,7 +5,8 @@
 #   sudo ./install.sh [--instance dev] <deploy-public-key-file>
 #
 # The key file holds exactly one line: ssh-ed25519 <base64> [comment].
-# Safe to run again: every item prints "unchanged" or "updated".
+# Safe to run again: every item prints "unchanged" or "updated". The secrets file
+# prints "created", "unchanged" or "repaired", and never what it holds.
 #
 # The helpers live at top level so the test harness can source this file;
 # the installation itself runs only when the script is executed.
@@ -18,6 +19,10 @@ die() {
 }
 
 CHANGED=0
+
+# The setting in secrets.env that encrypts members' OpenRouter keys: 32 random
+# bytes as 64 lowercase hex digits. The API reads it under this name.
+KEY_SECRET=EMOTIONA_KEY_ENCRYPTION_SECRET
 
 mode_of() { printf '%d' "$((8#$1))"; }
 
@@ -87,6 +92,76 @@ install_file() {
   CHANGED=1
   printf '%s: updated\n' "$dest"
 }
+
+# has_key_secret <file>: exactly one line sets the secret, in the form above.
+# grep reads the file itself, so the value never reaches a variable, an argument
+# or a shell trace.
+has_key_secret() {
+  [ "$(grep -c "^[[:space:]]*${KEY_SECRET}[[:space:]]*=" "$1")" -eq 1 ] &&
+    grep -Eq "^$KEY_SECRET=[0-9a-f]{64}[[:space:]]*\$" "$1"
+}
+
+# ensure_secrets_file <path> <owner:group>
+# Creates the file once, with a random secret. An existing file keeps its content
+# whatever it holds; only its owner and mode are repaired. The body is a subshell,
+# so its lock and its trap end with it.
+ensure_secrets_file() (
+  local path=$1 want_owner=$2 folder=${1%/*} new="" was_mode was_owner
+
+  # One installer at a time, so the clean-up below cannot take another run's file.
+  exec 9<"$folder" || die "cannot open $folder"
+  flock -w 30 9 || die "another installer is working in $folder; run this one again"
+  # Only a killed run leaves one of these.
+  rm -f "$folder"/.new-secrets.env.?????? || die "cannot remove an unfinished file from $folder"
+
+  check_dest "$path"
+  if [ ! -e "$path" ]; then
+    trap 'if [ -n "$new" ]; then rm -f "$new"; fi' EXIT
+    # mktemp makes the file 0600, so no other account can ever open it.
+    new=$(mktemp "$folder/.new-secrets.env.XXXXXX") || die "cannot create a temporary file for $path"
+    {
+      cat <<EOF
+# Secrets for this instance. Readable by root only, and not backed up.
+# deploy/vps/install.sh created this file once and never changes what it holds.
+# Write each setting on one line as NAME=value.
+#
+# Encrypts members' OpenRouter keys: 32 random bytes as 64 lowercase hex digits.
+# If it is lost or changed, members connect OpenRouter again.
+EOF
+      printf '%s=' "$KEY_SECRET" &&
+        od -An -v -N32 -tx1 /dev/urandom | tr -d ' \n' &&
+        printf '\n'
+    } >"$new" || die "cannot generate a secret for $path"
+    has_key_secret "$new" || die "cannot generate a secret for $path"
+    chown "$want_owner" "$new" || die "cannot chown $path to $want_owner"
+    chmod 0600 "$new" || die "cannot chmod $path to 0600"
+    sync "$new" || die "cannot write $path to disk"
+    # A link, not a move: it fails if anything has taken the name meanwhile.
+    ln -T "$new" "$path" || die "cannot create $path"
+    rm -f "$new" || die "cannot remove $new"
+    sync "$folder" || die "cannot write $folder to disk"
+    printf '%s: created\n' "$path"
+    return 0
+  fi
+
+  [ "$(stat -c %h "$path")" -eq 1 ] || die "$path is a hard link to another file; refusing to change it"
+  was_mode=$(stat -c %a "$path") || die "cannot inspect $path"
+  was_owner=$(stat -c %U:%G "$path") || die "cannot inspect $path"
+  if [ "$was_mode" = 600 ] && [ "$was_owner" = "$want_owner" ]; then
+    printf '%s: unchanged\n' "$path"
+  else
+    # The owner first: a previous owner could undo the mode.
+    chown -h "$want_owner" "$path" || die "cannot chown $path to $want_owner"
+    chmod 0600 "$path" || die "cannot chmod $path to 0600"
+    printf '%s: repaired (was %s %s)\n' "$path" "$was_mode" "$was_owner"
+    if [ "$((8#$was_mode & 8#077))" -ne 0 ] || [ "${was_owner%%:*}" != "${want_owner%%:*}" ]; then
+      printf 'note: other accounts may have read or changed %s; see "Secrets file" in deploy/vps/README.md\n' "$path"
+    fi
+  fi
+  has_key_secret "$path" ||
+    printf 'note: %s has no usable %s and was left as it is, so connecting OpenRouter stays off; see "Secrets file" in deploy/vps/README.md\n' \
+      "$path" "$KEY_SECRET"
+)
 
 ensure_shared_swap() {
   local work=$1 swapfile='/swapfile' fstab=/etc/fstab
@@ -300,6 +375,7 @@ EMOTIONA_DRAIN_SECONDS=10
 EMOTIONA_DATA_DIR=$data_home/data
 EOF
   install_file "$tmp_dir/env" "$config/env" 0600 root:root
+  ensure_secrets_file "$config/secrets.env" root:root || exit 1
 
   install_file "$here/$service" "/etc/systemd/system/$service" 0644 root:root
   if [ "$CHANGED" -eq 1 ]; then

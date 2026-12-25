@@ -14,6 +14,7 @@ The tunnel that carries `emotiona.app` to the API is described under [Cloudflare
 | `emotiona.service`         | `/etc/systemd/system/emotiona.service`      | Hardened systemd unit for `emotiona-api`.                        |
 | `emotiona-dev.service`     | `/etc/systemd/system/emotiona-dev.service`  | Dev unit with its own user, paths and resource caps.             |
 | `cloudflared.yml`          | `/etc/cloudflared/config.yml`               | Credential-free Cloudflare Tunnel config for every hostname.    |
+| (created by `install.sh`)  | `/etc/emotiona/secrets.env`                 | Secrets, created once and never rewritten. See [Secrets file](#secrets-file). |
 | (written by `install.sh`)  | `/usr/local/lib/emotiona/installed.sha256`  | Manifest of the four installed files that CI compares against.   |
 | `test-activate-release.sh` | not installed                               | Tests production and dev activation with a stub service.        |
 | `test-dev-instance.sh`      | not installed                               | Tests installed helper isolation and unit parity.               |
@@ -32,6 +33,7 @@ d=$(ssh emotiona 'mktemp -d') && git archive HEAD deploy/vps | ssh emotiona "tar
 ```
 
 Each item prints `unchanged` or `updated`, so the installer can run again safely.
+The [secrets file](#secrets-file) prints `created`, `unchanged` or `repaired`.
 It enables the service but never starts it, because activation does that.
 If the unit changed while the service runs, restart the service to apply it.
 
@@ -108,6 +110,55 @@ Forward cookies and preserve `Vary: Cookie` and `Cache-Control: private, no-stor
 Revalidate signed-in HTML on every navigation, including deep links, and never store the signed-out page.
 Keep the one-year immutable cache for hashed assets under `/assets/`.
 
+## Secrets file
+
+The installer rewrites `/etc/emotiona/env` on every run, so secrets have a file of their own: `/etc/emotiona/secrets.env`.
+Dev has `/etc/emotiona-dev/secrets.env`, with a different secret.
+Each service reads only its own file. Never copy one to the other.
+
+| Setting | What it is | If it is lost or changed |
+| --- | --- | --- |
+| `EMOTIONA_KEY_ENCRYPTION_SECRET` | Encrypts members' OpenRouter keys. 32 random bytes, written as 64 lowercase hex digits. | The stored keys can't be read, so each member connects OpenRouter again. Nothing else is affected. |
+
+- **Private.** The file belongs to root with mode 0600. The installer never prints what it holds.
+- **Created once.** When the file is missing, the installer creates it with a new random secret. It never changes an existing file's content.
+- **Repaired.** A wrong owner or mode is put right, and the output says what it was. If other accounts could have read the file, a note says so. Then [replace the secret](#add-or-replace-the-secret).
+- **Refused.** The installer stops if the path is a link, a directory or anything else that is not a regular file.
+- **Not backed up,** on purpose. See [Accounts database backup](BACKUP.md#what-is-not-backed-up).
+- **Optional.** Without the file, or without the secret in it, connecting OpenRouter is off and everything else works.
+
+The service and the pre-flight read the file when they start, before `env` and `release.env`, so a line in it cannot change a setting from those files.
+A new or edited file takes effect at the next activation, or after `sudo systemctl restart emotiona.service`.
+
+**Editing.** Add other secrets by hand as root, each on one line as `NAME=value`.
+Names use letters, digits and underscores, and values use plain ASCII. Lines starting with `#` are comments.
+systemd writes a line it can't use to the journal in full, and a failed pre-flight prints that journal in CI, which is public.
+So the pre-flight refuses a file with such a line. It names the line number, does not show the text, and changes nothing.
+
+### Check the secrets file
+
+This shows no secret. Expect `600 root:root` and a count of 1 for each file.
+
+```sh
+ssh emotiona 'sudo stat -c "%a %U:%G %n" /etc/emotiona/secrets.env /etc/emotiona-dev/secrets.env
+  sudo grep -cE "^EMOTIONA_KEY_ENCRYPTION_SECRET=[0-9a-f]{64}$" /etc/emotiona/secrets.env /etc/emotiona-dev/secrets.env'
+```
+
+### Add or replace the secret
+
+Do this when the installer notes that the file has no usable secret, or when the secret may have been seen.
+It removes the old line, if there is one, and adds a new secret without showing it. Other lines stay.
+For dev, use `/etc/emotiona-dev/secrets.env` and `emotiona-dev.service`.
+
+```sh
+ssh emotiona 'f=/etc/emotiona/secrets.env
+  sudo sed -i "/^[[:space:]]*EMOTIONA_KEY_ENCRYPTION_SECRET[[:space:]]*=/d" "$f" &&
+  { printf "\nEMOTIONA_KEY_ENCRYPTION_SECRET="; od -An -v -N32 -tx1 /dev/urandom | tr -d " \n"; echo; } | sudo tee -a "$f" >/dev/null &&
+  sudo systemctl restart emotiona.service'
+```
+
+If someone may have both the old secret and a copy of the database, members should also revoke their keys at OpenRouter.
+
 ## Activation
 
 `activate-release <sha>-<artifact id> (order=<n> [force] | force)` reads the gzip tar archive on stdin.
@@ -133,6 +184,7 @@ It is printed before the arguments are checked and before the lock, so CI can te
 4. It runs a pre-flight, so a release that cannot start never takes traffic.
    The new binary starts as the transient unit `emotiona-preflight` on `127.0.0.1:8081`, bound to loopback only.
    The unit has the same user, group, sandboxing, environment files, and data directory as `emotiona.service`, apart from the address, the static directory, and the release SHA.
+   That includes the [secrets file](#secrets-file) when it exists. One that is not a regular file, or has a line that is not `NAME=value`, fails the pre-flight before the unit starts.
    One deadline of 30 seconds starts before `systemd-run`.
    Every pre-flight `systemctl`, `systemd-run`, and `curl` call is capped at what is left of it, and the health wait and the signed-out page fetch share it.
    Within that deadline `/api/health` on the side port must report the new SHA, and a signed-out `/` must match the release's `web/sign-in.html` byte for byte.

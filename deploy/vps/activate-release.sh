@@ -59,6 +59,7 @@ SERVICE_GROUP=$instance
 SYSTEMCTL=systemctl
 SYSTEMD_RUN=systemd-run
 ENV_FILE=/etc/$instance/env
+SECRETS_FILE=/etc/$instance/secrets.env
 PREFLIGHT_UNIT=$instance-preflight.service
 PREFLIGHT_TIMEOUT=30
 JOURNALCTL=journalctl
@@ -638,9 +639,29 @@ preflight_fail() {
 # handled here, and also end in the shutdown.
 preflight() {
   local -a args
-  local property state out rc=0
+  local property state out bad_line rc=0
 
   PREFLIGHT_DEADLINE=$(($(now_ns) + PREFLIGHT_TIMEOUT * 1000000000))
+
+  # systemd logs the full text of a line it cannot use, and a failed pre-flight
+  # prints that log into CI's public output. So refuse such a file before systemd
+  # reads it, naming the line and not what it says. These rules are stricter than
+  # systemd's. Without the file there is nothing to check.
+  if [ -e "$SECRETS_FILE" ] || [ -L "$SECRETS_FILE" ]; then
+    if [ -L "$SECRETS_FILE" ] || [ ! -f "$SECRETS_FILE" ]; then
+      preflight_fail "$SECRETS_FILE is not a regular file"
+    fi
+    if ! bad_line=$(LC_ALL=C awk '
+      { sub(/\r$/, "") }
+      /^[ \t]*([#;]|$)/ { next }
+      !/^[ \t]*[A-Za-z_][A-Za-z0-9_]*[ \t]*=/ || /[^\t -~]/ { print NR; exit }
+    ' "$SECRETS_FILE" 2>/dev/null); then
+      preflight_fail "could not read $SECRETS_FILE"
+    fi
+    if [ -n "$bad_line" ]; then
+      preflight_fail "line $bad_line of $SECRETS_FILE is not NAME=value"
+    fi
+  fi
 
   # Act only on a confirmed state. Inactive or failed leftovers are cleared; a
   # unit that may be running, or whose state is unknown, is not ours to touch.
@@ -666,7 +687,7 @@ preflight() {
     preflight_fail "side port 127.0.0.1:$PREFLIGHT_PORT is already in use"
   fi
 
-  # Read last, so these win over the same names in the environment file, the way
+  # Read last, so these win over the same names in the other files, the way
   # release.env does for the live unit.
   printf 'EMOTIONA_ADDR=127.0.0.1:%s\nEMOTIONA_STATIC_DIR=%s\nEMOTIONA_RELEASE=%s\n' \
     "$PREFLIGHT_PORT" "$STAGING/web" "$sha" >"$WORK/preflight.env"
@@ -680,7 +701,7 @@ preflight() {
 
   args=(--unit="$PREFLIGHT_UNIT" --quiet --collect --service-type=exec
     -p "User=$SERVICE_USER" -p "Group=$SERVICE_GROUP"
-    -p "EnvironmentFile=$ENV_FILE" -p "EnvironmentFile=$WORK/preflight.env"
+    -p "EnvironmentFile=-$SECRETS_FILE" -p "EnvironmentFile=$ENV_FILE" -p "EnvironmentFile=$WORK/preflight.env"
     -p "RuntimeMaxSec=$PREFLIGHT_RUNTIME_MAX" -p TimeoutStopSec=20
     -p "LogExtraFields=EMOTIONA_PREFLIGHT_RUN=$PREFLIGHT_NONCE")
   for property in "${PREFLIGHT_SANDBOX[@]}"; do
