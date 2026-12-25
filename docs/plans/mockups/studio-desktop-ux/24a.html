@@ -1,0 +1,1312 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Slice 24a: Tour entry without a second rail</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      :root {
+        --canvas: #0b0f16;
+        --card: #131923;
+        --input: #0c111a;
+        --raised: #1a2230;
+        --raised-hover: #232d3d;
+        --row-hover: #161d29;
+        --chrome: #0e131b;
+        --line: #252d39;
+        --strong: #364557;
+        --fg: #f1f5fc;
+        --secondary: #bcc7d8;
+        --muted: #a5b6cc;
+        --locked: #7d8aa0;
+        --action: #68e5ca;
+        --action-hover: #86ecd6;
+        --ink: #092622;
+        --action-soft: #203b3d;
+        --warning: #ffc384;
+        --warning-soft: #382925;
+        --danger: #ff8f9c;
+        --tile-top: #1a2332;
+        --tile-bottom: #141b27;
+      }
+      body {
+        margin: 0;
+        padding: 24px;
+        background: #05070b;
+        color: var(--fg);
+        font:
+          400 13px/20px "Inter Variable",
+          Inter,
+          system-ui,
+          sans-serif;
+        font-variant-numeric: tabular-nums;
+      }
+      button,
+      input,
+      select {
+        font: inherit;
+        color: inherit;
+      }
+      button {
+        cursor: pointer;
+      }
+      h1,
+      h2,
+      p,
+      dl,
+      dd,
+      ul {
+        margin: 0;
+        padding: 0;
+      }
+      :focus-visible {
+        outline: 2px solid var(--action);
+        outline-offset: 2px;
+      }
+
+      /* Mockup controls, not part of the design */
+      .note {
+        max-width: 940px;
+        margin-top: 4px;
+        color: var(--muted);
+        font-size: 12px;
+      }
+      .mock-title {
+        font-size: 20px;
+        line-height: 26px;
+        letter-spacing: -0.3px;
+      }
+      .controls {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px 16px;
+        margin: 16px 0;
+      }
+      .controls > div {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px;
+      }
+      .controls button,
+      .controls select {
+        min-height: 28px;
+        padding: 0 10px;
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        background: var(--canvas);
+        color: var(--secondary);
+        font-size: 12px;
+      }
+      .controls button[aria-pressed="true"] {
+        border-color: var(--strong);
+        background: var(--raised);
+        color: var(--fg);
+        box-shadow: inset 0 -2px var(--action);
+      }
+      .controls label {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        color: var(--secondary);
+        font-size: 12px;
+      }
+      .said {
+        min-height: 20px;
+        margin-bottom: 8px;
+        color: var(--muted);
+        font-size: 12px;
+      }
+      .stage {
+        overflow-x: auto;
+      }
+      .frame {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+        border: 1px solid var(--line);
+        background: var(--canvas);
+      }
+
+      /* Shared controls */
+      .button {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        flex: none;
+        height: var(--h, 32px);
+        padding: 0 12px;
+        border: 1px solid transparent;
+        border-radius: 8px;
+        background: none;
+        color: var(--secondary);
+        font-weight: 550;
+        line-height: 1;
+        white-space: nowrap;
+      }
+      .button:hover {
+        background: var(--raised);
+        color: var(--fg);
+      }
+      .primary,
+      .primary:hover {
+        background: var(--action);
+        color: var(--ink);
+        font-weight: 700;
+      }
+      .primary:hover {
+        background: var(--action-hover);
+      }
+      .outline {
+        border-color: var(--strong);
+        background: var(--raised);
+        color: var(--fg);
+      }
+      .outline:hover {
+        background: var(--raised-hover);
+      }
+      .icon {
+        width: var(--h, 32px);
+        padding: 0;
+      }
+      .button:disabled {
+        opacity: 0.42;
+        pointer-events: none;
+      }
+      .eyebrow {
+        color: var(--muted);
+        font-size: 11px;
+        font-weight: 550;
+        line-height: 16px;
+        letter-spacing: 0.07em;
+        text-transform: uppercase;
+      }
+      h2 {
+        font-size: 15px;
+        font-weight: 700;
+        line-height: 20px;
+        letter-spacing: -0.1px;
+      }
+      .small {
+        color: var(--muted);
+        font-size: 12px;
+        line-height: 17px;
+      }
+      .panel {
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        background: var(--card);
+      }
+      .key {
+        padding: 0 5px;
+        border: 1px solid var(--line);
+        border-radius: 4px;
+        background: var(--raised);
+        color: var(--muted);
+        font:
+          550 11px/16px ui-monospace,
+          Consolas,
+          monospace;
+      }
+
+      /* Desktop shell */
+      .top {
+        display: flex;
+        flex: none;
+        align-items: center;
+        gap: 8px;
+        height: 48px;
+        padding: 0 12px 0 16px;
+        border-bottom: 1px solid var(--line);
+        background: var(--chrome);
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 15px;
+        font-weight: 700;
+        letter-spacing: -0.3px;
+      }
+      .brand svg {
+        width: 22px;
+        height: 22px;
+      }
+      .sep {
+        width: 1px;
+        height: 20px;
+        margin: 0 6px;
+        background: var(--line);
+      }
+      .chip {
+        display: inline-flex;
+        align-items: center;
+        height: 20px;
+        padding: 0 7px;
+        border-radius: 4px;
+        background: var(--warning-soft);
+        color: var(--warning);
+        font-size: 11px;
+        font-weight: 550;
+      }
+      .sp {
+        flex: 1;
+        min-width: 0;
+      }
+      .jump {
+        width: 220px;
+        justify-content: flex-start;
+        border-color: var(--line);
+        background: var(--input);
+        font-weight: 400;
+      }
+      .jump .key {
+        margin-left: auto;
+      }
+      .avatar {
+        display: grid;
+        place-items: center;
+        width: 28px;
+        height: 28px;
+        border: 1px solid var(--strong);
+        border-radius: 50%;
+        background: var(--raised);
+        color: var(--secondary);
+        font-size: 12px;
+        font-weight: 700;
+      }
+      .body {
+        display: flex;
+        flex: 1;
+        min-height: 0;
+      }
+      .rail {
+        position: relative;
+        display: flex;
+        flex: none;
+        flex-direction: column;
+        gap: 2px;
+        width: 216px;
+        padding: 16px 8px 12px;
+        border-right: 1px solid var(--line);
+        background: var(--chrome);
+        overflow: hidden auto;
+      }
+      .rail > .eyebrow {
+        padding: 0 8px 8px;
+      }
+      .st {
+        position: relative;
+        display: flex;
+        flex: none;
+        align-items: center;
+        gap: 10px;
+        width: 100%;
+        height: 36px;
+        padding: 0 8px;
+        border: 0;
+        border-radius: 8px;
+        background: none;
+        color: var(--secondary);
+        font-weight: 550;
+        text-align: left;
+      }
+      .st:hover {
+        background: var(--row-hover);
+        color: var(--fg);
+      }
+      .st.cur {
+        background: var(--raised);
+        color: var(--fg);
+      }
+      .st.cur::before {
+        content: "";
+        position: absolute;
+        inset: 8px auto 8px -8px;
+        width: 3px;
+        border-radius: 0 3px 3px 0;
+        background: var(--action);
+      }
+      .st i {
+        display: grid;
+        flex: none;
+        place-items: center;
+        width: 20px;
+        height: 20px;
+        border: 1.5px solid var(--strong);
+        border-radius: 50%;
+        color: var(--muted);
+        font-size: 11px;
+        font-style: normal;
+        font-weight: 700;
+      }
+      .st.cur i {
+        border-color: var(--action);
+        color: var(--action);
+      }
+      .st i.plain {
+        border-color: transparent;
+      }
+      .st small {
+        margin-left: auto;
+        color: var(--muted);
+        font-size: 11px;
+        font-weight: 400;
+      }
+      .kids {
+        display: flex;
+        flex-direction: column;
+        gap: 1px;
+        margin: 2px 0 6px 18px;
+        padding-left: 12px;
+        border-left: 1px solid var(--line);
+      }
+      .kid {
+        height: 30px;
+        padding: 0 10px;
+        border: 0;
+        border-radius: 6px;
+        background: none;
+        color: var(--muted);
+        text-align: left;
+      }
+      .kid:hover {
+        background: var(--row-hover);
+        color: var(--fg);
+      }
+      .kid.cur {
+        background: var(--raised);
+        color: var(--fg);
+        font-weight: 550;
+      }
+      .tool {
+        flex: none;
+        height: 1px;
+        margin: 8px;
+        background: var(--line);
+      }
+      .foot {
+        display: grid;
+        grid-template-columns: 1fr 1fr auto;
+        gap: 2px 8px;
+        align-items: end;
+        margin-top: auto;
+        padding: 12px 8px 0;
+        border-top: 1px solid var(--line);
+      }
+      .foot dl {
+        display: contents;
+      }
+      .foot dl > div {
+        display: grid;
+        gap: 2px;
+      }
+      .foot dt {
+        color: var(--muted);
+        font-size: 12px;
+      }
+      .foot dd {
+        font-size: 15px;
+        font-weight: 700;
+      }
+      .foot .button {
+        width: 24px;
+        height: 24px;
+      }
+      .main {
+        flex: 1;
+        min-width: 0;
+        overflow-y: auto;
+      }
+      .head {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 18px 24px 14px;
+      }
+      .head h1 {
+        flex: 1;
+        font-size: 20px;
+        line-height: 26px;
+        letter-spacing: -0.3px;
+      }
+      .head-tools {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .work {
+        display: grid;
+        gap: 14px;
+        padding: 4px 24px 24px;
+      }
+      .insp {
+        display: flex;
+        flex: none;
+        flex-direction: column;
+        width: 320px;
+        border-left: 1px solid var(--line);
+        background: var(--chrome);
+      }
+      .insp-head {
+        display: flex;
+        flex: none;
+        align-items: center;
+        gap: 4px;
+        height: 48px;
+        padding: 0 12px;
+        border-bottom: 1px solid var(--line);
+      }
+      .insp-head .button {
+        height: 28px;
+        padding: 0 10px;
+        font-size: 12px;
+      }
+      .insp-head [aria-selected="true"] {
+        background: var(--raised);
+        color: var(--fg);
+      }
+      .insp-body {
+        flex: 1;
+        min-height: 0;
+        padding: 16px;
+        overflow-y: auto;
+      }
+
+      /* Phone shell */
+      .phone {
+        --h: 44px;
+        font-size: 14px;
+      }
+      .ptop {
+        display: flex;
+        flex: none;
+        align-items: center;
+        gap: 4px;
+        height: 52px;
+        padding: 0 6px 0 14px;
+        border-bottom: 1px solid var(--line);
+        background: var(--chrome);
+      }
+      .ptop .brand svg {
+        width: 24px;
+        height: 24px;
+        margin: 0 10px;
+      }
+      .ptitle {
+        flex: 1;
+        min-width: 0;
+        font-size: 15px;
+        font-weight: 700;
+        line-height: 18px;
+      }
+      .ptitle small {
+        display: block;
+        color: var(--warning);
+        font-size: 12px;
+        font-weight: 550;
+        line-height: 16px;
+      }
+      .strip {
+        display: flex;
+        flex: none;
+        gap: 6px;
+        padding: 10px 14px;
+        border-bottom: 1px solid var(--line);
+        overflow-x: auto;
+        scrollbar-width: none;
+      }
+      .strip button {
+        flex: none;
+        height: 36px;
+        padding: 0 14px;
+        border: 1px solid var(--line);
+        border-radius: 99px;
+        background: var(--card);
+        color: var(--muted);
+        font-weight: 550;
+      }
+      .strip [aria-current] {
+        border-color: var(--strong);
+        background: var(--raised);
+        color: var(--fg);
+        box-shadow: inset 0 -2px var(--action);
+      }
+      .phone .head {
+        padding: 12px 14px 8px;
+      }
+      .phone .work {
+        padding: 0 14px 16px;
+      }
+      .dock {
+        flex: none;
+        padding: 10px 14px;
+        border-top: 1px solid var(--line);
+        background: var(--chrome);
+      }
+      .dock .button {
+        width: 100%;
+      }
+      .bnav {
+        display: grid;
+        flex: none;
+        grid-template-columns: repeat(6, minmax(0, 1fr));
+        height: 64px;
+        padding-bottom: 8px;
+        border-top: 1px solid var(--line);
+        background: var(--chrome);
+        color: var(--muted);
+        font-size: 11px;
+        font-weight: 550;
+        text-align: center;
+      }
+      .bnav .cur {
+        color: var(--fg);
+      }
+      .bnav .cur::before {
+        content: "";
+        position: absolute;
+        inset: 0 22% auto;
+        height: 3px;
+        border-radius: 0 0 3px 3px;
+        background: var(--action);
+      }
+      .scrim {
+        position: absolute;
+        z-index: 10;
+        inset: 0;
+        background: rgb(5 8 13 / 62%);
+      }
+      .sheet {
+        position: absolute;
+        z-index: 11;
+        inset: auto 0 0;
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+        max-height: 80%;
+        padding: 8px 16px 24px;
+        border-top: 1px solid var(--strong);
+        border-radius: 20px 20px 0 0;
+        background: var(--card);
+        overflow-y: auto;
+      }
+      .grab {
+        flex: none;
+        width: 36px;
+        height: 4px;
+        margin: 0 auto 2px;
+        border-radius: 2px;
+        background: var(--strong);
+      }
+      .sheet > .outline {
+        flex: none;
+        position: sticky;
+        bottom: 0;
+        box-shadow:
+          0 0 0 12px var(--card),
+          0 16px 0 16px var(--card);
+      }
+
+      /* Targets */
+      .chip {
+        gap: 5px;
+        background: var(--raised);
+        color: var(--secondary);
+        line-height: 1;
+        white-space: nowrap;
+      }
+      .chip.draft {
+        background: var(--warning-soft);
+        color: var(--warning);
+      }
+      .chip.draft::before {
+        content: "";
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: currentColor;
+      }
+      @keyframes pulse {
+        50% {
+          opacity: 0.35;
+        }
+      }
+      .head {
+        min-height: 76px;
+      }
+      .head > div:first-child {
+        flex: 1;
+        min-width: 0;
+      }
+      .work {
+        gap: 12px;
+        container-type: inline-size;
+      }
+
+      /* Feasibility */
+
+      /* Inspector */
+
+      /* Targets on phones */
+      .phone .head {
+        min-height: 0;
+      }
+      .phone .head > div {
+        display: grid;
+        gap: 2px;
+        justify-items: start;
+      }
+      .phone .chip {
+        font-size: 12px;
+      }
+      .phone .dock {
+        display: grid;
+        grid-template-columns: 44px 1fr;
+        gap: 8px;
+      }
+      .phone .dock .outline {
+        padding: 0;
+      }
+      .phone .head > div {
+        gap: 4px;
+      }
+      .head {
+        flex-wrap: wrap;
+      }
+      .head > div:first-child {
+        flex: 1 1 0;
+        min-width: 220px;
+      }
+      .head-tools {
+        margin-left: auto;
+      }
+      .head > div:first-child > .chip {
+        margin-top: 4px;
+      }
+      .phone .head > div:first-child > .chip {
+        margin-top: 0;
+      }
+
+      .kids + .st {
+        margin-top: 0;
+      }
+      .chip.good {
+        background: var(--action-soft);
+        color: var(--action);
+      }
+      .under {
+        display: contents;
+      }
+      .bnav button {
+        position: relative;
+        display: grid;
+        align-content: center;
+        justify-items: center;
+        gap: 3px;
+        padding: 0;
+        border: 0;
+        background: none;
+      }
+      .sample {
+        display: grid;
+        gap: 8px;
+        padding: 14px 16px 16px;
+      }
+      .sample > div {
+        display: grid;
+        gap: 24px;
+        padding-top: 16px;
+      }
+      .sample i {
+        height: 8px;
+        border-radius: 4px;
+        background: var(--raised);
+      }
+      .phone .dock {
+        grid-template-columns: 1fr;
+      }
+      .phone .dock.two {
+        grid-template-columns: 1fr 1fr;
+      }
+      .edit-row {
+        display: flex;
+        justify-content: flex-end;
+        gap: 8px;
+        padding: 0 24px 12px;
+      }
+
+      /* Slice 24a */
+      .popover {
+        position: absolute;
+        z-index: 12;
+        right: 12px;
+        width: 312px;
+        max-height: min(74%, 460px);
+        padding: 12px;
+        border: 1px solid var(--strong);
+        border-radius: 12px;
+        background: var(--card);
+        box-shadow: 0 16px 40px rgb(0 0 0 / 45%);
+        overflow-y: auto;
+      }
+      #launcher {
+        display: grid;
+        gap: 12px;
+        align-content: start;
+      }
+      .tour-head {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-height: 28px;
+        padding: 0 4px 8px;
+        border-bottom: 1px solid var(--line);
+      }
+      .tour-head h2 {
+        flex: 1;
+      }
+      .tour-start {
+        display: grid;
+        gap: 6px;
+      }
+      .tour-start > .small,
+      .tour-start > .eyebrow,
+      #launcher > .small {
+        padding: 0 4px;
+      }
+      .split {
+        justify-content: space-between;
+        width: 100%;
+      }
+      .split > span {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+      }
+      .split small {
+        color: var(--muted);
+        font-size: 11px;
+        font-weight: 550;
+      }
+      .button.split:disabled {
+        border-color: var(--line);
+        color: var(--muted);
+        opacity: 1;
+      }
+      .notice {
+        padding: 8px 10px;
+        border: 1px solid #6b4b2f;
+        border-radius: 8px;
+        background: var(--warning-soft);
+        font-size: 12px;
+        line-height: 16px;
+      }
+      .tour-all {
+        display: grid;
+        gap: 4px;
+        padding-top: 8px;
+        border-top: 1px solid var(--line);
+      }
+      .tour-all > .button {
+        padding: 0 10px;
+      }
+      .tour-all ul {
+        display: grid;
+        gap: 1px;
+        list-style: none;
+      }
+      .leaves {
+        margin: 1px 0 4px 12px;
+        padding-left: 8px;
+        border-left: 1px solid var(--line);
+      }
+      .tour-item {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        width: 100%;
+        min-height: var(--h, 32px);
+        padding: 0 10px;
+        border: 0;
+        border-radius: 6px;
+        background: none;
+        color: var(--secondary);
+        font-weight: 550;
+        text-align: left;
+      }
+      .tour-item.leaf {
+        font-weight: 400;
+      }
+      .tour-item:hover,
+      .tour-item[aria-current] {
+        background: var(--raised);
+        color: var(--fg);
+      }
+      .tour-item:disabled {
+        background: none;
+        color: var(--locked);
+        pointer-events: none;
+      }
+      .tour-item:focus-visible {
+        outline-offset: -2px;
+      }
+      .phone .tour-head {
+        padding: 0 0 8px;
+      }
+      .phone .sheet {
+        gap: 12px;
+        max-height: 85%;
+      }
+      .more-row {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        width: 100%;
+        min-height: 44px;
+        padding: 0 4px;
+        border: 0;
+        background: none;
+        color: var(--secondary);
+        font-weight: 550;
+        text-align: left;
+      }
+      .more-row span {
+        flex: 1;
+      }
+    </style>
+  </head>
+  <body>
+    <h1 class="mock-title">Slice 24a: Tour entry without a second rail</h1>
+    <p class="note">
+      Tour opens on load. Close it, move to another section from the rail, and
+      open it again: the second button follows the section. On phones, Tour is a
+      row in More. Starting a tour shows the running state. The game, figures
+      and page contents are samples. “Show context” outlines what another slice
+      owns.
+    </p>
+    <div class="controls">
+      <div role="group" aria-label="Size" id="sizes"></div>
+      <label
+        >Tour running
+        <select id="running"></select
+      ></label>
+      <label><input type="checkbox" id="pending" /> Unapplied edit</label>
+      <label><input type="checkbox" id="closed" /> Inspector closed</label>
+      <label><input type="checkbox" id="account" /> Account page</label>
+      <label><input type="checkbox" id="owners" /> Show context</label>
+    </div>
+    <p class="said" role="status" id="said"></p>
+    <div class="stage"><div class="frame" id="frame"></div></div>
+    <script>
+      const $ = (id) => document.getElementById(id);
+      const frame = $("frame");
+      const wanted = new URLSearchParams(location.hash.slice(1));
+      const sizes = {
+        "1440x900": [1440, 900],
+        "1280x720": [1280, 720],
+        "390x844": [390, 844],
+      };
+      // Stage, its tour, and each section with the tour that covers it.
+      const stages = [
+        [
+          "Game",
+          "game",
+          [
+            ["Overview", "game:overview"],
+            ["Symbols", "game:symbols"],
+            ["Reels", "game:reels"],
+            ["Paytable", "game:paytable"],
+            ["Paylines", "game:paylines"],
+            ["Win rules", "game:win-rules"],
+            ["Features", "game:features"],
+            ["Theme", "game"],
+          ],
+        ],
+        [
+          "Targets",
+          "targets",
+          [
+            ["Payout mix", "targets"],
+            ["Feature contributions", "targets"],
+          ],
+        ],
+        ["Optimize", "optimize", [["Optimize", "optimize"]]],
+        ["Generate", "generate", [["Generate", "generate"]]],
+        [
+          "Analyze",
+          "analyze",
+          [
+            ["Overview", "analyze:results"],
+            ["Distribution", "analyze:results"],
+            ["Sessions", "analyze:results"],
+            ["Symbols & lines", "analyze:breakdowns"],
+            ["Features", "analyze:breakdowns"],
+            ["Pool diversity", "analyze:breakdowns"],
+            ["Convergence", "analyze:experiments"],
+            ["Compare runs", "analyze:experiments"],
+            ["Parameter sweep", "analyze:experiments"],
+          ],
+        ],
+        [
+          "Export",
+          "export",
+          [
+            ["Readiness", "export:readiness"],
+            ["Package", "export:package"],
+            ["PAR sheet", "export"],
+            ["Round replay", "export:replay"],
+          ],
+        ],
+      ];
+      const tours = [
+        [
+          "game",
+          "Game",
+          [
+            ["game:overview", "Overview"],
+            ["game:symbols", "Symbols"],
+            ["game:reels", "Reels"],
+            ["game:paytable", "Paytable"],
+            ["game:paylines", "Paylines"],
+            ["game:win-rules", "Win rules"],
+            ["game:features", "Features"],
+          ],
+        ],
+        ["targets", "Targets", []],
+        ["optimize", "Optimize", []],
+        ["generate", "Generate", []],
+        [
+          "analyze",
+          "Analyze",
+          [
+            ["analyze:results", "Results"],
+            ["analyze:breakdowns", "Breakdowns"],
+            ["analyze:experiments", "Experiments"],
+          ],
+        ],
+        [
+          "export",
+          "Export",
+          [
+            ["export:readiness", "Readiness"],
+            ["export:package", "Package"],
+            ["export:replay", "Round replay"],
+          ],
+        ],
+      ];
+      const names = new Map([["quick", "Live"]]);
+      for (const [id, name, leaves] of tours) {
+        names.set(id, name);
+        for (const [leaf, label] of leaves) names.set(leaf, label);
+      }
+      const tourName = (id) => `${names.get(id)} tour`;
+
+      let size = wanted.get("size") in sizes ? wanted.get("size") : "1440x900";
+      let place = (wanted.get("at") ?? "0.1").split(".").map(Number);
+      if (!stages[place[0]]?.[2][place[1]]) place = [0, 1];
+      let running = names.has(wanted.get("tour")) ? wanted.get("tour") : "";
+      let menu = wanted.get("menu") ?? "tour"; // "", "more" or "tour"
+      let all = wanted.has("all");
+      for (const id of ["pending", "closed", "account"])
+        $(id).checked = wanted.has(id);
+      if ($("pending").checked) place = [0, 3];
+
+      const phone = () => sizes[size][0] < 641;
+      const say = (text) => ($("said").textContent = text);
+      const stroke = (d, px = 14, cls = "") =>
+        `<svg class="${cls}" width="${px}" height="${px}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
+      const icons = {
+        panel: "M4 5h16v14H4zM9 5v14",
+        inspector: "M4 5h16v14H4zM15 5v14",
+        close: "M6 6l12 12M18 6L6 18",
+        arrow: "M5 12h14M13 6l6 6-6 6",
+        right: "M9 6l6 6-6 6",
+        down: "M6 9l6 6 6-6",
+        up: "M6 15l6-6 6 6",
+        tools: "M4 7h16M4 12h16M4 17h10",
+        search: "M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM16 16l4 4",
+        more: "M5 12h.01M12 12h.01M19 12h.01",
+        share: "M12 4v11M8 8l4-4 4 4M5 13v7h14v-7",
+        undo: "M8 6L4 10l4 4M4 10h10a5 5 0 0 1 0 10h-4",
+        redo: "M16 6l4 4-4 4M20 10H10a5 5 0 0 0 0 10h4",
+        clock: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2",
+        disk: "M5 4h11l3 3v13H5zM8 4v5h7V4M8 20v-6h8v6",
+        tabs: [
+          "M4 5h16v14H4zM9 5v14M15 5v14",
+          "M12 20a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z",
+          "M4 8h9M17 8h3M15 6v4M4 16h3M11 16h9M9 14v4",
+          "M12 4l2 6 6 2-6 2-2 6-2-6-6-2 6-2z",
+          "M5 20V11M10 20V5M15 20v-6M20 20V9",
+          "M12 4v11M8 11l4 4 4-4M5 20h14",
+        ],
+      };
+      const solid = (d, px) =>
+        `<svg width="${px}" height="${px}" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="${d}"/></svg>`;
+      const play = (px = 14) => solid("M8 5l11 7-11 7z", px);
+      const cursor = (px) => solid("M5 3.2 19.6 11.4l-6.4 1.6-3.1 6.3Z", px);
+      const petals = Array.from(
+        { length: 10 },
+        (_, i) =>
+          `<ellipse cx="20" cy="10" rx="4.3" ry="9" transform="rotate(${i * 36} 20 20)"/>`,
+      ).join("");
+      const mark = `<svg viewBox="0 0 40 40" aria-hidden="true"><g fill="#68e5ca">${petals}</g><circle cx="20" cy="20" r="5.2" fill="#0e131b"/></svg>`;
+
+      // The launcher: one body for the popover and the phone sheet.
+      function launcher() {
+        const [stage, , sections] = stages[place[0]];
+        const here = $("account").checked ? "" : sections[place[1]][1];
+        const blocked = $("pending").checked && !running;
+        const off = blocked ? "disabled" : "";
+        const quick =
+          running === "quick" ? "Restart live tour" : "Start live tour";
+        const item = (id, kind) => {
+          const current = !running && id === here;
+          return `<li><button type="button" class="tour-item ${kind}" data-launch="${id}" ${current ? 'aria-current="location"' : ""} ${off}>${tourName(id)}${current ? ' <span class="chip good">Current</span>' : ""}</button>`;
+        };
+        const list = tours
+          .map(
+            ([id, , leaves]) =>
+              `${item(id, "")}${leaves.length ? `<ul class="leaves">${leaves.map(([leaf]) => `${item(leaf, "leaf")}</li>`).join("")}</ul>` : ""}</li>`,
+          )
+          .join("");
+        return `<div class="tour-head"><h2>Tour</h2>${running ? '<span class="chip good">Tour active</span>' : ""}${phone() ? `<button type="button" class="button icon" id="close-tour" aria-label="Close">${stroke(icons.close, 18)}</button>` : ""}</div>
+    ${running ? `<p class="small">${tourName(running)} is running.</p>` : ""}
+    <div class="tour-start"><button type="button" class="button outline split" data-launch="quick" ${off}><span>${cursor(13)} ${quick}</span><small>Hands-free · ~2m</small></button><p class="small">Drives all 6 stages inside Studio. Pause or take over anytime.</p></div>
+    ${running ? '<button type="button" class="button outline" id="end">End tour</button>' : ""}
+    ${blocked ? '<p class="notice" role="status">Use Apply &amp; lock or Discard for your pending paytable award edit before starting a tour.</p>' : ""}
+    ${here && !running ? `<div class="tour-start"><span class="eyebrow">${here.includes(":") ? "This section" : "This stage"}</span><button type="button" class="button outline split" data-launch="${here}" ${off}><span>Start ${tourName(here)}</span></button></div>` : ""}
+    <div class="tour-all"><button type="button" class="button split" id="all" aria-expanded="${all}" aria-controls="tour-list"><span>All tours</span>${stroke(all ? icons.up : icons.down)}</button>${all ? `<ul id="tour-list" aria-label="All tours">${list}</ul>` : ""}</div>
+`;
+      }
+
+      function rail() {
+        const button = ([name, , sections], i) => {
+          const current = i === place[0];
+          const kids =
+            current && sections.length > 1
+              ? `<div class="kids" role="group" aria-label="${name} sections">${sections.map(([title], j) => `<button type="button" class="kid ${j === place[1] ? "cur" : ""}" data-at="${i}.${j}" ${j === place[1] ? 'aria-current="page"' : ""}>${title}</button>`).join("")}</div>`
+              : "";
+          return `<button type="button" class="st ${current ? "cur" : ""}" data-at="${i}.0" ${current ? 'aria-current="page"' : ""}><i>${i + 1}</i>${name}</button>${kids}`;
+        };
+        return `<nav class="rail" aria-label="Workflow"><div class="eyebrow">Workflow</div>${stages.map(button).join("")}<div class="tool"></div><button type="button" class="st"><i class="plain">${play(12)}</i>Playtest<small><span class="key">P</span></small></button><div class="foot" data-own="13"><dl><div><dt>Target RTP</dt><dd>96%</dd></div><div><dt>Hit rate</dt><dd>35%</dd></div></dl><button type="button" class="button icon" aria-label="Collapse rail">${stroke(icons.panel)}</button></div></nav>`;
+      }
+      const next = () =>
+        [
+          "Continue to Targets",
+          "Continue to Generate",
+          "Skip to Generate",
+          "Start search",
+          "Review for export",
+          "Download package",
+        ][place[0]];
+      function page() {
+        const title = $("account").checked
+          ? "Your account"
+          : stages[place[0]][2][place[1]][0];
+        const pending = $("pending").checked && !running;
+        const primary = pending
+          ? '<button type="button" class="button outline" data-settle="Edit discarded.">Discard</button><button type="button" class="button primary" data-settle="Award applied and locked.">Apply &amp; lock</button>'
+          : `<button type="button" class="button primary" data-say="Continue stays in reach while Tour is open.">${next()} ${stroke(icons.arrow)}</button>`;
+        const rows = Array.from(
+          { length: phone() ? 6 : 8 },
+          (_, i) =>
+            `<i style="width: ${[62, 48, 71, 55, 40, 66, 52, 45][i]}%"></i>`,
+        ).join("");
+        return {
+          title,
+          pending,
+          primary,
+          work: `<section class="panel sample" aria-label="${title}"><h2>${title}</h2><p class="small">This section’s content does not change.</p><div aria-hidden="true">${rows}</div></section>`,
+        };
+      }
+
+      function render(focus) {
+        const [width, height] = sizes[size];
+        const { title, pending, primary, work } = page();
+        const account = $("account").checked;
+        const sandbox = running ? '<span class="chip">Tour sandbox</span>' : "";
+        frame.style.width = `${width + 2}px`;
+        frame.style.height = `${height + 2}px`;
+        frame.className = `frame ${phone() ? "phone" : ""} ${$("owners").checked ? "owners" : ""}`;
+        const tour = `<button type="button" class="button" id="tour" data-tour="help-trigger" aria-haspopup="dialog" aria-expanded="${menu === "tour"}">${cursor(16)} Tour</button>`;
+        if (phone()) {
+          const line = (icon, name, id = "") =>
+            `<button type="button" class="more-row" ${id ? `id="${id}"` : `data-say="${name} is unchanged."`}>${icon}<span>${name}</span>${stroke(icons.right)}</button>`;
+          const sheet =
+            menu === "more"
+              ? `<div class="scrim"></div><div class="sheet" role="dialog" aria-modal="true" aria-label="More"><div class="grab"></div><div class="tour-head"><h2>Orchard Free Spins</h2><button type="button" class="button icon" id="close-more" aria-label="Close menu">${stroke(icons.close, 18)}</button></div><div>${line(stroke(icons.share, 18), "Share")}${line(stroke(icons.clock, 18), "Saved history")}${line(stroke(icons.disk, 18), "Personal library")}${line(stroke(icons.inspector, 18), "Inspector")}${line(stroke(icons.tools, 18), "Preferences")}${line(cursor(18), "Tour", "tour-row")}${line(stroke(icons.panel, 18), "Studio home")}</div></div>`
+              : menu === "tour"
+                ? `<div class="scrim"></div><div class="sheet" role="dialog" aria-modal="true" aria-label="Tour" id="launcher"><div class="grab"></div>${launcher()}</div>`
+                : "";
+          const strip = stages[place[0]][2];
+          frame.innerHTML = `<div class="under" ${sheet ? "inert" : ""}><header class="ptop"><span class="brand">${mark}</span><div class="ptitle">Orchard Free Spins<small>Draft · not saved</small></div><button type="button" class="button icon" aria-label="Jump to">${stroke(icons.search, 18)}</button><button type="button" class="button icon" aria-label="Playtest">${play(16)}</button><button type="button" class="button icon" id="more" aria-label="More" aria-haspopup="dialog">${stroke(icons.more, 18)}</button></header>
+      ${strip.length > 1 ? `<nav class="strip" aria-label="${stages[place[0]][0]} sections">${strip.map(([name], j) => `<button type="button" data-at="${place[0]}.${j}" ${j === place[1] ? 'aria-current="page"' : ""}>${name}</button>`).join("")}</nav>` : ""}
+      <main class="main"><div class="head"><div><h1 tabindex="-1">${title}</h1>${sandbox}</div></div><div class="work">${work}</div></main>
+      <div class="dock ${pending ? "two" : ""}">${primary}</div>
+      <nav class="bnav" aria-label="Workflow">${stages.map(([name], i) => `<button type="button" data-at="${i}.0" class="${i === place[0] ? "cur" : ""}" ${i === place[0] ? 'aria-current="page"' : ""}>${stroke(icons.tabs[i], 18)}${name}</button>`).join("")}</nav></div>${sheet}`;
+        } else {
+          const open = !account && !$("closed").checked;
+          const insp = open
+            ? `<aside class="insp" aria-label="Inspector"><div class="insp-head"><span role="tablist" aria-label="Side panel"><button type="button" class="button" role="tab" aria-selected="true">Inspector</button><button type="button" class="button" role="tab" aria-selected="false" tabindex="-1">Preview</button></span></div><div class="insp-body"><p class="small">The inspector does not change.</p></div></aside>`
+            : "";
+          const tools = account
+            ? ""
+            : `<button type="button" class="button icon" aria-label="Undo" disabled>${stroke(icons.undo, 18)}</button><button type="button" class="button icon" aria-label="Redo" disabled>${stroke(icons.redo, 18)}</button><button type="button" class="button outline">${stroke(icons.share, 16)} Share</button><button type="button" class="button outline">${play()} Playtest</button>`;
+          frame.innerHTML = `<header class="top"><span class="brand">${mark}Emotiona</span><span class="sep"></span><button type="button" class="button">Orchard Free Spins ${stroke(icons.down)}</button><span class="chip draft">Draft · not saved</span><span class="sp"></span><button type="button" class="button jump">${stroke(icons.search, 16)} Jump to <span class="key">Ctrl K</span></button>${tools}${tour}<span class="avatar">T</span></header>
+      ${menu === "tour" ? `<div class="popover" role="dialog" aria-label="Tour" id="launcher">${launcher()}</div>` : ""}
+      <div class="body">${account ? "" : rail()}<main class="main"><div class="head"><div><h1 tabindex="-1">${title}</h1>${sandbox}</div>${account || pending ? "" : `<div class="head-tools">${primary}</div>`}</div>${account || !pending ? "" : `<div class="edit-row" data-own="30">${primary}</div>`}<div class="work">${work}</div></main>${insp}</div>`;
+          setTop();
+        }
+        for (const button of $("sizes").children)
+          button.setAttribute("aria-pressed", button.dataset.size === size);
+        $("running").value = running;
+        const flags = ["pending", "closed", "account"].filter(
+          (id) => $(id).checked,
+        );
+        history.replaceState(
+          null,
+          "",
+          `#size=${size}&at=${place.join(".")}&menu=${menu}${running ? `&tour=${running}` : ""}${all ? "&all" : ""}${flags.map((id) => `&${id}`).join("")}`,
+        );
+        if (focus) frame.querySelector(focus)?.focus();
+      }
+      // Right edge: 12px from the window. Top: 8px under Tour, or under the
+      // stage header when the popover would cover the stage’s primary button.
+      function setTop() {
+        const pop = $("launcher");
+        if (!pop) return;
+        const box = frame.getBoundingClientRect();
+        const bottom = (node) => node.getBoundingClientRect().bottom - box.top;
+        const primary = frame.querySelector(".main .primary");
+        const covers =
+          primary &&
+          primary.getBoundingClientRect().right >
+            pop.getBoundingClientRect().left;
+        pop.style.top = covers
+          ? `${bottom(primary.closest(".head, .edit-row"))}px`
+          : `${bottom($("tour")) + 8}px`;
+      }
+      const first = "#launcher button:not(:disabled):not(#close-tour)";
+      function close(target) {
+        menu = "";
+        all = false;
+        render(target ?? (phone() ? "#more" : "#tour"));
+      }
+
+      $("sizes").innerHTML = Object.keys(sizes)
+        .map(
+          (id) =>
+            `<button type="button" data-size="${id}">${id.replace("x", "×")}</button>`,
+        )
+        .join("");
+      $("running").innerHTML =
+        `<option value="">None</option>${[...names.keys()].map((id) => `<option value="${id}">${tourName(id)}</option>`).join("")}`;
+      document.addEventListener("click", (event) => {
+        const target = event.target.closest("button");
+        if (event.target.classList.contains("scrim")) return close();
+        if (!target) {
+          if (
+            menu === "tour" &&
+            !phone() &&
+            frame.contains(event.target) &&
+            !event.target.closest("#launcher")
+          )
+            close();
+          return;
+        }
+        const data = target.dataset;
+        if (data.size) {
+          size = data.size;
+          return render();
+        }
+        if (data.at) {
+          place = data.at.split(".").map(Number);
+          $("pending").checked = false;
+          $("account").checked = false;
+          menu = "";
+          say("");
+          return render(`:is(.kid, .st, .strip button, .bnav button).cur`);
+        }
+        if (data.settle) {
+          $("pending").checked = false;
+          render(".main h1");
+          return say(data.settle);
+        }
+        if (data.launch) {
+          const id = data.launch;
+          const again = running;
+          running = id;
+          close();
+          return say(
+            `${again ? "Switches to" : "Starts"} the ${tourName(id)[0].toLowerCase()}${tourName(id).slice(1)} (launch ID ${id}). When it ends, focus returns to ${phone() ? "More" : "Tour"} and the page is as it was.`,
+          );
+        }
+        if (target.id === "tour") {
+          if (menu === "tour") return close();
+          menu = "tour";
+          return render(first);
+        }
+        if (target.id === "tour-row") {
+          menu = "tour";
+          return render(first);
+        }
+        if (target.id === "more") {
+          menu = "more";
+          return render("#close-more");
+        }
+        if (target.id === "close-more" || target.id === "close-tour")
+          return close();
+        if (target.id === "all") {
+          all = !all;
+          return render("#all");
+        }
+        if (target.id === "end") {
+          running = "";
+          close();
+          return say("The tour ends and the page is as it was.");
+        }
+        if (data.say) say(data.say);
+      });
+      frame.addEventListener("keydown", (event) => {
+        const box = frame.querySelector("#launcher, .sheet");
+        if (!box) return;
+        if (event.key === "Escape") return close();
+        const items = [...box.querySelectorAll("button:not(:disabled)")];
+        const at = items.indexOf(document.activeElement);
+        const to = {
+          ArrowDown: (at + 1) % items.length,
+          ArrowUp: (Math.max(at, 0) + items.length - 1) % items.length,
+          Home: 0,
+          End: items.length - 1,
+        }[event.key];
+        if (to !== undefined && box.id === "launcher") {
+          event.preventDefault();
+          return items[to].focus();
+        }
+        if (event.key !== "Tab" || !phone()) return;
+        const edge = event.shiftKey ? 0 : items.length - 1;
+        if (at !== edge) return;
+        event.preventDefault();
+        items[event.shiftKey ? items.length - 1 : 0].focus();
+      });
+      $("running").onchange = ({ target }) => {
+        running = target.value;
+        menu = "tour";
+        render();
+      };
+      for (const id of ["pending", "closed", "account", "owners"])
+        $(id).onchange = () => {
+          if (id === "pending" && $(id).checked) place = [0, 3];
+          render();
+        };
+      render();
+    </script>
+  </body>
+</html>

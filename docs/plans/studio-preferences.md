@@ -24,7 +24,7 @@ Completed on Dec 19, 2026. Unified Emotiona Studio's scattered per-stage audio c
 2. **Preserve safe out-of-the-box defaults (Dec 18, 2026):** Default values preserve existing Studio behavior and keep existing unit and E2E expectations green:
    - `sound`: `{ enabled: true, volume: 0.7, categories: { playtest: true, generation: true, optimization: false } }`
    - `motion`: `"system"`
-   - `layoutWidth`: `"wide"`
+   - `layoutWidth`: `"wide"`. [Desktop UX Decision 16](studio-desktop-ux.md#decisions) keeps this default and sets what Full width does from 1600px (Dec 24, 2026).
    - `display`: `{ unitMode: "multiplier", currency: "USD", baseStake: 1, precision: "standard" }`
 3. **Strict presentation-only display boundary (Dec 18, 2026):** Currency conversion and metric precision apply exclusively to UI presentation readouts. Canonical draft JSON, `mathHash`, editable numeric inputs, HTTP API payloads, feasibility inputs, exported `.tar` archives, and PAR sheet exports remain strictly exact `1×` / micro-unit math.
 4. **Minimize overlap with parallel work in flight (Dec 18, 2026):** Place all preferences state, validation, audio synthesis, reduced-motion hooks, display formatters, CSS, and UI components inside a new `apps/studio/src/preferences/` directory and avoid editing global `apps/studio/src/styles.css`. Slice 1 has zero overlap with in-flight work (`Buy Bonus & Ante Bet` Slice 5 PR `#422` touches `shell.tsx` and `fit-view.tsx`, and Slices 6–7 will touch `targets/*`, `discovery.tsx`, `analysis/*`, `playtest/*`, `round-player/*`, and `e2e/run.ts`); Slices 2–4 keep `shell.tsx` and stage edits modular and rebase cleanly as `Buy Bonus & Ante Bet` PRs merge.
