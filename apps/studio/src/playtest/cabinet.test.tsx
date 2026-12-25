@@ -15,6 +15,7 @@ import {
   resetPreferences,
   updatePreferences,
 } from "../preferences/store";
+import * as soundEngine from "../preferences/sound-engine";
 import { STUDIO_PREFERENCES_STORAGE_KEY } from "../preferences/types";
 import { resolveLines } from "../round-contract/resolution";
 import { readPlayback } from "../round-player/source";
@@ -729,6 +730,201 @@ function makeGridEffectsRound(index: number): PlaytestRound {
   };
 }
 
+// Free spin 1 ends on a `collect` that empties a cell and credits a line win on
+// the grid it leaves behind. Free spin 2 wins nothing.
+function makeCollectFreeSpinsRound(): PlaytestRound {
+  const seed = makeSeedBytes(0x80);
+  const events: Record<string, unknown>[] = [];
+  let running = 0n;
+  let modePath = ["base"];
+  const push = (payload: Record<string, unknown>, delta = 0n) => {
+    running += delta;
+    events.push({
+      sequence: events.length,
+      modePath,
+      delta: delta.toString(),
+      runningTotal: running.toString(),
+      payload,
+    });
+  };
+  let spinsRemaining: { type: "counter"; value: number } | null = null;
+  const setSpinsRemaining = (value: number) => {
+    push({
+      kind: "variable-set",
+      scope: "feature",
+      id: "spins-remaining",
+      previous: spinsRemaining,
+      value: { type: "counter", value },
+    });
+    spinsRemaining = { type: "counter", value };
+  };
+  const spin = (columns: string[][]) => {
+    push({ kind: "spin-started" });
+    for (let reel = 0; reel < 5; reel++) {
+      push({
+        kind: "drawn",
+        id: `reel-${reel}`,
+        bound: 16,
+        value: 0,
+        rejected: 0,
+      });
+    }
+    push({ kind: "grid-revealed", stops: [0, 0, 0, 0, 0], columns });
+    push({ kind: "win-rules-evaluated", candidates: [] });
+  };
+  const before = [
+    ["bell", "cherry", "lemon"],
+    ["lemon", "cherry", "star"],
+    ["star", "cherry", "bell"],
+    ["bell", "lemon", "seven"],
+    ["seven", "bell", "cherry"],
+  ];
+  const after = before.map((column, reel) =>
+    column.map((symbol, row) => (reel === 3 && row === 2 ? null : symbol)),
+  );
+
+  push({ kind: "round-started", dimensions: { reels: 5, rows: 3 } });
+  spin([
+    ["star", "lemon", "cherry"],
+    ["cherry", "bell", "lemon"],
+    ["star", "diamond", "cherry"],
+    ["bell", "cherry", "star"],
+    ["lemon", "seven", "cherry"],
+  ]);
+
+  modePath = ["base", "free-spins"];
+  push({ kind: "feature-entered" });
+  setSpinsRemaining(2);
+  push({
+    kind: "variable-set",
+    scope: "feature",
+    id: "counter-mode",
+    previous: null,
+    value: { type: "text", value: "additive" },
+  });
+  setSpinsRemaining(1);
+  spin(before);
+  const transform = events.length;
+  push({
+    kind: "grid-transformed",
+    action: "collect-coins",
+    operation: "collect",
+    before,
+    after,
+    positions: [[3, 2]],
+    held: [],
+    drawSequences: [],
+    collected: "500000",
+  });
+  push(
+    {
+      kind: "award-applied",
+      id: `grid-${transform}.collection`,
+      requested: "500000",
+    },
+    500_000n,
+  );
+  const winId = `grid-${events.length}.win-0`;
+  push({
+    kind: "win-rules-evaluated",
+    candidates: [
+      {
+        id: winId,
+        ruleId: "lines",
+        lineId: "middle",
+        symbolId: "cherry",
+        positions: [
+          [0, 1],
+          [1, 1],
+          [2, 1],
+        ],
+        base: "1000000",
+        bonuses: [],
+        multiplier: "1",
+        amount: "1000000",
+        disposition: "accepted",
+      },
+    ],
+  });
+  push({ kind: "award-applied", id: winId, requested: "1000000" }, 1_000_000n);
+  setSpinsRemaining(0);
+  spin([
+    ["lemon", "star", "bell"],
+    ["bell", "seven", "cherry"],
+    ["cherry", "lemon", "star"],
+    ["star", "bell", "lemon"],
+    ["seven", "cherry", "bell"],
+  ]);
+  push({ kind: "feature-exited" });
+  modePath = ["base"];
+  push({ kind: "round-completed", reason: "finished" });
+
+  const playback = readPlayback({
+    kind: "natural",
+    protocol: "seeded-v1",
+    round: {
+      version: 1,
+      streamVersion: 1,
+      evaluatorVersion: 8,
+      dimensions: { reels: 5, rows: 3 },
+      snapshotId: MOCK_HASH,
+      seed,
+      wager: "1000000",
+      rules: { stepLimit: 4096, cap: "10000000" },
+      total: "1500000",
+      events,
+    },
+  });
+
+  return {
+    index: 0,
+    seedTag: "80818283",
+    payout: 1_500_000n,
+    featureEntries: 1,
+    snapshotId: MOCK_HASH,
+    seed,
+    playback,
+  };
+}
+
+async function spinToCollectSettle() {
+  mockReducedMotion(false);
+  vi.useFakeTimers();
+  vi.spyOn(playtestClient, "fetchNaturalPlaytest").mockResolvedValue({
+    version: 1,
+    source: "natural-draft",
+    snapshotId: MOCK_HASH,
+    sessionSeed: "1".repeat(64),
+    startIndex: 0,
+    rounds: [makeCollectFreeSpinsRound()],
+  });
+  render(
+    <PlaytestView
+      draft={createStudioDraft(makeDraft(), decodeLinesDraft, linesMode.id)}
+      source={orchardSource}
+      returnStage="game"
+      launchOptions={{ fromStage: "game" }}
+      onClose={vi.fn()}
+      openStage={vi.fn()}
+    />,
+  );
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: /^Spin ·/u }));
+    await Promise.resolve();
+  });
+  const grid = screen.getByRole("img", { name: "5 by 3 reel grid" });
+  const beat = () => grid.getAttribute("data-motion-beat");
+  const advanceUntil = async (done: () => boolean) => {
+    for (let ms = 0; ms < 5_000 && !done(); ms += 10)
+      await act(() => vi.advanceTimersByTimeAsync(10));
+    expect(done()).toBe(true);
+  };
+  await advanceUntil(() => beat() === "effect");
+  await advanceUntil(() => beat() !== "effect");
+  const cell = (key: string) => grid.querySelector(`[data-cell="${key}"]`);
+  return { grid, cell, beat, advanceUntil };
+}
+
 afterEach(() => {
   mockSelection.current = null;
   mockSelection.report = null;
@@ -1380,6 +1576,51 @@ describe("Live Math Cabinet playback, Auto-Spin, choreography, and reduced motio
       await act(async () => {
         await vi.runAllTimersAsync();
       });
+      expect(screen.getByText(/Spin #1 settled/i)).toBeInTheDocument();
+      expect(
+        within(screen.getByLabelText("Recent spins")).getAllByRole("button"),
+      ).toHaveLength(1);
+    },
+  );
+
+  it("shows the emptied cells and wins after a collect before the next free spin drops", async () => {
+    const effectCue = vi.spyOn(soundEngine, "playPlaytestGridEffectCue");
+    const stepCue = vi.spyOn(soundEngine, "playPlaytestFeatureStepCue");
+    const { grid, cell, beat, advanceUntil } = await spinToCollectSettle();
+
+    expect(cell("3,2")).toHaveAttribute("data-empty", "true");
+    for (const key of ["0,1", "1,1", "2,1"])
+      expect(cell(key)).toHaveClass("is-win");
+    expect(grid.querySelector('[class*="gm-anim-"]')).toBeNull();
+    expect(screen.getByText("Collect · +0.5×")).toBeInTheDocument();
+    expect(screen.getByText(/middle · 3× Cherry · \+1×/u)).toBeInTheDocument();
+
+    await advanceUntil(() => beat() === "initial");
+    expect(cell("3,2")).toHaveAttribute("data-symbol", "lemon");
+    expect(effectCue.mock.calls.map(([operation]) => operation)).toEqual([
+      "collect",
+    ]);
+    expect(stepCue).not.toHaveBeenCalled();
+  });
+
+  it.each(["Snap", "Space", "Skip feature", "Turbo", "reduced motion"])(
+    "settles once when %s interrupts the post-collect beat",
+    async (action) => {
+      const { grid, beat } = await spinToCollectSettle();
+      expect(beat()).toBe("settle");
+      await act(async () => {
+        if (action === "reduced motion")
+          updatePreferences({ motion: "reduced" });
+        else if (action === "Space")
+          fireEvent.keyDown(window, { code: "Space" });
+        else
+          fireEvent.click(
+            screen.getByRole("button", { name: new RegExp(`^${action}`, "u") }),
+          );
+        await Promise.resolve();
+      });
+      await act(() => vi.runAllTimersAsync());
+      expect(grid).toHaveAttribute("data-motion-beat", "idle");
       expect(screen.getByText(/Spin #1 settled/i)).toBeInTheDocument();
       expect(
         within(screen.getByLabelText("Recent spins")).getAllByRole("button"),
