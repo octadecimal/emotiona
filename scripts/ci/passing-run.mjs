@@ -13,8 +13,8 @@
 
 const requiredJobs = ['check', 'release'];
 
-export async function findPassingRun(sha, { env = process.env, request = fetch } = {}) {
-  if (!/^[0-9a-f]{40}$/.test(sha)) throw new Error('Expected a full commit SHA.');
+// Reads this workflow's push runs on main for a commit, and the latest jobs of a run.
+export function mainRuns({ env = process.env, request = fetch } = {}) {
   const { GITHUB_API_URL, GITHUB_REPOSITORY, GITHUB_RUN_ID, GH_TOKEN } = env;
   if (!GITHUB_API_URL || !GITHUB_REPOSITORY || !GITHUB_RUN_ID || !GH_TOKEN) {
     throw new Error('GITHUB_API_URL, GITHUB_REPOSITORY, GITHUB_RUN_ID and GH_TOKEN are required.');
@@ -45,17 +45,26 @@ export async function findPassingRun(sha, { env = process.env, request = fetch }
     }
   };
 
-  const workflow = (await get(`runs/${GITHUB_RUN_ID}`))?.workflow_id;
-  if (!Number.isSafeInteger(workflow)) throw new Error("GitHub did not give this run's workflow.");
-  const runs = await list(`workflows/${workflow}/runs?branch=main&event=push&head_sha=${sha}`, 'workflow_runs');
-  for (const run of runs) {
-    if (
-      !Number.isSafeInteger(run?.id) || run.workflow_id !== workflow || run.head_sha !== sha
-      || run.event !== 'push' || run.head_branch !== 'main'
-      // Without a real attempt number, the jobs below would match on a missing value.
-      || !Number.isSafeInteger(run.run_attempt) || run.run_attempt < 1
-    ) continue;
-    const jobs = await list(`runs/${run.id}/jobs?filter=latest`, 'jobs');
+  return {
+    // Every run is looked up by its commit, so any number of later runs can't hide it.
+    async forCommit(sha) {
+      if (!/^[0-9a-f]{40}$/.test(sha)) throw new Error('Expected a full commit SHA.');
+      const workflow = (await get(`runs/${GITHUB_RUN_ID}`))?.workflow_id;
+      if (!Number.isSafeInteger(workflow)) throw new Error("GitHub did not give this run's workflow.");
+      const runs = await list(`workflows/${workflow}/runs?branch=main&event=push&head_sha=${sha}`, 'workflow_runs');
+      return runs.filter((run) => Number.isSafeInteger(run?.id) && run.workflow_id === workflow && run.head_sha === sha
+        && run.event === 'push' && run.head_branch === 'main');
+    },
+    latestJobs: (id) => list(`runs/${id}/jobs?filter=latest`, 'jobs'),
+  };
+}
+
+export async function findPassingRun(sha, options) {
+  const runs = mainRuns(options);
+  for (const run of await runs.forCommit(sha)) {
+    // Without a real attempt number, the jobs below would match on a missing value.
+    if (!Number.isSafeInteger(run.run_attempt) || run.run_attempt < 1) continue;
+    const jobs = await runs.latestJobs(run.id);
     const passed = requiredJobs.every((name) => {
       const named = jobs.filter((job) => job?.name === name);
       return named.length === 1 && named[0].run_attempt === run.run_attempt

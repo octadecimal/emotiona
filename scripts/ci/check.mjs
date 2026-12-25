@@ -1,6 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { versionState as readVersionState } from '../release/rule.ts';
 
 export function selectWorkspace(docsOnly, env = process.env) {
   if (docsOnly === 'true') return 'none';
@@ -20,6 +21,8 @@ function confirmRustSkip(reference) {
 }
 
 // rustSkipConfirmed is true only when this job confirmed a push's skipped Rust checks.
+// versionState says whether the commit gets a version: a push that counts must have
+// built a release, and one that doesn't must not. "off" means that there is no rule.
 export function checkJobs(
   docsOnly,
   path,
@@ -36,6 +39,7 @@ export function checkJobs(
   releaseChanged,
   eventName,
   rustSkipConfirmed = false,
+  versionState = 'off',
 ) {
   const isBoolean = (value) => value === 'true' || value === 'false';
   const validFlags =
@@ -49,6 +53,10 @@ export function checkJobs(
       ? rustChanged === 'false' && deployChanged === 'false' && releaseChanged === 'false'
       : eventName === 'pull_request' || ((rustChanged === 'true' || eventName === 'push' && rustSkipConfirmed === true)
           && deployChanged === 'true' && releaseChanged === 'true'));
+  const isPullRequest = eventName === 'pull_request';
+  const validVersionState = ['off', 'counted', 'uncounted'].includes(versionState)
+    && !(versionState === 'counted' && !isPullRequest && docsOnly === 'true');
+  const addsNoVersion = versionState === 'uncounted' && !isPullRequest;
   const validPath = docsOnly === 'true' && path === 'none'
     || docsOnly === 'false' && ['regular', 'trusted'].includes(path);
   const expectedDeployChecks = docsOnly === 'false' && deployChanged === 'true' ? 'success' : 'skipped';
@@ -57,10 +65,11 @@ export function checkJobs(
     docsOnly === 'false' &&
     rustChanged === 'false' &&
     releaseChanged === 'false';
-  const expectedRelease = docsOnly === 'false' && !useStudioPreviewRelease ? 'success' : 'skipped';
+  const expectedRelease = docsOnly === 'false' && !useStudioPreviewRelease && !addsNoVersion ? 'success' : 'skipped';
   const expectedReleaseStudioPreview = useStudioPreviewRelease ? 'success' : 'skipped';
   if (
     !validFlags ||
+    !validVersionState ||
     !validPath ||
     hygiene !== 'success' ||
     workspace !== (path === 'regular' ? 'success' : 'skipped') ||
@@ -72,7 +81,7 @@ export function checkJobs(
     releaseStudioPreview !== expectedReleaseStudioPreview
   ) {
     throw new Error(
-      `Required CI jobs did not complete as expected (event_name=${eventName}, docs_only=${docsOnly}, rust_changed=${rustChanged}, deploy_changed=${deployChanged}, release_changed=${releaseChanged}, path=${path}, hygiene=${hygiene}, workspace=${workspace}, workspace_trusted=${trustedWorkspace}, browser=${browser}, deploy_checks=${deployChecks}, browser_api=${browserApi}, release=${release}, release_studio_preview=${releaseStudioPreview}).`,
+      `Required CI jobs did not complete as expected (event_name=${eventName}, docs_only=${docsOnly}, rust_changed=${rustChanged}, deploy_changed=${deployChanged}, release_changed=${releaseChanged}, path=${path}, hygiene=${hygiene}, workspace=${workspace}, workspace_trusted=${trustedWorkspace}, browser=${browser}, deploy_checks=${deployChecks}, browser_api=${browserApi}, version_state=${versionState}, release=${release}, release_studio_preview=${releaseStudioPreview}).`,
     );
   }
 }
@@ -169,11 +178,17 @@ if (import.meta.main) {
   const [command, ...args] = process.argv.slice(2);
   if (command === 'workspace') {
     console.log(`path=${selectWorkspace(args[0])}`);
-  } else if (command === 'jobs' && args.length === 15) {
+  } else if (command === 'jobs' && args.length === 16) {
+    const reportedState = args.pop();
     const rustReference = args.pop();
     const [docsOnly, rustChanged, eventName] = [args[0], args[10], args[13]];
     const skipsRustOnPush = eventName === 'push' && docsOnly === 'false' && rustChanged === 'false';
-    checkJobs(...args, skipsRustOnPush && confirmRustSkip(rustReference));
+    // Judges the commit for itself instead of trusting the result from hygiene.
+    const versionState = readVersionState(process.cwd(), 'HEAD');
+    if (versionState !== reportedState) {
+      throw new Error(`The hygiene job reported version state "${reportedState}", but this commit is ${versionState}.`);
+    }
+    checkJobs(...args, skipsRustOnPush && confirmRustSkip(rustReference), versionState);
   } else if (command === 'shard-jobs') {
     checkShardJobs(JSON.parse(readFileSync(0, 'utf8')).flatMap((page) => page.jobs));
   } else if (command === 'browser' && args.length > 0) {
@@ -183,6 +198,6 @@ if (import.meta.main) {
     }
     console.log('Desktop and narrow-phone test IDs match the unsharded inventory.');
   } else {
-    throw new Error('Use check.mjs workspace DOCS_ONLY, jobs DOCS_ONLY PATH HYGIENE WORKSPACE TRUSTED_WORKSPACE BROWSER DEPLOY_CHECKS BROWSER_API RELEASE RELEASE_STUDIO_PREVIEW RUST_CHANGED DEPLOY_CHANGED RELEASE_CHANGED EVENT_NAME RUST_REFERENCE, shard-jobs, or browser INVENTORY and one manifest for each shard in order');
+    throw new Error('Use check.mjs workspace DOCS_ONLY, jobs DOCS_ONLY PATH HYGIENE WORKSPACE TRUSTED_WORKSPACE BROWSER DEPLOY_CHECKS BROWSER_API RELEASE RELEASE_STUDIO_PREVIEW RUST_CHANGED DEPLOY_CHANGED RELEASE_CHANGED EVENT_NAME RUST_REFERENCE VERSION_STATE, shard-jobs, or browser INVENTORY and one manifest for each shard in order');
   }
 }

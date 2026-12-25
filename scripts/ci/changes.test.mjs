@@ -5,6 +5,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'nod
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join, resolve } from 'node:path';
+import { rulePath } from '../release/rule.ts';
 import { findPassingRun } from './passing-run.mjs';
 
 function parseOutputs(text) {
@@ -683,6 +684,7 @@ test('a push to main skips Rust only when nothing but listed paths differ from a
   };
   const everything = {
     docs_only: 'false', rust_changed: 'true', deploy_changed: 'true', release_changed: 'true', rust_reference: '',
+    version_state: 'off', packages_changed: 'false',
   };
   const skipsRust = (reference) => ({ ...everything, rust_changed: 'false', rust_reference: reference });
   const confirm = (reference, env) => start(bash, [script, 'confirm-rust-skip', reference], env);
@@ -727,7 +729,7 @@ test('a push to main skips Rust only when nothing but listed paths differ from a
     // The check job runs confirm-rust-skip itself and refuses a flag it cannot confirm.
     const jobs = (reference, env = {}) => start(process.execPath, [
       resolve('scripts/ci/check.mjs'), 'jobs', 'false', 'trusted', 'success', 'skipped', 'success', 'success', 'success',
-      'success', 'success', 'skipped', 'false', 'true', 'true', 'push', reference,
+      'success', 'success', 'skipped', 'false', 'true', 'true', 'push', reference, 'off',
     ], { PATH: `${dirname(bash)}${delimiter}${process.env.PATH}`, ...env });
     let result = await jobs(base);
     assert.equal(result.status, 0, result.stderr);
@@ -820,6 +822,196 @@ test('a push to main skips Rust only when nothing but listed paths differ from a
     assert.deepEqual(await classify(), everything, 'rename out of crates/');
   } finally {
     await new Promise((done) => server.close(done));
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('with the version rule on, only a counted push releases, and documents keep the short path while a deploy is outstanding', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ci-changes-version-'));
+  const repoDir = join(dir, 'repo');
+  mkdirSync(repoDir);
+  const git = (...args) => execFileSync('git', args, { cwd: repoDir, encoding: 'utf8' }).trim();
+  const commit = (files) => {
+    for (const [path, content] of Object.entries(files)) {
+      mkdirSync(dirname(join(repoDir, path)), { recursive: true });
+      writeFileSync(join(repoDir, path), content);
+    }
+    git('add', '-A');
+    git('commit', '-qm', 'test: change');
+    return git('rev-parse', 'HEAD');
+  };
+  let live = '';
+  let runs = [];
+  const server = createServer((req, res) => {
+    if (req.url === '/api/health') {
+      res.writeHead(live ? 200 : 503);
+      res.end(JSON.stringify({ status: 'ok', release: live }));
+    } else {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify(answerGitHub(req.url, runs)));
+    }
+  });
+  await new Promise((done) => server.listen(0, '127.0.0.1', done));
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  const output = join(dir, 'output');
+  const summary = join(dir, 'summary');
+  const classify = (env = {}) => new Promise((done, reject) => {
+    writeFileSync(output, '');
+    writeFileSync(summary, '');
+    const child = spawn(bash, [script], { cwd: repoDir, env: {
+      ...process.env, ...apiEnv, GITHUB_API_URL: origin, GITHUB_SERVER_URL: 'https://github.test', PUBLIC_URL: origin,
+      GITHUB_EVENT_NAME: 'push', GITHUB_REF: 'refs/heads/main', DEPLOY_ENABLED: 'true',
+      GITHUB_SHA: git('rev-parse', 'HEAD'), BASE_SHA: git('rev-parse', 'HEAD^'), PR_HEAD_SHA: '',
+      GITHUB_OUTPUT: output.replaceAll('\\', '/'), GITHUB_STEP_SUMMARY: summary.replaceAll('\\', '/'), ...env,
+    } });
+    let log = '';
+    for (const stream of [child.stdout, child.stderr]) stream.on('data', (chunk) => { log += chunk; });
+    child.on('error', reject);
+    child.on('close', (status) => done({
+      status, log, summary: readFileSync(summary, 'utf8'), ...parseOutputs(readFileSync(output, 'utf8')),
+    }));
+  });
+  const expectFlags = (result, expected, name) => {
+    assert.equal(result.status, 0, `${name}: ${result.log}`);
+    assert.deepEqual(Object.fromEntries(Object.keys(expected).map((key) => [key, result[key]])), expected, name);
+  };
+
+  try {
+    git('init', '-q', '-b', 'main');
+    git('config', 'user.email', 'test@example.com');
+    git('config', 'user.name', 'Test');
+    git('config', 'core.autocrlf', 'false');
+    const app = 'apps/emotiona/studio/src/main.tsx';
+    const before = commit({ [app]: 'one\n', 'README.md': 'one\n' });
+    commit({ 'README.md': 'two\n' });
+
+    // Rule off: documents take the short path only when nothing waits to deploy, as before.
+    live = before;
+    expectFlags(await classify(), { docs_only: 'true', version_state: 'off', packages_changed: 'false' }, 'documents, rule off');
+    commit({ [app]: 'two\n' });
+    commit({ 'README.md': 'three\n' });
+    expectFlags(await classify(), { docs_only: 'false', version_state: 'off' }, 'documents over an outstanding deploy, rule off');
+
+    // A Windows checkout can have CRLF line endings, which changes.sh rejects as trailing whitespace.
+    const rule = readFileSync(resolve('scripts/release/fixtures/release-rule.json'), 'utf8').replaceAll('\r\n', '\n');
+    const move = commit({ [rulePath]: rule, 'apps/emotiona/runtime-packages.json': '[]\n' });
+    expectFlags(await classify(), { docs_only: 'false', version_state: 'counted', packages_changed: 'true' }, 'the commit that adds the rule');
+
+    // App change A fails to deploy, then documents and the site change.
+    live = move;
+    const a = commit({ [app]: 'three\n' });
+    expectFlags(await classify(), { docs_only: 'false', version_state: 'counted', packages_changed: 'false' }, 'app change');
+    runs = [
+      pushRun(41, a, [passed('check'), passed('release'), ended('deploy_dev', 'failure')], { status: 'completed' }),
+      ...Array.from({ length: 150 }, (_, index) => pushRun(100 + index, 'c'.repeat(40), [passed('check')], { status: 'completed' })),
+    ];
+    const link = `App change ${a} is not live yet; dev runs ${move}. Re-run its CI run to deploy it: https://github.test/octadecimal/emotiona/actions/runs/41`;
+    commit({ 'README.md': 'four\n' });
+    let result = await classify();
+    expectFlags(result, {
+      docs_only: 'true', rust_changed: 'false', deploy_changed: 'false', release_changed: 'false', version_state: 'uncounted',
+    }, 'documents over an outstanding deploy, rule on');
+    assert.ok(result.log.includes(`::warning::${link}`), result.log);
+    assert.equal(result.summary, `${link}\n\n`);
+
+    commit({ 'apps/site/src/main.ts': 'one\n', 'pnpm-lock.yaml': 'two\n' });
+    result = await classify();
+    expectFlags(result, { docs_only: 'false', version_state: 'uncounted', packages_changed: 'true' }, 'site change');
+    assert.ok(result.log.includes(`::warning::${link}`), result.log);
+
+    // The re-run deployed A, so nothing waits. Without a live release, only a warning is possible.
+    live = a;
+    result = await classify();
+    expectFlags(result, { version_state: 'uncounted' }, 'site change after the re-run');
+    assert.doesNotMatch(result.log, /not live yet|::warning::/);
+    live = '';
+    commit({ 'README.md': 'five\n' });
+    result = await classify();
+    expectFlags(result, { docs_only: 'true', version_state: 'uncounted' }, 'documents with an unreadable live release, rule on');
+    assert.match(result.log, /::warning::Cannot read the live release/);
+    live = move;
+    result = await classify({ DEPLOY_ENABLED: '' });
+    assert.doesNotMatch(result.log, /::warning::/, 'deployment disabled');
+    // A failed lookup still names the change, and never fails the job.
+    result = await classify({ GH_TOKEN: '' });
+    assert.equal(result.status, 0, result.log);
+    assert.ok(result.log.includes(`::warning::App change ${a} is not live yet`), result.log);
+
+    // The check job judges the commit again.
+    const jobs = (release, state) => spawnSync(process.execPath, [
+      resolve('scripts/ci/check.mjs'), 'jobs', 'false', 'regular', 'success', 'success', 'skipped', 'success', 'success',
+      'success', release, 'skipped', 'true', 'true', 'true', 'push', '', state,
+    ], { cwd: repoDir, encoding: 'utf8' });
+    assert.equal(jobs('skipped', 'uncounted').status, 0);
+    assert.match(jobs('success', 'uncounted').stderr, /Required CI jobs/);
+    assert.match(jobs('success', 'counted').stderr, /reported version state "counted", but this commit is uncounted/);
+    assert.match(jobs('skipped', '').stderr, /reported version state ""/);
+    git('checkout', '-q', a);
+    assert.equal(jobs('success', 'counted').status, 0);
+    assert.match(jobs('skipped', 'counted').stderr, /Required CI jobs/);
+    assert.match(jobs('skipped', 'uncounted').stderr, /this commit is counted/);
+    git('checkout', '-q', 'main');
+
+    // The revert removes the rule file, and with it the package list check.
+    git('revert', '--no-edit', move);
+    expectFlags(await classify(), { docs_only: 'false', version_state: 'counted', packages_changed: 'false' }, 'revert of the move');
+    commit({ [rulePath]: '{' });
+    result = await classify();
+    assert.notEqual(result.status, 0, 'a broken rule file fails the job');
+  } finally {
+    await new Promise((done) => server.close(done));
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// Pushes that add no version run no deploy job, so the last activation can be older than
+// the 100 runs that deploy.sh reads. The live release then decides. If that can't be read
+// either, the run goes ahead, and the server refuses an older release with exit 66. These
+// cases cover that refusal:
+// - case_ordering_guard_refuses_older_and_preserves_on_failure in deploy/vps/test-activate-release.sh
+// - "order: server refuses older release (exit 66) skips cleanly with warning" in deploy/ci/test-deploy.sh
+test('deploy order holds after more than 100 runs without a deploy', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ci-deploy-order-'));
+  const bin = join(dir, 'bin');
+  mkdirSync(bin);
+  const [live, older, current] = ['a', 'b', 'c'].map((digit) => digit.repeat(40));
+  const stub = (name, body) => writeFileSync(join(bin, name), `#!/usr/bin/env bash\n${body}`, { mode: 0o755 });
+  const runLines = Array.from({ length: 100 }, (_, index) =>
+    `${1000 + index} ${String(index).padStart(40, '0')} completed 2026-12-25T00:00:00Z`).join('\n');
+  writeFileSync(join(dir, 'runs'), `100\n${runLines}\n`);
+  stub('gh', `case "$2" in
+  */workflows/77/runs*'&page=1') cat "$STUB_DIR/runs" ;;
+  */runs/900) echo 77 ;;
+  */jobs*) echo 12 ;; # Twelve jobs, none with a marker step.
+  */compare/${current}...${live}) echo behind ;;
+  */compare/${older}...${live}) echo ahead ;;
+  *) echo "unexpected request $2" >&2; exit 1 ;;
+esac
+`);
+  stub('curl', `[[ -z "\${HEALTH_DOWN:-}" ]] || exit 22
+printf '{"status":"ok","release":"${live}"}'\n`);
+  const output = join(dir, 'output');
+  const deploy = resolve('deploy/ci/deploy.sh').replaceAll('\\', '/');
+  const checkOrder = (sha, env = {}) => {
+    writeFileSync(output, '');
+    const result = spawnSync(bash, ['-c', 'PATH="$(cd "$STUB_DIR/bin" && pwd):$PATH" exec bash "$1" current', 'bash', deploy], { encoding: 'utf8', env: {
+      ...process.env, STUB_DIR: dir.replaceAll('\\', '/'),
+      DEPLOY_INSTANCE: 'dev', GITHUB_SHA: sha, GITHUB_REPOSITORY: 'octadecimal/emotiona', GITHUB_RUN_ID: '900',
+      GITHUB_OUTPUT: output.replaceAll('\\', '/'), ...env,
+    } });
+    assert.equal(result.status, 0, result.stderr);
+    return { log: result.stdout, warnings: result.stderr, output: readFileSync(output, 'utf8') };
+  };
+  try {
+    assert.equal(checkOrder(current).output, 'ok=true\n', 'a newer app change deploys');
+    const skipped = checkOrder(older);
+    assert.equal(skipped.output, '', 'an older app change never replaces the live release');
+    assert.match(skipped.log, new RegExp(`the active release ${live} is newer`));
+    const unknown = checkOrder(older, { HEALTH_DOWN: '1' });
+    assert.equal(unknown.output, 'ok=true\n', 'with no marker and no live release, only the server can refuse an older one');
+    assert.match(unknown.log, /No earlier activation found in the recent runs/);
+    assert.match(unknown.warnings, /::warning::Cannot read the release from/);
+  } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 });

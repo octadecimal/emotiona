@@ -28,6 +28,8 @@ jobs:
       release_changed: ${{ steps.changes.outputs.release_changed }}
       # The live release whose Rust checks stand in for this push's, when skipped.
       rust_reference: ${{ steps.changes.outputs.rust_reference }}
+      # off, counted or uncounted: whether this commit gets a version and a release.
+      version_state: ${{ steps.changes.outputs.version_state }}
       workspace-path: ${{ steps.workspace.outputs.path }}
       history-artifact-id: ${{ steps.history.outputs.artifact-id }}
     steps:
@@ -89,9 +91,14 @@ jobs:
                 vars.EMOTIONA_CACHE_TAILNET_AUDIENCE != '' && 'true' || 'false' }}
         run: node scripts/ci/check.mjs workspace "$DOCS_ONLY" >> "$GITHUB_OUTPUT"
       - name: Test CI change detection and required check guards
-        run: node --test scripts/ci/changes.test.mjs scripts/ci/check.test.mjs scripts/ci/watched-paths.test.mjs scripts/ci/baseline.test.mjs
+        run: node --test scripts/ci/changes.test.mjs scripts/ci/check.test.mjs scripts/ci/undeployed.test.mjs scripts/ci/watched-paths.test.mjs scripts/ci/baseline.test.mjs
       - name: Test release history and stamping offline
-        run: node --test scripts/release/history.test.ts scripts/release/stamp.test.ts
+        run: node --test scripts/release/history.test.ts scripts/release/rule.test.ts scripts/release/stamp.test.ts
+      - name: Check the runtime package list
+        if: steps.changes.outputs.packages_changed == 'true'
+        run: |
+          npm install --global corepack@0.35.0
+          node scripts/release/runtime-packages.ts check
       - name: Generate release history
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -107,7 +114,8 @@ jobs:
       - name: Summarize release history
         env:
           BUILD_KIND: ${{ github.event_name == 'pull_request' && 'preview' || 'release' }}
-        run: node scripts/release/stamp.ts summary "$RUNNER_TEMP/history.json" "$GITHUB_SHA" "$BUILD_KIND" >> "$GITHUB_STEP_SUMMARY"
+          VERSION_STATE: ${{ steps.changes.outputs.version_state }}
+        run: node scripts/release/stamp.ts summary "$RUNNER_TEMP/history.json" "$GITHUB_SHA" "$BUILD_KIND" "$VERSION_STATE" >> "$GITHUB_STEP_SUMMARY"
       - name: Upload generated history for the release job
         if: steps.changes.outputs.docs_only != 'true'
         id: history
@@ -188,6 +196,8 @@ jobs:
           use-cache: 'false'
           timeout: 20s
           retry: '1'
+      - name: Test the runtime package list with the pinned pnpm
+        run: node --test scripts/release/runtime-packages.test.ts
       - name: Run workspace checks
         shell: bash
         env:
@@ -356,6 +366,7 @@ jobs:
           DEPLOY_ENABLED: *deploy-enabled
           GH_TOKEN: ${{ github.token }}
           RUST_REFERENCE: ${{ needs.hygiene.outputs.rust_reference }}
+          VERSION_STATE: ${{ needs.hygiene.outputs.version_state }}
           DOCS_ONLY: ${{ needs.hygiene.outputs.docs_only }}
           RUST_CHANGED: ${{ needs.hygiene.outputs.rust_changed }}
           DEPLOY_CHANGED: ${{ needs.hygiene.outputs.deploy_changed }}
@@ -369,7 +380,7 @@ jobs:
           BROWSER_API: ${{ needs.browser_api.result }}
           RELEASE: ${{ needs.release.result }}
           RELEASE_STUDIO_PREVIEW: ${{ needs.release_studio_preview.result }}
-        run: node scripts/ci/check.mjs jobs "$DOCS_ONLY" "$WORKSPACE_PATH" "$HYGIENE" "$WORKSPACE" "$TRUSTED_WORKSPACE" "$BROWSER" "$DEPLOY_CHECKS" "$BROWSER_API" "$RELEASE" "$RELEASE_STUDIO_PREVIEW" "$RUST_CHANGED" "$DEPLOY_CHANGED" "$RELEASE_CHANGED" "$GITHUB_EVENT_NAME" "$RUST_REFERENCE"
+        run: node scripts/ci/check.mjs jobs "$DOCS_ONLY" "$WORKSPACE_PATH" "$HYGIENE" "$WORKSPACE" "$TRUSTED_WORKSPACE" "$BROWSER" "$DEPLOY_CHECKS" "$BROWSER_API" "$RELEASE" "$RELEASE_STUDIO_PREVIEW" "$RUST_CHANGED" "$DEPLOY_CHANGED" "$RELEASE_CHANGED" "$GITHUB_EVENT_NAME" "$RUST_REFERENCE" "$VERSION_STATE"
       - name: Require all individual browser jobs
         if: needs.hygiene.outputs.docs_only == 'false'
         shell: bash
@@ -394,11 +405,12 @@ jobs:
   # Builds the Linux x64 release archive from source, smoke-tests the extracted
   # copy and, on pushes to main, uploads it. The archive holds bin/emotiona-api,
   # release.txt and web/; see scripts/release/README.md. The dev deploy job
-  # uses needs.release.outputs.artifact-id.
+  # uses needs.release.outputs.artifact-id. A push that adds no version builds no
+  # release, so it deploys nothing.
   release:
     name: release
     needs: hygiene
-    if: ${{ !cancelled() && needs.hygiene.result == 'success' && needs.hygiene.outputs.docs_only == 'false' && (github.event_name != 'pull_request' || needs.hygiene.outputs.rust_changed != 'false' || needs.hygiene.outputs.release_changed != 'false') }}
+    if: ${{ !cancelled() && needs.hygiene.result == 'success' && needs.hygiene.outputs.docs_only == 'false' && (github.event_name != 'pull_request' && needs.hygiene.outputs.version_state != 'uncounted' || github.event_name == 'pull_request' && (needs.hygiene.outputs.rust_changed != 'false' || needs.hygiene.outputs.release_changed != 'false')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:

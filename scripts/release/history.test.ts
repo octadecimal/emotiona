@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { generateHistory } from './history.ts';
+import { rulePath } from './rule.ts';
 
 const checkout = fileURLToPath(new URL('../../', import.meta.url));
 const cli = fileURLToPath(new URL('./history.ts', import.meta.url));
@@ -411,6 +412,71 @@ test('matches all 49 independently audited mappings and the shared snapshot', as
   const snapshot = JSON.parse(readFileSync(new URL('./fixtures/release-history.json', import.meta.url), 'utf8'));
   assert.match(snapshot.runtimeDigest, /^[0-9a-f]{64}$/);
   assert.deepEqual(snapshot.entries, entries);
+});
+
+// The fixture lists every commit on main in order, as "<sha> <version> <pull request>".
+// A commit without a version, or the root's missing pull request, has "-".
+test('matches the checkpoint of every past version', async () => {
+  const recorded = readFileSync(new URL('./fixtures/versions.txt', import.meta.url), 'utf8').trim().split(/\r?\n/)
+    .map((line) => line.split(' ') as [sha: string, version: string, pr: string]);
+  const tip = recorded.at(-1)![0];
+  assert.deepEqual(recorded.map(([sha]) => sha), git(checkout, 'rev-list', '--first-parent', '--reverse', tip).split('\n'));
+  const pulls = recorded.flatMap(([sha, , pr]) => pr === '-' ? [] : [{ sha, pr: Number(pr), subjects: ['docs: original'] }]);
+  const { entries } = await generateHistory(tip, { cwd: checkout, ...api(github(pulls, 1000)) });
+  assert.deepEqual(entries.reverse().map(({ sha, version }) => [sha, version]),
+    recorded.filter(([, version]) => version !== '-').map(([sha, version]) => [sha, version]));
+});
+
+test('with the version rule on, only app changes get a version and every commit still needs its merged PR', async (t) => {
+  const { cwd, root } = fixture(t);
+  const rule = readFileSync(new URL('./fixtures/release-rule.json', import.meta.url), 'utf8');
+  const pulls: Pull[] = [];
+  const land = (subject: string, files: Record<string, string>) => {
+    const pr = pulls.length + 1;
+    for (const [path, content] of Object.entries(files)) {
+      mkdirSync(dirname(join(cwd, path)), { recursive: true });
+      writeFileSync(join(cwd, path), content);
+    }
+    git(cwd, 'add', '--all');
+    git(cwd, 'commit', '--quiet', '-m', `${subject} (#${pr})`);
+    const sha = git(cwd, 'rev-parse', 'HEAD');
+    pulls.push({ sha, pr, subjects: [subject] });
+    return sha;
+  };
+  const app = 'apps/emotiona/studio/src/main.tsx';
+  const site = 'apps/site/src/main.ts';
+  const docs = land('docs: before the move', { 'docs/a.md': 'one' });
+  const move = land('refactor: move Emotiona', { [rulePath]: rule, [app]: 'one' });
+  land('feat: add the site', { [site]: 'one' });
+  land('docs: explain', { 'docs/a.md': 'two' });
+  const fix = land('fix: repair the app', { [app]: 'two' });
+  land('test: cover the app', { 'apps/emotiona/studio/src/main.test.tsx': 'one' });
+  land('ci: change routing', { '.github/workflows/ci.yml': 'one' });
+  const mixed = land('feat!: change the site and the app', { [site]: 'two', [app]: 'three' });
+  const tip = land('feat!: change the site alone', { [site]: 'three' });
+
+  const run = (target: string, known = pulls) => generateHistory(target, { cwd, root, ...api(github(known, 100)) });
+  const versions = ({ entries }: Awaited<ReturnType<typeof run>>) => entries.map(({ sha, version }) => [sha, version]);
+  const counted = [[mixed, '1.0.0'], [fix, '0.0.3'], [move, '0.0.2'], [docs, '0.0.1'], [root, '0.0.0']];
+  assert.deepEqual(versions(await run(tip)), counted);
+  assert.deepEqual(versions(await run(mixed)), counted, 'the newest entry is the released commit');
+  for (const missing of [2, 3, 5, 6, 8]) {
+    const { sha } = pulls[missing]!;
+    await assert.rejects(run(tip, pulls.toSpliced(missing, 1)), new RegExp(`Missing merged PR mapping for ${sha}`));
+  }
+
+  // An uncounted pull request still rehearses a release with a provisional entry.
+  git(cwd, 'switch', '--quiet', '-c', 'incoming');
+  writeFileSync(join(cwd, site), 'preview');
+  git(cwd, 'commit', '--quiet', '-am', 'feat: preview');
+  const head = git(cwd, 'rev-parse', 'HEAD');
+  git(cwd, 'switch', '--quiet', 'main');
+  git(cwd, 'merge', '--quiet', '--no-ff', 'incoming', '-m', 'test merge');
+  const merge = git(cwd, 'rev-parse', 'HEAD');
+  const preview = { sha: merge, pr: 50, head, title: 'feat: preview', subjects: ['feat: preview'], commitShas: [head], merged: false as const };
+  assert.deepEqual(versions(await generateHistory(merge, {
+    cwd, root, ...api(github([...pulls, preview], 100)), preview: { pr: 50, head },
+  })), [[merge, '1.1.0'], ...counted]);
 });
 
 test('the native CLI writes JSON on stdout and rejects invalid arguments without stdout', () => {
