@@ -30,25 +30,28 @@ function setup(
     load: vi.fn().mockResolvedValue(saved),
   } as unknown as Client;
   const open = vi.fn();
+  const turn = new AbortController().signal;
   function Home() {
     return (
       <SharedCard
         client={client}
         shared={useSharedRevision(client)}
         disabled={false}
-        onOpening={vi.fn()}
+        onOpening={() => turn}
         open={open}
       />
     );
   }
   render(<Home />);
-  return { user: userEvent.setup(), open, saved, copy };
+  return { user: userEvent.setup(), open, saved, turn, copy };
 }
 
 afterEach(() => window.history.replaceState(null, "", "/"));
 
 it("names the game, revision and owner, and titles the copy after the game", async () => {
-  const { user, open, saved, copy } = setup(vi.fn().mockResolvedValue(shared));
+  const { user, open, saved, turn, copy } = setup(
+    vi.fn().mockResolvedValue(shared),
+  );
   expect(screen.getByRole("status")).toHaveTextContent(
     "Loading the shared game",
   );
@@ -58,7 +61,7 @@ it("names the game, revision and owner, and titles the copy after the game", asy
     "Revision “v2” · from studio-memberIncludes the design and artwork. Results are not included.",
   );
   await user.click(screen.getByRole("button", { name: "Copy to your games" }));
-  await waitFor(() => expect(open).toHaveBeenCalledWith(saved));
+  await waitFor(() => expect(open).toHaveBeenCalledWith(saved, turn));
   expect(copy).toHaveBeenCalledWith(
     GAME,
     REVISION,

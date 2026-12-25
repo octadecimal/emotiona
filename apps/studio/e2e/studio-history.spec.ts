@@ -364,3 +364,84 @@ test("Back keeps a name typed in the Inspector", async ({ page }) => {
   }
   await expect(name).toHaveValue("Typed name");
 });
+
+test("a slower game doesn’t replace the template chosen after it", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await startLines(page);
+  const name = title();
+  await saveDraft(page, name);
+  await clickStudioHome(page);
+  await startLines(page);
+  await renameSymbol(page, "Diamond", "Kept Diamond");
+  await page.goBack();
+  await expect(home(page)).toBeVisible();
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route("**/api/games", async (route) => {
+    const post = route.request().method() === "POST";
+    if (post && gameOperation(route.request())?.type === "versionedDraft")
+      await held;
+    await route.fallback();
+  });
+  const loaded = page.waitForResponse(
+    (response) =>
+      response.request().method() === "POST" &&
+      new URL(response.url()).pathname === "/api/games" &&
+      gameOperation(response.request())?.type === "versionedDraft",
+  );
+  await page.getByRole("button", { name: `Open ${name}`, exact: true }).click();
+  await page.getByRole("button", { name: "Start Pocket Lines" }).click();
+  const ask = page.getByRole("alertdialog");
+  await expect(ask).toBeVisible();
+  release();
+  await (await loaded).finished();
+  // The list accepts another choice once it has handled the loaded game.
+  await expect(page.locator(`button[aria-label="Open ${name}"]`)).toBeEnabled();
+  await ask.getByRole("button", { name: "Discard and open" }).click();
+  await expect(overview(page)).toBeVisible();
+  await expect(page).not.toHaveURL(/studio-draft=/u);
+});
+
+test("signing out from Home or its account page asks about a hidden draft", async ({
+  page,
+}) => {
+  const signOuts: string[] = [];
+  page.on("request", (request) => {
+    if (request.url().endsWith("/api/auth/logout"))
+      signOuts.push(request.url());
+  });
+  await page.goto("/");
+  await startLines(page);
+  await renameSymbol(page, "Diamond", "Kept Diamond");
+  await page.goBack();
+  await expect(home(page)).toBeVisible();
+  const ask = page.getByRole("alertdialog");
+  const signOut = page.getByRole("button", { name: "Sign out", exact: true });
+  await signOut.click();
+  await expect(ask).toHaveAccessibleDescription(
+    "Signing out clears unsaved changes in this tab.",
+  );
+  await ask.getByRole("button", { name: "Cancel" }).click();
+  await expect(signOut).toBeFocused();
+
+  await page.getByRole("button", { name: "Your account" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Your account" }),
+  ).toBeVisible();
+  const bar = page.locator(".studio-account-shell header").first();
+  await expect(bar.getByText("Draft · not saved")).toHaveCount(0);
+  await expect(bar.getByRole("button", { name: /Jump/u })).toHaveCount(0);
+  const menu = bar.getByRole("button", { name: /^Account menu/u });
+  await menu.click();
+  await page.getByRole("button", { name: "Sign out", exact: true }).click();
+  await ask.getByRole("button", { name: "Cancel" }).click();
+  await expect(menu).toBeFocused();
+  await page.getByRole("button", { name: "Back to Studio" }).first().click();
+  await expect(home(page)).toBeVisible();
+  await reopen(page);
+  await openSymbols(page);
+  await expect(symbol(page, "Kept Diamond")).toBeVisible();
+  expect(signOuts).toEqual([]);
+});

@@ -1,6 +1,7 @@
 import {
   act,
   cleanup,
+  fireEvent,
   render,
   screen,
   waitFor,
@@ -18,7 +19,7 @@ import type { StudioDraft } from "../model/draft";
 import type { LinesDraft } from "../model/lines-draft";
 import { orchardLines } from "../model/lines-starter";
 import type { Stage, StudioRegistry } from "../model/registry";
-import { loadOnDemandCode } from "../tour/test-helpers";
+import { launchTourFromHelp, loadOnDemandCode } from "../tour/test-helpers";
 import { StudioHost } from "./host";
 import type { PreviewHistoryProps, PreviewPersistence } from "./host";
 import { studioRegistry } from "./production";
@@ -118,7 +119,10 @@ const saved = (id: string): SavedDraft<LinesDraft> => {
 };
 const load = vi.fn<(id: string) => Promise<SavedDraft<LinesDraft>>>();
 const addCopy = (title: string) => {
-  games = [...games, entry(copyId, title)];
+  games = [
+    ...games.filter(({ gameId }) => gameId !== copyId),
+    entry(copyId, title),
+  ];
   return copyId;
 };
 const receipt = (id: string) => ({
@@ -563,9 +567,10 @@ it("drops a copy made in a game once Back shows Home", async () => {
   await click("Start 5×3 Lines");
   await editorOf("game");
   await click("Edit game");
-  const { open } = history;
+  const { open, onOpening } = history;
+  const turn = onOpening(document.body);
   await go(-1);
-  act(() => open(saved(beta)));
+  act(() => open(saved(beta), turn));
   await home();
   expectNoGameInAddress();
   await go(1);
@@ -699,3 +704,174 @@ it("keeps the draft open behind Home when a tour started there ends", async () =
   await go(2);
   expect(await editorOf("game")).toHaveTextContent("Name Edited, 1 steps");
 });
+
+const endTour = async () => {
+  await waitFor(() =>
+    expect(document.querySelector("[data-tour-sandbox]")).not.toBeNull(),
+  );
+  await user.click(screen.getAllByRole("button", { name: "End tour" })[0]!);
+};
+
+it("asks about a template chosen over a slower game, not the game", async () => {
+  show();
+  await leaveTemplateOpen("edit");
+  const finish = slowLoad();
+  await click("Open Beta");
+  await click("Start Pocket Lines");
+  const ask = await dialog();
+  await finish();
+  await user.click(
+    within(ask).getByRole("button", { name: "Discard and open" }),
+  );
+  await editorOf("game");
+  expect(params().has("studio-draft")).toBe(false);
+  expect(history.saved).toBeUndefined();
+});
+
+it.each([
+  ["a template’s question is canceled", "Start Pocket Lines"],
+  ["New game opens", "New game"],
+])("drops a slower game once %s", async (_name, button) => {
+  show();
+  await leaveTemplateOpen("edit");
+  const finish = slowLoad();
+  await click("Open Beta");
+  await click(button);
+  await user.click(await screen.findByRole("button", { name: "Cancel" }));
+  await finish();
+  await home();
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  expectNoGameInAddress();
+});
+
+it("drops a slower game once a tour has started and ended", async () => {
+  show();
+  await home();
+  const finish = slowLoad();
+  await click("Open Beta");
+  await click("Start live tour");
+  await endTour();
+  await finish();
+  await home();
+  expect(screen.queryByRole("region", { name: /editor$/u })).toBeNull();
+  expectNoGameInAddress();
+});
+
+it("drops a copy made in a game once a tour has started and ended", async () => {
+  show();
+  await click("Open Alpha");
+  await editorOf("game");
+  const turn = history.onOpening(document.body);
+  const { open } = history;
+  await launchTourFromHelp(user, /^Start live tour/u);
+  await endTour();
+  act(() => open(saved(beta), turn));
+  await editorOf("game");
+  expect(history.name).toBe("Alpha");
+});
+
+it("drops the address’s game for good once New game opens", async () => {
+  window.history.replaceState(null, "", `/?studio-draft=${alpha}`);
+  const finish = slowLoad();
+  show();
+  await waitFor(() => expect(load).toHaveBeenCalledWith(alpha));
+  await click("New game");
+  await finish();
+  await screen.findByRole("dialog", { name: "New game" });
+  await click("Cancel");
+  await home();
+  expect(screen.queryByRole("region", { name: /editor$/u })).toBeNull();
+  expectNoGameInAddress();
+});
+
+it("closes the question when the open game finishes closing", async () => {
+  show();
+  await click("Open Alpha");
+  await editorOf("game");
+  await click("Edit game");
+  const { close } = history;
+  await click(/Studio home/u);
+  await dialog();
+  act(() => close());
+  await home();
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  expectNoGameInAddress();
+  await click("Open Beta");
+  await editorOf("game");
+  expect(history.name).toBe("Beta");
+});
+
+it("closes Home’s question when the draft behind it finishes closing", async () => {
+  window.history.pushState(null, "", "/");
+  show();
+  await click("Start 5×3 Lines");
+  await editorOf("game");
+  firstSave();
+  await click("Edit game");
+  const { close } = history;
+  await go(-1);
+  await click("Open Beta");
+  await dialog();
+  act(() => close());
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  await home();
+  await click("Open Beta");
+  await editorOf("game");
+  expect(history.name).toBe("Beta");
+});
+
+it("keeps a tour running when the game under it finishes closing", async () => {
+  show();
+  await click("Open Alpha");
+  await editorOf("game");
+  const { close } = history;
+  await launchTourFromHelp(user, /^Start live tour/u);
+  await waitFor(() =>
+    expect(document.querySelector("[data-tour-sandbox]")).not.toBeNull(),
+  );
+  load.mockClear();
+  act(() => close());
+  expect(document.querySelector("[data-tour-sandbox]")).not.toBeNull();
+  await endTour();
+  await home();
+  expectNoGameInAddress();
+  expect(load).not.toHaveBeenCalled();
+});
+
+// Safari doesn't focus a button when it is clicked, and neither does this.
+const press = async (name: string | RegExp) =>
+  fireEvent.click(await screen.findByRole("button", { name }));
+
+it.each([
+  ["Open Beta", "Open Beta"],
+  ["Start Pocket Lines", "Start Pocket Lines"],
+  ["Quick start", "Quick start"],
+  ["Duplicate and open Old", "Actions for Old"],
+  ["Copy to your games", "Copy to your games"],
+])(
+  "returns focus after %s without relying on click focus",
+  async (choice, used) => {
+    games.push(entry(copyId.replaceAll("4", "7"), "Old", true));
+    window.history.replaceState(
+      null,
+      "",
+      `/?studio-share=${beta}&revision=${revision}`,
+    );
+    show();
+    await leaveTemplateOpen("edit");
+    if (used === "Actions for Old") {
+      await press(/^Archived/u);
+      await press(used);
+    }
+    const button = await screen.findByRole("button", { name: choice });
+    await waitFor(() => expect(button).toBeEnabled());
+    act(() => (document.activeElement as HTMLElement).blur());
+    fireEvent.click(button);
+    fireEvent.click(
+      within(await dialog()).getByRole("button", { name: "Cancel" }),
+    );
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: used })).toHaveFocus(),
+    );
+  },
+);

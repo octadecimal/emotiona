@@ -127,6 +127,12 @@ export interface ArchivedDraftInfo {
   readonly hasStudioDraft: boolean;
 }
 
+/**
+ * The member chose a game to open. Runs before the game is requested, with the
+ * button they used. The signal aborts once they choose something else.
+ */
+export type BeginOpening = (trigger: HTMLElement) => AbortSignal;
+
 export interface PreviewPersistence<Draft> {
   load: (id: string, signal: AbortSignal) => Promise<SavedDraft<Draft>>;
   accessDenied: (error: unknown) => boolean;
@@ -135,12 +141,15 @@ export interface PreviewPersistence<Draft> {
   runDraftIdentity?: (draft: Draft) => Promise<RunDraftIdentity | null>;
   linkRuns?: LinkRuns;
   Chooser: ComponentType<{
-    /** The member chose a game to open. Runs before the game is requested. */
-    onOpening: () => void;
+    onOpening: BeginOpening;
     /** Returns to the draft open behind Home if it is this saved game. */
-    returnToOpen?: (gameId: string, title: string) => boolean;
+    returnToOpen?: (
+      gameId: string,
+      title: string,
+      turn: AbortSignal,
+    ) => boolean;
     /** Opens a loaded game, or asks first if that would drop edits. */
-    open: (saved: SavedDraft<Draft>) => void;
+    open: (saved: SavedDraft<Draft>, turn: AbortSignal) => void;
     archivedDeepLink?: ArchivedDraftInfo | null;
     onClearArchivedDeepLink?: () => void;
     onActiveCount?: (count: number) => void;
@@ -153,9 +162,8 @@ export interface PreviewHistoryProps<Draft> {
   saved: SavedDraft<Draft> | undefined;
   name: string;
   attach: (saved: SavedDraft<Draft>) => void;
-  /** The member chose a game to open. Runs before the game is requested. */
-  onOpening: () => void;
-  open: (saved: SavedDraft<Draft>) => void;
+  onOpening: BeginOpening;
+  open: (saved: SavedDraft<Draft>, turn: AbortSignal) => void;
   close: () => void;
 }
 
@@ -212,13 +220,12 @@ function focusedElement(): HTMLElement | null {
     : null;
 }
 
-/** The button that chose a game. A menu closes, so use the one that opened it. */
-function pressedButton(): HTMLElement | null {
-  const focused = focusedElement();
-  const menu = focused?.closest('[role="dialog"][id]');
+/** Where focus returns. A menu closes, so use the button that opened it. */
+function lastingTrigger(trigger: HTMLElement): HTMLElement | null {
+  const menu = trigger.closest('[role="dialog"][id]');
   return menu
     ? document.querySelector<HTMLElement>(`[aria-controls="${menu.id}"]`)
-    : focused;
+    : trigger;
 }
 
 /** Writes an open draft's stage to the current entry, or Home without one. */
@@ -279,7 +286,9 @@ export function StudioHost<Draft>({
   viewer: string;
   entryPath?: string;
   directPath?: string;
-  chooserAccount?: ReactNode;
+  chooserAccount?: (
+    requestSignOut: (trigger: HTMLElement) => void,
+  ) => ReactNode;
   shellAccount?: ShellAccountActions;
   releaseVersion?: ReactNode;
   renderReleaseUpdate?: (safe: boolean) => ReactNode;
@@ -289,10 +298,14 @@ export function StudioHost<Draft>({
   renderCovered?: (
     game?: AccountGameContext,
     requestWelcome?: () => void,
+    requestSignOut?: (trigger?: HTMLElement | null) => void,
   ) => ReactNode;
 }) {
   useSyncMotionAttribute();
   const key = `emotiona:studio-preview:${viewer}`;
+  // Studio moves to its own path, but entries at the path it opened on, or at
+  // the one an account page returns to, are still its own.
+  const [ownPaths] = useState(() => ["/", entryPath, directPath]);
   const sourceKey = `${key}:source`;
   const nameKey = `${key}:name`;
   const available = availableStages(registry);
@@ -363,7 +376,11 @@ export function StudioHost<Draft>({
     null,
   );
   const [loadingSaved, setLoadingSaved] = useState(false);
+  // Set while Home loads the game its address names.
   const addressLoad = useRef<AbortController | null>(null);
+  // The member's latest choice of where to go. Each one ends the one before, so
+  // a game that loads later, or a question about edits, is dropped with it.
+  const turn = useRef(new AbortController());
   // Counts Back and Forward between Home entries.
   const [homeMoves, setHomeMoves] = useState(0);
   const choiceHeading = useRef<HTMLHeadingElement>(null);
@@ -395,24 +412,34 @@ export function StudioHost<Draft>({
 
   const cancelTourRequest = useCallback(() => requestTour(null), [requestTour]);
 
-  const view = useRef({ surface, draftId, homeMoves });
+  const nextTurn = useCallback(() => {
+    turn.current.abort();
+    turn.current = new AbortController();
+    addressLoad.current = null;
+    setLoadingSaved(false);
+    requestTour(null);
+    setConfirmExit(false);
+    setReplacing(null);
+    return turn.current;
+  }, [requestTour]);
+
+  /** Starts a turn on this screen. It wins over a game the address still loads. */
+  const choose = useCallback(() => {
+    if (addressLoad.current) writeRoute();
+    return nextTurn().signal;
+  }, [nextTurn]);
+
+  // What is on screen now, for callbacks that finish after a later render.
+  const view = useRef({ surface, opened });
   useLayoutEffect(() => {
-    view.current = { surface, draftId, homeMoves };
-  }, [surface, draftId, homeMoves]);
-  /** False in a callback from a view the member has since left. */
-  function viewIsCurrent() {
-    const now = view.current;
-    return (
-      now.surface === surface &&
-      now.draftId === draftId &&
-      now.homeMoves === homeMoves
-    );
-  }
+    view.current = { surface, opened };
+  }, [surface, opened]);
 
   /** Asks first if the open draft has edits that `open` would drop. */
   function replaceDraft(open: () => void) {
-    opened?.draft.finishEdit();
-    if (opened && (opened.draft.dirty.get() || opened.draft.pending.get()))
+    const draft = view.current.opened?.draft;
+    draft?.finishEdit();
+    if (draft && (draft.dirty.get() || draft.pending.get()))
       setReplacing({ open });
     else open();
   }
@@ -432,7 +459,6 @@ export function StudioHost<Draft>({
       readStage(savedPosition(stageKey(source))),
     );
     if (!requested) return;
-    requestTour(null);
     const next = openDraft(registry, source, requested);
     const stored = savedPosition(`${key}:selection:${saved.id}`);
     if (stored) {
@@ -442,22 +468,21 @@ export function StudioHost<Draft>({
     replaceDraft(() => {
       writeRoute({ stage: requested, draftId: next.id, savedId: saved.id });
       setOpened({ ...next, saved });
-      setNewGame(null);
       setSourceError("");
       setArchivedLink(null);
       setSurface("draft");
     });
   }
 
-  /** Opens a game that was loaded for this view, unless the member moved on. */
-  function openLoaded(saved: SavedDraft<Draft>) {
-    if (viewIsCurrent()) openSaved(saved);
+  /** Opens a loaded game, unless the member has since chosen something else. */
+  function openLoaded(saved: SavedDraft<Draft>, chosen: AbortSignal) {
+    if (!chosen.aborted) openSaved(saved);
   }
 
   /** Shows the draft left open behind Home again. Nothing loads. */
   function returnToDraft(title?: string) {
     if (!opened || !stage) return;
-    requestTour(null);
+    choose();
     writeRoute({ stage, draftId: opened.id, savedId }, "pushState");
     setSourceError("");
     // Home may have renamed the game while its draft was open.
@@ -470,12 +495,9 @@ export function StudioHost<Draft>({
     setSurface("draft");
   }
 
-  function onOpening() {
-    cancelTourRequest();
-    // The member's choice wins over the game in the address.
-    addressLoad.current?.abort();
-    setLoadingSaved(false);
-    replaceTrigger.current = pressedButton();
+  function onOpening(trigger: HTMLElement) {
+    replaceTrigger.current = lastingTrigger(trigger);
+    return choose();
   }
 
   const restoreSaved = useEffectEvent(openSaved);
@@ -484,25 +506,26 @@ export function StudioHost<Draft>({
       !persistence ||
       surface !== "chooser" ||
       draftOpen ||
-      ![entryPath, directPath].includes(window.location.pathname)
+      !ownPaths.includes(window.location.pathname)
     )
       return;
     const search = new URLSearchParams(window.location.search);
     const id = search.get(savedKey);
     const requested = readStage(search.get(routeKey));
     if (!id) return;
-    const abort = new AbortController();
-    addressLoad.current = abort;
+    const load = nextTurn();
+    addressLoad.current = load;
     setLoadingSaved(true);
-    void persistence.load(id, abort.signal).then(
+    void persistence.load(id, load.signal).then(
       (saved) => {
-        if (!abort.signal.aborted) {
-          setLoadingSaved(false);
-          restoreSaved(saved, requested);
-        }
+        if (load.signal.aborted) return;
+        addressLoad.current = null;
+        setLoadingSaved(false);
+        restoreSaved(saved, requested);
       },
       (error: unknown) => {
-        if (abort.signal.aborted) return;
+        if (load.signal.aborted) return;
+        addressLoad.current = null;
         setLoadingSaved(false);
         const archived = persistence.archived?.(error) ?? null;
         if (archived) {
@@ -531,10 +554,10 @@ export function StudioHost<Draft>({
       },
     );
     return () => {
-      abort.abort();
+      load.abort();
       setLoadingSaved(false);
     };
-  }, [persistence, entryPath, directPath, surface, draftOpen, homeMoves]);
+  }, [persistence, ownPaths, surface, draftOpen, homeMoves, nextTurn]);
 
   useEffect(() => {
     if (!savedId || !opened) return;
@@ -554,7 +577,7 @@ export function StudioHost<Draft>({
     if (restore && surface !== "tour") {
       pendingRestoreRef.current = null;
       window.scrollTo(0, restore.scrollY);
-      restore.focus?.focus({ preventScroll: true });
+      (restore.focus ?? choiceHeading.current)?.focus({ preventScroll: true });
       return;
     }
     if (surface === "draft" && window.scrollY > 0) window.scrollTo(0, 0);
@@ -694,6 +717,8 @@ export function StudioHost<Draft>({
         setActiveTour({ ...activeTour, launchId });
         return;
       }
+      // The game Home's address names still loads once the tour ends.
+      nextTurn();
       const request = {
         launchId,
         scrollY: window.scrollY,
@@ -705,7 +730,16 @@ export function StudioHost<Draft>({
         openTour(request, Controller);
       else requestTour(request);
     },
-    [activeTour, available, opened, registry, requestTour, surface, viewer],
+    [
+      activeTour,
+      available,
+      nextTurn,
+      opened,
+      registry,
+      requestTour,
+      surface,
+      viewer,
+    ],
   );
 
   const finishTourRequest = useEffectEvent(
@@ -763,6 +797,7 @@ export function StudioHost<Draft>({
       return;
     }
     routePosition = position ?? 0;
+    nextTurn();
     const url = new URL(window.location.href);
     const historyDraftId =
       typeof historyState === "object" &&
@@ -772,8 +807,6 @@ export function StudioHost<Draft>({
         : undefined;
     const requested = readStage(url.searchParams.get(routeKey));
     const entryGame = persistence && url.searchParams.get(savedKey);
-    setConfirmExit(false);
-    setReplacing(null);
     setNewGame(null);
     opened?.draft.finishEdit();
     // A reload gives the draft a new ID, so its older entries match by game.
@@ -784,14 +817,12 @@ export function StudioHost<Draft>({
         : savedId && entryGame === savedId)
     ) {
       setOpened({ ...opened, requested: requested ?? opened.requested });
-      if (surface !== "draft") requestTour(null);
       setSurface("draft");
       return;
     }
-    requestTour(null);
     setArchivedLink(null);
     setHomeMoves((moves) => moves + 1);
-    const ownPath = [entryPath, directPath].includes(url.pathname);
+    const ownPath = ownPaths.includes(url.pathname);
     if (!opened && entryGame && ownPath) {
       // Home loads the game this entry names.
       setSourceError("");
@@ -816,11 +847,7 @@ export function StudioHost<Draft>({
     return () => window.removeEventListener("popstate", onPop);
   }, [canEnter, draftId]);
 
-  function start(
-    source: StudioSource,
-    reopen = false,
-    trigger = focusedElement(),
-  ) {
+  function start(source: StudioSource, trigger: HTMLElement, reopen = false) {
     const requested = landingStage(
       available,
       source.kind,
@@ -828,7 +855,7 @@ export function StudioHost<Draft>({
       reopen ? readStage(preference(stageKey(source))) : undefined,
     );
     if (!requested) return;
-    requestTour(null);
+    choose();
     try {
       const next = openDraft(registry, source, requested);
       replaceTrigger.current = trigger;
@@ -851,20 +878,27 @@ export function StudioHost<Draft>({
   }
 
   function exit() {
+    choose();
     writeRoute();
-    setConfirmExit(false);
     setSurface("chooser");
     setSourceError("");
     setOpened(null);
   }
 
   function requestExit(trigger?: HTMLButtonElement) {
-    requestTour(null);
+    choose();
     opened?.draft.finishEdit();
     if (opened && (opened.draft.dirty.get() || opened.draft.pending.get())) {
       exitTrigger.current = trigger ?? null;
       setConfirmExit(true);
     } else exit();
+  }
+
+  /** Signs out from Home. The shell hidden behind it asks if it has edits. */
+  function requestSignOut(trigger?: HTMLElement | null) {
+    choose();
+    if (draftShellRef.current) draftShellRef.current.requestSignOut(trigger);
+    else shellAccount?.onSignOut();
   }
 
   const unsavedBehind = opened && !opened.saved ? opened.source : undefined;
@@ -884,6 +918,10 @@ export function StudioHost<Draft>({
     startingSources[0];
   const showDraft = surface === "draft";
   const showTour = surface === "tour" && activeTour !== null;
+  // Home and a tour started there hide the draft, so an account page over them
+  // says nothing about it.
+  const draftIsContext =
+    showDraft || (showTour && activeTour.priorSurface === "draft");
   const requestWelcomeFromAccount = showTour
     ? returnToWelcomeFromTour
     : showDraft
@@ -944,7 +982,9 @@ export function StudioHost<Draft>({
   return (
     <TourHostContext.Provider value={tourHostValue}>
       {renderReleaseUpdate?.(previewRefreshSafe)}
-      {covered && !opened && !showTour && renderCovered?.()}
+      {covered &&
+        surface === "chooser" &&
+        renderCovered?.(undefined, undefined, requestSignOut)}
       {tourRequest && (
         <p className="studio-preview-sr-only" role="status">
           Loading the tour…
@@ -971,10 +1011,11 @@ export function StudioHost<Draft>({
                   source={opened.source}
                   stage={stage}
                   visible={showDraft && !covered}
-                  {...(renderCovered && {
-                    renderCovered: (game) =>
-                      renderCovered(game, requestWelcomeFromAccount),
-                  })}
+                  {...(renderCovered &&
+                    draftIsContext && {
+                      renderCovered: (game) =>
+                        renderCovered(game, requestWelcomeFromAccount),
+                    })}
                   onOpenPlaytest={cancelTourRequest}
                   onStage={(requested) => {
                     if (requested === stage) return;
@@ -1012,11 +1053,29 @@ export function StudioHost<Draft>({
                         close={() => {
                           // Another draft may have opened while this one was
                           // archived or deleted.
-                          if (view.current.draftId !== opened.id) return;
-                          requestTour(null);
-                          writeRoute();
+                          const now = view.current;
+                          if (now.opened?.id !== opened.id) return;
                           setOpened(null);
-                          setSurface("chooser");
+                          setConfirmExit(false);
+                          setReplacing(null);
+                          if (now.surface === "chooser") return;
+                          writeRoute();
+                          if (now.surface === "draft") {
+                            nextTurn();
+                            setSurface("chooser");
+                            return;
+                          }
+                          // The tour goes on, and ends on Home.
+                          setActiveTour((tour) =>
+                            tour?.priorSurface === "draft"
+                              ? {
+                                  ...tour,
+                                  priorSurface: "chooser",
+                                  priorScrollY: 0,
+                                  priorFocus: null,
+                                }
+                              : tour,
+                          );
                         }}
                       />
                     )
@@ -1077,7 +1136,7 @@ export function StudioHost<Draft>({
 
       {/* Home hides the draft, so ask from outside it. */}
       <ConfirmDialog
-        open={replacing !== null}
+        open={replacing !== null && !covered}
         title={discardTitle}
         description="Opening another game clears unsaved changes in this tab."
         confirmLabel="Discard and open"
@@ -1127,7 +1186,7 @@ export function StudioHost<Draft>({
                 source={activeTour.opened.source}
                 stage={tourStage}
                 visible={!covered}
-                {...(!opened &&
+                {...(!(opened && draftIsContext) &&
                   renderCovered && {
                     renderCovered: (game) =>
                       renderCovered(game, returnToWelcomeFromTour),
@@ -1212,7 +1271,7 @@ export function StudioHost<Draft>({
               {(releaseVersion || chooserAccount) && (
                 <nav className="account-nav" aria-label="Account">
                   {releaseVersion}
-                  {chooserAccount}
+                  {chooserAccount?.(requestSignOut)}
                 </nav>
               )}
             </div>
@@ -1244,10 +1303,10 @@ export function StudioHost<Draft>({
                   type="button"
                   onClick={(event) => {
                     if (newGameChoices.length === 1) {
-                      start(newGameSource);
+                      start(newGameSource, event.currentTarget);
                       return;
                     }
-                    cancelTourRequest();
+                    choose();
                     setNewGame(event.currentTarget);
                   }}
                 >
@@ -1267,8 +1326,12 @@ export function StudioHost<Draft>({
                 >
                   <SavedChooser
                     onOpening={onOpening}
-                    returnToOpen={(gameId, title) => {
-                      if (gameId !== savedId || !viewIsCurrent()) return false;
+                    returnToOpen={(gameId, title, chosen) => {
+                      if (
+                        chosen.aborted ||
+                        view.current.opened?.saved?.id !== gameId
+                      )
+                        return false;
                       returnToDraft(title);
                       return true;
                     }}
@@ -1287,7 +1350,7 @@ export function StudioHost<Draft>({
                   busy={liveTourLoading}
                   onTour={(launcher) => startTour("quick", launcher)}
                   quickStart={quickStart}
-                  onStart={(source) => start(source)}
+                  onStart={start}
                 />
               )}
             </div>
@@ -1295,8 +1358,10 @@ export function StudioHost<Draft>({
               <button
                 className="button studio-home-reopen"
                 type="button"
-                onClick={() =>
-                  unsavedBehind ? returnToDraft() : start(recent, true)
+                onClick={(event) =>
+                  unsavedBehind
+                    ? returnToDraft()
+                    : start(recent, event.currentTarget, true)
                 }
               >
                 <ReturnIcon /> Reopen draft
@@ -1305,7 +1370,7 @@ export function StudioHost<Draft>({
             {startingSources.length > 1 && (
               <HomeTemplates
                 sources={startingSources}
-                onStart={(source) => start(source)}
+                onStart={start}
                 persistent={Boolean(persistence)}
               />
             )}
@@ -1414,7 +1479,7 @@ export function StudioHost<Draft>({
               onCancel={() => setNewGame(null)}
               onCreate={(source, name) => {
                 setNewGame(null);
-                start({ ...source, name }, false, newGame);
+                start({ ...source, name }, newGame);
               }}
             />
           )}

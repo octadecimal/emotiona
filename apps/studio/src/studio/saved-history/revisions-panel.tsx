@@ -112,7 +112,7 @@ export function RevisionList({
   /** The open row's comparison. */
   comparison: ReactNode;
   onCompare: (id: string) => void;
-  onFork: (revision: Revision) => void;
+  onFork: (revision: Revision, trigger: HTMLElement) => void;
 }) {
   if (!revisions.length)
     return (
@@ -170,7 +170,7 @@ export function RevisionList({
                     type="button"
                     className="button button-secondary"
                     disabled={forkDisabled}
-                    onClick={() => onFork(revision)}
+                    onClick={(event) => onFork(revision, event.currentTarget)}
                   >
                     Fork revision
                   </button>

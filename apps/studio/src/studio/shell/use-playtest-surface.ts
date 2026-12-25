@@ -11,6 +11,8 @@ import type { Dispatch, SetStateAction } from "react";
 export interface StudioShellHandle {
   readonly holdsPendingSheet: () => boolean;
   readonly openPlaytest: (options?: PlaytestLaunchOptions) => void;
+  /** Signs out, or asks first if the draft has edits. */
+  readonly requestSignOut: (returnFocus?: HTMLElement | null) => void;
 }
 
 interface PlaytestState {
