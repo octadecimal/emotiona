@@ -3659,6 +3659,85 @@ describe("Home for new and returning designers", () => {
     expect(precedes(templates(), library())).toBe(true);
   });
 
+  it("keeps the empty order through a failed refresh and recovers", async () => {
+    const user = userEvent.setup();
+    const server = createMockGamesServer([
+      withoutStudioDraft(GAME_3, "Old Archive", {
+        archivedAt: 1_700_000_500,
+      }),
+    ]);
+    // Confirmed empty at first, so the refresh after the restore is what fails.
+    let lists = 0;
+    server.setIntercept((op) => {
+      if (op.type !== "list") return undefined;
+      lists += 1;
+      return lists === 1
+        ? Response.json({
+            games: [],
+            next: null,
+            counts: { active: 0, archived: 0 },
+          })
+        : failedList();
+    });
+    window.history.replaceState(null, "", `/?studio-draft=${GAME_3}`);
+    renderHome();
+    await screen.findByText(/^No saved games yet\./u);
+    const card = await screen.findByRole("region", {
+      name: "Archived saved game",
+    });
+    await user.click(within(card).getByRole("button", { name: "Restore" }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Your saved games didn’t load");
+    expect(precedes(alert, templates())).toBe(true);
+    expect(precedes(templates(), library())).toBe(true);
+    expect(screen.queryByLabelText("Search saved games")).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Active/u })).toBeNull();
+    expect(screen.queryByText(/saved games\.$|archived games\.$/u)).toBeNull();
+
+    server.setIntercept(undefined);
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    expect(
+      await screen.findByRole("button", { name: /^Active\s*1$/u }),
+    ).toBeVisible();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expectSavedGamesFirst();
+  });
+
+  it("forgets the last count when the last game is deleted outside Home", async () => {
+    const user = userEvent.setup();
+    const server = createMockGamesServer([makeGame(GAME_1, "Orchard")]);
+    renderHome();
+    await user.click(
+      await screen.findByRole("button", { name: "Open Orchard" }),
+    );
+    const home = await screen.findByRole("button", { name: /Studio home/u });
+
+    server.games.delete(GAME_1);
+    const list = deferred<Response>();
+    server.setIntercept((op) =>
+      op.type === "list" ? list.promise : undefined,
+    );
+    await user.click(home);
+    await screen.findByText("Loading saved games…");
+    expect(screen.queryByText(/^1 game /u)).toBeNull();
+
+    const newGame = screen.getByRole("button", { name: "New game" });
+    newGame.focus();
+    await act(async () => {
+      list.settle(
+        Response.json({
+          games: [],
+          next: null,
+          counts: { active: 0, archived: 0 },
+        }),
+      );
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(await screen.findByText(/^No saved games yet\./u)).toBeVisible();
+    expect(newGame).toHaveFocus();
+  });
+
   it("orders the heading by what each width shows", async () => {
     vi.stubGlobal("matchMedia", (query: string) => ({
       matches: query === "(max-width: 760px)",

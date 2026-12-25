@@ -44,7 +44,7 @@ import type { GameCounts } from "../games/client";
 import { PreviewViewer } from "../stage-kit/viewer";
 import { onDemand, preloadWhenIdle } from "./on-demand";
 import type { AccountGameContext } from "./account-top-bar";
-import { HomeTourCard, HomeTemplates, useHomePhone } from "./home";
+import { HomeHeading, HomeTourCard, HomeTemplates } from "./home";
 import { NewGameDialog } from "./new-game";
 import { StudioShell } from "./shell";
 import { pendingTourBlockedMessage } from "./shell/actions";
@@ -388,16 +388,6 @@ export function StudioHost<Draft>({
   const choiceHeading = useRef<HTMLHeadingElement>(null);
   const [gameCounts, setGameCounts] = useState<GameCounts | null>(null);
   const gameTotal = useRef(0);
-  // The last game can only leave from this list or its game, so hand focus to
-  // the heading once the confirmation that removed it has closed.
-  const onCounts = useCallback((counts: GameCounts) => {
-    const total = counts.active + counts.archived;
-    if (gameTotal.current > 0 && total === 0)
-      window.setTimeout(() => choiceHeading.current?.focus());
-    gameTotal.current = total;
-    setGameCounts(counts);
-  }, []);
-  const phone = useHomePhone();
   const stage = opened
     ? landingStage(available, opened.source.kind, opened.requested)
     : undefined;
@@ -445,6 +435,23 @@ export function StudioHost<Draft>({
   useLayoutEffect(() => {
     view.current = { surface, opened };
   }, [surface, opened]);
+
+  // The last game can leave from Home's list, so hand focus to the heading once
+  // the confirmation that removed it has closed.
+  const onCounts = useCallback((counts: GameCounts) => {
+    const total = counts.active + counts.archived;
+    if (gameTotal.current > 0 && total === 0)
+      window.setTimeout(() => {
+        if (view.current.surface === "chooser") choiceHeading.current?.focus();
+      });
+    gameTotal.current = total;
+    setGameCounts((previous) =>
+      previous?.active === counts.active &&
+      previous.archived === counts.archived
+        ? previous
+        : counts,
+    );
+  }, []);
 
   /** Asks first if the open draft has edits that `open` would drop. */
   function replaceDraft(open: () => void) {
@@ -955,11 +962,14 @@ export function StudioHost<Draft>({
   const liveTourLoading = tourRequest?.launchId === "quick";
   const emptyLibrary =
     gameCounts !== null && gameCounts.active + gameCounts.archived === 0;
-  // A new list reads its counts again, so never promise an empty one from the
-  // last visit.
+  // Home stays mounted under a tour started from it. Each new list reads its
+  // counts again, so nothing from the last visit is shown or compared.
   const chooserShown =
     surface === "chooser" || activeTour?.priorSurface === "chooser";
-  if (!chooserShown && emptyLibrary) setGameCounts(null);
+  if (!chooserShown && gameCounts !== null) setGameCounts(null);
+  useLayoutEffect(() => {
+    if (!chooserShown) gameTotal.current = 0;
+  }, [chooserShown]);
   const SavedChooser = persistence?.Chooser;
   const SavedHistory = persistence?.History;
   const previewRefreshSafe = surface === "chooser" && !opened && !loadingSaved;
@@ -1072,11 +1082,6 @@ export function StudioHost<Draft>({
       {newGameChoices.length > 1 ? "New game" : newGameSource.label}
     </button>
   );
-  // Tab follows the page, so phones order the elements themselves.
-  const homeHeading = phone
-    ? [title, newButton, subtitle, reopen]
-    : [title, subtitle, reopen, newButton];
-
   return (
     <TourHostContext.Provider value={tourHostValue}>
       {renderReleaseUpdate?.(previewRefreshSafe)}
@@ -1356,7 +1361,7 @@ export function StudioHost<Draft>({
 
       {/* Keep the loaded list and its height so returning never waits for a
           second saved-games request or scrolls again after user input. */}
-      {(surface === "chooser" || activeTour?.priorSurface === "chooser") && (
+      {chooserShown && (
         <div
           className="studio-welcome-shell"
           hidden={showTour}
@@ -1377,7 +1382,12 @@ export function StudioHost<Draft>({
             <ConnectionStrip hostClassName="studio-container" />
           )}
           <main className="studio-preview studio-home studio-home-container">
-            <div className="studio-home-heading">{homeHeading}</div>
+            <HomeHeading
+              title={title}
+              subtitle={subtitle}
+              reopen={reopen}
+              newButton={newButton}
+            />
             {sourceError && <ErrorState title={sourceError} />}
             {SavedChooser ? (
               <SavedChooser

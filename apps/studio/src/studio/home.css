@@ -440,6 +440,11 @@
 }
 
 /* Placeholders stand at the height of the rows they become. */
+/* Two rows and their borders, held before the placeholders are painted. */
+.studio-home .studio-saved-empty.ui-skeleton-group {
+  min-height: 114px;
+}
+
 .studio-home .studio-saved-empty .ui-skeleton-row {
   min-height: 56px;
   padding-inline: 16px;
@@ -953,6 +958,8 @@
     position: absolute;
     inset-inline: 52px 50px;
     inset-block-end: 10px;
+    overflow: hidden;
+    text-overflow: ellipsis;
     white-space: nowrap;
   }
 
@@ -969,8 +976,9 @@
     visibility: hidden;
   }
 
+  /* The chip keeps to the name's line; the line under it runs beneath. */
   .studio-home-game-status {
-    grid-area: 1 / 2 / span 2;
+    grid-area: 1 / 2;
     align-self: center;
     min-width: 74px;
     text-align: right;
@@ -1004,11 +1012,6 @@
 }
 
 @media (max-width: 355px) {
-  /* Too narrow to share the progress line, so the chip keeps to the name's. */
-  .studio-home-game-row[data-has-draft="true"] .studio-home-game-status {
-    grid-area: 1 / 2;
-  }
-
   .studio-home-template[data-preview] {
     grid-template-columns: 50px minmax(0, 1fr);
     column-gap: 4px;

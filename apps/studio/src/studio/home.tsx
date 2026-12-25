@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from "react";
+import { useSyncExternalStore, type ReactNode } from "react";
 import { SkylineArt } from "../skyline-art";
 import type { StudioSource } from "../model/registry";
 import { StrokeIcon } from "../stage-kit/icons";
@@ -15,10 +15,27 @@ function watchHomePhone(changed: () => void) {
   return () => media?.removeEventListener?.("change", changed);
 }
 
-export function useHomePhone() {
+function useHomePhone() {
   return useSyncExternalStore(
     watchHomePhone,
     () => window.matchMedia?.(homePhoneQuery).matches ?? false,
+  );
+}
+
+/** Tab follows the page, so phones order the elements themselves. */
+export function HomeHeading({
+  title,
+  subtitle,
+  reopen,
+  newButton,
+}: Readonly<Record<"title" | "subtitle" | "reopen" | "newButton", ReactNode>>) {
+  const phone = useHomePhone();
+  return (
+    <div className="studio-home-heading">
+      {phone
+        ? [title, newButton, subtitle, reopen]
+        : [title, subtitle, reopen, newButton]}
+    </div>
   );
 }
 
