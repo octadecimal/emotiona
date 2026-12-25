@@ -594,19 +594,27 @@ test("sends a feasibility check only when asked and drops it on leaving Targets"
 test("fits the header status beside the actions at every width", async ({
   page,
 }, testInfo) => {
-  test.skip(testInfo.project.name !== "desktop", "sets its own widths");
   // The longest chips are "Feasibility not checked" and "Feasibility out of date".
   await choosePreview(page, "Quick start");
-  for (const [width, height] of [
-    [1440, 900],
-    [1280, 720],
-    [1024, 768],
-    [390, 844],
-  ] as const) {
+  // Each project covers the widths its browser stands for.
+  const sizes =
+    testInfo.project.name === "narrow-phone"
+      ? ([
+          [320, 640],
+          [390, 844],
+        ] as const)
+      : ([
+          [1440, 900],
+          [1280, 720],
+          [1024, 768],
+          [390, 844],
+        ] as const);
+  for (const [width, height] of sizes) {
     await page.setViewportSize({ width, height });
     for (const section of ["Payout mix", "Feature contributions"]) {
       await openSection(page, section);
       await expect(headerStatus(page)).toHaveCount(1);
+      await expect(headerStatus(page)).toBeInViewport();
       const title = await page
         .getByRole("heading", { name: section, level: 1 })
         .boundingBox();
