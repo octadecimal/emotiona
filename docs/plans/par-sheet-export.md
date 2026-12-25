@@ -4,15 +4,15 @@
 
 Completed on Dec 18, 2026. Built on the merged `Evaluator 8` (`emotiona-composed-math`) foundation to deliver deterministic, human-readable PAR sheets in Markdown, CSV, and print-ready HTML/PDF for any Emotiona game draft, retained Generation run, or exported consumer archive. All four slices merged on Dec 18, 2026 (#359, #373, #383, and #393).
 
-[Planning index](../plans.md) · [Studio export and verification](studio-export.md) · [Per-mode overrides and composable Free Spins × Grid Effects](composable-modes-and-effects.md) · [Mathematics and execution](../studio-design/math.md)
+[Planning index](../plans.md) · [Studio export and verification](studio-export.md) · [Per-mode overrides and composable Free Spins × Grid Effects](composable-modes-and-effects.md) · [Mathematics and execution](../emotiona/studio-design/math.md)
 
 **Goal** Designers, studios, clients, and compliance reviewers can inspect a complete, mathematically authoritative PAR sheet inside Studio Export and export deterministic **Markdown (`.md`)**, **CSV (`.csv`)**, and **print-ready HTML (`.html`) / Print-to-PDF** documents for both unverified math drafts and verified Generation runs across all evaluators (`v1`, `v3`–`v8`).
 
 ## Why
 
-1. **Consumer archives are machine-only:** [crates/emotiona-export](../../crates/emotiona-export/src/lib.rs) produces verified USTAR `.tar` bundles for downstream runtimes, and `examples/inspect.rs` prints only basic totals. Reviewers and clients have no human-readable math specification showing reels, paytables, feature rules, tail odds, and RTP attribution in one authoritative document.
+1. **Consumer archives are machine-only:** [crates/emotiona-export](../../libs/emotiona/export/src/lib.rs) produces verified USTAR `.tar` bundles for downstream runtimes, and `examples/inspect.rs` prints only basic totals. Reviewers and clients have no human-readable math specification showing reels, paytables, feature rules, tail odds, and RTP attribution in one authoritative document.
 2. **Composable `Evaluator 8` games need unified multi-mode documentation:** With [composable-modes-and-effects](composable-modes-and-effects.md) complete, a single game can combine Base Game, Free Spins, Grid Effects, irregular layouts, and Hold & Spin with per-mode overrides and inheritance. Documenting those modes manually drifts out of sync with `mathHash`.
-3. **Exact distribution math currently lives only in the browser:** [apps/studio/src/analysis/report.ts](../../apps/studio/src/analysis/report.ts) computes exact rational variance, standard deviation, CV, skewness, quantiles, and payout bands in TypeScript, leaving Rust exports and CLI inspection without reusable exact statistics or classic PAR Volatility Index (`1.96 × SD`) and tail-odds tables.
+3. **Exact distribution math currently lives only in the browser:** [apps/studio/src/analysis/report.ts](../../apps/emotiona/studio/src/analysis/report.ts) computes exact rational variance, standard deviation, CV, skewness, quantiles, and payout bands in TypeScript, leaving Rust exports and CLI inspection without reusable exact statistics or classic PAR Volatility Index (`1.96 × SD`) and tail-odds tables.
 4. **Drafts have no pre-generation spec export:** Teams often review a game's symbol math, reel weights, paytable, feature rules, and exact single-spin enumeration before running a full Generation job, yet Export currently gates everything behind a retained Generation run.
 
 ## Decisions

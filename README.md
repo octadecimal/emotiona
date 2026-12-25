@@ -1,5 +1,5 @@
 <h1 align="center">
-  <img src="docs/brand/wordmark.svg" alt="Emotiona" width="280">
+  <img src="docs/emotiona/brand/wordmark.svg" alt="Emotiona" width="280">
 </h1>
 
 <p align="center">A studio for exploring slot math.</p>
@@ -37,18 +37,23 @@ when working on frontend or targeted changes:
 - `corepack pnpm check:studio` runs only Studio checks (`format`, `lint`,
   `typecheck`, `test`, `build`).
 - `corepack pnpm check:affected` runs checks for projects affected relative to
-  `main` (`apps/studio/` edits affect only `studio`, while Rust or shared
-  fixture edits affect both `rust-workspace` and `studio`).
+  `main` (`apps/emotiona/studio/` edits affect only `emotiona-studio`, while Rust
+  or shared fixture edits affect their crate, the crates that use it and
+  `emotiona-studio`).
+
+Each crate is its own Nx project, so `corepack pnpm exec nx run emotiona-core:test`
+tests one of them. Its `project.json` lists the crates it uses and the files it
+reads outside its folder, and CI compares that with Cargo.
 
 Nx reuses successful Rust (`format`, `lint`, `typecheck`) and Studio (`format`,
 `lint`, `typecheck`, `test`) verdicts locally with the standard toolchain and
 native compiler, including both Windows MSVC (`vswhere.exe`) and Windows GNU
 (`gcc`, `ar`, `ld`) toolchains. Lint, typecheck, and Studio tests include the
 shared JSON and text fixtures under `docs/` and
-`crates/emotiona-contract/tests/fixtures/` in their inputs. Rust tests run each
+`libs/emotiona/contract/tests/fixtures/` in their inputs. Rust tests run each
 time because they exercise host networking, filesystem permissions, and timing.
-Builds (`rust-workspace:build` and `studio:build`) produce artifacts and also
-run each time.
+Builds (such as `emotiona-api:build` and `emotiona-studio:build`) produce artifacts
+and also run each time.
 
 Cargo configuration, local dotenv files, and custom Rust or native build
 overrides can reference inputs outside the workspace. The cache gives those
@@ -57,7 +62,7 @@ arguments or verifying changes to local tools or dependencies. Run
 `node --test scripts/ci/cargo-cache.test.mjs scripts/ci/studio-cache.test.mjs`
 to check reuse and invalidation in isolated workspaces.
 
-Local Studio browser E2E runs (`corepack pnpm exec nx run studio:e2e`)
+Local Studio browser E2E runs (`corepack pnpm exec nx run emotiona-studio:e2e`)
 automatically reuse content-addressed `emotiona-api` and `inspect` release
 binaries across worktrees when Rust inputs and the active toolchain match,
 bypassing the cache whenever build-affecting environment overrides or custom
@@ -87,7 +92,7 @@ cargo run --locked --release -p emotiona-api
 Once the service is listening, start Studio in the second.
 
 ```sh
-corepack pnpm exec nx run studio:dev --host 127.0.0.1 --port 5173
+corepack pnpm exec nx run emotiona-studio:dev --host 127.0.0.1 --port 5173
 ```
 
 The service listens on `127.0.0.1:8080` by default. Vite forwards `/api`
@@ -147,5 +152,5 @@ the sweep. The selected run keeps its original game and payout plan. Choose
 Start with **Readiness** to review the checks, inspect files in **Package**, or
 step through a retained round in **Round replay**. Choose Verified or Development
 when eligible, then select **Verify and download**. The optional reports can be
-omitted. The [consumer example](crates/emotiona-export/README.md) reopens the
+omitted. The [consumer example](libs/emotiona/export/README.md) reopens the
 downloaded archive.

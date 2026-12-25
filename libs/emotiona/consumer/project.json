@@ -1,0 +1,55 @@
+{
+  "$schema": "../../../node_modules/nx/schemas/project-schema.json",
+  "name": "emotiona-consumer",
+  "tags": ["product:emotiona"],
+  "namedInputs": {
+    "consumerWorkspace": [
+      "{workspaceRoot}/package.json",
+      "{workspaceRoot}/pnpm-lock.yaml",
+      "{workspaceRoot}/pnpm-workspace.yaml",
+      "{workspaceRoot}/.nvmrc",
+      { "runtime": "node -v" }
+    ],
+    "consumerSources": ["{projectRoot}/**/*", "!{projectRoot}/dist/**/*"],
+    "consumerFixtures": [
+      "{workspaceRoot}/libs/emotiona/export/tests/fixtures/**/*",
+      "{workspaceRoot}/libs/emotiona/export/examples/fixtures/lines-v1.tar"
+    ],
+    "consumerCheck": ["consumerWorkspace", "consumerSources"]
+  },
+  "targets": {
+    "format": {
+      "command": "prettier --check .",
+      "cache": true,
+      "inputs": ["consumerCheck"],
+      "outputs": [],
+      "options": { "cwd": "libs/emotiona/consumer" }
+    },
+    "lint": {
+      "command": "eslint .",
+      "cache": true,
+      "inputs": ["consumerCheck"],
+      "outputs": [],
+      "options": { "cwd": "libs/emotiona/consumer" }
+    },
+    "typecheck": {
+      "command": "tsc --noEmit",
+      "cache": true,
+      "inputs": ["consumerCheck"],
+      "outputs": [],
+      "options": { "cwd": "libs/emotiona/consumer" }
+    },
+    "test": {
+      "command": "vitest run",
+      "cache": true,
+      "inputs": ["consumerCheck", "consumerFixtures"],
+      "outputs": [],
+      "options": { "cwd": "libs/emotiona/consumer" }
+    },
+    "build": {
+      "command": "tsc -p tsconfig.build.json",
+      "cache": false,
+      "options": { "cwd": "libs/emotiona/consumer" }
+    }
+  }
+}

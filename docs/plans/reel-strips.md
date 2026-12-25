@@ -80,11 +80,11 @@ Before Slice 10, follow the existing isolated symbol editor and preview entry pa
 - **Merge:** on green
 - **Depends on:** saved-games/4, saved-games/5, studio-help/1, studio-landscape/1, studio-landscape/2, symbol-model/14, guided-tour/3, guided-tour/4
 
-The [isolated Rust study](../reel-strips/calculation-limits.md) compares raw stop enumeration, grouped windows and Any Pays count convolution against an independent oracle. It records timing, peak memory and admission limits for exact and estimated forecasts, paired edits and arrangement search.
+The [isolated Rust study](../emotiona/reel-strips/calculation-limits.md) compares raw stop enumeration, grouped windows and Any Pays count convolution against an independent oracle. It records timing, peak memory and admission limits for exact and estimated forecasts, paired edits and arrangement search.
 
 Rules:
 
-- Allow up to 256 stops per reel. Apply the [admission bounds](../reel-strips/calculation-limits.md#admission-decision) before large allocations and check actual encoded bytes against the service and replay limits.
+- Allow up to 256 stops per reel. Apply the [admission bounds](../emotiona/reel-strips/calculation-limits.md#admission-decision) before large allocations and check actual encoded bytes against the service and replay limits.
 - Use bounded exact joint evaluation when eligible. Otherwise sample 65,536 whole grids for the ordinary forecast. Share stops across paired estimates of equal lengths and recheck trial winners with the ordinary method.
 - Keep candidate RTP exact in both modes. When a joint forecast uses sampling, preserve its method and sample count. An unobserved payout is unseen unless a separate proof excludes it. Reject unsupported positive quotas and preserve newly observed run keys at zero quota.
 
@@ -94,7 +94,7 @@ Rules:
 - **Merge:** on green
 - **Depends on:** Slice 1
 
-The [v3 contract](../reel-strips/v3/README.md) and [engine rules](../reel-strips/v3/math.md) define reel forecasts, selection, arrangement search and replay. Independent [exchanges](../reel-strips/v3/examples.json) and [vectors](../reel-strips/v3/vectors.json) cover the reference models and a 5×3 starter with a shortfall and fixed-budget recovery.
+The [v3 contract](../emotiona/reel-strips/v3/README.md) and [engine rules](../emotiona/reel-strips/v3/math.md) define reel forecasts, selection, arrangement search and replay. Independent [exchanges](../emotiona/reel-strips/v3/examples.json) and [vectors](../emotiona/reel-strips/v3/vectors.json) cover the reference models and a 5×3 starter with a shortfall and fixed-budget recovery.
 
 Rules:
 
@@ -122,7 +122,7 @@ Rules:
 - **Merge:** on green
 - **Depends on:** Slice 2
 
-The [Rust reel engine](../../crates/emotiona-core/src/reels/mod.rs) validates ordered strips, forecasts joint payouts and exact mean RTP, fits quotas and generates a compact run history. It reconstructs stops, wrapped cells and awards for one seed and verifies the first fit when planning a rearranged variant.
+The [Rust reel engine](../../libs/emotiona/core/src/reels/mod.rs) validates ordered strips, forecasts joint payouts and exact mean RTP, fits quotas and generates a compact run history. It reconstructs stops, wrapped cells and awards for one seed and verifies the first fit when planning a rearranged variant.
 
 Rules:
 
@@ -136,7 +136,7 @@ Rules:
 - **Merge:** on green
 - **Depends on:** Slice 2, Slice 3
 
-The [isolated editor](../../apps/studio/src/reels/draft/index.html) combines reel, symbol, award, payline and quota edits in a reversible draft. It compares the current forecast with an applied or pinned baseline and stages resize repairs before the author applies them.
+The [isolated editor](../../apps/emotiona/studio/src/reels/draft/index.html) combines reel, symbol, award, payline and quota edits in a reversible draft. It compares the current forecast with an applied or pinned baseline and stages resize repairs before the author applies them.
 
 Rules:
 
@@ -150,12 +150,12 @@ Rules:
 - **Merge:** on green
 - **Depends on:** Slice 4, symbol-model/11
 
-The [authenticated v3 service](../../crates/emotiona-api/src/v3/mod.rs) forecasts, plans and generates reel runs, inspects a seed, applies ordered swaps and compares runs across models. [Replay](../../crates/emotiona-api/src/v3/bundle.rs) regenerates the run from the exported bundle and verifies its plan, checks, kind, fingerprint and edited order.
+The [authenticated v3 service](../../apps/emotiona/api/src/v3/mod.rs) forecasts, plans and generates reel runs, inspects a seed, applies ordered swaps and compares runs across models. [Replay](../../apps/emotiona/api/src/v3/bundle.rs) regenerates the run from the exported bundle and verifies its plan, checks, kind, fingerprint and edited order.
 
 Rules:
 
 - Send the submitted spec and the original `runFingerprint` even after a swap. Keep Playback on the regenerated run and apply verified edits in order to derive the current pool.
-- Submit the complete bundle to replay. Enforce [wire limits](../reel-strips/v3/README.md#byte-limits) on the entire uncompressed document and verify all evidence before changing state.
+- Submit the complete bundle to replay. Enforce [wire limits](../emotiona/reel-strips/v3/README.md#byte-limits) on the entire uncompressed document and verify all evidence before changing state.
 - Authorize stored game access separately. Compare only matching game IDs, dispatch each side by version and admit two reel legs together.
 
 ### Slice 7: Save reel drafts and mixed run histories
@@ -164,12 +164,12 @@ Rules:
 - **Merge:** on green
 - **Depends on:** Slice 6, saved-games/5
 
-The [save controller](../../apps/studio/src/games/save-controller.ts) preserves private reel drafts and unfinished editor text alongside fixed and symbol work. The [games service](../../crates/emotiona-api/src/games/store/runs.rs) verifies v3 runs, frozen variants and ordered edits on restore and copy. Production authoring stays disabled until Slice 10.
+The [save controller](../../apps/emotiona/studio/src/games/save-controller.ts) preserves private reel drafts and unfinished editor text alongside fixed and symbol work. The [games service](../../apps/emotiona/api/src/games/store/runs.rs) verifies v3 runs, frozen variants and ordered edits on restore and copy. Production authoring stays disabled until Slice 10.
 
 Rules:
 
 - Enable reel saves only when the client opts in and the service advertises the supported draft version. Version draft and selection writes, including conflict recovery, so a rolled-back service rejects incompatible writes.
-- Keep [applied inputs and the unfinished editor](../../apps/studio/src/games/reel-draft.ts) separate. Preserve invalid text and dormant drafts. Exclude preview windows and fixture options.
+- Keep [applied inputs and the unfinished editor](../../apps/emotiona/studio/src/games/reel-draft.ts) separate. Preserve invalid text and dormant drafts. Exclude preview windows and fixture options.
 - Link variants to a verified run of the same model in the same game. Use the original submission for Playback and the verified ordered swaps for edited membership. Recheck access before returning or copying a run.
 
 ### Slice 8: Integrate reel runs, inspection and mixed Compare
@@ -178,7 +178,7 @@ Rules:
 - **Merge:** on green
 - **Depends on:** Slice 5, Slice 6, symbol-model/13
 
-The [isolated Studio workspace](../../apps/studio/src/reels/workspace/workspace.tsx) connects Targets to authenticated reel runs, recovery, seed inspection, swaps and verified replay. [Compare](../../apps/studio/src/reels/workspace/comparison.ts) aligns mixed histories by exact return and distinguishes strip and rule changes from presentation edits.
+The [isolated Studio workspace](../../apps/emotiona/studio/src/reels/workspace/workspace.tsx) connects Targets to authenticated reel runs, recovery, seed inspection, swaps and verified replay. [Compare](../../apps/emotiona/studio/src/reels/workspace/comparison.ts) aligns mixed histories by exact return and distinguishes strip and rule changes from presentation edits.
 
 Rules:
 
@@ -192,7 +192,7 @@ Rules:
 - **Merge:** on green
 - **Depends on:** Slice 7, symbol-model/12
 
-The [search service](../../crates/emotiona-api/src/v3/search.rs) ranks same-reel swaps on a shared bank of 4,096 grids. The [isolated search panel](../../apps/studio/src/reels/search/arrangement-search.tsx) separates trial estimates from ordinary forecasts and offers a variant only after a strict improvement. Production authoring stays disabled until Slice 10.
+The [search service](../../apps/emotiona/api/src/v3/search.rs) ranks same-reel swaps on a shared bank of 4,096 grids. The [isolated search panel](../../apps/emotiona/studio/src/reels/search/arrangement-search.tsx) separates trial estimates from ordinary forecasts and offers a variant only after a strict improvement. Production authoring stays disabled until Slice 10.
 
 Rules:
 
@@ -206,7 +206,7 @@ Rules:
 - **Merge:** on green
 - **Depends on:** Slice 7, Slice 8, Slice 9
 
-[Studio](../../apps/studio/src/workspace.tsx) offers Reel strips in personal games alongside Fixed payouts and Symbols. Authors can edit the 5×3 Lines starter, compare forecasts and runs, inspect seeds, optimize strip order and reopen saved work. [Production journeys](../../apps/studio/e2e/reel-production.spec.ts) cover desktop and phone.
+[Studio](../../apps/emotiona/studio/src/workspace.tsx) offers Reel strips in personal games alongside Fixed payouts and Symbols. Authors can edit the 5×3 Lines starter, compare forecasts and runs, inspect seeds, optimize strip order and reopen saved work. [Production journeys](../../apps/emotiona/studio/e2e/reel-production.spec.ts) cover desktop and phone.
 
 Rules:
 

@@ -1,0 +1,52 @@
+{
+  "$schema": "../../../node_modules/nx/schemas/project-schema.json",
+  "name": "emotiona-api",
+  "tags": ["product:emotiona"],
+  "implicitDependencies": ["emotiona-contract", "emotiona-core", "emotiona-export"],
+  "namedInputs": {
+    "cargoWorkspace": [
+      "{workspaceRoot}/Cargo.toml",
+      "{workspaceRoot}/Cargo.lock",
+      "{workspaceRoot}/rust-toolchain*",
+      "{workspaceRoot}/scripts/ci/cargo-cache-input.mjs",
+      { "runtime": "node scripts/ci/cargo-cache-input.mjs" }
+    ],
+    "cargoCrate": ["{projectRoot}/**/*"],
+    "cargoCompile": [
+      "cargoWorkspace",
+      "cargoCrate",
+      "{workspaceRoot}/docs/emotiona/reel-strips/v3/*.json",
+      "{workspaceRoot}/docs/emotiona/solar-ridge/reference/*.json",
+      "{workspaceRoot}/docs/emotiona/solar-ridge/service/*.json",
+      "{workspaceRoot}/docs/emotiona/symbol-model/v2/*.json"
+    ]
+  },
+  "targets": {
+    "format": {
+      "command": "cargo fmt -p emotiona-api --check",
+      "cache": true,
+      "inputs": ["cargoWorkspace", "cargoCrate"],
+      "outputs": []
+    },
+    "lint": {
+      "command": "cargo clippy --locked -p emotiona-api --all-targets -- -D warnings",
+      "cache": true,
+      "inputs": ["cargoCompile", "^cargoCrate"],
+      "outputs": []
+    },
+    "typecheck": {
+      "command": "cargo check --locked -p emotiona-api --all-targets",
+      "cache": true,
+      "inputs": ["cargoCompile", "^cargoCrate"],
+      "outputs": []
+    },
+    "test": {
+      "command": "cargo test --locked -p emotiona-api",
+      "cache": false
+    },
+    "build": {
+      "command": "cargo build --locked -p emotiona-api",
+      "cache": false
+    }
+  }
+}

@@ -2,9 +2,9 @@
 
 **Status:** complete
 
-Part of the [Studio 1.x design](../studio-design/README.md).
+Part of the [Studio 1.x design](../emotiona/studio-design/README.md).
 
-[Planning index](../plans.md) · [Integration and ownership](../studio-design/roadmap.md)
+[Planning index](../plans.md) · [Integration and ownership](../emotiona/studio-design/roadmap.md)
 
 **Goal** Save and compare reproducible studies and reuse validated components.
 
@@ -28,7 +28,7 @@ Changing a paytable can change feature flow. Previous results must remain attrib
 - **Depends on:** studio-foundation/2
 - **Merge:** on green
 
-The [games service](../studio-design/revisions.md) persists versioned Lines drafts, immutable named revisions and their versioned mathematical dependencies. Studio's original saves and public game links continue to use the existing workspace protocol.
+The [games service](../emotiona/studio-design/revisions.md) persists versioned Lines drafts, immutable named revisions and their versioned mathematical dependencies. Studio's original saves and public game links continue to use the existing workspace protocol.
 
 Rules:
 
@@ -71,7 +71,7 @@ Sweeps freeze the allocation and seed settings across isolated copies, preview t
 - **Depends on:** Slice 2, studio-game/7
 - **Merge:** on green
 
-Added the [personal library](../../apps/studio/src/library/library.tsx) to Studio's draft chooser and saved history. Members can save a draft or an authorized shared revision as a private template, fork it, or reuse selected components after mapping symbols and previewing the result.
+Added the [personal library](../../apps/emotiona/studio/src/library/library.tsx) to Studio's draft chooser and saved history. Members can save a draft or an authorized shared revision as a private template, fork it, or reuse selected components after mapping symbols and previewing the result.
 
 Rules:
 

@@ -21,7 +21,7 @@ test('names the newest app change that is not live and links its newest CI run',
   git('init', '--quiet', '-b', 'main');
   git('config', 'user.name', 'Test');
   git('config', 'user.email', 'test@example.invalid');
-  const rule = readFileSync(new URL('../release/fixtures/release-rule.json', import.meta.url), 'utf8');
+  const rule = readFileSync(new URL(`../../${rulePath}`, import.meta.url), 'utf8');
   const move = commit(rulePath, rule);
   commit('apps/emotiona/studio/src/main.tsx', 'one');
   const app = commit('libs/emotiona/core/src/lib.rs', 'one');

@@ -2,15 +2,15 @@
 
 **Status:** complete
 
-Part of the [Studio 1.x design](../studio-design/README.md).
+Part of the [Studio 1.x design](../emotiona/studio-design/README.md).
 
-[Planning index](../plans.md) · [Integration and ownership](../studio-design/roadmap.md)
+[Planning index](../plans.md) · [Integration and ownership](../emotiona/studio-design/roadmap.md)
 
 **Goal** Edit one game’s symbols, source, strips, paytable, geometry and winning rules.
 
 ## Why
 
-The existing source-specific workflows force a choice between authored rules and desired odds. The [editor design](../studio-design/game.md) keeps them together.
+The existing source-specific workflows force a choice between authored rules and desired odds. The [editor design](../emotiona/studio-design/game.md) keeps them together.
 
 ## Decisions
 
@@ -34,7 +34,7 @@ The existing source-specific workflows force a choice between authored rules and
 - **Depends on:** studio-foundation/3
 - **Merge:** on green
 
-The [v1 Lines evaluator](../../crates/emotiona-contract/ROUND.md#cyclic-lines-evaluator-v1) reveals and pays one seeded 5×3 round, explains qualifying matches, and counts exact payouts for bounded stop products. An independent reference verifies both the seeded credits and exact distribution across all 72 fixture tuples.
+The [v1 Lines evaluator](../../libs/emotiona/contract/ROUND.md#cyclic-lines-evaluator-v1) reveals and pays one seeded 5×3 round, explains qualifying matches, and counts exact payouts for bounded stop products. An independent reference verifies both the seeded credits and exact distribution across all 72 fixture tuples.
 
 Rules:
 
@@ -48,7 +48,7 @@ Rules:
 - **Depends on:** studio-shell/1, studio-foundation/2
 - **Merge:** on green
 
-Added the opt-in [Symbols editor](../../apps/studio/src/editor/symbols-library.tsx) and a validated 5×3 Orchard Lines starter. Members select a read-only row to edit its symbol in the Inspector and follow its reel and paytable references.
+Added the opt-in [Symbols editor](../../apps/emotiona/studio/src/editor/symbols-library.tsx) and a validated 5×3 Orchard Lines starter. Members select a read-only row to edit its symbol in the Inspector and follow its reel and paytable references.
 
 Rules:
 
@@ -62,7 +62,7 @@ Rules:
 - **Depends on:** Slice 2, Slice 1
 - **Merge:** on green
 
-Added the [Reels editor](../../apps/studio/src/editor/reels-editor.tsx) to the opt-in Lines preview. Members can drag across the wrap seam, scroll one reel or link the bank, inspect a selected stop, and swap, move, copy or lock positions.
+Added the [Reels editor](../../apps/emotiona/studio/src/editor/reels-editor.tsx) to the opt-in Lines preview. Members can drag across the wrap seam, scroll one reel or link the bank, inspect a selected stop, and swap, move, copy or lock positions.
 
 Rules:
 
@@ -76,7 +76,7 @@ Rules:
 - **Depends on:** Slice 3
 - **Merge:** on green
 
-The [Reels editor](../../apps/studio/src/editor/reels-editor.tsx) lets members configure one reel or an entire bank in the opt-in Lines preview. Each reel has independent length bounds, an optional fixed length, and position and count locks. The Inspector shows the actual share of the selected symbol and can find its next occurrence on another reel.
+The [Reels editor](../../apps/emotiona/studio/src/editor/reels-editor.tsx) lets members configure one reel or an entire bank in the opt-in Lines preview. Each reel has independent length bounds, an optional fixed length, and position and count locks. The Inspector shows the actual share of the selected symbol and can find its next occurrence on another reel.
 
 Rules:
 
@@ -90,7 +90,7 @@ Rules:
 - **Depends on:** Slice 2, Slice 1
 - **Merge:** on green
 
-Added an opt-in [Paytable](../../apps/studio/src/editor/paytable.tsx) for Orchard Lines. Members can inspect an exact award, adjust its fit controls, or compare and apply a suggested progression.
+Added an opt-in [Paytable](../../apps/emotiona/studio/src/editor/paytable.tsx) for Orchard Lines. Members can inspect an exact award, adjust its fit controls, or compare and apply a suggested progression.
 
 Rules:
 
@@ -104,7 +104,7 @@ Rules:
 - **Depends on:** Slice 5
 - **Merge:** on green
 
-Added opt-in [Paylines](../../apps/studio/src/editor/paylines.tsx) and [Win Rules](../../apps/studio/src/editor/lines-scenario.tsx) views. Members can draw paths, mirror or duplicate them, load presets, generate up to 243 distinct paths, inspect coverage and test a painted grid without running generation. Disabling line 4 changes the starter scenario from 26× to 1×.
+Added opt-in [Paylines](../../apps/emotiona/studio/src/editor/paylines.tsx) and [Win Rules](../../apps/emotiona/studio/src/editor/lines-scenario.tsx) views. Members can draw paths, mirror or duplicate them, load presets, generate up to 243 distinct paths, inspect coverage and test a painted grid without running generation. Disabling line 4 changes the starter scenario from 26× to 1×.
 
 Rules:
 
@@ -117,7 +117,7 @@ Rules:
 - **Depends on:** Slice 4
 - **Merge:** on green
 
-The opt-in [Reels editor](../../apps/studio/src/editor/reels-editor.tsx) compares requested and achieved frequencies, regenerates unlocked stops, and switches between cyclic reels and independent cells. Both source configurations remain available when switching or undoing.
+The opt-in [Reels editor](../../apps/emotiona/studio/src/editor/reels-editor.tsx) compares requested and achieved frequencies, regenerates unlocked stops, and switches between cyclic reels and independent cells. Both source configurations remain available when switching or undoing.
 
 Rules:
 
@@ -131,7 +131,7 @@ Rules:
 - **Depends on:** Slice 6
 - **Merge:** on green
 
-Members can configure [Win Rules](../../apps/studio/src/editor/win-rules-editor.tsx), choose how simultaneous wins pay, and inspect accepted and rejected matches on the painted grid. The [v4 evaluator](../../crates/emotiona-contract/WIN_RULES.md) uses the same award logic for both natural sources, seeded discovery, and playback.
+Members can configure [Win Rules](../../apps/emotiona/studio/src/editor/win-rules-editor.tsx), choose how simultaneous wins pay, and inspect accepted and rejected matches on the painted grid. The [v4 evaluator](../../libs/emotiona/contract/WIN_RULES.md) uses the same award logic for both natural sources, seeded discovery, and playback.
 
 Rules:
 
@@ -145,7 +145,7 @@ Rules:
 - **Depends on:** Slice 8
 - **Merge:** on green
 
-Members can edit five reels with one to three rows each and toggle individual cells in the opt-in Win Rules editor. Painted scenarios show which combinations, patterns, or connected clusters paid and why other matches were rejected. The [v6 evaluator](../../crates/emotiona-contract/WIN_RULES.md#topology-evaluator-v6) applies the same rules to seeded rounds and exact natural enumeration.
+Members can edit five reels with one to three rows each and toggle individual cells in the opt-in Win Rules editor. Painted scenarios show which combinations, patterns, or connected clusters paid and why other matches were rejected. The [v6 evaluator](../../libs/emotiona/contract/WIN_RULES.md#topology-evaluator-v6) applies the same rules to seeded rounds and exact natural enumeration.
 
 Rules:
 

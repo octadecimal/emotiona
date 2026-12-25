@@ -138,7 +138,9 @@ function checkBinaryCache(files, read, require, hasFolder, problems) {
     .map((match) => [...match[1].matchAll(/"([^"]+)"/g)].map((part) => part[1]).join('/'))
     // The build output is read, not watched.
     .filter((folder) => folder !== 'target' && !folder.startsWith('target/'));
-  if (!folders.length) problems.push(`${file}: found no folder that it reads`);
+  const crates = [...(/const crateFolders = \[([^\]]*)\]/.exec(source)?.[1] ?? '').matchAll(/"([^"]+)"/g)];
+  folders.push(...crates.map((match) => match[1]));
+  if (!crates.length) problems.push(`${file}: found no crate folder that it reads`);
   for (const folder of folders) {
     if (!hasFolder(folder)) problems.push(`${file}: folder '${folder}' holds no tracked file`);
   }

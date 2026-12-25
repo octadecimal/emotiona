@@ -10,7 +10,7 @@ All five slices have merged. Members can resume their games and open other membe
 
 ## Why
 
-Today [Studio](../../apps/studio/src/studio.tsx) starts a memory router on Welcome. [Workspace](../../apps/studio/src/workspace.tsx) owns the run list and selection, and [Targets](../../apps/studio/src/targets/targets-sheet.tsx) holds field text that may never form a valid run spec. Reloading loses all three. A [replay file](solar-ridge.md#slice-6-check-export-and-replay) recovers one calculation. The [account database](hosting.md#slice-5-accounts-and-sign-in) already identifies the member across devices.
+Today [Studio](../../apps/emotiona/studio/src/studio.tsx) starts a memory router on Welcome. [Workspace](../../apps/emotiona/studio/src/workspace.tsx) owns the run list and selection, and [Targets](../../apps/emotiona/studio/src/targets/targets-sheet.tsx) holds field text that may never form a valid run spec. Reloading loses all three. A [replay file](solar-ridge.md#slice-6-check-export-and-replay) recovers one calculation. The [account database](hosting.md#slice-5-accounts-and-sign-in) already identifies the member across devices.
 
 For personal games this plan revises the lifetime in Studio decisions 6 and 7 and the replacement rules in `solar-ridge/10`. It extends the game-scoped drafts in `visual-configuration/3` and the in-memory model drafts in [symbol compatibility](symbol-model.md#compatibility-and-scope). Calculation endpoints stay stateless. Samples, tours and temporary files keep their existing lifetimes. The historical decisions and slices being built stay intact.
 
@@ -48,7 +48,7 @@ Keep membership, titles and run IDs outside math identity. Names can repeat. Tre
 - **Depends on:** hosting/5, solar-ridge/6
 - **Merge:** on green
 
-The [games API](../../crates/emotiona-api/README.md#saved-games) stores owned games, per-model drafts, selection, recent opens and compact run records. It checks access and revisions for each change. Slice 2 connects verified runs and copies to this store.
+The [games API](../../apps/emotiona/api/README.md#saved-games) stores owned games, per-model drafts, selection, recent opens and compact run records. It checks access and revisions for each change. Slice 2 connects verified runs and copies to this store.
 
 Rules:
 
@@ -65,7 +65,7 @@ Rules:
 - **Depends on:** Slice 1
 - **Merge:** on green
 
-The [games API](../../crates/emotiona-api/README.md#save-and-restore-a-v1-run) restores verified v1 pools, diagnostics, variants and same-game replays. A visitor can copy one public result. An owner can save a conflicted workspace as a private copy, including pending changes and runs the tab never fetched.
+The [games API](../../apps/emotiona/api/README.md#save-and-restore-a-v1-run) restores verified v1 pools, diagnostics, variants and same-game replays. A visitor can copy one public result. An owner can save a conflicted workspace as a private copy, including pending changes and runs the tab never fetched.
 
 Rules:
 
@@ -82,7 +82,7 @@ Rules:
 - **Depends on:** Slice 2, visual-configuration/3
 - **Merge:** on green
 
-The [saved-games client](../../apps/studio/src/games/client.ts) and [save controller](../../apps/studio/src/games/save-controller.ts) restore owned games and keep interrupted edits in the open tab. Slice 4 connects these APIs to Studio.
+The [saved-games client](../../apps/emotiona/studio/src/games/client.ts) and [save controller](../../apps/emotiona/studio/src/games/save-controller.ts) restore owned games and keep interrupted edits in the open tab. Slice 4 connects these APIs to Studio.
 
 Rules:
 
@@ -98,7 +98,7 @@ Rules:
 - **Depends on:** Slice 3, solar-ridge/9, hosting/6
 - **Merge:** on green
 
-[Studio](../../apps/studio/src/studio.tsx) opens personal games at `/games/<uuid>`. #95 added a Welcome section for up to three accessible recent games and an Open game picker for searching owned games and browsing other members’ public results. Owners can resume fixed-payout drafts across devices and readers can copy a completed run into an independent game.
+[Studio](../../apps/emotiona/studio/src/studio.tsx) opens personal games at `/games/<uuid>`. #95 added a Welcome section for up to three accessible recent games and an Open game picker for searching owned games and browsing other members’ public results. Owners can resume fixed-payout drafts across devices and readers can copy a completed run into an independent game.
 
 Follow-up, 2026-12-15. Welcome now uses Open game to browse and resume saved games. The Recent games section was removed. Direct game URLs, access checks, reading position and stored open history still work.
 
@@ -116,7 +116,7 @@ Rules:
 - **Depends on:** Slice 4, symbol-model/11, symbol-model/12, symbol-model/13
 - **Merge:** on green
 
-The [save controller](../../apps/studio/src/games/save-controller.ts) keeps independent fixed and symbol drafts and restores the selected model and run. Members can reopen, compare and copy completed results from a mixed history. The [games API](../../crates/emotiona-api/README.md#save-and-restore-a-symbol-run) uses the existing account database and revision history.
+The [save controller](../../apps/emotiona/studio/src/games/save-controller.ts) keeps independent fixed and symbol drafts and restores the selected model and run. Members can reopen, compare and copy completed results from a mixed history. The [games API](../../apps/emotiona/api/README.md#save-and-restore-a-symbol-run) uses the existing account database and revision history.
 
 Rules:
 
@@ -127,7 +127,7 @@ Rules:
 ## Considered and set aside
 
 - Browser storage alone cannot restore a game on a second device. Keeping an offline copy of every private draft also adds a shared-device privacy problem.
-- Saving the entire React workspace as one document would repeatedly transfer large traces and tie saved data to UI internals. The [symbol study](../symbol-model/calculation-limits.md) measured a million bytes for one 500,000-draw trace alone.
+- Saving the entire React workspace as one document would repeatedly transfer large traces and tie saved data to UI internals. The [symbol study](../emotiona/symbol-model/calculation-limits.md) measured a million bytes for one 500,000-draw trace alone.
 - A separate sync service or live collaborative editor adds another access boundary. Owner-only writes with revision checks cover the agreed sharing model.
 
 ## Delivery and risks

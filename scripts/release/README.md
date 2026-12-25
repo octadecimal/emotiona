@@ -67,10 +67,11 @@ If it has expired, rerun the full workflow to regenerate it.
 
 ## Version rule
 
-Every merge gets a version until `apps/emotiona/release-rule.json` exists. That
-file holds two lists of Git path patterns, `include` and `exclude`. A commit on
-`main` gets a version, a release and a deploy when it changes a path that matches
-`include` and not `exclude`. The commit type does not matter.
+[apps/emotiona/release-rule.json](../../apps/emotiona/release-rule.json) holds two
+lists of Git path patterns, `include` and `exclude`. A commit on `main` gets a
+version, a release and a deploy when it changes a path that matches `include` and
+not `exclude`. The commit type does not matter. Every merge from before the file
+existed has a version.
 
 - [rule.ts](rule.ts) decides. Each commit is judged by the rule in its own tree and
   the one in its first parent, and counts if either says so. A commit also counts
@@ -79,15 +80,11 @@ file holds two lists of Git path patterns, `include` and `exclude`. A commit on
   `off` when there is no rule. It needs full history, and it stops on a broken rule file.
 - `apps/emotiona/runtime-packages.json` lists the npm packages that Studio and the
   consumer SDK use at run time. `pnpm-lock.yaml` does not count, but this list does.
-  After a dependency change, run `node scripts/release/runtime-packages.ts write`. With
-  the rule on, CI fails when the list is out of date.
+  After a dependency change, run `node scripts/release/runtime-packages.ts write`. CI
+  fails when the list is out of date.
 - `reproducibility.sh` proves that what the rule leaves out does not ship. Its second
   build has none of those tests and documents, changes the files in the tooling
-  folders, and must still produce the same bytes. It uses
-  [draft-rule.json](draft-rule.json), which fits today's folders, until the rule file exists.
-
-[fixtures/release-rule.json](fixtures/release-rule.json) is the rule planned for the
-new folders. The tests use it.
+  folders, and must still produce the same bytes.
 
 ## Scripts
 
@@ -131,5 +128,5 @@ build against an existing executable `target/release/emotiona-api`.
 
 `smoke_plan_request` in `smoke.sh` signs in through `POST /api/auth/login`
 (with a same-origin `Origin` header) and sends the session cookie it gets back
-with the plan request. It reads `docs/solar-ridge/service/examples.json`, or the file named
+with the plan request. It reads `docs/emotiona/solar-ridge/service/examples.json`, or the file named
 by `EMOTIONA_SMOKE_EXAMPLES`.

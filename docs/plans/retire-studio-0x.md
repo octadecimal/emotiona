@@ -296,7 +296,7 @@ Studio now uses one layer table for ESLint, the source dependency graph, and the
 
 Rules:
 
-- Assign new Studio folders and root modules in [the layer table](../../apps/studio/module-layers.mjs). Cross-folder dependencies point down, and public entries and shared public modules follow their narrower allowances.
+- Assign new Studio folders and root modules in [the layer table](../../apps/emotiona/studio/module-layers.mjs). Cross-folder dependencies point down, and public entries and shared public modules follow their narrower allowances.
 - Keep names of nested Studio folders distinct from the top-level names so ESLint can recognize cross-folder imports.
 
 ## Considered and set aside

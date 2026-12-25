@@ -44,23 +44,21 @@ git archive "$target" | tar -x -C "$source"
 cd "$source"
 git init --quiet
 git add -A
-# The draft covers today's folders until the rule file exists.
 rule="$original/apps/emotiona/release-rule.json"
-[[ -f "$rule" ]] || rule="$here/draft-rule.json"
 node "$here/rule.ts" left-out "$rule" >"$work/left-out"
 removed=0
 # Tailwind must ignore even valid, distinct utility classes in non-runtime files.
 while IFS= read -r -d '' path; do
   case "$path" in
     # Nx finds the build in this file, so change it instead.
-    apps/*/project.json | packages/*/project.json | libs/*/project.json)
+    apps/*/project.json | libs/*/project.json)
       node -e '
         const { readFileSync, writeFileSync } = require("node:fs");
         const project = JSON.parse(readFileSync(process.argv[1], "utf8"));
         writeFileSync(process.argv[1], JSON.stringify({ ...project, tags: ["z-[745]"] }));
       ' "$path"
       ;;
-    apps/* | crates/* | docs/* | libs/* | packages/* | *.md)
+    apps/* | docs/* | libs/* | *.md)
       rm -- "$path"
       removed=$((removed + 1))
       ;;
@@ -72,10 +70,10 @@ if ((removed == 0)); then
   echo "reproducibility.sh: the version rule in $rule leaves out no test or document" >&2
   exit 1
 fi
-mkdir -p docs apps/studio/src apps/studio/e2e
+mkdir -p docs apps/emotiona/studio/src apps/emotiona/studio/e2e
 printf '<!-- z-[741] -->\n' >docs/plans.md
-printf '// z-[743]\n' >apps/studio/src/left-out.test.tsx
-printf '// z-[744]\n' >apps/studio/e2e/left-out.spec.ts
+printf '// z-[743]\n' >apps/emotiona/studio/src/left-out.test.tsx
+printf '// z-[744]\n' >apps/emotiona/studio/e2e/left-out.spec.ts
 printf 'Built without %s tests and documents that add no version.\n' "$removed"
 git add -A
 git -c user.name='Release fixture' -c user.email=release@example.invalid -c commit.gpgSign=false \
@@ -92,13 +90,13 @@ else
   source_bin="$source/target/release/emotiona-api"
 fi
 
-expected="$(node "$here/stamp.ts" digest "$original_bin" "$original/apps/studio/dist")"
-actual="$(node "$here/stamp.ts" digest "$source_bin" "$source/apps/studio/dist")"
+expected="$(node "$here/stamp.ts" digest "$original_bin" "$original/apps/emotiona/studio/dist")"
+actual="$(node "$here/stamp.ts" digest "$source_bin" "$source/apps/emotiona/studio/dist")"
 if [[ "$expected" != "$actual" ]]; then
   if [[ "$studio_only" != true ]]; then
     sha256sum "$original_bin" "$source_bin" >&2
   fi
-  diff -qr --exclude=.vite "$original/apps/studio/dist" "$source/apps/studio/dist" >&2 || true
+  diff -qr --exclude=.vite "$original/apps/emotiona/studio/dist" "$source/apps/emotiona/studio/dist" >&2 || true
   printf 'Runtime digests differ: %s (%s) != %s (%s)\n' "$target" "$expected" "$revision" "$actual" >&2
   exit 1
 fi

@@ -12,7 +12,7 @@ Proposed on Dec 17, 2026 following the Quick Tour and Welcome Screen brainstorm.
 
 The existing Studio 1.x guided tour ([studio-tour.md](studio-tour.md)) covers 51 interactive leaf steps across 6 stages plus transition bridges (~8–12 minutes end-to-end). That hands-on walkthrough is ideal for learning every control, but too long for a first-time visitor or recruiter who wants a 30–60 second overview of what Emotiona Studio can do.
 
-Meanwhile, the Welcome screen in [host.tsx](../../apps/studio/src/studio/host.tsx) places **Take the tour** as a plain secondary button next to **Quick start** with no time expectation, making it hard to tell whether the tour takes 30 seconds or 10 minutes.
+Meanwhile, the Welcome screen in [host.tsx](../../apps/emotiona/studio/src/studio/host.tsx) places **Take the tour** as a plain secondary button next to **Quick start** with no time expectation, making it hard to tell whether the tour takes 30 seconds or 10 minutes.
 
 ## Decisions
 
@@ -29,7 +29,7 @@ Meanwhile, the Welcome screen in [host.tsx](../../apps/studio/src/studio/host.ts
 3. **Approved Option A Welcome Screen hero & `?` Help popover:**
    - Promote a dedicated two-button tour row at the top of the Welcome hero ([1.html](mockups/quick-tour/1.html)): **Quick Tour** (`Guided · ~50s` pill) as the primary mint-teal hero button with a subtle periodic diagonal sheen sweep and ambient glow (disabled under `prefers-reduced-motion: reduce`), paired beside **Full Tour** (`Interactive · ~10m` pill) in elevated dark glass.
    - Place **Quick start** and **Reopen draft** cleanly in a quiet secondary workspace row underneath a hairline divider, keeping all three actions (`Quick Tour`, `Full Tour`, and `Quick start`) comfortably inside the viewport on `320×640` phones with zero horizontal overflow.
-   - Surface **Quick Tour** (`Guided · ~50s`) and **Full Tour** (`Interactive · ~10m`) at the top of the `?` Help popover ([workflow-help.tsx](../../apps/studio/src/studio/workflow-help.tsx)) in both idle and active tour states. (Dec 17, 2026)
+   - Surface **Quick Tour** (`Guided · ~50s`) and **Full Tour** (`Interactive · ~10m`) at the top of the `?` Help popover ([workflow-help.tsx](../../apps/emotiona/studio/src/studio/workflow-help.tsx)) in both idle and active tour states. (Dec 17, 2026)
 4. **Generate chimes default on with two-tier quota & saturation cues:** Default Generate discovery chimes to **on** (`localStorage.getItem("emotiona:generation-chimes") !== "off"`, superseding [generation-demo-dashboard.md](generation-demo-dashboard.md) Decision 3's off-by-default setting), unlock Web Audio on **Start search** and **Play / Replay** user gestures, play a softer crisp chime (`gain: 0.042, duration: 0.26s`, no playback pause) as vessels clear their minimum quota line, and reserve the brighter full harmonic chime + 460ms milestone hold for bucket saturation. (Dec 17, 2026)
 5. **Genetic Algorithms explored separately:** Adding a live Genetic Algorithm mode/visualization to Studio 1.x is tracked in its own brainstorming thread; Step 3 (`Optimize`) is authored cleanly so a future GA beat can plug in without restructuring the Quick Tour engine. (Dec 17, 2026)
 

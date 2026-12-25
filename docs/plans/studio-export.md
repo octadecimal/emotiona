@@ -2,15 +2,15 @@
 
 **Status:** complete
 
-Part of the [Studio 1.x design](../studio-design/README.md).
+Part of the [Studio 1.x design](../emotiona/studio-design/README.md).
 
-[Planning index](../plans.md) · [Integration and ownership](../studio-design/roadmap.md)
+[Planning index](../plans.md) · [Integration and ownership](../emotiona/studio-design/roadmap.md)
 
 **Goal** Deliver verified, self-contained precomputed rounds to a consumer.
 
 ## Why
 
-Run 09 covers the full payout probability with three seeds missing. A missing payout or invalid replay requires a different response. See the [verification rules](../studio-design/math.md#required-checks-before-download).
+Run 09 covers the full payout probability with three seeds missing. A missing payout or invalid replay requires a different response. See the [verification rules](../emotiona/studio-design/math.md#required-checks-before-download).
 
 ## Decisions
 
@@ -29,7 +29,7 @@ Run 09 covers the full payout probability with three seeds missing. A missing pa
 - **Depends on:** studio-foundation/1
 - **Merge:** on green
 
-Added a [standalone consumer](../../crates/emotiona-export/README.md) for the versioned archive and a golden package containing both Foundation Lines rounds. The package includes streamed pool and event records, exact odds, prototype targets, provenance and file integrity evidence.
+Added a [standalone consumer](../../libs/emotiona/export/README.md) for the versioned archive and a golden package containing both Foundation Lines rounds. The package includes streamed pool and event records, exact odds, prototype targets, provenance and file integrity evidence.
 
 Rules:
 
@@ -42,7 +42,7 @@ Rules:
 - **Depends on:** Slice 1, studio-generation/3
 - **Merge:** on green
 
-Added [seeded v2 packages](../../crates/emotiona-export/README.md) for authorized, completed Lines generation runs. The server reopens the privately staged archive with the consumer reader and releases only the bytes that passed.
+Added [seeded v2 packages](../../libs/emotiona/export/README.md) for authorized, completed Lines generation runs. The server reopens the privately staged archive with the consumer reader and releases only the bytes that passed.
 
 Rules:
 
@@ -71,7 +71,7 @@ Rules:
 - **Depends on:** Slice 3, studio-features/4, studio-features/5
 - **Merge:** on green
 
-Added [v7 seeded feature archives](../../crates/emotiona-export/README.md#feature-archives-v7) and signed-in Studio replay for Free Spins, win-rule topology and grid effects. The consumer verifies the full 5× Free Spins study and rejects a ledger with a missing multiplier even when the final total and file evidence agree.
+Added [v7 seeded feature archives](../../libs/emotiona/export/README.md#feature-archives-v7) and signed-in Studio replay for Free Spins, win-rule topology and grid effects. The consumer verifies the full 5× Free Spins study and rejects a ledger with a missing multiplier even when the final total and file evidence agree.
 
 Rules:
 

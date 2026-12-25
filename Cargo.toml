@@ -1,14 +1,19 @@
 [workspace]
 members = [
-    "crates/emotiona-core",
-    "crates/emotiona-api",
-    "crates/emotiona-contract",
-    "crates/emotiona-export",
+    "libs/emotiona/core",
+    "apps/emotiona/api",
+    "libs/emotiona/contract",
+    "libs/emotiona/export",
 ]
 resolver = "3"
 
 [workspace.package]
 license = "PolyForm-Noncommercial-1.0.0"
+
+# serde_json's features change how decimals are read, so every crate uses the same
+# ones. A crate checked alone then behaves as it does in the service.
+[workspace.dependencies]
+serde_json = { version = "1", features = ["float_roundtrip", "raw_value"] }
 
 # Each worktree builds its own target directory. Line tables keep file and line
 # numbers in our backtraces; dependencies carry no debug info. Together they

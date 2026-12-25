@@ -2,9 +2,9 @@
 
 **Status:** complete
 
-Part of the [Studio 1.x design](../studio-design/README.md).
+Part of the [Studio 1.x design](../emotiona/studio-design/README.md).
 
-[Planning index](../plans.md) · [Integration and ownership](../studio-design/roadmap.md)
+[Planning index](../plans.md) · [Integration and ownership](../emotiona/studio-design/roadmap.md)
 
 **Goal** Discover valid seeds, weight exact payouts and resume unfinished searches.
 
@@ -31,7 +31,7 @@ A budget can expire with the target mass covered but the required variety missin
 - **Depends on:** studio-targets/3
 - **Merge:** on green
 
-Added [deterministic Lines discovery and exact pool weighting](../../crates/emotiona-contract/src/generation.rs). Each retained seed carries the fingerprints needed to replay the complete credited round and measure diversity.
+Added [deterministic Lines discovery and exact pool weighting](../../libs/emotiona/contract/src/generation.rs). Each retained seed carries the fingerprints needed to replay the complete credited round and measure diversity.
 
 Rules:
 
@@ -59,7 +59,7 @@ Rules:
 - **Depends on:** Slice 1, Slice 2
 - **Merge:** on green
 
-Added a [durable Lines generation API](../../crates/emotiona-api/README.md#durable-generation-jobs) with pause, resume, cancellation, retry, extension, and reclassification. The service reserves storage before enqueue and keeps committed evidence available after cancellation or exhaustion.
+Added a [durable Lines generation API](../../apps/emotiona/api/README.md#durable-generation-jobs) with pause, resume, cancellation, retry, extension, and reclassification. The service reserves storage before enqueue and keeps committed evidence available after cancellation or exhaustion.
 
 Rules:
 
@@ -77,7 +77,7 @@ Rules:
 - **Depends on:** Slice 3, studio-targets/2
 - **Merge:** on green
 
-Added [live Lines generation](../../apps/studio/src/generation/generate.tsx) to the opt-in Studio. Designers can go straight from Targets to Generate, watch the pool fill, replay observed discovery, and extend a short search from its last committed checkpoint.
+Added [live Lines generation](../../apps/emotiona/studio/src/generation/generate.tsx) to the opt-in Studio. Designers can go straight from Targets to Generate, watch the pool fill, replay observed discovery, and extend a short search from its last committed checkpoint.
 
 Rules:
 
@@ -106,7 +106,7 @@ Rules:
 - **Depends on:** Slice 5, studio-targets/4
 - **Merge:** on green
 
-Added [natural composition fitting](../../crates/emotiona-contract/src/generation/fit.rs) to the exact payout inspector. The inspector compares symbols, stacks, multiline wins, losing grids, features, patterns and repeated experiences. It shows the sample size, estimated uncertainty, residuals and the fitter's stopping condition.
+Added [natural composition fitting](../../libs/emotiona/contract/src/generation/fit.rs) to the exact payout inspector. The inspector compares symbols, stacks, multiline wins, losing grids, features, patterns and repeated experiences. It shows the sample size, estimated uncertainty, residuals and the fitter's stopping condition.
 
 Rules:
 

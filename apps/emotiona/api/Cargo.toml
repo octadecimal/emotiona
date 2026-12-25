@@ -1,0 +1,32 @@
+[package]
+name = "emotiona-api"
+version = "0.1.0"
+edition = "2024"
+license.workspace = true
+publish = false
+
+[dependencies]
+argon2 = "0.5"
+axum = "0.8"
+base64 = "0.22"
+emotiona-contract = { path = "../../../libs/emotiona/contract" }
+emotiona-core = { path = "../../../libs/emotiona/core" }
+emotiona-export = { path = "../../../libs/emotiona/export" }
+getrandom = "0.3"
+http-body-util = "0.1"
+mime = "0.3"
+num-bigint = "=0.4.6"
+num-rational = "0.4.2"
+num-traits = "0.2"
+percent-encoding = "2"
+rusqlite = { version = "0.44", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json.workspace = true
+sha2 = "0.10"
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
+tower = { version = "0.5", features = ["util"] }
+tower-http = { version = "0.6", features = ["fs"] }
+
+[dev-dependencies]
+tempfile = "3"
+tokio = { version = "1", features = ["test-util"] }

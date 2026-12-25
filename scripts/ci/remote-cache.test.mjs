@@ -191,20 +191,20 @@ test("the real Cargo format target can restore an outputless verdict on a fresh 
   function cargoWorkspace() {
     const dir = baseWorkspace(t);
     mkdirSync(join(dir, "scripts/ci"), { recursive: true });
-    mkdirSync(join(dir, "crates/probe/src"), { recursive: true });
-    for (const file of ["project.json", "rust-toolchain.toml", "scripts/ci/cargo-cache-input.mjs"]) {
+    mkdirSync(join(dir, "libs/emotiona/core/src"), { recursive: true });
+    for (const file of ["libs/emotiona/core/project.json", "rust-toolchain.toml", "scripts/ci/cargo-cache-input.mjs"]) {
       copyFileSync(join(repo, file), join(dir, file));
     }
-    writeFileSync(join(dir, "Cargo.toml"), '[workspace]\nresolver = "3"\nmembers = ["crates/probe"]\n');
-    writeFileSync(join(dir, "crates/probe/Cargo.toml"), '[package]\nname = "probe"\nversion = "0.1.0"\nedition = "2024"\n');
-    writeFileSync(join(dir, "crates/probe/src/lib.rs"), "pub fn ready() -> bool {\n    true\n}\n");
+    writeFileSync(join(dir, "Cargo.toml"), '[workspace]\nresolver = "3"\nmembers = ["libs/emotiona/core"]\n');
+    writeFileSync(join(dir, "libs/emotiona/core/Cargo.toml"), '[package]\nname = "emotiona-core"\nversion = "0.1.0"\nedition = "2024"\n');
+    writeFileSync(join(dir, "libs/emotiona/core/src/lib.rs"), "pub fn ready() -> bool {\n    true\n}\n");
     return dir;
   }
-  const cold = await run(cargoWorkspace(), env, [], "rust-workspace:format");
+  const cold = await run(cargoWorkspace(), env, [], "emotiona-core:format");
   assert.equal(cold.code, 0, cold.output);
-  assert.match(cold.output, /cargo fmt --all --check/);
+  assert.match(cold.output, /cargo fmt -p emotiona-core --check/);
   assert.equal(readdirSync(directory).filter((name) => name !== ".lock").length, 1);
-  const warm = await run(cargoWorkspace(), env, [], "rust-workspace:format");
+  const warm = await run(cargoWorkspace(), env, [], "emotiona-core:format");
   assert.equal(warm.code, 0, warm.output);
   assert.match(warm.output, /Nx read the output from the cache/);
 });
