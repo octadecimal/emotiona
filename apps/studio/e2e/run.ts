@@ -65,6 +65,8 @@ const accounts = [
   ["create-member", "workflow-phone"],
   ["create-member", "tour-desktop"],
   ["create-member", "tour-phone"],
+  ["create-member", "results-tour-desktop"],
+  ["create-member", "results-tour-phone"],
   ["create-member", "playtest-desktop"],
   ["create-member", "playtest-phone"],
   ["create-member", "grid-dimensions-desktop"],
