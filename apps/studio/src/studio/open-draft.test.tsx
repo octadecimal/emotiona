@@ -1,0 +1,701 @@
+import {
+  act,
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
+import { GamesError } from "../games/client";
+import type { OwnedEntry } from "../games/client";
+import { ArchivedGame } from "../games/revision-client";
+import type { SavedDraft } from "../games/revision-client";
+import type { LibraryClient } from "../library/client";
+import { useStudioValue } from "../model/draft";
+import type { StudioDraft } from "../model/draft";
+import type { LinesDraft } from "../model/lines-draft";
+import { orchardLines } from "../model/lines-starter";
+import type { Stage, StudioRegistry } from "../model/registry";
+import { loadOnDemandCode } from "../tour/test-helpers";
+import { StudioHost } from "./host";
+import type { PreviewHistoryProps, PreviewPersistence } from "./host";
+import { studioRegistry } from "./production";
+import { createPreviewPersistence } from "./saved-history";
+import type { Client } from "./saved-history/helpers";
+import { SavedChooser } from "./saved-history/saved-chooser";
+
+const alpha = "11111111-1111-4111-8111-111111111111";
+const beta = "22222222-2222-4222-8222-222222222222";
+const copyId = "44444444-4444-4444-8444-444444444444";
+const template = "55555555-5555-4555-8555-555555555555";
+const revision = "66666666-6666-4666-8666-666666666666";
+const discardText = "Opening another game clears unsaved changes in this tab.";
+
+type Draft = StudioDraft<LinesDraft>;
+const rename = (value: LinesDraft, name: string): LinesDraft => ({
+  ...value,
+  symbols: value.symbols.map((symbol, index) =>
+    index ? symbol : { ...symbol, name },
+  ),
+});
+
+function Editor({ draft, stage }: { draft: Draft; stage: string }) {
+  const { value } = useStudioValue(draft.revision);
+  const steps = useStudioValue(draft.history).position;
+  const pending = useStudioValue(draft.pending);
+  return (
+    <section aria-label={`${stage} editor`}>
+      <p>
+        Name {value.symbols[0]!.name}, {steps} steps
+        {pending ? ", unapplied" : ""}
+      </p>
+      <button
+        type="button"
+        onClick={() => draft.edit("Rename", (now) => rename(now, "Edited"))}
+      >
+        Edit {stage}
+      </button>
+      <button
+        type="button"
+        onClick={() =>
+          draft.setPendingEdit({
+            stage: "game",
+            name: "win rule edit",
+            discard: { label: "Discard", run: () => {} },
+          })
+        }
+      >
+        Type in {stage}
+      </button>
+    </section>
+  );
+}
+
+const editor = (stage: Stage) => ({
+  requires: [],
+  View: ({ draft }: { draft: Draft }) => <Editor draft={draft} stage={stage} />,
+});
+const registry: StudioRegistry<LinesDraft> = {
+  ...studioRegistry,
+  editors: {
+    ...studioRegistry.editors,
+    game: editor("game"),
+    targets: editor("targets"),
+  },
+};
+
+function entry(gameId: string, title: string, archived = false): OwnedEntry {
+  return {
+    access: "owner",
+    gameId,
+    title,
+    owner: "tester",
+    createdAt: 1_700_000_000,
+    savedAt: 1_700_000_100,
+    contentRevision: 1,
+    visibility: "private",
+    visibilityRevision: 1,
+    archivedAt: archived ? 1_700_000_500 : null,
+    hasStudioDraft: true,
+  };
+}
+
+let games: OwnedEntry[];
+let history: PreviewHistoryProps<LinesDraft>;
+const saved = (id: string): SavedDraft<LinesDraft> => {
+  const game = games.find((item) => item.gameId === id);
+  if (!game) throw new GamesError("game_not_found", "Game not found.", 404);
+  if (game.archivedAt !== null)
+    throw new ArchivedGame({
+      gameId: id,
+      title: game.title,
+      archivedAt: game.archivedAt,
+      hasStudioDraft: true,
+    });
+  return { id, title: game.title, version: 1, value: orchardLines };
+};
+const load = vi.fn<(id: string) => Promise<SavedDraft<LinesDraft>>>();
+const addCopy = (title: string) => {
+  games = [...games, entry(copyId, title)];
+  return copyId;
+};
+const receipt = (id: string) => ({
+  ...games.find((item) => item.gameId === id)!,
+  readSummaries: () => Promise.resolve(new Map()),
+});
+const client = {
+  load,
+  listGames: (scope: string) =>
+    Promise.resolve({
+      games: games.filter(
+        ({ archivedAt }) => (archivedAt !== null) === (scope === "archived"),
+      ),
+      next: null,
+      counts: {
+        active: games.filter(({ archivedAt }) => archivedAt === null).length,
+        archived: games.filter(({ archivedAt }) => archivedAt !== null).length,
+      },
+      readSummaries: () => Promise.resolve(new Map()),
+    }),
+  duplicateGame: () => Promise.resolve(receipt(addCopy("Old (Copy)"))),
+  setArchived: (id: string, archived: boolean) => {
+    games = games.map((game) =>
+      game.gameId === id
+        ? { ...game, archivedAt: archived ? 1_700_000_500 : null }
+        : game,
+    );
+    return Promise.resolve(receipt(id));
+  },
+  renameGame: (id: string, title: string) => {
+    games = games.map((game) =>
+      game.gameId === id ? { ...game, title } : game,
+    );
+    return Promise.resolve(receipt(id));
+  },
+  revision: () =>
+    Promise.resolve({
+      id: revision,
+      gameId: beta,
+      name: "Shared",
+      shared: true,
+      value: orchardLines,
+      game: { title: "Theirs", owner: "someone" },
+    }),
+  copy: () => Promise.resolve(addCopy("Theirs")),
+} as unknown as Client;
+const library = {
+  list: () => Promise.resolve([{ id: template, title: "Kept template" }]),
+  read: () =>
+    Promise.resolve({
+      title: "Kept template",
+      value: orchardLines,
+      origin: "Studio draft",
+    }),
+  fork: (_id: string, title: string) => Promise.resolve(addCopy(title)),
+} as unknown as LibraryClient;
+
+const persistence: PreviewPersistence<LinesDraft> = {
+  ...createPreviewPersistence("tester", () => null),
+  load: (id) => load(id),
+  linkRuns: () => Promise.resolve(new Map()),
+  Chooser: (props) => (
+    <SavedChooser owner="tester" client={client} library={library} {...props} />
+  ),
+  History: (props) => {
+    history = props;
+    return null;
+  },
+};
+
+const show = () =>
+  render(
+    <StudioHost
+      registry={registry}
+      viewer="tester"
+      persistence={persistence}
+    />,
+  );
+const user = userEvent.setup();
+const click = async (name: string | RegExp) =>
+  user.click(await screen.findByRole("button", { name }));
+const openStage = (name: string) =>
+  user.click(
+    within(screen.getByRole("navigation", { name: "Studio stages" })).getByRole(
+      "button",
+      { name: new RegExp(`^${name}`, "u") },
+    ),
+  );
+const editorOf = (stage: string) =>
+  screen.findByRole("region", { name: `${stage} editor` });
+const home = () => screen.findByRole("heading", { name: "Your games" });
+const dialog = () => screen.findByRole("alertdialog");
+const params = () => new URLSearchParams(window.location.search);
+/** Moves through history and waits for the entry to arrive. */
+const go = (delta: number) =>
+  act(async () => {
+    await new Promise<void>((resolve) => {
+      window.addEventListener("popstate", () => resolve(), { once: true });
+      window.history.go(delta);
+    });
+  });
+const firstSave = (id = alpha) =>
+  act(() =>
+    history.attach({ ...saved(id), value: history.draft.revision.get().value }),
+  );
+function expectNoGameInAddress() {
+  expect(params().has("studio-preview")).toBe(false);
+  expect(params().has("studio-section")).toBe(false);
+  expect(params().has("studio-draft")).toBe(false);
+}
+/** Starts a template and goes back to Home, leaving the draft open. */
+async function leaveTemplateOpen(edit?: "edit" | "type") {
+  await click("Start 5×3 Lines");
+  await editorOf("game");
+  if (edit === "edit") await click("Edit game");
+  if (edit === "type") await click("Type in game");
+  await go(-1);
+  await home();
+}
+
+beforeAll(loadOnDemandCode, 60_000);
+beforeEach(() => {
+  games = [entry(alpha, "Alpha"), entry(beta, "Beta")];
+  load.mockReset();
+  load.mockImplementation((id) => Promise.resolve().then(() => saved(id)));
+  window.history.pushState(null, "", "/");
+});
+afterEach(() => {
+  localStorage.clear();
+  sessionStorage.clear();
+});
+
+it("restores an entry from before a reload without reloading the open game", async () => {
+  window.history.replaceState(
+    null,
+    "",
+    `/?studio-draft=${alpha}&studio-preview=game`,
+  );
+  show();
+  await editorOf("game");
+  await openStage("Targets");
+  await editorOf("targets");
+  cleanup();
+  show();
+  await editorOf("targets");
+  await click("Edit targets");
+  load.mockClear();
+
+  await go(-1);
+  expect(await editorOf("game")).toHaveTextContent("Name Edited, 1 steps");
+  expect(load).not.toHaveBeenCalled();
+  expect(params().get("studio-preview")).toBe("game");
+  expect(params().get("studio-draft")).toBe(alpha);
+  await go(1);
+  expect(await editorOf("targets")).toHaveTextContent("Name Edited, 1 steps");
+});
+
+it("keeps a second open game when Back reaches the first one’s entries", async () => {
+  window.history.replaceState(
+    null,
+    "",
+    `/?studio-draft=${alpha}&studio-preview=game&account-page=account&kept=1`,
+  );
+  show();
+  await editorOf("game");
+  await openStage("Targets");
+  await click(/Studio home/u);
+  await home();
+  await click("Start 5×3 Lines");
+  await editorOf("game");
+  await click("Edit game");
+  load.mockClear();
+
+  await go(-2);
+  await home();
+  expectNoGameInAddress();
+  expect(params().get("account-page")).toBe("account");
+  expect(params().get("kept")).toBe("1");
+  expect(load).not.toHaveBeenCalled();
+  await go(1);
+  await home();
+  expectNoGameInAddress();
+  await go(1);
+  expect(await editorOf("game")).toHaveTextContent("Name Edited, 1 steps");
+  expect(load).not.toHaveBeenCalled();
+});
+
+it("returns to the open saved game from the list, even offline", async () => {
+  show();
+  await click("Start 5×3 Lines");
+  await editorOf("game");
+  firstSave();
+  await click("Edit game");
+  await openStage("Targets");
+  await go(-2);
+  await home();
+  expectNoGameInAddress();
+
+  load.mockRejectedValue(new Error("Offline"));
+  await click("Open Alpha");
+  expect(await editorOf("targets")).toHaveTextContent("Name Edited, 1 steps");
+  expect(load).not.toHaveBeenCalled();
+  expect(params().get("studio-draft")).toBe(alpha);
+  expect(params().get("studio-preview")).toBe("targets");
+  await go(-1);
+  await home();
+  expectNoGameInAddress();
+});
+
+it("returns to the open saved game under the name Home gave it", async () => {
+  show();
+  await click("Open Alpha");
+  await editorOf("game");
+  await click("Edit game");
+  window.history.pushState(null, "", "/");
+  await go(-1);
+  await go(1);
+  await home();
+  await click("Actions for Alpha");
+  await click("Rename Alpha");
+  const rename = await screen.findByRole("dialog", { name: "Rename game" });
+  await user.clear(within(rename).getByRole("textbox"));
+  await user.type(within(rename).getByRole("textbox"), "Omega");
+  await user.click(within(rename).getByRole("button", { name: /^Save/u }));
+  await click("Open Omega");
+  expect(await editorOf("game")).toHaveTextContent("Name Edited, 1 steps");
+  expect(history.name).toBe("Omega");
+  expect(history.saved?.title).toBe("Omega");
+});
+
+it.each(["edit", "type"] as const)(
+  "returns to an unsaved draft with Reopen draft after an %s",
+  async (edit) => {
+    show();
+    await leaveTemplateOpen(edit);
+    await click("Reopen draft");
+    expect(await editorOf("game")).toHaveTextContent(
+      edit === "edit" ? "Name Edited, 1 steps" : ", unapplied",
+    );
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(params().get("studio-preview")).toBe("game");
+  },
+);
+
+const choices: [string, () => Promise<unknown>, string][] = [
+  ["another game", () => click("Open Alpha"), "Open Alpha"],
+  ["a template", () => click("Start Pocket Lines"), "Start Pocket Lines"],
+  ["Quick start", () => click("Quick start"), "Quick start"],
+  [
+    "New game",
+    async () => {
+      await click("New game");
+      await click("Create draft");
+    },
+    "New game",
+  ],
+  [
+    "a Personal library copy",
+    async () => {
+      if (!screen.queryByLabelText("Saved template"))
+        await user.click(screen.getByText("Personal library"));
+      await user.selectOptions(
+        await screen.findByLabelText("Saved template"),
+        template,
+      );
+      await click("Preview template");
+      await click("Fork template");
+    },
+    "Fork template",
+  ],
+];
+
+it.each(choices)(
+  "asks before %s replaces edits",
+  async (_name, choose, used) => {
+    show();
+    await leaveTemplateOpen("edit");
+    await choose();
+    const ask = await dialog();
+    expect(ask).toHaveAccessibleName("Discard session-only changes?");
+    expect(ask).toHaveAccessibleDescription(discardText);
+    await user.click(within(ask).getByRole("button", { name: "Cancel" }));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: used })).toHaveFocus(),
+    );
+    await home();
+    expectNoGameInAddress();
+
+    await choose();
+    await dialog();
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: used })).toHaveFocus(),
+    );
+    await click("Reopen draft");
+    expect(await editorOf("game")).toHaveTextContent("Name Edited, 1 steps");
+
+    await go(-1);
+    await choose();
+    await user.click(
+      within(await dialog()).getByRole("button", { name: "Discard and open" }),
+    );
+    expect(
+      await screen.findByRole("region", { name: /editor$/u }),
+    ).toHaveTextContent(`Name`);
+    expect(screen.queryByText(/Name Edited/u)).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Your games" })).toBeNull();
+  },
+);
+
+it.each(choices)(
+  "asks before %s replaces an unapplied edit",
+  async (_name, choose) => {
+    show();
+    await leaveTemplateOpen("type");
+    await choose();
+    await dialog();
+  },
+);
+
+it.each(choices)("opens %s at once without edits", async (_name, choose) => {
+  show();
+  await leaveTemplateOpen();
+  await choose();
+  await screen.findByRole("region", { name: /editor$/u });
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+});
+
+it("names a saved game’s edits as unsaved", async () => {
+  show();
+  await click("Start 5×3 Lines");
+  await editorOf("game");
+  firstSave();
+  await click("Edit game");
+  await go(-1);
+  await click("Open Beta");
+  expect(await dialog()).toHaveAccessibleName("Discard unsaved changes?");
+});
+
+it("asks before a copy opens and keeps the copy in the list", async () => {
+  games.push(entry(copyId.replaceAll("4", "7"), "Old", true));
+  show();
+  await leaveTemplateOpen("edit");
+  await click(/^Archived/u);
+  await click("Actions for Old");
+  await click("Duplicate and open Old");
+  await user.click(
+    within(await dialog()).getByRole("button", { name: "Cancel" }),
+  );
+  await waitFor(() =>
+    expect(
+      screen.getByRole("button", { name: "Actions for Old" }),
+    ).toHaveFocus(),
+  );
+  await click(/^Active/u);
+  expect(
+    await screen.findByRole("button", { name: "Open Old (Copy)" }),
+  ).toBeVisible();
+});
+
+it("asks before a shared copy opens", async () => {
+  window.history.replaceState(
+    null,
+    "",
+    `/?studio-share=${beta}&revision=${revision}`,
+  );
+  show();
+  await screen.findByRole("button", { name: "Copy to your games" });
+  await leaveTemplateOpen("edit");
+  await click("Copy to your games");
+  await user.click(
+    within(await dialog()).getByRole("button", { name: "Cancel" }),
+  );
+  await waitFor(() =>
+    expect(
+      screen.getByRole("button", { name: "Copy to your games" }),
+    ).toHaveFocus(),
+  );
+  expect(
+    await screen.findByRole("button", { name: "Open Theirs" }),
+  ).toBeVisible();
+});
+
+it("closes the question when Back moves on", async () => {
+  window.history.pushState(null, "", "/");
+  show();
+  await leaveTemplateOpen("edit");
+  await click("Open Alpha");
+  await dialog();
+  await go(-1);
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  await go(2);
+  expect(await editorOf("game")).toHaveTextContent("Name Edited, 1 steps");
+});
+
+function slowLoad() {
+  let finish = () => {};
+  load.mockImplementation(
+    (id) =>
+      new Promise((resolve) => {
+        finish = () => resolve(saved(id));
+      }),
+  );
+  return () =>
+    act(async () => {
+      finish();
+      await Promise.resolve();
+    });
+}
+
+it("drops a game that loads after Forward leaves Home", async () => {
+  show();
+  await leaveTemplateOpen("edit");
+  const finish = slowLoad();
+  await click("Open Alpha");
+  await go(1);
+  await editorOf("game");
+  await finish();
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  expect(await editorOf("game")).toHaveTextContent("Name Edited, 1 steps");
+  expect(params().has("studio-draft")).toBe(false);
+});
+
+it("drops a game that loads after Back reaches another Home entry", async () => {
+  window.history.pushState(null, "", "/?kept=1");
+  show();
+  await home();
+  const finish = slowLoad();
+  await click("Open Alpha");
+  await go(-1);
+  await finish();
+  await home();
+  expectNoGameInAddress();
+  expect(
+    await screen.findByRole("button", { name: "Open Alpha" }),
+  ).toBeEnabled();
+});
+
+it("drops a copy made in a game once Back shows Home", async () => {
+  show();
+  await click("Start 5×3 Lines");
+  await editorOf("game");
+  await click("Edit game");
+  const { open } = history;
+  await go(-1);
+  act(() => open(saved(beta)));
+  await home();
+  expectNoGameInAddress();
+  await go(1);
+  expect(await editorOf("game")).toHaveTextContent("Name Edited, 1 steps");
+});
+
+it("leaves Home’s address alone when a first save ends there", async () => {
+  show();
+  await click("Start 5×3 Lines");
+  await editorOf("game");
+  const { attach } = history;
+  await go(-1);
+  act(() => attach(saved(alpha)));
+  await home();
+  expectNoGameInAddress();
+  load.mockClear();
+  await click("Open Alpha");
+  await editorOf("game");
+  expect(load).not.toHaveBeenCalled();
+});
+
+it("keeps the next draft when an earlier game finishes closing", async () => {
+  show();
+  await click("Open Alpha");
+  await editorOf("game");
+  const { close } = history;
+  await click(/Studio home/u);
+  await click("Start 5×3 Lines");
+  await editorOf("game");
+  await click("Edit game");
+  act(() => close());
+  expect(await editorOf("game")).toHaveTextContent("Name Edited, 1 steps");
+});
+
+it("loads a saved game’s entry when no game is open", async () => {
+  window.history.replaceState(
+    null,
+    "",
+    `/?studio-draft=${alpha}&studio-preview=game`,
+  );
+  show();
+  await editorOf("game");
+  await openStage("Targets");
+  await click(/Studio home/u);
+  await home();
+  await go(-1);
+  await editorOf("game");
+  expect(params().get("studio-draft")).toBe(alpha);
+});
+
+it.each([
+  ["archived", () => (games = [entry(alpha, "Alpha", true)])],
+  ["inaccessible", () => (games = [])],
+] as const)("explains an %s game that Back reaches", async (kind, change) => {
+  window.history.replaceState(
+    null,
+    "",
+    `/?studio-draft=${alpha}&studio-preview=game`,
+  );
+  show();
+  await editorOf("game");
+  await openStage("Targets");
+  await click(/Studio home/u);
+  await home();
+  change();
+  await go(-1);
+  if (kind === "archived") {
+    await screen.findByRole("region", { name: "Archived saved game" });
+    await go(1);
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("region", { name: "Archived saved game" }),
+      ).toBeNull(),
+    );
+  } else {
+    await screen.findByText(
+      "This Lines draft is unavailable for the current account.",
+    );
+    expectNoGameInAddress();
+  }
+});
+
+it("drops an address’s game when Back moves on before it loads", async () => {
+  window.history.pushState(null, "", `/?studio-draft=${alpha}`);
+  const finish = slowLoad();
+  show();
+  await waitFor(() => expect(load).toHaveBeenCalled());
+  await go(-1);
+  await finish();
+  await home();
+  expectNoGameInAddress();
+});
+
+it("opens the member’s choice over a slower game in the address", async () => {
+  window.history.pushState(null, "", `/?studio-draft=${alpha}`);
+  const finish = slowLoad();
+  show();
+  await waitFor(() => expect(load).toHaveBeenCalledWith(alpha));
+  load.mockImplementation((id) => Promise.resolve(saved(id)));
+  const choice = await screen.findByRole("button", { name: "Open Beta" });
+  await user.click(choice);
+  await finish();
+  await editorOf("game");
+  expect(history.name).toBe("Beta");
+  expect(params().get("studio-draft")).toBe(beta);
+});
+
+it("keeps the draft open behind Home when a tour started there ends", async () => {
+  window.history.replaceState(
+    null,
+    "",
+    `/?studio-draft=${alpha}&studio-preview=game`,
+  );
+  show();
+  await editorOf("game");
+  await openStage("Targets");
+  await click(/Studio home/u);
+  await click("Start 5×3 Lines");
+  await editorOf("game");
+  await click("Edit game");
+  await go(-1);
+  await home();
+  load.mockClear();
+  await click("Start live tour");
+  await waitFor(() =>
+    expect(document.querySelector("[data-tour-sandbox]")).not.toBeNull(),
+  );
+  await go(-1);
+  await home();
+  expect(load).not.toHaveBeenCalled();
+  await go(2);
+  expect(await editorOf("game")).toHaveTextContent("Name Edited, 1 steps");
+});

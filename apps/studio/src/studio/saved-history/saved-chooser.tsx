@@ -67,6 +67,7 @@ export function SavedChooser({
   client,
   library,
   onOpening,
+  returnToOpen,
   open,
   archivedDeepLink = null,
   onClearArchivedDeepLink,
@@ -76,6 +77,7 @@ export function SavedChooser({
   client: Client;
   library: LibraryClient;
   onOpening: () => void;
+  returnToOpen?: (gameId: string, title: string) => boolean;
   open: PreviewOpen;
   archivedDeepLink?: ArchivedDraftInfo | null;
   onClearArchivedDeepLink?: () => void;
@@ -228,9 +230,16 @@ export function SavedChooser({
     }
   }
 
-  async function openById(gameId: string) {
+  /** Home stays while the host asks, so list the game the server just changed. */
+  const openChanged: PreviewOpen = (saved) => {
+    open(saved);
+    reloadGames();
+  };
+
+  async function openById(gameId: string, title: string, show = openChanged) {
+    if (returnToOpen?.(gameId, title)) return;
     try {
-      open(await client.load(gameId));
+      show(await client.load(gameId));
     } catch (err) {
       if (err instanceof ArchivedGame) {
         reloadGames();
@@ -377,7 +386,7 @@ export function SavedChooser({
         shared={shared}
         disabled={pending}
         onOpening={onOpening}
-        open={open}
+        open={openChanged}
       />
 
       {archivedDeepLink && (
@@ -423,7 +432,7 @@ export function SavedChooser({
                   await client.setArchived(gameId, false, stableOpId(sig));
                   clearOpRetry(sig);
                   onClearArchivedDeepLink?.();
-                  if (hasStudioDraft) return openById(gameId);
+                  if (hasStudioDraft) return openById(gameId, title);
                   reloadGames();
                   setStatus(`Restored “${title}” to Active.`);
                 })
@@ -445,7 +454,8 @@ export function SavedChooser({
                   );
                   clearOpRetry(sig);
                   onClearArchivedDeepLink?.();
-                  if (receipt.hasStudioDraft) return openById(receipt.gameId);
+                  if (receipt.hasStudioDraft)
+                    return openById(receipt.gameId, receipt.title);
                   reloadGames();
                   setStatus(`Duplicated “${receipt.title}”.`);
                 })
@@ -648,7 +658,11 @@ export function SavedChooser({
                               onClick={() =>
                                 void action(() => {
                                   onOpening();
-                                  return openById(game.gameId);
+                                  return openById(
+                                    game.gameId,
+                                    game.title,
+                                    open,
+                                  );
                                 })
                               }
                             >
@@ -862,7 +876,10 @@ export function SavedChooser({
                                               ) {
                                                 onClearArchivedDeepLink?.();
                                               }
-                                              await openById(game.gameId);
+                                              await openById(
+                                                game.gameId,
+                                                game.title,
+                                              );
                                             })
                                           }
                                         >
@@ -934,7 +951,10 @@ export function SavedChooser({
                                                   stableOpId(sig),
                                                 );
                                               clearOpRetry(sig);
-                                              await openById(receipt.gameId);
+                                              await openById(
+                                                receipt.gameId,
+                                                receipt.title,
+                                              );
                                             })
                                           }
                                         >
@@ -1070,7 +1090,7 @@ export function SavedChooser({
       <PersonalLibrary
         client={library}
         onOpening={onOpening}
-        open={async (id) => open(await client.load(id))}
+        open={async (id) => openChanged(await client.load(id))}
         {...(shared.state.kind === "ready" && {
           shared: {
             gameId: shared.gameId,

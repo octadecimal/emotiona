@@ -14,7 +14,7 @@ const REPO_ROOT = resolve(import.meta.dirname, "../../../..").replaceAll(
 
 // The whole first load of Studio, uncompressed so the numbers don't depend on a
 // compressor. Raise them deliberately, in the pull request that needs it.
-const STUDIO_JS_BUDGET = 1_275_000;
+const STUDIO_JS_BUDGET = 1_276_000;
 const STUDIO_CSS_BUDGET = 247_000;
 
 // Stages, the tour player and the account pages load on demand. The account
