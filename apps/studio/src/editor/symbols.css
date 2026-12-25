@@ -38,7 +38,7 @@
 
 .studio-symbol-catalog-header {
   display: grid;
-  gap: 14px;
+  gap: 10px;
   padding: 14px 16px 12px;
 }
 
@@ -53,6 +53,66 @@
 
 .studio-symbol-mix span {
   min-width: 0;
+}
+
+.studio-symbol-mix[data-dimmed] span:not([data-on]) {
+  opacity: 0.35;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .studio-symbol-mix span {
+    transition: opacity 120ms;
+  }
+}
+
+.studio-preview .studio-symbol-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--color-secondary);
+  font-size: var(--text-label);
+  line-height: 18px;
+}
+
+.studio-symbol-legend li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.studio-symbol-legend li:first-child {
+  color: var(--color-muted);
+}
+
+.studio-symbol-legend li[data-on] {
+  color: var(--color-foreground);
+}
+
+.studio-symbol-legend i {
+  width: 10px;
+  height: 10px;
+  border-radius: var(--radius-swatch);
+}
+
+.studio-symbol-legend b {
+  color: var(--color-foreground);
+  font-weight: var(--font-weight-medium);
+}
+
+.studio-preview .studio-symbol-readout {
+  min-height: 17px;
+  margin: 0;
+  color: var(--color-muted);
+  font-size: var(--text-label);
+  line-height: 17px;
+}
+
+.studio-symbol-readout b {
+  color: var(--color-foreground);
+  font-weight: var(--font-weight-medium);
 }
 
 .studio-symbol-list {
@@ -179,9 +239,17 @@
 }
 
 .studio-symbol-catalog-note {
-  margin: 0;
-  padding: 10px 16px 16px;
+  display: grid;
+  gap: 4px;
+  padding: 10px 16px 14px;
   border-top: 1px solid var(--color-line);
+  color: var(--color-secondary);
+  font-size: var(--text-label);
+  line-height: 18px;
+}
+
+.studio-preview .studio-symbol-catalog-note p {
+  margin: 0;
 }
 
 /* Symbol glyph: crisp borderless vector art for known icons, clean badge for custom text */
@@ -563,13 +631,26 @@
 }
 
 .studio-symbol-impact {
+  display: grid;
+  gap: var(--space-8);
   margin-top: 10px;
-  padding-top: 10px;
+  padding-top: var(--space-12);
   border-top: 1px solid var(--color-line);
 }
 
+.studio-preview .studio-symbol-impact :is(h4, p) {
+  margin: 0;
+}
+
 .studio-symbol-impact h4 {
-  margin-bottom: 4px;
+  font-size: var(--text-body);
+  font-weight: var(--font-weight-medium);
+}
+
+.studio-symbol-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-8);
 }
 
 .studio-symbol-impact p,
@@ -805,13 +886,34 @@
   }
 
   .studio-symbol-catalog {
+    display: grid;
+    gap: 10px;
     border: 0;
     background: none;
   }
 
   .studio-symbol-catalog-header {
-    gap: 8px;
-    padding: 0 0 14px;
+    padding: 0;
+  }
+
+  .studio-symbol-section-title h2 {
+    white-space: nowrap;
+  }
+
+  .studio-preview .studio-symbol-legend {
+    display: grid;
+    grid-template-columns: repeat(3, auto);
+    justify-content: space-between;
+    gap: 2px 10px;
+  }
+
+  .studio-symbol-legend li:first-child {
+    grid-column: 1 / -1;
+  }
+
+  .studio-symbol-catalog-note {
+    padding: 0 2px;
+    border: 0;
   }
 
   .studio-symbol-list {
@@ -831,9 +933,7 @@
   .studio-symbol-table .studio-symbol-tier,
   .studio-symbol-table .studio-symbol-meter-cell,
   .studio-symbol-table .studio-symbol-clustering,
-  .studio-symbol-table .studio-symbol-pay,
-  .studio-symbol-share-label,
-  .studio-symbol-catalog-note {
+  .studio-symbol-table .studio-symbol-pay {
     display: none;
   }
 
@@ -866,29 +966,16 @@
   }
 
   .studio-preview .studio-symbol-table .studio-symbol-pair {
-    gap: 12px;
-  }
-
-  .studio-symbol-row .studio-symbol-tile {
-    display: grid;
-    width: 40px;
-    height: 40px;
-    flex: none;
-    place-items: center;
-    border: 1px solid var(--color-line);
-    border-radius: var(--radius-control);
-    background: linear-gradient(
-      180deg,
-      var(--color-tile-top),
-      var(--color-tile-bottom)
-    );
+    min-height: 44px;
+    gap: 10px;
   }
 
   .studio-symbol-row .studio-symbol-glyph {
-    width: 26px;
-    height: 26px;
-    min-width: 26px;
-    min-height: 26px;
+    width: 28px;
+    height: 28px;
+    min-width: 28px;
+    min-height: 28px;
+    margin: 5px;
   }
 
   .studio-symbol-row::after {

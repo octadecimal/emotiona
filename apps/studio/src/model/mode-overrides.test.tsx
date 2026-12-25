@@ -373,7 +373,7 @@ describe("mode-overrides pure model & v8 cutover", () => {
     // Locked stop in Free Spins override blocks disabling diamond.
     expect(() =>
       changeSymbolParticipation(draft, "diamond", "disable", "seven"),
-    ).toThrow(/\[free-spins · reels\] Unlock/u);
+    ).toThrow(/In Free Spins, Diamond is on locked reel stops/u);
 
     // Unlocking allows remapping across BOTH Base and Free Spins overrides.
     const unlocked = decodeLinesDraft(
@@ -409,7 +409,7 @@ describe("mode-overrides pure model & v8 cutover", () => {
     });
     expect(() =>
       changeSymbolParticipation(withChildRule, "diamond", "disable", "seven"),
-    ).toThrow(/\[free-spins · winRules\]/u);
+    ).toThrow(/In Free Spins, a win rule uses Diamond/u);
 
     // preserveFeatureTrigger checks overridden cyclic Free Spins retrigger independently of Base.
     const cyclicOverride = decodeLinesDraft(

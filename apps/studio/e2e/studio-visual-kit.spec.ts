@@ -248,7 +248,7 @@ async function openSymbol(page: Page, name: string) {
   await expect(
     inspector.getByRole("heading", { name, exact: true }),
   ).toBeVisible();
-  return inspector.getByRole("region", { name: "Custom Artwork" });
+  return inspector.getByRole("region", { name: "Custom artwork" });
 }
 
 /** Checks the saved game's artwork and theme, as drawn from its own assets. */

@@ -143,6 +143,11 @@ test("applies Volatility Profiles and custom Target RTP with dynamic inspector b
       await expect(railFoot).toContainText(rtp);
       await expect(railFoot).toContainText("Hit rate");
       await expect(railFoot).toContainText(hits);
+      // The collapsed rail keeps both figures above its toggle.
+      await page.getByRole("button", { name: "Collapse rail" }).click();
+      for (const text of ["RTP", rtp, "Hit", hits])
+        await expect(railFoot).toContainText(text);
+      await page.getByRole("button", { name: "Expand rail" }).click();
     }
   };
   await expectTargetsSummary("96%", "35%");

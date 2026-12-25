@@ -46,6 +46,11 @@ export {
   withoutGridEffects,
   symbolReferences,
   changeSymbolParticipation,
+  symbolRemovalBlocker,
   autoSetting,
+} from "./lines-draft/references";
+export type {
+  SymbolRemovalBlocker,
+  SymbolRemovalCause,
 } from "./lines-draft/references";
 export { resizeDraftDimensions } from "./lines-draft/resize";

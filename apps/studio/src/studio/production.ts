@@ -59,7 +59,6 @@ import {
   LinesPreview,
   selectGameView,
   SymbolsLibrary,
-  symbolsSubtitle,
 } from "../editor/symbols-library";
 
 const symbolsEditor = {
@@ -518,8 +517,10 @@ export const studioRegistry: StudioRegistry<LinesDraft> = {
         return `${active.strips.length} reels · ${lengths} · cyclic`;
       }
     }
-    if (stage === "game" && gameView(draft).get() === "Symbols") {
-      return symbolsSubtitle(draft);
+    // The Game summary and the library header say what these would.
+    const view = gameView(draft).get();
+    if (stage === "game" && (view === "Overview" || view === "Symbols")) {
+      return "";
     }
     const dims = draftDimensions(value);
     if (stage === "game" && gameView(draft).get() === "Paytable") {
