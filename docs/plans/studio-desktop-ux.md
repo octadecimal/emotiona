@@ -417,14 +417,14 @@ Enable and disable buttons for features sit in one row in the first panel, with 
 
 ### Slice 17: Feasibility beside Continue
 
-- **Status:** merged in #PRNUM
+- **Status:** merged in #591
 - **Merge:** on green
 
 The Targets header shows one feasibility chip beside Continue, or in place of the subtitle at 1080px or less. The Feasibility panel sits above Planned payout mix with a one-line answer and three rows under Details for payout support, allocation and seed coverage. Checks stay manual, with a 15-second limit. A result, a running check and a failure last until the request body changes, so undo to the checked input shows the result again, and leaving Targets drops a running check. This amends [Targets Slice 3](studio-targets.md#slice-3-feasibility-and-handoff).
 
 ### Slice 18: Read and lock the payout mix
 
-- **Status:** merged in #PRNUM
+- **Status:** merged in #591
 - **Merge:** on green
 
 Volatility presets keep their hit rate unit, locked rows show a lock icon under a “Lock” column, and ranges at 0% are muted and left out of the bars. Lock chance is a switch with a line saying what it holds. In Feature contributions an unset share shows “—” instead of 0, a line says what the base game takes, and the inspector marks calculated points as a preview until they are applied.
