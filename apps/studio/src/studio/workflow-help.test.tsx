@@ -156,7 +156,7 @@ describe("the Tour popover", () => {
   });
 
   it("shows a running section tour with End tour and no section part", async () => {
-    const { user, open, host } = renderTour(
+    const { user, open, host, trigger } = renderTour(
       { stage: "game", activeSectionId: "Reels" },
       { active: true, launchId: "game:reels" },
     );
@@ -171,6 +171,7 @@ describe("the Tour popover", () => {
     await user.click(button(dialog, "End tour"));
     expect(host.endTour).toHaveBeenCalledOnce();
     expect(dialog).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
   });
 
   it("restarts a running live tour", async () => {
@@ -248,18 +249,27 @@ describe("Tour on account pages", () => {
     expect(trigger).toHaveAttribute("title", "Loading tour…");
   });
 
-  it("keeps the page open while an edit is unapplied", async () => {
-    const { user, host, onBack, trigger } = renderBar({
-      blocked: "Go back to Studio, then use Apply & lock or Discard.",
-    });
-    await user.click(trigger);
-    const dialog = screen.getByRole("dialog", { name: "Tour" });
-    expect(within(dialog).getByRole("status")).toHaveTextContent(
-      "Go back to Studio, then use Apply & lock or Discard.",
-    );
-    expect(button(dialog, liveTour)).toBeDisabled();
-    await user.click(button(dialog, liveTour));
-    expect(host.startTour).not.toHaveBeenCalled();
-    expect(onBack).not.toHaveBeenCalled();
+  it.each([false, true])(
+    "keeps the page open while an edit is unapplied (phone: %s)",
+    async (phone) => {
+      const { user, host, onBack, trigger } = renderBar({
+        phone,
+        blocked: "Go back to Studio, then use Apply & lock or Discard.",
+      });
+      await user.click(trigger);
+      const dialog = screen.getByRole("dialog", { name: "Tour" });
+      expect(within(dialog).getByRole("status")).toHaveTextContent(
+        "Go back to Studio, then use Apply & lock or Discard.",
+      );
+      expect(button(dialog, liveTour)).toBeDisabled();
+      await user.click(button(dialog, liveTour));
+      expect(host.startTour).not.toHaveBeenCalled();
+      expect(onBack).not.toHaveBeenCalled();
+    },
+  );
+
+  it("leaves a phone game's name the room a spacer would take", () => {
+    renderBar({ phone: true });
+    expect(document.querySelector(".studio-shell-sp")).toBeNull();
   });
 });

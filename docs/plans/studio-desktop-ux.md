@@ -711,7 +711,8 @@ Rules:
 - `sectionTour` in `tour/menu.ts` maps each registry section to the tour it offers, falling back to the stage. A page with no stage offers none and marks nothing Current.
 - Keep the popover 312px wide, 12px from the window’s right edge and 8px under the button, or under the lowest visible button in `.studio-shell-actions`, `.studio-pending-rule-actions` or `.studio-preview-notice` that it would cover. Opening All tours changes only its height.
 - An unapplied edit disables every launcher, also on account pages, which stay open. When the control that started a tour is gone at its end, focus goes to Tour, More or “Your games”.
-- From 1000px down the top bar button is as narrow as an icon button, so that Jump to keeps its room beside the Inspector button.
+- Below 1100px the top bar button is a 32px icon button, and Jump to drops its “Ctrl K” key once it no longer fits.
+- The popover stays in the window at least 120px tall, even over a button, and ignores buttons another layer hides.
 
 ### Slice 25: Playtest Space shortcut
 

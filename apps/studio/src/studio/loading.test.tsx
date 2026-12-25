@@ -8,6 +8,7 @@ import {
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { phoneMediaQuery } from "../stage-kit/sticky-chrome";
 import { useEffect, useState } from "react";
 import type { ComponentType } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -319,7 +320,13 @@ describe("a tour that loads on demand", () => {
     ).toBeVisible();
   });
 
-  function WithAccountPage({ registry }: { registry: StudioRegistry<Draft> }) {
+  function WithAccountPage({
+    registry,
+    phone,
+  }: {
+    registry: StudioRegistry<Draft>;
+    phone: boolean;
+  }) {
     const [covered, setCovered] = useState(false);
     return (
       <>
@@ -340,7 +347,7 @@ describe("a tour that loads on demand", () => {
                   onOpenAccount: () => undefined,
                   onSignOut: () => undefined,
                 }}
-                phone={false}
+                phone={phone}
                 releaseVersion={null}
                 onBack={() => setCovered(false)}
                 onGoToWelcome={() => undefined}
@@ -352,11 +359,27 @@ describe("a tour that loads on demand", () => {
     );
   }
 
-  it.each(["a game", "Home"])(
-    "puts focus back in Studio when a tour started from an account page over %s ends",
-    async (place) => {
+  it.each([
+    { place: "a game", phone: false },
+    { place: "Home", phone: false },
+    { place: "a game", phone: true },
+  ])(
+    "puts focus back in Studio when a tour started from an account page ends (%o)",
+    async ({ place, phone }) => {
+      if (phone)
+        vi.stubGlobal("matchMedia", (query: string) => ({
+          matches: query === phoneMediaQuery,
+          media: query,
+          addEventListener: () => undefined,
+          removeEventListener: () => undefined,
+        }));
       const load = deferred();
-      render(<WithAccountPage registry={makeRegistry(load.importView)} />);
+      render(
+        <WithAccountPage
+          registry={makeRegistry(load.importView)}
+          phone={phone}
+        />,
+      );
       if (place === "a game") await openTest();
       await user.click(screen.getByRole("button", { name: "Open account" }));
       await user.click(screen.getAllByRole("button", { name: "Tour" }).at(-1)!);
@@ -373,7 +396,7 @@ describe("a tour that loads on demand", () => {
       expect(
         place === "Home"
           ? screen.getByRole("heading", { name: "Your games" })
-          : screen.getByRole("button", { name: "Tour" }),
+          : screen.getByRole("button", { name: phone ? "More" : "Tour" }),
       ).toHaveFocus();
     },
   );

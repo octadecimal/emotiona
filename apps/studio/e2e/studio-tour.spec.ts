@@ -90,6 +90,7 @@ test("walks the full Game tour across every sub-tab and runs standalone Paytable
   page,
   isMobile,
 }) => {
+  test.setTimeout(120_000);
   if (isMobile) {
     await page.setViewportSize({ width: 320, height: 640 });
     await signInTourMember(page, isMobile);

@@ -88,7 +88,8 @@ export function AccountTopBar({
             </span>
           </>
         ))}
-      <div className="studio-shell-sp" />
+      {/* On a phone the game's name takes the room itself. */}
+      {(!phone || !game) && <div className="studio-shell-sp" />}
       {openJump && (
         <JumpButton
           phone={phone}

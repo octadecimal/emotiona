@@ -944,6 +944,21 @@ async function tourCoverage(page: Page) {
       const rect = button.getBoundingClientRect();
       return rect.width > 0 && rect.bottom > 0 && rect.top < innerHeight;
     });
+    // The popover may cover a button that another layer already hides.
+    const shown = buttons.filter((button) => {
+      const rect = button.getBoundingClientRect();
+      return [0.02, 0.5, 0.98].some((across) =>
+        [0.1, 0.5, 0.9].some((down) => {
+          const hit = document
+            .elementsFromPoint(
+              rect.left + rect.width * across,
+              rect.top + rect.height * down,
+            )
+            .find((element) => !popover.contains(element));
+          return !!hit && (button.contains(hit) || hit.contains(button));
+        }),
+      );
+    });
     return {
       x: Math.round(box.x),
       y: Math.round(box.y),
@@ -951,7 +966,7 @@ async function tourCoverage(page: Page) {
       inside: box.left >= 0 && box.top >= 0 && box.bottom <= innerHeight,
       height: box.height,
       seen: buttons.map((button) => button.textContent?.trim()),
-      covered: buttons
+      covered: shown
         .filter((button) => {
           const rect = button.getBoundingClientRect();
           return (
@@ -1148,6 +1163,27 @@ test("keeps Tour on screen and off the page's action buttons", async ({
   await checkTourPopover(page, "Running search", /Pause/u);
 });
 
+/** "Ctrl K" shows only inside Jump to, which stays clear of Undo. */
+async function expectJumpToHoldsItsKey(page: Page, state: string) {
+  const boxes = await page.evaluate(() => {
+    const bar = document.querySelector(".studio-shell-top")!;
+    const jump = bar.querySelector(".studio-jump-trigger")!;
+    const key = jump.querySelector("kbd")!;
+    const undo = [...bar.querySelectorAll("button")].find(
+      (button) => button.getAttribute("aria-label") === "Undo",
+    )!;
+    const box = jump.getBoundingClientRect();
+    const keyBox = key.getBoundingClientRect();
+    return {
+      spills:
+        keyBox.width > 0 &&
+        (keyBox.left < box.left || keyBox.right > box.right),
+      overUndo: box.right > undo.getBoundingClientRect().left,
+    };
+  });
+  expect(boxes, state).toEqual({ spills: false, overUndo: false });
+}
+
 test("fits the Tour button in both top bars with a long game name", async ({
   page,
   isMobile,
@@ -1184,6 +1220,7 @@ test("fits the Tour button in both top bars with a long game name", async ({
   }
 
   await expect(tour).toBeVisible();
+
   for (const width of [1100, 1099, 641]) {
     await page.setViewportSize({ width, height: 720 });
     // With the inspector closed here, the bar already has no room for its
@@ -1196,5 +1233,33 @@ test("fits the Tour button in both top bars with a long game name", async ({
     await expect(tour).toBeInViewport({ ratio: 1 });
     await expect(tour.locator("span")).toBeVisible({ visible: width >= 1100 });
     expect(await fits(), `top bar at ${width}px`).toBe(true);
+  }
+
+  // At 900px a closed Inspector adds its reopen button to the bar.
+  await page.setViewportSize({ width: 900, height: 720 });
+  const close = page.getByRole("button", { name: "Close Inspector" });
+  if (await close.isVisible()) await close.click();
+  await expect(
+    page.getByRole("button", { name: "Inspector", exact: true }),
+  ).toBeVisible();
+  await expectJumpToHoldsItsKey(page, "900px, inspector closed");
+
+  // An unapplied edit adds its chip.
+  await page.setViewportSize({ width: 1440, height: 720 });
+  await page.getByRole("button", { name: "Paytable", exact: true }).click();
+  await page
+    .getByRole("button", { name: /5 matches/u })
+    .first()
+    .click();
+  const inspector = utilityPanel(page, "Inspector");
+  await inspector.getByRole("switch", { name: "Lock" }).click();
+  await inspector.getByLabel("Award ×").fill("4");
+  await expect(page.getByText("Unapplied changes").first()).toBeVisible();
+  for (const width of [1100, 1001, 900]) {
+    await page.setViewportSize({ width, height: 720 });
+    await expectJumpToHoldsItsKey(page, `${width}px`);
+    const size = await tour.boundingBox();
+    expect(size?.width, `Tour at ${width}px`).toBeGreaterThanOrEqual(32);
+    if (width < 1100) expect(size?.width, `Tour at ${width}px`).toBe(32);
   }
 });
