@@ -630,7 +630,7 @@ Rules:
 
 ### Slice 26: Use wide desktops without stretching rows
 
-- **Status:** merged in #0
+- **Status:** merged in #599
 - **Merge:** on green
 
 At Full width from 1600px, Payout mix puts Volatility, RTP and Feasibility in a left column of at least 308px beside Planned payout mix, the Symbols library puts its header and notes beside its table, and Overview puts Payout ranges beside the planned-to-final table. Tables of rows stop at 1100px while charts, totals and toolbars keep the full width, and a paytable with many award columns grows past 1100px before its matrix scrolls. The rule is CSS, reads the window rather than the content, and changes nothing below 1600px or in Centered. The [style guide](../studio-design/style-guide.md) records it.
