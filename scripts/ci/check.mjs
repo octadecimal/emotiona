@@ -34,6 +34,7 @@ export function checkJobs(
   browserApi,
   release,
   releaseStudioPreview,
+  site,
   rustChanged,
   deployChanged,
   releaseChanged,
@@ -78,10 +79,11 @@ export function checkJobs(
     deployChecks !== expectedDeployChecks ||
     browserApi !== (docsOnly === 'false' ? 'success' : 'skipped') ||
     release !== expectedRelease ||
-    releaseStudioPreview !== expectedReleaseStudioPreview
+    releaseStudioPreview !== expectedReleaseStudioPreview ||
+    site !== (docsOnly === 'false' ? 'success' : 'skipped')
   ) {
     throw new Error(
-      `Required CI jobs did not complete as expected (event_name=${eventName}, docs_only=${docsOnly}, rust_changed=${rustChanged}, deploy_changed=${deployChanged}, release_changed=${releaseChanged}, path=${path}, hygiene=${hygiene}, workspace=${workspace}, workspace_trusted=${trustedWorkspace}, browser=${browser}, deploy_checks=${deployChecks}, browser_api=${browserApi}, version_state=${versionState}, release=${release}, release_studio_preview=${releaseStudioPreview}).`,
+      `Required CI jobs did not complete as expected (event_name=${eventName}, docs_only=${docsOnly}, rust_changed=${rustChanged}, deploy_changed=${deployChanged}, release_changed=${releaseChanged}, path=${path}, hygiene=${hygiene}, workspace=${workspace}, workspace_trusted=${trustedWorkspace}, browser=${browser}, deploy_checks=${deployChecks}, browser_api=${browserApi}, version_state=${versionState}, release=${release}, release_studio_preview=${releaseStudioPreview}, site=${site}).`,
     );
   }
 }
@@ -178,10 +180,10 @@ if (import.meta.main) {
   const [command, ...args] = process.argv.slice(2);
   if (command === 'workspace') {
     console.log(`path=${selectWorkspace(args[0])}`);
-  } else if (command === 'jobs' && args.length === 16) {
+  } else if (command === 'jobs' && args.length === 17) {
     const reportedState = args.pop();
     const rustReference = args.pop();
-    const [docsOnly, rustChanged, eventName] = [args[0], args[10], args[13]];
+    const [docsOnly, rustChanged, eventName] = [args[0], args[11], args[14]];
     const skipsRustOnPush = eventName === 'push' && docsOnly === 'false' && rustChanged === 'false';
     // Judges the commit for itself instead of trusting the result from hygiene.
     const versionState = readVersionState(process.cwd(), 'HEAD');
@@ -198,6 +200,6 @@ if (import.meta.main) {
     }
     console.log('Desktop and narrow-phone test IDs match the unsharded inventory.');
   } else {
-    throw new Error('Use check.mjs workspace DOCS_ONLY, jobs DOCS_ONLY PATH HYGIENE WORKSPACE TRUSTED_WORKSPACE BROWSER DEPLOY_CHECKS BROWSER_API RELEASE RELEASE_STUDIO_PREVIEW RUST_CHANGED DEPLOY_CHANGED RELEASE_CHANGED EVENT_NAME RUST_REFERENCE VERSION_STATE, shard-jobs, or browser INVENTORY and one manifest for each shard in order');
+    throw new Error('Use check.mjs workspace DOCS_ONLY, jobs DOCS_ONLY PATH HYGIENE WORKSPACE TRUSTED_WORKSPACE BROWSER DEPLOY_CHECKS BROWSER_API RELEASE RELEASE_STUDIO_PREVIEW SITE RUST_CHANGED DEPLOY_CHANGED RELEASE_CHANGED EVENT_NAME RUST_REFERENCE VERSION_STATE, shard-jobs, or browser INVENTORY and one manifest for each shard in order');
   }
 }
