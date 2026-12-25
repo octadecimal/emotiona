@@ -18,6 +18,7 @@ import {
   undoDraft,
   utilityPanel,
 } from "./studio-panels";
+import { openTourPopover } from "./tour-steps";
 
 test("opts in, opens contextual stages and restores a reopened editor", async ({
   page,
@@ -1018,12 +1019,69 @@ async function checkTourPopover(
   await page.setViewportSize({ width: 1440, height: 900 });
 }
 
-test("keeps the Tour popover clear of every visible action button", async ({
+/**
+ * The phone's Tour sheet, opened from More: on screen, at most 85% of it, with
+ * 44px controls, and still so when All tours opens.
+ */
+async function expectTourSheetFits(page: Page, state: string) {
+  const sheet = await openTourPopover(page);
+  const measure = () =>
+    sheet.evaluate((element) => {
+      const box = element.getBoundingClientRect();
+      return {
+        inside:
+          box.left >= 0 &&
+          box.right <= innerWidth &&
+          box.top >= 0 &&
+          Math.round(box.bottom) <= innerHeight,
+        bottom: Math.round(innerHeight - box.bottom),
+        share: box.height / innerHeight,
+        short: [...element.querySelectorAll("button")]
+          .filter((button) => {
+            const { height } = button.getBoundingClientRect();
+            return height > 0 && Math.round(height) < 44;
+          })
+          .map((button) => button.textContent?.trim()),
+      };
+    });
+  for (const step of [state, `${state}, All tours`]) {
+    if (step !== state)
+      await sheet.getByRole("button", { name: "All tours" }).click();
+    // The sheet slides up as it opens.
+    await expect
+      .poll(async () => (await measure()).inside, { message: step })
+      .toBe(true);
+    const sized = await measure();
+    expect(sized.bottom, step).toBe(0);
+    expect(sized.share, step).toBeLessThanOrEqual(0.851);
+    expect(sized.short, step).toEqual([]);
+  }
+  await page.keyboard.press("Escape");
+  await expect(sheet).toHaveCount(0);
+}
+
+test("keeps Tour on screen and off the page's action buttons", async ({
   page,
   isMobile,
 }) => {
-  test.skip(isMobile, "Phones show Tour in a sheet");
   test.setTimeout(240_000);
+  if (isMobile) {
+    await page.goto("/");
+    await page
+      .getByRole("button", { name: "Start Orchard Free Spins" })
+      .click();
+    for (const viewport of [
+      { width: 320, height: 640 },
+      { width: 390, height: 844 },
+    ]) {
+      await page.setViewportSize(viewport);
+      for (const section of ["Symbols", "Theme"]) {
+        await page.getByRole("button", { name: section, exact: true }).click();
+        await expectTourSheetFits(page, `${section}, ${viewport.width}px`);
+      }
+    }
+    return;
+  }
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
   await page.getByRole("button", { name: "Start Orchard Free Spins" }).click();
@@ -1094,11 +1152,10 @@ test("fits the Tour button in both top bars with a long game name", async ({
   page,
   isMobile,
 }) => {
-  test.skip(isMobile, "Sets its own phone width");
   const fits = () =>
     page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
   const tour = page.getByRole("button", { name: "Tour", exact: true });
-  await page.setViewportSize({ width: 1100, height: 720 });
+  if (!isMobile) await page.setViewportSize({ width: 1100, height: 720 });
   await page.goto("/");
   await page.getByRole("button", { name: "New game", exact: true }).click();
   const chooser = page.getByRole("dialog", { name: "New game" });
@@ -1106,6 +1163,26 @@ test("fits the Tour button in both top bars with a long game name", async ({
     .getByRole("textbox")
     .fill("Midnight Valley Extended Edition 40Chars");
   await chooser.getByRole("button", { name: /^Create/u }).click();
+
+  if (isMobile) {
+    // The phone keeps Tour in More, and in the bar only on account pages.
+    for (const width of [320, 390]) {
+      await page.setViewportSize({ width, height: 720 });
+      expect(await fits(), `game bar at ${width}px`).toBe(true);
+      await expectTourSheetFits(page, `long name, ${width}px`);
+    }
+    const menu = await openDraftMenu(page);
+    await menu.getByRole("button", { name: "Your account" }).click();
+    for (const width of [320, 390]) {
+      await page.setViewportSize({ width, height: 720 });
+      await expect(tour).toBeInViewport({ ratio: 1 });
+      const box = await tour.boundingBox();
+      expect([box?.width, box?.height]).toEqual([44, 44]);
+      expect(await fits(), `account bar at ${width}px`).toBe(true);
+    }
+    return;
+  }
+
   await expect(tour).toBeVisible();
   for (const width of [1100, 1099, 641]) {
     await page.setViewportSize({ width, height: 720 });
@@ -1120,12 +1197,4 @@ test("fits the Tour button in both top bars with a long game name", async ({
     await expect(tour.locator("span")).toBeVisible({ visible: width >= 1100 });
     expect(await fits(), `top bar at ${width}px`).toBe(true);
   }
-
-  await page.getByRole("button", { name: /^Account menu/u }).click();
-  await page.getByRole("button", { name: "Your account" }).click();
-  await page.setViewportSize({ width: 320, height: 640 });
-  await expect(tour).toBeInViewport({ ratio: 1 });
-  const box = await tour.boundingBox();
-  expect([box?.width, box?.height]).toEqual([44, 44]);
-  expect(await fits(), "account bar at 320px").toBe(true);
 });
