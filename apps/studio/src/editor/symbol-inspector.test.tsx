@@ -4,6 +4,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -11,7 +12,9 @@ import { createStudioDraft } from "../model/draft";
 import { StudioSavedGameIdProvider } from "../stage-kit/saved-game-id";
 import { decodeLinesDraft, linesAuthoringJson } from "../model/lines-draft";
 import type { LinesDraft } from "../model/lines-draft";
+import { gameView } from "../model/lines-game-view";
 import { orchardLines } from "../model/lines-starter";
+import { orchardFreeSpins } from "../model/orchard-free-spins";
 import { SymbolDetails } from "./symbol-inspector";
 
 const GAME = "11111111-1111-4111-8111-111111111111";
@@ -82,7 +85,7 @@ const decorated: LinesDraft = {
   ),
 };
 
-describe("Custom Artwork", () => {
+describe("Custom artwork", () => {
   it("uploads an SVG, shows it as an image, and supports Undo and Redo", async () => {
     fetchMock.mockResolvedValue(stored());
     const { draft, container, art } = open();
@@ -219,5 +222,169 @@ describe("Custom Artwork", () => {
     expect(
       screen.getByRole("button", { name: "Upload artwork" }),
     ).toBeEnabled();
+  });
+});
+
+describe("Disable or delete", () => {
+  async function openSettings(
+    value: LinesDraft,
+    id: string,
+    { pending = false } = {},
+  ) {
+    const user = userEvent.setup();
+    const draft = createStudioDraft(value, decodeLinesDraft, "base");
+    draft.select({ kind: "symbol", id });
+    const openStage = vi.fn();
+    render(
+      <SymbolDetails
+        draft={draft}
+        stage="game"
+        available={["game"]}
+        inspect={() => undefined}
+        openStage={openStage}
+      />,
+    );
+    await user.click(screen.getByText("Symbol settings"));
+    if (pending) act(() => draft.setPending(true));
+    const section = (name = "Disable or delete") =>
+      within(screen.getByRole("region", { name }));
+    return { user, draft, section, openStage };
+  }
+
+  it("counts references with singulars", async () => {
+    const [first = [], ...others] = orchardLines.strips;
+    const { section } = await openSettings(
+      {
+        ...orchardLines,
+        strips: [
+          first,
+          ...others.map((strip) =>
+            strip.map((id) => (id === "seven" ? "cherry" : id)),
+          ),
+        ],
+        awards: orchardLines.awards.filter(
+          ({ symbolId, count }) => symbolId !== "seven" || count === 3,
+        ),
+      },
+      "seven",
+    );
+    expect(
+      section().getByText("1 reel stop · 1 award · 2 groups"),
+    ).toBeVisible();
+    expect(
+      section().getByRole("button", { name: "Delete symbol" }),
+    ).toBeEnabled();
+    expect(section().getByRole("button", { name: "Disable" })).toBeEnabled();
+  });
+
+  it("says why before the designer starts, and links the buttons to it", async () => {
+    const { user, draft, section, openStage } = await openSettings(
+      orchardFreeSpins,
+      "star",
+    );
+    const why =
+      "Star starts Free Spins. Choose another trigger symbol before you disable or delete it.";
+    expect(section().getByText(why)).toBeVisible();
+    for (const name of ["Disable", "Delete symbol"]) {
+      const button = section().getByRole("button", { name });
+      expect(button).toBeDisabled();
+      expect(button).toHaveAccessibleDescription(why);
+    }
+    expect(
+      section().getByRole("button", { name: "Delete symbol" }),
+    ).toHaveClass("button-danger");
+    await user.click(section().getByRole("button", { name: "Open Features" }));
+    expect(gameView(draft).get()).toBe("Features");
+    expect(openStage).toHaveBeenCalledWith("game");
+    expect(draft.revision.get().id).toBe(0);
+  });
+
+  it("switches to the mode that holds the blocker before opening the section", async () => {
+    const override = orchardFreeSpins.modeOverrides!["free-spins"]!;
+    const { user, draft, section } = await openSettings(
+      {
+        ...orchardFreeSpins,
+        modeOverrides: {
+          "free-spins": {
+            ...override,
+            winRules: {
+              between: "sum",
+              stack: "highest",
+              wilds: [],
+              multipliers: [],
+              rules: [
+                {
+                  id: "ways",
+                  kind: "ways",
+                  direction: "left-to-right",
+                  minimum: 3,
+                  within: "sum",
+                  exclusive: false,
+                  overlap: true,
+                  symbols: ["diamond"],
+                  awards: [{ count: 3, amount: "500000" }],
+                  priority: 0,
+                },
+              ],
+            },
+          },
+        },
+      },
+      "diamond",
+    );
+    expect(
+      section().getByText(
+        "In Free Spins, a win rule uses Diamond. Remove it there before you disable or delete it.",
+      ),
+    ).toBeVisible();
+    await user.click(section().getByRole("button", { name: "Open Win rules" }));
+    expect(draft.mode.get()).toBe("free-spins");
+    expect(gameView(draft).get()).toBe("Win Rules");
+  });
+
+  it("holds the fix button while an edit is pending", async () => {
+    const { section } = await openSettings(orchardFreeSpins, "star", {
+      pending: true,
+    });
+    expect(
+      section().getByRole("button", { name: "Open Features" }),
+    ).toBeDisabled();
+  });
+
+  it("offers no button when only another symbol can fix it", async () => {
+    const { section } = await openSettings(
+      {
+        ...orchardLines,
+        symbols: orchardLines.symbols.map((item) => ({
+          ...item,
+          enabled: item.id === "cherry",
+        })),
+      },
+      "cherry",
+    );
+    expect(
+      section().getByText(
+        "Cherry is the only enabled symbol. Enable another symbol before you disable or delete it.",
+      ),
+    ).toBeVisible();
+    expect(section().queryByRole("button", { name: /^Open/u })).toBeNull();
+  });
+
+  it("keeps Enable available for a disabled symbol", async () => {
+    const { section } = await openSettings(
+      {
+        ...orchardLines,
+        symbols: orchardLines.symbols.map((item) =>
+          item.id === "seven" ? { ...item, enabled: false } : item,
+        ),
+        freeSpins: { symbolId: "seven" } as never,
+      },
+      "seven",
+    );
+    const region = section("Enable or delete");
+    expect(region.getByRole("button", { name: "Enable" })).toBeEnabled();
+    expect(
+      region.getByRole("button", { name: "Delete symbol" }),
+    ).toBeDisabled();
   });
 });
