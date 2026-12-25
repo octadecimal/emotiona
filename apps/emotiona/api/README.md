@@ -12,7 +12,7 @@ The service logs one line to stderr when it is ready. It names the address, rele
 
 ## Environment
 
-Only `EMOTIONA_DATA_DIR` is required. An invalid or missing value stops the service at start with an `invalid EMOTIONA_...` error, except where the table says otherwise. The chat's settings for tests and local previews are in its [guide](../../scripts/chat/README.md).
+Only `EMOTIONA_DATA_DIR` is required. An invalid or missing value stops the service at start with an `invalid EMOTIONA_...` error, except where the table says otherwise. The chat's settings for tests and local previews are in its [guide](../../../scripts/chat/README.md).
 
 | Variable | Default | Rules |
 | --- | --- | --- |
@@ -99,12 +99,12 @@ An account that is offered the chat can connect its own OpenRouter account. Stud
 | --- | --- |
 | `GET /api/studio/chat/openrouter` | 200 with `{"available", "connected", "attempt"}`. `available` says whether this account can start to connect, and `connected` whether it has a readable key. `attempt` is `none`, `waiting`, `connected`, `refused`, `failed` or `expired`. |
 | `POST /api/studio/chat/openrouter/start` | Body `{}`. 200 returns the `{"url"}` to open. It returns to the origin of this request, and starts with a 5 USD limit and a life of 90 days, which the member can change at OpenRouter. An earlier attempt of the account ends. |
-| `POST /api/studio/chat/openrouter/finish` | Body exactly `{"code", "state"}`, each text or null, from the return page. 200 returns `{"result"}`: `connected`, `refused` (it came back without a code), `failed` (OpenRouter gave no usable key within 20 seconds) or `ended` (the code belongs to no attempt of this account that is waiting). |
+| `POST /api/studio/chat/openrouter/finish` | Body exactly `{"code", "state"}`, each text or null, from the return page. 200 returns `{"result"}`: `connected`, `refused` (it came back without a code), `failed` (OpenRouter gave no usable key within 20 seconds) or `ended` (the return belongs to no attempt of this account that is waiting). A `state` must be that attempt's, and may be missing only when the code is too. |
 | `POST /api/studio/chat/openrouter/cancel` | Body `{}`. Ends the attempt, and returns the same body as the GET. A later return is refused. |
 | `POST /api/studio/chat/openrouter/disconnect` | Body `{}`. Deletes the key at once and ends the attempt. Returns the same body as the GET. The key itself lasts until it expires or the member deletes it at OpenRouter. |
 
 - `start` and `finish` answer 403 `chat_not_offered` to an account that isn't offered the chat, and 409 `connecting_off` without an encryption secret.
-- Each account has one attempt, in memory. It accepts one code, within 10 minutes, and only from the account that started it. A restart ends it.
+- Each account has one attempt, in memory. It accepts one code, within 10 minutes, and only from the account that started it. A restart ends it, and so does anything that raises the account's [credential version](#account-management).
 - A key is encrypted with XChaCha20-Poly1305 and bound to its account. A key that can't be read, because the secret changed or the row was moved, counts as not connected.
 - Disabling an account or resetting its password deletes its key.
 - No response, page, log line or browser storage holds a key. The log has one line for each return, with the account and the result.

@@ -333,6 +333,25 @@ async fn a_refusal_ends_the_attempt() {
     assert_eq!(service.finish(&service.root, &back).await, result("ended"));
     assert_eq!(service.openrouter.exchanges(), 0);
 
+    // One that says whose it is counts for that attempt alone. The next attempt
+    // stands after a late return from the last.
+    let next = service.allowed(&service.root).await;
+    let refusal_of = |back: &Return| json!({"code": null, "state": back.state});
+    assert_eq!(
+        service
+            .call(&service.root, "finish", refusal_of(&back))
+            .await,
+        (StatusCode::OK, result("ended"))
+    );
+    assert_eq!(service.state(&service.root).await, state(false, "waiting"));
+    assert_eq!(
+        service
+            .call(&service.root, "finish", refusal_of(&next))
+            .await,
+        (StatusCode::OK, result("refused"))
+    );
+    assert_eq!(service.state(&service.root).await, state(false, "refused"));
+
     // The page loaded again after a success ends nothing.
     service.connect(&service.root).await;
     assert_eq!(
@@ -510,6 +529,60 @@ async fn disabling_an_account_or_resetting_its_password_deletes_its_key() {
     service.site.auth.reset_password(MEMBER, PASSWORD).unwrap();
     assert_eq!(service.stored(), 1);
     assert_eq!(service.state(&service.root).await["connected"], true);
+}
+
+/// OpenRouter isn't asked for a key that would only be thrown away.
+#[tokio::test]
+async fn an_attempt_ends_when_the_credentials_change() {
+    async fn change(service: &Service, how: &str, cookie: &str) -> String {
+        match how {
+            "disable" => {
+                service.site.auth.set_disabled(MEMBER, true).unwrap();
+                service.site.auth.set_disabled(MEMBER, false).unwrap();
+            }
+            "reset" => {
+                service.site.auth.reset_password(MEMBER, PASSWORD).unwrap();
+            }
+            _ => {
+                let body = json!({"currentPassword": PASSWORD, "newPassword": PASSWORD});
+                let request = authed(Request::post("/api/auth/password"), cookie)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(body.to_string()))
+                    .unwrap();
+                let response = service.router.clone().oneshot(request).await.unwrap();
+                assert_eq!(response.status(), StatusCode::NO_CONTENT);
+                return cookie.to_owned();
+            }
+        }
+        common::sign_in(service.router.clone(), MEMBER, PASSWORD).await
+    }
+
+    for how in ["disable", "reset", "password"] {
+        let service = Service::new().await;
+        // One tab returns before Studio asks again, and one after it.
+        let back = service.allowed(&service.member).await;
+        let member = change(&service, how, &service.member).await;
+        assert_eq!(
+            service.finish(&member, &back).await,
+            result("ended"),
+            "{how}"
+        );
+        let back = service.allowed(&member).await;
+        let member = change(&service, how, &member).await;
+        assert_eq!(service.state(&member).await, state(false, "none"), "{how}");
+        assert_eq!(
+            service.finish(&member, &back).await,
+            result("ended"),
+            "{how}"
+        );
+        assert_eq!(service.openrouter.exchanges(), 0, "{how}");
+
+        // A finished attempt is gone too. Only a password change keeps the key.
+        service.connect(&member).await;
+        let member = change(&service, how, &member).await;
+        let kept = how == "password";
+        assert_eq!(service.state(&member).await, state(kept, "none"), "{how}");
+    }
 }
 
 /// Whatever ends the attempt while OpenRouter answers wins over the answer.

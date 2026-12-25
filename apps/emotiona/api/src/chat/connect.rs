@@ -150,9 +150,32 @@ impl Connect {
         self.auth.now_secs().saturating_sub(attempt.started_at) >= ATTEMPT_SECONDS
     }
 
+    fn credential_version(&self, account_id: i64) -> Result<i64, AuthError> {
+        Ok(self.auth.db().query_row(
+            "SELECT credential_version FROM accounts WHERE id = ?1",
+            [account_id],
+            |row| row.get(0),
+        )?)
+    }
+
+    /// The account's attempt. One from before the account was disabled or its
+    /// password changed is gone.
+    fn current<'a>(
+        &self,
+        attempts: &'a mut HashMap<i64, Attempt>,
+        account_id: i64,
+    ) -> Result<Option<&'a mut Attempt>, AuthError> {
+        if let Some(attempt) = attempts.get(&account_id)
+            && attempt.credential_version != self.credential_version(account_id)?
+        {
+            attempts.remove(&account_id);
+        }
+        Ok(attempts.get_mut(&account_id))
+    }
+
     /// Blocking.
     fn state(&self, account_id: i64, offered: bool) -> Result<State, AuthError> {
-        let attempt = match self.attempts().get(&account_id) {
+        let attempt = match self.current(&mut self.attempts(), account_id)? {
             None => AttemptState::None,
             Some(attempt) => match attempt.phase {
                 Phase::Waiting if self.expired(attempt) => AttemptState::Expired,
@@ -181,11 +204,7 @@ impl Connect {
         account_id: i64,
         studio: &str,
     ) -> Result<String, AuthError> {
-        let credential_version = self.auth.db().query_row(
-            "SELECT credential_version FROM accounts WHERE id = ?1",
-            [account_id],
-            |row| row.get(0),
-        )?;
+        let credential_version = self.credential_version(account_id)?;
         let (state, verifier) = (random()?, random()?);
         let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(&verifier));
         let callback = format!("{studio}{RETURN_PATH}");
@@ -209,26 +228,30 @@ impl Connect {
     }
 
     /// Finds the attempt a return belongs to. That attempt then takes no other.
-    fn claim(&self, account_id: i64, back: Return) -> Result<Claim, Outcome> {
+    /// Blocking.
+    fn claim(&self, account_id: i64, back: Return) -> Result<Result<Claim, Outcome>, AuthError> {
         let mut attempts = self.attempts();
-        let attempt = attempts
-            .get_mut(&account_id)
+        let Some(attempt) = self
+            .current(&mut attempts, account_id)?
             .filter(|attempt| attempt.phase == Phase::Waiting && !self.expired(attempt))
-            .ok_or(Outcome::Ended)?;
-        let Some(code) = back.code else {
-            // After a refusal OpenRouter doesn't say whose return it is.
-            attempt.phase = Phase::Refused;
-            return Err(Outcome::Refused);
+            .filter(|attempt| match &back.state {
+                Some(state) => *state == attempt.state,
+                // After a refusal OpenRouter may not say whose return it is.
+                None => back.code.is_none(),
+            })
+        else {
+            return Ok(Err(Outcome::Ended));
         };
-        if back.state.as_ref() != Some(&attempt.state) {
-            return Err(Outcome::Ended);
-        }
+        let Some(code) = back.code else {
+            attempt.phase = Phase::Refused;
+            return Ok(Err(Outcome::Refused));
+        };
         attempt.phase = Phase::Exchanging;
-        Ok(Claim {
+        Ok(Ok(Claim {
             code,
             state: attempt.state.clone(),
             verifier: attempt.verifier.clone(),
-        })
+        }))
     }
 
     /// Stores the key if the attempt with `state` still stands. Blocking.
@@ -377,7 +400,7 @@ async fn take(
 ) -> Result<Outcome, ApiError> {
     let id = account.account_id;
     let mut cause = String::new();
-    let outcome = match blocking(&chat, move |chat| Ok(chat.connect.claim(id, back))).await? {
+    let outcome = match blocking(&chat, move |chat| chat.connect.claim(id, back)).await? {
         Err(outcome) => outcome,
         Ok(Claim {
             code,
