@@ -252,7 +252,7 @@ button.studio-game-phone {
 }
 
 .studio-paylines .studio-payline-list-header,
-.studio-preview .studio-paylines .studio-path-list button {
+.studio-preview .studio-paylines .studio-path-list .studio-payline-select {
   display: grid;
   grid-template-columns: 76px 88px minmax(0, 1fr) auto;
   align-items: center;
@@ -261,10 +261,63 @@ button.studio-game-phone {
   background: transparent;
   text-align: start;
   border: 0;
-  border-top: 1px solid var(--color-line);
   border-radius: 0;
   min-height: 40px;
   color: var(--color-secondary);
+}
+
+.studio-paylines .studio-payline-list-header {
+  grid-template-columns: 76px 88px minmax(0, 1fr) 84px;
+  overflow-y: hidden;
+  scrollbar-gutter: stable;
+  border-top: 1px solid var(--color-line);
+}
+
+.studio-payline-row {
+  display: flex;
+  align-items: stretch;
+  border-top: 1px solid var(--color-line);
+}
+
+.studio-payline-row:not([data-selected]):hover {
+  background: var(--color-row-hover);
+}
+
+.studio-preview
+  .studio-paylines
+  .studio-payline-row
+  button.studio-payline-select:is(:hover, [data-disabled="true"]) {
+  background: transparent;
+}
+
+.studio-payline-row[data-selected] {
+  background: var(--color-raised);
+  box-shadow: inset 2px 0 var(--color-action);
+}
+
+.studio-preview .studio-paylines .studio-payline-row .studio-payline-select {
+  flex: 1;
+  min-width: 0;
+}
+
+.studio-preview
+  .studio-paylines
+  .studio-payline-row:has(.studio-payline-status)
+  .studio-payline-select {
+  padding-right: 12px;
+}
+
+.studio-paylines .studio-payline-list-header > :last-child {
+  text-align: end;
+}
+
+.studio-payline-status {
+  justify-content: flex-end;
+  display: flex;
+  flex: none;
+  align-items: center;
+  width: 100px;
+  padding-right: 16px;
 }
 
 .studio-paylines .studio-payline-list-header {
@@ -272,15 +325,10 @@ button.studio-game-phone {
   font-size: var(--text-label);
 }
 
-.studio-preview .studio-paylines .studio-path-list button[aria-pressed="true"] {
-  background: var(--color-raised);
-  box-shadow: inset 2px 0 var(--color-action);
-}
-
 .studio-preview
   .studio-paylines
   .studio-path-list
-  button[data-disabled="true"] {
+  .studio-payline-select[data-disabled="true"] {
   color: var(--color-locked);
 }
 
@@ -317,39 +365,6 @@ button.studio-game-phone {
   align-items: center;
   min-height: var(--ui-control-height, 32px);
   cursor: pointer;
-}
-
-.studio-preview .studio-paylines-inspector .studio-line-toggle input {
-  appearance: none;
-  display: grid;
-  align-items: center;
-  width: 34px;
-  height: 20px;
-  padding: 2px;
-  border-radius: var(--radius-panel);
-  border: 1px solid var(--color-line-strong);
-  background: var(--color-input);
-  cursor: pointer;
-}
-
-.studio-preview .studio-paylines-inspector .studio-line-toggle input::before {
-  content: "";
-  width: 12px;
-  height: 12px;
-  border-radius: var(--radius-circle);
-  background: var(--color-secondary);
-}
-
-.studio-preview .studio-paylines-inspector .studio-line-toggle input:checked {
-  background: var(--color-win);
-  justify-items: end;
-}
-
-.studio-preview
-  .studio-paylines-inspector
-  .studio-line-toggle
-  input:checked::before {
-  background: var(--color-foreground);
 }
 
 .studio-payline-positions {
@@ -720,6 +735,15 @@ button.studio-game-phone {
 }
 
 @media (max-width: 640px) {
+  .studio-preview .studio-win-inspector label:has(> input[type="checkbox"]),
+  .studio-preview .studio-win-inspector .studio-win-more > summary {
+    min-height: 44px;
+  }
+
+  .studio-preview .studio-win-inspector .studio-win-more > summary {
+    line-height: 44px;
+  }
+
   .studio-game-section .studio-game-desktop,
   .studio-theme-inspector .studio-game-desktop,
   .studio-paylines .studio-payline-list-header {
@@ -785,7 +809,7 @@ button.studio-game-phone {
     margin-bottom: 10px;
   }
 
-  .studio-preview .studio-paylines .studio-path-list button {
+  .studio-preview .studio-paylines .studio-path-list .studio-payline-select {
     grid-template-columns: 52px minmax(0, 1fr) auto;
     min-height: 44px;
   }
@@ -945,4 +969,77 @@ button.studio-game-phone {
 
 .studio-win-priority-error {
   color: var(--color-danger);
+}
+
+.studio-line-set {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--color-line);
+}
+
+.studio-preview .studio-win-inspector .studio-win-result {
+  gap: 8px;
+  padding: 8px 0 0;
+  border-top: 1px solid var(--color-line);
+  border-radius: 0;
+  background: transparent;
+}
+
+.studio-preview .studio-win-inspector button.studio-game-detail-row {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-top: 1px solid var(--color-line);
+  border-radius: 0;
+}
+
+.studio-preview .studio-win-inspector label:has(> input[type="checkbox"]) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+
+.studio-preview .studio-win-inspector input[type="checkbox"] {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+}
+
+.studio-preview .studio-win-inspector .studio-win-editor label {
+  margin-top: 0;
+}
+
+.studio-preview .studio-win-inspector .studio-win-options {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.studio-preview .studio-win-inspector fieldset.studio-win-symbols {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.studio-preview .studio-win-inspector .studio-win-symbols legend {
+  padding: 0 0 4px;
+  font-size: var(--text-label);
+  font-weight: var(--font-weight-medium);
+}
+
+.studio-preview
+  .studio-paylines
+  .studio-path-list
+  .studio-payline-select[data-disabled="true"] {
+  text-decoration: none;
+}
+
+.studio-paylines .studio-payline-select[data-disabled="true"] b {
+  text-decoration: line-through;
+}
+
+.studio-paylines .studio-payline-select small {
+  color: var(--color-warning);
 }

@@ -491,7 +491,7 @@ export function SymbolsLibrary(props: EditorProps<LinesDraft>) {
     draftValue,
     effectiveModeId(draftValue, storedMode),
   );
-  const { symbols, strips, lines, source, winRules } = resolved.draft;
+  const { symbols, source, winRules } = resolved.draft;
   const linePaysOnly =
     winRules?.rules.every(({ kind }) => kind === "line") ?? true;
   const dimensions = draftDimensions(resolved.draft);
@@ -627,15 +627,6 @@ export function SymbolsLibrary(props: EditorProps<LinesDraft>) {
               : ""}
           </p>
         </section>
-      )}
-      {(view === "Reels" || view === "Paytable" || view === "Features") && (
-        <p className="studio-symbol-note">
-          {dimensions.reels}×{dimensions.rows}{" "}
-          {source === "independent" ? "independent" : "cyclic"} Lines ·{" "}
-          {strips.length} {strips.length === 1 ? "reel" : "reels"} ·{" "}
-          {activeLines(lines).length} enabled paylines
-          {resolved.isChild ? ` · ${resolved.modeLabel}` : ""}
-        </p>
       )}
     </div>
   );

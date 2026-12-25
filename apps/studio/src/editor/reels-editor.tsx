@@ -43,6 +43,23 @@ function ReelComposition({
   strips,
   symbols,
 }: Pick<LinesDraft, "strips" | "symbols">) {
+  const rows = strips.map((strip) => {
+    const counts = new Map<string, number>();
+    for (const symbol of strip)
+      counts.set(symbol, (counts.get(symbol) ?? 0) + 1);
+    const entries = symbols
+      .filter((symbol) => symbol.enabled || counts.has(symbol.id))
+      .map((symbol: LinesSymbol) => ({
+        ...symbol,
+        count: counts.get(symbol.id) ?? 0,
+      }));
+    return {
+      strip,
+      entries,
+      missing: entries.filter(({ count }) => count === 0),
+    };
+  });
+  const gaps = rows.some(({ missing }) => missing.length > 0);
   return (
     <section
       className="ui-panel studio-reel-composition"
@@ -53,17 +70,7 @@ function ReelComposition({
         <span>stops per symbol on each reel</span>
       </header>
       <div className="studio-reel-composition-rows">
-        {strips.map((strip, reel) => {
-          const counts = new Map<string, number>();
-          for (const symbol of strip)
-            counts.set(symbol, (counts.get(symbol) ?? 0) + 1);
-          const entries = symbols
-            .filter((symbol) => symbol.enabled || counts.has(symbol.id))
-            .map((symbol: LinesSymbol) => ({
-              ...symbol,
-              count: counts.get(symbol.id) ?? 0,
-            }));
-          const missing = entries.filter(({ count }) => count === 0);
+        {rows.map(({ strip, entries, missing }, reel) => {
           return (
             <div className="studio-reel-composition-row" key={reel}>
               <b>R{reel + 1}</b>
@@ -82,13 +89,15 @@ function ReelComposition({
                     />
                   ))}
               </div>
-              <span title={missing.map(({ name }) => name).join(", ")}>
-                {missing.length === 0
-                  ? `all ${entries.length === 6 ? "six" : entries.length} symbols`
-                  : missing.length === 1
+              {gaps && (
+                <span title={missing.map(({ name }) => name).join(", ")}>
+                  {missing.length === 1
                     ? `no ${missing[0]?.name}`
-                    : `${missing.length} symbols absent`}
-              </span>
+                    : missing.length > 1
+                      ? `${missing.length} symbols absent`
+                      : ""}
+                </span>
+              )}
             </div>
           );
         })}

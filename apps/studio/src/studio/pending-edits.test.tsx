@@ -142,7 +142,7 @@ describe("Slice 30: pending edit recovery across stages and widths", () => {
     const summary = inspector.getByText("Paytable settings");
     await user.click(summary);
     const input = inspector.getByRole("textbox", {
-      name: "Default increment ×",
+      name: "Default increment (×)",
     });
     await user.clear(input);
     await user.type(input, "0");
@@ -164,7 +164,7 @@ describe("Slice 30: pending edit recovery across stages and widths", () => {
     });
     await waitFor(() => {
       expect(
-        inspector.getByRole("textbox", { name: "Default increment ×" }),
+        inspector.getByRole("textbox", { name: "Default increment (×)" }),
       ).toHaveFocus();
     });
     expect(inspector.getByRole("alert")).toBeVisible();
@@ -488,7 +488,7 @@ describe("Slice 30: pending edit recovery across stages and widths", () => {
       screen.getByRole("complementary", { name: "Inspector" }),
     );
 
-    // 1. Auto 0.5x award with Cell increment 1 -> Set automatic rejects and focuses Cell increment ×.
+    // 1. Auto 0.5x award with Cell increment 1 -> Set automatic rejects and focuses Cell increment (×).
     await user.click(
       screen.getByRole("button", { name: /^Cherry, 4 matches/u }),
     );
@@ -505,9 +505,9 @@ describe("Slice 30: pending edit recovery across stages and widths", () => {
       ).getByRole("button", { name: "Set automatic" }),
     );
     await waitFor(() => {
-      expect(inspector.getByLabelText("Cell increment ×")).toHaveFocus();
+      expect(inspector.getByLabelText("Cell increment (×)")).toHaveFocus();
     });
-    expect(inspector.getByLabelText("Cell increment ×")).toHaveAttribute(
+    expect(inspector.getByLabelText("Cell increment (×)")).toHaveAttribute(
       "aria-invalid",
       "true",
     );

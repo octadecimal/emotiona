@@ -321,7 +321,7 @@ function ActionSlot({
       {recover && primary.disabled && (
         <p role="status">
           Enter a whole number from 0 to 65,535 for Priority in Rule settings,
-          under More settings.
+          under Advanced.
         </p>
       )}
       {accessory?.({ phone, disabled })}

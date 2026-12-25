@@ -94,7 +94,7 @@ Every entry to Playtest focuses the cabinet, which shows a 2px action ring on `:
 
 ### Rule 6: Lists are rows, one item opens in the inspector
 
-Collections are hairline-divided rows inside a single panel, never a card per item. Selecting a row marks it (raised, mint edge) and opens its editor. With nothing selected the inspector shows the game summary.
+Collections are hairline-divided rows inside a single panel, never a card per item. Selecting a row marks it (raised, mint edge) and opens its editor. With nothing selected the inspector shows the game summary. One exception to inspector-only editing: on desktop, a Paylines row carries an enable switch beside its row button.
 
 - **Desktop:** The inspector is a persistent 320px right column with Inspector and Preview tabs, plus further tabs for Math, Issues and Jobs. Rows show hover.
 - **Phone:** Rows are two-line with a chevron. The same inspector content opens as a bottom sheet. Done returns focus to the opening row. More › Inspector also opens the tabs when there is no row to select.
@@ -116,36 +116,36 @@ Six stages with state (done, current, optional, locked) are the only primary nav
 
 All colour tokens are in the `--color-*` family. Use the role that matches the element. Use `color-mix()` with the same token for translucent fills, chart bands and overlays.
 
-| Token | Role | Value |
-| --- | --- | --- |
-| `--color-canvas` | Surface: page | `#0b0f16` |
-| `--color-card` | Surface: panel, sheet, dialog, menu | `#131923` |
-| `--color-input` | Surface: well (inputs, plots, reel windows) | `#0c111a` |
-| `--color-raised` | Hover and selection, including the hovered menu item. Also the fill of toasts, secondary buttons, neutral chips, key caps, skeletons, the grey status circle and a disabled primary button | `#1a2230` |
-| `--color-raised-hover` | Hovered secondary button | `#232d3d` |
-| `--color-row-hover` | Hovered table row or stage | `#161d29` |
-| `--color-chrome` | Shell frame: top bar, rail, inspector, dock, stage bar | `#0e131b` |
-| `--color-line` | The one border and hairline | `#252d39` |
-| `--color-line-strong` | Control, menu and dialog outlines, slider track | `#364557` |
-| `--color-foreground` | Text | `#f1f5fc` |
-| `--color-secondary` | Supporting text, toggle "on" track | `#bcc7d8` |
-| `--color-muted` | Labels and eyebrows | `#a5b6cc` |
-| `--color-locked` | Locked stage labels only, never other text | `#7d8aa0` |
-| `--color-action` | Mint: main action fill, position marks, live progress, good or live chip text | `#68e5ca` |
-| `--color-action-ink` | Text on mint | `#092622` |
-| `--color-action-hover` | Hovered main action | `#86ecd6` |
-| `--color-action-soft` | Behind passed icons, done stages and live chips | `#203b3d` |
-| `--color-warning` | Attention icon, changed or attention value | `#ffc384` |
-| `--color-warning-soft` | Behind attention icons, chips and the connection strip | `#382925` |
-| `--color-warning-line` | Connection strip border | `#5a4030` |
-| `--color-danger` | Failed icon, field error outline, destructive button | `#ff8f9c` |
-| `--color-danger-soft` | Behind failed icons | `#3a2228` |
-| `--color-feature-retrigger` | Retrigger labels on the feature canvas | `#cab4ff` |
-| `--color-feature-effect` | Default expand and lock effects in the reel grid | `#ab97f8` |
-| `--color-skeleton-sheen` | Moving highlight over `--color-raised` in a skeleton | `#263143` |
-| `--color-scrim` | Dim behind a sheet or dialog | `rgba(5, 8, 13, 0.62)` |
-| `--color-shadow` | Menu, toast, dialog and sheet shadows | `rgba(4, 8, 14, 0.6)` |
-| `--color-win` | Fill of a winning tile, inside its white outline | `#202b3c` |
+| Token                       | Role                                                                                                                                                                                       | Value                  |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------- |
+| `--color-canvas`            | Surface: page                                                                                                                                                                              | `#0b0f16`              |
+| `--color-card`              | Surface: panel, sheet, dialog, menu                                                                                                                                                        | `#131923`              |
+| `--color-input`             | Surface: well (inputs, plots, reel windows)                                                                                                                                                | `#0c111a`              |
+| `--color-raised`            | Hover and selection, including the hovered menu item. Also the fill of toasts, secondary buttons, neutral chips, key caps, skeletons, the grey status circle and a disabled primary button | `#1a2230`              |
+| `--color-raised-hover`      | Hovered secondary button                                                                                                                                                                   | `#232d3d`              |
+| `--color-row-hover`         | Hovered table row or stage                                                                                                                                                                 | `#161d29`              |
+| `--color-chrome`            | Shell frame: top bar, rail, inspector, dock, stage bar                                                                                                                                     | `#0e131b`              |
+| `--color-line`              | The one border and hairline                                                                                                                                                                | `#252d39`              |
+| `--color-line-strong`       | Control, menu and dialog outlines, slider track                                                                                                                                            | `#364557`              |
+| `--color-foreground`        | Text                                                                                                                                                                                       | `#f1f5fc`              |
+| `--color-secondary`         | Supporting text, toggle "on" track                                                                                                                                                         | `#bcc7d8`              |
+| `--color-muted`             | Labels and eyebrows                                                                                                                                                                        | `#a5b6cc`              |
+| `--color-locked`            | Locked stage labels only, never other text                                                                                                                                                 | `#7d8aa0`              |
+| `--color-action`            | Mint: main action fill, position marks, live progress, good or live chip text                                                                                                              | `#68e5ca`              |
+| `--color-action-ink`        | Text on mint                                                                                                                                                                               | `#092622`              |
+| `--color-action-hover`      | Hovered main action                                                                                                                                                                        | `#86ecd6`              |
+| `--color-action-soft`       | Behind passed icons, done stages and live chips                                                                                                                                            | `#203b3d`              |
+| `--color-warning`           | Attention icon, changed or attention value                                                                                                                                                 | `#ffc384`              |
+| `--color-warning-soft`      | Behind attention icons, chips and the connection strip                                                                                                                                     | `#382925`              |
+| `--color-warning-line`      | Connection strip border                                                                                                                                                                    | `#5a4030`              |
+| `--color-danger`            | Failed icon, field error outline, destructive button                                                                                                                                       | `#ff8f9c`              |
+| `--color-danger-soft`       | Behind failed icons                                                                                                                                                                        | `#3a2228`              |
+| `--color-feature-retrigger` | Retrigger labels on the feature canvas                                                                                                                                                     | `#cab4ff`              |
+| `--color-feature-effect`    | Default expand and lock effects in the reel grid                                                                                                                                           | `#ab97f8`              |
+| `--color-skeleton-sheen`    | Moving highlight over `--color-raised` in a skeleton                                                                                                                                       | `#263143`              |
+| `--color-scrim`             | Dim behind a sheet or dialog                                                                                                                                                               | `rgba(5, 8, 13, 0.62)` |
+| `--color-shadow`            | Menu, toast, dialog and sheet shadows                                                                                                                                                      | `rgba(4, 8, 14, 0.6)`  |
+| `--color-win`               | Fill of a winning tile, inside its white outline                                                                                                                                           | `#202b3c`              |
 
 A toggle that is on has a `--color-secondary` track and a `--color-canvas` knob. That is what "white, not mint" means in Rule 5a.
 
@@ -153,14 +153,14 @@ The hex-colour check covers Studio's stylesheets and presentation code, includin
 
 ### Bucket ramp
 
-| Token | Range | Value |
-| --- | --- | --- |
+| Token              | Range                 | Value     |
+| ------------------ | --------------------- | --------- |
 | `--color-bucket-0` | First (no win), slate | `#64748a` |
-| `--color-bucket-1` | Second, blue | `#5ebef2` |
-| `--color-bucket-2` | Third, violet | `#a18aff` |
-| `--color-bucket-3` | Fourth, pink | `#ed91ce` |
-| `--color-bucket-4` | Fifth, amber | `#ffbd7d` |
-| `--color-bucket-5` | Sixth, indigo | `#6789fd` |
+| `--color-bucket-1` | Second, blue          | `#5ebef2` |
+| `--color-bucket-2` | Third, violet         | `#a18aff` |
+| `--color-bucket-3` | Fourth, pink          | `#ed91ce` |
+| `--color-bucket-4` | Fifth, amber          | `#ffbd7d` |
+| `--color-bucket-5` | Sixth, indigo         | `#6789fd` |
 
 Later ranges cycle from the second colour: the seventh range takes `--color-bucket-1`.
 
@@ -172,40 +172,40 @@ Type, radius and size tokens have their own prefixes, so that Tailwind does not 
 
 Text symbols in reel tiles scale between `--text-glyph-compact` (10px), `--text-glyph-standard` (16px) and `--text-glyph-large` (24px). Dense grids cap text glyphs at `--text-glyph-dense` (14px) and give wrapped glyphs the full height of their badge. Symbol artwork fills its own glyph box.
 
-| Token | Role | Size / line | Weight | Also |
-| --- | --- | --- | --- | --- |
-| `--text-display` | Display: the page title on Home | 28 / 34px | 700 | tracking −0.6px |
-| `--text-title` | Title: stage or page title | 20 / 26px | 700 | tracking −0.3px |
-| `--text-heading` | Heading: panel, section, dialog | 15 / 20px | 700 | tracking −0.1px |
-| `--text-body` | Body | 13px desktop, 14px phone / 20px | 400 | |
-| `--text-label` | Label: field names, captions, table heads | 12 / 16px | 550 | muted |
-| `--text-eyebrow` | Eyebrow | 11 / 16px | 550 | caps, tracking 0.07em, muted |
-| `--text-figure` | Figure: a headline number | 22 / 26px | 700 | tracking −0.3px |
+| Token            | Role                                      | Size / line                     | Weight | Also                         |
+| ---------------- | ----------------------------------------- | ------------------------------- | ------ | ---------------------------- |
+| `--text-display` | Display: the page title on Home           | 28 / 34px                       | 700    | tracking −0.6px              |
+| `--text-title`   | Title: stage or page title                | 20 / 26px                       | 700    | tracking −0.3px              |
+| `--text-heading` | Heading: panel, section, dialog           | 15 / 20px                       | 700    | tracking −0.1px              |
+| `--text-body`    | Body                                      | 13px desktop, 14px phone / 20px | 400    |                              |
+| `--text-label`   | Label: field names, captions, table heads | 12 / 16px                       | 550    | muted                        |
+| `--text-eyebrow` | Eyebrow                                   | 11 / 16px                       | 550    | caps, tracking 0.07em, muted |
+| `--text-figure`  | Figure: a headline number                 | 22 / 26px                       | 700    | tracking −0.3px              |
 
 Weights are `--font-weight-normal` (400), `--font-weight-medium` (550) and `--font-weight-bold` (700). Use no others. Button text is 550 at 13px (14px on phone), and 700 on the main and destructive buttons. Identifiers such as run ids are 12px monospace.
 
 ## Size and space
 
-| Token | Role | Desktop | Phone |
-| --- | --- | --- | --- |
-| `--control-height` | Buttons, fields, segmented controls, menu items | 32px | 44px |
-| `--row-height` | Table and list rows | 40px | 56px |
-| `--radius-panel` | Panels, dialogs | 12px | 12px |
-| `--radius-control` | Buttons, fields, wells, rows' tiles | 8px | 8px |
-| `--radius-chip` | Chips, key caps | 4px | 4px |
-| `--radius-overlay` | Menus, toasts, connection strip | 10px | 10px |
-| `--radius-sheet` | Top corners of a sheet | | 20px |
-| `--radius-menu-item` | Menu items and other compact controls | 6px | 6px |
-| `--radius-swatch` | Swatches and small plot marks | 3px | 3px |
-| `--radius-hairline` | Thin marks and sheet handles | 2px | 2px |
-| `--radius-pill` | Fully rounded pills and tracks | Fully rounded | Fully rounded |
-| `--radius-circle` | Round dots and markers | 50% | 50% |
-| `--space-4` | Spacing step | 4px | 4px |
-| `--space-8` | Spacing step | 8px | 8px |
-| `--space-12` | Spacing step | 12px | 12px |
-| `--space-16` | Spacing step, panel padding | 16px | 16px |
-| `--space-24` | Spacing step | 24px | 24px |
-| `--space-gutter` | Edge of the work area | 24px | 14px |
+| Token                | Role                                            | Desktop       | Phone         |
+| -------------------- | ----------------------------------------------- | ------------- | ------------- |
+| `--control-height`   | Buttons, fields, segmented controls, menu items | 32px          | 44px          |
+| `--row-height`       | Table and list rows                             | 40px          | 56px          |
+| `--radius-panel`     | Panels, dialogs                                 | 12px          | 12px          |
+| `--radius-control`   | Buttons, fields, wells, rows' tiles             | 8px           | 8px           |
+| `--radius-chip`      | Chips, key caps                                 | 4px           | 4px           |
+| `--radius-overlay`   | Menus, toasts, connection strip                 | 10px          | 10px          |
+| `--radius-sheet`     | Top corners of a sheet                          |               | 20px          |
+| `--radius-menu-item` | Menu items and other compact controls           | 6px           | 6px           |
+| `--radius-swatch`    | Swatches and small plot marks                   | 3px           | 3px           |
+| `--radius-hairline`  | Thin marks and sheet handles                    | 2px           | 2px           |
+| `--radius-pill`      | Fully rounded pills and tracks                  | Fully rounded | Fully rounded |
+| `--radius-circle`    | Round dots and markers                          | 50%           | 50%           |
+| `--space-4`          | Spacing step                                    | 4px           | 4px           |
+| `--space-8`          | Spacing step                                    | 8px           | 8px           |
+| `--space-12`         | Spacing step                                    | 12px          | 12px          |
+| `--space-16`         | Spacing step, panel padding                     | 16px          | 16px          |
+| `--space-24`         | Spacing step                                    | 24px          | 24px          |
+| `--space-gutter`     | Edge of the work area                           | 24px          | 14px          |
 
 Space things with the five steps: 4, 8, 12, 16, 24. The phone's 14px gutter is the one exception. The phone's section strip pills are fully rounded. Rule 3a's status rows are the other row height: 44px on desktop, 56px on phone.
 
@@ -215,30 +215,30 @@ Shell sizes: top bar 48px (phone 52px), rail 216px or 56px, inspector 320px, doc
 
 These classes live in `styles.css` so sign-in and the verifier can use them without importing Studio components. Every focused control shows a 2px `--color-action` outline at 2px offset.
 
-| Part | Classes and state |
-| --- | --- |
-| Button | `.button` is quiet. Add `.button-primary`, `.button-secondary` or `.button-danger` and optionally `.button-icon`. |
-| Field | `.ui-field` with `aria-invalid="true"` for an error. Use a labelled native range input for a slider. A switch uses `.ui-toggle` with `aria-checked`. |
-| Selection | Studio-only `.ui-segmented` uses `aria-checked` for segmented values and `aria-selected` for panel tabs. Existing `.ui-segments` controls can use `aria-pressed` for the active button. Navigation strips use `aria-current="page"`. |
-| Chip | `.ui-chip` with optional `.ui-chip-good`, `.ui-chip-attention` or `.ui-chip-win`. Add `.ui-dot` and, for live progress, `.ui-dot-live`. |
-| Panel | `.ui-panel` with `.ui-panel-header`, `.ui-panel-body` and `.ui-well`. |
-| Rows | `.ui-table` with `.ui-number` on numeric cells, or `.ui-row` for a list. Use `aria-selected="true"` for selection. |
-| Overlays | `.ui-menu` with `.ui-menu-item`, `.ui-key` and `.ui-menu-divider`. Pair `.ui-dialog` or `.ui-sheet` with `.ui-scrim`. Add `.ui-dialog-sheet` and `.ui-confirm-scrim` for a desktop dialog that becomes a phone bottom sheet with `.ui-dialog-actions`. |
-| Data | `.ui-swatch`, `.ui-stack`, `.ui-progress` and `.ui-tile` with `.ui-tile-win` or `.ui-tile-dim`. Get the CSS colour from `bucketColor(index)` in `model/bucket-color.ts`, with zero for no win. |
-| Status | `.ui-status` with `data-status` set to `passed`, `attention`, `failed` or `skipped`, and `.ui-status-row` for Rule 3a rows (`StatusIcon`, `StatusRow` in `stage-kit/status-row.tsx`). Give the icon an accessible name or hide it from assistive technology when adjacent text already announces the state. |
-| States | `.ui-empty` (`EmptyState`), `.ui-skeleton` and `.ui-skeleton-rows` (`Skeleton`), `.ui-error` (`ErrorState`), `.ui-field-error` (`FieldError`), `.ui-toast` and `.ui-toast-host` (`Toast`, `ToastHost`), and `.ui-connection-strip` (`ConnectionStrip`) in `stage-kit/`. On the phone, `.ui-toast-host` offsets above `--studio-dock-offset` (default `0px`). |
+| Part      | Classes and state                                                                                                                                                                                                                                                                                                                                            |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Button    | `.button` is quiet. Add `.button-primary`, `.button-secondary` or `.button-danger` and optionally `.button-icon`.                                                                                                                                                                                                                                            |
+| Field     | `.ui-field` with `aria-invalid="true"` for an error. Use a labelled native range input for a slider. A switch uses `.ui-toggle` with `aria-checked`.                                                                                                                                                                                                         |
+| Selection | Studio-only `.ui-segmented` uses `aria-checked` for segmented values and `aria-selected` for panel tabs. Existing `.ui-segments` controls can use `aria-pressed` for the active button. Navigation strips use `aria-current="page"`.                                                                                                                         |
+| Chip      | `.ui-chip` with optional `.ui-chip-good`, `.ui-chip-attention` or `.ui-chip-win`. Add `.ui-dot` and, for live progress, `.ui-dot-live`.                                                                                                                                                                                                                      |
+| Panel     | `.ui-panel` with `.ui-panel-header`, `.ui-panel-body` and `.ui-well`.                                                                                                                                                                                                                                                                                        |
+| Rows      | `.ui-table` with `.ui-number` on numeric cells, or `.ui-row` for a list. Use `aria-selected="true"` for selection.                                                                                                                                                                                                                                           |
+| Overlays  | `.ui-menu` with `.ui-menu-item`, `.ui-key` and `.ui-menu-divider`. Pair `.ui-dialog` or `.ui-sheet` with `.ui-scrim`. Add `.ui-dialog-sheet` and `.ui-confirm-scrim` for a desktop dialog that becomes a phone bottom sheet with `.ui-dialog-actions`.                                                                                                       |
+| Data      | `.ui-swatch`, `.ui-stack`, `.ui-progress` and `.ui-tile` with `.ui-tile-win` or `.ui-tile-dim`. Get the CSS colour from `bucketColor(index)` in `model/bucket-color.ts`, with zero for no win.                                                                                                                                                               |
+| Status    | `.ui-status` with `data-status` set to `passed`, `attention`, `failed` or `skipped`, and `.ui-status-row` for Rule 3a rows (`StatusIcon`, `StatusRow` in `stage-kit/status-row.tsx`). Give the icon an accessible name or hide it from assistive technology when adjacent text already announces the state.                                                  |
+| States    | `.ui-empty` (`EmptyState`), `.ui-skeleton` and `.ui-skeleton-rows` (`Skeleton`), `.ui-error` (`ErrorState`), `.ui-field-error` (`FieldError`), `.ui-toast` and `.ui-toast-host` (`Toast`, `ToastHost`), and `.ui-connection-strip` (`ConnectionStrip`) in `stage-kit/`. On the phone, `.ui-toast-host` offsets above `--studio-dock-offset` (default `0px`). |
 
 ### Buttons
 
 One mint fill per screen. Height `--control-height`, radius 8, side padding 12px (phone 16px).
 
-| Kind | Look | Hover |
-| --- | --- | --- |
-| Primary | Mint fill, ink text, 700 | `--color-action-hover` |
-| Secondary | Raised fill, strong outline, text colour | `--color-raised-hover` |
-| Quiet | No fill or outline, secondary text | Raised fill, text colour |
-| Icon | Square, quiet or secondary, with a title | As its kind |
-| Destructive | Red outline and red text, no fill, never mint | |
+| Kind        | Look                                          | Hover                    |
+| ----------- | --------------------------------------------- | ------------------------ |
+| Primary     | Mint fill, ink text, 700                      | `--color-action-hover`   |
+| Secondary   | Raised fill, strong outline, text colour      | `--color-raised-hover`   |
+| Quiet       | No fill or outline, secondary text            | Raised fill, text colour |
+| Icon        | Square, quiet or secondary, with a title      | As its kind              |
+| Destructive | Red outline and red text, no fill, never mint |                          |
 
 Disabled is 42% opacity and takes no pointer. A disabled primary button is instead raised, with a `--color-line` border and muted text at full opacity.
 
@@ -313,13 +313,13 @@ controls they invoke.
 
 Selection is a raised surface plus a mint edge: left on rows, bottom on segments and strip pills.
 
-| Stage mark | Rail | Phone stage bar |
-| --- | --- | --- |
-| Not started | Number in a strong-line ring, secondary text | Muted icon and label |
-| Current | Raised row, 3px mint bar at the left, number in mint inside a mint ring | 3px mint bar on top, text colour |
-| Done | Mint tick on `--color-action-soft` | 6px mint dot at the icon's upper right |
-| Optional | "optional" at the right of the row, 11px, muted | No extra mark |
-| Locked | `--color-locked` label, lock in a dashed circle | `--color-locked` icon and label |
+| Stage mark  | Rail                                                                    | Phone stage bar                        |
+| ----------- | ----------------------------------------------------------------------- | -------------------------------------- |
+| Not started | Number in a strong-line ring, secondary text                            | Muted icon and label                   |
+| Current     | Raised row, 3px mint bar at the left, number in mint inside a mint ring | 3px mint bar on top, text colour       |
+| Done        | Mint tick on `--color-action-soft`                                      | 6px mint dot at the icon's upper right |
+| Optional    | "optional" at the right of the row, 11px, muted                         | No extra mark                          |
+| Locked      | `--color-locked` label, lock in a dashed circle                         | `--color-locked` icon and label        |
 
 The rail shows a stage's number in a 20px circle, and a tick or a lock takes its place. A current stage shows its number. The phone bar shows stage icons instead of numbers. In the collapsed rail only the circles remain. Playtest sits below the stages, past a hairline, with a play icon in place of the circle.
 
@@ -341,29 +341,29 @@ A winning tile has a white outline on `--color-win`. Everything else dims. A win
 
 The icon carries the colour (Rule 3a). Each icon sits in a 20px circle, and the name and value beside it stay neutral.
 
-| Value | Icon | Colour | Use for |
-| --- | --- | --- | --- |
-| Passed | Tick | Mint on `--color-action-soft` | The check ran and holds |
-| Needs attention | Amber triangle | Amber on `--color-warning-soft` | Usable, but someone should act |
-| Failed | Cross | Red on `--color-danger-soft` | The check ran and does not hold |
-| Skipped or not run | Grey dash | Muted on `--color-raised` | No result: nothing to check, or an earlier failure stopped it |
+| Value              | Icon           | Colour                          | Use for                                                       |
+| ------------------ | -------------- | ------------------------------- | ------------------------------------------------------------- |
+| Passed             | Tick           | Mint on `--color-action-soft`   | The check ran and holds                                       |
+| Needs attention    | Amber triangle | Amber on `--color-warning-soft` | Usable, but someone should act                                |
+| Failed             | Cross          | Red on `--color-danger-soft`    | The check ran and does not hold                               |
+| Skipped or not run | Grey dash      | Muted on `--color-raised`       | No result: nothing to check, or an earlier failure stopped it |
 
 ## Shared states
 
 [Slice 5](../plans/studio-redesign.md#slice-5-shared-states) builds these as components.
 
-| State | What it is | Rules |
-| --- | --- | --- |
-| **Empty list** | Centred tile, heading, one sentence, actions | Says what is missing and offers the one action that fixes it. That button may be filled, because it is the next step |
-| **Nothing selected** | The inspector's game summary, with a line on what to select | The inspector is never blank and never an illustration |
-| **Skeleton** | Bars and tiles in the shape of what is coming | Shown after 300ms. No full-page spinner and no mint |
-| **Load error** | Failed icon, what failed, whether work is safe, then one way forward (Try again) and a quiet Copy details | Red is on the icon only |
-| **Field error** | Red outline, and a message under the field saying what is accepted, beside a red cross | The message is neutral text. The typed value stays |
-| **Confirm** | Desktop dialog with actions at the right. Phone bottom sheet with full-width 44px buttons, destructive first | Only for what Undo cannot reverse. The title is the question, the button repeats the verb, and the destructive button is red-outlined, never mint |
-| **Toast** | Raised box, strong outline, radius 10: status icon, message, Undo, dismiss | Confirms something that just happened. One at a time, six seconds. Bottom left on desktop, above the dock on phone |
-| **Connection strip** | Attention icon, sentence and Retry, on `--color-warning-soft` with a `--color-warning-line` border, radius 10 | Under the top bar on every screen until it clears. Amber, because nothing is lost |
-| **Locked stage** | Muted label (`--color-locked`), dashed circle and a lock mark | See below |
-| **Running action** | Searching chip, Pause (secondary) and Stop (quiet), mint progress bar, count and time left | Nothing is filled while work runs. The rail shows the percentage on the stage |
+| State                | What it is                                                                                                    | Rules                                                                                                                                             |
+| -------------------- | ------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Empty list**       | Centred tile, heading, one sentence, actions                                                                  | Says what is missing and offers the one action that fixes it. That button may be filled, because it is the next step                              |
+| **Nothing selected** | The inspector's game summary, with a line on what to select                                                   | The inspector is never blank and never an illustration                                                                                            |
+| **Skeleton**         | Bars and tiles in the shape of what is coming                                                                 | Shown after 300ms. No full-page spinner and no mint                                                                                               |
+| **Load error**       | Failed icon, what failed, whether work is safe, then one way forward (Try again) and a quiet Copy details     | Red is on the icon only                                                                                                                           |
+| **Field error**      | Red outline, and a message under the field saying what is accepted, beside a red cross                        | The message is neutral text. The typed value stays                                                                                                |
+| **Confirm**          | Desktop dialog with actions at the right. Phone bottom sheet with full-width 44px buttons, destructive first  | Only for what Undo cannot reverse. The title is the question, the button repeats the verb, and the destructive button is red-outlined, never mint |
+| **Toast**            | Raised box, strong outline, radius 10: status icon, message, Undo, dismiss                                    | Confirms something that just happened. One at a time, six seconds. Bottom left on desktop, above the dock on phone                                |
+| **Connection strip** | Attention icon, sentence and Retry, on `--color-warning-soft` with a `--color-warning-line` border, radius 10 | Under the top bar on every screen until it clears. Amber, because nothing is lost                                                                 |
+| **Locked stage**     | Muted label (`--color-locked`), dashed circle and a lock mark                                                 | See below                                                                                                                                         |
+| **Running action**   | Searching chip, Pause (secondary) and Stop (quiet), mint progress bar, count and time left                    | Nothing is filled while work runs. The rail shows the percentage on the stage                                                                     |
 
 **Locked stage.** Analyze and Export carry the lock mark while the game has no generation result, but both stay enterable. Only the sections that need a result are locked. The lock mark and each locked section show the tooltip "Generate or select a result first" on hover, focus or tap. Parameter sweep, Compare runs, Readiness and the draft PAR sheet stay open. [Stage state](../plans/studio-redesign.md#stage-state) lists every section and says what happens on a link to a locked one.
 
@@ -377,15 +377,15 @@ Show average pay as RTP contribution divided by chance, in multiples of the acti
 
 Ratios from the design study, on panel `#131923` unless noted:
 
-| Foreground | Ratio |
-| --- | --- |
-| Text `#f1f5fc` | 16.1:1 |
-| Secondary `#bcc7d8` | 10.3:1 |
-| Muted `#a5b6cc` | 8.5:1 |
-| Mint `#68e5ca` | 11.5:1 |
-| Amber `#ffc384` | 11.2:1 |
-| Ink `#092622` on the mint button | 10.4:1 |
-| Locked `#7d8aa0` on the rail | 5.3:1 |
-| Danger `#ff8f9c` (computed from the hex values, not in the study) | 8.1:1 |
+| Foreground                                                        | Ratio  |
+| ----------------------------------------------------------------- | ------ |
+| Text `#f1f5fc`                                                    | 16.1:1 |
+| Secondary `#bcc7d8`                                               | 10.3:1 |
+| Muted `#a5b6cc`                                                   | 8.5:1  |
+| Mint `#68e5ca`                                                    | 11.5:1 |
+| Amber `#ffc384`                                                   | 11.2:1 |
+| Ink `#092622` on the mint button                                  | 10.4:1 |
+| Locked `#7d8aa0` on the rail                                      | 5.3:1  |
+| Danger `#ff8f9c` (computed from the hex values, not in the study) | 8.1:1  |
 
 The study did not check Safari, Firefox, screen readers or a physical phone. It gives no ratios for text on raised or soft fills, for the bucket colours, or for borders and focus outlines. Check those where a screen relies on them.

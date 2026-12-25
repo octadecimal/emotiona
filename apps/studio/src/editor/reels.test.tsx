@@ -12,6 +12,7 @@ import {
 import { orchardLines } from "../model/lines-starter";
 import { orchardFreeSpins } from "../model/orchard-free-spins";
 import { studioRegistry } from "../studio/production";
+import { StudioHost } from "../studio/host";
 import { StudioShell } from "../studio/shell";
 
 async function renderReelsInShell(initial = decodeLinesDraft(orchardLines)) {
@@ -356,4 +357,16 @@ it("renders dynamic visible windows, staggered inactive markers, per-reel maxVis
       /Each of the 19 active cells draws separately from the same weights\./u,
     ),
   ).toBeVisible();
+});
+
+it("names only missing symbols in Composition and heads the selected symbol", async () => {
+  const user = userEvent.setup();
+  render(<StudioHost registry={studioRegistry} viewer="reels-composition" />);
+  await user.click(screen.getByRole("button", { name: "Start 5×3 Lines" }));
+  await user.click(screen.getByRole("button", { name: "Reels" }));
+  const composition = screen.getByRole("region", { name: "Composition" });
+  expect(composition).not.toHaveTextContent("symbols");
+  expect(composition).not.toHaveTextContent("all six");
+  expect(screen.getByText("Selected symbol")).toBeVisible();
+  expect(screen.queryByText(/enabled paylines/u)).toBeNull();
 });

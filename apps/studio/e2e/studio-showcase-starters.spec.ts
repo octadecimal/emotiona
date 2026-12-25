@@ -431,10 +431,10 @@ test("Solar 243 Ways: Game modes, undo/redo, Targets 96%, Optimize genes, 512-se
 
   // Features: Free Spins sticky hold Grid Effects on Sun Wild
   await button(page, "Features").click();
-  const gridCard = page.getByRole("region", { name: "Per-mode Grid Effects" });
+  const gridCard = page.getByRole("region", { name: "Per-mode Grid effects" });
   await expect(gridCard).toBeVisible();
   await gridCard
-    .getByRole("group", { name: "Grid Effects mode" })
+    .getByRole("group", { name: "Grid effects mode" })
     .getByRole("button", { name: "Free Spins", exact: true })
     .click();
   await expect(gridCard).toContainText("Sticky across Free Spins");
@@ -501,7 +501,7 @@ test("Cascade Temple: Base cascades, FS overrides & multiplier, live Quick GA, 5
 
   // Features: Base cascades, accumulated trigger timing, progressive cascade multiplier
   await button(page, "Features").click();
-  const gridCard = page.getByRole("region", { name: "Per-mode Grid Effects" });
+  const gridCard = page.getByRole("region", { name: "Per-mode Grid effects" });
   await expect(gridCard.getByLabel("Repeat behavior")).toHaveValue("cascade");
   await expect(gridCard.getByLabel("Repeat limit")).toHaveValue("4");
   const flow = page.getByRole("group", { name: "Feature flow" });
@@ -709,7 +709,7 @@ test("Vault Hold & Spin: Mode overrides, independent reels & empty paytable, Loc
 
   // Features: Lock weighted coins targeting Gold Coin
   await button(page, "Features").click();
-  const gridCard = page.getByRole("region", { name: "Per-mode Grid Effects" });
+  const gridCard = page.getByRole("region", { name: "Per-mode Grid effects" });
   await expect(gridCard).toContainText("Lock weighted coins (Hold & Spin)");
   await expect(gridCard).toContainText("Gold Coin");
 

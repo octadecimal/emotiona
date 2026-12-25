@@ -13,6 +13,7 @@ import { orchardLines } from "../model/lines-starter";
 import { prismClusters } from "../model/showcase-starters";
 import { orchardFreeSpins } from "../model/orchard-free-spins";
 import { studioRegistry } from "../studio/production";
+import { StudioHost } from "../studio/host";
 import { StudioShell } from "../studio/shell";
 import { winRulesBuffer } from "./win-rules-editor";
 
@@ -211,6 +212,7 @@ describe("WinRulesEditor Grid Dimensions and buffer synchronization", () => {
       within(matchType).getByRole("option", { name: "Connected clusters" }),
     ).toBeInTheDocument();
 
+    await user.click(screen.getByText("Advanced"));
     await user.selectOptions(matchType, "pattern");
     expect(screen.getByRole("group", { name: "Edit pattern 1" })).toBeVisible();
     await user.click(
@@ -534,4 +536,23 @@ describe("Win rules review regressions", () => {
       expect(draft.revision.get()).toBe(committed);
     },
   );
+});
+
+it("keeps Advanced closed and marks settings that are not applied", async () => {
+  const user = userEvent.setup();
+  render(<StudioHost registry={studioRegistry} viewer="win-advanced" />);
+  await user.click(screen.getByRole("button", { name: "Start 5×3 Lines" }));
+  await user.click(screen.getByRole("button", { name: "Win rules" }));
+  const summary = () => {
+    const found = screen.getByText("Advanced").closest("summary");
+    if (!found) throw new Error("no Advanced summary");
+    return found;
+  };
+  expect(summary().closest("details")).not.toHaveAttribute("open");
+  expect(summary()).not.toHaveTextContent("Not applied");
+  await user.click(summary());
+  await user.click(
+    screen.getByRole("checkbox", { name: "Exclusive across rules" }),
+  );
+  expect(summary()).toHaveTextContent("Not applied");
 });

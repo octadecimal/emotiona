@@ -33,6 +33,30 @@ test("edits geometry, rejects duplicates and generates all 243 paths in one revi
   const cells = editor.getByRole("group", { name: "Payline positions" });
   const lines = editor.getByRole("group", { name: "Base lines" });
   await expect(editor.getByText("5 of 5 on · 243 possible")).toBeVisible();
+  if (!isPhoneViewport(page)) {
+    // The Status header shares its column's right edge with the row switches.
+    const header = await editor
+      .locator(".studio-payline-list-header > span:last-child")
+      .boundingBox();
+    const toggle = await lines.getByRole("switch").first().boundingBox();
+    if (!header || !toggle) throw new Error("Paylines columns are not shown.");
+    expect(
+      Math.abs(header.x + header.width - (toggle.x + toggle.width)),
+    ).toBeLessThanOrEqual(1);
+    // Hover paints the whole row, never the selection button inside it.
+    const row = lines
+      .locator(".studio-payline-row:not([data-selected])")
+      .first();
+    const paint = (element: Element) =>
+      getComputedStyle(element).backgroundColor;
+    const idle = await row.evaluate(paint);
+    await row.locator(".studio-payline-select").hover();
+    await expect.poll(() => row.evaluate(paint)).not.toBe(idle);
+    await expect(row.locator(".studio-payline-select")).toHaveCSS(
+      "background-color",
+      "rgba(0, 0, 0, 0)",
+    );
+  }
   const inspector = await openUtilityPanel(page, "Inspector");
   await inspector.getByRole("button", { name: "Mirror", exact: true }).click();
   const alerts = isPhoneViewport(page) ? inspector : editor;
@@ -409,7 +433,7 @@ test("Win rules sub-tabs retain pending priority through sheet rotation", async 
 
   await page
     .getByRole("tabpanel", { name: "Rule settings" })
-    .getByText("More settings", { exact: true })
+    .getByText("Advanced", { exact: true })
     .click();
   await priority.fill("12");
   await settings.press("End");
@@ -490,6 +514,15 @@ test("pending Win rules block dismissal and keep both resolution actions reachab
   const close = phone
     ? inspector.getByRole("button", { name: "Done" })
     : inspector.getByRole("button", { name: "Close Inspector" });
+  if (phone) {
+    for (const control of [
+      inspector.locator(".studio-win-more > summary"),
+      inspector.locator("label").filter({ hasText: "Exclusive across rules" }),
+    ]) {
+      const box = await control.boundingBox();
+      expect(box?.height).toBeGreaterThanOrEqual(44);
+    }
+  }
   await priority.fill("65536");
   await expect(close).toBeDisabled();
   await expect(apply).toBeDisabled();
@@ -503,7 +536,7 @@ test("pending Win rules block dismissal and keep both resolution actions reachab
   }
   await expect(discard).toBeVisible();
   await expect(recovery.getByRole("status")).toContainText(
-    "Priority in Rule settings, under More settings",
+    "Priority in Rule settings, under Advanced",
   );
   const utilities = page.getByRole("tablist", { name: "Utility panels" });
   const inspectorTab = utilities.getByRole("tab", {

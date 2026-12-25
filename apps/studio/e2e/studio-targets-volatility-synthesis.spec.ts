@@ -9,6 +9,7 @@ import {
   redoDraft,
   undoDraft,
   utilityPanel,
+  openPayAdvanced,
 } from "./studio-panels";
 import { openTargetShape, openTargetTool } from "./targets-controls";
 
@@ -282,6 +283,7 @@ test("previews game synthesis without mutating the draft, applies with Undo/Redo
   await page.getByRole("button", { name: "Paytable", exact: true }).click();
   await page.getByRole("button", { name: /^Seven, 5 matches, 100×/u }).click();
   const inspector = utilityPanel(page, "Inspector");
+  await openPayAdvanced(inspector);
   await inspector.getByLabel("Optimizer control").selectOption("Locked");
   await inspector
     .getByRole("button", { name: "Apply & lock", exact: true })

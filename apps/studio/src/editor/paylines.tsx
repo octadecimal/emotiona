@@ -129,7 +129,7 @@ function LineSetSettings({
   const min = activeCoverage.length > 0 ? Math.min(...activeCoverage) : 0;
   const max = activeCoverage.length > 0 ? Math.max(...activeCoverage) : 0;
   return (
-    <div className="studio-path-inspector">
+    <div className="studio-path-inspector studio-line-set">
       <h2>Line coverage</h2>
       <p>Enabled lines through each position</p>
       <div
@@ -258,6 +258,7 @@ export function Paylines({
   const selectedId = useStudioValue(view.selected);
   const lens = useStudioValue(view.lens);
   const [error, setError] = useState("");
+  const pending = useStudioValue(draft.pending);
   const [setSheet, setSetSheet] = useState(false);
   const phone = usePhoneLayout();
   const { openInspector, stageId } = useStageInspector();
@@ -306,6 +307,12 @@ export function Paylines({
       label,
       value.lines.map((item) => (item.id === line.id ? line : item)),
     );
+  }
+
+  function toggle(line: DraftLine) {
+    const enabled = line.enabled === false;
+    update({ ...line, enabled }, enabled ? "Enable line" : "Disable line");
+    emitTourEvent({ type: "paylines:overlay" });
   }
 
   function add(rows: readonly number[], copy = false) {
@@ -612,42 +619,63 @@ export function Paylines({
                         sameRows(other.rows, line.rows),
                     ) + 1
                   : 0;
+                const sameId = `payline-same-${line.id}`;
+                const blocked = off && duplicateOf > 0;
                 return (
-                  <button
-                    type="button"
+                  <div
+                    className="studio-payline-row"
                     key={line.id}
-                    aria-pressed={line === selected}
-                    data-disabled={off}
-                    data-duplicate={duplicateOf > 0 || undefined}
-                    aria-label={`Line ${index + 1} ${off ? "disabled" : "enabled"}`}
-                    onClick={() => {
-                      view.selected.set(line.id);
-                      setSetSheet(false);
-                      setError("");
-                      emitTourEvent({ type: "paylines:overlay" });
-                      openInspector();
-                    }}
+                    data-selected={line === selected || undefined}
                   >
-                    <b>Line {index + 1}</b>
-                    <PathOverlay
-                      dimensions={dimensions}
-                      lines={[]}
-                      selected={pathPositions(line.rows)}
-                      mini
-                    />
-                    <span className="studio-game-desktop">
-                      {line.rows.map((row) => row + 1).join(" · ")}
-                    </span>
-                    <span>
-                      {duplicateOf > 0 && (
-                        <small className="studio-game-desktop">
-                          <i className="ui-status" data-status="attention" />{" "}
-                          Same as line {duplicateOf}{" "}
-                        </small>
-                      )}
-                      {off ? "Off" : "On"}
-                    </span>
-                  </button>
+                    <button
+                      type="button"
+                      className="studio-payline-select"
+                      aria-pressed={line === selected}
+                      data-disabled={off}
+                      data-duplicate={duplicateOf > 0 || undefined}
+                      aria-label={`Line ${index + 1} ${off ? "disabled" : "enabled"}`}
+                      onClick={() => {
+                        view.selected.set(line.id);
+                        setSetSheet(false);
+                        setError("");
+                        emitTourEvent({ type: "paylines:overlay" });
+                        openInspector();
+                      }}
+                    >
+                      <b>Line {index + 1}</b>
+                      <PathOverlay
+                        dimensions={dimensions}
+                        lines={[]}
+                        selected={pathPositions(line.rows)}
+                        mini
+                      />
+                      <span className="studio-game-desktop">
+                        {line.rows.map((row) => row + 1).join(" · ")}
+                      </span>
+                      <span>
+                        {duplicateOf > 0 && (
+                          <small className="studio-game-desktop" id={sameId}>
+                            Same as line {duplicateOf}{" "}
+                          </small>
+                        )}
+                        {phone && (off ? "Off" : "On")}
+                      </span>
+                    </button>
+                    {!phone && (
+                      <span className="studio-payline-status">
+                        <button
+                          type="button"
+                          className="ui-toggle"
+                          role="switch"
+                          aria-label={`Line ${index + 1}`}
+                          aria-checked={!off}
+                          aria-describedby={blocked ? sameId : undefined}
+                          disabled={readOnly || pending || blocked}
+                          onClick={() => toggle(line)}
+                        />
+                      </span>
+                    )}
+                  </div>
                 );
               })}
             </div>
@@ -710,22 +738,18 @@ export function Paylines({
                   )}
                   <label className="studio-line-toggle">
                     On
-                    <input
-                      type="checkbox"
+                    <button
+                      type="button"
+                      className="ui-toggle"
                       role="switch"
-                      checked={selected.enabled !== false}
+                      aria-label="On"
+                      aria-checked={selected.enabled !== false}
                       disabled={
                         readOnly ||
+                        pending ||
                         (duplicate !== undefined && selected.enabled === false)
                       }
-                      onChange={(event) => {
-                        const enabled = event.currentTarget.checked;
-                        update(
-                          { ...selected, enabled },
-                          enabled ? "Enable line" : "Disable line",
-                        );
-                        emitTourEvent({ type: "paylines:overlay" });
-                      }}
+                      onClick={() => toggle(selected)}
                     />
                   </label>
                   {duplicate !== undefined && (
@@ -771,7 +795,7 @@ export function Paylines({
                     </button>
                     <button
                       type="button"
-                      className="button button-secondary"
+                      className="button button-danger"
                       disabled={readOnly || value.lines.length <= 1}
                       onClick={removeSelected}
                     >

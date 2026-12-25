@@ -78,7 +78,10 @@ describe("Paylines and Win Rules visual fidelity", () => {
       within(inspector).getByRole("button", { name: "Duplicate" }),
     );
     expect(heading).toHaveTextContent("Line 6");
-    expect(within(editor).getAllByText("Off", { exact: true })).toHaveLength(2);
+    expect(within(editor).getAllByText("Off", { exact: true })).toHaveLength(1);
+    expect(
+      within(lines).getByRole("switch", { name: "Line 6" }),
+    ).toBeDisabled();
     const duplicateThumb = within(lines).getByRole("button", {
       name: "Line 6 disabled",
     });

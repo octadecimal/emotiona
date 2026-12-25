@@ -423,17 +423,17 @@ it("composes Grid Effects with Free Spins in UI, exposes v8 timing/multiplier co
 
   // Enable Base Grid Effects alongside Free Spins inside the unified Features tab.
   const gridCard = screen.getByRole("region", {
-    name: "Per-mode Grid Effects",
+    name: "Per-mode Grid effects",
   });
   await user.click(
-    within(gridCard).getByRole("button", { name: "Enable Grid Effects" }),
+    within(gridCard).getByRole("button", { name: "Enable Grid effects" }),
   );
   expect(within(gridCard).getByLabelText("Repeat behavior")).toBeVisible();
 
-  // Switch Per-mode Grid Effects to Free Spins -> Override in Free Spins -> Sticky across Free Spins.
+  // Switch Per-mode Grid effects to Free Spins -> Override in Free Spins -> Sticky across Free Spins.
   await user.click(
     within(
-      within(gridCard).getByRole("group", { name: "Grid Effects mode" }),
+      within(gridCard).getByRole("group", { name: "Grid effects mode" }),
     ).getByRole("button", { name: "Free Spins" }),
   );
   await user.click(
@@ -688,9 +688,9 @@ it("authors Hold & Spin alongside Free Spins in UI with sibling priority orderin
   expect(flow).toHaveTextContent("Hold & Spin");
   expect(flow).toHaveTextContent("Lock resets to 3");
 
-  // Per-mode Grid Effects shows Hold & Spin Lock weighted coins action
+  // Per-mode Grid effects shows Hold & Spin Lock weighted coins action
   const gridCard = screen.getByRole("region", {
-    name: "Per-mode Grid Effects",
+    name: "Per-mode Grid effects",
   });
   expect(gridCard).toHaveTextContent("Lock weighted coins (Hold & Spin)");
 
@@ -920,7 +920,7 @@ it("authors Ante Bet and Buy Bonus in WagerModesPanel with boost, deep link, and
   // FeatureEditor mounts WagerModesPanel when WAGER_MODES_UI_ENABLED is true
   const initialBase = decodeLinesDraft(orchardLines);
   const { unmount } = render(<FeatureEditorHarness initial={initialBase} />);
-  expect(screen.getByRole("region", { name: "Wager Modes" })).toBeVisible();
+  expect(screen.getByRole("region", { name: "Wager modes" })).toBeVisible();
   unmount();
 
   // Direct test of WagerModesPanel with no features enabled shows Buy Bonus hint
@@ -1015,7 +1015,7 @@ it("authors Ante Bet and Buy Bonus in WagerModesPanel with boost, deep link, and
   );
 
   // Enable Ante Bet, switch preset to 1.5×, set custom cost 1.75×, boost trigger symbol (single undoable), click deep link
-  await user.click(screen.getByLabelText("Enable Ante Bet"));
+  await user.click(screen.getByRole("switch", { name: "Ante Bet" }));
   const antePresets = screen.getByRole("group", {
     name: "Ante Bet cost presets",
   });
@@ -1041,7 +1041,7 @@ it("authors Ante Bet and Buy Bonus in WagerModesPanel with boost, deep link, and
   expect(deepLinkCalls).toEqual(["ante-bet"]);
 
   // Enable Buy Free Spins (defaults to 100×) -> 50× cap / 100× cost = 50.0% Max RTP warning!
-  await user.click(screen.getByLabelText("Enable Buy Free Spins"));
+  await user.click(screen.getByRole("switch", { name: "Buy Free Spins" }));
   const buyCard = screen
     .getByText("Direct Free Spins · 5 spins")
     .closest("[data-buy-feature]") as HTMLElement;

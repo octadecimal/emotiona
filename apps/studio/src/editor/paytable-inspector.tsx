@@ -269,8 +269,8 @@ function DefaultIncrement({
       noValidate
       onSubmit={submit}
     >
-      <label>
-        Default increment ×
+      <label className="studio-pay-quick-row">
+        <span>Default increment (×)</span>
         <input
           ref={(element) => {
             inputRef.current = element;
@@ -321,6 +321,8 @@ function PayFields({
   count,
   restoreFocus,
   showFooter,
+  advancedOpen = false,
+  setAdvancedOpen,
   children,
 }: {
   draft: EditorProps<LinesDraft>["draft"];
@@ -332,6 +334,8 @@ function PayFields({
   count: number;
   restoreFocus: RefObject<boolean>;
   showFooter: boolean;
+  advancedOpen?: boolean;
+  setAdvancedOpen?: (open: boolean) => void;
   children?: ReactNode;
 }) {
   const value = resolved.draft;
@@ -421,6 +425,25 @@ function PayFields({
       `[data-pay-field="${stored?.errorField ?? "amount"}"]`,
     ),
   );
+
+  const revealNonce = stored?.revealNonce;
+  const revealsAdvanced =
+    editing &&
+    (errorField === "increment" ||
+      (errorField === "amount" && policy === "Preferred"));
+  useLayoutEffect(() => {
+    if (revealNonce && revealsAdvanced) setAdvancedOpen?.(true);
+  }, [revealNonce, revealsAdvanced, setAdvancedOpen]);
+  const effectivePreference = editing ? stored.preference : initialPreference;
+  const notApplied =
+    editing &&
+    (policy !== current.policy ||
+      effectivePreference !== initialPreference ||
+      (policy === "Preferred" &&
+        selectedAward !== defaultAmountFor("Preferred", initialPreference)) ||
+      increment !== initialOverride ||
+      independent !== initialIndependent);
+  const rowClass = showFooter ? "studio-pay-quick-row" : undefined;
 
   const support = geneticGeneSupport(draft.revision.get().value);
   const fitBlocked = support.blockedReason;
@@ -547,6 +570,12 @@ function PayFields({
 
   const editActions = (
     <>
+      {showFooter && movedAward && (
+        <p role="status" className="studio-pay-help">
+          Award changes from{" "}
+          {current.amount ? `${current.amount}×` : "no award"} to {movedAward}×.
+        </p>
+      )}
       {(boundsError || error) && (
         <p role="alert" className="studio-pay-error">
           {boundsError || error}
@@ -572,6 +601,149 @@ function PayFields({
         </div>
       )}
     </>
+  );
+
+  const showPresets =
+    (!showFooter || editing) &&
+    (policy === "Locked" ||
+      (policy === "Preferred" && preference === "amount"));
+  const commonAwards = (
+    <div
+      className="studio-preview-actions studio-pay-presets"
+      role="group"
+      aria-label="Common awards"
+    >
+      {presets.map((amount) => (
+        <button
+          key={amount}
+          type="button"
+          onClick={() => {
+            patchPending({ amount });
+          }}
+        >
+          {amount}×
+        </button>
+      ))}
+    </div>
+  );
+  const policySettings = (
+    <>
+      <label className={rowClass}>
+        <span>Optimizer control</span>
+        <select
+          className="studio-pay-state"
+          ref={(element) => {
+            if (
+              element &&
+              restoreFocus.current &&
+              (!showFooter || advancedOpen)
+            ) {
+              element.focus();
+              restoreFocus.current = false;
+            }
+          }}
+          value={policy}
+          onChange={(event) => {
+            const selected = payPolicies.find(
+              (option) => option === event.currentTarget.value,
+            );
+            if (selected) {
+              patchPending({
+                policy: selected,
+                amount: defaultAmountFor(selected, preference),
+              });
+            }
+          }}
+        >
+          {payPolicies.map((option) => (
+            <option key={option}>{option}</option>
+          ))}
+        </select>
+      </label>
+      {(!showFooter || editing) && (
+        <p className="studio-pay-help">{policyHelp[policy]}</p>
+      )}
+      {policy === "Preferred" && (
+        <label className={rowClass}>
+          <span>Preference</span>
+          <select
+            value={preference}
+            onChange={(event) => {
+              const nextPref =
+                event.currentTarget.value === "ratio" ? "ratio" : "amount";
+              patchPending({
+                preference: nextPref,
+                amount: defaultAmountFor("Preferred", nextPref),
+              });
+            }}
+          >
+            <option value="amount">Award</option>
+            <option value="ratio">Ratio to previous award</option>
+          </select>
+        </label>
+      )}
+      {((policy === "Locked" && !showFooter) || policy === "Preferred") && (
+        <label className={rowClass}>
+          <span>
+            {policy === "Locked"
+              ? "Award ×"
+              : preference === "ratio"
+                ? "Preferred ratio"
+                : "Preferred award ×"}
+          </span>
+          <input
+            ref={(element) => {
+              amountInput.current = element;
+              if (element && focusAmountOnMount.current) {
+                focusAmountOnMount.current = false;
+                element.focus();
+              }
+            }}
+            className="studio-pay-multiplier"
+            data-tour="paytable-amount-input"
+            data-pay-field="amount"
+            aria-invalid={errorField === "amount" ? true : undefined}
+            name="amount"
+            inputMode="decimal"
+            value={selectedAward}
+            onChange={(event) =>
+              patchPending({ amount: event.currentTarget.value })
+            }
+          />
+        </label>
+      )}
+    </>
+  );
+  const cellOptions = (
+    <div className="studio-pay-cell-options">
+      <label className={rowClass}>
+        <span>Cell increment (×)</span>
+        <input
+          name="increment"
+          data-pay-field="increment"
+          aria-invalid={errorField === "increment" ? true : undefined}
+          inputMode="decimal"
+          placeholder={inherited}
+          value={increment}
+          onChange={(event) =>
+            patchPending({ increment: event.currentTarget.value })
+          }
+        />
+      </label>
+      <small>Leave empty to use the default increment.</small>
+      {policy !== "Disabled" && (
+        <label className="studio-pay-tie">
+          <input
+            type="checkbox"
+            checked={!independent}
+            onChange={(event) =>
+              patchPending({ independent: !event.currentTarget.checked })
+            }
+          />
+          Keep equal awards tied
+        </label>
+      )}
+    </div>
   );
 
   return (
@@ -675,6 +847,12 @@ function PayFields({
               <div className="studio-pay-quick-row">
                 <span>Lock</span>
                 <button
+                  ref={(element) => {
+                    if (element && restoreFocus.current && !advancedOpen) {
+                      element.focus();
+                      restoreFocus.current = false;
+                    }
+                  }}
                   type="button"
                   data-tour="paytable-enter-exact"
                   className="button ui-toggle"
@@ -779,165 +957,68 @@ function PayFields({
               </div>
             </div>
           )}
+          {showFooter && policy === "Locked" && showPresets && commonAwards}
           {showFooter && editActions}
           {children}
-          <label>
-            Optimizer control
-            <select
-              className="studio-pay-state"
-              ref={(element) => {
-                if (element && restoreFocus.current) {
-                  element.focus();
-                  restoreFocus.current = false;
-                }
-              }}
-              value={policy}
-              onChange={(event) => {
-                const selected = payPolicies.find(
-                  (option) => option === event.currentTarget.value,
-                );
-                if (selected) {
-                  patchPending({
-                    policy: selected,
-                    amount: defaultAmountFor(selected, preference),
-                  });
-                }
-              }}
+          {showFooter ? (
+            <details
+              className="studio-pay-disclosure"
+              open={advancedOpen}
+              onToggle={(event) => setAdvancedOpen?.(event.currentTarget.open)}
             >
-              {payPolicies.map((option) => (
-                <option key={option}>{option}</option>
-              ))}
-            </select>
-          </label>
-          {(!showFooter || editing) && (
-            <p className="studio-pay-help">{policyHelp[policy]}</p>
-          )}
-          {policy === "Preferred" && (
-            <label>
-              Preference
-              <select
-                value={preference}
-                onChange={(event) => {
-                  const nextPref =
-                    event.currentTarget.value === "ratio" ? "ratio" : "amount";
-                  patchPending({
-                    preference: nextPref,
-                    amount: defaultAmountFor("Preferred", nextPref),
-                  });
-                }}
-              >
-                <option value="amount">Award</option>
-                <option value="ratio">Ratio to previous award</option>
-              </select>
-            </label>
-          )}
-          {((policy === "Locked" && !showFooter) || policy === "Preferred") && (
-            <label>
-              {policy === "Locked"
-                ? "Award ×"
-                : preference === "ratio"
-                  ? "Preferred ratio"
-                  : "Preferred award ×"}
-              <input
-                ref={(element) => {
-                  amountInput.current = element;
-                  if (element && focusAmountOnMount.current) {
-                    focusAmountOnMount.current = false;
-                    element.focus();
-                  }
-                }}
-                className="studio-pay-multiplier"
-                data-tour="paytable-amount-input"
-                data-pay-field="amount"
-                aria-invalid={errorField === "amount" ? true : undefined}
-                name="amount"
-                inputMode="decimal"
-                value={selectedAward}
-                onChange={(event) =>
-                  patchPending({ amount: event.currentTarget.value })
-                }
-              />
-            </label>
-          )}
-          {(!showFooter || editing) &&
-            (policy === "Locked" ||
-              (policy === "Preferred" && preference === "amount")) && (
-              <div
-                className="studio-preview-actions studio-pay-presets"
-                role="group"
-                aria-label="Common awards"
-              >
-                {presets.map((amount) => (
-                  <button
-                    key={amount}
-                    type="button"
-                    onClick={() => {
-                      patchPending({ amount });
-                    }}
-                  >
-                    {amount}×
-                  </button>
-                ))}
+              <summary>
+                Advanced{" "}
+                <span className="studio-pay-now">
+                  {notApplied && (
+                    <>
+                      <span className="ui-chip">Not applied</span>{" "}
+                    </>
+                  )}
+                  {`${policy} · ${effectiveStep}×`}
+                </span>
+              </summary>
+              <div className="studio-pay-advanced">
+                {policySettings}
+                {policy === "Preferred" && showPresets && commonAwards}
+                {cellOptions}
               </div>
-            )}
-          {movedAward && (
-            <p role="status">
-              Award changes from{" "}
-              {current.amount ? `${current.amount}×` : "no award"} to{" "}
-              {movedAward}×.
-            </p>
-          )}
-          {!showFooter && !editing && (
-            <div className="studio-pay-actions">
-              {policy !== "Locked" ? (
-                <button
-                  type="button"
-                  data-tour="paytable-enter-exact"
-                  className={`${policy === "Auto" ? "studio-preview-primary" : "studio-preview-outline"} studio-preview-full`}
-                  onClick={lock}
-                >
-                  Enter exact award
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  className="studio-preview-outline studio-preview-full"
-                  onClick={unlock}
-                >
-                  Unlock award
-                </button>
+            </details>
+          ) : (
+            <>
+              {policySettings}
+              {showPresets && commonAwards}
+              {!movedAward ? null : (
+                <p role="status">
+                  Award changes from{" "}
+                  {current.amount ? `${current.amount}×` : "no award"} to{" "}
+                  {movedAward}×.
+                </p>
               )}
-            </div>
+              {!showFooter && !editing && (
+                <div className="studio-pay-actions">
+                  {policy !== "Locked" ? (
+                    <button
+                      type="button"
+                      data-tour="paytable-enter-exact"
+                      className={`${policy === "Auto" ? "studio-preview-primary" : "studio-preview-outline"} studio-preview-full`}
+                      onClick={lock}
+                    >
+                      Enter exact award
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className="studio-preview-outline studio-preview-full"
+                      onClick={unlock}
+                    >
+                      Unlock award
+                    </button>
+                  )}
+                </div>
+              )}
+              {cellOptions}
+            </>
           )}
-          <div className="studio-pay-cell-options">
-            <label>
-              Cell increment ×
-              <input
-                name="increment"
-                data-pay-field="increment"
-                aria-invalid={errorField === "increment" ? true : undefined}
-                inputMode="decimal"
-                placeholder={inherited}
-                value={increment}
-                onChange={(event) =>
-                  patchPending({ increment: event.currentTarget.value })
-                }
-              />
-            </label>
-            <small>Leave empty to use the default increment.</small>
-            {policy !== "Disabled" && (
-              <label className="studio-pay-tie">
-                <input
-                  type="checkbox"
-                  checked={!independent}
-                  onChange={(event) =>
-                    patchPending({ independent: !event.currentTarget.checked })
-                  }
-                />
-                Keep equal awards tied
-              </label>
-            )}
-          </div>
           {!showFooter && editActions}
         </fieldset>
       </form>
@@ -999,7 +1080,6 @@ function PayFields({
             />
           </details>
           <div className="studio-preview-line studio-pay-footnote">
-            <small>Increment · {current.increment}×</small>
             <p className="studio-pay-help">
               {readOnly
                 ? `Inherited from Base game. Override ${resolved.modeLabel} paytable to edit.`
@@ -1022,6 +1102,8 @@ export function PaytableStageInspector({
   children,
   focusRequest,
   onEntryFocus,
+  advancedOpen,
+  setAdvancedOpen,
 }: Pick<EditorProps<LinesDraft>, "draft" | "openStage" | "available"> & {
   resolved: ResolvedModeDraft;
   symbol: LinesSymbol | undefined;
@@ -1029,6 +1111,8 @@ export function PaytableStageInspector({
   children: ReactNode;
   focusRequest: number;
   onEntryFocus: () => void;
+  advancedOpen: boolean;
+  setAdvancedOpen: (open: boolean) => void;
 }) {
   const { id } = useStudioValue(draft.revision);
   const restoreFocus = useRef(false);
@@ -1075,6 +1159,8 @@ export function PaytableStageInspector({
         count={count}
         restoreFocus={restoreFocus}
         showFooter
+        advancedOpen={advancedOpen}
+        setAdvancedOpen={setAdvancedOpen}
       >
         {children}
       </PayFields>

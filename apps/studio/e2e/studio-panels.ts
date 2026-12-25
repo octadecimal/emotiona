@@ -293,8 +293,14 @@ export async function openWinRule(page: Page, name: RegExp): Promise<Locator> {
   const panel = await openUtilityPanel(page, "Inspector");
   const more = panel.locator("details.studio-win-more");
   if ((await more.getAttribute("open")) === null)
-    await more.getByText("More settings").click();
+    await more.getByText("Advanced").click();
   return panel;
+}
+
+export async function openPayAdvanced(inspector: Locator) {
+  const advanced = inspector.locator("details.studio-pay-disclosure").first();
+  if ((await advanced.getAttribute("open")) === null)
+    await advanced.locator("summary").click();
 }
 
 export async function openRulesGrid(page: Page): Promise<Locator> {
@@ -384,4 +390,17 @@ export async function expectSingleMode(page: Page): Promise<void> {
   const { select, control } = modePicker(page);
   if (isPhoneViewport(page)) await expect(select).toBeDisabled();
   else await expect(control).toHaveCount(0);
+}
+
+/** The pressed option is raised with an edge; the others stay flat. */
+export async function expectRaisedSelection(group: Locator): Promise<void> {
+  const paint = (element: Element) => {
+    const { backgroundColor, boxShadow } = getComputedStyle(element);
+    return `${backgroundColor} ${boxShadow}`;
+  };
+  const pressed = group.locator('[aria-pressed="true"]');
+  const other = group.locator('[aria-pressed="false"]').first();
+  await expect(pressed).not.toHaveCSS("box-shadow", "none");
+  await expect(other).toHaveCSS("box-shadow", "none");
+  expect(await pressed.evaluate(paint)).not.toBe(await other.evaluate(paint));
 }

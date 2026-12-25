@@ -192,3 +192,21 @@ it("offers revision-specific Undo for presets and generation", async () => {
   );
   expect(draft.revision.get().value.lines).toHaveLength(21);
 });
+
+it("toggles a line from its row switch without selecting it", async () => {
+  const { user, draft } = await renderPaylines();
+  const row = () => screen.getByRole("switch", { name: "Line 2" });
+  const chosen = screen.getByRole("button", {
+    name: /^Line \d+ enabled$/u,
+    pressed: true,
+  });
+  expect(row()).toHaveAttribute("aria-checked", "true");
+  await user.click(row());
+  expect(row()).toHaveAttribute("aria-checked", "false");
+  expect(
+    screen.getByRole("button", { name: "Line 2 disabled" }),
+  ).toHaveAttribute("aria-pressed", "false");
+  expect(chosen).toHaveAttribute("aria-pressed", "true");
+  draft.undo();
+  expect(draft.revision.get().value.lines[1]?.enabled).not.toBe(false);
+});

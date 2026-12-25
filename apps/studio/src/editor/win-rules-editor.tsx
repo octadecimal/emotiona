@@ -1,7 +1,6 @@
 import type { ReactNode } from "react";
 import { useId, useState } from "react";
 import { FieldError } from "../stage-kit/field-error";
-import { usePhoneLayout } from "../stage-kit/sticky-chrome";
 import {
   maxComposedCells,
   maxComposedReels,
@@ -155,7 +154,7 @@ export function stageWinRules(
       label: "Apply win rules",
       disabled: priorityInvalid,
       reason: priorityInvalid
-        ? "Enter a whole number from 0 to 65,535 for Priority in Rule settings, under More settings."
+        ? "Enter a whole number from 0 to 65,535 for Priority in Rule settings, under Advanced."
         : undefined,
       run: () => applyPendingWinRules(draft),
     },
@@ -598,6 +597,17 @@ function AwardInput({
   );
 }
 
+const advancedKeys = [
+  "kind",
+  "priority",
+  "within",
+  "adjacency",
+  "overlap",
+  "exclusive",
+  "patterns",
+  "symbols",
+] as const;
+
 export function RuleFields({
   rule,
   symbols,
@@ -609,7 +619,7 @@ export function RuleFields({
   children,
   onRemove,
   canRemove,
-  committedMinimum,
+  committed,
   recoveryActions,
   pending,
 }: {
@@ -623,11 +633,11 @@ export function RuleFields({
   children: React.ReactNode;
   onRemove: () => void;
   canRemove: boolean;
-  committedMinimum: number | undefined;
+  committed: Rule | undefined;
   recoveryActions?: ReactNode;
   pending?: boolean;
 }) {
-  const phone = usePhoneLayout();
+  const committedMinimum = committed?.minimum;
   const minimumErrorId = useId();
   const emptyAwardsId = useId();
   const line = rule.kind === "line";
@@ -641,6 +651,14 @@ export function RuleFields({
     layout || allowTopologyRules || isTopologyRule
       ? ruleKinds
       : classicRuleKinds;
+
+  const priorityInvalid = wholeError(rule.priority, 0, 65535) !== undefined;
+  const notApplied =
+    pending &&
+    (!committed ||
+      advancedKeys.some(
+        (key) => JSON.stringify(rule[key]) !== JSON.stringify(committed[key]),
+      ));
 
   return (
     <>
@@ -766,8 +784,15 @@ export function RuleFields({
           let those ways pay together.
         </p>
       )}
-      <details className="studio-win-more" open={!phone || undefined}>
-        <summary>More settings</summary>
+      <details className="studio-win-more">
+        <summary>
+          Advanced{" "}
+          {priorityInvalid ? (
+            <span className="ui-chip ui-chip-attention">Check Priority</span>
+          ) : (
+            notApplied && <span className="ui-chip">Not applied</span>
+          )}
+        </summary>
         <div className="studio-win-fields">
           <Mode
             label="Match type"

@@ -4,6 +4,7 @@ import {
   useRef,
   useState,
   type KeyboardEvent,
+  useId,
 } from "react";
 import { useStudioValue } from "../model/draft";
 import type { StudioSelection } from "../model/draft";
@@ -221,7 +222,11 @@ export function Paytable({
     shape: Progression;
   }>();
   const [focusRequest, setFocusRequest] = useState(0);
+  // Held here so the phone sheet keeps it when it closes.
+  const [advancedOpen, setAdvancedOpen] = useState(false);
   const [applyError, setApplyError] = useState("");
+  const reasonId = useId();
+  const errorId = useId();
   const shapes = useRef<HTMLDivElement>(null);
   const restoreShape = useRef<Progression>(undefined);
   useLayoutEffect(() => {
@@ -317,6 +322,8 @@ export function Paytable({
           symbol={symbol}
           count={activeCount}
           focusRequest={focusRequest}
+          advancedOpen={advancedOpen}
+          setAdvancedOpen={setAdvancedOpen}
           onEntryFocus={() => setFocusRequest(0)}
         >
           {symbol && (
@@ -363,17 +370,21 @@ export function Paytable({
               />
               {shape ? (
                 <div className="studio-pay-pending">
-                  {result?.error && <p role="alert">{result.error}</p>}
+                  {result?.error && (
+                    <p role="alert" id={errorId}>
+                      {result.error}
+                    </p>
+                  )}
                   {applyError && <p role="alert">{applyError}</p>}
                   {result?.tied && (
                     <p className="studio-symbol-note">
                       Existing equal awards are kept tied. Clear “Keep equal
-                      awards tied” in the Inspector to let that award move
-                      within match and tier order.
+                      awards tied” under Advanced to let that award move within
+                      match and tier order.
                     </p>
                   )}
                   <div className="studio-pay-pending-row">
-                    <small aria-live="polite">
+                    <small aria-live="polite" id={reasonId}>
                       {proposed?.size
                         ? `${proposed.size} of ${counts.length} would change`
                         : "No awards would change."}
@@ -391,6 +402,7 @@ export function Paytable({
                         type="button"
                         className="button button-secondary"
                         disabled={!proposed?.size || pending}
+                        aria-describedby={result?.error ? errorId : reasonId}
                         onClick={apply}
                       >
                         Apply to row
@@ -404,11 +416,16 @@ export function Paytable({
                     type="button"
                     className="button button-secondary"
                     disabled
+                    aria-describedby={reasonId}
                   >
                     Apply to row
                   </button>
-                  <small className="ui-label">
-                    Locked cells stay as they are.
+                  <small className="ui-label" id={reasonId}>
+                    {readOnly
+                      ? `Inherited from Base game. Override ${resolved.modeLabel} paytable to edit.`
+                      : pending
+                        ? "Apply or cancel this edit first."
+                        : "Choose a shape above to preview it first. Locked cells stay as they are."}
                   </small>
                 </div>
               )}

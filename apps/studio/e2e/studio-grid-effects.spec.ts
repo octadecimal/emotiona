@@ -1,5 +1,12 @@
 import { expect, test } from "@playwright/test";
-import { openStage, redoDraft, saveDraft, undoDraft } from "./studio-panels";
+import {
+  expectRaisedSelection,
+  isPhoneViewport,
+  openStage,
+  redoDraft,
+  saveDraft,
+  undoDraft,
+} from "./studio-panels";
 import { setMaximumReturnPolicy } from "./targets-controls";
 
 test("authors ordered grid actions, replays a real round and reopens the same math", async ({
@@ -13,10 +20,17 @@ test("authors ordered grid actions, replays a real round and reopens the same ma
   await open("Features");
   await expect(hash).toHaveText(/^[0-9a-f]{64}$/);
   const original = await hash.textContent();
-  await open("Enable Grid Effects");
+  await open("Enable Grid effects");
   await expect(
     page.getByRole("list", { name: "Grid effect flow" }),
   ).toContainText("Hold sticky cells");
+  const views = page.getByRole("group", { name: "Feature views" });
+  await expectRaisedSelection(views);
+  if (isPhoneViewport(page)) {
+    for (const view of await views.getByRole("button").all()) {
+      expect((await view.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+    }
+  }
   await open("Rules");
   await open("Add action");
   const second = page.getByRole("group", { name: "2. Mystery replacement" });
@@ -102,7 +116,7 @@ test("authors ordered grid actions, replays a real round and reopens the same ma
   await page.reload();
   await open("Features");
   await expect(hash).toHaveText(configured ?? "");
-  await open("Disable Grid Effects");
+  await open("Disable Grid effects");
   await expect(hash).toHaveText(original ?? "");
 });
 
@@ -114,7 +128,7 @@ test("settles an authored cascade cleanly at its repeat limit", async ({
     page.getByRole("button", { name, exact: true }).click();
   await click("Start 5×3 Lines");
   await click("Features");
-  await click("Enable Grid Effects");
+  await click("Enable Grid effects");
   await click("Rules");
   await page.getByLabel("Repeat behavior").selectOption("cascade");
   await page.getByLabel("Repeat limit").fill("1");

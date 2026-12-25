@@ -12,6 +12,7 @@ import { readSeededLedger } from "../src/round-contract/seeded";
 import {
   closeDraftMenu,
   closePhonePanelSheet,
+  expectRaisedSelection,
   isPhoneViewport,
   openSavedHistory,
   openStage,
@@ -29,6 +30,7 @@ test("authors, tests and reopens a Free Spins definition", async ({ page }) => {
   await page.getByRole("button", { name: "Features", exact: true }).click();
   await page.getByRole("button", { name: "Enable Free Spins" }).click();
 
+  await expect(page.locator(".studio-feature-details > summary")).toBeVisible();
   const hash = page.getByLabel("Math hash");
   await expect(hash).toHaveText(/^[0-9a-f]{64}$/);
   const original = await hash.textContent();
@@ -528,11 +530,11 @@ test("composes Free Spins + Cascades + overridden Free Spins strips/paytable acr
 
   // 2. Compose Base Cascades + Free Spins Sticky Holds + cascade-stepped multiplier in Features.
   await page.getByRole("button", { name: "Features", exact: true }).click();
-  const gridCard = page.getByRole("region", { name: "Per-mode Grid Effects" });
+  const gridCard = page.getByRole("region", { name: "Per-mode Grid effects" });
   await expect(gridCard).toBeVisible();
 
   await gridCard
-    .getByRole("button", { name: "Enable Grid Effects", exact: true })
+    .getByRole("button", { name: "Enable Grid effects", exact: true })
     .click();
   await gridCard.getByLabel("Repeat behavior").selectOption("cascade");
   await gridCard.getByLabel("Repeat limit").fill("1");
@@ -541,7 +543,7 @@ test("composes Free Spins + Cascades + overridden Free Spins strips/paytable acr
     .click();
 
   await gridCard
-    .getByRole("group", { name: "Grid Effects mode" })
+    .getByRole("group", { name: "Grid effects mode" })
     .getByRole("button", { name: "Free Spins", exact: true })
     .click();
   await gridCard
@@ -553,12 +555,16 @@ test("composes Free Spins + Cascades + overridden Free Spins strips/paytable acr
     .click();
   await expect(gridCard).toContainText("Sticky across Free Spins");
 
+  await expectRaisedSelection(
+    gridCard.getByRole("group", { name: "Grid effects mode" }),
+  );
+
   if (isPhoneViewport(page)) {
     const modeButtons = gridCard
-      .getByRole("group", { name: "Grid Effects mode" })
+      .getByRole("group", { name: "Grid effects mode" })
       .getByRole("button");
     const policyButtons = gridCard
-      .getByRole("group", { name: "Free Spins Grid Effects policy" })
+      .getByRole("group", { name: "Free Spins Grid effects policy" })
       .getByRole("button");
     await expect(modeButtons).toHaveCount(2);
     await expect(policyButtons).toHaveCount(3);
@@ -782,7 +788,7 @@ test("authors Hold & Spin alongside Free Spins with priority ordering, forced/se
       ),
   ).toHaveCount(1);
 
-  const gridCard = page.getByRole("region", { name: "Per-mode Grid Effects" });
+  const gridCard = page.getByRole("region", { name: "Per-mode Grid effects" });
   await expect(gridCard).toContainText("Lock weighted coins (Hold & Spin)");
   await gridCard.getByRole("button", { name: "Remove action 1" }).click();
   await expect(page.getByRole("alert")).toContainText(/Lock action/u);
