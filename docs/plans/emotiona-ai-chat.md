@@ -1,14 +1,14 @@
 # Emotiona AI chat
 
-**Status:** proposed
+**Status:** active
 
-Proposed on Dec 25, 2026 from a design discussion with the owner. This plan authorizes no build. The owner decides whether to build when reviewing it, and until then every slice stays proposed. No slice starts before Emotiona has moved in the [Slotbench monorepo](slotbench-monorepo.md) plan, so paths below are the ones after that move.
+Proposed on Dec 25, 2026 from a design discussion with the owner. The owner authorized all twenty slices the same day, with the merge policies below. No slice authorizes a production promotion or a server, network or account setting; those stay with the owner. No slice starts before Emotiona has moved in the [Slotbench monorepo](slotbench-monorepo.md) plan, so paths below are the ones after that move.
 
 [Planning index](../plans.md) · [Decisions](#decisions) · [Design](#design) · [Owner checklist](#owner-checklist) · [Slices](#slices) · [Set aside](#considered-and-set-aside) · [Risks](#risks)
 
 **Goal** A person describes the game math they want, or a change to it, and Studio does it. "Make 5 cherries pay 10x" changes the open game at once. "A high volatility game with free spins, 8 symbols, 96% RTP" comes back as a new game to accept. The chat opens from Welcome and stays at hand in Studio.
 
-**First useful milestone (proposed)** One exact edit, typed in the bar, is applied to the open game as one undo step through one model source. That is Slices 5 and 9 with what they need.
+**First useful milestone** One exact edit, typed in the bar, is applied to the open game as one undo step through one model source. That is Slices 5 and 9 with what they need.
 
 ## Why
 
@@ -40,7 +40,7 @@ Measured or read on Dec 25, 2026:
 
 ## Design
 
-Everything from here to the slices is proposed. Merging the plan approves it.
+The owner approved everything from here to the slices by approving the plan.
 
 ### How one message travels
 
@@ -142,7 +142,7 @@ Stages already work at about 465px, in a window just over 1000px. But their layo
 
 ### Changes from the study
 
-Merging this plan approves the first three. The owner approves the others in the preview of the slice named.
+Merging this plan approved the first three. The owner approves the others in the preview of the slice named.
 
 1. **Header sentence.** At 360px the sentence under "Ask Studio" becomes a tall stack that overlaps the source badge. In the pinned chat, the bar below 1200px and the panel over Home, it moves to its own line under the header. No words are dropped.
 2. **Lock note.** The applied note also says that the award is now locked.
@@ -214,7 +214,7 @@ To undo: remove both lines and restart.
 
 ### Slice 1: Measure the worker and test its confinement
 
-- **Status:** proposed
+- **Status:** authorized on Dec 25, 2026
 - **Merge:** on green
 - **Depends on:** Slice 2
 - **Gates:** the owner completes part A of the owner checklist
@@ -242,7 +242,7 @@ The first row whose conditions all hold decides:
 
 ### Slice 2: Reply contract and samples
 
-- **Status:** proposed
+- **Status:** authorized on Dec 25, 2026
 - **Merge:** on green
 - **Depends on:** slotbench-monorepo/4
 - **Touches:** `libs/emotiona/contract/chat/**`, `libs/emotiona/contract/src/chat.rs`, `libs/emotiona/contract/src/lib.rs`, `libs/emotiona/contract/tests/**`, `apps/emotiona/studio/src/chat/**`, `apps/emotiona/studio/module-layers.mjs`
@@ -260,7 +260,7 @@ The slice covers:
 
 ### Slice 3: Server route with recorded replies
 
-- **Status:** proposed
+- **Status:** authorized on Dec 25, 2026
 - **Merge:** on green
 - **Depends on:** Slice 2
 - **Touches:** `apps/emotiona/api/src/chat/**`, `apps/emotiona/api/src/lib.rs`, `apps/emotiona/api/src/main.rs`, `apps/emotiona/api/Cargo.toml`, `Cargo.lock`, `scripts/chat/**`
@@ -281,7 +281,7 @@ The slice covers:
 
 ### Slice 4: Secrets file on the server
 
-- **Status:** proposed
+- **Status:** authorized on Dec 25, 2026
 - **Merge:** after testing
 - **Depends on:** slotbench-monorepo/4
 - **Risk:** security
@@ -300,7 +300,7 @@ The slice covers:
 
 ### Slice 5: The owner's subscription worker
 
-- **Status:** proposed
+- **Status:** authorized on Dec 25, 2026
 - **Merge:** after testing
 - **Depends on:** Slice 1, Slice 3
 - **Gates:** Slice 1 passes its confinement test and the owner accepts the measured speed
@@ -321,7 +321,7 @@ To undo, revert the slice and follow the undo steps of parts C and D.
 
 ### Slice 6: Store and connect members' keys
 
-- **Status:** proposed
+- **Status:** authorized on Dec 25, 2026
 - **Merge:** after testing
 - **Depends on:** Slice 3
 - **Risk:** security, data, migration
@@ -343,7 +343,7 @@ To undo, revert the slice. The unused table can stay, and members revoke keys at
 
 ### Slice 7: Replies through OpenRouter
 
-- **Status:** proposed
+- **Status:** authorized on Dec 25, 2026
 - **Merge:** after testing
 - **Depends on:** Slice 6
 - **Risk:** security
@@ -361,7 +361,7 @@ The slice covers:
 
 ### Slice 8: Exact edits and the exact check
 
-- **Status:** proposed
+- **Status:** authorized on Dec 25, 2026
 - **Merge:** on green
 - **Depends on:** Slice 2
 - **Touches:** `apps/emotiona/studio/src/chat/**`
@@ -374,7 +374,7 @@ The slice covers award edits through the existing paytable code, with figures be
 
 ### Slice 9: Ask Studio bar
 
-- **Status:** proposed
+- **Status:** authorized on Dec 25, 2026
 - **Merge:** on green
 - **Depends on:** Slice 3, Slice 8
 - **Touches:** `apps/emotiona/studio/src/chat/**`, `apps/emotiona/studio/src/studio/shell/**`, `apps/emotiona/studio/src/studio/shell.tsx`, `apps/emotiona/studio/src/studio/shell.css`, `apps/emotiona/studio/e2e/**`, `docs/emotiona/studio-design/style-guide.md`
@@ -396,7 +396,7 @@ The slice covers:
 
 ### Slice 10: Connect OpenRouter
 
-- **Status:** proposed
+- **Status:** authorized on Dec 25, 2026
 - **Merge:** after testing
 - **Depends on:** Slice 7, Slice 9
 - **Risk:** security
@@ -420,7 +420,7 @@ The slice covers:
 
 ### Slice 11: Proposals from goals
 
-- **Status:** proposed
+- **Status:** authorized on Dec 25, 2026
 - **Merge:** on green
 - **Depends on:** Slice 8
 - **Touches:** `apps/emotiona/studio/src/chat/**`, `apps/emotiona/studio/src/targets/**`
@@ -437,7 +437,7 @@ The slice covers:
 
 ### Slice 12: Evaluation set
 
-- **Status:** proposed
+- **Status:** authorized on Dec 25, 2026
 - **Merge:** on green
 - **Depends on:** Slice 7, Slice 11
 - **Touches:** `apps/emotiona/studio/src/chat/evaluation/**`, `docs/plans/evidence/emotiona-ai-chat/**`
@@ -455,7 +455,7 @@ The slice covers:
 
 ### Slice 13: Proposals and preview
 
-- **Status:** proposed
+- **Status:** authorized on Dec 25, 2026
 - **Merge:** on green
 - **Depends on:** Slice 9, Slice 11
 - **Touches:** `apps/emotiona/studio/src/chat/**`, `apps/emotiona/studio/src/editor/**`, `apps/emotiona/studio/src/targets/**`, `apps/emotiona/studio/src/model/**`, `apps/emotiona/studio/src/studio/shell/**`, `apps/emotiona/studio/src/studio/shell.tsx`, `apps/emotiona/studio/e2e/**`, `docs/emotiona/studio-design/style-guide.md`
@@ -476,7 +476,7 @@ The slice covers:
 
 ### Slice 14: Pin the chat
 
-- **Status:** proposed
+- **Status:** authorized on Dec 25, 2026
 - **Merge:** on green
 - **Depends on:** Slice 9
 - **Touches:** `apps/emotiona/studio/src/studio/shell/**`, `apps/emotiona/studio/src/studio/shell.tsx`, `apps/emotiona/studio/src/**/*.css`, `apps/emotiona/studio/src/stage-kit/**`, `apps/emotiona/studio/src/generation/generate/**`, `apps/emotiona/studio/src/chat/**`, `apps/emotiona/studio/e2e/**`, `docs/emotiona/studio-design/style-guide.md`
@@ -493,7 +493,7 @@ The slice covers the column, the widths in the design, the rail while pinned, an
 
 ### Slice 15: Questions, choices and hand-offs
 
-- **Status:** proposed
+- **Status:** authorized on Dec 25, 2026
 - **Merge:** on green
 - **Depends on:** Slice 13
 - **Touches:** `apps/emotiona/studio/src/chat/**`, `apps/emotiona/studio/src/targets/**`, `apps/emotiona/studio/src/generation/**`, `apps/emotiona/studio/src/model/**`, `apps/emotiona/studio/e2e/**`
@@ -515,7 +515,7 @@ The slice covers:
 
 ### Slice 16: Keep conversations on the device
 
-- **Status:** proposed
+- **Status:** authorized on Dec 25, 2026
 - **Merge:** on green
 - **Depends on:** Slice 15, Slice 18
 - **Touches:** `apps/emotiona/studio/src/chat/**`, `apps/emotiona/studio/src/studio/host.tsx`, `apps/emotiona/studio/src/studio/saved-history/**`, `apps/emotiona/studio/e2e/**`
@@ -532,7 +532,7 @@ The slice covers storage, limits and clearing as designed, for every kind of car
 
 ### Slice 17: Build a game from a description
 
-- **Status:** proposed
+- **Status:** authorized on Dec 25, 2026
 - **Merge:** on green
 - **Depends on:** Slice 11
 - **Touches:** `apps/emotiona/studio/src/chat/**`, `apps/emotiona/studio/src/model/**`
@@ -545,7 +545,7 @@ The slice covers grid, symbols, awards, reels, lines, Free Spins, target RTP and
 
 ### Slice 18: Describe a new game in Studio
 
-- **Status:** proposed
+- **Status:** authorized on Dec 25, 2026
 - **Merge:** on green
 - **Depends on:** Slice 13, Slice 17
 - **Touches:** `apps/emotiona/studio/src/chat/**`, `apps/emotiona/studio/src/studio/host.tsx`, `apps/emotiona/studio/e2e/**`
@@ -562,7 +562,7 @@ The slice covers the new-game card and its three actions, with the rules for sav
 
 ### Slice 19: Start from a prompt on Home
 
-- **Status:** proposed
+- **Status:** authorized on Dec 25, 2026
 - **Merge:** on green
 - **Depends on:** Slice 10, Slice 14, Slice 16
 - **Touches:** `apps/emotiona/studio/src/studio/home.tsx`, `apps/emotiona/studio/src/studio/home.css`, `apps/emotiona/studio/src/studio/host.tsx`, `apps/emotiona/studio/src/chat/**`, `apps/emotiona/studio/e2e/**`, `docs/emotiona/studio-design/style-guide.md`
@@ -579,7 +579,7 @@ The slice covers the button in Home's normal, empty, load failure and reopened-d
 
 ### Slice 20: Open the chat to members
 
-- **Status:** proposed
+- **Status:** authorized on Dec 25, 2026
 - **Merge:** after testing
 - **Depends on:** Slice 4, Slice 5, Slice 12, Slice 19
 - **Gates:** the owner completes part D of the owner checklist, and a full live evaluation passes on OpenRouter's default free model and on the worker
