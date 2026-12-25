@@ -36,6 +36,19 @@ with merged PR numbers and original non-merge subjects from GitHub. The
 tests compare the generator with this record. Generation always walks to
 the requested revision, including merges after the checkpoint.
 
+[versions.txt](fixtures/versions.txt) records the version of every commit on `main`
+when the version rule was added. A test fails if a code change would rewrite any of
+them. The versions are published, so fix the code instead of the record. To cover
+newer commits, append their lines and leave the existing ones alone.
+
+## Leave commits out
+
+With a [version rule](README.md#version-rule), a commit that does not count has no
+entry, and the next version continues from the last one. It still needs a merged pull
+request like every other commit. A rebased pull request counts when any of its commits
+does. A pull request preview always has its provisional entry, so its release rehearsal
+works.
+
 ## Preview a pull request
 
 Use the test merge SHA and the head SHA from the same pull request event.

@@ -235,6 +235,24 @@ the pull request against its base. A push containing runtime changes still
 produces its own release. Rule B compares commits regardless of which paths
 changed.
 
+**Pushes that add no version.** This starts when `apps/emotiona/release-rule.json`
+exists. Until then every push has a version and the paragraph above applies. With the
+file, [the version rule](../../scripts/release/README.md#version-rule) decides which
+pushes get a version:
+
+- A push that counts builds and deploys a release. It never takes the docs-only path.
+- A push that does not count skips `release` and `deploy_dev`. If it changes only
+  documents, it always takes the docs-only path, even while dev is behind.
+- `check` works the answer out again from Git. It fails if a counted push has no
+  release or an uncounted push has one.
+
+An uncounted push cannot pick up a deploy that an earlier push missed. Instead,
+`scripts/ci/undeployed.mjs` compares the live release with the newest commit that has a
+version. If that commit is not live, the run warns and links the commit's CI run.
+Re-run that run to deploy it, or let the next app change carry it along. Rule B still
+finds the live release after a long series of uncounted pushes, because it keeps
+paging until it finds a marker or reaches the limits below.
+
 Any other push to `main` skips only the Rust checks in the workspace job, and only
 when Rust is known to match the live release. `changes.sh` sets
 `rust_changed=false` when all of these hold:
