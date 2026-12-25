@@ -967,7 +967,7 @@ function PayFields({
               onToggle={(event) => setAdvancedOpen?.(event.currentTarget.open)}
             >
               <summary>
-                Advanced
+                Advanced{" "}
                 <span className="studio-pay-now">
                   {notApplied && <span className="ui-chip">Not applied</span>}
                   {`${policy} · ${effectiveStep}×`}

@@ -181,6 +181,16 @@ test("authors Ante Bet and Buy Bonus, isolates Ante Bet reels, undoes and redoes
   await openGameTab(page, "features");
   await expect(wagerSwitcher(page)).toHaveCount(0);
   const panel = wagerPanel(page);
+  // The switch stays beside its heading at every width.
+  const heading = await panel
+    .getByRole("heading", { name: "Ante Bet", exact: true })
+    .boundingBox();
+  const toggle = await panel
+    .getByRole("switch", { name: "Ante Bet" })
+    .boundingBox();
+  if (!heading || !toggle) throw new Error("Ante Bet is not shown.");
+  expect(toggle.x).toBeGreaterThan(heading.x + heading.width);
+  expect(toggle.y).toBeLessThan(heading.y + heading.height + 16);
   await panel.getByRole("switch", { name: "Ante Bet" }).check();
   await panel.getByRole("button", { name: "Boost trigger symbol" }).click();
   await selectWagerMode(page, "Ante Bet · 1.25×");

@@ -655,7 +655,6 @@ export function Paylines({
                       <span>
                         {duplicateOf > 0 && (
                           <small className="studio-game-desktop" id={sameId}>
-                            <i className="ui-status" data-status="attention" />{" "}
                             Same as line {duplicateOf}{" "}
                           </small>
                         )}

@@ -268,6 +268,8 @@ button.studio-game-phone {
 
 .studio-paylines .studio-payline-list-header {
   grid-template-columns: 76px 88px minmax(0, 1fr) 84px;
+  overflow-y: hidden;
+  scrollbar-gutter: stable;
   border-top: 1px solid var(--color-line);
 }
 
@@ -275,6 +277,17 @@ button.studio-game-phone {
   display: flex;
   align-items: stretch;
   border-top: 1px solid var(--color-line);
+}
+
+.studio-payline-row:not([data-selected]):hover {
+  background: var(--color-row-hover);
+}
+
+.studio-preview
+  .studio-paylines
+  .studio-payline-row
+  button.studio-payline-select:is(:hover, [data-disabled="true"]) {
+  background: transparent;
 }
 
 .studio-payline-row[data-selected] {
@@ -294,7 +307,12 @@ button.studio-game-phone {
   padding-right: 12px;
 }
 
+.studio-paylines .studio-payline-list-header > :last-child {
+  text-align: end;
+}
+
 .studio-payline-status {
+  justify-content: flex-end;
   display: flex;
   flex: none;
   align-items: center;
@@ -717,6 +735,15 @@ button.studio-game-phone {
 }
 
 @media (max-width: 640px) {
+  .studio-preview .studio-win-inspector label:has(> input[type="checkbox"]),
+  .studio-preview .studio-win-inspector .studio-win-more > summary {
+    min-height: 44px;
+  }
+
+  .studio-preview .studio-win-inspector .studio-win-more > summary {
+    line-height: 44px;
+  }
+
   .studio-game-section .studio-game-desktop,
   .studio-theme-inspector .studio-game-desktop,
   .studio-paylines .studio-payline-list-header {
@@ -978,4 +1005,41 @@ button.studio-game-phone {
   width: 16px;
   height: 16px;
   margin: 0;
+}
+
+.studio-preview .studio-win-inspector .studio-win-editor label {
+  margin-top: 0;
+}
+
+.studio-preview .studio-win-inspector .studio-win-options {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.studio-preview .studio-win-inspector fieldset.studio-win-symbols {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.studio-preview .studio-win-inspector .studio-win-symbols legend {
+  padding: 0 0 4px;
+  font-size: var(--text-label);
+  font-weight: var(--font-weight-medium);
+}
+
+.studio-preview
+  .studio-paylines
+  .studio-path-list
+  .studio-payline-select[data-disabled="true"] {
+  text-decoration: none;
+}
+
+.studio-paylines .studio-payline-select[data-disabled="true"] b {
+  text-decoration: line-through;
+}
+
+.studio-paylines .studio-payline-select small {
+  color: var(--color-warning);
 }

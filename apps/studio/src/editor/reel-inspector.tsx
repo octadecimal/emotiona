@@ -436,7 +436,7 @@ function ReelSymbolSummary({
           </div>
         </div>
       </div>
-      <div className={line}>
+      <div className={line ?? "studio-reel-symbol-stats"}>
         <dl
           className="studio-reel-stats"
           aria-label={`${symbol.name} stops per reel`}
