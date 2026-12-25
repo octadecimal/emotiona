@@ -1,6 +1,6 @@
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, it, vi } from "vitest";
 import { orchardLines } from "../model/lines-starter";
 import { resetToasts, ToastHost } from "../stage-kit/toast";
 import type { LibraryClient } from "./client";
