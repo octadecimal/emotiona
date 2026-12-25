@@ -196,6 +196,7 @@
       .ui-toggle,
       .ui-menu-item,
       .ui-segments > *,
+      .ui-segmented > *,
       .ui-strip > *,
       .button,
       .studio-preview-primary,
@@ -1033,6 +1034,29 @@ button.studio-shell-ptop-mark:hover {
   white-space: nowrap;
 }
 
+/* A status header shows one chip: beside the actions, or under the title. */
+.studio-shell-shead-status {
+  display: none;
+  margin-top: 4px;
+}
+
+@media (max-width: 1080px) {
+  .studio-shell-shead[data-status="true"] .studio-shell-shead-sub,
+  .studio-shell-action-status {
+    display: none;
+  }
+
+  .studio-shell-shead-status {
+    display: block;
+  }
+}
+
+@media (max-width: 640px) {
+  .studio-shell-shead-status {
+    margin-top: 2px;
+  }
+}
+
 .studio-shell-mode {
   display: flex;
   flex: 0 1 auto;
@@ -1751,7 +1775,7 @@ button.studio-shell-ptop-mark:hover {
   scrollbar-width: thin;
 }
 .studio-shell.is-desktop
-  .studio-shell-shead[data-badged="true"]
+  .studio-shell-shead:is([data-badged="true"], [data-status="true"])
   .studio-shell-shead-title {
   min-width: 220px;
 }

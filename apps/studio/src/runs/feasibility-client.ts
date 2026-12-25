@@ -175,7 +175,16 @@ function coverageText(value: unknown) {
     gap.status === "exhausted"
       ? "Search budget exhausted."
       : "More discovery is needed.";
-  return `${scope} has ${replayedSeeds.toLocaleString()} of ${requiredSeeds.toLocaleString()} required seeds. ${progress}`;
+  return {
+    status: gap.status,
+    text: `${scope} has ${replayedSeeds.toLocaleString()} of ${requiredSeeds.toLocaleString()} required seeds. ${progress}`,
+  };
+}
+
+/** Blockers that Generate's own probe can resolve, so they are not conflicts. */
+function needsEvidence(value: unknown) {
+  const { code } = record(value);
+  return code === "range-needs-evidence" || code === "rtp-needs-evidence";
 }
 
 export async function checkFeasibility(request: string, signal: AbortSignal) {
@@ -184,6 +193,10 @@ export async function checkFeasibility(request: string, signal: AbortSignal) {
     request,
     signal,
   );
+  if (response.status === 503)
+    throw new Error(
+      "The server is busy with other runs. Wait a moment, then try again.",
+    );
   if (!response.ok)
     throw new Error("Studio could not check feasibility. Try again.");
   const result = record(await response.json());
@@ -209,11 +222,16 @@ export async function checkFeasibility(request: string, signal: AbortSignal) {
     invalidReport();
   return {
     method,
-    blockers: Array.from(assessment.blockers, blockerText),
+    blockers: Array.from(assessment.blockers, (blocker: unknown) => ({
+      text: blockerText(blocker),
+      needsEvidence: needsEvidence(blocker),
+    })),
     frozen: planHash !== null,
     coverage: Array.from(assessment.coverageGaps, coverageText),
   };
 }
+
+export type FeasibilityReport = Awaited<ReturnType<typeof checkFeasibility>>;
 
 export async function checkExactPayoutEvidence(
   draft: string,

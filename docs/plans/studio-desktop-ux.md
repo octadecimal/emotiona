@@ -357,113 +357,17 @@ Enable and disable buttons for features sit in one row in the first panel, with 
 
 ### Slice 17: Feasibility beside Continue
 
-- **Status:** in progress
+- **Status:** merged in #591
 - **Merge:** on green
 
-Picked for a build by the user on Dec 24, 2026. The user delegated the gated choices on Dec 23, 2026. The [feasibility mockup](mockups/studio-desktop-ux/17.html) is the result; its game, figures and verdicts are sample data.
-
-Checks stay manual, and the check gets more prominent (chosen Dec 24, 2026 under that delegation). The code shows why. Nobody measured load or latency:
-
-- [Feasibility](../../crates/emotiona-api/src/lines_feasibility.rs) uses the [shared run limit](../../crates/emotiona-api/src/lib.rs) and may walk 100,000 combinations. The limit defaults to one less than the processor count, at least one. [Production](hosting.md) has two shared vCPUs and does not set it, so one check there holds the only run slot.
-- Most other requests do not wait for a slot. Playtest, seeded replay and feature tests get HTTP 503 `service_busy` straight away. Starting Generate, Export readiness, packages and analysis get HTTP 429 `job_capacity` for `worker_slots`. Replays from a saved run wait briefly first. Closing a check’s request does not free its slot until the computation ends.
-- The Apply warnings from #545 run the same check with a five-second limit and stay silent on failure. A background check could make them disappear without a trace.
-
-This slice adds no server scheduling. Automatic checks need load measurements and a reviewed scheduling policy first.
-
-Chip, on both Targets sections:
-
-- Above 1080px, a neutral `ui-chip` sits between Tools and Continue. It is text, not a button. Only its 14px icon carries colour. At 1080px or less, including phones, it replaces the line under the title instead, because Tools, the chip and Continue do not fit one line there. Phones use 12px text.
-- While the header has this status, its title block keeps at least 220px, as it already does for a good badge. At 1280px everything stays on one line and the subtitle shortens with an ellipsis, as it does today. At 1024px Tools and Continue move to a second line.
-- Above 1080px, Discard replaces the chip together with Tools and Continue while a Targets edit is pending. At narrower widths the chip stays. The panel shows the state at every width.
-
-| State | Icon | Chip | Sentence in the panel |
-| --- | --- | --- | --- |
-| Not checked | Dash | Feasibility not checked | See whether this game can pay this mix before you search. |
-| Checking | Live dot | Checking feasibility… | Checking the current game and targets… |
-| Passed | Tick | Feasible | This game can pay this mix. |
-| Coverage gaps only | Tick, or the amber triangle with an `exhausted` gap | Feasible, needs seeds | This game can pay this mix. Generate still has to find the minimum seeds. |
-| Estimated support | Dash | Feasibility estimated | Estimated only. No conflict found, but Generate has to prove some payouts. |
-| Blocked | Cross | Not feasible | Generate can’t start until you fix 2 conflicts. (“1 conflict” for one.) |
-| Unavailable | Amber triangle | Feasibility unavailable | The reason, below |
-| Out of date | Amber triangle | Feasibility out of date | The game or mix changed after the last check. |
-
-- With round targets set, the passed chips read “Payouts feasible” and “Payouts need seeds”, because the check does not cover composition or patterns.
-- Blocked wins over estimated, estimated over coverage gaps, and gaps over passed. Support is estimated when the method is not `enumerated` or the only blockers are `range-needs-evidence` and `rtp-needs-evidence`, which Generate’s own probe can resolve. Every other blocker is a conflict, and only conflicts count in the sentence.
-- Coverage gaps keep the tick, because they say nothing about the plan. The check never looks for seeds, and every payout with a chance above 0 needs at least one, so today every check without blockers returns gaps.
-- That makes two states defensive: Passed, which needs no gaps, and `exhausted` gaps, which need a seed search. The response format allows both, so support them and test them with mocked responses. An `exhausted` gap turns the icon amber in the chip, the panel and the Seed coverage row. In an estimate the chip and panel keep the dash, and only the row turns amber.
-- Unavailable says “The server is busy with other runs. Wait a moment, then try again.” for a 503, “The check took longer than 15 seconds. Try again.” after a new 15-second limit in the browser, and today’s message for anything else. Nothing retries by itself.
-
-Panel, on Payout mix only:
-
-- The Feasibility panel moves from last to directly above Planned payout mix. One row holds the heading, a 20px `StatusIcon`, the sentence, Details and “Check feasibility”. On phones they stack, with the two buttons side by side. The button keeps its name after a check, and with round targets the panel keeps “Payout feasibility”, “Check payout feasibility” and its note.
-- The button stays out of the header. While a Targets edit is pending the shell replaces that slot with Discard, and the check must still work on the last valid mix.
-- Details appears with a result and opens three status rows in place at every width. It opens by itself when blocked and otherwise stays as the designer left it.
-  - **Payout support:** today’s method sentence, with a tick when enumerated and a dash otherwise.
-  - **Allocation:** a tick with today’s “Exact allocation ready…” or “Exact payout allocation ready…”, a dash with “Some ranges have no proven payouts yet.” and the evidence blockers, or a cross with “2 conflicts” and those conflicts. Leave evidence blockers out of that list, so it matches the count. They show again once the conflicts are fixed.
-  - **Seed coverage:** a tick with “No seeds are missing.”, a dash with “Not searched yet. Generate looks for these seeds, and Export waits for them.” and the gaps, or, with any blocker, a dash with “Not checked. The allocation has to pass first.” With an `exhausted` gap, the amber triangle, “A search ended before it found these seeds.” and the gaps.
-- Under the rows, unless blocked: “A feasible plan can still run out of seeds or fail verification.” Blocker and gap texts stay as they are.
-
-Evidence:
-
-- Keep one record per draft with the last completed report and its exact request body, the running check and the last failure. Studio shows a report only while its body matches the current draft and valid mix. Otherwise the state is out of date and shows no old rows. An invalid pending edit leaves the last valid mix, so its result stays.
-- Only a changed request body counts as an edit here. The body holds the active wager mode’s math and payout mix. Adding, applying or clearing a round or feature target, renaming the game or changing its theme leaves it alone, so a result, a running check and a failure all stay. Round targets only switch the wording between “Feasible” and “Payouts feasible”.
-- Undo or redo to the checked game and mix shows its result again. This amends [Targets Slice 3](studio-targets.md#slice-3-feasibility-and-handoff), which cleared every check on a change.
-- A changed body during a check aborts the request and drops its answer. Only one check runs at a time, and the button does nothing until it ends. The next changed body clears a failure, and undoing it does not bring the failure back.
-- The record watches `draft.revision` itself while a check runs or a failure is stored. Undo, a wager mode switch or a synthesized game therefore counts from Feature contributions or the top bar too, where the panel is not mounted.
-- A running check continues, and results stay, when the designer switches between Payout mix and Feature contributions. Leaving Targets aborts a running check but keeps the last result. Nothing is saved with the game.
-- Continue, Generate’s own check, Export’s gates, Round check and the Tools menu do not change. The command palette keeps the check while Payout mix is open.
-
-**Outcome** J8 feasibility, X3 status integration ([20-targets](evidence/studio-desktop-ux/shots/20-targets.png), [21-targets-feasible](evidence/studio-desktop-ux/shots/21-targets-feasible.png), [21-targets-tools](evidence/studio-desktop-ux/shots/21-targets-tools.png)). Designers see what the current plan supports before leaving Targets.
-
-**Changes for members** Replace the action signal in `targets/tools-state.ts` with the per-draft record in a new `targets/feasibility-state.ts`, used by `targets/feasibility-check.tsx`, the chip and `actionState` in `studio/production.ts`. Build the request body once per draft value. Move the abort on leaving from `FeasibilityCheck`, which unmounts on Feature contributions, to an effect cleanup in `LiveMix`, which stays mounted across both sections and runs its cleanup when the stage is hidden. Return blocker codes, gap statuses and the 503 from `runs/feasibility-client.ts` with their texts. Render the chip after `TargetTools` in the accessory. Add an optional `status` to `StageHeading` in `model/registry.ts`, which `studio/shell/header.tsx` renders beside the subtitle. A media query at 1080px shows either the accessory chip and subtitle or the title chip, using `display: none` so only one is read out. With a status, the header sets `data-status`, which joins the `data-badged` 220px rule in `shell.css`. Other stages keep their headers. Move the panel in `live-mix-view.tsx` and update `payout-mix.css`. In `live-mix.css`, remove the padded box and mint text that `.studio-mix-feasibility [role="status"]` gives the sentence. Record in the [style guide](../studio-design/style-guide.md) that a stage header may show one status chip and that these rows open in place on phones, an exception to Rule 3a. Coordinate `live-mix-view.tsx` with slice 18, which is best built together with this one.
-
-Announce the sentence, and only it, with `role="status"`. Use `aria-disabled` on the button while checking so focus stays on it, and `aria-expanded` with `aria-controls` on Details. The chip is not a live region. Buttons are 44px tall on phones.
-
-**Verify** In `feasibility-check.test.tsx`, cover each state and its chip, precedence, one conflict and several, conflicts mixed with evidence blockers, evidence-only blockers, mocked Passed and exhausted responses, round targets, 503, the 15-second limit, an invalid report, one request for two quick clicks, a late response after an edit, and undo and redo to the checked input. Check that a round target or theme edit keeps a result, a running check and a failure, and that Undo and a wager mode switch from Feature contributions abort a check and clear a failure. In `targets-preview` and `round-targets`, count requests through a drag, an invalid edit, Undo, a wager mode change, a section switch during a check, which must finish, and leaving Targets, which must abort it. Only a click or the palette may send one. Confirm Continue works in every state, and that Apply still shows its #545 warnings after a check. Check that chip and panel agree at 1440×900, 1280×720, 1024×768 and 390px on both sections with the longest chips, that only one chip is ever visible, and that the title never overlaps the buttons. Scope chip queries, since both copies are in the document.
-
-Specs that read the old text or an empty status after Undo need updating: `feasibility-check.test.tsx`, `live-mix-preview.test.tsx`, `shell.test.tsx`, `targets-preview`, `reels-preview` and `wager-modes`, whose helper must open Details to see “Exact allocation ready for discovery.” Run `tour` for the moved panel; no tour target is inside it.
+The Targets header shows one feasibility chip beside Continue, or in place of the subtitle at 1080px or less. The Feasibility panel sits above Planned payout mix with a one-line answer and three rows under Details for payout support, allocation and seed coverage. Checks stay manual, with a 15-second limit. A result, a running check and a failure last until the request body changes, so undo to the checked input shows the result again, and leaving Targets drops a running check. This amends [Targets Slice 3](studio-targets.md#slice-3-feasibility-and-handoff).
 
 ### Slice 18: Read and lock the payout mix
 
-- **Status:** in progress
+- **Status:** merged in #591
 - **Merge:** on green
 
-Picked for a build by the user on Dec 24, 2026. The user delegated the gated choices on Dec 23, 2026. The [payout and contribution mockup](mockups/studio-desktop-ux/18.html) is the result, chosen Dec 24, 2026; its game, figures and balancing are sample data.
-
-Payout mix:
-
-- Presets read “Low 44% hits” everywhere, including the phone dialog. Where the stage is 800px wide or less, such as 1280px with the inspector open, “hits” stays in the accessible name only and a second line under Volatility reads “hit rate”, so the presets stay on one row.
-- The last table column is headed “Lock” and widens to 28px. A locked row shows the lock icon and an unlocked row shows nothing. Phones keep “· locked” in the row’s second line.
-- “Whole round, features included” is plain text under the heading at every width, with no border or fill, so it no longer looks like a filter. “View feature contributions →” stands alone at the right, or full width on phones. This keeps redesign Decision 68.
-- A range at 0% keeps its row with muted name and figures. When there is one, a line under the bars reads “Ranges at 0% are left out of the bars.”
-- When the mix has no known total return, Share of RTP shows an empty track, “—” and “The RTP split shows once every range has a known return.” The “Mix needs balancing” message stays.
-
-Inspector for a range:
-
-- Lock chance becomes a `ui-toggle` switch named “Lock chance”, with that visible label at the left. It is on when locked. The same name serves ranges and exact payouts, and the inspector heading says which one. Undo labels stay “Lock …” and “Unlock …”.
-- When on, a line linked with `aria-describedby` reads “Stays at 6.5% when other ranges change. Turn off to edit it.” For an exact payout it reads “Keeps its share of the range. Turn off to edit it.”
-- A locked chance keeps its slider, disabled, instead of removing it, so nothing below moves. The switch is disabled while the inspector holds an invalid value, as now. No win keeps “Fixed by the 35% hit target.” and has no switch.
-
-Feature contributions:
-
-- An unset share is not zero. Without a feature share target, including one with an entry target only, the feature’s total and row show “—”. The notes stay “no target yet” and “No target”, or “no share set” beside an entry target. A share set to 0 shows 0.
-- A line under the bar replaces “The base game absorbs changes”, at every width:
-  - Not set: “No Free Spins share target yet, so all 96 points count as base game.” Two features read “No feature share target yet…”. It names the share because an entry target may already exist.
-  - Set to 0: “Free Spins is set to 0 points, so the base game takes all 96.” Two features read “All features are set…”.
-  - Above 0: “The base game takes what the feature target leaves.”
-  - Over the limit, without its feature, or with no features at all: no line. Their current messages stay. A target left without its feature still shows its row, warning and Clear, even when it only sets entry.
-- The inspector’s calculated points sit in a bordered box headed “Preview” with a “Not applied” chip while they differ from the applied target, including the untouched 150 and 37.5 defaults. When they match, the heading reads “Applied target”, the chip goes and Apply is disabled. Bars, rows and totals always show the applied target.
-- Base stays grey and features indigo, in proportion to applied values, with one “All features” row for two features (redesign Decisions 48, 49 and 51).
-
-**Outcome** J8 remaining items and Feature contributions polish ([20-targets](evidence/studio-desktop-ux/shots/20-targets.png), [21-targets-row](evidence/studio-desktop-ux/shots/21-targets-row.png), [22-feature-contrib](evidence/studio-desktop-ux/shots/22-feature-contrib.png)). The designer can distinguish target values, editing controls and navigation.
-
-**Changes for members** Change `live-mix-view.tsx`, `live-mix-inspector.tsx`, `volatility-profile-bar.tsx`, `feature-contributions.tsx`, `live-mix.css`, `payout-mix.css` and `feature-contributions.css`. Drop the condition that hides “hits” when condensed. Have `featureContributionSummary` in `model/live-mix-display.ts` say whether a share is set, without changing its points, and use that for the “Rebalanced by your last edit” values too. In `live-mix-inspector.tsx`, add it to the `rebalanced` condition and to the `FeatureTargetControls` key. Both compare points only, so a change between unset and 0 would otherwise show no summary and keep old inputs. Delete the `studio-mix-lock` rules in `live-mix.css` and `payout-mix.css`. Replace the boxed `studio-payout-whole` style, and remove the rules that hide it on phones in `payout-mix.css` and position it in `feature-contributions.css`. Give the switch a 44px target on phones, as Paytable does. The math, saved targets, balancing, Apply dialog and warning helper do not change.
-
-Keep every `data-tour` target, including `targets-lock-button` on the switch. In `tour/targets-tour.ts`, “click Lock range chance” becomes “turn on Lock chance”. Slice 32 still owns the rest of the tour’s wording. Slice 17 owns the Feasibility panel and chip, and slice 13 the rail.
-
-**Verify** In `targets-preview` and `targets-volatility-synthesis`, test unset, zero, entry-only, positive, combined, over-limit, orphaned (with a share and entry only) and cleared targets, going from unset to 0 and back, preset changes, a range at 0%, locking a range and an exact payout, and rebalance with a locked range. Applying 25 points at 96 total shows 71 base and 25 feature, and one Undo restores grey and “—”. Typing in the inspector changes only the preview. Operate the switch with Space and Enter, and check its name, state and hint, and that focus stays on it. In the synthesized-game Apply dialog from #545, check that Cancel changes nothing, that Apply is one undo step and that its warnings still show.
-
-Check 1440×900, 1280×720, 1024×768 and 390px, with the presets on one row at 1280px. On phones, keep the quantity buttons, switch and full-width slider at least 44px tall. Lock queries change from a button named “Lock range chance”, or “Lock conditional chance”, to a switch named “Lock chance”: `live-mix-preview.test.tsx` and `targets-preview`. `live-mix-preview.test.tsx` also reads “Whole round”, “0.00%” and “no target yet”, and `volatility-synthesis.test.tsx` the preset names. Run `round-targets`, `round-targets-active`, `tour`, `tour/catalog.test.ts` and `admin.spec.ts`, which clicks the lock target.
+Volatility presets keep their hit rate unit, locked rows show a lock icon under a “Lock” column, and ranges at 0% are muted and left out of the bars. Lock chance is a switch with a line saying what it holds. In Feature contributions an unset share shows “—” instead of 0, a line says what the base game takes, and the inspector marks calculated points as a preview until they are applied.
 
 ### Slice 19: Theme controls and preview
 

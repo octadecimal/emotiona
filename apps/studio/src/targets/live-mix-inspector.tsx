@@ -1,5 +1,5 @@
 import { SegmentedRadioGroup } from "../stage-kit/segmented";
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { signal, useStudioValue } from "../model/draft";
 import type { StudioDraft } from "../model/draft";
 import type { LinesDraft } from "../model/lines-draft";
@@ -148,6 +148,8 @@ function TargetControls<Draft extends TargetDraft>({
     payout === undefined
       ? rangeLabel(ledger, range)
       : multiplier(payout) + " payout";
+  const lockName = useId();
+  const lockHint = useId();
   const pendingStore = targetMixPendingState(draft);
   const storedPending = useStudioValue(pendingStore.state);
   const matchesStored =
@@ -354,9 +356,9 @@ function TargetControls<Draft extends TargetDraft>({
   const numericLabel =
     quantity === "chance" ? "Chance (% of paid rounds)" : "RTP points";
   const controlsLocked = range < 0 || locked;
-  const showSlider = range >= 0 && !locked;
+  const showSlider = range >= 0;
   const editableMean =
-    showSlider && !exact && parent
+    showSlider && !locked && !exact && parent
       ? mixRangeMean(input, parent, range, wager)
       : null;
   const unavailableContribution = !exact && !editableMean?.numerator;
@@ -448,7 +450,7 @@ function TargetControls<Draft extends TargetDraft>({
             max={sliderMax}
             step="0.01"
             value={displayed.replace(/^</u, "")}
-            disabled={invalid?.field === "seeds"}
+            disabled={locked || invalid?.field === "seeds"}
             onPointerDown={(event) => {
               if (event.button !== 0 || slide.current) return;
               // A pointer drag starts after any focused text edit is committed.
@@ -480,32 +482,39 @@ function TargetControls<Draft extends TargetDraft>({
           Fixed by the {percent(hitRate)} hit target.
         </p>
       ) : (
-        <div className="studio-payout-lock-control">
-          <span className="ui-label">Lock chance</span>
-          <button
-            type="button"
-            className="studio-preview-outline studio-preview-full studio-mix-lock"
-            data-tour="targets-lock-button"
-            disabled={!!invalid}
-            aria-pressed={locked}
-            aria-label={
-              (locked ? "Unlock " : "Lock ") +
-              (exact ? "conditional chance" : "range chance")
-            }
-            onClick={() => {
-              restore();
-              draft.edit((locked ? "Unlock " : "Lock ") + name, (value) => {
-                const resolved = resolveActiveTargets(value);
-                return withActiveTargets(
-                  value,
-                  lockMix(resolved.mix, selection, resolved.wager),
-                );
-              });
-            }}
-          >
-            {locked && <span aria-hidden="true">◆ </span>}
-            {locked ? "Locked" : "Free"}
-          </button>
+        <div className="studio-payout-lock-row">
+          <div className="studio-payout-lock-control">
+            <span className="ui-label" id={lockName}>
+              Lock chance
+            </span>
+            <button
+              type="button"
+              role="switch"
+              className="ui-toggle"
+              data-tour="targets-lock-button"
+              disabled={!!invalid}
+              aria-checked={locked}
+              aria-labelledby={lockName}
+              aria-describedby={locked ? lockHint : undefined}
+              onClick={() => {
+                restore();
+                draft.edit((locked ? "Unlock " : "Lock ") + name, (value) => {
+                  const resolved = resolveActiveTargets(value);
+                  return withActiveTargets(
+                    value,
+                    lockMix(resolved.mix, selection, resolved.wager),
+                  );
+                });
+              }}
+            />
+          </div>
+          {locked && (
+            <p className="studio-mix-expl" id={lockHint}>
+              {exact
+                ? "Keeps its share of the range. Turn off to edit it."
+                : `Stays at ${percent(bucket.probability)} when other ranges change. Turn off to edit it.`}
+            </p>
+          )}
         </div>
       )}
       {!exact ? (
@@ -692,7 +701,10 @@ function FeatureTargetControls({
   const rebalanced =
     (revision.label === "Set feature contribution" ||
       revision.label === "Clear feature contribution") &&
-    !sameValue(before.freeSpins, summary.freeSpins);
+    (!sameValue(before.freeSpins, summary.freeSpins) ||
+      before.shareSet !== summary.shareSet);
+  const share = summary.shareSet ? summary.freeSpins : null;
+  const previousShare = before.shareSet ? before.freeSpins : null;
 
   function editRules() {
     gameView(draft).set("Features");
@@ -701,7 +713,7 @@ function FeatureTargetControls({
 
   const [frequencyText, setFrequencyText] = useState(() =>
     summary.frequency !== undefined
-      ? String(Number(summary.frequency.toFixed(4)))
+      ? String(Number(summary.frequency.toFixed(6)))
       : "150",
   );
   const [meanText, setMeanText] = useState(() =>
@@ -747,6 +759,13 @@ function FeatureTargetControls({
       };
     }
   })();
+
+  const applied =
+    calculation.ok &&
+    summary.shareSet &&
+    summary.visits !== undefined &&
+    sameValue(calculation.visits, summary.visits) &&
+    sameValue(calculation.bonus, summary.freeSpins);
 
   function applyFeatureTarget() {
     if (!calculation.ok || noFeatures || pending || full) return;
@@ -821,7 +840,7 @@ function FeatureTargetControls({
           <p className="studio-mix-feedback bad" role="status">
             This game has no features.
           </p>
-          <FeaturePoints label="Saved RTP target" value={summary.freeSpins} />
+          <FeaturePoints label="Saved RTP target" value={share} />
         </>
       ) : (
         <>
@@ -858,7 +877,13 @@ function FeatureTargetControls({
             </label>
           </div>
           {calculation.ok ? (
-            <div role="status">
+            <div role="status" className="studio-feature-preview">
+              <div>
+                <span className="ui-eyebrow">
+                  {applied ? "Applied target" : "Preview"}
+                </span>
+                {!applied && <span className="ui-chip">Not applied</span>}
+              </div>
               <FeaturePoints label="RTP share" value={calculation.bonus} />
               <FeaturePoints label="Base game" value={calculation.base} />
             </div>
@@ -876,7 +901,7 @@ function FeatureTargetControls({
             type="button"
             data-tour="targets-feature-apply"
             className="button button-secondary"
-            disabled={!calculation.ok || pending || full}
+            disabled={!calculation.ok || pending || full || applied}
             onClick={applyFeatureTarget}
           >
             Apply feature target
@@ -894,8 +919,7 @@ function FeatureTargetControls({
               />
               {name}
               <span>
-                {percent(before.freeSpins)} →{" "}
-                <b>{percent(summary.freeSpins)}</b>
+                {percent(previousShare)} → <b>{percent(share)}</b>
               </span>
             </p>
             <p>
@@ -990,7 +1014,7 @@ function FeaturePoints({
   return (
     <div className="studio-feature-inspector-total">
       <span className="ui-label">{label}</span>
-      <strong>{decimalText(value, 100n)} pts</strong>
+      <strong>{value ? `${decimalText(value, 100n)} pts` : "—"}</strong>
     </div>
   );
 }
@@ -1036,7 +1060,7 @@ export function TargetInspector({
     );
     return (
       <FeatureTargetControls
-        key={`${modeScope}:${summary.visits?.numerator}/${summary.visits?.denominator}:${summary.freeSpins.numerator}/${summary.freeSpins.denominator}`}
+        key={`${modeScope}:${summary.visits?.numerator}/${summary.visits?.denominator}:${summary.shareSet}:${summary.freeSpins.numerator}/${summary.freeSpins.denominator}`}
         selection={
           selection?.kind === "feature-target" && selection.id === "base"
             ? "base"

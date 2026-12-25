@@ -164,6 +164,8 @@ export interface StageHeading {
   readonly badgeLive?: boolean;
   readonly badgeTitle?: string;
   readonly inspectorAction?: StageAction;
+  /** One status chip. Narrow headers show it in place of the subtitle. */
+  readonly status?: ReactNode;
 }
 
 export interface StudioEditor<Draft> {
