@@ -11,6 +11,7 @@ import { payRowIssues } from "../model/paytable-model";
 import type { EditorProps } from "../model/registry";
 import { StatusRow } from "../stage-kit/status-row";
 import { usePhoneLayout } from "../stage-kit/sticky-chrome";
+import { selectGameView } from "./select-game-view";
 import "../stage-kit/attention-row.css";
 import "./game-summary.css";
 
@@ -128,7 +129,7 @@ export function GameSummary({
               disabled={pending}
               onClick={() => {
                 if (draft.pending.get()) return;
-                gameView(draft).set("Paytable");
+                selectGameView(draft, "Paytable");
                 openStage("game");
               }}
             >

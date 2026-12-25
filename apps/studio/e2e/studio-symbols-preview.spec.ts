@@ -45,6 +45,8 @@ test("opens Symbols, follows Diamond's references and undoes inspector changes",
   const library = page.getByRole("group", { name: "Symbol library" });
   const diamond = library.getByRole("button", { name: "Diamond", exact: true });
   await diamond.focus();
+  // The row draws the focus ring, so the button draws none of its own.
+  await expect(diamond).toHaveCSS("outline-style", "none");
   await diamond.press("Enter");
   const inspector = utilityPanel(page, "Inspector");
   await expect(

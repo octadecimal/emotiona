@@ -55,11 +55,8 @@ import {
   vaultHoldSpin,
 } from "../model/showcase-starters";
 import { SymbolGlyph, SymbolThemeScope } from "../stage-kit/symbol-glyph";
-import {
-  LinesPreview,
-  selectGameView,
-  SymbolsLibrary,
-} from "../editor/symbols-library";
+import { selectGameView } from "../editor/select-game-view";
+import { LinesPreview, SymbolsLibrary } from "../editor/symbols-library";
 
 const symbolsEditor = {
   requires: ["lines-symbols"],

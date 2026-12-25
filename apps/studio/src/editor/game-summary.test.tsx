@@ -190,3 +190,30 @@ it.each([
   expect(gameView(draft).get()).toBe("Paytable");
   expect(openStage).toHaveBeenCalledWith("game");
 });
+
+it("turns a reel stop selection into its symbol when opening Paytable", async () => {
+  const user = userEvent.setup();
+  const lock = (game: LinesDraft, matches: number, amount: string) =>
+    editPay(
+      game,
+      { symbolId: "star", count: matches },
+      {
+        policy: "Locked",
+        increment: "",
+        amount,
+        min: "",
+        max: "",
+        preference: "amount",
+      },
+    );
+  const { draft, summary } = open(lock(lock(orchardLines, 5, "2"), 3, "4"), {
+    stage: "targets",
+    view: "Reels",
+  });
+  act(() => draft.select({ kind: "reel-stop", id: "0:1" }));
+  await user.click(summary.getByRole("button", { name: "Open Paytable" }));
+  expect(draft.selection.get()).toEqual({
+    kind: "symbol",
+    id: orchardLines.strips[0]![1],
+  });
+});

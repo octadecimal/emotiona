@@ -1,14 +1,10 @@
 import { memo, useState, type CSSProperties } from "react";
 import { isActive, isFullLayout } from "../round-contract/topology";
 import { useStudioSelector, useStudioValue } from "../model/draft";
+import { selectGameView } from "./select-game-view";
 import { gameView, gameViews } from "../model/lines-game-view";
 import type { GameView } from "../model/lines-game-view";
-import {
-  findOnReel,
-  reelViewing,
-  selectedStop,
-  wrap,
-} from "../model/reel-viewing";
+import { reelViewing, wrap } from "../model/reel-viewing";
 import { ReelsEditor } from "./reels-editor";
 import { cellWeightRows } from "../model/reel-source";
 import {
@@ -17,7 +13,7 @@ import {
   draftDimensions,
 } from "../model/lines-draft";
 import type { LinesDraft, LinesSymbol } from "../model/lines-draft";
-import { Paytable, paySelection } from "./paytable";
+import { Paytable } from "./paytable";
 import { Paylines } from "./paylines";
 import { FeatureEditor } from "./feature-editor";
 import { LinesScenario } from "./lines-scenario";
@@ -45,43 +41,6 @@ const gameTabSlugs: Record<GameView, string> = {
   Features: "features",
   Theme: "theme",
 };
-
-export function selectGameView(
-  draft: EditorProps<LinesDraft>["draft"],
-  next: GameView,
-) {
-  const viewing = gameView(draft);
-  if (viewing.get() === next || draft.pending.get()) return;
-  const selection = draft.selection.get();
-  const { value } = draft.revision.get();
-  const active = resolveModeDraft(
-    value,
-    effectiveModeId(value, draft.mode.get()),
-  ).draft;
-  const position = selectedStop(active, selection);
-  const symbolId = position
-    ? active.strips[position.reel]?.[position.stop]
-    : selection?.kind === "symbol"
-      ? selection.id
-      : paySelection(selection)?.symbolId;
-
-  reelViewing(draft).tool.set(null);
-  if (
-    symbolId &&
-    next !== "Paylines" &&
-    next !== "Win Rules" &&
-    next !== "Features" &&
-    next !== "Theme"
-  ) {
-    const symbol = { kind: "symbol", id: symbolId };
-    if (next === "Reels") {
-      draft.select(findOnReel(draft, symbolId) ?? symbol);
-    } else if (selection?.kind !== "symbol") {
-      draft.select(symbol);
-    }
-  }
-  viewing.set(next);
-}
 
 export function useSelectedSymbol(draft: EditorProps<LinesDraft>["draft"]) {
   const selection = useStudioValue(draft.selection);
@@ -509,7 +468,7 @@ function SymbolCatalog({
           ))}
         </ul>
         {/* Rows carry the same sentence, so this line is not announced. */}
-        <p className="studio-symbol-readout" aria-hidden="true">
+        <p className="studio-symbol-share-readout" aria-hidden="true">
           {shown ? (
             <>
               <b>{shown.name}</b>: {shares.get(shown.id)}

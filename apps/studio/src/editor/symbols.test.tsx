@@ -412,7 +412,7 @@ function openLibrary(value: LinesDraft, mode = "base") {
   );
   const row = (name: string) => card.getByRole("button", { name });
   const readout = () =>
-    view.container.querySelector(".studio-symbol-readout")!.textContent;
+    view.container.querySelector(".studio-symbol-share-readout")!.textContent;
   const legend = () =>
     within(card.getByRole("list", { name: "Share of weight" }))
       .getAllByRole("listitem")
