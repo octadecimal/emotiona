@@ -874,3 +874,9 @@
     padding-inline: 7px;
   }
 }
+
+@media (min-width: 1600px) {
+  .studio-preview[data-wide="true"] .breakdown-panel {
+    max-width: 1100px;
+  }
+}

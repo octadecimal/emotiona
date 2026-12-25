@@ -3,11 +3,20 @@ import {
   closeDraftMenu,
   closePhonePanelSheet,
   expectStageLoaded,
+  openStage,
   gameMenuTrigger,
   isPhoneViewport,
   openDraftMenu,
   playtestTrigger,
 } from "./studio-panels";
+import {
+  expectNoPageScroll,
+  rect,
+  searchStarter,
+  setInspector,
+  setLayoutWidth,
+  setRail,
+} from "./wide-layout";
 import { launchWelcomeLiveTour, welcomeLiveTourButton } from "./tour-steps";
 
 test.use({ storageState: { cookies: [], origins: [] } });
@@ -664,4 +673,154 @@ test("isolates Live Tour preference changes from localStorage and restores persi
   await expect(
     radio(dialog, "Payout units", "Multipliers (×)"),
   ).toHaveAttribute("aria-checked", "true");
+});
+
+/** Each check reads one view and says whether its two parts share a row. */
+const wideViews: {
+  stage: string;
+  section: string;
+  check: (page: Page, side: boolean) => Promise<void>;
+}[] = [
+  {
+    stage: "Targets",
+    section: "Payout mix",
+    async check(page, side) {
+      const mix = page.locator(".studio-payout-mix");
+      const totals = await rect(mix.locator(":scope > .studio-payout-vitals"));
+      const shape = await rect(mix.locator(".studio-payout-shape"));
+      const feasibility = await rect(mix.locator(".studio-mix-feasibility"));
+      const table = await rect(mix.locator(".studio-payout-panel"));
+      expect(shape.x).toBeCloseTo(totals.x, 0);
+      expect(table.right).toBeCloseTo(totals.right, 0);
+      expect(feasibility.y).toBeGreaterThanOrEqual(shape.bottom);
+      if (side) {
+        expect(table.x).toBeGreaterThanOrEqual(shape.right);
+        expect(table.y).toBeCloseTo(shape.y, 0);
+        expect(shape.width).toBeGreaterThanOrEqual(308);
+        expect(table.width).toBeLessThanOrEqual(1100.5);
+      } else {
+        expect(table.x).toBeCloseTo(shape.x, 0);
+        expect(table.y).toBeGreaterThanOrEqual(feasibility.bottom);
+      }
+    },
+  },
+  {
+    stage: "Game",
+    section: "Symbols",
+    async check(page, side) {
+      const card = page.locator(".studio-symbol-catalog");
+      const head = await rect(card.locator(".studio-symbol-catalog-header"));
+      const table = await rect(card.locator(".studio-symbol-list"));
+      const notes = await rect(card.locator(".studio-symbol-catalog-note"));
+      expect(notes.x).toBeCloseTo(head.x, 0);
+      if (side) {
+        expect(table.x).toBeGreaterThanOrEqual(head.right - 0.5);
+        expect(table.y).toBeCloseTo(head.y, 0);
+        expect(notes.y).toBeCloseTo(head.bottom, 0);
+        expect(notes.right).toBeCloseTo(head.right, 0);
+        expect(head.width).toBeGreaterThanOrEqual(308);
+        expect(table.width).toBeLessThanOrEqual(1100.5);
+      } else {
+        expect(table.y).toBeGreaterThanOrEqual(head.bottom - 0.5);
+        expect(notes.y).toBeGreaterThanOrEqual(table.bottom - 0.5);
+      }
+    },
+  },
+  {
+    stage: "Game",
+    section: "Paytable",
+    async check(page, side) {
+      const whole = await rect(page.locator(".studio-paytable"));
+      const panel = await rect(page.locator(".studio-pay-table-panel"));
+      expect(panel.x).toBeCloseTo(whole.x, 0);
+      expect(panel.width).toBeCloseTo(
+        side ? Math.min(whole.width, 1100) : whole.width,
+        0,
+      );
+    },
+  },
+  {
+    stage: "Analyze",
+    section: "Overview",
+    async check(page, side) {
+      const panels = page.locator(".analysis-overview-panels > section");
+      const ranges = await rect(panels.nth(0));
+      const totals = await rect(panels.nth(1));
+      if (side) {
+        expect(totals.x).toBeGreaterThanOrEqual(ranges.right);
+        expect(totals.y).toBeCloseTo(ranges.y, 0);
+        expect(totals.height).toBeCloseTo(ranges.height, 0);
+        expect(ranges.width / totals.width).toBeCloseTo(5 / 6, 2);
+      } else {
+        expect(totals.x).toBeCloseTo(ranges.x, 0);
+        expect(totals.y).toBeGreaterThanOrEqual(ranges.bottom);
+      }
+    },
+  },
+];
+
+async function openWideView(
+  page: Page,
+  { stage, section }: { stage: string; section: string },
+): Promise<void> {
+  await openStage(page, stage);
+  // Analyze can open with no run selected.
+  if (stage === "Analyze")
+    await page
+      .getByRole("combobox", { name: "Run" })
+      .selectOption({ index: 1 });
+  await page
+    .getByRole("button", { name: section, exact: true })
+    .first()
+    .click();
+  await expectStageLoaded(page);
+}
+
+test("puts related panels side by side from 1600px in Full width only", async ({
+  page,
+}, testInfo) => {
+  test.setTimeout(180_000);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await signIn(page, ownerFor(testInfo.project.name));
+  await searchStarter(page, "Quick start");
+
+  if (isPhoneViewport(page)) {
+    // Phones keep their stacked layout.
+    await page.setViewportSize({ width: 390, height: 844 });
+    for (const view of wideViews) {
+      await openWideView(page, view);
+      await view.check(page, false);
+      await expectNoPageScroll(page);
+    }
+    return;
+  }
+
+  // Full width is the default, without a stored preference.
+  expect(await readStoredPreferences(page)).toBeNull();
+  for (const view of wideViews) {
+    await openWideView(page, view);
+    for (const layout of ["full width", "centered"] as const) {
+      await page.setViewportSize({ width: 1600, height: 900 });
+      await setLayoutWidth(page, layout);
+      for (const width of [1599, 1600, 1920]) {
+        await page.setViewportSize({ width, height: 900 });
+        for (const rail of [true, false]) {
+          for (const inspector of [true, false]) {
+            await setRail(page, rail);
+            await setInspector(page, inspector);
+            await test.step(`${view.section}, ${layout}, ${width}px, rail ${rail}, inspector ${inspector}`, async () => {
+              await view.check(page, layout === "full width" && width >= 1600);
+              await expectNoPageScroll(page);
+            });
+          }
+        }
+      }
+      await setRail(page, true);
+      await setInspector(page, true);
+    }
+  }
+  // The saved preference keeps its format.
+  expect(
+    JSON.parse((await readStoredPreferences(page)) ?? "null"),
+  ).toMatchObject({ layoutWidth: "centered" });
 });

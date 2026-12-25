@@ -173,8 +173,14 @@ function SelectedAnalysis({
       | { analysis: Analysis; frozen: RunDraftIdentity | null }
       | { issue: string };
   }>();
+  // The same evidence under a new run object, such as one that gains its
+  // history details, keeps the results on screen while they are read again.
   const state =
-    loaded && loaded.run === run && loaded.attempt === attempt
+    loaded &&
+    loaded.run.id === run?.id &&
+    loaded.run.inputDigest === run.inputDigest &&
+    loaded.run.resultDigest === run.resultDigest &&
+    loaded.attempt === attempt
       ? loaded.data
       : null;
   useEffect(() => {

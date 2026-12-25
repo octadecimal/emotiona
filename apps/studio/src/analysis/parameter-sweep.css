@@ -514,3 +514,9 @@
     min-height: 44px;
   }
 }
+
+@media (min-width: 1600px) {
+  .studio-preview[data-wide="true"] .sweep-point-rows {
+    max-width: 1100px;
+  }
+}
