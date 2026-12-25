@@ -507,68 +507,10 @@ Rules:
 
 ### Slice 26: Use wide desktops without stretching rows
 
-- **Status:** in progress
-- **Depends on:** Slice 13, Slice 17, Slice 18
+- **Status:** merged in #599
 - **Merge:** on green
 
-Picked for a build by the user on Dec 24, 2026. The user delegated the gated choices on Dec 23, 2026, and [Decision 16](#decisions) records them. The [wide layout mockup](mockups/studio-desktop-ux/26.html) is the result; its game and figures are sample data.
-
-One rule covers everything here: `@media (min-width: 1600px)` with `.studio-preview[data-wide="true"]`, which is Full width.
-
-- Below 1600px, and in Centered at any width, nothing changes. The saved preference, its default, the shell, the header, the toolbars and the inspector do not change either.
-- The rule looks at the window, not at the space left for content. Opening the rail or the inspector resizes the panels but never moves them between stacked and side by side. With both open at 1600px the content is 1016px wide, which still fits.
-- It is CSS only. Nothing animates, nothing is duplicated and the order in the page stays the same, so tab and reading order do too.
-
-Widths of the left column and the table in Payout mix, at Full width:
-
-| Window | Rail and inspector open | Rail collapsed | Inspector closed | Both |
-| --- | --- | --- | --- | --- |
-| 1600px | 308 + 696 | 308 + 856 | 308 + 1016 | 384 + 1100 |
-| 1920px | 308 + 1016 | 384 + 1100 | 544 + 1100 | 704 + 1100 |
-
-At 1600px the narrowest table is 696px, the width it already has at 1280px. Tables stop at 1100px, and wider windows widen the left column.
-
-**Payout mix**
-
-- The grid is `minmax(308px, 1fr) minmax(0, 1100px)`, with a 12px gap, `align-items: start` and rows `auto auto minmax(0, 1fr)`. The four totals span both columns. Volatility and RTP sit in column 1, row 2, and Feasibility in column 1, row 3. Planned payout mix takes column 2, rows 2 and 3.
-- The controls go on the left because they already come first in the page. The table then sits beside the inspector that edits its rows.
-- In the left column, Volatility and RTP each put the label above the options, and the options are at most 640px wide. The panel and both `.studio-payout-shape-control` groups become grids with one `minmax(0, 1fr)` column, or the options overflow. Presets keep “hits”.
-- Volatility: `.studio-mix-vol-profiles` is a grid of `repeat(auto-fit, minmax(118px, 1fr))`, which is two by two at 308px.
-- RTP: `.studio-payout-rtp-options` has two children, the preset group and Custom. Make it a grid of `minmax(0, 4fr) minmax(max-content, 1fr)`, and make `.studio-mix-vol-rtp-presets` inside it a grid of `repeat(4, minmax(0, 1fr))`. Keep both 2px gaps and the 6px button padding, and centre the text. The group keeps its role and name. At 308px, each preset is 51px wide and Custom 57px, all on one row.
-- Feasibility stacks its heading, sentence and buttons, and Details puts each label above its value, as on phones.
-- Set all this inside the 1600px rule. Slices 17 and 18 use container rules on the whole of `.studio-payout-mix`, which stays wide here, so theirs do not apply to the left column.
-
-**Feature contributions** The totals keep the full width. The contributions panel, Round targets and Round check stay stacked and stop at 1100px.
-
-**Symbols** The library stays one card with the same two columns. Its header (title, count, share bar, legend and comparison line) goes on the left. The table goes on the right across both rows, and the notes, which follow the table in the page, sit under the header. They hold no controls, so tab order does not change. The table has a 1px `--color-line` left border. Inside one card the columns have no gap.
-
-**Paytable** The panel is `width: fit-content; min-width: min(100%, 1100px); max-width: 100%`. It stops at 1100px unless its columns need more, and then grows before it scrolls. The matrix keeps its own scrolling. The suggestions below stop at 1100px.
-
-**Analyze**
-
-- In Overview, Payout ranges sits beside Natural to final, or Planned to final when slice 21 hides Natural, at `minmax(0, 5fr) minmax(0, 6fr)`, at equal heights. The table uses 12px of cell padding, and 16px at the outer edges, so all five columns stay on one line in high precision at 1600px.
-- Everywhere else, charts, totals and toolbars keep the full width, because more width gives a chart more detail. Tables of rows stop at 1100px and align left: Distribution’s payout table, the Symbols & lines, Features and Pool diversity panels, the rows in Sessions, Convergence and Compare runs, and the Parameter sweep points. A chart’s bars and its table’s rows do not line up by position today, so nothing is lost.
-
-**Full width and Centered** At 1920px with the rail and inspector open, Full width has 1336px for content and Centered 792px. Full width puts panels side by side from 1600px, and Centered always stacks them. Where a section has a single table, such as Paytable, the difference is smaller: Full width keeps the header and toolbar across the window with the table at the left, and Centered centres all of it.
-
-**Known limit** At 1599px, panels still stack at up to 1495px wide with the rail collapsed and the inspector closed, as today. A second breakpoint for that case would make panels jump when the rail toggles.
-
-**Outcome** X5 ([80-1920-targets](evidence/studio-desktop-ux/shots/80-1920-targets.png), [80-1280-targets](evidence/studio-desktop-ux/shots/80-1280-targets.png), [11-symbols](evidence/studio-desktop-ux/shots/11-symbols.png), [11-paytable](evidence/studio-desktop-ux/shots/11-paytable.png), [51-an-overview](evidence/studio-desktop-ux/shots/51-an-overview.png)). Labels and values stay near each other as the window grows, and Full width still shows more at once than Centered.
-
-**Changes for members** Add the rule to the CSS file that owns each panel: `targets/payout-mix.css`, `feature-contributions.css` and `round-partition-view.css`; `editor/symbols.css` and `paytable.css`; `analysis/analysis.css`, `results.css`, `breakdowns.css`, `sample-views.css` and `parameter-sweep.css`. The selectors are `.studio-payout-mix`, `.studio-payout-vitals`, `.studio-payout-shape`, `.studio-payout-shape-control`, `.studio-mix-vol-profiles`, `.studio-payout-rtp-options`, `.studio-mix-vol-rtp-presets`, `.studio-mix-feasibility`, `.studio-payout-panel`, `.studio-feature-panel`, `.studio-round-targets`, `.studio-round-check`, `.studio-symbol-catalog`, `.studio-symbol-list`, `.studio-pay-table-panel`, `.studio-pay-issues`, `.analysis-overview-panels`, `.breakdown-panel`, `.sample-rows` and `.sweep-point-rows`. Distribution’s table card has no class of its own, so add one in `analysis/view.tsx`. The only other markup change allowed is a wrapper in Symbols, if slice 13’s notes need one to share a grid cell. The header, table and notes keep that order in the page.
-
-Record the 1600px rule, the 308px and 1100px widths and the chart exception in the [style guide](../studio-design/style-guide.md), beside the shell sizes. Slice 21 changes what Analyze shows: it hides Natural in some runs and moves notes into panel footers. Leave its content alone. The rules here work with and without it. Whichever merges second repeats the 1600px check for Overview and the breakdowns.
-
-**Verify**
-
-- In `studio-preferences`, at 1599, 1600 and 1920px, check Payout mix, Symbols, Paytable and Overview in both layout widths with the rail and inspector each open and closed. Compare bounding boxes: stacked at 1599px and in Centered, side by side at 1600px in Full width, tables at most 1100px wide, and no horizontal page scrolling. Toggle the rail and the inspector and check that no panel changes column. Confirm that Full width stays the default and that the saved preference keeps its format.
-- Keep the 1280×720 and 1440×900 captures identical to those before this slice, apart from other slices’ changes.
-- In `studio-targets-preview` at 1600×900, use the longest profile names, a custom RTP, which no preset matches, “Not feasible” with Details open and several conflicts, a range at 0% and high precision. Nothing may clip, and the table may not move when Details opens. Tab goes from the presets to RTP, Check feasibility, View feature contributions and then the rows.
-- In `studio-symbols-preview`, use the longest symbol names the editor allows, a disabled symbol and Free Spins. Tab goes from the rows to the inspector.
-- In a game with many award columns, check that the Paytable panel grows past 1100px before the matrix scrolls, and that arrow keys still reach every cell.
-- In `studio-analysis` and `studio-round-targets`, check high precision with and without natural odds, a wide Distribution chart that scrolls, and the 1100px limit in every section listed.
-- Run `studio-tour` at 1600×900. No target is renamed, but these move or shrink: `targets-mix`, `targets-table`, `targets-row-*`, `targets-features-card`, `targets-feature-row`, `symbols-card`, `symbols-list`, `symbol-row-*`, `paytable-matrix`, `paytable-cell`, `analyze-overview-panels`, `analyze-metric-switch`, `analyze-range-*` and `analyze-breakdown-features`. Check that the spotlight fits each one and the card stays on screen.
-- Compare the mockup at 1280×720, 1440×900, 1599×900, 1600×900 and 1920×1080.
+At Full width from 1600px, Payout mix puts Volatility, RTP and Feasibility in a left column of at least 308px beside Planned payout mix, the Symbols library puts its header and notes beside its table, and Overview puts Payout ranges beside the planned-to-final table. Tables of rows stop at 1100px while charts, totals and toolbars keep the full width, and a paytable with many award columns grows past 1100px before its matrix scrolls. The rule is CSS, reads the window rather than the content, and changes nothing below 1600px or in Centered. The [style guide](../studio-design/style-guide.md) records it.
 
 ### Slice 27: The first save keeps its runs
 

@@ -1099,7 +1099,7 @@ function ExactPayoutsTable({
         />
         <NaturalFooter natural={natural} />
       </section>
-      <section className="ui-panel result-card">
+      <section className="ui-panel result-card result-payout-card">
         <table
           className="result-table result-payout-table"
           data-natural={natural.method === "enumerated" || undefined}

@@ -18,11 +18,15 @@ test.use({
   storageState: { cookies: [], origins: [] },
 });
 
-async function signInTourMember(page: Page, isMobile: boolean) {
+async function signInTourMember(
+  page: Page,
+  isMobile: boolean,
+  account = "tour",
+) {
   await page.goto("/");
   await page
     .getByLabel("Username")
-    .fill(isMobile ? "tour-phone" : "tour-desktop");
+    .fill(`${account}-${isMobile ? "phone" : "desktop"}`);
   await page.getByLabel("Password").fill("test");
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(welcomeLiveTourButton(page)).toBeVisible();
@@ -1615,4 +1619,24 @@ test("leaves the address, history and draft as they were after a tour started fr
   await expect(page.locator("[data-tour-sandbox]")).toHaveCount(0);
   await expect(heading).toBeVisible();
   expect(await state()).toEqual(before);
+});
+
+test("shows a card for the Results tour started straight from a draft", async ({
+  page,
+  isMobile,
+}) => {
+  test.setTimeout(90_000);
+  // At this width the card was lost every time before the fix.
+  if (!isMobile) await page.setViewportSize({ width: 1440, height: 900 });
+  // Its own account: the other tours fill theirs with the 16 runs it can keep.
+  await signInTourMember(page, isMobile, "results-tour");
+  await page.getByRole("button", { name: "Start Orchard Free Spins" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Overview", level: 1 }),
+  ).toBeVisible();
+
+  await openTourFromTour(page, "Results tour");
+  const card = page.locator('[data-tour-card="active"]');
+  await expect(card).toBeVisible({ timeout: 45_000 });
+  await expect(card).toContainText("Inspect Overview KPIs");
 });

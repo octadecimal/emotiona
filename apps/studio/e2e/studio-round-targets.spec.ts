@@ -1,4 +1,6 @@
 import { expect, test } from "@playwright/test";
+import { isPhoneViewport } from "./studio-panels";
+import { expectCappedRows, expectNoPageScroll, rect } from "./wide-layout";
 
 test("reconciles complete-round feature targets and keeps overlapping tags as filters", async ({
   page,
@@ -128,4 +130,33 @@ test("reconciles complete-round feature targets and keeps overlapping tags as fi
   await expect(page.locator('dl[aria-label="Planned totals"]')).toContainText(
     "96%",
   );
+});
+
+test("stops the Feature contributions panels at 1100px on wide desktops", async ({
+  page,
+}) => {
+  await page.goto("/?studio-preview=targets");
+  await page
+    .getByRole("button", { name: "Start Orchard Free Spins", exact: true })
+    .click();
+  await page
+    .getByRole("navigation", { name: "Studio stages" })
+    .getByRole("button", { name: "Targets", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "Feature contributions", exact: true })
+    .first()
+    .click();
+  await expectCappedRows(page, page.locator(".studio-feature-panel"));
+  await expectCappedRows(page, page.locator(".studio-round-targets"));
+  await expectCappedRows(page, page.locator(".studio-round-check"));
+  if (isPhoneViewport(page)) {
+    await expectNoPageScroll(page);
+    return;
+  }
+  // The totals keep the full width.
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  expect(
+    (await rect(page.locator(".studio-feature-vitals"))).width,
+  ).toBeGreaterThan(1100);
 });

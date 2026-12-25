@@ -580,3 +580,18 @@
   padding: 0;
   border: 0;
 }
+
+@media (min-width: 1600px) {
+  .studio-preview[data-wide="true"] .studio-paytable {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .studio-preview[data-wide="true"] .studio-pay-table-panel {
+    width: fit-content;
+    min-width: min(100%, 1100px);
+  }
+
+  .studio-preview[data-wide="true"] .studio-pay-issues {
+    max-width: 1100px;
+  }
+}

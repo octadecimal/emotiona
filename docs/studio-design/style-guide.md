@@ -220,6 +220,8 @@ Space things with the five steps: 4, 8, 12, 16, 24. The phone's 14px gutter is t
 
 Shell sizes: top bar 48px (phone 52px), rail 216px or 56px, inspector 320px, dock 64px, phone stage bar 64px.
 
+Wide desktops: at Full width from 1600px (`@media (min-width: 1600px)` with `.studio-preview[data-wide="true"]`), related panels sit side by side and tables of rows stop at 1100px. A left column is at least 308px. Charts, totals and toolbars keep the full width, because more width gives a chart more detail. The rule reads the window, so the rail and inspector resize panels without restacking them. Below 1600px, and in Centered, panels stay stacked.
+
 ## Components
 
 These classes live in `styles.css` so sign-in and the verifier can use them without importing Studio components. Every focused control shows a 2px `--color-action` outline at 2px offset.

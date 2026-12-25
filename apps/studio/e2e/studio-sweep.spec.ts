@@ -17,6 +17,7 @@ import {
   undoDraft,
   utilityPanel,
 } from "./studio-panels";
+import { expectCappedRows } from "./wide-layout";
 
 test.use({ storageState: { cookies: [], origins: [] } });
 
@@ -450,6 +451,7 @@ test("sweeps 5-point paytable grids with deduplication, inspection, reproduction
   // Inspect Point 4 via the Sensitivity comparison table and verify right-rail deltas.
   const table = sweep.getByRole("table", { name: "Sensitivity comparison" });
   await expect(table.locator("tbody tr")).toHaveCount(5);
+  await expectCappedRows(page, sweep.locator(".sweep-point-rows"));
   const point4Btn = table.getByRole("button", {
     name: "Point 4 0.6×",
     exact: true,
