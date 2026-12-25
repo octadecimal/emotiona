@@ -182,6 +182,8 @@ export function featureContributionSummary(
       : undefined;
   return {
     targeted: Boolean(visits || bonus),
+    /** Unset and 0 points give the same figures, so this tells them apart. */
+    shareSet: bonus !== undefined,
     visits,
     freeSpins,
     base,

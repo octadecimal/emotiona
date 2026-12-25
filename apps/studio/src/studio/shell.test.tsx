@@ -2347,6 +2347,38 @@ describe("StageInspector portal contract, and inspector isolation", () => {
     );
   });
 
+  it("marks a header with a status chip and renders it after the subtitle", () => {
+    createMediaController(false);
+    render(
+      <StudioShell
+        available={["game"]}
+        draft={createStudioDraft(1, Number, "base")}
+        registry={{
+          ...registry,
+          stageSubtitle: () => "Orchard",
+          editors: {
+            game: {
+              requires: [],
+              View: () => null,
+              heading: () => ({ status: <span>Not checked</span> }),
+            },
+          },
+        }}
+        source={source}
+        stage="game"
+        visible
+        onStage={() => undefined}
+      />,
+    );
+    const status = screen.getByText("Not checked").parentElement;
+    expect(status).toHaveClass("studio-shell-shead-status");
+    expect(status?.previousElementSibling).toHaveTextContent("Orchard");
+    expect(status?.closest(".studio-shell-shead")).toHaveAttribute(
+      "data-status",
+      "true",
+    );
+  });
+
   it("refreshes registered actions and the subtitle without editing the draft", async () => {
     const media = createMediaController(false);
     const draft = createStudioDraft(1, Number, "base");
