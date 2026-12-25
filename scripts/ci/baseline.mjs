@@ -40,8 +40,9 @@ export function recordHeaders(headers) {
 
 // What kind of green run this is, or null for one the record does not time.
 export function runKind(event, jobs) {
-  if (event === 'push') return 'main';
   const ran = (name) => jobs.some((job) => job.name === name && job.conclusion === 'success');
+  // Only a push that built a release is timed; a shorter one would lower the median.
+  if (event === 'push') return ran('release') ? 'main' : null;
   if (ran('release_studio_preview')) return 'studio';
   const cargo = jobs.some((job) => job.steps?.some((step) => step.name === cargoStep && step.conclusion === 'success'));
   if (cargo && ran('release')) return 'rust';

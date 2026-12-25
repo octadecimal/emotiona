@@ -29,7 +29,7 @@ Run kinds in `ci`:
 - `studio`: a pull request that took the Studio release preview.
 - `rust`: a pull request that ran the Rust checks and the full release rehearsal. Changes to CI count here too.
 - `docs`: a pull request that ran only the quick checks.
-- `main`: a push to `main`.
+- `main`: a push to `main` that built a release. Documentation pushes and other pushes without one are left out.
 
 `elapsedSeconds` runs from the run's start to its last job, and `runnerSeconds` adds up the jobs. `rustCache` is what each job's log reports: `warm`, `partial`, `cold`, `binary` (the compiled browser API was reused), `unused` or `unknown`. `coldRust` marks a run with a cold cache. The `release` job always compiles without a cache.
 

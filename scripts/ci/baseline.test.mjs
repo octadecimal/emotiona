@@ -17,7 +17,10 @@ test('headers that change between calls are left out', () => {
 
 test('runs are sorted by the jobs that ran', () => {
   const cargo = [{ name: 'Test local Nx Cargo cache reuse and invalidation', conclusion: 'success' }];
-  assert.equal(runKind('push', []), 'main');
+  assert.equal(runKind('push', [job('workspace'), job('release'), job('deploy_dev')]), 'main');
+  // A documentation push, then one that runs checks but builds no release.
+  assert.equal(runKind('push', [job('hygiene'), job('release', 'skipped'), job('check')]), null);
+  assert.equal(runKind('push', [job('hygiene'), job('workspace'), job('browser_api'), job('release', 'skipped')]), null);
   assert.equal(runKind('pull_request', [job('workspace'), job('release_studio_preview')]), 'studio');
   assert.equal(runKind('pull_request', [job('workspace', 'success', cargo), job('release')]), 'rust');
   assert.equal(runKind('pull_request', [job('hygiene'), job('workspace', 'skipped'), job('check')]), 'docs');
