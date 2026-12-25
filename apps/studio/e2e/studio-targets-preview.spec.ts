@@ -6,6 +6,7 @@ import {
   closePhonePanelSheet,
   expectUndoDisabled,
   isPhoneViewport,
+  openStage,
   openUtilityPanel,
   redoDraft,
   saveDraft,
@@ -194,7 +195,7 @@ test("game-first and Targets share a session-only draft without writing a save",
   for (const name of ["Below 1×", "5× to <20×", "20× to <100×"]) {
     await page.getByRole("button", { name, exact: true }).click();
     await inspector
-      .getByRole("button", { name: "Lock range chance", exact: true })
+      .getByRole("switch", { name: "Lock chance", exact: true })
       .click();
     await closePhonePanelSheet(page);
   }
@@ -461,11 +462,8 @@ test("checks the live Targets plan and clears stale diagnostics without losing p
     await check.click();
     expect((await reply).ok()).toBe(true);
     await expect(status).toContainText(
-      /Checked all reel-stop combinations|Used payout bounds/u,
+      /This game can pay this mix|Estimated only/u,
     );
-    await expect(
-      status.getByText(/could not check|invalid feasibility report/u),
-    ).toHaveCount(0);
   }
 
   if (phone) {
@@ -481,17 +479,151 @@ test("checks the live Targets plan and clears stale diagnostics without losing p
   await chance.press("Enter");
   await closePhonePanelSheet(page);
   await expect(exact).toContainText("8%");
-  await expect(status).toBeEmpty();
+  const stale = "The game or mix changed after the last check.";
+  // A phone cannot reach the panel behind the sheet, so it has no result yet.
+  await expect(status).toHaveText(
+    phone ? /See whether this game can pay this mix/u : stale,
+  );
 
   await verifyReport();
+  const checked = await status.innerText();
   await undoDraft(page);
   await expect(exact).toContainText("7%");
-  await expect(status).toBeEmpty();
+  await expect(status).toHaveText(stale);
   await redoDraft(page);
   await expect(exact).toContainText("8%");
+  await expect(status).toHaveText(checked);
   expect(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= innerWidth,
     ),
   ).toBe(true);
+});
+
+async function openSection(page: Page, name: string) {
+  await page.getByRole("button", { name, exact: true }).click();
+}
+
+/** Every visible part of the header status, at any width. */
+function headerStatus(page: Page) {
+  return page.locator(".studio-feasibility-chip:visible");
+}
+
+test("sends a feasibility check only when asked and drops it on leaving Targets", async ({
+  page,
+}) => {
+  const sent: string[] = [];
+  let release: () => void = () => undefined;
+  let held = Promise.resolve();
+  const hold = () => {
+    held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+  };
+  await page.route("**/api/studio/lines-feasibility", async (route) => {
+    sent.push(route.request().postData() ?? "");
+    await held;
+    // The browser may already have dropped the request.
+    await route.continue().catch(() => undefined);
+  });
+  const aborted: string[] = [];
+  page.on("requestfailed", (request) => {
+    if (request.url().endsWith("/api/studio/lines-feasibility"))
+      aborted.push(request.url());
+  });
+  await choosePreview(page, "Quick start");
+  const phone = isPhoneViewport(page);
+  const panel = page.getByRole("region", { name: "Feasibility" });
+  const check = panel.getByRole("button", { name: "Check feasibility" });
+  const inspector = utilityPanel(page, "Inspector");
+  await expect(headerStatus(page)).toHaveText("Feasibility not checked");
+
+  // A drag, an invalid edit and Undo send nothing.
+  await page.getByRole("button", { name: "2× payout", exact: true }).click();
+  const slider = inspector.getByRole("slider", { name: "Adjust chance" });
+  await slider.press("ArrowRight");
+  const chance = inspector.getByRole("textbox", {
+    name: "Chance (% of paid rounds)",
+  });
+  await chance.fill("8x");
+  await chance.press("Escape");
+  await closePhonePanelSheet(page);
+  await undoDraft(page);
+  expect(sent).toEqual([]);
+
+  // A check survives a section switch and finishes there.
+  hold();
+  await check.click();
+  await check.click({ force: true });
+  await expect(headerStatus(page)).toHaveText("Checking feasibility…");
+  await openSection(page, "Feature contributions");
+  release();
+  await expect(headerStatus(page)).toHaveText(/Feasible/u);
+  await openSection(page, "Payout mix");
+  await expect(panel.getByRole("status")).toContainText(
+    "This game can pay this mix.",
+  );
+  expect(sent).toHaveLength(1);
+  expect(aborted).toEqual([]);
+
+  // Leaving Targets aborts a running check and keeps the last result.
+  hold();
+  await check.click();
+  await openStage(page, "Game");
+  await expect.poll(() => aborted.length).toBe(1);
+  release();
+  await openStage(page, "Targets");
+  await expect(headerStatus(page)).toHaveText(/Feasible/u);
+  await expect(check).not.toHaveAttribute("aria-disabled", "true");
+  expect(sent).toHaveLength(2);
+
+  if (!phone) {
+    await page.keyboard.press("Control+k");
+    await page.getByRole("combobox").fill("feasibility");
+    await page.getByRole("option", { name: "Check feasibility" }).click();
+    await expect.poll(() => sent.length).toBe(3);
+    await expect(headerStatus(page)).toHaveText(/Feasible/u);
+  }
+
+  await page.getByRole("button", { name: "Continue to Generate" }).click();
+  await expect(
+    page.getByRole("button", { name: "Start search" }),
+  ).toBeVisible();
+});
+
+test("fits the header status beside the actions at every width", async ({
+  page,
+}, testInfo) => {
+  test.skip(testInfo.project.name !== "desktop", "sets its own widths");
+  // The longest chips are "Feasibility not checked" and "Feasibility out of date".
+  await choosePreview(page, "Quick start");
+  for (const [width, height] of [
+    [1440, 900],
+    [1280, 720],
+    [1024, 768],
+    [390, 844],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    for (const section of ["Payout mix", "Feature contributions"]) {
+      await openSection(page, section);
+      await expect(headerStatus(page)).toHaveCount(1);
+      const title = await page
+        .getByRole("heading", { name: section, level: 1 })
+        .boundingBox();
+      const next = await page
+        .getByRole("button", { name: "Continue to Generate" })
+        .boundingBox();
+      if (!title || !next) throw new Error("Expected a title and an action.");
+      expect(
+        title.x + title.width <= next.x + 1 ||
+          title.y + title.height <= next.y + 1 ||
+          next.y + next.height <= title.y + 1,
+      ).toBe(true);
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= innerWidth,
+        ),
+      ).toBe(true);
+    }
+  }
 });

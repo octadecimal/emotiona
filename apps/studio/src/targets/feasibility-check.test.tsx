@@ -394,9 +394,13 @@ test("gives up after 15 seconds", async () => {
   const fetch = vi.spyOn(globalThis, "fetch").mockReturnValue(request.promise);
   show(makeDraft());
   fireEvent.click(button());
-  act(() => vi.advanceTimersByTime(14_999));
+  act(() => {
+    vi.advanceTimersByTime(14_999);
+  });
   expect(chip()).toHaveTextContent("Checking feasibility…");
-  act(() => vi.advanceTimersByTime(1));
+  act(() => {
+    vi.advanceTimersByTime(1);
+  });
   expect(sentence()).toHaveTextContent(
     "The check took longer than 15 seconds. Try again.",
   );
