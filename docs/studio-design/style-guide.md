@@ -281,11 +281,19 @@ Panel fill, one `--color-line` border, radius 12. A panel header is at least 48p
 
 Long Operations lists initially show five rows. Put Show all beside the list so it can expand in place and preserve the section order.
 
-Home is an exception to inspector selection. The game row opens an editable save directly, and an adjacent Actions button holds management controls. On phones the two-line row keeps the name, progress, edit date and status. The Actions popover also shows the game kind and target RTP. Names, edit dates and actions are available as soon as the saved-games list opens. Kind, target RTP, progress and generation status fill in from a separate read for each page of Studio drafts. Pending or unavailable details use neutral placeholders.
+Home is an exception to inspector selection. The game row opens an editable save directly, and an adjacent Actions button holds management controls. Hover raises the row and underlines the name only over the open button, and keyboard focus rings the whole row. Names clamp to two lines on desktop and end in an ellipsis on phones. On phones the two-line row keeps the name, progress, edit date and status. Names, edit dates and actions are available as soon as the saved-games list opens. Kind, target RTP, progress and generation status fill in from a separate read for each page of Studio drafts. Pending or unavailable details use neutral placeholders.
+
+Home shows one of two orders, and the page order always matches the visual order. A library the list has confirmed empty leads with templates and the tour, then Personal library. Every other state, including loading and failure, shows saved games, Personal library, templates and the tour. A load error stands where the list is and never beside an empty message.
+
+Template tiles show the first three stops of five reels in the template's own art, the title, its kind as plain muted text and its description. They fill two columns. On phones a 56px tile keeps the middle row, kind and title. Personal library is a bordered disclosure, 48px tall and 56px on phones.
 
 ### Menus
 
 Panel fill, strong outline, radius 10, 4px padding, shadow. Items are `--control-height` with radius 6 and secondary text. The hovered item is raised. A key cap sits at the right, and a hairline separates groups.
+
+Home's Actions popover is a left-aligned menu: the visibility line first, with the game kind and target RTP on phones, then the actions, a hairline and Delete in danger. Items are 44px on phones.
+
+The Development label of an unreleased build is a button that opens a small popover. It layers over the account menu and the phone More sheet, and dismissing it leaves them open.
 
 ### Sheets and dialogs
 

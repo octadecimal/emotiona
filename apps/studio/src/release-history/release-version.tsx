@@ -43,7 +43,7 @@ function DevelopmentBuild() {
   return (
     <Popover.Root>
       <Popover.Trigger asChild>
-        <button className="button button-quiet release-version" type="button">
+        <button className="button button-quiet release-version release-version-dev" type="button">
           Development
         </button>
       </Popover.Trigger>
