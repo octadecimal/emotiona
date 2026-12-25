@@ -131,6 +131,21 @@
         border: 1px solid var(--line);
         background: var(--canvas);
       }
+      .owners [data-own] {
+        outline: 1px dashed var(--warning);
+        outline-offset: 1px;
+      }
+      .owners [data-own]::before {
+        content: attr(data-own);
+        position: absolute;
+        z-index: 9;
+        translate: 0 -12px;
+        padding: 0 5px;
+        border-radius: 3px;
+        background: var(--warning);
+        color: #1c1206;
+        font: 700 10px/15px system-ui;
+      }
 
       /* Shared controls */
       .button {
@@ -604,14 +619,6 @@
         border-radius: 2px;
         background: var(--strong);
       }
-      .sheet > .outline {
-        flex: none;
-        position: sticky;
-        bottom: 0;
-        box-shadow:
-          0 0 0 12px var(--card),
-          0 16px 0 16px var(--card);
-      }
 
       /* Targets */
       .chip {
@@ -734,6 +741,38 @@
       .phone .dock.two {
         grid-template-columns: 1fr 1fr;
       }
+      .away {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        margin: 0 24px 12px;
+        padding: 20px;
+      }
+      .away > span {
+        display: flex;
+        gap: 8px;
+      }
+      .phone .away {
+        flex-direction: column;
+        align-items: stretch;
+        margin: 0 14px 12px;
+        padding: 14px;
+      }
+      .narrow .insp {
+        position: absolute;
+        z-index: 5;
+        top: 124px;
+        right: 0;
+        bottom: 0;
+        box-shadow: -16px 0 40px rgb(0 0 0 / 45%);
+      }
+      .tight.frame .top .button > span:not(.key) {
+        display: none;
+      }
+      .tight .jump {
+        width: 132px;
+      }
       .edit-row {
         display: flex;
         justify-content: flex-end;
@@ -747,10 +786,9 @@
         z-index: 12;
         right: 12px;
         width: 312px;
-        max-height: min(74%, 460px);
         padding: 12px;
         border: 1px solid var(--strong);
-        border-radius: 12px;
+        border-radius: 10px;
         background: var(--card);
         box-shadow: 0 16px 40px rgb(0 0 0 / 45%);
         overflow-y: auto;
@@ -794,14 +832,9 @@
         font-size: 11px;
         font-weight: 550;
       }
-      .button.split:disabled {
-        border-color: var(--line);
-        color: var(--muted);
-        opacity: 1;
-      }
       .notice {
         padding: 8px 10px;
-        border: 1px solid #6b4b2f;
+        border: 1px solid #5a4030;
         border-radius: 8px;
         background: var(--warning-soft);
         font-size: 12px;
@@ -850,8 +883,7 @@
         color: var(--fg);
       }
       .tour-item:disabled {
-        background: none;
-        color: var(--locked);
+        opacity: 0.42;
         pointer-events: none;
       }
       .tour-item:focus-visible {
@@ -888,8 +920,9 @@
       Tour opens on load. Close it, move to another section from the rail, and
       open it again: the second button follows the section. On phones, Tour is a
       row in More. Starting a tour shows the running state. The game, figures
-      and page contents are samples. “Show context” outlines what another slice
-      owns.
+      and page contents are samples. “Unapplied edit” and “Search running” show
+      the buttons the popover must not cover. “Show context” outlines what
+      another slice owns.
     </p>
     <div class="controls">
       <div role="group" aria-label="Size" id="sizes"></div>
@@ -897,7 +930,16 @@
         >Tour running
         <select id="running"></select
       ></label>
-      <label><input type="checkbox" id="pending" /> Unapplied edit</label>
+      <label
+        >Unapplied edit
+        <select id="edit">
+          <option value="">None</option>
+          <option value="award">Paytable award</option>
+          <option value="mix">Target mix</option>
+          <option value="away">Paytable award, seen from Targets</option>
+        </select>
+      </label>
+      <label><input type="checkbox" id="busy" /> Search running</label>
       <label><input type="checkbox" id="closed" /> Inspector closed</label>
       <label><input type="checkbox" id="account" /> Account page</label>
       <label><input type="checkbox" id="owners" /> Show context</label>
@@ -911,6 +953,7 @@
       const sizes = {
         "1440x900": [1440, 900],
         "1280x720": [1280, 720],
+        "900x800": [900, 800],
         "390x844": [390, 844],
       };
       // Stage, its tour, and each section with the tour that covers it.
@@ -1014,9 +1057,22 @@
       let running = names.has(wanted.get("tour")) ? wanted.get("tour") : "";
       let menu = wanted.get("menu") ?? "tour"; // "", "more" or "tour"
       let all = wanted.has("all");
-      for (const id of ["pending", "closed", "account"])
+      for (const id of ["busy", "closed", "account"])
         $(id).checked = wanted.has(id);
-      if ($("pending").checked) place = [0, 3];
+      // Where each edit is, its actions, and where it is seen from.
+      const edits = {
+        award: {
+          name: "paytable award",
+          apply: "Apply &amp; lock",
+          at: [0, 3],
+        },
+        mix: { name: "target mix", at: [1, 0] },
+        away: { name: "paytable award", apply: "Apply &amp; lock", at: [1, 0] },
+      };
+      const edit = () => edits[$("edit").value];
+      $("edit").value = wanted.get("edit") in edits ? wanted.get("edit") : "";
+      if (edit()) place = edit().at;
+      else if ($("busy").checked) place = [3, 0];
 
       const phone = () => sizes[size][0] < 641;
       const say = (text) => ($("said").textContent = text);
@@ -1028,6 +1084,7 @@
         close: "M6 6l12 12M18 6L6 18",
         arrow: "M5 12h14M13 6l6 6-6 6",
         right: "M9 6l6 6-6 6",
+        back: "M19 12H5m7-7-7 7 7 7",
         down: "M6 9l6 6 6-6",
         up: "M6 15l6-6 6 6",
         tools: "M4 7h16M4 12h16M4 17h10",
@@ -1062,7 +1119,7 @@
       function launcher() {
         const [stage, , sections] = stages[place[0]];
         const here = $("account").checked ? "" : sections[place[1]][1];
-        const blocked = $("pending").checked && !running;
+        const blocked = !running && edit();
         const off = blocked ? "disabled" : "";
         const quick =
           running === "quick" ? "Restart live tour" : "Start live tour";
@@ -1079,8 +1136,8 @@
         return `<div class="tour-head"><h2>Tour</h2>${running ? '<span class="chip good">Tour active</span>' : ""}${phone() ? `<button type="button" class="button icon" id="close-tour" aria-label="Close">${stroke(icons.close, 18)}</button>` : ""}</div>
     ${running ? `<p class="small">${tourName(running)} is running.</p>` : ""}
     <div class="tour-start"><button type="button" class="button outline split" data-launch="quick" ${off}><span>${cursor(13)} ${quick}</span><small>Hands-free · ~2m</small></button><p class="small">Drives all 6 stages inside Studio. Pause or take over anytime.</p></div>
-    ${running ? '<button type="button" class="button outline" id="end">End tour</button>' : ""}
-    ${blocked ? '<p class="notice" role="status">Use Apply &amp; lock or Discard for your pending paytable award edit before starting a tour.</p>' : ""}
+    ${running ? '<button type="button" class="button" id="end">End tour</button>' : ""}
+    ${blocked ? `<p class="notice" role="status">${$("account").checked ? "Go back to Studio, then use" : "Use"} ${blocked.apply ? `${blocked.apply} or ` : ""}Discard for your pending ${blocked.name} edit before starting a tour.</p>` : ""}
     ${here && !running ? `<div class="tour-start"><span class="eyebrow">${here.includes(":") ? "This section" : "This stage"}</span><button type="button" class="button outline split" data-launch="${here}" ${off}><span>Start ${tourName(here)}</span></button></div>` : ""}
     <div class="tour-all"><button type="button" class="button split" id="all" aria-expanded="${all}" aria-controls="tour-list"><span>All tours</span>${stroke(all ? icons.up : icons.down)}</button>${all ? `<ul id="tour-list" aria-label="All tours">${list}</ul>` : ""}</div>
 `;
@@ -1110,10 +1167,24 @@
         const title = $("account").checked
           ? "Your account"
           : stages[place[0]][2][place[1]][0];
-        const pending = $("pending").checked && !running;
+        const now = running ? undefined : edit();
+        const actions = now
+          ? `<button type="button" class="button outline" data-settle="Edit discarded.">Discard</button>${now.apply ? `<button type="button" class="button primary" data-settle="Award applied and locked.">${now.apply}</button>` : ""}`
+          : "";
+        // An edit seen from another stage sits in a notice, and the header
+        // keeps its own disabled action.
+        const away = Boolean(now) && $("edit").value === "away";
+        const pending = Boolean(now) && !away;
+        const notice = away
+          ? `<div class="panel away" data-own="30"><p role="status">Unapplied ${now.name} edit in Game.</p><span>${actions}</span></div>`
+          : "";
         const primary = pending
-          ? '<button type="button" class="button outline" data-settle="Edit discarded.">Discard</button><button type="button" class="button primary" data-settle="Award applied and locked.">Apply &amp; lock</button>'
-          : `<button type="button" class="button primary" data-say="Continue stays in reach while Tour is open.">${next()} ${stroke(icons.arrow)}</button>`;
+          ? actions
+          : $("busy").checked && !running
+            ? phone()
+              ? '<button type="button" class="button outline" data-say="Pause is unchanged.">Pause search</button>'
+              : '<button type="button" class="button outline" data-say="Budget is unchanged.">Budget</button><button type="button" class="button outline" data-say="Pause is unchanged.">Pause</button><button type="button" class="button outline" disabled>Analyze result</button>'
+            : `<button type="button" class="button primary" data-say="Continue stays in reach while Tour is open." ${away ? "disabled" : ""}>${next()} ${stroke(icons.arrow)}</button>`;
         const rows = Array.from(
           { length: phone() ? 6 : 8 },
           (_, i) =>
@@ -1122,6 +1193,7 @@
         return {
           title,
           pending,
+          notice,
           primary,
           work: `<section class="panel sample" aria-label="${title}"><h2>${title}</h2><p class="small">This section’s content does not change.</p><div aria-hidden="true">${rows}</div></section>`,
         };
@@ -1129,13 +1201,13 @@
 
       function render(focus) {
         const [width, height] = sizes[size];
-        const { title, pending, primary, work } = page();
+        const { title, pending, notice, primary, work } = page();
         const account = $("account").checked;
         const sandbox = running ? '<span class="chip">Tour sandbox</span>' : "";
         frame.style.width = `${width + 2}px`;
         frame.style.height = `${height + 2}px`;
-        frame.className = `frame ${phone() ? "phone" : ""} ${$("owners").checked ? "owners" : ""}`;
-        const tour = `<button type="button" class="button" id="tour" data-tour="help-trigger" aria-haspopup="dialog" aria-expanded="${menu === "tour"}">${cursor(16)} Tour</button>`;
+        frame.className = `frame ${phone() ? "phone" : ""} ${width < 1001 ? "narrow" : ""} ${width < 1100 ? "tight" : ""} ${$("owners").checked ? "owners" : ""}`;
+        const tour = `<button type="button" class="button ${phone() ? "icon" : ""}" id="tour" data-tour="help-trigger" aria-haspopup="dialog" aria-expanded="${menu === "tour"}" aria-label="Tour" title="Tour">${cursor(phone() ? 18 : 16)}${phone() ? "" : " <span>Tour</span>"}</button>`;
         if (phone()) {
           const line = (icon, name, id = "") =>
             `<button type="button" class="more-row" ${id ? `id="${id}"` : `data-say="${name} is unchanged."`}>${icon}<span>${name}</span>${stroke(icons.right)}</button>`;
@@ -1146,9 +1218,13 @@
                 ? `<div class="scrim"></div><div class="sheet" role="dialog" aria-modal="true" aria-label="Tour" id="launcher"><div class="grab"></div>${launcher()}</div>`
                 : "";
           const strip = stages[place[0]][2];
+          if (account) {
+            frame.innerHTML = `<div class="under" ${sheet ? "inert" : ""}><header class="ptop"><button type="button" class="button icon" id="back" aria-label="Back to Studio">${stroke(icons.back, 18)}</button><div class="ptitle">Orchard Free Spins<small>Draft · not saved</small></div><button type="button" class="button icon" aria-label="Jump to">${stroke(icons.search, 18)}</button>${tour}<span class="avatar">T</span></header><main class="main"><div class="head"><h1 tabindex="-1">${title}</h1></div><div class="work">${work}</div></main></div>${sheet}`;
+            return done(focus);
+          }
           frame.innerHTML = `<div class="under" ${sheet ? "inert" : ""}><header class="ptop"><span class="brand">${mark}</span><div class="ptitle">Orchard Free Spins<small>Draft · not saved</small></div><button type="button" class="button icon" aria-label="Jump to">${stroke(icons.search, 18)}</button><button type="button" class="button icon" aria-label="Playtest">${play(16)}</button><button type="button" class="button icon" id="more" aria-label="More" aria-haspopup="dialog">${stroke(icons.more, 18)}</button></header>
       ${strip.length > 1 ? `<nav class="strip" aria-label="${stages[place[0]][0]} sections">${strip.map(([name], j) => `<button type="button" data-at="${place[0]}.${j}" ${j === place[1] ? 'aria-current="page"' : ""}>${name}</button>`).join("")}</nav>` : ""}
-      <main class="main"><div class="head"><div><h1 tabindex="-1">${title}</h1>${sandbox}</div></div><div class="work">${work}</div></main>
+      <main class="main"><div class="head"><div><h1 tabindex="-1">${title}</h1>${sandbox}</div></div>${notice}<div class="work">${work}</div></main>
       <div class="dock ${pending ? "two" : ""}">${primary}</div>
       <nav class="bnav" aria-label="Workflow">${stages.map(([name], i) => `<button type="button" data-at="${i}.0" class="${i === place[0] ? "cur" : ""}" ${i === place[0] ? 'aria-current="page"' : ""}>${stroke(icons.tabs[i], 18)}${name}</button>`).join("")}</nav></div>${sheet}`;
         } else {
@@ -1158,46 +1234,56 @@
             : "";
           const tools = account
             ? ""
-            : `<button type="button" class="button icon" aria-label="Undo" disabled>${stroke(icons.undo, 18)}</button><button type="button" class="button icon" aria-label="Redo" disabled>${stroke(icons.redo, 18)}</button><button type="button" class="button outline">${stroke(icons.share, 16)} Share</button><button type="button" class="button outline">${play()} Playtest</button>`;
+            : `<button type="button" class="button icon" aria-label="Undo" disabled>${stroke(icons.undo, 18)}</button><button type="button" class="button icon" aria-label="Redo" disabled>${stroke(icons.redo, 18)}</button><button type="button" class="button outline">${stroke(icons.share, 16)} <span>Share</span></button><button type="button" class="button outline">${play()} Playtest</button>`;
           frame.innerHTML = `<header class="top"><span class="brand">${mark}Emotiona</span><span class="sep"></span><button type="button" class="button">Orchard Free Spins ${stroke(icons.down)}</button><span class="chip draft">Draft · not saved</span><span class="sp"></span><button type="button" class="button jump">${stroke(icons.search, 16)} Jump to <span class="key">Ctrl K</span></button>${tools}${tour}<span class="avatar">T</span></header>
       ${menu === "tour" ? `<div class="popover" role="dialog" aria-label="Tour" id="launcher">${launcher()}</div>` : ""}
-      <div class="body">${account ? "" : rail()}<main class="main"><div class="head"><div><h1 tabindex="-1">${title}</h1>${sandbox}</div>${account || pending ? "" : `<div class="head-tools">${primary}</div>`}</div>${account || !pending ? "" : `<div class="edit-row" data-own="30">${primary}</div>`}<div class="work">${work}</div></main>${insp}</div>`;
+      <div class="body">${account ? "" : rail()}<main class="main"><div class="head"><div><h1 tabindex="-1">${title}</h1>${sandbox}</div>${account || pending ? "" : `<div class="head-tools">${primary}</div>`}</div>${account || !pending ? "" : `<div class="edit-row" data-own="30">${primary}</div>`}${account ? "" : notice}<div class="work">${work}</div></main>${insp}</div>`;
           setTop();
         }
+        done(focus);
+      }
+      function done(focus) {
         for (const button of $("sizes").children)
           button.setAttribute("aria-pressed", button.dataset.size === size);
         $("running").value = running;
-        const flags = ["pending", "closed", "account"].filter(
+        const flags = ["busy", "closed", "account"].filter(
           (id) => $(id).checked,
         );
         history.replaceState(
           null,
           "",
-          `#size=${size}&at=${place.join(".")}&menu=${menu}${running ? `&tour=${running}` : ""}${all ? "&all" : ""}${flags.map((id) => `&${id}`).join("")}`,
+          `#size=${size}&at=${place.join(".")}&menu=${menu}${running ? `&tour=${running}` : ""}${all ? "&all" : ""}${edit() ? `&edit=${$("edit").value}` : ""}${flags.map((id) => `&${id}`).join("")}`,
         );
         if (focus) frame.querySelector(focus)?.focus();
       }
-      // Right edge: 12px from the window. Top: 8px under Tour, or under the
-      // stage header when the popover would cover the stage’s primary button.
+      // Right edge: 12px from the window. Top: 8px under Tour, or 8px under the
+      // lowest action button that the popover would cover.
       function setTop() {
         const pop = $("launcher");
         if (!pop) return;
         const box = frame.getBoundingClientRect();
-        const bottom = (node) => node.getBoundingClientRect().bottom - box.top;
-        const primary = frame.querySelector(".main .primary");
-        const covers =
-          primary &&
-          primary.getBoundingClientRect().right >
-            pop.getBoundingClientRect().left;
-        pop.style.top = covers
-          ? `${bottom(primary.closest(".head, .edit-row"))}px`
-          : `${bottom($("tour")) + 8}px`;
+        const left = pop.getBoundingClientRect().left;
+        const usual = $("tour").getBoundingClientRect().bottom - box.top + 8;
+        const under = [
+          ...frame.querySelectorAll(
+            ".head-tools button, .edit-row button, .away button",
+          ),
+        ]
+          .map((button) => button.getBoundingClientRect())
+          .filter((rect) => rect.right > left)
+          .map((rect) => rect.bottom - box.top + 8);
+        const top = Math.max(usual, ...under);
+        const height = sizes[size][1];
+        pop.style.top = `${top}px`;
+        pop.style.maxHeight = `${Math.min(0.74 * height, 460, height - top - 12)}px`;
       }
       const first = "#launcher button:not(:disabled):not(#close-tour)";
       function close(target) {
         menu = "";
         all = false;
-        render(target ?? (phone() ? "#more" : "#tour"));
+        render(
+          target ?? (phone() && !$("account").checked ? "#more" : "#tour"),
+        );
       }
 
       $("sizes").innerHTML = Object.keys(sizes)
@@ -1228,14 +1314,15 @@
         }
         if (data.at) {
           place = data.at.split(".").map(Number);
-          $("pending").checked = false;
+          $("edit").value = "";
+          $("busy").checked = false;
           $("account").checked = false;
           menu = "";
           say("");
           return render(`:is(.kid, .st, .strip button, .bnav button).cur`);
         }
         if (data.settle) {
-          $("pending").checked = false;
+          $("edit").value = "";
           render(".main h1");
           return say(data.settle);
         }
@@ -1243,10 +1330,24 @@
           const id = data.launch;
           const again = running;
           running = id;
+          const page = $("account").checked;
+          $("account").checked = false;
+          if (page) {
+            menu = "";
+            render(".main h1");
+            return say(
+              `Leaves the account page and starts the ${tourName(id)[0].toLowerCase()}${tourName(id).slice(1)} (launch ID ${id}). When it ends, focus goes to ${phone() ? "More" : "Tour"} in Studio.`,
+            );
+          }
           close();
           return say(
             `${again ? "Switches to" : "Starts"} the ${tourName(id)[0].toLowerCase()}${tourName(id).slice(1)} (launch ID ${id}). When it ends, focus returns to ${phone() ? "More" : "Tour"} and the page is as it was.`,
           );
+        }
+        if (target.id === "back") {
+          $("account").checked = false;
+          menu = "";
+          return render("#more");
         }
         if (target.id === "tour") {
           if (menu === "tour") return close();
@@ -1301,11 +1402,18 @@
         menu = "tour";
         render();
       };
-      for (const id of ["pending", "closed", "account", "owners"])
-        $(id).onchange = () => {
-          if (id === "pending" && $(id).checked) place = [0, 3];
-          render();
-        };
+      $("edit").onchange = () => {
+        if (edit()) place = edit().at;
+        $("busy").checked = false;
+        render();
+      };
+      $("busy").onchange = () => {
+        if ($("busy").checked) place = [3, 0];
+        $("edit").value = "";
+        render();
+      };
+      for (const id of ["closed", "account", "owners"])
+        $(id).onchange = () => render();
       render();
     </script>
   </body>

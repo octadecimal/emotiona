@@ -1432,6 +1432,7 @@
         border-radius: 3px;
         background: var(--secondary);
       }
+      .cols .faint,
       .keys .faint {
         opacity: 0.38;
       }
@@ -1533,8 +1534,21 @@
         grid-template-columns: repeat(auto-fit, minmax(118px, 1fr));
         max-width: 640px;
       }
-      .roomy .shape > div:last-child .seg {
-        grid-template-columns: repeat(auto-fit, minmax(48px, 1fr));
+      .rtp > span {
+        display: flex;
+        gap: 2px;
+      }
+      .roomy .shape .rtp {
+        grid-template-columns: minmax(0, 4fr) minmax(max-content, 1fr);
+      }
+      .roomy .rtp > span {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+      }
+      .roomy .shape .seg button {
+        justify-content: center;
+        padding-inline: 6px;
+        text-align: center;
       }
       .roomy .feas-head {
         flex-wrap: wrap;
@@ -1578,6 +1592,12 @@
         width: fit-content;
         min-width: min(100%, 1100px);
         max-width: 100%;
+      }
+
+      .foot-note {
+        margin: 12px -16px -16px;
+        padding: 10px 16px 12px;
+        border-top: 1px solid var(--line);
       }
     </style>
   </head>
@@ -1820,7 +1840,7 @@
           ["Extreme", 16],
         ];
         const same = 'data-say="Presets are unchanged."';
-        return `<section class="panel shape" aria-label="Shape" data-own="18"><div><span>Volatility<span class="unit" aria-hidden="true">hit rate</span></span><span class="seg" role="group" aria-label="Volatility profiles">${profiles.map(([name, hits]) => `<button type="button" aria-pressed="false" ${same}>${name} ${hits}%<span class="hits"> hits</span></button>`).join("")}</span></div><div><span>RTP</span><span class="seg" role="group" aria-label="Target RTP presets">${["92%", "94%", "96%", "98%", "Custom"].map((name) => `<button type="button" aria-pressed="${name === (hard() ? "Custom" : "96%")}" ${same}>${name}</button>`).join("")}</span></div></section>`;
+        return `<section class="panel shape" aria-label="Shape" data-own="18"><div><span>Volatility<span class="unit" aria-hidden="true">hit rate</span></span><span class="seg" role="group" aria-label="Volatility profiles">${profiles.map(([name, hits]) => `<button type="button" aria-pressed="false" ${same}>${name} ${hits}%<span class="hits"> hits</span></button>`).join("")}</span></div><div><span>RTP</span><span class="seg rtp"><span role="group" aria-label="Target RTP presets">${["92%", "94%", "96%", "98%"].map((name) => `<button type="button" aria-pressed="${!hard() && name === "96%"}" ${same}>${name}</button>`).join("")}</span><button type="button" aria-haspopup="dialog" ${same}>Custom</button></span></div></section>`;
       }
       function mixWork() {
         const rows = mixRows();
@@ -1897,8 +1917,12 @@
         ["20–100×", 0],
         ["100×+", 0],
       ];
+      const drawn = [68.75, 12.5, 13.25, 5.25, 0.2, 0.05];
       function results() {
+        // Slice 21 leaves Natural out when a run has no natural odds. The long
+        // sample has them, so it shows the widest table.
         const exact = hard();
+        const natural = ["97.4518%", "31.2501%", "13.1120%", "12.120445×"];
         const stats = exact
           ? [
               ["RTP", "96.1245%", "96.1239%", "−0.0006 pp"],
@@ -1915,8 +1939,16 @@
         const totals = vitals(
           [
             ["Final RTP", stats[0][2], `planned ${stats[0][1]}`],
-            ["Hit rate", stats[1][2], "natural —"],
-            ["Std. deviation", stats[3][2], "natural —"],
+            [
+              "Hit rate",
+              stats[1][2],
+              exact ? `natural ${natural[1]}` : `planned ${stats[1][1]}`,
+            ],
+            [
+              "Std. deviation",
+              stats[3][2],
+              exact ? `natural ${natural[3]}` : `planned ${stats[3][1]}`,
+            ],
             [
               "Retained seeds",
               exact ? "1,048,576" : "2,048",
@@ -1928,7 +1960,7 @@
         const points = ranges
           .map(([name, chance], i) => {
             const height = `${(100 * chance) / 80}%`;
-            return `<button type="button" class="point" data-range="${i}" aria-pressed="${range === i}" aria-label="${name}: final ${chance}%, planned ${chance}%"><span class="cols"><i style="height: ${height}; background: ${colors[i]}"></i><u style="bottom: ${height}; border-color: ${colors[i]}"></u></span><span>${name}<small>${chance}%</small></span></button>`;
+            return `<button type="button" class="point" data-range="${i}" aria-pressed="${range === i}" aria-label="${name}: ${exact ? `natural ${drawn[i]}%, ` : ""}final ${chance}%, planned ${chance}%"><span class="cols">${exact ? `<i class="faint" style="height: ${(100 * drawn[i]) / 80}%; background: ${colors[i]}"></i>` : ""}<i style="height: ${height}; background: ${colors[i]}"></i><u style="bottom: ${height}; border-color: ${colors[i]}"></u></span><span>${name}<small>${chance}%</small></span></button>`;
           })
           .join("");
         const ticks = [0, 20, 40, 60, 80]
@@ -1937,7 +1969,7 @@
               `<span style="bottom: ${(100 * tick) / 80}%">${tick}%</span>`,
           )
           .join("");
-        return `${totals}<div class="pair" data-own="21"><section class="panel" aria-label="Payout ranges"><div class="card-head"><h2>Payout ranges</h2><span class="seg" role="group" aria-label="Metric">${["Chance", "RTP", "Variance"].map((name, i) => `<button type="button" aria-pressed="${!i}" data-say="The chart is unchanged.">${name}</button>`).join("")}</span></div><div class="chart-body"><div class="chart"><div class="axis" aria-hidden="true">${ticks}</div><div class="points">${points}</div></div><div class="keys"><span><i class="faint"></i>Natural</span><span><i></i>Final</span><span><i class="dash"></i>Planned</span><span>Bars take each range’s colour from Targets.</span></div></div></section><section class="panel" aria-label="Natural to final"><div class="card-head"><h2>Natural to final</h2><span class="chip good">${stroke(icons.passed, 14, "ic")}Final matches plan</span></div><table class="stats"><thead><tr><th>Metric</th><th>Natural</th><th>Planned</th><th>Final</th><th>Final − planned</th></tr></thead><tbody>${stats.map(([name, planned, final, delta]) => `<tr><th scope="row">${name}</th><td class="soft">—</td><td>${planned}</td><td class="fin">${final}</td><td class="soft">${delta}</td></tr>`).join("")}</tbody></table></section></div><details class="panel more"><summary>Round statistics and limits</summary><p class="small">These figures stay as they are.</p></details>`;
+        return `${totals}<div class="pair" data-own="21"><section class="panel" aria-label="Payout ranges"><div class="card-head"><h2>Payout ranges</h2><span class="seg" role="group" aria-label="Metric">${["Chance", "RTP", "Variance"].map((name, i) => `<button type="button" aria-pressed="${!i}" data-say="The chart is unchanged.">${name}</button>`).join("")}</span></div><div class="chart-body"><div class="chart"><div class="axis" aria-hidden="true">${ticks}</div><div class="points">${points}</div></div><div class="keys">${exact ? '<span><i class="faint"></i>Natural</span>' : ""}<span><i></i>Final</span><span><i class="dash"></i>Planned</span><span>Bars take each range’s colour from Targets.</span></div>${exact ? "" : '<p class="small foot-note">Natural odds are unknown. 248,832 possibilities exceed the enumeration limit of 10,000. Search observations do not estimate natural odds.</p>'}</div></section><section class="panel" aria-label="${exact ? "Natural" : "Planned"} to final"><div class="card-head"><h2>${exact ? "Natural" : "Planned"} to final</h2><span class="chip good">${stroke(icons.passed, 14, "ic")}Final matches plan</span></div><table class="stats"><thead><tr><th>Metric</th>${exact ? "<th>Natural</th>" : ""}<th>Planned</th><th>Final</th><th>Final − planned</th></tr></thead><tbody>${stats.map(([name, planned, final, delta], i) => `<tr><th scope="row">${name}</th>${exact ? `<td class="soft">${natural[i]}</td>` : ""}<td>${planned}</td><td class="fin">${final}</td><td class="soft">${delta}</td></tr>`).join("")}</tbody></table></section></div><details class="panel more"><summary>Round statistics and limits</summary><p class="small">These figures stay as they are.</p></details>`;
       }
 
       function rail() {
@@ -2029,7 +2061,7 @@
         const [name, chance] = ranges[range];
         return `<div class="edit" data-own="21">${head(swatch(range), name, `Range ${range + 1} of 6`)}${facts(
           [
-            ["Natural", "—"],
+            ...(hard() ? [["Natural", `${drawn[range]}%`]] : []),
             ["Planned", `${chance}%`],
             ["Final", `${chance}%`],
           ],
@@ -2049,7 +2081,9 @@
           symbols: ["", modes],
           paytable: ["Pays per line as a multiple of the base wager.", modes],
           overview: [
-            "The retained pool against natural play and your plan.",
+            hard()
+              ? "The retained pool against natural play and your plan."
+              : "The retained pool against your plan.",
             `<label class="run">Run <select class="field"><option>Dec 24, 6:39 PM · 10k seeds · 2,048 kept</option></select></label>${primary("Review for export")}`,
           ],
         }[view];
