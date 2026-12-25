@@ -1,0 +1,1437 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Slice 23: Stage marks backed by evidence</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      :root {
+        --canvas: #0b0f16;
+        --card: #131923;
+        --input: #0c111a;
+        --raised: #1a2230;
+        --raised-hover: #232d3d;
+        --row-hover: #161d29;
+        --chrome: #0e131b;
+        --line: #252d39;
+        --strong: #364557;
+        --fg: #f1f5fc;
+        --secondary: #bcc7d8;
+        --muted: #a5b6cc;
+        --locked: #7d8aa0;
+        --action: #68e5ca;
+        --action-hover: #86ecd6;
+        --ink: #092622;
+        --action-soft: #203b3d;
+        --warning: #ffc384;
+        --warning-soft: #382925;
+        --danger: #ff8f9c;
+        --tile-top: #1a2332;
+        --tile-bottom: #141b27;
+      }
+      body {
+        margin: 0;
+        padding: 24px;
+        background: #05070b;
+        color: var(--fg);
+        font:
+          400 13px/20px "Inter Variable",
+          Inter,
+          system-ui,
+          sans-serif;
+        font-variant-numeric: tabular-nums;
+      }
+      button,
+      input,
+      select {
+        font: inherit;
+        color: inherit;
+      }
+      button {
+        cursor: pointer;
+      }
+      h1,
+      h2,
+      h3,
+      h4,
+      p,
+      dl,
+      dd,
+      ul {
+        margin: 0;
+        padding: 0;
+      }
+      :focus-visible {
+        outline: 2px solid var(--action);
+        outline-offset: 2px;
+      }
+      .sr {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+      }
+
+      /* Mockup controls, not part of the design */
+      .note {
+        max-width: 940px;
+        margin-top: 4px;
+        color: var(--muted);
+        font-size: 12px;
+      }
+      .mock-title {
+        font-size: 20px;
+        line-height: 26px;
+        letter-spacing: -0.3px;
+      }
+      .controls {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px 16px;
+        margin: 16px 0;
+      }
+      .controls > div {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px;
+      }
+      .controls button,
+      .controls select {
+        min-height: 28px;
+        padding: 0 10px;
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        background: var(--canvas);
+        color: var(--secondary);
+        font-size: 12px;
+      }
+      .controls button[aria-pressed="true"] {
+        border-color: var(--strong);
+        background: var(--raised);
+        color: var(--fg);
+        box-shadow: inset 0 -2px var(--action);
+      }
+      .controls label {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        color: var(--secondary);
+        font-size: 12px;
+      }
+      .said {
+        min-height: 20px;
+        margin-bottom: 8px;
+        color: var(--muted);
+        font-size: 12px;
+      }
+      .stage {
+        overflow-x: auto;
+      }
+      .frame {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+        border: 1px solid var(--line);
+        background: var(--canvas);
+      }
+      .owners [data-own] {
+        outline: 1px dashed var(--warning);
+        outline-offset: 1px;
+      }
+      .owners [data-own]::before {
+        content: attr(data-own);
+        position: absolute;
+        z-index: 9;
+        translate: 0 -12px;
+        padding: 0 5px;
+        border-radius: 3px;
+        background: var(--warning);
+        color: #1c1206;
+        font: 700 10px/15px system-ui;
+      }
+
+      /* Shared controls */
+      .button {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        flex: none;
+        height: var(--h, 32px);
+        padding: 0 12px;
+        border: 1px solid transparent;
+        border-radius: 8px;
+        background: none;
+        color: var(--secondary);
+        font-weight: 550;
+        line-height: 1;
+        white-space: nowrap;
+      }
+      .button:hover {
+        background: var(--raised);
+        color: var(--fg);
+      }
+      .primary,
+      .primary:hover {
+        background: var(--action);
+        color: var(--ink);
+        font-weight: 700;
+      }
+      .primary:hover {
+        background: var(--action-hover);
+      }
+      .outline {
+        border-color: var(--strong);
+        background: var(--raised);
+        color: var(--fg);
+      }
+      .outline:hover {
+        background: var(--raised-hover);
+      }
+      .icon {
+        width: var(--h, 32px);
+        padding: 0;
+      }
+      .button:disabled {
+        opacity: 0.42;
+        pointer-events: none;
+      }
+      .eyebrow {
+        color: var(--muted);
+        font-size: 11px;
+        font-weight: 550;
+        line-height: 16px;
+        letter-spacing: 0.07em;
+        text-transform: uppercase;
+      }
+      h2,
+      h3 {
+        font-size: 15px;
+        font-weight: 700;
+        line-height: 20px;
+        letter-spacing: -0.1px;
+      }
+      h4 {
+        font-size: 13px;
+        font-weight: 550;
+      }
+      .small {
+        color: var(--muted);
+        font-size: 12px;
+        line-height: 17px;
+      }
+      .panel {
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        background: var(--card);
+      }
+      .key {
+        padding: 0 5px;
+        border: 1px solid var(--line);
+        border-radius: 4px;
+        background: var(--raised);
+        color: var(--muted);
+        font:
+          550 11px/16px ui-monospace,
+          Consolas,
+          monospace;
+      }
+      /* Desktop shell */
+      .top {
+        display: flex;
+        flex: none;
+        align-items: center;
+        gap: 8px;
+        height: 48px;
+        padding: 0 12px 0 16px;
+        border-bottom: 1px solid var(--line);
+        background: var(--chrome);
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 15px;
+        font-weight: 700;
+        letter-spacing: -0.3px;
+      }
+      .brand svg {
+        width: 22px;
+        height: 22px;
+      }
+      .sep {
+        width: 1px;
+        height: 20px;
+        margin: 0 6px;
+        background: var(--line);
+      }
+      .chip {
+        display: inline-flex;
+        align-items: center;
+        height: 20px;
+        padding: 0 7px;
+        border-radius: 4px;
+        background: var(--warning-soft);
+        color: var(--warning);
+        font-size: 11px;
+        font-weight: 550;
+      }
+      .sp {
+        flex: 1;
+        min-width: 0;
+      }
+      .jump {
+        width: 220px;
+        justify-content: flex-start;
+        border-color: var(--line);
+        background: var(--input);
+        font-weight: 400;
+      }
+      .jump .key {
+        margin-left: auto;
+      }
+      .avatar {
+        display: grid;
+        place-items: center;
+        width: 28px;
+        height: 28px;
+        border: 1px solid var(--strong);
+        border-radius: 50%;
+        background: var(--raised);
+        color: var(--secondary);
+        font-size: 12px;
+        font-weight: 700;
+      }
+      .body {
+        display: flex;
+        flex: 1;
+        min-height: 0;
+      }
+      .rail {
+        position: relative;
+        display: flex;
+        flex: none;
+        flex-direction: column;
+        gap: 2px;
+        width: 216px;
+        padding: 16px 8px 12px;
+        border-right: 1px solid var(--line);
+        background: var(--chrome);
+        overflow: hidden auto;
+      }
+      .rail > .eyebrow {
+        padding: 0 8px 8px;
+      }
+      .st {
+        position: relative;
+        display: flex;
+        flex: none;
+        align-items: center;
+        gap: 10px;
+        width: 100%;
+        height: 36px;
+        padding: 0 8px;
+        border: 0;
+        border-radius: 8px;
+        background: none;
+        color: var(--secondary);
+        font-weight: 550;
+        text-align: left;
+      }
+      .st:hover {
+        background: var(--row-hover);
+        color: var(--fg);
+      }
+      .st.cur {
+        background: var(--raised);
+        color: var(--fg);
+      }
+      .st.cur::before {
+        content: "";
+        position: absolute;
+        inset: 8px auto 8px -8px;
+        width: 3px;
+        border-radius: 0 3px 3px 0;
+        background: var(--action);
+      }
+      .st.lock {
+        color: var(--locked);
+      }
+      .st i {
+        display: grid;
+        flex: none;
+        place-items: center;
+        width: 20px;
+        height: 20px;
+        border: 1.5px solid var(--strong);
+        border-radius: 50%;
+        color: var(--muted);
+        font-size: 11px;
+        font-style: normal;
+        font-weight: 700;
+      }
+      .st.cur i {
+        border-color: var(--action);
+        color: var(--action);
+      }
+      .st.lock i {
+        border-style: dashed;
+        color: var(--locked);
+      }
+      .st i.plain {
+        border-color: transparent;
+      }
+      .st small {
+        margin-left: auto;
+        color: var(--muted);
+        font-size: 11px;
+        font-weight: 400;
+      }
+      .kids {
+        display: flex;
+        flex-direction: column;
+        gap: 1px;
+        margin: 2px 0 6px 18px;
+        padding-left: 12px;
+        border-left: 1px solid var(--line);
+      }
+      .kid {
+        height: 30px;
+        padding: 0 10px;
+        border: 0;
+        border-radius: 6px;
+        background: none;
+        color: var(--muted);
+        text-align: left;
+      }
+      .kid:hover {
+        background: var(--row-hover);
+        color: var(--fg);
+      }
+      .kid.cur {
+        background: var(--raised);
+        color: var(--fg);
+        font-weight: 550;
+      }
+      .tool {
+        flex: none;
+        height: 1px;
+        margin: 8px;
+        background: var(--line);
+      }
+      .foot {
+        display: grid;
+        grid-template-columns: 1fr 1fr auto;
+        gap: 2px 8px;
+        align-items: end;
+        margin-top: auto;
+        padding: 12px 8px 0;
+        border-top: 1px solid var(--line);
+      }
+      .foot dl {
+        display: contents;
+      }
+      .foot dl > div {
+        display: grid;
+        gap: 2px;
+      }
+      .foot dt {
+        color: var(--muted);
+        font-size: 12px;
+      }
+      .foot dd {
+        font-size: 15px;
+        font-weight: 700;
+      }
+      .foot .button {
+        width: 24px;
+        height: 24px;
+      }
+      .tip {
+        position: absolute;
+        z-index: 5;
+        display: flex;
+        gap: 12px;
+        padding: 8px 10px;
+        border: 1px solid var(--strong);
+        border-radius: 10px;
+        background: var(--card);
+        color: var(--secondary);
+        font-size: 12px;
+        white-space: nowrap;
+        pointer-events: none;
+      }
+      .tip b {
+        color: var(--fg);
+        font-weight: 550;
+      }
+      .slim {
+        width: 56px;
+        align-items: center;
+      }
+      .slim .st {
+        width: 40px;
+        justify-content: center;
+        padding: 0;
+      }
+      .slim .tool {
+        width: 28px;
+        margin-inline: 0;
+      }
+      .slim .foot {
+        display: grid;
+        grid-template-columns: 40px;
+        justify-items: center;
+        gap: 8px;
+        padding: 10px 0 0;
+        text-align: center;
+      }
+      .slim .foot dl > div {
+        gap: 0;
+      }
+      .slim .foot dt {
+        font-size: 11px;
+        line-height: 14px;
+      }
+      .slim .foot dd {
+        font-size: 12px;
+        line-height: 16px;
+      }
+      .slim .foot .button {
+        width: 32px;
+        height: 32px;
+      }
+      .main {
+        flex: 1;
+        min-width: 0;
+        overflow-y: auto;
+      }
+      .head {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 18px 24px 14px;
+      }
+      .head h1 {
+        flex: 1;
+        font-size: 20px;
+        line-height: 26px;
+        letter-spacing: -0.3px;
+      }
+      .head-tools {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .work {
+        display: grid;
+        gap: 14px;
+        padding: 4px 24px 24px;
+      }
+      .insp {
+        display: flex;
+        flex: none;
+        flex-direction: column;
+        width: 320px;
+        border-left: 1px solid var(--line);
+        background: var(--chrome);
+      }
+      .insp-head {
+        display: flex;
+        flex: none;
+        align-items: center;
+        gap: 4px;
+        height: 48px;
+        padding: 0 12px;
+        border-bottom: 1px solid var(--line);
+      }
+      .insp-head .button {
+        height: 28px;
+        padding: 0 10px;
+        font-size: 12px;
+      }
+      .insp-head [aria-selected="true"] {
+        background: var(--raised);
+        color: var(--fg);
+      }
+      .insp-body {
+        flex: 1;
+        min-height: 0;
+        padding: 16px;
+        overflow-y: auto;
+      }
+
+      /* Phone shell */
+      .phone {
+        --h: 44px;
+        font-size: 14px;
+      }
+      .ptop {
+        display: flex;
+        flex: none;
+        align-items: center;
+        gap: 4px;
+        height: 52px;
+        padding: 0 6px 0 14px;
+        border-bottom: 1px solid var(--line);
+        background: var(--chrome);
+      }
+      .ptop .brand svg {
+        width: 24px;
+        height: 24px;
+        margin: 0 10px;
+      }
+      .ptitle {
+        flex: 1;
+        min-width: 0;
+        font-size: 15px;
+        font-weight: 700;
+        line-height: 18px;
+      }
+      .ptitle small {
+        display: block;
+        color: var(--warning);
+        font-size: 12px;
+        font-weight: 550;
+        line-height: 16px;
+      }
+      .strip {
+        display: flex;
+        flex: none;
+        gap: 6px;
+        padding: 10px 14px;
+        border-bottom: 1px solid var(--line);
+        overflow-x: auto;
+        scrollbar-width: none;
+      }
+      .strip button {
+        flex: none;
+        height: 36px;
+        padding: 0 14px;
+        border: 1px solid var(--line);
+        border-radius: 99px;
+        background: var(--card);
+        color: var(--muted);
+        font-weight: 550;
+      }
+      .strip [aria-current] {
+        border-color: var(--strong);
+        background: var(--raised);
+        color: var(--fg);
+        box-shadow: inset 0 -2px var(--action);
+      }
+      .phone .head {
+        padding: 12px 14px 8px;
+      }
+      .phone .work {
+        padding: 0 14px 16px;
+      }
+      .dock {
+        flex: none;
+        padding: 10px 14px;
+        border-top: 1px solid var(--line);
+        background: var(--chrome);
+      }
+      .dock .button {
+        width: 100%;
+      }
+      .bnav {
+        display: grid;
+        flex: none;
+        grid-template-columns: repeat(6, minmax(0, 1fr));
+        height: 64px;
+        padding-bottom: 8px;
+        border-top: 1px solid var(--line);
+        background: var(--chrome);
+        color: var(--muted);
+        font-size: 11px;
+        font-weight: 550;
+        text-align: center;
+      }
+      .bnav span {
+        position: relative;
+        display: grid;
+        align-content: center;
+        justify-items: center;
+        gap: 3px;
+      }
+      .bnav .cur {
+        color: var(--fg);
+      }
+      .bnav .cur::before {
+        content: "";
+        position: absolute;
+        inset: 0 22% auto;
+        height: 3px;
+        border-radius: 0 0 3px 3px;
+        background: var(--action);
+      }
+      .bnav .lock {
+        color: var(--locked);
+      }
+      .controls button:disabled {
+        opacity: 0.42;
+        cursor: default;
+      }
+
+      /* Notices and toast, as Studio draws them today */
+      .notice {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        margin: 0 24px 12px;
+        padding: 8px 8px 8px 12px;
+        border: 1px solid #6b4a35;
+        border-radius: 10px;
+        background: var(--warning-soft);
+      }
+      .notice p,
+      .toast p {
+        flex: 1;
+        min-width: 0;
+      }
+      .toast {
+        position: absolute;
+        z-index: 8;
+        bottom: 16px;
+        left: 16px;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        width: 380px;
+        padding: 8px 12px;
+        border: 1px solid var(--strong);
+        border-radius: 10px;
+        background: var(--raised);
+        font-weight: 550;
+      }
+      .state {
+        display: inline-grid;
+        flex: none;
+        place-items: center;
+        width: 20px;
+        height: 20px;
+        border-radius: 50%;
+        background: var(--warning-soft);
+        color: var(--warning);
+      }
+      .phone .notice {
+        margin: 0 14px 12px;
+      }
+      .phone .toast {
+        right: 12px;
+        bottom: 142px;
+        left: 12px;
+        width: auto;
+      }
+
+      /* Stage marks (slice 23) */
+      .stages {
+        display: contents;
+      }
+      .st.done i {
+        border-color: transparent;
+        background: var(--action-soft);
+        color: var(--action);
+      }
+      .st small {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .st small.warn {
+        color: var(--warning);
+      }
+      .bnav button {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 3px;
+        min-width: 0;
+        min-height: 44px;
+        padding: 0 2px;
+        border: 0;
+        background: none;
+        font-size: 11px;
+        font-weight: 550;
+        line-height: 1;
+      }
+      .bnav button:focus-visible {
+        outline-offset: -2px;
+      }
+      .bnav em {
+        position: absolute;
+        top: 5px;
+        left: calc(50% + 5px);
+        display: grid;
+        place-items: center;
+        width: 14px;
+        height: 14px;
+        border-radius: 50%;
+        box-shadow: 0 0 0 2px var(--chrome);
+        background: var(--action);
+        color: var(--ink);
+      }
+      .bnav em.dash {
+        background: var(--strong);
+        color: var(--fg);
+      }
+      .kid {
+        display: flex;
+        flex: none;
+        align-items: center;
+        gap: 6px;
+        width: 100%;
+      }
+      .kid.lock {
+        color: var(--locked);
+        cursor: not-allowed;
+      }
+      .kid svg {
+        margin-left: auto;
+      }
+      .kids .eyebrow {
+        padding: 14px 10px 2px;
+      }
+      .kids .eyebrow:first-child {
+        padding-top: 2px;
+      }
+      .strip button {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+      }
+      .strip .lock {
+        border-style: dashed;
+        color: var(--locked);
+      }
+      .tip {
+        z-index: 7;
+        align-items: center;
+        gap: 8px;
+        translate: 0 -50%;
+      }
+      .rows {
+        display: grid;
+        padding: 0 16px 8px;
+      }
+      .rows > div {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        min-height: 40px;
+        border-top: 1px solid var(--line);
+      }
+      .rows > div:first-child {
+        border-top: 0;
+      }
+      .rows dt {
+        color: var(--secondary);
+      }
+      .rows dd {
+        font-weight: 550;
+        text-align: right;
+      }
+      .panel > h2 {
+        padding: 14px 16px 6px;
+      }
+      .acts {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        padding: 8px 16px 16px;
+      }
+      .insp-body {
+        display: grid;
+        align-content: start;
+        gap: 12px;
+      }
+
+      /* Mockup controls, not part of the design */
+      .grey {
+        filter: grayscale(1);
+      }
+      .spoken {
+        width: 100%;
+        max-width: 940px;
+        margin-top: 20px;
+        border-collapse: collapse;
+        color: var(--secondary);
+        font-size: 12px;
+      }
+      .spoken caption {
+        padding: 6px 0;
+        color: var(--fg);
+        font-weight: 700;
+        text-align: left;
+      }
+      .spoken :is(th, td) {
+        padding: 6px 12px 6px 0;
+        border-top: 1px solid var(--line);
+        text-align: left;
+        vertical-align: top;
+      }
+    </style>
+  </head>
+  <body>
+    <h1 class="mock-title">Slice 23: Stage marks backed by evidence</h1>
+    <p class="note">
+      Pick a situation, then open any stage. Hover or tab through the rail to
+      read what each mark means. The table under the frame lists what each stage
+      shows and what a screen reader hears. The game, figures and runs are
+      sample data. “Show context” outlines what another slice owns.
+    </p>
+    <div class="controls">
+      <div role="group" aria-label="Size" id="sizes"></div>
+      <label
+        >Situation
+        <select id="case"></select
+      ></label>
+      <label><input type="checkbox" id="slim" /> Collapsed rail</label>
+      <label><input type="checkbox" id="grey" /> No colour</label>
+      <label><input type="checkbox" id="owners" /> Show context</label>
+    </div>
+    <p class="said" role="status" id="said"></p>
+    <div class="stage"><div class="frame" id="frame"></div></div>
+    <table class="spoken" id="spoken"></table>
+    <script>
+      const $ = (id) => document.getElementById(id);
+      const frame = $("frame");
+      const sizes = { "1440x900": [1440, 900], "390x844": [390, 844] };
+      const names = {
+        game: "Game",
+        targets: "Targets",
+        optimize: "Optimize",
+        generate: "Generate",
+        analyze: "Analyze",
+        export: "Export",
+      };
+      const order = Object.keys(names);
+      // Registry IDs and labels from production.ts. "!" needs a selected result.
+      const sections = {
+        game: {
+          label: "Game views",
+          items: [
+            ["Overview", "Overview"],
+            ["Symbols", "Symbols"],
+            ["Reels", "Reels"],
+            ["Paytable", "Paytable"],
+            ["Paylines", "Paylines"],
+            ["Win Rules", "Win rules"],
+            ["Features", "Features"],
+            ["Theme", "Theme"],
+          ],
+        },
+        targets: {
+          label: "Target views",
+          items: [
+            ["mix", "Payout mix"],
+            ["features", "Feature contributions"],
+          ],
+        },
+        analyze: {
+          label: "Analysis views",
+          open: "Parameter Sweep",
+          items: [
+            ["Overview", "Overview", "!", "Results"],
+            ["Distribution", "Distribution", "!"],
+            ["Sessions", "Sessions", "!"],
+            ["Symbols & Lines", "Symbols & lines", "!", "Breakdowns"],
+            ["Features", "Features", "!"],
+            ["Pool Diversity", "Pool diversity", "!"],
+            ["Convergence", "Convergence", "!", "Experiments"],
+            ["Compare Runs", "Compare runs"],
+            ["Parameter Sweep", "Parameter sweep"],
+          ],
+        },
+        export: {
+          label: "Export views",
+          open: "Readiness",
+          items: [
+            ["Readiness", "Readiness"],
+            ["Package", "Package", "!"],
+            ["PAR sheet", "PAR sheet"],
+            ["Round replay", "Round replay", "!"],
+          ],
+        },
+      };
+      const LOCKED = "Generate or select a result first";
+      const esc = (text) =>
+        String(text).replace(
+          /[&<>"]/g,
+          (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c],
+        );
+      const svg = (body, px = 14, width = 1.8) =>
+        `<svg width="${px}" height="${px}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
+      const paths = {
+        tick: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+        dash: '<path d="M6 12h12"/>',
+        lock: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
+        warn: '<path d="M12 4l9 16H3zM12 10v4M12 17v.5"/>',
+        panel:
+          '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/>',
+        arrow: '<path d="M5 12h14M13 6l6 6-6 6"/>',
+        back: '<path d="M19 12H5M11 6l-6 6 6 6"/>',
+        reload: '<path d="M20 12a8 8 0 1 1-2.6-5.9M20 4v5h-5"/>',
+        down: '<path d="M6 9l6 6 6-6"/>',
+        search: '<circle cx="11" cy="11" r="7"/><path d="M16 16l4 4"/>',
+        more: '<circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/>',
+        undo: '<path d="M8 6L4 10l4 4M4 10h10a5 5 0 0 1 0 10h-4"/>',
+        redo: '<path d="M16 6l4 4-4 4M20 10H10a5 5 0 0 0 0 10h4"/>',
+        help: '<circle cx="12" cy="12" r="9"/><path d="M9.6 9.4a2.5 2.5 0 1 1 3.4 2.4c-.7.3-1 .8-1 1.5v.4M12 16.8v.4"/>',
+        game: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M15 4v16"/>',
+        targets:
+          '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/>',
+        optimize:
+          '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>',
+        generate:
+          '<path d="M11 3l1.9 5.6L18.5 10.5l-5.6 1.9L11 18l-1.9-5.6L3.5 10.5l5.6-1.9zM19 15v5M16.5 17.5h5"/>',
+        analyze: '<path d="M4 20h16M7 20v-6M12 20V6M17 20v-9"/>',
+        export: '<path d="M12 4v11M7 11l5 5 5-5M5 20h14"/>',
+      };
+      const icon = (name, px, width) => svg(paths[name], px, width);
+      const play = (px = 14) =>
+        `<svg width="${px}" height="${px}" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5l11 7-11 7z"/></svg>`;
+      const petals = Array.from(
+        { length: 10 },
+        (_, i) =>
+          `<ellipse cx="20" cy="10" rx="4.3" ry="9" transform="rotate(${i * 36} 20 20)"/>`,
+      ).join("");
+      const mark = `<svg viewBox="0 0 40 40" aria-hidden="true"><g fill="#68e5ca">${petals}</g><circle cx="20" cy="20" r="5.2" fill="#0e131b"/></svg>`;
+      const label = (stage, id) =>
+        sections[stage]?.items.find((item) => item[0] === id)?.[1] ??
+        names[stage];
+      const rows = (list) =>
+        `<dl class="rows">${list.map(([name, value]) => `<div><dt>${name}</dt><dd>${value}</dd></div>`).join("")}</dl>`;
+
+      // Slice 13's rail and today's shell, drawn from one description.
+      function shell(v) {
+        const phone = v.width < 641;
+        const current = (id) => !v.playtest && v.stage === id;
+        const locked = (item) => v.locks && item[2] === "!";
+        const sectionButtons = (id, type) =>
+          sections[id].items
+            .map((item) => {
+              const lock = locked(item);
+              const cur = v.section === item[0];
+              const head =
+                item[3] && type === "kid"
+                  ? `<div class="eyebrow">${item[3]}</div>`
+                  : "";
+              return `${head}<button type="button" class="${type} ${cur && type === "kid" ? "cur" : ""} ${lock ? "lock" : ""}" data-section="${esc(item[0])}" ${cur ? 'aria-current="page"' : ""} ${lock ? `aria-disabled="true" aria-description="${LOCKED}"` : ""}>${esc(item[1])}${lock ? icon("lock", 12) : ""}</button>`;
+            })
+            .join("");
+        const stage = (id, i) => {
+          const { mark: kind = "", note, tone = "", detail } = v.marks[id];
+          const cur = current(id);
+          const badge = { done: "tick", dash: "dash", lock: "lock" }[kind];
+          const text = v.slim
+            ? ""
+            : `<span>${names[id]}</span>${!cur && note ? `<small class="${tone}" aria-hidden="true">${esc(note)}</small>` : ""}`;
+          const kids =
+            cur && !v.slim && sections[id]
+              ? `<div class="kids" role="group" aria-label="${sections[id].label}">${sectionButtons(id, "kid")}</div>`
+              : "";
+          return `<button type="button" class="st ${cur ? "cur" : kind}" data-stage="${id}" ${v.slim ? `aria-label="${names[id]}"` : ""} ${cur ? 'aria-current="page"' : detail ? `aria-description="${esc(detail)}"` : ""}><i aria-hidden="true">${badge && !cur ? icon(badge) : i + 1}</i>${text}</button>${kids}`;
+        };
+        const tab = (id) => {
+          const { mark: kind = "", detail } = v.marks[id];
+          const cur = current(id);
+          const badge = cur ? "" : { done: "tick", dash: "dash" }[kind];
+          return `<button type="button" class="${cur ? "cur" : kind === "lock" ? "lock" : ""}" data-stage="${id}" ${cur ? 'aria-current="page"' : detail ? `aria-description="${esc(detail)}"` : ""}>${icon(id, 18)}${badge ? `<em class="${kind}" aria-hidden="true">${icon(badge, 10, 3.4)}</em>` : ""}<span>${names[id]}</span></button>`;
+        };
+        const notice = v.notice
+          ? `<div class="notice"><span class="state">${icon("warn")}</span><p role="status">${esc(v.notice)}</p>${v.noticeActions ?? '<button type="button" class="button" data-act="dismiss">Dismiss</button>'}</div>`
+          : "";
+        const toast = v.toast
+          ? `<div class="toast"><span class="state">${icon("warn")}</span><p role="status">${esc(v.toast)}</p></div>`
+          : "";
+        const primary = v.primary
+          ? `<button type="button" class="button primary" ${v.primary[1]}>${v.primary[0]} ${icon("arrow")}</button>`
+          : "";
+        const quiet = v.save === "Saved";
+        const main = `<main class="main"><div class="head"><h1 tabindex="-1">${esc(v.title)}</h1>${phone || v.home ? "" : primary}</div>${notice}<div class="work">${v.content}</div></main>`;
+        if (v.home)
+          return `<header class="${phone ? "ptop" : "top"}"><span class="brand">${mark}${phone ? "" : "Emotiona"}</span><span class="sp"></span><span class="avatar">D</span></header>${main}${toast}`;
+        if (phone)
+          return `<header class="ptop"><span class="brand">${mark}</span><div class="ptitle">${v.name ?? "Orchard Free Spins"}<small ${quiet ? 'style="color: var(--muted)"' : ""}>${v.save}</small></div><button type="button" class="button icon" aria-label="Jump to" data-act="jump">${icon("search", 18)}</button><button type="button" class="button icon" aria-label="Playtest" data-act="playtest" aria-pressed="${Boolean(v.playtest)}">${play(16)}</button><button type="button" class="button icon" aria-label="More" data-act="more">${icon("more", 18)}</button></header>
+      ${sections[v.stage] && !v.playtest ? `<nav class="strip" aria-label="${sections[v.stage].label}">${sectionButtons(v.stage, "pill")}</nav>` : ""}
+      ${main}${primary ? `<div class="dock">${primary}</div>` : ""}
+      <nav class="bnav" aria-label="Studio stages">${order.map(tab).join("")}</nav>${toast}`;
+        const figures = [
+          [v.slim ? "RTP" : "Target RTP", "96%"],
+          [v.slim ? "Hit" : "Hit rate", "35%"],
+        ];
+        return `<header class="top"><span class="brand">${mark}Emotiona</span><span class="sep"></span><button type="button" class="button" data-act="more">${v.name ?? "Orchard Free Spins"} ${icon("down")}</button><span class="chip" ${quiet ? 'style="background: var(--raised); color: var(--secondary)"' : ""}>${v.save}</span><span class="sp"></span><button type="button" class="button jump" data-act="jump">${icon("search", 16)} Jump to <span class="key">Ctrl K</span></button><button type="button" class="button icon" aria-label="Undo" data-act="undo" ${v.undo ? "" : "disabled"}>${icon("undo", 18)}</button><button type="button" class="button icon" aria-label="Redo" data-act="redo" ${v.redo ? "" : "disabled"}>${icon("redo", 18)}</button><button type="button" class="button outline" data-act="playtest" aria-pressed="${Boolean(v.playtest)}">${play()} Playtest</button><button type="button" class="button icon" aria-label="Help" data-act="help" data-own="24a">${icon("help", 18)}</button><span class="avatar">D</span></header>
+      <div class="body"><div class="rail ${v.slim ? "slim" : ""}">${v.slim ? "" : '<div class="eyebrow">Workflow</div>'}<nav aria-label="Studio stages" class="stages">${order.map(stage).join("")}</nav><div class="tool"></div><button type="button" class="st ${v.playtest ? "cur" : ""}" data-act="playtest" ${v.slim ? 'aria-label="Playtest"' : ""} aria-pressed="${Boolean(v.playtest)}"><i class="${v.playtest ? "" : "plain"}" aria-hidden="true">${play(12)}</i>${v.slim ? "" : '<span>Playtest</span><small aria-hidden="true"><span class="key">P</span></small>'}</button>
+      <div class="foot" data-own="13"><dl>${figures.map(([name, value]) => `<div><dt>${name}</dt><dd>${value}</dd></div>`).join("")}</dl><button type="button" class="button icon" data-act="slim" aria-label="${v.slim ? "Expand" : "Collapse"} rail" aria-expanded="${!v.slim}">${icon("panel")}</button></div></div>
+      ${main}<aside class="insp" aria-label="Inspector"><div class="insp-head"><b>Inspector</b></div><div class="insp-body">${v.inspector ?? ""}</div></aside></div>${toast}`;
+      }
+
+      // Tooltips on hover and keyboard focus, with the rail open or collapsed.
+      function stageTip(event) {
+        frame.querySelector(".tip")?.remove();
+        const target = event.target.closest?.(".rail .st, .rail .kid.lock");
+        if (!target || event.type === "focusout") return;
+        if (event.type === "focusin" && !target.matches(":focus-visible"))
+          return;
+        const slim = Boolean(target.closest(".slim"));
+        const id = target.dataset.stage;
+        let text = target.getAttribute("aria-description");
+        if (!text && slim)
+          text = target.matches(".cur")
+            ? "current"
+            : id
+              ? "ready"
+              : "rail tool";
+        if (!text) return;
+        const box = frame.getBoundingClientRect();
+        const at = target.getBoundingClientRect();
+        const keys = id ? ["G", order.indexOf(id) + 1] : ["P"];
+        const tip = document.createElement("div");
+        tip.className = "tip";
+        tip.setAttribute("role", "tooltip");
+        tip.innerHTML = slim
+          ? `<b>${names[id] ?? "Playtest"}</b><span>${esc(text)}</span>${keys.map((key) => `<span class="key">${key}</span>`).join("")}`
+          : `<span>${esc(text)}</span>`;
+        tip.style.left = `${at.right - box.left + 8}px`;
+        tip.style.top = `${at.top - box.top + at.height / 2}px`;
+        frame.append(tip);
+      }
+      for (const type of ["pointerover", "focusin", "focusout"])
+        frame.addEventListener(type, stageTip);
+      // Each situation is a set of facts. The marks are worked out from them.
+      const base = {
+        stage: "game",
+        reached: 0,
+        save: "Draft · not saved",
+        applied: [],
+        at: 0,
+        run: null,
+        settled: true,
+      };
+      const past = { stage: "generate", reached: 3 };
+      const later = { stage: "analyze", reached: 4, save: "Saved" };
+      const matched = { linked: "game", match: "matches" };
+      const cases = {
+        new: ["New game", {}],
+        defaults: ["Passed with untouched defaults", past],
+        gameEdit: [
+          "Unapplied Game edit",
+          { stage: "targets", reached: 1, pending: "game" },
+        ],
+        targetEdit: ["Unapplied Targets edit", { ...past, pending: "targets" }],
+        over: [
+          "Feature target above the RTP",
+          { ...past, targets: "the feature target is above the overall RTP" },
+        ],
+        orphan: [
+          "Feature target without a feature",
+          { ...past, targets: "the feature target has no feature" },
+        ],
+        wager: [
+          "Wager with no valid targets",
+          { ...past, targets: "this wager has no valid targets" },
+        ],
+        applied: [
+          "Candidate applied (try Undo)",
+          { ...past, applied: ["apply"], at: 1 },
+        ],
+        moved: [
+          "Edited after Apply",
+          { ...past, applied: ["apply", "edit"], at: 2 },
+        ],
+        matches: ["Result matches", { ...later, run: matched }],
+        earlier: [
+          "Edited, or changed wager, after the result",
+          {
+            ...later,
+            save: "Unsaved changes",
+            run: { linked: "game", match: "changed" },
+          },
+        ],
+        gaps: [
+          "Result with a shortfall",
+          { ...later, run: { ...matched, gaps: true } },
+        ],
+        account: [
+          "Picked an unlinked account run",
+          { ...later, run: { linked: "none", match: "matches" } },
+        ],
+        other: [
+          "Picked another game’s run",
+          { ...later, run: { linked: "other", match: "matches" } },
+        ],
+        unknown: [
+          "Link or payout plan unknown",
+          { ...later, run: { linked: "unknown", match: "matches" } },
+        ],
+        opening: [
+          "Reopening, result still being checked",
+          { save: "Saved", settled: false },
+        ],
+        reopened: ["Reopened with its result", { save: "Saved", run: matched }],
+        nothing: ["Reopened without a result", { save: "Saved" }],
+        playtest: [
+          "Playtest open",
+          { ...past, save: "Saved", run: matched, playtest: true },
+        ],
+      };
+      const wanted = new URLSearchParams(location.hash.slice(1));
+      let size = sizes[wanted.get("size")] ? wanted.get("size") : "1440x900";
+      let id = cases[wanted.get("case")] ? wanted.get("case") : "defaults";
+      let facts = {};
+      $("slim").checked = wanted.has("slim");
+      $("grey").checked = wanted.has("grey");
+      $("case").innerHTML = Object.entries(cases)
+        .map(([key, [name]]) => `<option value="${key}">${name}</option>`)
+        .join("");
+
+      function load() {
+        facts = structuredClone({ ...base, ...cases[id][1] });
+        // A matching result proves Game and Targets, so it counts as passing them.
+        if (generate().mark) facts.reached = Math.max(facts.reached, 3);
+      }
+      const notDone = (note, why, tone = "") => ({
+        note,
+        tone,
+        detail: `Not done: ${why}`,
+      });
+      function generate() {
+        const { settled, run } = facts;
+        if (!settled) return { detail: "Checking the result" };
+        if (!run) return {};
+        if (run.linked === "other")
+          return notDone("other game", "this result belongs to another game");
+        if (run.linked === "none")
+          return notDone(
+            "account run",
+            "this result is not linked to this game",
+          );
+        if (run.match === "changed")
+          return notDone(
+            "earlier version",
+            "the game, targets or wager changed after this result",
+          );
+        if (run.linked === "unknown")
+          return notDone(
+            "not confirmed",
+            "Studio could not confirm this result for this game",
+          );
+        if (run.gaps)
+          return notDone("shortfall", "this result has a shortfall", "warn");
+        return { mark: "done", detail: "Done: the result matches this game" };
+      }
+      function optimize() {
+        const active = facts.applied.slice(0, facts.at);
+        if (active.at(-1) === "apply")
+          return { mark: "done", detail: "Done: candidate applied" };
+        if (facts.reached < 3) return { note: "optional", detail: "Optional" };
+        return {
+          mark: "dash",
+          note: "optional",
+          detail: active.includes("apply")
+            ? "Optional: changed after a candidate was applied"
+            : "Optional: no candidate applied in this session",
+        };
+      }
+      function marks() {
+        const { reached, pending, targets, settled, run } = facts;
+        const out = {
+          game: { mark: "done", detail: "Done: the game is valid" },
+          targets: targets
+            ? notDone("needs attention", targets, "warn")
+            : { mark: "done", detail: "Done: the payout mix adds up" },
+          optimize: optimize(),
+          generate: generate(),
+          analyze: {},
+          export: {},
+        };
+        if (pending)
+          out[pending] = notDone("unapplied edit", "unapplied edit", "warn");
+        if (reached < 1) out.game = {};
+        if (reached < 2) out.targets = {};
+        if (settled && !run)
+          out.analyze = out.export = { mark: "lock", detail: LOCKED };
+        return out;
+      }
+      const say = (text) => ($("said").textContent = text);
+      const titles = {
+        game: "Overview",
+        targets: "Payout mix",
+        optimize: "Optimize",
+        generate: "Generate",
+        export: "Readiness",
+      };
+      function content() {
+        const { playtest, run, targets, pending, settled } = facts;
+        if (playtest)
+          return `<section class="panel"><h2>Reels</h2>${rows([
+            ["Wager", "1× per round"],
+            ["Rail", "No stage is current, so each one shows its mark"],
+          ])}</section>`;
+        const result = run
+          ? {
+              game: "Result 384dec58",
+              unknown: "Result 384dec58",
+              other: "A result from another game",
+              none: "A result linked to no game",
+            }[run.linked]
+          : settled
+            ? "None selected"
+            : "Checking…";
+        const active = facts.applied.slice(0, facts.at);
+        return `<section class="panel"><h2>Facts behind the marks</h2>${rows([
+          ["Game", pending === "game" ? "Unapplied edit" : "Valid"],
+          [
+            "Targets",
+            pending === "targets"
+              ? "Unapplied edit"
+              : targets
+                ? "Problem in Feature contributions or the wager"
+                : "96% RTP, adds up",
+          ],
+          [
+            "Candidate",
+            { apply: "Applied", edit: "Applied, then edited" }[active.at(-1)] ??
+              "Not applied",
+          ],
+          ["Selected result", result],
+        ])}</section>`;
+      }
+      function render(focus) {
+        const [width, height] = sizes[size];
+        const m = marks();
+        const { stage, playtest, pending } = facts;
+        const elsewhere = pending && pending !== stage;
+        const locks = m.analyze.mark === "lock";
+        const section =
+          stage === "analyze" && locks
+            ? "Parameter Sweep"
+            : sections[stage]?.items[0][0];
+        const next = order[order.indexOf(stage) + 1];
+        frame.style.width = `${width + 2}px`;
+        frame.style.height = `${height + 2}px`;
+        frame.classList.toggle("phone", width < 641);
+        frame.classList.toggle("grey", $("grey").checked);
+        frame.innerHTML = shell({
+          width,
+          stage,
+          section,
+          marks: m,
+          locks,
+          playtest,
+          slim: $("slim").checked,
+          save: facts.save,
+          title: playtest
+            ? "Playtest"
+            : (titles[stage] ?? label(stage, section)),
+          primary:
+            playtest || !next || pending
+              ? null
+              : [`Continue to ${names[next]}`, `data-stage="${next}"`],
+          notice:
+            elsewhere && !playtest
+              ? `Unapplied ${pending === "game" ? "paytable award" : "payout mix"} edit in ${names[pending]}.`
+              : "",
+          noticeActions:
+            '<button type="button" class="button outline" data-act="discard">Discard</button>',
+          undo: facts.at > 0,
+          redo: facts.at < facts.applied.length,
+          content: content(),
+          inspector:
+            '<p class="small">Only the rail belongs to this slice. The main area names the facts behind the marks.</p>',
+        });
+        $("case").value = id;
+        for (const b of $("sizes").children)
+          b.setAttribute("aria-pressed", b.dataset.size === size);
+        const words = { done: "Tick", dash: "Dash", lock: "Lock" };
+        $("spoken").innerHTML =
+          `<caption>What each stage shows and says</caption><thead><tr><th>Stage</th><th>Mark</th><th>Text in the open rail</th><th>Tooltip and screen reader description</th></tr></thead><tbody>${order
+            .map((key, i) => {
+              const cur = !playtest && key === stage;
+              const own = cur ? {} : m[key];
+              return `<tr><td>${names[key]}</td><td>${cur ? "Number, current" : (words[own.mark] ?? "Number")}</td><td>${own.note ?? "–"}</td><td>${own.detail ?? "–"}</td></tr>`;
+            })
+            .join("")}</tbody>`;
+        history.replaceState(
+          null,
+          "",
+          `#size=${size}&case=${id}${$("slim").checked ? "&slim=1" : ""}${$("grey").checked ? "&grey=1" : ""}`,
+        );
+        if (focus) frame.querySelector(focus)?.focus();
+      }
+      frame.addEventListener("click", (event) => {
+        const target = event.target.closest("button");
+        if (!target) return;
+        const { stage, section, act } = target.dataset;
+        if (stage) {
+          facts.stage = stage;
+          facts.playtest = false;
+          facts.reached = Math.max(facts.reached, order.indexOf(stage));
+          say(`${names[stage]} is open.`);
+          return render("h1");
+        }
+        if (section) return say("Sections work as they do today.");
+        if (act === "slim") {
+          $("slim").checked = !$("slim").checked;
+          return render('[data-act="slim"]');
+        }
+        if (act === "undo" || act === "redo") {
+          facts.at += act === "undo" ? -1 : 1;
+          render();
+          frame
+            .querySelector(`[data-act="${act}"]:not(:disabled), h1`)
+            ?.focus();
+          return say(
+            act === "undo" ? "Undid the last edit." : "Redid the edit.",
+          );
+        }
+        if (act === "playtest") {
+          facts.playtest = !facts.playtest;
+          return render('[data-act="playtest"]');
+        }
+        if (act === "discard") {
+          facts.pending = undefined;
+          render("h1");
+          return say(
+            "Discarded the edit. The last applied values count again.",
+          );
+        }
+        say("Not part of this slice.");
+      });
+      $("sizes").innerHTML = Object.keys(sizes)
+        .map(
+          (key) =>
+            `<button type="button" data-size="${key}">${key.replace("x", "×")}</button>`,
+        )
+        .join("");
+      $("sizes").onclick = ({ target }) => {
+        if (!target.dataset.size) return;
+        size = target.dataset.size;
+        render();
+      };
+      $("case").onchange = ({ target }) => {
+        id = target.value;
+        load();
+        render();
+        say(cases[id][0]);
+      };
+      $("slim").onchange = $("grey").onchange = () => render();
+      $("owners").onchange = ({ target }) =>
+        frame.classList.toggle("owners", target.checked);
+      load();
+      render();
+    </script>
+  </body>
+</html>
