@@ -124,6 +124,11 @@
   color: var(--color-secondary);
   font-size: var(--text-label);
   line-height: 17px;
+  list-style: disc;
+}
+
+.studio-feasibility-toggle[aria-expanded="true"] svg {
+  transform: rotate(180deg);
 }
 
 .studio-preview .studio-mix-feasibility .studio-feasibility-caveat {
@@ -223,6 +228,11 @@
 
 .studio-payout-titles {
   display: grid;
+}
+
+.studio-payout-panel-head:where(:has(.studio-payout-titles)) {
+  row-gap: 4px;
+  padding-block: 8px;
 }
 
 .studio-preview .studio-payout-mix .studio-feature-link {
@@ -704,13 +714,35 @@
     .studio-payout-inspector
     .studio-payout-lock-control
     .ui-toggle {
+    width: var(--control-height-phone);
     height: var(--control-height-phone);
-    padding-block: 9px;
-    background-clip: content-box;
+    background: none;
+  }
+
+  .studio-payout-inspector .studio-payout-lock-control .ui-toggle::after {
+    content: "";
+    position: absolute;
+    inset: 12px 4px;
+    border-radius: var(--radius-pill);
+    background: var(--color-line-strong);
   }
 
   .studio-payout-inspector .studio-payout-lock-control .ui-toggle::before {
-    inset-block: 11px;
+    z-index: 1;
+    inset: 14px auto 14px 6px;
+  }
+
+  .studio-payout-inspector
+    .studio-payout-lock-control
+    .ui-toggle[aria-checked="true"]::after {
+    background: var(--color-secondary);
+  }
+
+  .studio-payout-inspector
+    .studio-payout-lock-control
+    .ui-toggle[aria-checked="true"]::before {
+    right: 6px;
+    left: auto;
   }
 
   .studio-payout-panel-head > .ui-chip {
