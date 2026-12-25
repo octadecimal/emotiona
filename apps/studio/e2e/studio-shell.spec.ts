@@ -1327,7 +1327,7 @@ test("fits the Tour button in both top bars with a long game name", async ({
       name: "Inspector",
       exact: true,
     });
-    if (width === 641 && (await reopen.isVisible())) await reopen.click();
+    if (width === 641) await reopen.click();
     await expect(tour).toBeInViewport({ ratio: 1 });
     await expect(tour.locator("span")).toBeVisible({ visible: width >= 1100 });
     expect(await fits(), `top bar at ${width}px`).toBe(true);
