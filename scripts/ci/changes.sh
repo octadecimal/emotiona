@@ -104,6 +104,26 @@ classify_changes() {
   fi
 }
 
+# Prints whether the paths that differ between a commit and HEAD can affect Mechanaria.
+# It leaves out only what Mechanaria never reads, so an unknown path counts.
+mechanaria_changes() {
+  local diff_status=0
+  git diff --quiet --no-renames "$1" HEAD -- . \
+    ':(exclude,glob)*.md' \
+    ':(exclude,glob)docs/**' \
+    ':(exclude,glob)apps/emotiona/**' \
+    ':(exclude,glob)libs/emotiona/**' \
+    ':(exclude,glob)deploy/**' \
+    ':(exclude,glob)scripts/release/**' \
+    ':(exclude,glob)Cargo.*' \
+    ':(exclude,glob)rust-toolchain.toml' || diff_status=$?
+  case "$diff_status" in
+    0) echo false ;;
+    1) echo true ;;
+    *) echo "Unable to list changes for Mechanaria (git diff status $diff_status)." >&2; return "$diff_status" ;;
+  esac
+}
+
 # Succeeds only when this push to main may skip the Rust checks: HEAD is the pushed
 # commit, the reference is an ancestor of it that passed CI on main, something
 # differs from it, and none of that affects Rust. Returns failure for every doubt,
@@ -228,6 +248,13 @@ elif [[ -n "$live_sha" ]] && rust_matches_passing_release "$live_sha"; then
   rust_changed=false
   rust_reference="$live_sha"
 fi
+mechanaria_changed=true
+if [[ "$docs_only" == true ]]; then
+  mechanaria_changed=false
+elif [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+  mechanaria_changed=$(mechanaria_changes "$base_sha")
+fi
+printf 'mechanaria_changed=%s\n' "$mechanaria_changed" >> "$GITHUB_OUTPUT"
 printf 'base_sha=%s\ndocs_only=%s\nrust_changed=%s\ndeploy_changed=%s\nrelease_changed=%s\nrust_reference=%s\nversion_state=%s\npackages_changed=%s\n' \
   "$base_sha" "$docs_only" "$rust_changed" "$deploy_changed" "$release_changed" "$rust_reference" \
   "$version_state" "$packages_changed" >> "$GITHUB_OUTPUT"

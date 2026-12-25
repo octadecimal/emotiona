@@ -41,6 +41,11 @@ it("uses a system by the system's own path", () => {
 });
 `,
   );
+  // The layout check must leave another product's projects alone.
+  workspace.write(
+    "apps/emotiona/studio/project.json",
+    '{ "name": "emotiona-studio", "tags": ["product:emotiona"], "targets": { "test": {} } }',
+  );
   projects = workspace.projects();
 }, 120_000);
 
@@ -80,6 +85,32 @@ describe("the command", () => {
     },
     180_000,
   );
+
+  it("makes libraries that a change to the tools checks again", () => {
+    const nx = join(workspace.root, "node_modules/nx/dist/bin/nx.js");
+    const affected = (file: string) =>
+      (
+        JSON.parse(
+          workspace.run(nx, [
+            "show",
+            "projects",
+            "--json",
+            "--affected",
+            `--files=${file}`,
+          ]),
+        ) as string[]
+      ).sort();
+    expect(affected("libs/mechanaria/tools/src/eslint.ts")).toEqual(
+      [
+        "mechanaria-tools",
+        "mechanaria-engine-core",
+        ...made.map(({ name }) => name),
+      ].sort(),
+    );
+    expect(affected("apps/emotiona/studio/main.ts")).toEqual([
+      "emotiona-studio",
+    ]);
+  }, 60_000);
 
   it("refuses a name that has no place, and a library that exists", async () => {
     const { root } = workspace;

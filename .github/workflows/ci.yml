@@ -26,6 +26,8 @@ jobs:
       rust_changed: ${{ steps.changes.outputs.rust_changed }}
       deploy_changed: ${{ steps.changes.outputs.deploy_changed }}
       release_changed: ${{ steps.changes.outputs.release_changed }}
+      mechanaria_changed: ${{ steps.changes.outputs.mechanaria_changed }}
+      base_sha: ${{ steps.changes.outputs.base_sha }}
       # The live release whose Rust checks stand in for this push's, when skipped.
       rust_reference: ${{ steps.changes.outputs.rust_reference }}
       # off, counted or uncounted: whether this commit gets a version and a release.
@@ -153,6 +155,34 @@ jobs:
           bash deploy/ci/test-deploy.sh production
           bash deploy/ci/test-deploy.sh dev
           bash deploy/ci/test-promote.sh
+
+  # Checks the Mechanaria libraries and apps that a change affects.
+  mechanaria:
+    needs: hygiene
+    if: needs.hygiene.outputs.mechanaria_changed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          # Nx compares this commit with the base.
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+      - name: Install Corepack
+        run: npm install --global corepack@0.35.0
+      - name: Install dependencies
+        run: corepack pnpm install --frozen-lockfile
+      - name: Check the layout of every library
+        run: corepack pnpm exec nx run mechanaria-tools:layout
+      - name: Check and build the affected projects
+        env:
+          NX_BASE: ${{ needs.hygiene.outputs.base_sha }}
+          NX_HEAD: ${{ github.sha }}
+        run: corepack pnpm exec nx affected --exclude='*,!tag:product:mechanaria' --targets=format,lint,typecheck,test,build
 
   workspace:
     needs: hygiene
@@ -345,7 +375,7 @@ jobs:
           if-no-files-found: ignore
 
   check:
-    needs: [hygiene, deploy_checks, workspace, workspace_trusted, browser_api, browser, release, release_studio_preview]
+    needs: [hygiene, deploy_checks, mechanaria, workspace, workspace_trusted, browser_api, browser, release, release_studio_preview]
     if: always()
     runs-on: ubuntu-latest
     permissions:
@@ -381,6 +411,12 @@ jobs:
           RELEASE: ${{ needs.release.result }}
           RELEASE_STUDIO_PREVIEW: ${{ needs.release_studio_preview.result }}
         run: node scripts/ci/check.mjs jobs "$DOCS_ONLY" "$WORKSPACE_PATH" "$HYGIENE" "$WORKSPACE" "$TRUSTED_WORKSPACE" "$BROWSER" "$DEPLOY_CHECKS" "$BROWSER_API" "$RELEASE" "$RELEASE_STUDIO_PREVIEW" "$RUST_CHANGED" "$DEPLOY_CHANGED" "$RELEASE_CHANGED" "$GITHUB_EVENT_NAME" "$RUST_REFERENCE" "$VERSION_STATE"
+      - name: Require the mechanaria job when the change needs it
+        env:
+          DOCS_ONLY: ${{ needs.hygiene.outputs.docs_only }}
+          MECHANARIA_CHANGED: ${{ needs.hygiene.outputs.mechanaria_changed }}
+          MECHANARIA: ${{ needs.mechanaria.result }}
+        run: node scripts/ci/check.mjs mechanaria "$DOCS_ONLY" "$GITHUB_EVENT_NAME" "$MECHANARIA_CHANGED" "$MECHANARIA"
       - name: Require all individual browser jobs
         if: needs.hygiene.outputs.docs_only == 'false'
         shell: bash

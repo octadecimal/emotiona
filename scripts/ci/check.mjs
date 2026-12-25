@@ -86,6 +86,16 @@ export function checkJobs(
   }
 }
 
+// The mechanaria job runs exactly when hygiene says so. Every push that is not only
+// documents must run it.
+export function checkMechanaria(docsOnly, eventName, changed, result) {
+  const validFlag = docsOnly === 'true' ? changed === 'false'
+    : docsOnly === 'false' && (changed === 'true' || changed === 'false' && eventName === 'pull_request');
+  if (!validFlag || result !== (changed === 'true' ? 'success' : 'skipped')) {
+    throw new Error(`The mechanaria job did not complete as expected (event_name=${eventName}, docs_only=${docsOnly}, mechanaria_changed=${changed}, mechanaria=${result}).`);
+  }
+}
+
 // The browser job in .github/workflows/ci.yml uses the same count.
 // check.test.mjs fails when they differ.
 export const browserShards = 6;
@@ -189,6 +199,8 @@ if (import.meta.main) {
       throw new Error(`The hygiene job reported version state "${reportedState}", but this commit is ${versionState}.`);
     }
     checkJobs(...args, skipsRustOnPush && confirmRustSkip(rustReference), versionState);
+  } else if (command === 'mechanaria' && args.length === 4) {
+    checkMechanaria(...args);
   } else if (command === 'shard-jobs') {
     checkShardJobs(JSON.parse(readFileSync(0, 'utf8')).flatMap((page) => page.jobs));
   } else if (command === 'browser' && args.length > 0) {
@@ -198,6 +210,6 @@ if (import.meta.main) {
     }
     console.log('Desktop and narrow-phone test IDs match the unsharded inventory.');
   } else {
-    throw new Error('Use check.mjs workspace DOCS_ONLY, jobs DOCS_ONLY PATH HYGIENE WORKSPACE TRUSTED_WORKSPACE BROWSER DEPLOY_CHECKS BROWSER_API RELEASE RELEASE_STUDIO_PREVIEW RUST_CHANGED DEPLOY_CHANGED RELEASE_CHANGED EVENT_NAME RUST_REFERENCE VERSION_STATE, shard-jobs, or browser INVENTORY and one manifest for each shard in order');
+    throw new Error('Use check.mjs workspace DOCS_ONLY, jobs DOCS_ONLY PATH HYGIENE WORKSPACE TRUSTED_WORKSPACE BROWSER DEPLOY_CHECKS BROWSER_API RELEASE RELEASE_STUDIO_PREVIEW RUST_CHANGED DEPLOY_CHANGED RELEASE_CHANGED EVENT_NAME RUST_REFERENCE VERSION_STATE, mechanaria DOCS_ONLY EVENT_NAME MECHANARIA_CHANGED MECHANARIA, shard-jobs, or browser INVENTORY and one manifest for each shard in order');
   }
 }

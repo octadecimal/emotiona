@@ -684,7 +684,7 @@ test('a push to main skips Rust only when nothing but listed paths differ from a
   };
   const everything = {
     docs_only: 'false', rust_changed: 'true', deploy_changed: 'true', release_changed: 'true', rust_reference: '',
-    version_state: 'off', packages_changed: 'false',
+    version_state: 'off', packages_changed: 'false', mechanaria_changed: 'true',
   };
   const skipsRust = (reference) => ({ ...everything, rust_changed: 'false', rust_reference: reference });
   const confirm = (reference, env) => start(bash, [script, 'confirm-rust-skip', reference], env);
@@ -1021,6 +1021,83 @@ printf '{"status":"ok","release":"${live}"}'\n`);
     assert.equal(unknown.output, 'ok=true\n', 'with no marker and no live release, only the server can refuse an older one');
     assert.match(unknown.log, /No earlier activation found in the recent runs/);
     assert.match(unknown.warnings, /::warning::Cannot read the release from/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('the mechanaria job runs for what Mechanaria reads, and not for what only Emotiona does', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ci-changes-mechanaria-'));
+  const repo = join(dir, 'repo');
+  const git = (...args) => execFileSync('git', args, { cwd: repo, encoding: 'utf8' }).trim();
+  const commit = (...paths) => {
+    for (const path of paths) {
+      mkdirSync(dirname(join(repo, path)), { recursive: true });
+      writeFileSync(join(repo, path), `${paths.length} changed\n`);
+    }
+    git('add', '-A');
+    git('commit', '-qm', 'test: change');
+    return git('rev-parse', 'HEAD');
+  };
+  const flag = (event, base, head) => {
+    const output = join(dir, 'output');
+    writeFileSync(output, '');
+    const result = spawnSync(bash, [script], { cwd: repo, encoding: 'utf8', env: {
+      ...process.env, GITHUB_EVENT_NAME: event, BASE_SHA: base, PR_HEAD_SHA: head, DEPLOY_ENABLED: '',
+      GITHUB_SHA: git('rev-parse', 'HEAD'), GITHUB_OUTPUT: output.replaceAll('\\', '/'),
+    } });
+    assert.equal(result.status, 0, result.stderr);
+    return parseOutputs(readFileSync(output, 'utf8')).mechanaria_changed;
+  };
+  try {
+    mkdirSync(repo);
+    git('init', '-q', '-b', 'main');
+    git('config', 'user.email', 'test@example.com');
+    git('config', 'user.name', 'Test');
+    git('config', 'core.autocrlf', 'false');
+    const base = commit('README.md', 'libs/mechanaria/moving.ts');
+    const pull = (change) => {
+      git('checkout', '-qB', 'pr', base);
+      const head = change();
+      git('checkout', '-qB', 'merged', base);
+      git('merge', '--no-ff', '-qm', 'merge', 'pr');
+      return flag('pull_request', base, head);
+    };
+    for (const paths of [
+      ['libs/mechanaria/engine/core/src/contract/index.ts'],
+      ['apps/mechanaria/client/src/main.ts'],
+      ['libs/mechanaria/tools/src/eslint.ts'],
+      ['libs/mechanaria/modules/reels/frontend/package.json', 'pnpm-lock.yaml'],
+      ['libs/shared/emotiona-consumer/src/index.ts'],
+      ['apps/emotiona/studio/src/main.tsx', 'libs/mechanaria/tools/src/eslint.ts'],
+      ['pnpm-lock.yaml'], ['package.json'], ['nx.json'], ['.nvmrc'], ['new-area/file.txt'],
+      ['scripts/ci/changes.sh'], ['.github/workflows/ci.yml'],
+    ]) {
+      assert.equal(pull(() => commit(...paths)), 'true', paths.join(', '));
+    }
+    for (const paths of [
+      ['apps/emotiona/studio/src/main.tsx'], ['apps/emotiona/api/src/lib.rs'], ['libs/emotiona/core/src/lib.rs'],
+      ['deploy/vps/install.sh'], ['scripts/release/build.sh'], ['Cargo.toml', 'Cargo.lock'], ['rust-toolchain.toml'],
+      ['docs/emotiona/reel-strips/v3/base.json'],
+      ['libs/mechanaria/AGENTS.md', 'docs/plans/mechanaria-engine.md'],
+    ]) {
+      assert.equal(pull(() => commit(...paths)), 'false', paths.join(', '));
+    }
+    // A file that leaves Mechanaria still changes it.
+    assert.equal(pull(() => {
+      mkdirSync(join(repo, 'apps/emotiona'), { recursive: true });
+      git('mv', 'libs/mechanaria/moving.ts', 'apps/emotiona/moving.ts');
+      git('commit', '-qm', 'test: move');
+      return git('rev-parse', 'HEAD');
+    }), 'true');
+
+    git('checkout', '-q', 'main');
+    commit('apps/emotiona/studio/src/main.tsx');
+    assert.equal(flag('push', base, ''), 'true');
+    assert.equal(flag('workflow_dispatch', base, ''), 'true');
+    const code = git('rev-parse', 'HEAD');
+    commit('docs/guide.md');
+    assert.equal(flag('push', code, ''), 'false');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

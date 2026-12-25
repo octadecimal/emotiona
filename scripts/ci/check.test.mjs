@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { browserShards, checkBrowser, checkJobs, checkShardJobs, selectWorkspace, skipExceptions } from './check.mjs';
+import { browserShards, checkBrowser, checkJobs, checkMechanaria, checkShardJobs, selectWorkspace, skipExceptions } from './check.mjs';
 
 test('only configured protected main pushes in Emotiona select the trusted workspace', () => {
   const trusted = {
@@ -345,4 +345,35 @@ test('browser guard rejects incomplete, duplicate, empty, skipped or failed shar
   for (const shards of [complete.slice(0, -1), [...complete, [setup]]]) {
     assert.throws(() => checkBrowser(inventory, ...shards), /Expected \d browser shards/);
   }
+});
+
+test('required check wants the mechanaria job exactly when the change needs it', () => {
+  checkMechanaria('false', 'pull_request', 'true', 'success');
+  checkMechanaria('false', 'pull_request', 'false', 'skipped');
+  checkMechanaria('false', 'push', 'true', 'success');
+  checkMechanaria('true', 'pull_request', 'false', 'skipped');
+  checkMechanaria('true', 'push', 'false', 'skipped');
+  for (const args of [
+    ...['failure', 'cancelled', 'skipped', '', undefined].map((result) => ['false', 'pull_request', 'true', result]),
+    ['false', 'pull_request', 'false', 'success'],
+    ['false', 'pull_request', 'false', 'failure'],
+    ['false', 'pull_request', '', 'skipped'],
+    ['false', 'pull_request', undefined, 'skipped'],
+    ['false', 'push', 'false', 'skipped'],
+    ['true', 'pull_request', 'true', 'success'],
+    ['', 'pull_request', 'false', 'skipped'],
+  ]) {
+    assert.throws(() => checkMechanaria(...args), /mechanaria job did not complete/, args.join(', '));
+  }
+});
+
+test('ci.yml runs the mechanaria job from its flag, and check reads its result', () => {
+  const workflow = readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  const job = /^  mechanaria:\n([\s\S]*?)(?=^  [a-z_]+:\n)/m.exec(workflow)?.[1] ?? '';
+  assert.match(job, /^    if: needs\.hygiene\.outputs\.mechanaria_changed == 'true'$/m);
+  assert.match(job, /nx run mechanaria-tools:layout$/m);
+  const check = /^  check:\n([\s\S]*?)(?=^  [a-z_]+:\n|^  # )/m.exec(workflow)?.[1] ?? '';
+  assert.match(check, /^    needs: \[.*\bmechanaria\b.*\]$/m);
+  assert.match(check, /^          MECHANARIA: \$\{\{ needs\.mechanaria\.result \}\}$/m);
+  assert.match(check, /check\.mjs mechanaria "\$DOCS_ONLY" "\$GITHUB_EVENT_NAME" "\$MECHANARIA_CHANGED" "\$MECHANARIA"$/m);
 });
