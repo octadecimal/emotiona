@@ -707,7 +707,6 @@ function AddMember({
           <Field
             ref={username}
             id="member-username"
-
             autoComplete="off"
             autoCapitalize="none"
             spellCheck={false}
@@ -723,7 +722,6 @@ function AddMember({
           <Field
             ref={password}
             id="member-password"
-
             type="password"
             autoComplete="new-password"
             aria-invalid={passwordError}
@@ -1053,7 +1051,6 @@ function ResetDialog({
               <Field
                 ref={password}
                 id="reset-password"
-
                 type="password"
                 autoComplete="new-password"
                 aria-invalid={invalid}

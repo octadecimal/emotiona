@@ -543,7 +543,6 @@ function Experiences({
         <div className="breakdown-more">
           <Button
             type="button"
-
             onClick={() => setLimit((n) => n + 8)}
           >
             Show more experiences

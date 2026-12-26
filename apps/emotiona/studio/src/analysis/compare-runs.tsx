@@ -808,7 +808,6 @@ export function CompareRuns({
           </label>
           <SelectField
             id="analyze-other-run"
-
             aria-label="Other run"
             aria-describedby={describedBy}
             value={otherId}

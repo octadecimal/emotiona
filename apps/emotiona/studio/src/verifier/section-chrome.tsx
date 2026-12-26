@@ -63,7 +63,6 @@ export function SectionSheet({
             type="button"
             className="verifier-sheet-close"
             label="Close details"
-
             onClick={onClose}
           >
             <CloseIcon />
@@ -120,7 +119,6 @@ export function SectionInspector<T extends string>({
           type="button"
           className="verifier-insp-close"
           label="Hide panel"
-
           onClick={chrome.closeInspector}
         >
           <CloseIcon />

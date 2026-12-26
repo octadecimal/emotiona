@@ -467,7 +467,6 @@ export function RoundReplay({
             type="button"
             variant="secondary"
             label="Choose a round"
-
             onClick={(event) => sheet.open("round", event.currentTarget)}
           >
             <ToolsIcon />
@@ -585,7 +584,6 @@ export function RoundReplay({
                 type="button"
                 variant="secondary"
                 label="Restart"
-
                 title="Restart"
                 onClick={() => {
                   controllerRef.current?.pause();
@@ -599,7 +597,6 @@ export function RoundReplay({
                 type="button"
                 variant="secondary"
                 label="Step Back"
-
                 title="Step back"
                 onClick={() => controllerRef.current?.stepBackward()}
                 disabled={playerState.atStart}
@@ -632,7 +629,6 @@ export function RoundReplay({
                 type="button"
                 variant="secondary"
                 label="Step Forward"
-
                 title="Step forward"
                 onClick={() => controllerRef.current?.stepForward()}
                 disabled={playerState.atEnd}

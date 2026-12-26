@@ -491,7 +491,6 @@ export const PlaytestTelemetryRail = memo(function PlaytestTelemetryRail({
           <IconButton
             type="button"
             label="Close Session"
-
             onClick={shell.closeInspector}
           >
             <CloseIcon />

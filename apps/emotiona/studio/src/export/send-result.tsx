@@ -28,7 +28,6 @@ function Copy({
           </p>
           <TextAreaField
             ref={field}
-
             readOnly
             aria-label={fieldLabel}
             rows={text.split("\n").length}

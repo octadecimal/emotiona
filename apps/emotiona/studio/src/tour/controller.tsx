@@ -482,7 +482,6 @@ function TourCard({
               autoPlayActive ? "Pause tour autoplay" : "Resume tour autoplay"
             }
             aria-pressed={autoPlayActive}
-
             onClick={onToggleAutoPlay}
           >
             <svg

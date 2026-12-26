@@ -710,7 +710,6 @@ export function RoundReplay({
                   type="button"
                   className="studio-export-inspect-btn"
                   label="Inspect event"
-
                   onClick={() => onInspectEvent(safeIndex)}
                 >
                   <span aria-hidden="true">›</span>
@@ -722,7 +721,6 @@ export function RoundReplay({
                   variant="secondary"
                   className="studio-export-restart"
                   label="Restart"
-
                   title="Restart"
                   data-tour="export-replay-restart"
                   disabled={safeIndex === 0}

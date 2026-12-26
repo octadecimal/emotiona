@@ -91,7 +91,6 @@ function RunPicker({ disabled = false }: { disabled?: boolean }) {
       <label htmlFor={label}>Run</label>
       <SelectField
         id={label}
-
         value={current?.id ?? ""}
         disabled={
           disabled || selection.settled === false || pending || !options.length

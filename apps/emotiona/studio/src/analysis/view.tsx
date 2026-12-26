@@ -1153,7 +1153,6 @@ function ExactPayoutsTable({
                           className="result-range-disclosure"
                           label={`${expanded ? "Collapse" : "Expand"} exact payouts in ${label}`}
                           aria-expanded={expanded}
-
                           onClick={() =>
                             setPhoneExpanded(expanded ? null : index)
                           }
@@ -1423,7 +1422,6 @@ function RangeInspectorBody({
                           <IconButton
                             type="button"
                             label={`Replay #${ordinal}`}
-
                             onClick={() => setReplay(ordinal)}
                           >
                             <PlaytestIcon />

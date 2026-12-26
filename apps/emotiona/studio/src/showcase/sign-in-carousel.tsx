@@ -754,7 +754,6 @@ export function SignInCarousel({ cycleMs }: SignInCarouselProps) {
             variant="secondary"
             className="car-pause"
             label={stopped ? "Play carousel" : "Pause carousel"}
-
             aria-describedby={reducedMotion ? reducedReasonId : undefined}
             disabled={reducedMotion}
             title={

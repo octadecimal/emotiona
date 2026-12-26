@@ -15,7 +15,6 @@ export function analyzeSecondaryAction(
           type="button"
           variant="secondary"
           label={action.label}
-
           disabled={disabled || action.disabled}
           onClick={action.onClick}
         >

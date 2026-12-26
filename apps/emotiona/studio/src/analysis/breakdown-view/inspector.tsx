@@ -762,7 +762,6 @@ function ExperienceSeeds({
         {item.events.length > limit && (
           <Button
             type="button"
-
             onClick={() => setLimit((n) => n + 8)}
           >
             Show more seeds

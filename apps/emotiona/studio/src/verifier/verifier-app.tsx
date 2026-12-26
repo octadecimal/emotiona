@@ -567,7 +567,6 @@ export function VerifierApp() {
                 <div className="verifier-shead-actions">
                   <Button
                     type="button"
-
                     onClick={handleClear}
                   >
                     Clear

@@ -738,7 +738,6 @@ function RunEvidence({
                 type="button"
                 variant="secondary"
                 label="Package settings"
-
                 disabled={disabled}
                 onClick={() => {
                   setInspectorTab("Package");
