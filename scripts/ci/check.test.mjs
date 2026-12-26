@@ -217,6 +217,10 @@ test('ci.yml runs each job of the route when the route says so, and check waits 
   assert.match(jobBlock('hygiene'), /^      route: \$\{\{ steps\.route\.outputs\.route \}\}$/m);
   assert.equal(workflow.match(/route\.mjs decide/g).length, 1);
 
+  // Without Nx, each job selects its projects by one product tag, so two tags cannot share a job.
+  for (const tag of Object.keys(productJobs)) assert.match(tag, /^product:/);
+  assert.equal(new Set(Object.values(productJobs)).size, Object.keys(productJobs).length);
+
   // Every job for projects checks the ones that the route names for it.
   for (const job of [...Object.values(productJobs), otherProjectsJob]) {
     assert.ok(Object.hasOwn(jobPurposes, job), job);
