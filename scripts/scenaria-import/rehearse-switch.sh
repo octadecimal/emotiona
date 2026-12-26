@@ -15,6 +15,11 @@ step() { printf '\n== %s\n' "$*"; }
 trap 'status=$?; ((status == 0)) || sudo journalctl --no-pager -n 60 -u scenaria-dev-api -u ssh; exit $status' EXIT
 
 runbook() { python3 -B "$tools/rehearse_switch.py" runbook "$new/release/switch-to-slotbench.md" "$1" > "$work/$1.sh"; bash -euo pipefail "$work/$1.sh"; }
+installed() { # old or new
+  local folder=$new
+  [[ $1 == new ]] || folder=$old
+  sudo cmp "$folder/release/activate.py" /usr/local/lib/scenaria-dev/activate
+}
 healthy() {
   local answer
   answer=$(curl -fsS --max-time 5 http://127.0.0.1:3190/healthz)
@@ -86,19 +91,89 @@ runbook add-key
 key_works "$work/one"
 key_works "$work/two"
 
+step 'Undo A.3 and do it again'
+runbook remove-key
+key_works "$work/one"
+if key_works "$work/two" > /dev/null; then echo 'the new key still works' >&2; exit 1; fi
+runbook add-key
+key_works "$work/two"
+
 step 'B.2: install the new receiver'
 refuses "$new/release" "$new_archive" "$work/two" 21
 healthy "$old_sha"
 sudo install -m 0600 "$new/release/activate.py" /root/scenaria-switch/activate.py
 runbook install-receiver
-sudo cmp "$new/release/activate.py" /usr/local/lib/scenaria-dev/activate
+installed new
 healthy "$old_sha"
+
+step 'Undo B.2 before any deploy, and do it again'
+runbook restore-receiver
+installed old
+deploy "$old/release" "$old_archive" "$work/one" 11 > "$work/again"
+grep -F 'Already active' "$work/again"
+runbook install-receiver
+installed new
 
 step 'A first release from here that does not start: the server returns to the old one by itself'
 python3 -B "$tools/rehearse_switch.py" change "$new_archive" "$work/broken.zip" "$(printf 'b%.0s' {1..40})" 1 broken
 refuses "$new/release" "$work/broken.zip" "$work/two" 22
 healthy "$old_sha"
 [[ $(sudo ls "$root/releases" | wc -l) == 1 ]]
+
+step 'The undo starts while the first deploy from here is finishing: it waits, and changes nothing'
+fragile=$(printf 'f%.0s' {1..40})
+python3 -B "$tools/rehearse_switch.py" change "$new_archive" "$work/fragile.zip" "$fragile" -1 fragile
+deploy "$new/release" "$work/fragile.zip" "$work/two" 30 > "$work/race" 2>&1 &
+race=$!
+for ((attempt = 0; attempt < 200; attempt++)); do
+  sudo flock --nonblock "$root/.activate.lock" true || break
+  sleep 0.05
+done
+((attempt < 200)) || { echo 'the deploy never held the lock' >&2; exit 1; }
+kill -0 "$race"
+if runbook restore-receiver 2> "$work/undo"; then echo 'the undo went ahead' >&2; exit 1; fi
+cat "$work/undo"
+grep -F 'The live release is from octadecimal/slotbench. Nothing changed.' "$work/undo" > /dev/null
+wait "$race"
+cat "$work/race"
+installed new
+healthy "$fragile"
+
+step 'That release crashes until systemd gives up, and strange entries lie in releases/'
+sudo -u scenaria-dev-api touch /var/lib/scenaria-dev/crash
+sudo systemctl kill --signal=KILL scenaria-dev-api.service
+gave_up() { sudo journalctl --no-pager -u scenaria-dev-api.service | grep -qi 'start request repeated too quickly'; }
+for ((attempt = 0; attempt < 60; attempt++)); do
+  if gave_up; then break; fi
+  # Visitors keep coming, which wakes the socket.
+  curl -fs --max-time 1 http://127.0.0.1:3190/healthz > /dev/null || true
+  sleep 0.5
+done
+gave_up
+systemctl show scenaria-dev-api.service scenaria-dev-api.socket --property=Id,ActiveState,Result
+if sudo systemctl restart scenaria-dev-api.service 2> "$work/restart"; then
+  echo 'systemd still starts it, so this rehearses nothing' >&2
+  exit 1
+fi
+sudo mkdir "$root/releases/stray"
+printf 'x\n' | sudo tee "$root/releases/notes.txt" > /dev/null
+# Looks like an old release, but the receiver did not make it.
+sudo mkdir "$root/releases/9-$(printf 'e%.0s' {1..40})-9-$(printf 'e%.0s' {1..64})"
+runbook point-back
+healthy "$old_sha"
+[[ -d $root/releases/stray && -f $root/releases/notes.txt ]]
+# A second run does no harm.
+runbook point-back
+healthy "$old_sha"
+
+step 'From there, the old repository can deploy again'
+runbook restore-receiver
+installed old
+deploy "$old/release" "$old_archive" "$work/one" 11 > "$work/again"
+grep -F 'Already active' "$work/again"
+runbook install-receiver
+installed new
+sudo rm /var/lib/scenaria-dev/crash
 
 step 'The first release from here'
 deploy "$new/release" "$new_archive" "$work/two" 23
@@ -124,9 +199,17 @@ deploy "$new/release" "$work/later.zip" "$work/two" 25
 healthy "$later"
 [[ $(systemctl cat scenaria-dev-api.service | sha256sum) == "$unit_before" ]]
 
-step 'Undo B.2 and A.3'
-runbook restore-receiver
-sudo cmp "$old/release/activate.py" /usr/local/lib/scenaria-dev/activate
+step 'After another deploy the old release is gone, and both ways back refuse without a change'
+last=$(printf 'd%.0s' {1..40})
+python3 -B "$tools/rehearse_switch.py" change "$new_archive" "$work/last.zip" "$last" 3
+deploy "$new/release" "$work/last.zip" "$work/two" 26
+if runbook restore-receiver 2> "$work/undo"; then echo 'the undo went ahead' >&2; exit 1; fi
+installed new
+if runbook point-back 2> "$work/undo"; then echo 'pointed back to nothing' >&2; exit 1; fi
+tail -n 1 "$work/undo"
+healthy "$last"
+
+step 'Take the new key out'
 runbook remove-key
 key_works "$work/one"
 if key_works "$work/two"; then echo 'the new key still works' >&2; exit 1; fi

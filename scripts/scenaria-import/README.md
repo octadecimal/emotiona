@@ -25,11 +25,15 @@ It stops when:
 In the move's worktree, with everything committed:
 
 ```sh
-git fetch origin
 bash <this folder>/refresh.sh <Scenaria clone> <commit>
 ```
 
-[`refresh.sh`](refresh.sh) imports the commit on the newest `main`, puts the hand edits on top of it, and makes the lockfile again as the last commit. It stops when a file that is merged by hand has changed. Carry the change over, then run it again with `--confirm <file>`. After a conflict in a hand edit, finish the rebase and run [`lockfile.sh`](lockfile.sh), which also checks that no other product's entry in the lockfile changed. The old branch stays as `<branch>-before`.
+[`refresh.sh`](refresh.sh) fetches both repositories, imports the commit on the newest `main`, puts the hand edits on top of it, and makes the lockfile again as the last commit. The hand edits are ordinary commits, and a new one may lie on top of the lockfile's.
+
+- **A file that is merged by hand changed:** it stops before it changes anything. Carry the change over in a commit of its own, then run it again with `--confirm <file>`.
+- **A conflict in a hand edit, or a failure while it makes the lockfile:** it prints two commands. `refresh.sh --continue` goes on after you fixed the cause. `refresh.sh --abort` puts the branch back as it was.
+
+[`lockfile.sh`](lockfile.sh) also checks that no other product's entry in the lockfile changed. The old branch stays as `<branch>-before`.
 
 Then set `SOURCE` in [the workflow](../../.github/workflows/scenaria-import.yml) to the commit, push the move, and push this branch after it.
 
@@ -64,7 +68,7 @@ It checks that the carried branch changes the same paths with the same modes and
 
 [The workflow](../../.github/workflows/scenaria-import.yml) shows each command. On every push to this branch it builds the old commit twice, builds and packages the branch of the move with its own scripts, and compares. Each difference needs its reason in [`explained.json`](explained.json). It also checks that the move's first commit is exactly what the script makes.
 
-Its last job, [`rehearse-switch.sh`](rehearse-switch.sh), installs the old release on a disposable server, runs the commands of the owner's runbook, and goes through the switch, a release that does not start, and each way back.
+Its last job, [`rehearse-switch.sh`](rehearse-switch.sh), installs the old release on a disposable server, runs the commands of the owner's runbook, and goes through the switch and each way back. On the way, a release does not start, another crashes until systemd gives up, and the undo starts while a deploy is finishing.
 
 ## List unmerged work
 

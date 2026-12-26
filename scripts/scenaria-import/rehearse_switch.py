@@ -2,9 +2,10 @@
 
   runbook <file> <name>                   Prints the commands that follow `<!-- rehearsed: <name> -->`.
   request <archive>                       Prints the values that deploy.sh needs, as shell assignments.
-  change <archive> <new archive> <sha> <orders to add> [broken]
+  change <archive> <new archive> <sha> <orders to add> [broken | fragile]
                                           Copies a release under another commit and a higher order.
-                                          A broken one stops while it starts.
+                                          A broken one stops while it starts. A fragile one starts,
+                                          until the file /var/lib/scenaria-dev/crash exists.
 """
 import hashlib
 import json
@@ -35,6 +36,11 @@ elif command == "change":
         changed = {"REVISION": sha + "\n", "PROVENANCE.json": json.dumps(provenance)}
         if rest == ["broken"]:
             changed[server] = "throw new Error('Broken on purpose');\n"
+        if rest == ["fragile"]:
+            changed["dist/node/apps/hosted/dev/server.js"] = (
+                "import { existsSync } from 'node:fs';\n"
+                "if (existsSync('/var/lib/scenaria-dev/crash')) throw new Error('Crashed on purpose');\n"
+                "await import('../../../apps/scenaria/hosted/dev/server.js');\n")
         assert set(changed) <= set(old.namelist())
         for entry in old.infolist():
             new.writestr(entry, changed.get(entry.filename) or old.read(entry))
