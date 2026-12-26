@@ -1,0 +1,17 @@
+{
+  "$schema": "../../../engine/core/schemas/assets.schema.json",
+  "images": {
+    "table-1": { "levels": [{ "file": "images/table.png" }] },
+    "reel-frame-1": { "levels": [{ "file": "images/reel-frame.png" }] },
+    "spin-1": { "levels": [{ "file": "images/spin.png" }] },
+    "spin-mask": { "levels": [{ "file": "images/spin-mask.png" }] },
+    "arrow-1": { "levels": [{ "file": "images/arrow.png" }] },
+    "arrow-mask": { "levels": [{ "file": "images/arrow-mask.png" }] },
+    "plate-1": { "levels": [{ "file": "images/plate.png" }] },
+    "plate-mask": { "levels": [{ "file": "images/plate-mask.png" }] },
+    "label-slot-1": { "levels": [{ "file": "images/clear.png" }] },
+    "outline-slot-1": { "levels": [{ "file": "images/clear.png" }] },
+    "clear-mask": { "levels": [{ "file": "images/clear.png" }] }
+  },
+  "sounds": {}
+}
