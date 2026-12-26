@@ -2,7 +2,7 @@
   "name": "mechanaria-win-highlight-frontend",
   "version": "0.1.0",
   "title": "Win highlight",
-  "about": "Marks the cells of a win.",
+  "about": "Marks the cells of a win for a time.",
   "settings": {
     "time": {
       "type": "number",
@@ -14,6 +14,7 @@
   },
   "triggers": {
     "mark": {
+      "about": "Marks these cells and no others. The mark is gone when it finishes.",
       "with": {
         "positions": {
           "type": "data",
@@ -23,6 +24,7 @@
       "finishes": "marked"
     },
     "clear": {
+      "about": "Ends a mark before its time.",
       "finishes": "cleared"
     }
   },

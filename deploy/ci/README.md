@@ -232,6 +232,25 @@ of documents alone runs only the quick checks. The run summary shows the route w
 reason for each job. `check` passes only if the route is valid, every job it names
 succeeded and every other job was skipped.
 
+**The workspace job.** `workspace`, or `workspace_trusted` with the shared cache, checks
+Emotiona in up to three parts, each on its own runner. `workspaceParts` in
+`scripts/ci/route-table.mjs` decides by a project's folder and whether it has a
+`Cargo.toml`, so a new project needs no entry anywhere:
+
+| Part | Projects | Also runs |
+| --- | --- | --- |
+| `rust-apps` | crates under `apps/`: the API and the chat worker | |
+| `rust-libs` | every other crate: contract, core and export | the remote cache and Cargo cache tests |
+| `web` | everything else: Studio, the consumer SDK and the chat scripts | the Studio cache tests and the list of browser tests |
+
+Only parts with projects run. If a part doesn't run, the first part that does takes over
+the tests in its last column. If Nx can't list the projects, one part named `all` checks
+everything. `check` fails unless the parts together check each project and run each of
+these tests exactly once, and it confirms every part's own result with GitHub. The Rust
+parts restore one shared build cache, and only a run that builds both apps saves it,
+because it then holds every package that any part needs. The cache starts afresh when
+either root `Cargo.toml` changes, since that can change how packages are compiled.
+
 **Pushes that add no version.** This starts when `apps/emotiona/release-rule.json`
 exists. Until then every push beyond documents releases. With the file,
 [the version rule](../../scripts/release/README.md#version-rule) decides which
@@ -254,7 +273,7 @@ once it has read 100 other runs. The health cross-check then decides whether the
 release is newer. If health cannot be read either, the job goes ahead, and the
 server-side ordering guard refuses an older release.
 
-A push that counts can skip the Rust checks in the workspace job when Rust is known to
+A push that counts can skip the Rust parts of the workspace job when Rust is known to
 match the live release. That needs all of these:
 
 - `EMOTIONA_DEV_DEPLOY_ENABLED` is `true`, and `$PUBLIC_URL/api/health` reports a live
