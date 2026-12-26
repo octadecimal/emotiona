@@ -1,5 +1,6 @@
 import { Board, BoardLabel, opensBoard } from "mechanaria-studio-group-face";
 import { Inspector, opensInspector } from "mechanaria-studio-inspector";
+import { ModeMapLabel, ModeMapView } from "mechanaria-studio-mode-map";
 import { Modules, Scenes } from "mechanaria-studio-rail";
 import { RoundView } from "mechanaria-studio-round";
 import type { View } from "./view.ts";
@@ -8,6 +9,14 @@ export const views: readonly View[] = [
   { id: "modules", place: "rail", title: "Modules", Component: Modules },
   { id: "scenes", place: "rail", title: "Scenes", Component: Scenes },
   // Centre · Mode map
+  {
+    id: "mode-map",
+    place: "centre",
+    title: "Mode map",
+    Label: ModeMapLabel,
+    Component: ModeMapView,
+    opens: (target) => target.kind === "mode-map",
+  },
   // Centre · Board
   {
     id: "board",
