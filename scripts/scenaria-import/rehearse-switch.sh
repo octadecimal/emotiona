@@ -243,7 +243,8 @@ for ((attempt = 0; attempt < 600; attempt++)); do
   if [[ $(readlink "$root/current") == *"-$(sha 5)-"* ]]; then break; fi
   sleep 0.05
 done
-sudo pkill --signal KILL --full "$receiver"
+# Only the receiver itself, and not the sudo that names it here.
+sudo pkill --signal KILL --full "^/usr/bin/python3 -I $receiver\$"
 if wait "$killed"; then echo 'the deploy survived' >&2; exit 1; fi
 for ((attempt = 0; attempt < 60; attempt++)); do
   if curl -fs --max-time 1 http://127.0.0.1:3190/healthz | grep -qF "$(sha 5)"; then break; fi
