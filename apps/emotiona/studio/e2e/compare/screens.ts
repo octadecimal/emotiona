@@ -1079,6 +1079,8 @@ const mainScreens: Screen[] = [
     prepare: openRouter(true),
     open: async (page) => {
       await openChat(page);
+      if (isPhoneViewport(page))
+        await button(page, "Open the conversation").click();
       await page.getByRole("button", { name: /^Model source:/u }).click();
       await page.getByRole("menuitemradio", { name: /^Paid model/u }).click();
     },

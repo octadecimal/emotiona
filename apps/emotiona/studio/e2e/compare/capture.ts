@@ -92,15 +92,18 @@ async function still(page: Page) {
  * A picture of the whole screen. The window grows until nothing scrolls, so
  * that content below the edge is compared too.
  */
-async function wholeScreen(page: Page, width: number) {
+async function wholeScreen(page: Page, width: Width) {
   let shot = await still(page);
   for (let grown = 0; grown < 4; grown += 1) {
     const height = page.viewportSize()?.height ?? 0;
     const hidden = await page.evaluate(hiddenHeight);
     if (hidden <= 1 || height >= tallest) break;
+    // Phone sheets use 76dvh and 80dvh. Keep their top on a whole pixel so
+    // Chromium does not reuse tab glyphs snapped to a different row.
+    const step = width === 390 ? 25 : 1;
     await page.setViewportSize({
       width,
-      height: Math.min(tallest, height + hidden),
+      height: Math.min(tallest, Math.ceil((height + hidden) / step) * step),
     });
     shot = await still(page);
   }
@@ -121,7 +124,7 @@ export async function capture(
   const phone = width === 390;
   const context = await browser.newContext({
     baseURL: url,
-    viewport: { width, height: phone ? 844 : 900 },
+    viewport: { width, height: phone ? 850 : 900 },
     isMobile: phone,
     hasTouch: phone,
     deviceScaleFactor: 1,
