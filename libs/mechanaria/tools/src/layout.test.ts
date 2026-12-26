@@ -213,6 +213,12 @@ describe("the layout check fails", () => {
       "eslint.config.js replaces the shared settings",
     ],
     [
+      "a list of files that the formatter skips",
+      ".prettierignore",
+      () => "src\n",
+      ".prettierignore replaces the shared settings",
+    ],
+    [
       "a command of its own",
       "project.json",
       (text: string) => text.replace("eslint .", "eslint src"),
@@ -233,6 +239,40 @@ describe("the layout check fails", () => {
     },
     60_000,
   );
+
+  it("a library with settings files below its top folder", () => {
+    const files = [
+      ".editorconfig",
+      ".prettierignore",
+      ".prettierrc",
+      "eslint.config.mjs",
+      "package.json",
+      "tsconfig.json",
+      "vitest.config.mjs",
+    ].map((file) => `src/parts/deep/${file}`);
+    for (const file of files) workspace.write(`${folder}/${file}`, "{}\n");
+    try {
+      expect(layoutProblems(workspace.root, projects).sort()).toEqual(
+        files.map((file) => `${folder}: ${file} replaces the shared settings`),
+      );
+    } finally {
+      rmSync(join(workspace.root, folder, "src/parts"), { recursive: true });
+    }
+  });
+
+  it("a library without a version, even when its descriptor has none", () => {
+    const descriptor = `${folder}/src/descriptor.json`;
+    const before = workspace.read(descriptor);
+    const without = (text: string) => text.replace(/"version": "[^"]+",/, "");
+    workspace.write(descriptor, without(before));
+    try {
+      expect(after("package.json", without)).toEqual([
+        `${folder}: package.json has no version`,
+      ]);
+    } finally {
+      workspace.write(descriptor, before);
+    }
+  }, 60_000);
 
   it("a project in a folder where no library belongs", () => {
     const project = {
