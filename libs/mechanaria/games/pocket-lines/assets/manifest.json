@@ -14,6 +14,14 @@
     "clear-mask": { "levels": [{ "file": "images/clear.png" }] }
   },
   "sounds": {
+    "reel-spin": {
+      "levels": [{ "file": "sounds/reel-spin.wav" }],
+      "seconds": 0.06
+    },
+    "reel-stop": {
+      "levels": [{ "file": "sounds/reel-stop.wav" }],
+      "seconds": 0.15
+    },
     "line-win": {
       "levels": [{ "file": "sounds/line-win.wav" }],
       "seconds": 0.4

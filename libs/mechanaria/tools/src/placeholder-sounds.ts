@@ -27,6 +27,25 @@ interface PlaceholderSound {
 
 const sounds: readonly PlaceholderSound[] = [
   {
+    // It loops too, as a soft rattle.
+    module: "reels",
+    file: "reel-spin.wav",
+    seconds: 0.06,
+    notes: [
+      { pitch: 220, from: 0, rings: 0.012, loud: 0.4 },
+      { pitch: 175, from: 0.03, rings: 0.012, loud: 0.3 },
+    ],
+  },
+  {
+    module: "reels",
+    file: "reel-stop.wav",
+    seconds: 0.15,
+    notes: [
+      { pitch: 110, from: 0, rings: 0.03, loud: 0.6 },
+      { pitch: 330, from: 0, rings: 0.01, loud: 0.3 },
+    ],
+  },
+  {
     module: "win-highlight",
     file: "line-win.wav",
     seconds: 0.4,

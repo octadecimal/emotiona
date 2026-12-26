@@ -107,7 +107,7 @@ test("a registered library shows up and runs, from its descriptor alone", async 
   await ready(page, libraries);
   const readout = cardOf(page, "Readout");
   await readout.getByRole("link", { name: "Run it" }).click();
-  await expect(page.getByRole("article")).toHaveCount(4);
+  await expect(page.getByRole("article")).toHaveCount(5);
   const changed = async (from: Buffer) =>
     (await compare(page, await picture(page), from, nothing)).largest;
   const rest = await picture(page);
