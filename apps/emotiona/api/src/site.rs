@@ -1,9 +1,10 @@
 //! What a signed-out visitor may fetch from the built Studio.
 //!
-//! Vite writes `.vite/manifest.json` next to the build. Its `sign-in.html` and
-//! `verify.html` entries name the public scripts, and the entries they import
-//! name the shared chunks. Those files, with their CSS and assets, are the
-//! public set. Every other file belongs to Studio and needs a session.
+//! Vite writes `.vite/manifest.json` next to the build. Its `sign-in.html`,
+//! `verify.html` and `connect.html` entries name the public scripts, and the
+//! entries they import name the shared chunks. Those files, with their CSS and
+//! assets, are the public set. Every other file belongs to Studio and needs a
+//! session.
 
 use axum::body::Bytes;
 use serde::Deserialize;
@@ -16,6 +17,7 @@ use std::{
 const MANIFEST_PATH: &str = ".vite/manifest.json";
 const SIGN_IN_ENTRY: &str = "sign-in.html";
 const VERIFY_ENTRY: &str = "verify.html";
+const CONNECT_ENTRY: &str = "connect.html";
 
 #[derive(Debug, Deserialize)]
 struct Entry {
@@ -30,12 +32,13 @@ struct Entry {
     assets: Vec<String>,
 }
 
-/// The public pages (`sign-in.html`, `verify.html`) and the paths that are
-/// served without a session.
+/// The public pages (`sign-in.html`, `verify.html`, `connect.html`) and the
+/// paths that are served without a session.
 #[derive(Debug)]
 pub(crate) struct Site {
     sign_in: Bytes,
     verify: Bytes,
+    connect: Bytes,
     public: HashSet<String>,
 }
 
@@ -47,11 +50,11 @@ fn invalid(reason: impl std::fmt::Display) -> io::Error {
 }
 
 impl Site {
-    /// Reads the manifest, sign-in page, and offline verifier page from `dir`.
+    /// Reads the manifest and the public pages from `dir`.
     ///
-    /// The public set is the `sign-in.html` and `verify.html` entries' `file`,
-    /// `css` and `assets`, plus the same fields of every chunk in their static
-    /// `imports` closures. Dynamic imports are left out: a chunk loaded only on
+    /// The public set is the public pages' entries' `file`, `css` and `assets`,
+    /// plus the same fields of every chunk in their static `imports` closures.
+    /// Dynamic imports are left out: a chunk loaded only on
     /// demand is not needed to show a public page, and listing it could expose
     /// code that the public page does not run.
     pub(crate) fn load(dir: &Path) -> io::Result<Self> {
@@ -68,28 +71,25 @@ impl Site {
                 manifest_path.display()
             ))
         })?;
-        let sign_in_entry = manifest
-            .get(SIGN_IN_ENTRY)
-            .filter(|entry| entry.is_entry)
-            .ok_or_else(|| {
-                invalid(format_args!(
-                    "{} has no {SIGN_IN_ENTRY} entry",
-                    manifest_path.display()
-                ))
-            })?;
-        let verify_entry = manifest
-            .get(VERIFY_ENTRY)
-            .filter(|entry| entry.is_entry)
-            .ok_or_else(|| {
-                invalid(format_args!(
-                    "{} has no {VERIFY_ENTRY} entry",
-                    manifest_path.display()
-                ))
-            })?;
+        let entry = |name: &str| {
+            manifest
+                .get(name)
+                .filter(|entry| entry.is_entry)
+                .ok_or_else(|| {
+                    invalid(format_args!(
+                        "{} has no {name} entry",
+                        manifest_path.display()
+                    ))
+                })
+        };
 
         let mut public = HashSet::new();
         let mut visited = HashSet::new();
-        let mut pending = vec![sign_in_entry, verify_entry];
+        let mut pending = vec![
+            entry(SIGN_IN_ENTRY)?,
+            entry(VERIFY_ENTRY)?,
+            entry(CONNECT_ENTRY)?,
+        ];
         while let Some(entry) = pending.pop() {
             let files = std::iter::once(&entry.file)
                 .chain(&entry.css)
@@ -108,23 +108,16 @@ impl Site {
             }
         }
 
-        let sign_in_path = dir.join(SIGN_IN_ENTRY);
-        let sign_in = fs::read(&sign_in_path).map_err(|error| {
-            invalid(format_args!(
-                "{} cannot be read: {error}",
-                sign_in_path.display()
-            ))
-        })?;
-        let verify_path = dir.join(VERIFY_ENTRY);
-        let verify = fs::read(&verify_path).map_err(|error| {
-            invalid(format_args!(
-                "{} cannot be read: {error}",
-                verify_path.display()
-            ))
-        })?;
+        let page = |name: &str| {
+            let path = dir.join(name);
+            fs::read(&path).map(Bytes::from).map_err(|error| {
+                invalid(format_args!("{} cannot be read: {error}", path.display()))
+            })
+        };
         Ok(Self {
-            sign_in: sign_in.into(),
-            verify: verify.into(),
+            sign_in: page(SIGN_IN_ENTRY)?,
+            verify: page(VERIFY_ENTRY)?,
+            connect: page(CONNECT_ENTRY)?,
             public,
         })
     }
@@ -137,6 +130,16 @@ impl Site {
     /// The bytes of `verify.html`.
     pub(crate) fn verify_page(&self) -> &Bytes {
         &self.verify
+    }
+
+    /// The bytes of `connect.html`.
+    pub(crate) fn connect_page(&self) -> &Bytes {
+        &self.connect
+    }
+
+    /// Whether `normalized` names the public page that OpenRouter returns to.
+    pub(crate) fn is_connect_page(normalized: &str) -> bool {
+        matches!(normalized, "/connect/openrouter" | "/connect.html")
     }
 
     /// Whether `normalized` (formatted as `/a/b`) names the public `/verify` page.
@@ -166,7 +169,9 @@ mod tests {
                        "imports": ["_client-1.js"], "assets": ["assets/logo-1.svg"]},
       "verify.html": {"file": "assets/verify-1.js", "isEntry": true,
                       "imports": ["_client-1.js"], "css": ["assets/verify-1.css"],
-                      "assets": ["assets/logo-1.svg"], "dynamicImports": ["_lazy-1.js"]}
+                      "assets": ["assets/logo-1.svg"], "dynamicImports": ["_lazy-1.js"]},
+      "connect.html": {"file": "assets/connect-1.js", "isEntry": true,
+                       "imports": ["_client-1.js"], "dynamicImports": ["_lazy-1.js"]}
     }"#;
 
     fn build(
@@ -185,6 +190,7 @@ mod tests {
         if let Some(page) = verify {
             fs::write(dir.path().join("verify.html"), page).unwrap();
         }
+        fs::write(dir.path().join("connect.html"), "<html>connect").unwrap();
         dir
     }
 
@@ -203,6 +209,7 @@ mod tests {
             [
                 "/assets/client-1.css",
                 "/assets/client-1.js",
+                "/assets/connect-1.js",
                 "/assets/deep-1.js",
                 "/assets/font-1.woff2",
                 "/assets/logo-1.svg",
@@ -213,6 +220,10 @@ mod tests {
         );
         assert_eq!(site.sign_in_page().as_ref(), b"<html>sign in");
         assert_eq!(site.verify_page().as_ref(), b"<html>verify");
+        assert_eq!(site.connect_page().as_ref(), b"<html>connect");
+        assert!(Site::is_connect_page("/connect/openrouter"));
+        assert!(!Site::is_connect_page("/connect"));
+        assert!(!Site::is_connect_page("/connect/openrouter/extra"));
         assert!(site.is_public("/assets/client-1.js"));
         assert!(site.is_public("/assets/verify-1.js"));
         assert!(site.is_public("/assets/verify-1.css"));
@@ -238,7 +249,8 @@ mod tests {
           "a.js": {"file": "assets/a.js", "imports": ["b.js"]},
           "b.js": {"file": "assets/b.js", "imports": ["a.js"]},
           "sign-in.html": {"file": "assets/s.js", "isEntry": true, "imports": ["a.js"]},
-          "verify.html": {"file": "assets/v.js", "isEntry": true, "imports": ["b.js"]}
+          "verify.html": {"file": "assets/v.js", "isEntry": true, "imports": ["b.js"]},
+          "connect.html": {"file": "assets/c.js", "isEntry": true}
         }"#;
         let dir = build(Some(manifest), Some("x"), Some("v"));
         let site = Site::load(dir.path()).unwrap();
@@ -289,9 +301,18 @@ mod tests {
         );
         assert!(error(&verify_not_entry).contains("has no verify.html entry"));
 
+        let no_connect = build(
+            Some(
+                r#"{"sign-in.html": {"file": "a.js", "isEntry": true}, "verify.html": {"file": "v.js", "isEntry": true}}"#,
+            ),
+            Some("x"),
+            Some("v"),
+        );
+        assert!(error(&no_connect).contains("has no connect.html entry"));
+
         let dangling = build(
             Some(
-                r#"{"sign-in.html": {"file": "a.js", "isEntry": true, "imports": ["gone.js"]}, "verify.html": {"file": "v.js", "isEntry": true}}"#,
+                r#"{"sign-in.html": {"file": "a.js", "isEntry": true, "imports": ["gone.js"]}, "verify.html": {"file": "v.js", "isEntry": true}, "connect.html": {"file": "c.js", "isEntry": true}}"#,
             ),
             Some("x"),
             Some("v"),
@@ -303,5 +324,9 @@ mod tests {
 
         let no_verify_page = build(Some(MANIFEST), Some("x"), None);
         assert!(error(&no_verify_page).contains("verify.html cannot be read"));
+
+        let no_connect_page = build(Some(MANIFEST), Some("x"), Some("v"));
+        fs::remove_file(no_connect_page.path().join("connect.html")).unwrap();
+        assert!(error(&no_connect_page).contains("connect.html cannot be read"));
     }
 }
