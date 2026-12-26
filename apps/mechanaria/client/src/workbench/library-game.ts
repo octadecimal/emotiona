@@ -1,4 +1,6 @@
 import {
+  check,
+  groupSchema,
   linkSchema,
   mustPass,
   published,
@@ -74,8 +76,8 @@ export function gameOf(
 }
 
 function isCircular(link: Choices & { library: string }, world: World) {
-  const group = { children: { [child]: link } };
-  return circularLinks(group as unknown as Game["frontend"], "", world).length;
+  const group = check(groupSchema, { children: { [child]: link } });
+  return circularLinks(mustPass("The library", group), "", world).length > 0;
 }
 
 /**

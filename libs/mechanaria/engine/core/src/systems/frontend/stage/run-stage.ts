@@ -1,7 +1,9 @@
 import {
+  check,
   createRunning,
+  mustPass,
+  referenceTargetSchema,
   type Data,
-  type ReferenceTarget,
   type RunningSystem,
 } from "../../../contract/index.ts";
 import type { Clock } from "../../clock/index.ts";
@@ -52,7 +54,11 @@ export function runStage(parts: StageParts): RunningSystem<Stage> {
 
   /** The element of a trigger, and what its event carries. */
   const change = (kind: keyof typeof changed, { element }: Data) => {
-    const part = find(element as unknown as ReferenceTarget);
+    const target = mustPass(
+      "The element",
+      check(referenceTargetSchema, element),
+    );
+    const part = find(target);
     changed[kind].add(part);
     return [part, { element: element as Data }] as const;
   };
