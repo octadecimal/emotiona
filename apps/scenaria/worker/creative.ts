@@ -14,13 +14,15 @@ type Database = ReturnType<typeof openDatabase>;
 
 export function creativeWorker(db: Database, root: string, {
   localRedesign = false, localComparison = false, localControl = false, localMaterialRouting = false,
+  // The local app splits a concept into layers. The material trial turns it off, because it needs separate props.
+  splitConcepts = true,
 } = {}) {
   const trial = localControl ? 'material' : localComparison ? 'appearance' : undefined;
   if ([localRedesign, localComparison, localControl].filter(Boolean).length > 1) throw new Error('Use only one local design mode');
-  const concept = conceptHandler(db, root, localMaterialRouting);
+  const splits = splitConcepts && localMaterialRouting;
+  const concept = conceptHandler(db, root, splits);
   const build = buildHandler(db, root, currentApproval);
-  // The local app's flag also grants the splitting workflows. See `provider` below.
-  const split = splitHandler(db, root, currentApproval, localMaterialRouting);
+  const split = splitHandler(db, root, currentApproval, splits);
   const refine = refinementHandler(db, root, localRedesign, trial, localMaterialRouting);
   const resolveBuild = buildResolver(db, root, currentApproval);
   const resolveSplit = splitResolver(db, root, currentApproval);
@@ -62,8 +64,8 @@ export function creativeWorker(db: Database, root: string, {
       // The local app's flag, which requires a loopback provider, also grants the concept-layer workflows.
       // The test harnesses' grants don't, and the packaged worker sets neither.
       const concept = createComfyProvider(endpoint,
-        { localRedesign: redesignAccess, localConceptLayers: localMaterialRouting });
-      const layers = layerProvider(db, endpoint, resolve, redesignAccess, localMaterialRouting);
+        { localRedesign: redesignAccess, localConceptLayers: splits });
+      const layers = layerProvider(db, endpoint, resolve, redesignAccess, splits);
       return {
         available: concept.available,
         probe: concept.probe,

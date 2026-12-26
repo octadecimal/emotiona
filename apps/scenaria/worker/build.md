@@ -13,7 +13,8 @@ checks the unexpired reservation and frozen plan before it posts a stop.
 ## Splitting the concept
 
 Only the local app splits a concept, because the worker and the API each need
-their own grant. The worker's is `localMaterialRouting`. The API's is
+their own grant. The worker's is `localMaterialRouting`, unless
+`splitConcepts: false` turns the split off for a trial. The API's is
 `checkModels`, the worker's check of a workflow's models, from the program that
 starts the app. The packaged servers pass neither.
 

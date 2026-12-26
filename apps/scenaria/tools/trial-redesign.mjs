@@ -68,13 +68,15 @@ try {
     return credentials(tx, 'artist')?.id ?? insertAccount(tx, 'artist', digest);
   });
   if (!empty) await seedRedesignScene(db, workspace, ownerId);
+  // The material trial starts from separate props, so there a build doesn't split the concept.
+  const splitConcepts = !(empty && (values['api-trial'] || values['worker-trial']));
   // Material prompts route to Structure Control in this loopback-only launcher.
   const worker = creativeWorker(db, artworkRoot, {
-    localMaterialRouting: true,
+    localMaterialRouting: true, splitConcepts,
     localControl: empty && values['worker-trial'], localComparison: !empty && values['worker-trial'],
   });
   const provider = worker.provider(values.comfy);
-  api = await createApi({ db, origin, checkModels: provider.dependencies, key: Buffer.from(rawKey, 'hex'), artworkRoot,
+  api = await createApi({ db, origin, ...(splitConcepts && { checkModels: provider.dependencies }), key: Buffer.from(rawKey, 'hex'), artworkRoot,
     buildEnabled: empty, localMaterialRouting: true, localControl: empty && values['api-trial'], localComparison: !empty && values['api-trial'] });
   await api.listen(0, host);
   ui = await preview({

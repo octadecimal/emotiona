@@ -47,7 +47,7 @@ function Confirmation({ plan, title, newBuild, splits, cancel, approve }: {
     return x < opening.x + opening.width && opening.x < x + width
       && y < opening.y + opening.height && opening.y < y + height;
   }).map(element => element.name) : [];
-  const buildDescription = overlappingProps.length ? 'cr-build-guide cr-prop-overlap' : 'cr-build-guide';
+  const buildDescription = ['cr-build-guide', ...split ? [] : ['cr-build-split'], ...overlappingProps.length ? ['cr-prop-overlap'] : []].join(' ');
   useEffect(() => {
     const element = dialog.current!;
     element.showModal();
