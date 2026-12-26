@@ -86,20 +86,33 @@ describe("a first build", () => {
 });
 
 describe("a change", () => {
-  it("keeps the old picture until the new one has drawn the same step", async () => {
-    const { preview, build, open } = await setUpShown({ drawsAtOnce: false });
+  it("keeps the old picture until the new one shows the same step", async () => {
+    const { preview, build, open } = await setUpShown();
     preview.show(second);
     expect(preview.read()).toMatchObject({ picture: "building", step: 2 });
+    expect(build(0).state).toBe("on the page");
     await open();
     expect(build(1).jumps).toEqual([2]);
-    expect(build(1).state).toBe("hidden");
-    expect(build(0).state).toBe("on the page");
-
-    build(1).draw();
-    await settle();
     expect(build(1)).toMatchObject({ state: "on the page", appearedAt: 2 });
     expect(build(0).state).toBe("stopped");
     expect(preview.read()).toMatchObject({ picture: "current", step: 2 });
+  });
+
+  it("whose picture cannot be drawn keeps the old one and says why", async () => {
+    const { preview, build, open } = await setUpShown();
+    preview.show(second);
+    build(1).drawFailure = "The card is on fire.";
+    await open(1);
+    expect(build(0).state).toBe("on the page");
+    expect(build(1).state).toBe("stopped");
+    expect(preview.read()).toMatchObject({
+      picture: "old",
+      failure: "The card is on fire.",
+    });
+    preview.show(third);
+    await open(2);
+    expect(build(2)).toMatchObject({ state: "on the page", appearedAt: 2 });
+    expect(preview.read().picture).toBe("current");
   });
 
   it("is built twice at most when ten come at once, and the last one is shown", async () => {
@@ -128,21 +141,6 @@ describe("a change", () => {
     await open(2);
     expect(build(2)).toMatchObject({ game: "third", state: "on the page" });
     expect(build(0).state).toBe("stopped");
-  });
-
-  it("while the new picture is being drawn drops that one too", async () => {
-    const { preview, build, open } = await setUpShown({ drawsAtOnce: false });
-    preview.show(second);
-    await open(1);
-    preview.show(third);
-    build(1).draw();
-    await settle();
-    expect(build(1).state).toBe("stopped");
-    expect(build(0).state).toBe("on the page");
-    await open(2);
-    build(2).draw();
-    await settle();
-    expect(build(2)).toMatchObject({ state: "on the page", appearedAt: 2 });
   });
 
   it("in the very moment that the pictures are swapped is built next", async () => {
@@ -282,19 +280,6 @@ describe("a jump", () => {
     // To where the player is, and not to where was asked. Another game claims other events.
     expect(build(1).jumps).toEqual([7]);
     expect(build(1).appearedAt).toBe(7);
-  });
-
-  it("while the new picture is being drawn is drawn before that is shown", async () => {
-    const { preview, build, open } = await setUpShown({ drawsAtOnce: false });
-    preview.show(second);
-    await open(1);
-    preview.jumpTo(9);
-    build(1).draw();
-    await settle();
-    expect(build(1).state).toBe("hidden");
-    build(1).draw();
-    await settle();
-    expect(build(1)).toMatchObject({ state: "on the page", appearedAt: 9 });
   });
 
   it("moves the visible round, and not the one that is built or that failed", async () => {
@@ -571,14 +556,13 @@ it("never shows an old build and stops each one it drops, whatever the order", a
     return seed % below;
   };
   for (let run = 0; run < 60; run += 1) {
-    const { preview, builds } = setUp({ drawsAtOnce: run % 2 === 0 });
+    const { preview, builds } = setUp();
     let game = "none";
     let step = 0;
     const inOrder = (one: (typeof builds)[number]) => builds.indexOf(one);
     let last = -1;
     const act = async (what: number) => {
       const opening = builds.find(({ state }) => state === "opening");
-      const hidden = builds.find(({ state }) => state === "hidden");
       if (what === 0) {
         game = `game ${chance(1000)}`;
         preview.show(gameNamed(game));
@@ -592,15 +576,14 @@ it("never shows an old build and stops each one it drops, whatever the order", a
       } else if (what === 3) preview.play();
       else if (what === 4) preview.pause();
       else if (what === 5 && chance(3) === 0) opening?.fail("No.");
-      else if (what <= 7) opening?.open();
-      else hidden?.draw();
+      else opening?.open();
       if (chance(2)) await settle();
     };
     const check = () => {
       const alive = builds.filter(({ state }) => state === "on the page");
       expect(alive.length).toBeLessThanOrEqual(1);
       const waiting = builds.filter(({ state }) =>
-        ["opening", "hidden"].includes(state),
+        ["opening", "open"].includes(state),
       );
       expect(waiting.length).toBeLessThanOrEqual(1);
       for (const one of alive) {
@@ -610,13 +593,13 @@ it("never shows an old build and stops each one it drops, whatever the order", a
       }
     };
     for (let i = 0; i < 40; i += 1) {
-      await act(chance(9));
+      await act(chance(8));
       check();
     }
     preview.show(gameNamed((game = "the last")));
     preview.showRound(win, (step = chance(5)));
     for (let i = 0; i < 12; i += 1) {
-      await act(i % 2 ? 6 : 8);
+      await act(6);
       await settle();
       check();
     }

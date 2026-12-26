@@ -283,71 +283,171 @@ test("after 40 changes the picture is the same and only one context is left", as
 
 test("a change never leaves a frame without a picture", async ({ page }) => {
   await openAt(page, "win", 9);
-  const frames = await page.evaluate(async () => {
-    const { preview, gameWith, until, watchFrames } = window;
-    const stop = watchFrames();
-    for (let i = 1; i <= 5; i += 1) {
-      preview.show(gameWith(`Bet ${i}`));
+  const { frames, pictures } = await page.evaluate(async () => {
+    const { preview, gameWith, until, watchFrames, appeared } = window;
+    const change = async (word: string) => {
+      preview.show(gameWith(word));
       await until(() => preview.read().picture !== "building");
       await new Promise((resolve) => requestAnimationFrame(resolve));
-    }
-    return stop();
+    };
+    const words = ["Bet 1", "Bet 2", "Bet 3"];
+    for (const word of words) await change(word);
+    const stop = watchFrames();
+    for (const word of words) await change(word);
+    return { frames: stop(), pictures: appeared.slice(1) };
   });
+  // Watching changes nothing.
+  expect(pictures.slice(3)).toEqual(pictures.slice(0, 3));
   expect(frames.filter(({ building }) => building).length).toBeGreaterThan(0);
   expect(frames.filter(({ building }) => !building).length).toBeGreaterThan(0);
   expect(frames.filter(({ pictures }) => pictures !== 1)).toEqual([]);
 });
 
-for (const [what, reason] of [
+/** Has every drawing on a new canvas go wrong from now on, until `mend` is called. */
+const breakDrawing = (page: Page, how: string, reason: string) =>
+  page.evaluate(
+    ([how, reason]) => {
+      const old = window.canvases();
+      const all = WebGL2RenderingContext.prototype;
+      const real = Reflect.get(all, "drawElements") as () => void;
+      Reflect.set(
+        all,
+        "drawElements",
+        function (this: WebGL2RenderingContext, ...given: []) {
+          if (!old.some((canvas) => canvas === this.canvas)) {
+            if (how === "throws") throw new Error(reason);
+            this.getExtension("WEBGL_lose_context")?.loseContext();
+          }
+          Reflect.apply(real, this, given);
+        },
+      );
+      window.mend = () => void Reflect.set(all, "drawElements", real);
+    },
+    [how, reason] as const,
+  );
+/** Shows a game, and gives what there is once it was built or not. */
+const change = (page: Page, game: "game" | "bareGame") =>
+  page.evaluate(async (game) => {
+    const { preview, until } = window;
+    preview.show(window[game]);
+    await until(() => preview.read().picture !== "building");
+    return preview.read();
+  }, game);
+
+for (const [how, reason] of [
   ["loses its graphics context", "graphics context"],
   ["throws", "The card is on fire."],
 ] as const) {
-  test(`a drawing that ${what} is a failed build, and the next change works`, async ({
+  for (const [what, game] of [
+    ["the sample game", "game"],
+    ["a game in which nothing draws", "bareGame"],
+  ] as const) {
+    test(`a drawing of ${what} that ${how} is a failed build, and the next change works`, async ({
+      page,
+    }) => {
+      await openAt(page, "win", 9);
+      const before = await page.screenshot();
+      await breakDrawing(page, how, reason);
+      const state = await change(page, game);
+      expect(state).toMatchObject({ picture: "old", round: "win", step: 9 });
+      expect(state.failure).toContain(reason);
+      expect((await page.screenshot()).equals(before)).toBe(true);
+      expect(await contexts(page)).toMatchObject({ alive: 1, shown: 1 });
+
+      await page.evaluate(() => window.mend());
+      expect(await change(page, game)).toMatchObject({
+        picture: "current",
+        step: 9,
+      });
+      const appeared = await page.evaluate(() => window.appeared);
+      expect(appeared).toHaveLength(2);
+      expect(appeared[1]?.covered).toBeGreaterThan(0.9);
+    });
+  }
+
+  test(`a first drawing that ${how} leaves no picture, and the next change works`, async ({
     page,
   }) => {
-    await openAt(page, "win", 9);
-    const before = await page.screenshot();
-    const state = await page.evaluate(
-      async ([what, reason]) => {
-        const { preview, gameWith, until, canvases } = window;
-        const old = canvases();
-        const all = WebGL2RenderingContext.prototype;
-        const real = Reflect.get(all, "drawElements") as () => void;
-        Reflect.set(
-          all,
-          "drawElements",
-          function (this: WebGL2RenderingContext, ...given: []) {
-            if (!old.some((canvas) => canvas === this.canvas)) {
-              if (what === "throws") throw new Error(reason);
-              this.getExtension("WEBGL_lose_context")?.loseContext();
-            }
-            Reflect.apply(real, this, given);
-          },
-        );
-        preview.show(gameWith("Lost"));
-        await until(() => preview.read().picture !== "building");
-        Reflect.set(all, "drawElements", real);
-        return preview.read();
-      },
-      [what, reason] as const,
-    );
-    expect(state).toMatchObject({ picture: "old", round: "win", step: 9 });
-    expect(state.failure).toContain(reason);
-    expect((await page.screenshot()).equals(before)).toBe(true);
-    expect(await contexts(page)).toMatchObject({ alive: 1, shown: 1 });
-
-    await page.evaluate(async () => {
-      const { preview, game, until } = window;
+    await breakDrawing(page, how, reason);
+    const state = await page.evaluate(async () => {
+      const { preview, game, rounds, until } = window;
+      const { win } = rounds;
+      if (!win) throw new Error("The round is missing.");
       preview.show(game);
+      preview.showRound(win, 9);
       await until(() => preview.read().picture !== "building");
+      return preview.read();
     });
-    expect(await page.evaluate(() => window.preview.read())).toMatchObject({
+    expect(state).toMatchObject({ picture: "none", steps: 0 });
+    expect(state.failure).toContain(reason);
+    expect(await page.evaluate(() => window.canvases().length)).toBe(0);
+    expect((await contexts(page)).alive).toBe(0);
+
+    await page.evaluate(() => window.mend());
+    expect(await change(page, "game")).toMatchObject({
       picture: "current",
       step: 9,
     });
-    expect((await page.screenshot()).equals(before)).toBe(true);
   });
 }
+
+test("a context that is lost at any moment before the picture appears is a failed build", async ({
+  page,
+}) => {
+  test.slow();
+  await openAt(page, "win", 9);
+  const seen = await page.evaluate(async () => {
+    const { preview, game, until, canvases, pictureShown } = window;
+    const all = WebGL2RenderingContext.prototype;
+    const real = Reflect.get(all, "drawElements") as () => void;
+    const results = [];
+    // From the first drawing on, until well after the picture has appeared.
+    for (let microtasks = 0; microtasks < 15; microtasks += 1) {
+      const old = canvases();
+      let isLosing = false;
+      const loseAfter = (left: number, context: WebGL2RenderingContext) => {
+        if (left > 0) queueMicrotask(() => loseAfter(left - 1, context));
+        else context.getExtension("WEBGL_lose_context")?.loseContext();
+      };
+      Reflect.set(
+        all,
+        "drawElements",
+        function (this: WebGL2RenderingContext, ...given: []) {
+          Reflect.apply(real, this, given);
+          if (isLosing || old.some((one) => one === this.canvas)) return;
+          isLosing = true;
+          loseAfter(microtasks, this);
+        },
+      );
+      // The preview tells of the new picture in the step in which it appears.
+      let covered: number | undefined;
+      const stop = preview.subscribe(() => {
+        if (preview.read().picture === "current") {
+          covered ??= pictureShown().covered;
+        }
+      });
+      preview.show(game);
+      await until(() => preview.read().picture !== "building");
+      stop();
+      const { picture, failure } = preview.read();
+      Reflect.set(all, "drawElements", real);
+      preview.show(game);
+      await until(() => preview.read().picture !== "building");
+      const next = pictureShown().covered;
+      results.push({ microtasks, picture, failure, covered, next });
+    }
+    return results;
+  });
+  for (const { picture, failure, covered, next } of seen) {
+    if (picture === "old") expect(failure).toContain("graphics context");
+    else expect(covered).toBeGreaterThan(0.9);
+    expect(next).toBeGreaterThan(0.9);
+  }
+  // The moments are on both sides of the one in which it appears.
+  expect(new Set(seen.map(({ picture }) => picture))).toEqual(
+    new Set(["old", "current"]),
+  );
+});
 
 test("a game that cannot be built leaves the old picture and gives the reason", async ({
   page,

@@ -21,6 +21,7 @@ vi.mock("mechanaria-engine-frontend/systems/stage", () => ({
     held.add("stage");
     return Promise.resolve({
       ...createStandInStage(clock, {}),
+      draw() {},
       stop: () => letGoOf("stage"),
     });
   },

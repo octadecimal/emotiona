@@ -27,6 +27,8 @@ declare global {
     /** Makes another one in the same place. */
     openPreview: () => PagePreview;
     game: Game;
+    /** Nothing in it draws, so the only drawing is that of the scene. */
+    bareGame: Game;
     rounds: Record<string, SampleRound>;
     /** The sample game with another word for the bet, which is drawn. */
     gameWith: (word: string) => Game;
@@ -34,7 +36,11 @@ declare global {
     appeared: Picture[];
     /** The canvas as it is drawn after what was just asked for. */
     pictureNow: () => Promise<Picture>;
+    /** The same, for a moment in which it has just been drawn. */
+    pictureShown: () => Picture;
     canvases: () => HTMLCanvasElement[];
+    /** Undoes what a test has broken. */
+    mend: () => void;
     until: (isSo: () => boolean) => Promise<void>;
     /**
      * Looks at each frame that the browser is about to show, until the returned function
@@ -58,6 +64,10 @@ window.openPreview = () =>
   });
 window.preview = window.openPreview();
 window.game = mustPass("The sample game", checkGame(sample));
+window.bareGame = {
+  ...window.game,
+  frontend: { ...window.game.frontend, children: {} },
+};
 window.rounds = Object.fromEntries(rounds.map((round) => [round.id, round]));
 window.gameWith = (word) => {
   const { text } = window.game;
@@ -91,6 +101,9 @@ function pictureOf(canvas: HTMLCanvasElement): Picture {
 window.pictureNow = async () => {
   // The stage draws in a microtask that it has asked for by now.
   await Promise.resolve();
+  return window.pictureShown();
+};
+window.pictureShown = () => {
   const shown = window.canvases().filter(isShown);
   const [canvas] = shown;
   if (!canvas || shown.length > 1) throw new Error("There is not one picture.");
@@ -105,8 +118,10 @@ const hasPicture = (canvas: HTMLCanvasElement) => {
     opacityProperty: true,
     visibilityProperty: true,
   });
-  const isLost = canvas.getContext("webgl2")?.isContextLost() ?? true;
-  return isSeen && width > 0 && height > 0 && drawn.has(canvas) && !isLost;
+  if (!isSeen || width === 0 || height === 0 || !drawn.has(canvas))
+    return false;
+  // Only for one that was drawn. On any other, this would make the context itself.
+  return canvas.getContext("webgl2")?.isContextLost() === false;
 };
 window.watchFrames = () => {
   const frames: Frame[] = [];

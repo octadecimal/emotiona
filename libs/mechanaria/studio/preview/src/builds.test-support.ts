@@ -60,31 +60,29 @@ const past = (step: number) =>
 export interface StandInBuild {
   readonly game: string;
   readonly round: string;
-  state: "opening" | "hidden" | "on the page" | "stopped" | "failed";
+  state: "opening" | "open" | "on the page" | "stopped" | "failed";
   /** The steps that it was told to go to. */
   readonly jumps: number[];
-  /** What it showed when it appeared. Undefined when that was not drawn yet. */
-  appearedAt?: number | undefined;
+  /** What it showed when it appeared. */
+  appearedAt?: number;
+  /** Why its picture cannot be drawn. */
+  drawFailure?: string;
   step: number;
   walking: boolean;
   /** What goes wrong when it is stopped. */
   stopFailure?: Error;
   open(): void;
   fail(reason: string): void;
-  /** Draws what it was asked for. Only for one that does not draw by itself. */
-  draw(): void;
   /** Plays up to a step. */
   walkTo(step: number): void;
 }
 
 /** A preview over stand-in builds. */
-export function setUp({ drawsAtOnce = true } = {}) {
+export function setUp() {
   const builds: StandInBuild[] = [];
   const preview = runPreview(
     (game, round, changed) =>
       new Promise<Build>((resolve, reject) => {
-        let onCanvas: number | undefined;
-        let whenDrawn: (() => void)[] = [];
         const one: StandInBuild = {
           game: game.title,
           round: round.id,
@@ -93,7 +91,7 @@ export function setUp({ drawsAtOnce = true } = {}) {
           step: 0,
           walking: false,
           open() {
-            one.state = "hidden";
+            one.state = "open";
             resolve({
               round,
               now: () => ({
@@ -110,14 +108,10 @@ export function setUp({ drawsAtOnce = true } = {}) {
                 changed();
               },
               walkOn: () => void (one.walking = one.step < steps),
-              drawn: () =>
-                new Promise((resolve) => {
-                  whenDrawn.push(resolve);
-                  if (drawsAtOnce) one.draw();
-                }),
               appear() {
+                if (one.drawFailure) throw new Error(one.drawFailure);
                 one.state = "on the page";
-                one.appearedAt = onCanvas === one.step ? onCanvas : undefined;
+                one.appearedAt = one.step;
               },
               stop() {
                 one.state = "stopped";
@@ -129,11 +123,6 @@ export function setUp({ drawsAtOnce = true } = {}) {
           fail(reason) {
             one.state = "failed";
             reject(new Error(reason));
-          },
-          draw() {
-            onCanvas = one.step;
-            for (const resolve of whenDrawn) resolve();
-            whenDrawn = [];
           },
           walkTo(step) {
             if (!one.walking) throw new Error("It does not play.");
@@ -159,13 +148,11 @@ export function setUp({ drawsAtOnce = true } = {}) {
 }
 
 /** With the first build on the page, at step 2 of the round "win". */
-export async function setUpShown(options?: Parameters<typeof setUp>[0]) {
-  const all = setUp(options);
+export async function setUpShown() {
+  const all = setUp();
   all.preview.show(gameNamed("first"));
   all.preview.showRound(win, 2);
   await all.open();
-  all.build(0).draw();
-  await settle();
   return all;
 }
 

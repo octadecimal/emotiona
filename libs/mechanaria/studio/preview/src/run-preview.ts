@@ -18,11 +18,9 @@ export interface Build {
   /** Plays on from where a jump holds. */
   walkOn(): void;
   /**
-   * Resolves when all that was asked for so far has been drawn. Rejects with the reason
-   * when that failed.
+   * Draws its picture and shows it on the page, in one go. Throws with the reason when it
+   * cannot be drawn, and then shows nothing.
    */
-  drawn(): Promise<void>;
-  /** Shows its picture on the page. */
   appear(): void;
   /** Takes its picture away, and lets go of everything. */
   stop(): void;
@@ -138,16 +136,14 @@ export function runPreview(open: OpenBuild): PagePreview {
       let reason: string | undefined;
       try {
         next = await open(game, round, updateSoon);
-        // A jump can come while the picture is being drawn.
-        for (let at: number | undefined; isWanted() && !Object.is(at, step);) {
-          at = step;
-          next.jumpTo(at);
-          await next.drawn();
+        // Nothing waits from here to the end, so no change can come in between.
+        if (isWanted()) {
+          next.jumpTo(step);
+          next.appear();
         }
       } catch (error) {
         reason = error instanceof Error ? error.message : String(error);
       }
-      // Nothing waits from here to the end, so no change can come in between.
       if (!isWanted()) {
         if (next) end(next);
         continue;
@@ -156,7 +152,6 @@ export function runPreview(open: OpenBuild): PagePreview {
       if (next && reason === undefined) {
         const old = shown;
         shown = next;
-        next.appear();
         if (old) end(old);
         if (playing) walk(next);
       } else {
