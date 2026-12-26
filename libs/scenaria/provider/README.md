@@ -521,10 +521,17 @@ painting before generation. The test required three openings between 30% and
 needed a mask that followed its inner edge, and each frameless concept needed
 a refusal.
 
-The candidate failed. One qualifying narrow opening returned a mask that cut
-along scenery visible through the frame, short of its inner edge. The
-workflow uses 35%. All results used the frozen settings and a single check per
-painting.
+The run stopped after 20 paintings, with one check per painting:
+
+| Openings | Result |
+| --- | --- |
+| From 30% to 35% | 1 of 3 masks followed the inner edge |
+| Wider than 35% | 4 of 5 masks followed the inner edge, and 3 more openings were refused for reasons other than width |
+| Narrower than 30% | 5 paintings, excluded by the frozen rule |
+| Without a frame | All 4 were refused |
+
+Two narrow masks cut along scenery visible through the frame and fell short of
+its inner edge. The 30% candidate failed, so the workflow uses 35%.
 
 Replaying the 84 saved paintings from Slices 4 and 5 at 30% changed ten
 previous refusals. Seven returned masks and three still refused for a

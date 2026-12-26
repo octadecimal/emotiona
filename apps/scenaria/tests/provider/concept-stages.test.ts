@@ -1,10 +1,15 @@
 import assert from 'node:assert/strict';
+import { mkdtempDisposableSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import sharp from 'sharp';
 import { OperationInput, type ConceptLayerOperation } from '../../../../libs/scenaria/contracts/index.ts';
+import { openDatabase } from '../../../../libs/scenaria/persistence/src/index.ts';
 import { createComfyProvider, selectLayerWorkflow } from '../../../../libs/scenaria/provider/index.ts';
 import { endpoint } from '../../../../libs/scenaria/provider/tests/endpoint.ts';
 import { prepareEdit, splitter, splitByModel } from '../../tools/trial-layers.ts';
+import { creativeWorker } from '../../worker/creative.ts';
 import { runOperation } from '../../worker/index.ts';
 
 const size = { width: 48, height: 32 };
@@ -77,16 +82,68 @@ void test('the split sends the Slice 5 upload and graph and reads all four disti
   assert.deepEqual(result.layer?.additionalPictures?.map(image => image.png), originals.slice(1));
 });
 
-void test('a split with a missing picture or duplicate filename fails before downloading', async t => {
-  for (const duplicate of [false, true]) {
-    await t.test(duplicate ? 'duplicate' : 'missing', async t => {
+void test('a split refuses an invalid list before downloading', async t => {
+  for (const [name, count, duplicate] of [['missing picture', 3, false], ['duplicate filename', 3, true], ['fifth picture', 5, false]] as const) {
+    await t.test(name, async t => {
       const { provider, fake, requests } = await fixture(t);
-      fake.pictures = [fake.image, fake.image, fake.image];
+      fake.pictures = Array<Buffer>(count).fill(fake.image);
       fake.extraImage = duplicate;
       await assert.rejects(provider.run(request('splitImage'), signal), { kind: 'failed', message: 'Unexpected workflow output' });
       assert.equal(requests.filter(url => url.pathname === '/view').length, 0);
     });
   }
+});
+
+void test('a failure after the first split picture keeps its error classification', async t => {
+  const png = await sharp({ create: { ...splitter.size, channels: 4, background: '#445566' } }).png().toBuffer();
+  for (const [name, kind, message] of [
+    ['wrong size', 'failed', 'Unexpected workflow format or dimensions'],
+    ['cut-off PNG', 'failed', 'Invalid workflow image'],
+    ['lost reply', 'interrupted', 'Lost or invalid ComfyUI reply'],
+  ] as const) {
+    await t.test(name, async t => {
+      const { provider, fake, requests } = await fixture(t);
+      fake.pictures = [png, png, png, png];
+      if (name === 'lost reply') fake.dropPicture = 1;
+      else fake.pictures[1] = name === 'wrong size' ? fake.image : png.subarray(0, 40);
+      await assert.rejects(provider.run(request('splitImage'), signal), { kind, message });
+      assert.equal(requests.filter(url => url.pathname === '/view').length, 2);
+      assert.equal(requests.filter(url => url.pathname === '/prompt').length, 1);
+    });
+  }
+});
+
+const stageKinds = ['removeForeground', 'removeFrame', 'splitImage'] as const;
+
+void test('without the grant all three stages refuse before contacting ComfyUI or resolving the source', async t => {
+  const { origin, requests } = await fixture(t);
+  let resolutions = 0;
+  const resolve = () => { resolutions++; return Promise.resolve({ source }); };
+  for (const options of [{}, { localRedesign: true }, { localRedesign: 'control' as const }]) {
+    const provider = createComfyProvider(origin, { ...options, resolve });
+    for (const kind of stageKinds) {
+      const input = request(kind);
+      assert.equal(await provider.probe(input.workflow), 'unknown_workflow');
+      assert.deepEqual(await provider.dependencies(input.workflow), { status: 'unknown_workflow', missingFiles: [] });
+      await assert.rejects(provider.run(input, signal), { kind: 'unavailable' });
+    }
+  }
+  assert.equal(resolutions, 0);
+  assert.deepEqual(requests, []);
+});
+
+void test('only local material routing grants the three stages in the worker', async t => {
+  const { origin, requests } = await fixture(t);
+  const root = mkdtempDisposableSync(join(tmpdir(), 'concept-stages-'));
+  const db = openDatabase(join(root.path, 'db.sqlite'));
+  t.after(() => { db.close(); root.remove(); });
+  for (const options of [undefined, { localRedesign: true }, { localControl: true }, { localComparison: true }]) {
+    const worker = creativeWorker(db, root.path, options).provider(origin);
+    for (const kind of stageKinds) assert.equal(await worker.probe(request(kind).workflow), 'unknown_workflow');
+  }
+  assert.deepEqual(requests, []);
+  const local = creativeWorker(db, root.path, { localMaterialRouting: true }).provider(origin);
+  for (const kind of stageKinds) assert.equal(await local.probe(request(kind).workflow), 'ready');
 });
 
 void test('an accepted stage that misses its deadline is interrupted without another submission', async t => {
@@ -127,4 +184,18 @@ void test('the dependency query names missing files and retains the old probe an
   const count = requests.length;
   assert.deepEqual(await createComfyProvider(origin).dependencies(split), { status: 'unknown_workflow', missingFiles: [] });
   assert.equal(requests.length, count);
+});
+
+void test('the split requires its own node and file choices in both loader menus', async t => {
+  const { provider, fake } = await fixture(t);
+  const workflow = request('splitImage').workflow;
+  fake.missing = 'EmptyQwenImageLayeredLatentImage';
+  assert.deepEqual(await provider.dependencies(workflow), { status: 'missing_dependency', missingFiles: [] });
+  fake.missing = '';
+  for (const [menu, file] of [['clip_name', splitter.clip], ['vae_name', splitter.vae]] as const) {
+    fake.menus[menu] = [];
+    assert.deepEqual(await provider.dependencies(workflow), { status: 'missing_dependency', missingFiles: [file] });
+    fake.menus[menu] = [file];
+  }
+  assert.deepEqual(await provider.dependencies(workflow), { status: 'ready', missingFiles: [] });
 });

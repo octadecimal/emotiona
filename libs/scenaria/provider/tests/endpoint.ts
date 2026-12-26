@@ -31,7 +31,7 @@ export async function endpoint(t: TestContext, png: Buffer, model: string, progr
     badUpload: false, weights: true, pending: false, output: {}, otherClient: false, otherGraph: false, otherId: false,
     oldPrefix: false, otherOutputClient: false, extraImage: false,
     rejection: 0, chunked: false, wrongPromptId: false, offline: false, probeStatus: 200, viewStatus: 200, dropView: false,
-    pictures: new Array<Buffer>(),
+    pictures: new Array<Buffer>(), dropPicture: -1,
   };
   const server = createServer((req, res) => { void serve(req, res); });
   async function serve(req: IncomingMessage, res: ServerResponse) {
@@ -89,12 +89,12 @@ export async function endpoint(t: TestContext, png: Buffer, model: string, progr
       };
       res.end(JSON.stringify(fake.pending ? {} : { [fake.otherId ? 'other' : promptId]: record }));
     } else if (url.pathname === '/view') {
-      if (fake.dropView) return req.socket.destroy();
+      const index = Number(url.searchParams.get('filename')?.match(/_(\d+)_\.png$/)?.[1]) - 1;
+      if (fake.dropView || index === fake.dropPicture) return req.socket.destroy();
       res.statusCode = fake.viewStatus;
       if (fake.redirect) res.writeHead(302, { Location: '/untrusted' });
       else res.setHeader('Content-Type', 'image/png');
       if (fake.chunked) res.write(png);
-      const index = Number(url.searchParams.get('filename')?.match(/_(\d+)_\.png$/)?.[1]) - 1;
       res.end(fake.pictures[index] ?? fake.image);
     } else res.writeHead(404).end();
   }
