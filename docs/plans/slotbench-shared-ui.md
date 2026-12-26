@@ -1,6 +1,6 @@
 # Slotbench shared interface library
 
-**Status:** active
+**Status:** complete
 
 Proposed on Dec 25, 2026 from a design discussion with the owner. Merging this plan authorizes its eleven slices, with the merge policies below. No slice authorizes a production promotion or a server or repository setting.
 
@@ -181,211 +181,183 @@ Slices without a `Risk` line were judged to carry none of the named risks. Slice
 
 ### Slice 1: Library, colors and Button
 
-- **Status:** authorized on Dec 25, 2026
+- **Status:** merged in #643
 - **Merge:** on green
 - **Depends on:** slotbench-monorepo/6
 - **Touches:** `libs/shared/ui/**`, `scripts/ci/**`, `AGENTS.md`, `README.md`, `pnpm-lock.yaml`
 
-**Outcome** A product can import `@slotbench/ui`, bring its own theme and use a button that looks like Emotiona's.
+`@slotbench/ui` holds Emotiona's colors, sizes and text styles and its first part, Button, for any product to use. Emotiona does not use it yet.
 
-The slice covers:
+Rules:
 
-- The project with its [layout](#layout), strict TypeScript, lint, tests, the `product:shared` tag and an ignore file for Storybook's output. Tool versions match Studio's.
-- The sizes, the text classes, `base.css`, Emotiona's theme and the [list of color names](#themes), with every color that Slices 2 to 4 need. Values are copied from Studio.
-- Button: quiet, primary, secondary and danger, an icon form that requires a label, the small size from the study, and the class function for links.
-- Storybook with telemetry off, and pages that show the colors, sizes and text styles.
-- Tests for the library's rules: the theme defines exactly the listed names, no color is written outside a theme, every part's CSS is in the ordered list, no part imports CSS, and no Emotiona class name appears.
-- CI's routing tests, brought up to date for a second project that uses React and TypeScript, with a new case: a change to the library alone runs only the job for other projects.
-- `libs/shared/ui/AGENTS.md`, with its `CLAUDE.md`: how to add a part or a theme, and the [style rules](#styles). A row for the library in the root repository map.
-
-**Verify** The rule tests fail when each rule is broken on purpose. Button's computed styles [match Studio's](#how-sameness-is-proven) in every state, as a button and as a link. Storybook runs in a local preview. The new routing case passes. This pull request itself runs every CI job, because it edits CI's tests. It adds no Emotiona version, and Emotiona's list of runtime packages does not change.
+- A product imports `@slotbench/ui/styles.css` once, before its own styles, with a theme and `data-theme` on `<html>`. A product without Tailwind imports `base.css` first.
+- A part is a folder `src/<part>/`, imported as `@slotbench/ui/<part>`. Its CSS line goes under its name in `src/styles.css`.
+- A theme sets only colors and defines exactly the names in `@slotbench/ui/color-names`. Colors are written only in themes.
+- The library's classes are `ui-*`, `button` and `button-*`.
 
 ### Slice 1a: Mechanaria's theme
 
-- **Status:** authorized on Dec 25, 2026
+- **Status:** merged in #661
 - **Merge:** on green
 - **Depends on:** Slice 1, mechanaria-engine/2
 - **Touches:** `libs/mechanaria/theme/**`, `libs/mechanaria/tools/**`, `libs/mechanaria/AGENTS.md`, `pnpm-lock.yaml`
 
-**Outcome** Mechanaria has its colors, and every shared part can be seen in them.
+`mechanaria-theme` (`libs/mechanaria/theme`) holds Mechanaria's colors for the shared parts, the five colors only Mechanaria uses, and a Storybook that shows the shared library's stories in those colors.
 
-The slice covers:
+Rules:
 
-- A small library with the theme file, its test against the list of color names, and a separate file for the [five colors only Mechanaria uses](#themes). Mechanaria's table of libraries gets a `theme` kind, which may import shared libraries.
-- A Storybook in that library that shows the shared stories in Mechanaria's colors.
-
-**Verify** The theme test fails when a color is missing or unknown. The study's colors match value for value. Body text, muted text and button labels meet a 4.5 to 1 contrast on their backgrounds. A routing check shows that a color change here runs only Mechanaria's job.
+- A Mechanaria page imports `mechanaria-theme/mechanaria.css` beside `@slotbench/ui/styles.css`, sets `data-theme="mechanaria"` on `<html>` and loads Inter itself. The five product colors are in `mechanaria-theme/product-colors.css`.
+- Parts, views and the studio app may import the theme. The theme imports only `product:shared` libraries.
+- New shared stories appear in Mechanaria's Storybook (`nx run mechanaria-theme:dev`, port 6017) with no edit.
+- The theme's Storybook settings come from `mechanaria-tools`. The layout check rejects any other file in `.storybook`, apart from `storybook.lock`.
+- The theme depends on `@slotbench/ui`, so a change to the shared library now runs Mechanaria's CI job too.
 
 ### Slice 2: Fields, choices and panels
 
-- **Status:** authorized on Dec 25, 2026
+- **Status:** merged in #662
 - **Merge:** on green
 - **Depends on:** Slice 1
 - **Touches:** `libs/shared/ui/src/**`
 
-**Outcome** Field, Toggle, Segmented, Tabs, Panel and Chip are in the library.
+`@slotbench/ui` gains Field, Toggle, Segmented, Tabs, Panel and Chip, copied from Emotiona's look. Emotiona does not use them yet.
 
-The slice covers:
+Rules:
 
-- The [parts](#parts) with their CSS, stories, tests and class functions. Segmented and Tabs keep today's arrow keys and accessibility roles.
-- The segmented control's rules with [their weight kept](#styles).
-- An option to pass extra attributes to each choice, which Studio's tour needs later.
-- The red and the outlined chip from the study.
-
-**Verify** The tests for the segmented control that exist in Studio pass against the library's version. Every copied rule is listed beside Studio's, with each split and each added value explained. Computed styles [match Studio's](#how-sameness-is-proven) for each part, including a password field and a chip that can be pressed.
+- `Segmented` chooses one value. `Tabs` takes `appearance="segmented"` (the default) or `"underline"`, and `TabPanel` holds each tab's content.
+- A choice takes `attributes`, such as `data-*` and `title`, for its button. Group attributes go on the part itself.
+- `Field` is an input. `SelectField` and `TextAreaField` are the other two forms.
+- A `Toggle` with `aria-disabled` stays focusable and runs its `onClick`, but never reports a change.
+- Chip variants are `neutral`, `good`, `attention`, `danger` and `outline`. `Dot` takes `live`. A chip that can be pressed is a `<button>` with `chipClassName()`.
+- Each part exports a `...ClassName` function for other elements.
+- Underlined tabs are `ui-tabs`. The layout around them in Studio's inspector stays in Studio.
 
 ### Slice 3: Menus and dialogs
 
-- **Status:** authorized on Dec 25, 2026
+- **Status:** merged in #667
 - **Merge:** on green
 - **Depends on:** Slice 1
 - **Touches:** `libs/shared/ui/**`, `pnpm-lock.yaml`
 
-**Outcome** Menu, Dialog, ConfirmDialog and FieldError are in the library.
+The shared interface library adds Menu, Dialog, ConfirmDialog and FieldError with Emotiona’s styling. Menus and dialogs use Studio’s resolved Radix versions, and products control whether they are open.
 
-The slice covers:
+Rules:
 
-- Menu, Dialog and ConfirmDialog on the Radix packages and versions Studio already uses.
-- An open state that the product controls, and extra attributes on a dialog and its backdrop. Studio needs both later, to close dialogs when the person presses Back.
-- While a confirmation is pending, the person cannot dismiss it with Escape or Cancel. The product can still close it at any time. Closing it that way does not call the cancel handler, so Studio's Back keeps calling it exactly once.
-- Dialogs that become a bottom sheet at phone width, as today.
-
-**Verify** Tests cover opening, Escape, focus returning to the control that opened the part, a pending confirmation that ignores Escape, and one that the product closes with no extra call to the cancel handler. An open dialog takes the theme's colors. Computed styles [match Studio's](#how-sameness-is-proven).
+- Import Menu from `@slotbench/ui/menu`, Dialog and ConfirmDialog from `@slotbench/ui/dialog`, and FieldError from `@slotbench/ui/field-error`.
+- Pass attributes and refs independently through `dialogProps` and `backdropProps`. Handle Studio’s Back in Studio. Change the controlled `open` prop to close from outside without calling `onCancel`.
+- Menu content sets `font-size: var(--text-body)` so portaled menus use Studio’s body typography.
 
 ### Slice 4: Status, messages and loading
 
-- **Status:** authorized on Dec 25, 2026
+- **Status:** merged in #668
 - **Merge:** on green
 - **Depends on:** Slice 1
 - **Touches:** `libs/shared/ui/src/**`
 
-**Outcome** Status, StatusRow, Toast, EmptyState, ErrorState and Skeleton are in the library.
+The shared library now provides Status, StatusRow, EmptyState, ErrorState, Skeleton, and Toast with stories and tests. Toasts keep their remaining display time while hovered or focused, and skeletons honor the system and page reduced-motion settings.
 
-The slice covers:
+Rules:
 
-- The six parts, taken from `stage-kit`. The toast loses its link to game drafts and gets its own close icon.
-- The toast's position without the offset above Studio's phone dock, which stays a Studio rule.
-- Reduced motion, from the system setting and from the page attribute that Studio sets.
-
-**Verify** Studio's tests for these parts pass against the library's versions. The toast's timer pauses on hover and focus. Computed styles [match Studio's](#how-sameness-is-proven).
+- Mount one ToastHost for the active surface. Use showToast for a message and a generic action. The product supplies draft undo behavior and any offset for its navigation.
+- Set data-reduced-motion="true" on the page root to stop skeleton shimmer through a product preference. The system reduced-motion setting also stops it.
+- Use Status with an accessible label when the icon conveys information. StatusRow provides the default status names and accepts an empty statusLabel when adjacent content already states the status.
 
 ### Slice 5: Screen comparison tool
 
-- **Status:** authorized on Dec 25, 2026
+- **Status:** merged in #645
 - **Merge:** on green
 - **Touches:** `apps/emotiona/studio/e2e/compare/**`, `apps/emotiona/studio/project.json`, `apps/emotiona/AGENTS.md`
 
-**Outcome** One command shows whether two versions of Emotiona look the same.
+One command builds two commits of Emotiona, opens the same screens in both and reports every screen whose pixels differ. A full run of a commit against itself takes about two to three minutes on a busy machine when the server binary is cached.
 
-The slice covers:
+    corepack pnpm exec nx run emotiona-studio:compare -- <base commit> <head commit>
 
-- A command that takes two commits, builds both, opens the same screens with the same test data, and reports every screen whose pixels differ, with the pictures side by side in an ignored folder.
-- The list of screens, at 1440px and 390px wide: Home, a new game, each stage with its inspector, Playtest, Accounts, sign-in, the verifier, the OpenRouter return page, one tour step, one menu and one confirm dialog.
-- Animations stopped and times fixed, so that repeated runs agree.
-- A text or control that each screen must show before its picture is taken. The command fails if a screen is not reached, or if a picture is missing on either side.
-- The command in Emotiona's contributor instructions. CI does not run it.
+Rules:
 
-**Verify** Comparing a commit with itself finds no difference, three times in a row. A change to the page's background color is reported on every screen, and a button in a stage's header that is 1px taller is reported on that stage. A screen with a wrong expected text, and a deleted picture, each make the command fail. No Emotiona version is added.
+- Run it by hand, never in CI. No comparison picture goes into Git.
+- Add a screen as one entry in `apps/emotiona/studio/e2e/compare/screens.ts`, with a control or text it must show. Choose one that appears only once the screen has finished loading.
+- Only a full run that succeeds counts as no difference. A run with `--only` never does.
+- There is no tolerance and no masked region.
 
 ### Slice 6: Emotiona uses the shared styles
 
-- **Status:** authorized on Dec 25, 2026
-- **Merge:** after testing
+- **Status:** merged in #672
+- **Merge:** on green
 - **Depends on:** Slice 2, Slice 3, Slice 4, Slice 5
 - **Risk:** shared protocol
 - **Touches:** `apps/emotiona/studio/src/styles.css`, `apps/emotiona/studio/src/style-tokens.test.ts`, `apps/emotiona/studio/*.html`, `apps/emotiona/studio/e2e/**`, `apps/emotiona/studio/package.json`, `apps/emotiona/studio/project.json`, `apps/emotiona/release-rule.json`, `apps/emotiona/runtime-packages.json`, `scripts/release/**`, `scripts/ci/**`, `libs/shared/ui/**`, `docs/emotiona/studio-design/style-guide.md`, `pnpm-lock.yaml`
 
-**Outcome** Emotiona's colors and shared styles come from the library, and its own copies are gone. Every screen looks the same.
+Studio, sign-in, the offline verifier and the connection page now get their shared styles and colors from `@slotbench/ui`. A change to the shared parts runs Emotiona’s checks and counts toward its next version.
 
-**Changes for members** None that they can see, apart from one changelog entry. In browsers too old for `color-mix()`, some tinted fills show the full color.
+Rules:
 
-The slice covers:
-
-- A comparison of Studio's current rules with the library's copies, which are [brought up to date](#how-sameness-is-proven) first.
-- Studio's `styles.css` importing the shared styles and Emotiona's theme right after Tailwind. The copied rules are deleted. What [stays in Studio](#styles) stays there, including the older classes and the font variables. So do all rules for the inspector's underlined tabs, because Studio's code still uses their old class until Slice 7.
-- `data-theme="emotiona"` on the four pages and the browser tests' own pages, with a test that finds a page without it.
-- The [version rule, the package list](#versions-and-ci) and the library's sources as inputs of Studio's cached checks. A routing test: a library change now runs Emotiona's checks too.
-- The browser test that shows every part [under both sets of styles](#how-sameness-is-proven).
-- The style guide, which now names the library as the source of colors, sizes and shared parts.
-
-**Verify** The three [checks](#how-sameness-is-proven) pass, with each remaining difference explained. Compiled JavaScript differs only in file names. The independent release build matches. A test change to a story or to the library's `package.json` adds no version, and one to `button.css` adds one. The owner opens Home, each stage, a dialog, a menu, sign-in and the verifier in a preview, on desktop and phone.
-
-To undo, revert the pull request. The library stays, and Emotiona has its own copy again.
+- Set `data-theme="emotiona"` on every page’s `<html>`. Import the shared styles and theme once after Tailwind. Keep both font families in Tailwind too.
+- Studio keeps its older classes, its inspector tabs and the phone toast offset. Preserve the inspector’s white hover text when converting those tabs.
+- The version rule counts shared UI source except stories, tests, test helpers and the standalone reset. Include runtime dependencies through the runtime package list.
+- Exercise new parts in the Studio browser fixture under both sets of styles.
 
 ### Slice 7: Emotiona uses the shared versions of its own parts
 
-- **Status:** authorized on Dec 25, 2026
+- **Status:** merged in #677
 - **Merge:** on green
 - **Depends on:** Slice 6
 - **Touches:** `apps/emotiona/studio/src/**`, `apps/emotiona/studio/e2e/**`, `libs/shared/ui/src/**`, `docs/emotiona/studio-design/style-guide.md`
 
-**Outcome** The eight parts in `stage-kit` that now live in the library are deleted, and Studio imports the shared ones.
+Studio uses the shared choice controls, tabs, confirmations, status indicators, field errors, toasts, and empty, error and loading states. Studio still handles browser Back for draft confirmations, Undo for draft edits, and inspector tab layout.
 
-The slice covers:
+Rules:
 
-- Segmented controls and tabs, the confirm dialog, status rows, the toast, field errors, and the empty, error and loading states. About 70 files change, most of them by one import line.
-- Any change made to those files in Studio since they were copied, brought into the library first.
-- Thin Studio wrappers only where Studio adds behavior: closing on Back for the confirm dialog, and undo for the toast.
-- The inspector's underlined tabs. Studio's wrapper passes the old class name along with the library's. So the rules that use it for layout keep working: the space around the tabs, the panel below, and the exception on Optimize's phone screen. Only the rules for the tabs' own look are deleted.
-
-**Verify** Studio's unit tests and browser tests pass, with changes only to import paths. The Back test for a pending confirmation passes unchanged. The screen comparison finds no difference. The sign-in page and the verifier load no new code.
-
-To undo, revert the pull request.
+- Import parts from their `@slotbench/ui/<part>` entry points. Keep draft confirmation and Undo in Studio.
+- Use the inspector tab wrapper for Studio's layout class and the shared `TabPanel` for its panels.
+- Put tour markers and titles on a choice's `attributes`. Pass group markers directly to the group.
+- Dialogs open outside `.studio-preview`, so Studio's general button rules don't reach them. Compare a converted control there as well as inside Studio.
 
 ### Slice 8: Screens the chat work leaves alone
 
-- **Status:** authorized on Dec 25, 2026
-- **Merge:** after testing
+- **Status:** merged in #680
+- **Merge:** on green
 - **Depends on:** Slice 7
 - **Touches:** `apps/emotiona/studio/src/accounts/**`, `apps/emotiona/studio/src/analysis/**`, `apps/emotiona/studio/src/auth/**`, `apps/emotiona/studio/src/export/**`, `apps/emotiona/studio/src/library/**`, `apps/emotiona/studio/src/optimize/**`, `apps/emotiona/studio/src/playtest/**`, `apps/emotiona/studio/src/release-history/**`, `apps/emotiona/studio/src/round-player/**`, `apps/emotiona/studio/src/runs/**`, `apps/emotiona/studio/src/showcase/**`, `apps/emotiona/studio/src/tour/**`, `apps/emotiona/studio/src/verifier/**`, `apps/emotiona/studio/src/*.tsx`, `apps/emotiona/studio/e2e/**`, `libs/shared/ui/src/**`
 
-**Outcome** Analysis, Export, Optimize, Playtest, accounts, the tour, sign-in and the verifier are built from the shared parts.
+Studio’s Analysis, Export, Optimize, Playtest, accounts, tour, sign-in and verifier surfaces use shared controls. The migration also covers release history, run keeping, the sign-in showcase and the connection return page.
 
-The slice covers:
+Rules:
 
-- About 180 buttons, and the panels, fields, chips, menus and switches on those screens. A script changes the plain cases, and the rest are changed by hand. The script is not kept after Slice 10.
-- Links, dialog buttons and pressable chips, through the [class functions](#layout).
-- A `wrap` option on Button for the older buttons, which keeps their minimum height and lets a long label wrap. They look as they do now (Decision 3).
-- No change to cells, tiles and other custom controls. They stay plain `<button>` tags.
-- Two pull requests if it grows far beyond 800 changed lines.
-
-**Verify** Where a control already used `.button`, the page's HTML is the same before and after, apart from the order of class names. Where it used an older class, the screen comparison shows no difference. The browser tests for these screens pass. The screen list gains any screen here that it lacked. The owner opens Analysis, Export, Playtest, sign-in and the verifier in a preview, on desktop and phone.
-
-To undo, revert the pull request.
+- Use the Button `wrap` option for legacy controls that need a minimum height and a wrapping label. Soft maps to quiet, outline to secondary, and primary to primary.
+- Use the class functions for links, Radix triggers, dialog controls, pressable chips and elements whose tags differ from the shared components.
+- Use `scripts/migrate-studio-ui.mjs` for fixed JSX classes. Review the reported computed classes, spreads, refs and component cases by hand. Slice 10 removes the script.
+- Use the invoking checkout’s screen list for both comparison builds.
 
 ### Slice 9: Game editor screens
 
-- **Status:** authorized on Dec 25, 2026
-- **Merge:** after testing
+- **Status:** merged in #681
+- **Merge:** on green
 - **Depends on:** Slice 8, emotiona-ai-chat/13
 - **Touches:** `apps/emotiona/studio/src/editor/**`, `apps/emotiona/studio/e2e/**`, `libs/shared/ui/src/**`
 
-**Outcome** The Game and Features screens are built from the shared parts.
+The Game editor and Features use shared buttons, panels, chips, the payline preset field and switches. Snapshots now cover editor views, inspectors, artwork, and pending and invalid drafts at desktop and phone widths.
 
-The slice covers about 130 buttons, and the panels, fields and switches in the editor, in the same way as Slice 8. It has the most older buttons.
+Rules:
 
-**Verify** As in Slice 8, for the editor's screens. Undo and redo still work after an edit made with a shared field and a shared switch. The owner edits a symbol, a reel and a feature in a preview, on desktop and phone.
-
-To undo, revert the pull request.
+- Use the shared class functions for conditional styles and existing tags that carry editor behavior.
+- Keep draft commit timing, focus restoration, and editor layout hooks with the editor.
+- Keep the game’s custom cells, tiles, reel navigation and drag controls as native elements.
 
 ### Slice 10: Remaining screens and cleanup
 
-- **Status:** authorized on Dec 25, 2026
-- **Merge:** after testing
+- **Status:** merged in #685
+- **Merge:** on green
 - **Depends on:** Slice 9, emotiona-ai-chat/19
 - **Touches:** `apps/emotiona/studio/src/**`, `apps/emotiona/studio/e2e/**`, `apps/emotiona/studio/eslint.config.mjs`, `libs/shared/ui/src/**`, `docs/emotiona/studio-design/style-guide.md`
 
-**Outcome** Every shared control in Emotiona comes from the library, and the older classes are gone.
+Studio uses shared interface parts for matching controls in the shell, Home, Targets, Generation, Ask Studio, and earlier screens. This slice removes the legacy button variants and the temporary migration script.
 
-The slice covers:
+Rules:
 
-- About 180 buttons and the other shared parts in the shell, Home, Targets, Generation, the chat and the rest of `stage-kit`.
-- Deleting the older classes and the rules that name them.
-- A lint rule that rejects a shared part's class name, such as `button` or `ui-panel`, in Studio's React code. Text classes stay allowed. Studio's CSS may still place a shared part by its class.
-
-**Verify** The screen comparison finds no difference on the full list. A search finds no older class. The lint rule fails on a `<button className="button">` added on purpose. The full browser suite passes in CI. The owner tests the main path in a preview, on desktop and phone: Home, a new game, edit, generate, export, and one chat message.
-
-To undo, revert the pull request.
+- Use the shared part for a standard control when its HTML, behavior, and focus match.
+- Use a class function when the link, Radix control, responsive surface, or offline verifier owns its markup or behavior.
+- Pass `wrap` when the original button wraps or relies on content-based height.
+- Lint checks exact shared part strings and bare `button` in class lists. Runtime-built tokens and bare values returned by arbitrary helpers or lookups are outside its reach.
+- Compare the same states in both builds. Keep PNGs, rendered HTML, and unrounded phone content heights.
 
 ## Considered and set aside
 
