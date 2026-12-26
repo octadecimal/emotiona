@@ -1,3 +1,4 @@
+import { Button, IconButton } from "@slotbench/ui/button";
 import {
   createContext,
   useContext,
@@ -473,13 +474,15 @@ function TourCard({
           </span>
         )}
         {autoPlaySupported && !isWrapup && !isOffTrack && onToggleAutoPlay && (
-          <button
+          <IconButton
             type="button"
-            className="button button-secondary button-icon tour-v1-playback-btn"
-            aria-pressed={autoPlayActive}
-            aria-label={
+            variant="secondary"
+            className="tour-v1-playback-btn"
+            label={
               autoPlayActive ? "Pause tour autoplay" : "Resume tour autoplay"
             }
+            aria-pressed={autoPlayActive}
+
             onClick={onToggleAutoPlay}
           >
             <svg
@@ -497,7 +500,7 @@ function TourCard({
                 d={autoPlayActive ? "M8 5v14M16 5v14" : "M7 4l12 8-12 8z"}
               />
             </svg>
-          </button>
+          </IconButton>
         )}
         {isAction && isCompleted && (
           <span className="tour-v1-badge" role="status">
@@ -555,49 +558,54 @@ function TourCard({
         >
           {isQuickWrapup && <TourConfettiBurst />}
           {!isQuickWrapup && onSwitchToFull && (
-            <button
+            <Button
               type="button"
-              className="button tour-v1-btn button-primary tour-v1-btn-primary tour-v1-wrapup-btn"
+              variant="primary"
+              className="tour-v1-btn tour-v1-btn-primary tour-v1-wrapup-btn"
               onClick={onSwitchToFull}
             >
               Take the full tour (~10m)
-            </button>
+            </Button>
           )}
           {isQuickWrapup && onPlaytestSandbox && (
-            <button
+            <Button
               type="button"
-              className="button tour-v1-btn button-primary tour-v1-btn-primary tour-v1-wrapup-btn"
+              variant="primary"
+              className="tour-v1-btn tour-v1-btn-primary tour-v1-wrapup-btn"
               onClick={onPlaytestSandbox}
             >
               Playtest this pool
-            </button>
+            </Button>
           )}
           {onKeepSandbox && (
-            <button
+            <Button
               type="button"
-              className={`button tour-v1-btn ${isQuickWrapup ? "button-secondary tour-v1-btn-secondary" : "button-primary tour-v1-btn-primary"} tour-v1-wrapup-btn`}
+              variant={isQuickWrapup ? "secondary" : "primary"}
+              className={`tour-v1-btn ${isQuickWrapup ? "tour-v1-btn-secondary" : "tour-v1-btn-primary"} tour-v1-wrapup-btn`}
               onClick={onKeepSandbox}
             >
               {isQuickWrapup ? "Explore sandbox" : "Explore demo sandbox"}
-            </button>
+            </Button>
           )}
           {hasPersonalGame && (
-            <button
+            <Button
               type="button"
-              className="button tour-v1-btn button-secondary tour-v1-btn-secondary tour-v1-wrapup-btn"
+              variant="secondary"
+              className="tour-v1-btn tour-v1-btn-secondary tour-v1-wrapup-btn"
               onClick={onEnd}
             >
               Return to my game
-            </button>
+            </Button>
           )}
           {onReturnToWelcome && (
-            <button
+            <Button
               type="button"
-              className={`button tour-v1-btn ${hasPersonalGame ? "tour-v1-btn-quiet" : "button-secondary tour-v1-btn-secondary"} tour-v1-wrapup-btn`}
+              variant={hasPersonalGame ? "quiet" : "secondary"}
+              className={`tour-v1-btn ${hasPersonalGame ? "tour-v1-btn-quiet" : "tour-v1-btn-secondary"} tour-v1-wrapup-btn`}
               onClick={onReturnToWelcome}
             >
               Back to Studio home
-            </button>
+            </Button>
           )}
         </div>
       )}
@@ -605,76 +613,81 @@ function TourCard({
       {isOffTrack && (
         <div className="tour-v1-offtrack" role="status">
           <span>You navigated away from this step.</span>
-          <button
+          <Button
             type="button"
-            className="button tour-v1-btn button-primary tour-v1-btn-primary"
+            variant="primary"
+            className="tour-v1-btn tour-v1-btn-primary"
             onClick={onReturnToStep}
           >
             Return to step
-          </button>
+          </Button>
         </div>
       )}
 
       <div className="tour-v1-actions">
         {!isWrapup && (
-          <button
+          <Button
             type="button"
-            className="button tour-v1-btn tour-v1-btn-quiet"
+            className="tour-v1-btn tour-v1-btn-quiet"
             onClick={onEnd}
           >
             End tour
-          </button>
+          </Button>
         )}
 
         <div className="tour-v1-actions-end">
           {canGoBack && (
-            <button
+            <Button
               type="button"
-              className="button tour-v1-btn button-secondary tour-v1-btn-secondary"
+              variant="secondary"
+              className="tour-v1-btn tour-v1-btn-secondary"
               onClick={onBack}
             >
               Back
-            </button>
+            </Button>
           )}
 
           {isAction && !isCompleted && (
             <>
               {!isOffTrack && (
-                <button
+                <Button
                   type="button"
-                  className="button tour-v1-btn button-secondary tour-v1-btn-secondary"
+                  variant="secondary"
+                  className="tour-v1-btn tour-v1-btn-secondary"
                   onClick={onGoToControl}
                 >
                   Go to control
-                </button>
+                </Button>
               )}
-              <button
+              <Button
                 type="button"
-                className="button tour-v1-btn tour-v1-btn-quiet"
+                className="tour-v1-btn tour-v1-btn-quiet"
                 onClick={onSkipStep}
               >
                 Skip step
-              </button>
+              </Button>
             </>
           )}
 
           {isAction && isCompleted && !isStayAction && (
-            <button
+            <Button
               type="button"
-              className="button tour-v1-btn button-secondary tour-v1-btn-secondary"
+              variant="secondary"
+              className="tour-v1-btn tour-v1-btn-secondary"
               onClick={onTryAgain}
             >
               Try again
-            </button>
+            </Button>
           )}
 
           {!isWrapup && (!isAction || isCompleted) && (
-            <button
+            <Button
               type="button"
+              variant={showContinue || isOffTrack ? "secondary" : "primary"}
               className={
                 showContinue || isOffTrack
-                  ? "button tour-v1-btn button-secondary tour-v1-btn-secondary"
-                  : "button tour-v1-btn button-primary tour-v1-btn-primary"
+                  ? "tour-v1-btn tour-v1-btn-secondary"
+                  : "tour-v1-btn tour-v1-btn-primary"
               }
               onClick={isAtEnd ? onEnd : onNext}
             >
@@ -700,21 +713,20 @@ function TourCard({
                   </svg>
                 </>
               )}
-            </button>
+            </Button>
           )}
 
           {showContinue && compiled.nextLabel && (
-            <button
+            <Button
               type="button"
+              variant={isOffTrack ? "secondary" : "primary"}
               className={
-                isOffTrack
-                  ? "button tour-v1-btn button-secondary"
-                  : "button tour-v1-btn button-primary tour-v1-btn-primary"
+                isOffTrack ? "tour-v1-btn" : "tour-v1-btn tour-v1-btn-primary"
               }
               onClick={onContinue}
             >
               Continue to {compiled.nextLabel}
-            </button>
+            </Button>
           )}
         </div>
       </div>
@@ -793,40 +805,43 @@ function TourStatusCard({
       </div>
       <p className="tour-v1-body">{message}</p>
       <div className="tour-v1-actions">
-        <button
+        <Button
           type="button"
-          className="button tour-v1-btn tour-v1-btn-quiet"
+          className="tour-v1-btn tour-v1-btn-quiet"
           onClick={onEnd}
         >
           End tour
-        </button>
+        </Button>
         <div className="tour-v1-actions-end">
           {canGoBack && onBack && (
-            <button
+            <Button
               type="button"
-              className="button tour-v1-btn button-secondary tour-v1-btn-secondary"
+              variant="secondary"
+              className="tour-v1-btn tour-v1-btn-secondary"
               onClick={onBack}
             >
               Back
-            </button>
+            </Button>
           )}
           {status === "error" && onSkipToTargets && (
-            <button
+            <Button
               type="button"
-              className="button tour-v1-btn button-secondary tour-v1-btn-secondary"
+              variant="secondary"
+              className="tour-v1-btn tour-v1-btn-secondary"
               onClick={onSkipToTargets}
             >
               Skip to Targets
-            </button>
+            </Button>
           )}
           {status === "error" && onRetry && (
-            <button
+            <Button
               type="button"
-              className="button tour-v1-btn button-primary tour-v1-btn-primary"
+              variant="primary"
+              className="tour-v1-btn tour-v1-btn-primary"
               onClick={onRetry}
             >
               Retry
-            </button>
+            </Button>
           )}
         </div>
       </div>
