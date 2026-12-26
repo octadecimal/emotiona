@@ -22,6 +22,9 @@ export interface Journal extends RunningSystem<Storage> {
  * Opens a journal, and makes the file when there is none. Its folder must exist. One
  * process at a time may have it open. Rejects when a line is damaged, and then changes
  * nothing.
+ *
+ * The folder belongs to one server. Nothing else may move, replace or write the file
+ * while that server runs, and no check here could make that safe.
  */
 export async function openJournal(given: string): Promise<Journal> {
   // Resolved once, so that a change of the working directory leads nowhere else.
