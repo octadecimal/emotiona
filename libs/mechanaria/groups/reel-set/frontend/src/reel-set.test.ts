@@ -6,6 +6,7 @@ import { gameCheck } from "mechanaria-engine-core/game-check";
 import { buildGraph } from "mechanaria-engine-core/graph";
 import { checkMathFacts } from "mechanaria-engine-core/math";
 import { createStandInClock } from "mechanaria-engine-core/systems/clock";
+import { createStandInAudio } from "mechanaria-engine-core/systems/frontend/audio";
 import {
   createStandInStage,
   type Box,
@@ -114,7 +115,7 @@ function play() {
       game,
       side: "frontend",
       libraries,
-      systems: [clock, stage],
+      systems: [clock, stage, createStandInAudio(clock.system, {})],
       engineFields,
       scenes,
       report,
