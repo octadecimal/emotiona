@@ -124,13 +124,9 @@ const refuse = (error: string) => (route: Route) =>
     json: { version: 1, status: "error", error, resetsAt: null },
   });
 
-test.describe("on a desktop", () => {
+test.describe("on a desktop", { tag: "@desktop" }, () => {
   // Wide enough for the inspector to sit beside the workspace.
   test.use({ viewport: { width: 1440, height: 900 } });
-
-  test.beforeEach(({ isMobile }) => {
-    test.skip(isMobile, "The phone has its own tests.");
-  });
 
   test("changes an award from the keyboard as one undo step, and keeps it through save and reopen", async ({
     page,
@@ -423,11 +419,7 @@ test.describe("on a desktop", () => {
   });
 });
 
-test.describe("on a phone", () => {
-  test.beforeEach(({ isMobile }) => {
-    test.skip(!isMobile, "The desktop has its own tests.");
-  });
-
+test.describe("on a phone", { tag: "@phone" }, () => {
   test("keeps the unapplied edit's actions clear of the bar", async ({
     page,
   }) => {

@@ -70,11 +70,14 @@ export default defineConfig({
     baseURL: url,
     trace: "retain-on-failure",
   },
+  // CI allows no skipped test. A test for one screen size only is tagged @desktop
+  // or @phone, and the other project leaves it out.
   projects: [
     { name: "setup", testMatch: /auth\.setup\.ts/ },
     {
       name: "desktop",
       testIgnore: /auth\.setup\.ts/,
+      grepInvert: /@phone/,
       dependencies: ["setup"],
       use: {
         ...devices["Desktop Chrome"],
@@ -84,6 +87,7 @@ export default defineConfig({
     {
       name: "narrow-phone",
       testIgnore: /auth\.setup\.ts/,
+      grepInvert: /@desktop/,
       dependencies: ["setup"],
       use: {
         ...devices["iPhone SE"],
