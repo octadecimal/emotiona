@@ -987,12 +987,12 @@ it.each([
           : makeBreakdown("middle"),
     );
     const stage = renderBreakdown(view, selected);
-    const footer = await waitFor(async () => {
+    // The loading panel's footer holds the shared line too, so wait for both.
+    await waitFor(async () => {
       const found = await lastFooter(stage);
       expect(found).toHaveTextContent(sharedLine);
-      return found!;
+      expect(found).toHaveTextContent(note || sharedLine);
     });
-    expect(footer).toHaveTextContent(note || sharedLine);
     expect(stage.querySelector(".breakdown-footnote")).toBeNull();
   },
 );
