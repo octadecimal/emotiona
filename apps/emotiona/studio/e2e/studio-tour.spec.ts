@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { expect, test } from "@playwright/test";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { mockOwnedGames } from "./home-games";
 import {
   clickStudioHome,
@@ -581,6 +581,28 @@ test("runs Targets, Optimize, and Generate tours against the live API without le
   expect(await readGenerationHistoryIds(page)).toEqual(beforeHistory);
 });
 
+/** Every control is at least 44px and nothing, such as the tour card, covers it. */
+async function expectTouchReachable(controls: Locator, count: number) {
+  await expect
+    .poll(() =>
+      controls.evaluateAll((elements) =>
+        elements.map((control) => {
+          const rect = control.getBoundingClientRect();
+          return (
+            rect.width >= 44 &&
+            rect.height >= 44 &&
+            [rect.left + 4, rect.right - 4].every((x) =>
+              [rect.top + 4, rect.bottom - 4].every((y) =>
+                control.contains(document.elementFromPoint(x, y)),
+              ),
+            )
+          );
+        }),
+      ),
+    )
+    .toEqual(Array<boolean>(count).fill(true));
+}
+
 async function walkThroughReelScrubber(page: Page, width: number) {
   const phone = isPhoneViewport(page);
   await launchStageTourFromHome(page);
@@ -641,26 +663,8 @@ async function walkThroughReelScrubber(page: Page, width: number) {
   await card.getByRole("button", { name: "Next" }).click();
   await expect(card).toContainText("Scrub or step a reel strip");
   const scrubber = sandbox.locator('[data-tour="reels-scrubber"]');
-  async function expectScrubberReachable() {
-    await expect
-      .poll(() =>
-        scrubber.locator("button, input").evaluateAll((controls) =>
-          controls.map((control) => {
-            const rect = control.getBoundingClientRect();
-            return (
-              rect.width >= 44 &&
-              rect.height >= 44 &&
-              [rect.left + 4, rect.right - 4].every((x) =>
-                [rect.top + 4, rect.bottom - 4].every((y) =>
-                  control.contains(document.elementFromPoint(x, y)),
-                ),
-              )
-            );
-          }),
-        ),
-      )
-      .toEqual([true, true, true, true]);
-  }
+  const expectScrubberReachable = () =>
+    expectTouchReachable(scrubber.locator("button, input"), 4);
   // Check before Playwright can scroll one button into view and again
   // after the completion message changes the card height.
   if (phone) await expectScrubberReachable();
@@ -881,6 +885,8 @@ test("walks all 6 stage tours from Welcome via Continue to next stage with zero 
   const sessionSlider = sandbox.locator(
     '[data-tour="analyze-sessions-controls"] input[type="range"]',
   );
+  // Check before fill can scroll the slider into view.
+  if (isMobile) await expectTouchReachable(sessionSlider, 1);
   await sessionSlider.fill("10");
   await expect(card).toContainText("Completed ✓");
 
