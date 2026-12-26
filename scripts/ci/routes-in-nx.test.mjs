@@ -202,9 +202,19 @@ const cases = {
     changes: { 'libs/emotiona/export/tests/fixtures/new.json': '{}\n' }, runs: [...rust, 'mechanaria', 'other_projects'],
     checks: { other_projects: 'emotiona-consumer' }, rust: true,
   },
+  'the shared scene library': {
+    changes: { 'libs/shared/scene/src/drawing.ts': edit },
+    runs: ['mechanaria', ...scenaria, 'other_projects'],
+    checks: {
+      mechanaria: 'mechanaria-client,mechanaria-engine-frontend,mechanaria-studio,mechanaria-studio-preview',
+      scenaria: 'scenaria,scenaria-libs',
+      other_projects: 'shared-scene',
+    },
+    rust: false,
+  },
   'the shared lint rule': {
     changes: { 'libs/shared/lint/src/product-boundaries.ts': edit }, runs: ['site', 'mechanaria', ...scenaria, ...studio, 'other_projects'],
-    checks: { site: 'site', scenaria: 'scenaria', workspace: 'emotiona-studio', other_projects: 'emotiona-consumer,shared-lint,shared-ui' }, rust: false,
+    checks: { site: 'site', scenaria: 'scenaria,scenaria-libs', workspace: 'emotiona-studio', other_projects: 'emotiona-consumer,shared-lint,shared-scene,shared-ui' }, rust: false,
   },
   'a crate': {
     changes: { 'libs/emotiona/core/src/lib.rs': edit },
@@ -282,7 +292,7 @@ const cases = {
   'Studio and release scripts': { changes: { [studioSource]: edit, 'scripts/release/build.sh': edit }, runs: rust, rust: false },
   'a package every product and the shared libraries use': {
     changes: { 'pnpm-lock.yaml': updatePackage('typescript') },
-    runs: ['site', 'mechanaria', ...scenaria, ...studio, 'other_projects'], checks: { other_projects: 'emotiona-consumer,shared-lint,shared-ui' },
+    runs: ['site', 'mechanaria', ...scenaria, ...studio, 'other_projects'], checks: { other_projects: 'emotiona-consumer,shared-lint,shared-scene,shared-ui' },
   },
 
   // A tag without a job of its own never leaves a project unchecked.
@@ -340,6 +350,13 @@ const cases = {
   },
   'a push of Scenaria': { event: 'push', changes: { 'apps/scenaria/api/http.ts': edit }, version: 'uncounted', runs: scenaria, ships: true },
   'a push of a Scenaria library': { event: 'push', changes: { 'libs/scenaria/scene/index.ts': edit }, version: 'uncounted', runs: scenaria, ships: true },
+  'a push of the shared scene library': {
+    event: 'push', changes: { 'libs/shared/scene/src/drawing.ts': edit }, version: 'uncounted',
+    runs: ['mechanaria', ...scenaria, 'other_projects'], ships: true,
+  },
+  "a push of the shared scene library's documents": {
+    event: 'push', changes: { 'libs/shared/scene/README.md': edit }, version: 'uncounted', runs: [], ships: false,
+  },
   "a push of Scenaria's packages": {
     event: 'push', changes: { 'pnpm-lock.yaml': updatePackage('fastify') }, version: 'uncounted', runs: scenaria, ships: false,
   },

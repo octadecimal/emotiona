@@ -114,6 +114,14 @@ const find = (elements: readonly SceneElement[], id: string): SceneElement => {
   return found;
 };
 
+const close = (box: Record<string, number>) =>
+  Object.fromEntries(
+    Object.entries(box).map(([side, value]) => [
+      side,
+      expect.closeTo(value, 10),
+    ]),
+  );
+
 describe("a scene at rest", () => {
   const scene = readScene(document());
 
@@ -139,7 +147,7 @@ describe("a scene at rest", () => {
       id: "face",
       width: 10,
       height: 20,
-      box: { x: -10, y: -20, width: 20, height: 40 },
+      box: close({ x: -10, y: -20, width: 20, height: 40 }),
       tint: "#ffffff",
     });
     expect(find(scene.elements, "face-glow").image).toMatchObject({
@@ -153,7 +161,7 @@ describe("a scene at rest", () => {
   it("measures elements in their own coordinates", () => {
     const boxes = restBoxes(scene);
     expect(boxes.get("face")).toMatchObject({
-      own: { x: -10, y: -20, width: 20, height: 40 },
+      own: close({ x: -10, y: -20, width: 20, height: 40 }),
     });
     // A quarter turn, so what was 20 wide and 40 high is 40 wide and 20 high.
     const button = boxes.get("button")?.own;
@@ -202,16 +210,9 @@ describe("a scene at rest", () => {
       reels: place(4, 0, { scaleX: 2 }),
     });
     const boxes = restBoxes(readScene(changed));
-    const close = (box: object) =>
-      Object.fromEntries(
-        Object.entries(box).map(([side, value]) => [
-          side,
-          expect.closeTo(value as number),
-        ]),
-      );
     // Its own opening is 30 to 120 and 10 to 70. In the group it is 64 to 244 across,
     // and a quarter turn puts x at 100 - y, and y at x.
-    const own = { x: 30, y: 10, width: 90, height: 60 };
+    const own = close({ x: 30, y: 10, width: 90, height: 60 });
     expect(boxes.get("reels")).toMatchObject({ own, grid: { opening: own } });
     expect(boxes.get("area")?.own).toEqual(
       close({ x: 64, y: 10, width: 180, height: 60 }),
@@ -229,6 +230,70 @@ describe("a scene at rest", () => {
     expect(cells?.[1]?.[0]).toEqual(
       close({ x: 60, y: 124, width: 30, height: 60 }),
     );
+  });
+
+  it("reads foreground and panel cutouts from the shared scene format", () => {
+    const layered = document();
+    const { hierarchy, layouts, variants } = layered;
+    hierarchy.roots = ["foreground", "machine", "back"];
+    hierarchy.elements = [
+      {
+        id: "foreground",
+        name: "foreground",
+        kind: "foreground",
+        assetId: "foreground",
+        variantId: "foreground",
+      },
+      {
+        id: "machine",
+        name: "machine",
+        kind: "group",
+        children: ["frame", "reels", "panel"],
+      },
+      {
+        id: "frame",
+        name: "frame",
+        kind: "frame",
+        assetId: "frame",
+        variantId: "frame",
+      },
+      { id: "reels", name: "cells", kind: "reels" },
+      {
+        id: "panel",
+        name: "panel",
+        kind: "panel",
+        assetId: "panel",
+        variantId: "panel",
+      },
+      {
+        id: "back",
+        name: "back",
+        kind: "background",
+        assetId: "back",
+        variantId: "back",
+      },
+    ];
+    layouts.landscape.placements = {
+      foreground: place(-20, -10),
+      machine: place(0, 0),
+      frame: place(0, 0),
+      reels: place(0, 0),
+      panel: place(-20, -10),
+      back: place(-20, -10),
+    };
+    variants.splice(
+      0,
+      variants.length,
+      variant("foreground", 400, 200, { maskId: "foreground-mask" }),
+      variant("frame", 360, 180),
+      variant("panel", 400, 200, { maskId: "panel-mask" }),
+      variant("back", 400, 200),
+    );
+    const parsed = readScene(layered);
+    expect(find(parsed.elements, "foreground").image).toMatchObject({
+      id: "foreground",
+    });
+    expect(find(parsed.elements, "panel").image).toMatchObject({ id: "panel" });
   });
 });
 
@@ -252,18 +317,22 @@ describe("a scene that is refused", () => {
   });
   it("has an element under two parents, or under none", () => {
     expect(refused(({ hierarchy }) => hierarchy.roots.push("face"))).toThrow(
-      "face",
+      "Invalid hierarchy or references",
     );
-    expect(refused(({ hierarchy }) => hierarchy.roots.pop())).toThrow("back");
+    expect(refused(({ hierarchy }) => hierarchy.roots.pop())).toThrow(
+      "Invalid hierarchy or references",
+    );
   });
   it("names an element, a place or an image that is missing", () => {
     expect(refused(({ hierarchy }) => hierarchy.roots.push("lamp"))).toThrow(
-      "lamp",
+      "Invalid hierarchy or references",
     );
     expect(
       refused(({ layouts }) => delete layouts.landscape.placements["frame"]),
-    ).toThrow("frame");
-    expect(refused(({ variants }) => variants.pop())).toThrow("back");
+    ).toThrow("Expected one placement for each element");
+    expect(refused(({ variants }) => variants.pop())).toThrow(
+      "Invalid variant binding or masks",
+    );
   });
   it("has no reel area", () => {
     expect(
@@ -273,10 +342,10 @@ describe("a scene that is refused", () => {
           ({ id }) => id !== "reels",
         );
       }),
-    ).toThrow("reel area");
+    ).toThrow("Expected one background and reels");
   });
   it("has a prop without exactly one artwork, glow and shadow", () => {
-    const reason = '"face" needs one artwork, one glow and one shadow';
+    const reason = "Each prop must own one artwork, glow and shadow sprite";
     const face = ({ hierarchy }: Scene) => {
       const found = hierarchy.elements.find(({ id }) => id === "face");
       if (!found || !("children" in found)) throw new Error("face");
@@ -312,14 +381,17 @@ describe("a scene that is refused", () => {
   it.each(["artwork", "glow", "shadow"])(
     "has an element of the kind %s outside a prop",
     (kind) => {
-      const lone = { id: "lone", name: "lone", kind, tint: "#ff0000" };
+      const lone =
+        kind === "artwork"
+          ? { id: "lone", name: "lone", kind }
+          : { id: "lone", name: "lone", kind, tint: "#ff0000" };
       expect(
         refused(({ hierarchy, layouts }) => {
           hierarchy.roots.push("lone");
           hierarchy.elements.push(lone);
           layouts.landscape.placements["lone"] = place(0, 0);
         }),
-      ).toThrow(`"lone" is ${kind} outside a prop`);
+      ).toThrow("Each prop must own one artwork, glow and shadow sprite");
       expect(
         refused(({ hierarchy, layouts }) => {
           hierarchy.roots.push("holder");
@@ -332,7 +404,7 @@ describe("a scene that is refused", () => {
           layouts.landscape.placements["lone"] = place(0, 0);
           layouts.landscape.placements["holder"] = place(0, 0);
         }),
-      ).toThrow(`"lone" is ${kind} outside a prop`);
+      ).toThrow("Each prop must own one artwork, glow and shadow sprite");
     },
   );
   it("has two elements or two images with one id", () => {
@@ -345,10 +417,10 @@ describe("a scene that is refused", () => {
           children: ["face"],
         }),
       ),
-    ).toThrow('two elements with the id "button"');
+    ).toThrow("Invalid hierarchy or references");
     expect(
       refused(({ variants }) => variants.unshift(variant("back", 9, 9))),
-    ).toThrow('two images with the id "back"');
+    ).toThrow("Invalid variant binding or masks");
   });
   it("has no place for an element with a name that every object has", () => {
     expect(
@@ -362,7 +434,7 @@ describe("a scene that is refused", () => {
         });
         hierarchy.roots.splice(3, 1);
       }),
-    ).toThrow('no place for "toString"');
+    ).toThrow("Expected one placement for each element");
   });
 });
 

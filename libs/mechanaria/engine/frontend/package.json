@@ -9,6 +9,7 @@
   },
   "prettier": "mechanaria-tools/prettier.json",
   "dependencies": {
+    "@slotbench/scene": "workspace:*",
     "mechanaria-engine-core": "workspace:*",
     "pixi.js": "8.24.0",
     "zod": "4.6.7"

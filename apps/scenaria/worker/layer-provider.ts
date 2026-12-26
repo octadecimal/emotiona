@@ -12,10 +12,10 @@ export type JobLayerResolver = (job: Job, ...args: Parameters<LayerResolver>) =>
 export function layerProvider(db: ReturnType<typeof openDatabase>, endpoint: string,
   resolve: JobLayerResolver, localRedesign: boolean | 'control' = false,
   localConceptLayers = false): ImageOperations {
-  const { available, probe } = createComfyProvider(endpoint, { localRedesign, localConceptLayers });
+  const { available, probe, dependencies } = createComfyProvider(endpoint, { localRedesign, localConceptLayers });
   return {
-    available, probe,
-    async run(input, signal) {
+    available, probe, dependencies,
+    async run(input, signal, report) {
       if (input.operation.kind === 'concept') throw new ProviderError('failed', 'Expected a layer request');
       const { requestId } = input;
       const active = () => {
@@ -40,7 +40,7 @@ export function layerProvider(db: ReturnType<typeof openDatabase>, endpoint: str
           return result;
         },
       });
-      return provider.run(input, signal);
+      return provider.run(input, signal, report);
     },
   };
 }

@@ -1,10 +1,10 @@
 import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { expect, test } from "@playwright/test";
 import { colorsAt, compare } from "./pictures.ts";
 
-const game = "../../../../libs/mechanaria/games/pocket-lines/";
 const reference = readFileSync(
-  new URL(`${game}scene/reference.png`, import.meta.url),
+  fileURLToPath(import.meta.resolve("@slotbench/scene/fixtures/reference.png")),
 );
 const opening = { x: 400, y: 130, width: 800, height: 480 };
 

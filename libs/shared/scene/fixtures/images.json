@@ -1,0 +1,13 @@
+{
+  "table-1": "images/table.png",
+  "reel-frame-1": "images/reel-frame.png",
+  "spin-1": "images/spin.png",
+  "spin-mask": "images/spin-mask.png",
+  "arrow-1": "images/arrow.png",
+  "arrow-mask": "images/arrow-mask.png",
+  "plate-1": "images/plate.png",
+  "plate-mask": "images/plate-mask.png",
+  "label-slot-1": "images/clear.png",
+  "outline-slot-1": "images/clear.png",
+  "clear-mask": "images/clear.png"
+}

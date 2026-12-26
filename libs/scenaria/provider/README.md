@@ -46,11 +46,13 @@ five minutes, with a five-second probe and a bounded native decode.
 
 ## Verification
 
-In `apps/scenaria`, run `node --test tests/provider/concept.test.ts`.
+In `apps/scenaria`, run `npm run build:scene` and
+`node --test tests/provider/concept.test.ts`.
 The tests use only a loopback HTTP double and synthetic pixels.
 
 On an authorized machine outside CI, set `SCENARIA_COMFY_ORIGIN` in the
-process environment and run `node ../../libs/scenaria/provider/smoke.ts` once. It checks
+process environment, run `npm run build:scene`, and run
+`node ../../libs/scenaria/provider/smoke.ts` once. It checks
 for an idle queue, submits an original tea-garden prompt, verifies the
 record and prints the temporary PNG location. Inspect the blue teapot,
 ornate frame and copper ornament. ComfyUI retains its normal output and
@@ -133,7 +135,7 @@ generated RGB share the planned dimensions. No regional mask is applied.
 
 Both probes check the selected method's loader menus and file inventories.
 Missing dependencies, including discovery HTTP 404s, block before upload.
-Transient discovery outages wait. Run
+Transient discovery outages wait. Run `npm run build:scene` and
 `node --test tests/provider/redesign.test.ts` for the synthetic HTTP
 and queue checks. These checks do not assess image quality.
 
@@ -418,8 +420,37 @@ version and clearance. Frames carry neither field.
 Prompt edits can change ornament and silhouette while
 preserving unwanted colors. Compare candidates before applying them.
 
-Run `node --test ../../libs/scenaria/provider/tests/*.test.ts` offline. See the
+Run `npm run build:scene` and
+`node --test ../../libs/scenaria/provider/tests/*.test.ts` offline. See the
 [engineering runs](layer-proof.md) for safe prompts and limitations.
+
+## Concept layer stages
+
+The local worker's `localConceptLayers` grant enables four versioned stages.
+Pass the concept or the previous stage's opaque picture as `source`, and save
+the result before calling the next stage. Each request submits one ComfyUI job.
+
+| Operation | Workflow | Output | Default deadline |
+| --- | --- | --- | --- |
+| `removeForeground` | `flux-remove-foreground/v1` | Whole-picture Kontext edit | 5 min |
+| `removeFrame` | `flux-remove-frame/v1` | Whole-picture Kontext edit | 5 min |
+| `reelArea` | `flux-reel-area/v1` | Reel mask and original key-color painting | 5 min |
+| `splitImage` | `qwen-image-layered/v1` | Composite and three layers at 768 × 448 | 10 min |
+
+Provide the seed and wording for the two removals and the split. The removal
+and split graphs and settings match the counted comparison. A split returns
+the composite in `rgba` and `layer.original`, then the three layers back to
+front in `layer.additionalPictures`. Every result pins its workflow and
+version and keeps its seed and settings. Each saved image is checked against
+the submitted job, expected raster size, and total number of pictures.
+
+`probe(workflow)` still returns the four readiness states. Use
+`dependencies(workflow)` to also list missing model files. The three Kontext
+stages need the checkpoint and the Kontext UNET. The split needs
+`qwen_image_layered_fp8mixed.safetensors` in diffusion models,
+`qwen_2.5_vl_7b_fp8_scaled.safetensors` in text encoders and
+`qwen_image_layered_vae.safetensors` in VAE. Discovery and execution use the
+same grant and the provider never downloads model files.
 
 ## Reel area of a concept
 
@@ -484,6 +515,32 @@ first counted run. Sizes are shares of the picture.
 | Top, left and right that follow an edge in the picture | at least 60% of each |
 | What counts as an edge | a change of 12 of 255 across two pixels, within 4 px |
 | Least changed of the top, left and right, in any ring 5 to 10 px outside | up to 75% |
+
+### Narrow-opening trial
+
+Slice 7 froze the 30% candidate, 24 ordered concept texts and one seed per
+painting before generation. The test required three openings between 30% and
+35%, two wide openings and two frameless concepts. Each qualifying opening
+needed a mask that followed its inner edge, and each frameless concept needed
+a refusal.
+
+The run stopped after 20 paintings, with one check per painting:
+
+| Openings | Result |
+| --- | --- |
+| From 30% to 35% | 1 of 3 masks followed the inner edge |
+| Wider than 35% | 4 of 5 masks followed the inner edge, and 3 more openings were refused for reasons other than width |
+| Narrower than 30% | 5 paintings, excluded by the frozen rule |
+| Without a frame | All 4 were refused |
+
+Two narrow masks cut along scenery visible through the frame and fell short of
+its inner edge. The 30% candidate failed, so the workflow uses 35%.
+
+Replaying the 84 saved paintings from Slices 4 and 5 at 30% changed ten
+previous refusals. Seven returned masks and three still refused for a
+different reason. Every previously accepted mask was byte-identical.
+
+### Original check evidence
 
 [The tests](../../../apps/scenaria/tests/provider/reel-area.test.ts) hold the limits on synthetic pictures. The
 limits on the frame and on the painted share were then set by replaying the
