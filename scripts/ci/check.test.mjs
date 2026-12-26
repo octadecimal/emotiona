@@ -246,10 +246,11 @@ test('ci.yml runs the parts of the workspace job that the route names, each with
   assert.deepEqual([...new Set(inPart.flatMap(([task]) => task ?? []))].sort(), Object.keys(workspaceTasks).sort());
   for (const [task, step] of inPart) assert.equal(task !== undefined, /node --test|playwright test|studio-inventory/.test(step), step);
   for (const { part } of Object.values(workspaceTasks)) assert.ok(workspaceParts.some(({ name }) => name === part), part);
-  // The parts share a Rust cache. Its key follows the Cargo profiles, which each of the two
-  // Cargo workspaces has in its root manifest. Only the part with both apps saves it.
+  // The parts and both workspace jobs share a Rust cache. Its key follows the Cargo profiles
+  // in the root manifest, not the job name. Only the part with both apps saves it.
   const cache = steps.find((step) => step.includes('uses: Swatinem/rust-cache@'));
-  assert.match(cache, /^          key: \$\{\{ hashFiles\('Cargo\.toml', 'apps\/emotiona\/chat-worker\/Cargo\.toml'\) \}\}$/m);
+  assert.match(cache, /^          shared-key: workspace-\$\{\{ hashFiles\('Cargo\.toml'\) \}\}$/m);
+  assert.doesNotMatch(cache, /^          key:/m);
   const apps = [...cache.match(/^          save-if: \$\{\{ (.*) \}\}$/m)[1].matchAll(/contains\(matrix\.part\.projects, '([^']+)'\)( && )?/g)];
   assert.deepEqual(apps.map(([, name, and]) => [name, and]), [['emotiona-api', ' && '], ['emotiona-chat-worker', undefined]]);
   assert.doesNotMatch(job, /fromJSON\(needs\.hygiene\.outputs\.route\)\.(?:rust|jobs\.browser)/);
