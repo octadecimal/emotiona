@@ -13,11 +13,12 @@ import {
   type SceneElement,
 } from "mechanaria-engine-frontend/scene";
 import { createAssets } from "mechanaria-engine-frontend/systems/assets";
-import type { Preview } from "mechanaria-studio-editing/preview";
 import type { StudioElement } from "mechanaria-studio-editing/scenes";
 import type { Studio } from "mechanaria-studio-editing/studio";
 import { buildsIn } from "./open-build.ts";
-import { runPreview } from "./run-preview.ts";
+import { runPreview, type PagePreview } from "./run-preview.ts";
+
+export type { PagePreview };
 
 /** Scene documents as Scenaria writes them, by the id that the game uses. */
 export type SceneDocuments = Readonly<Record<string, unknown>>;
@@ -34,8 +35,11 @@ export interface PreviewOptions {
   readonly assetsAt: string;
 }
 
-/** Runs games with the real engine in a place of the page. */
-export function createPreview(options: PreviewOptions): Preview {
+/**
+ * Runs games with the real engine in a place of the page. Views get it as a `Preview`.
+ * Only the page that made it stops it.
+ */
+export function createPreview(options: PreviewOptions): PagePreview {
   const { place, libraries, assetsAt } = options;
   const manifest = mustPass(
     "The asset manifest",

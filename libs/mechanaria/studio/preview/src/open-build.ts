@@ -17,6 +17,7 @@ import { createEngine } from "mechanaria-engine-core/walk";
 import type { Scene } from "mechanaria-engine-frontend/scene";
 import { createClock } from "mechanaria-engine-frontend/systems/clock";
 import { createStage } from "mechanaria-engine-frontend/systems/stage";
+import { endAll } from "./end-all.ts";
 import type { OpenBuild } from "./run-preview.ts";
 
 /** What has a settled and a shown form, as in `win`. */
@@ -45,9 +46,7 @@ export function buildsIn({
   return async (game, round, changed) => {
     const taken: (() => void)[] = [];
     // The last first, as each may need those before it.
-    const stop = () => {
-      for (const letGo of taken.splice(0).toReversed()) letGo();
-    };
+    const stop = () => endAll(taken.splice(0).toReversed());
     try {
       const files = await load();
       const canvas = place.ownerDocument.createElement("canvas");
@@ -105,14 +104,16 @@ export function buildsIn({
       engine.resumeAt(round.answer, 0);
 
       const { reader } = graph.model;
-      reader.subscribe(
-        [
-          "lifecycle",
-          "round.cursor",
-          "round.events",
-          ...values.flatMap((name) => [`settled.${name}`, `shown.${name}`]),
-        ],
-        changed,
+      taken.push(
+        reader.subscribe(
+          [
+            "lifecycle",
+            "round.cursor",
+            "round.events",
+            ...values.flatMap((name) => [`settled.${name}`, `shown.${name}`]),
+          ],
+          changed,
+        ),
       );
       taken.push(stage.followScenes(changed));
 

@@ -346,6 +346,37 @@ test("the files are loaded once, however many builds follow", async ({
   expect(asked).toHaveLength(once);
 });
 
+for (const during of ["a round that plays", "a build that runs"] as const) {
+  test(`a preview is stopped during ${during}, and another one takes its place`, async ({
+    page,
+  }) => {
+    await openAt(page, "win", 0);
+    const before = await page.screenshot();
+    const stopped = await page.evaluate(async (during) => {
+      const { preview, gameWith, until, openPreview } = window;
+      preview.play();
+      await until(() => preview.read().step >= 1);
+      if (during === "a build that runs") preview.show(gameWith("Late"));
+      preview.stop();
+      preview.stop();
+      preview.play();
+      window.preview = openPreview();
+      return preview.read();
+    }, during);
+    expect(stopped).toMatchObject({ picture: "none", playing: false });
+    // The build that ran goes away as soon as it is there.
+    await expect
+      .poll(() => page.evaluate(() => window.canvases().length))
+      .toBe(0);
+    expect((await contexts(page)).alive).toBe(0);
+
+    expect(await openAt(page, "win", 0)).toMatchObject({ picture: "current" });
+    expect((await page.screenshot()).equals(before)).toBe(true);
+    expect(await contexts(page)).toMatchObject({ alive: 1, shown: 1 });
+    expect(problems).toEqual([]);
+  });
+}
+
 test("Space reaches the page and not the game", async ({ page }) => {
   await openAt(page, "win", 12);
   const before = await page.evaluate(() => {

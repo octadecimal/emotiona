@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   gameNamed,
   loss,
@@ -8,6 +8,8 @@ import {
   steps,
   win,
 } from "./builds.test-support.ts";
+
+afterEach(() => void vi.restoreAllMocks());
 
 const [second, third] = [gameNamed("second"), gameNamed("third")];
 
@@ -293,13 +295,39 @@ describe("a jump", () => {
     expect(build(1)).toMatchObject({ state: "on the page", appearedAt: 9 });
   });
 
-  it("while another round is built belongs to that one", async () => {
-    const { preview, build, open } = await setUpShown();
-    preview.showRound(loss);
-    preview.jumpTo(8);
-    expect(build(0).step).toBe(2);
+  it("moves the visible round, and not the one that is built or that failed", async () => {
+    for (const fails of [false, true]) {
+      const { preview, build, open } = await setUpShown();
+      preview.showRound(loss, 8);
+      if (fails) {
+        build(1).fail("No.");
+        await settle();
+      }
+      preview.jumpTo(4);
+      expect(preview.read()).toMatchObject({ round: "win", step: 4 });
+      if (fails) preview.show(second);
+      await open(-1);
+      expect(build(-1)).toMatchObject({ round: "loss", appearedAt: 8 });
+    }
+  });
+
+  it("of a round that is still built goes there when it is asked for again", async () => {
+    const { preview, build, builds, open } = await setUpShown();
+    preview.showRound(loss, 8);
+    preview.showRound(loss, 3);
+    expect(preview.read()).toMatchObject({ round: "win", step: 2 });
     await open(1);
-    expect(build(1).appearedAt).toBe(8);
+    expect(builds).toHaveLength(2);
+    expect(build(1).appearedAt).toBe(3);
+  });
+
+  it("before there is any picture is where the first one starts", async () => {
+    const { preview, build, open } = setUp();
+    preview.show(second);
+    preview.showRound(win);
+    preview.jumpTo(4);
+    await open();
+    expect(build(0).appearedAt).toBe(4);
   });
 
   it("stops a round that plays", async () => {
@@ -330,6 +358,16 @@ describe("playing", () => {
     preview.play();
     expect(build(0)).toMatchObject({ step: 0, walking: true });
     expect(preview.read().playing).toBe(true);
+  });
+
+  it("starts again at once after the end, before anyone has heard of that", async () => {
+    const { preview, build } = await setUpShown();
+    preview.play();
+    build(0).walkTo(steps);
+    preview.play();
+    expect(build(0)).toMatchObject({ step: 0, walking: true });
+    await settle();
+    expect(preview.read()).toMatchObject({ playing: true, step: 0 });
   });
 
   it("stops at the step it is at", async () => {
@@ -410,6 +448,117 @@ describe("what it says", () => {
     stop();
     preview.jumpTo(0);
     expect(heard).toBe(2);
+  });
+});
+
+describe("a listener", () => {
+  it("that another one takes away is not told any more", async () => {
+    const { preview } = await setUpShown();
+    const told: string[] = [];
+    preview.subscribe(() => {
+      told.push("first");
+      stop();
+    });
+    const stop = preview.subscribe(() => told.push("second"));
+    preview.jumpTo(3);
+    expect(told).toEqual(["first"]);
+  });
+
+  it("is told once of a state that another one brings about", async () => {
+    const { preview } = await setUpShown();
+    preview.subscribe(() => {
+      if (preview.read().step === 3) preview.jumpTo(4);
+    });
+    const seen: number[] = [];
+    preview.subscribe(() => seen.push(preview.read().step));
+    preview.jumpTo(3);
+    expect(seen).toEqual([4]);
+  });
+});
+
+describe("a build that fails to stop", () => {
+  const failure = new Error("It holds on.");
+
+  it("leaves the new picture as it is, which works and is stopped later", async () => {
+    const heard = vi.spyOn(console, "error").mockReturnValue();
+    const { preview, build, open } = await setUpShown();
+    build(0).stopFailure = failure;
+    preview.show(second);
+    await open(1);
+    expect(preview.read()).toMatchObject({ picture: "current", step: 2 });
+    expect(preview.read()).not.toHaveProperty("failure");
+    expect(heard.mock.calls).toEqual([[failure]]);
+    preview.jumpTo(3);
+    expect(build(1).step).toBe(3);
+    preview.show(third);
+    await open(2);
+    expect(build(1).state).toBe("stopped");
+    expect(build(2).state).toBe("on the page");
+  });
+
+  it("and is not wanted any more does not hold up the next one", async () => {
+    const heard = vi.spyOn(console, "error").mockReturnValue();
+    const { preview, build, open } = await setUpShown();
+    preview.show(second);
+    preview.show(third);
+    build(1).stopFailure = failure;
+    await open(1);
+    await open(2);
+    expect(build(2)).toMatchObject({ game: "third", state: "on the page" });
+    expect(preview.read().picture).toBe("current");
+    expect(heard.mock.calls).toEqual([[failure]]);
+  });
+});
+
+describe("a preview that is stopped", () => {
+  const nothing = {
+    picture: "none",
+    lifecycle: "loading",
+    playing: false,
+    step: 0,
+    steps: 0,
+    values: {},
+    onStage: [],
+  };
+
+  it("ends a round that plays, says so once, and does nothing after that", async () => {
+    const { preview, build, builds } = await setUpShown();
+    preview.play();
+    let heard = 0;
+    preview.subscribe(() => (heard += 1));
+    preview.stop();
+    expect(build(0)).toMatchObject({ state: "stopped", walking: false });
+    expect(preview.read()).toEqual(nothing);
+    expect(heard).toBe(1);
+
+    preview.stop();
+    preview.show(second);
+    preview.showRound(loss, 3);
+    preview.jumpTo(3);
+    preview.play();
+    preview.pause();
+    await settle();
+    expect(builds).toHaveLength(1);
+    expect(preview.read()).toEqual(nothing);
+    expect(heard).toBe(1);
+  });
+
+  it("drops the build that runs and the one that waits", async () => {
+    const { preview, build, builds, open } = await setUpShown();
+    preview.show(second);
+    preview.show(third);
+    preview.play();
+    preview.stop();
+    expect(build(0).state).toBe("stopped");
+    expect(preview.read()).toEqual(nothing);
+    // Someone who does not know yet that it is over.
+    preview.show(third);
+    preview.showRound(win);
+    await open(1);
+    expect(build(1)).toMatchObject({ state: "stopped" });
+    expect(build(1).appearedAt).toBeUndefined();
+    expect(builds).toHaveLength(2);
+    expect(preview.read()).toEqual(nothing);
   });
 });
 

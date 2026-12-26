@@ -67,6 +67,8 @@ export interface StandInBuild {
   appearedAt?: number | undefined;
   step: number;
   walking: boolean;
+  /** What goes wrong when it is stopped. */
+  stopFailure?: Error;
   open(): void;
   fail(reason: string): void;
   /** Draws what it was asked for. Only for one that does not draw by itself. */
@@ -120,6 +122,7 @@ export function setUp({ drawsAtOnce = true } = {}) {
               stop() {
                 one.state = "stopped";
                 one.walking = false;
+                if (one.stopFailure) throw one.stopFailure;
               },
             });
           },

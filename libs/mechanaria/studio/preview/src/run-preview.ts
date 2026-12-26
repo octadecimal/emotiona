@@ -2,6 +2,7 @@ import { sameJson } from "mechanaria-engine-core/contract";
 import type { Game } from "mechanaria-studio-editing/core";
 import type { Preview, PreviewState } from "mechanaria-studio-editing/preview";
 import type { SampleRound } from "mechanaria-studio-editing/rounds";
+import { endAll } from "./end-all.ts";
 
 /** What a build shows now. */
 export type Moment = Pick<
@@ -24,6 +25,15 @@ export interface Build {
   stop(): void;
 }
 
+/** A preview in the hands of the page that made it. */
+export interface PagePreview extends Preview {
+  /**
+   * Ends it, and lets go of everything. Its place is free for another one. Nothing works
+   * after it.
+   */
+  readonly stop: () => void;
+}
+
 /** Rejects with the reason when the game cannot be built. By then nothing is left of it. */
 export type OpenBuild = (
   game: Game,
@@ -36,7 +46,7 @@ export type OpenBuild = (
  * Decides what is built and what is on the page. There is one build at a time. What
  * changes meanwhile waits, and only the last of it is built next.
  */
-export function runPreview(open: OpenBuild): Preview {
+export function runPreview(open: OpenBuild): PagePreview {
   // What is wanted.
   let game: Game | undefined;
   let round: SampleRound | undefined;
@@ -51,6 +61,7 @@ export function runPreview(open: OpenBuild): Preview {
   let shown: Build | undefined;
   let building = false;
   let failure: string | undefined;
+  let stopped = false;
 
   const listeners = new Set<() => void>();
   const look = (): PreviewState => ({
@@ -81,7 +92,12 @@ export function runPreview(open: OpenBuild): Preview {
     const next = look();
     if (sameJson({ ...state }, { ...next })) return;
     state = next;
-    for (const listener of [...listeners]) listener();
+    for (const listener of [...listeners]) {
+      // One of them changed something, and everyone was told of that.
+      if (state !== next) return;
+      // One of them may have taken another one away.
+      if (listeners.has(listener)) listener();
+    }
   };
 
   let waiting = false;
@@ -107,6 +123,8 @@ export function runPreview(open: OpenBuild): Preview {
     playing = false;
   };
 
+  const end = (build: Build) => endAll([() => build.stop()]);
+
   /** Builds what is wanted, and goes on until nothing has changed meanwhile. */
   const build = async () => {
     while (game && round) {
@@ -128,17 +146,18 @@ export function runPreview(open: OpenBuild): Preview {
       }
       // Nothing waits from here to the end, so no change can come in between.
       if (!isWanted()) {
-        next?.stop();
+        if (next) end(next);
         continue;
       }
       building = false;
       if (next && reason === undefined) {
-        next.appear();
-        shown?.stop();
+        const old = shown;
         shown = next;
+        next.appear();
+        if (old) end(old);
         if (playing) walk(next);
       } else {
-        next?.stop();
+        if (next) end(next);
         failure = reason;
         playing = false;
       }
@@ -156,9 +175,9 @@ export function runPreview(open: OpenBuild): Preview {
 
   const jumpTo = (to: number) => {
     playing = false;
-    step = to;
-    // While another round is being built, the step belongs to that one.
-    if (!building || shown?.round === round) shown?.jumpTo(to);
+    // A picture of another round moves alone. The round that is wanted keeps its step.
+    if (!shown || shown.round === round) step = to;
+    shown?.jumpTo(to);
     update();
   };
 
@@ -170,24 +189,32 @@ export function runPreview(open: OpenBuild): Preview {
       return () => void listeners.delete(one);
     },
     show(next) {
+      if (stopped) return;
       halt();
       if (!building && shown && shown.round === round) step = shown.now().step;
       game = next;
       change();
     },
     showRound(next, at = 0) {
-      if (next === round && (building || next === shown?.round)) {
+      if (stopped) return;
+      if (next === round && next === shown?.round) {
         jumpTo(at);
         return;
       }
       halt();
-      round = next;
       step = at;
+      if (next === round && building) {
+        update();
+        return;
+      }
+      round = next;
       // A new build, because the engine leaves what one round has set to the next.
       change();
     },
     jumpTo,
     play() {
+      // The round may have ended a moment ago, with nobody told yet.
+      update();
       if (playing || !(building || shown)) return;
       playing = true;
       if (!building && shown) walk(shown);
@@ -200,5 +227,21 @@ export function runPreview(open: OpenBuild): Preview {
     // Outlines and pointing come with Slice 3a.
     mark() {},
     onElement: () => () => {},
+    stop() {
+      if (stopped) return;
+      stopped = true;
+      // A build that runs is not wanted any more, and ends as soon as it is there.
+      changes += 1;
+      game = undefined;
+      round = undefined;
+      building = false;
+      playing = false;
+      failure = undefined;
+      const last = shown;
+      shown = undefined;
+      if (last) end(last);
+      update();
+      listeners.clear();
+    },
   };
 }

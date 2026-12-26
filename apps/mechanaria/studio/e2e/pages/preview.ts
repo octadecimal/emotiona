@@ -1,9 +1,8 @@
 // The preview by itself, with the sample game. The test drives it from outside.
 import { mustPass } from "mechanaria-engine-core/contract";
 import { checkGame, type Game } from "mechanaria-engine-core/document";
-import type { Preview } from "mechanaria-studio-editing/preview";
 import type { SampleRound } from "mechanaria-studio-editing/rounds";
-import { createPreview } from "mechanaria-studio-preview";
+import { createPreview, type PagePreview } from "mechanaria-studio-preview";
 import sample from "../../sample/pocket-lines.json" with { type: "json" };
 import { manifest, rounds, scenes } from "../../src/pocket-lines.ts";
 import { registry } from "../../src/registry.ts";
@@ -17,7 +16,9 @@ export interface Picture {
 
 declare global {
   interface Window {
-    preview: Preview;
+    preview: PagePreview;
+    /** Makes another one in the same place. */
+    openPreview: () => PagePreview;
     game: Game;
     rounds: Record<string, SampleRound>;
     /** The sample game with another word for the bet, which is drawn. */
@@ -34,14 +35,16 @@ declare global {
 const place = document.querySelector<HTMLElement>("#place");
 if (!place) throw new Error("The page has no place for a preview.");
 
-window.preview = createPreview({
-  place,
-  libraries: registry,
-  scenes,
-  manifest,
-  // Vite serves the game's assets folder at the root.
-  assetsAt: new URL("/", location.href).href,
-});
+window.openPreview = () =>
+  createPreview({
+    place,
+    libraries: registry,
+    scenes,
+    manifest,
+    // Vite serves the game's assets folder at the root.
+    assetsAt: new URL("/", location.href).href,
+  });
+window.preview = window.openPreview();
 window.game = mustPass("The sample game", checkGame(sample));
 window.rounds = Object.fromEntries(rounds.map((round) => [round.id, round]));
 window.gameWith = (word) => {
