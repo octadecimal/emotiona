@@ -177,13 +177,14 @@ describe("set", () => {
   });
 });
 
-it("run does the blocks of another, which sees the event", async () => {
+it("run does the blocks of another, and passes the event all the way", async () => {
   const stage = createStage({
     it: {
       title: "It",
       do: [{ block: "run", orchestration: "other" }, log("end")],
     },
-    other: { title: "Other", do: [wait(5), logFrom("event.name")] },
+    other: { title: "Other", do: [{ block: "run", orchestration: "last" }] },
+    last: { title: "Last", do: [wait(5), logFrom("event.name")] },
   });
   stage.runner.start("it", stage.scope, { event: { name: "press" } });
   await stage.advance(10);
@@ -192,14 +193,17 @@ it("run does the blocks of another, which sees the event", async () => {
 
 it("run does not pass on the claimed events", async () => {
   const claiming = { round: "award-applied", claims: ["award-applied"] };
-  const stage = createStage({
-    it: {
-      title: "It",
-      on: claiming,
-      do: [{ block: "run", orchestration: "other" }],
+  const stage = createStage(
+    {
+      it: {
+        title: "It",
+        on: claiming,
+        do: [{ block: "run", orchestration: "other" }],
+      },
+      other: { title: "Other", on: claiming, do: [logFrom("claimed.0.type")] },
     },
-    other: { title: "Other", on: claiming, do: [logFrom("claimed.0.type")] },
-  });
+    [9],
+  );
   const given = { claimed: [{ type: "award-applied" }] };
   await stage.runner.start("other", stage.scope, given).done;
   expect(stage.log).toEqual(["0 award-applied"]);

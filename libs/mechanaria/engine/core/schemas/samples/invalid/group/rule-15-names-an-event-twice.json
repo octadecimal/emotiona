@@ -1,0 +1,37 @@
+{
+  "fails": {
+    "rule": 15,
+    "at": "exposes/events/halted"
+  },
+  "why": "The exposed `stop` could finish with either name.",
+  "document": {
+    "name": "mechanaria-probe-frontend",
+    "version": "0.1.0",
+    "title": "Probe",
+    "about": "A sample.",
+    "children": {
+      "reels": {
+        "library": "mechanaria-reels-frontend",
+        "version": "0.1.0"
+      }
+    },
+    "exposes": {
+      "triggers": {
+        "stop": {
+          "child": "reels",
+          "trigger": "stop"
+        }
+      },
+      "events": {
+        "ended": {
+          "child": "reels",
+          "event": "stopped"
+        },
+        "halted": {
+          "child": "reels",
+          "event": "stopped"
+        }
+      }
+    }
+  }
+}
