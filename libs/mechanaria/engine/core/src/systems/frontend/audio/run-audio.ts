@@ -1,10 +1,10 @@
 import {
   createRunning,
-  type Running,
   type RunningSystem,
   type Sound as BankSound,
 } from "../../../contract/index.ts";
 import { own } from "../../../document/index.ts";
+import type { StageRun } from "../stage/index.ts";
 import { audio, type Audio, type Sound } from "./contract.ts";
 
 /** What the audio system needs of a game's sound bank. */
@@ -21,7 +21,7 @@ export type SceneSounds = Readonly<
 export interface AudioParts {
   readonly bank: SoundBank;
   readonly scenes: SceneSounds;
-  readonly stage: Running;
+  readonly stage: Pick<StageRun, "followScenes">;
   /**
    * Starts a sound, and says when it has come to its end by itself. Undefined when there
    * is nothing to play, as when its file is missing.
@@ -119,8 +119,7 @@ export function runAudio({ bank, scenes, stage, play }: AudioParts): AudioRun {
 
   // With those that have ended, so that a change on the stage does not start them again.
   let ofScenes = new Map<string, Going>();
-  const followStage = () => {
-    const onStage = stage.read("scenes") as readonly string[];
+  const leaveStage = stage.followScenes((onStage) => {
     const wanted = onStage.flatMap((scene) => own(scenes, scene)?.plays ?? []);
     const before = ofScenes;
     ofScenes = new Map();
@@ -131,9 +130,7 @@ export function runAudio({ bank, scenes, stage, play }: AudioParts): AudioRun {
       if (ofScenes.has(id)) continue;
       one.stop(inBank(id).kind === "effect" ? atOnce : slowly);
     }
-  };
-  followStage();
-  const leaveStage = stage.listen(followStage);
+  });
 
   const playing = () =>
     [...going].filter((one) => one.isHeard()).map(({ id }) => id);

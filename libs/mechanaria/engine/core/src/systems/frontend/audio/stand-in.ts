@@ -1,8 +1,8 @@
-import type { Running } from "../../../contract/index.ts";
 import type { Clock } from "../../clock/index.ts";
 import { createStandInStage } from "../stage/index.ts";
 import {
   runAudio,
+  type AudioParts,
   type AudioRun,
   type SceneSounds,
   type SoundBank,
@@ -20,11 +20,11 @@ export function createStandInAudio(
   bank: SoundBank,
   {
     scenes = {},
-    stage = createStandInStage(clock, {}).running,
+    stage = createStandInStage(clock, {}),
     missing = [],
   }: {
     readonly scenes?: SceneSounds;
-    readonly stage?: Running;
+    readonly stage?: AudioParts["stage"];
     /** The sounds that have no file. */
     readonly missing?: readonly string[];
   } = {},

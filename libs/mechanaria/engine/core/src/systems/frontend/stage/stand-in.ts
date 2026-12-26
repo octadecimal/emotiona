@@ -1,4 +1,3 @@
-import type { RunningSystem } from "../../../contract/index.ts";
 import type { Clock } from "../../clock/index.ts";
 import type {
   Box,
@@ -6,7 +5,6 @@ import type {
   Pose,
   ReelGrid,
   Shape,
-  Stage,
   StageElement,
   StagePart,
   TextLook,
@@ -14,7 +12,7 @@ import type {
 } from "./contract.ts";
 import { reelBoxes, reelGrid } from "./grid.ts";
 import { elementFinder, reelOf, removed } from "./find.ts";
-import { runStage } from "./run-stage.ts";
+import { runStage, type StageRun } from "./run-stage.ts";
 
 /** An element as a box in its scene. The middle of the box is its own 0, 0. */
 export type StandInElement = Box & { readonly visible?: boolean };
@@ -36,7 +34,7 @@ export type Attached =
   | { readonly shapes: readonly Shape[] };
 
 /** A stage for tests, which draws nothing and remembers everything. */
-export interface StandInStage extends RunningSystem<Stage> {
+export interface StandInStage extends StageRun {
   /** What code has attached to an element or a reel, from back to front. */
   attached(part: StagePart): readonly Attached[];
 }

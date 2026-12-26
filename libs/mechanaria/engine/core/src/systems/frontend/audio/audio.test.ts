@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { systemDescriptorSchema } from "../../../contract/index.ts";
 import { samplesIn } from "../../../document/samples.test-support.ts";
+import {
+  call,
+  event,
+  onRound,
+  run,
+  settle as settled,
+} from "../../../graph/stand-ins.test-support.ts";
 import { createStandInClock } from "../../clock/index.ts";
 import { createStandInStage } from "../stage/index.ts";
 import { audio, createStandInAudio } from "./index.ts";
@@ -21,7 +28,7 @@ function open(onStage: readonly string[] = []) {
     onStage,
   );
   const sound = createStandInAudio(clock.system, bank, {
-    stage: stage.running,
+    stage,
     scenes: {
       table: { plays: ["tune"] },
       bonus: { plays: ["tune", "jingle"] },
@@ -165,6 +172,57 @@ describe("the sounds of the scenes on stage", () => {
   });
 });
 
+describe("the sounds of the scenes in a running game", () => {
+  /** A game over stand-ins, just after it began to answer an event with this block. */
+  const play = (onStage: readonly string[], block: object) => {
+    const { system: clock } = createStandInClock();
+    const scenes = { table: { elements: {} }, bonus: { elements: {} } };
+    const stage = createStandInStage(clock, scenes, onStage);
+    const audio = createStandInAudio(clock, bank, {
+      stage,
+      scenes: { table: { plays: ["tune"] }, bonus: { plays: ["spin"] } },
+    });
+    const { graph } = run(
+      { orchestrations: { it: onRound("drawn", [block]) } },
+      {
+        systems: [stage, audio],
+        game: {
+          scenes: { table: { revision: "1" }, bonus: { revision: "1" } },
+          stage: onStage,
+        },
+      },
+    );
+    const { cancel } = graph.start(graph.answersTo(event("drawn")).phases);
+    return {
+      playing: audio.playing,
+      snap: () => graph.snap(),
+      cancel,
+      onStage: () => stage.running.read("scenes"),
+    };
+  };
+
+  // Neither lets the stage say that it is done.
+  describe.each(["snap", "cancel"] as const)("after a %s", (cutShort) => {
+    it.each([
+      ["takeOff", "table", [], []],
+      ["bringOn", "bonus", ["bonus", "table"], ["tune", "spin"]],
+    ])(
+      "are those of the scenes that %s left",
+      async (trigger, scene, left, sounds) => {
+        const game = play(
+          ["table"],
+          call("stage", trigger, { with: { scene: { value: scene } } }),
+        );
+        game[cutShort]();
+        expect(game.onStage()).toEqual(left);
+        expect(game.playing()).toEqual(sounds);
+        await settled();
+        expect(game.playing()).toEqual(sounds);
+      },
+    );
+  });
+});
+
 describe("a page that may not make a sound, before a press or while hidden", () => {
   it("drops effects, and starts later what loops and what the scenes play", async () => {
     const { system, running, heard, playing, started, allow, clock } = open([
@@ -241,18 +299,21 @@ it("lets go of everything when it stops, for good", async () => {
 
 it("does not listen to the stage once it has stopped", () => {
   const { system: clock } = createStandInClock();
-  const { running } = createStandInStage(clock, {});
-  let listening = 0;
+  const stage = createStandInStage(clock, {});
+  let following = 0;
   const { stop } = createStandInAudio(clock, bank, {
     stage: {
-      ...running,
-      listen() {
-        listening += 1;
-        return () => (listening -= 1);
+      followScenes(listener) {
+        const leave = stage.followScenes(listener);
+        following += 1;
+        return () => {
+          following -= 1;
+          leave();
+        };
       },
     },
   });
-  expect(listening).toBe(1);
+  expect(following).toBe(1);
   stop();
-  expect(listening).toBe(0);
+  expect(following).toBe(0);
 });

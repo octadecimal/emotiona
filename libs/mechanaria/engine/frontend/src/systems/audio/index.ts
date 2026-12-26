@@ -1,4 +1,4 @@
-import type { Running, RunningSystem } from "mechanaria-engine-core/contract";
+import type { RunningSystem } from "mechanaria-engine-core/contract";
 import type { Assets } from "mechanaria-engine-core/systems/frontend/assets";
 import {
   runAudio,
@@ -14,7 +14,7 @@ export interface AudioOptions {
   readonly assets: Assets;
   readonly bank: SoundBank;
   readonly scenes: SceneSounds;
-  readonly stage: Running;
+  readonly stage: AudioParts["stage"];
   /** Hears of a sound that cannot be played. The game goes on without it. */
   readonly report: (failure: unknown) => void;
 }

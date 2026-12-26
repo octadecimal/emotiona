@@ -1,13 +1,10 @@
-import type {
-  ReferenceTarget,
-  RunningSystem,
-} from "mechanaria-engine-core/contract";
+import type { ReferenceTarget } from "mechanaria-engine-core/contract";
 import type { Clock } from "mechanaria-engine-core/systems/clock";
 import type { Assets } from "mechanaria-engine-core/systems/frontend/assets";
 import {
   elementFinder,
   runStage,
-  type Stage,
+  type StageRun,
 } from "mechanaria-engine-core/systems/frontend/stage";
 import { Container, WebGLRenderer } from "pixi.js";
 import type { Scene } from "../../scene/index.ts";
@@ -26,7 +23,7 @@ export interface StageOptions {
   readonly onStage: readonly string[];
 }
 
-export interface PageStage extends RunningSystem<Stage> {
+export interface PageStage extends StageRun {
   /**
    * Whether a point of the page, as a pointer event gives it, is on an element that is
    * on stage and shown. It does not ask what is in front of the element.

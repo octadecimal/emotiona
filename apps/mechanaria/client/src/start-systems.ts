@@ -48,7 +48,7 @@ export async function startSystems(
       ...sounds,
       page,
       assets: assets.system,
-      stage: stage.running,
+      stage,
       report: (failure) => console.error(failure),
     });
     return { stage, assets, audio, clock };
