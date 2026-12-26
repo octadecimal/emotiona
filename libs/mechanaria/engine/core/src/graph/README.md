@@ -12,6 +12,12 @@ These are the rules that the documents do not say. The tests beside this file co
 - A problem inside a library is reported at the document's link, as [the rules](../../schemas/RULES.md#where-a-problem-is) say.
 - A warning says where the document can set the reference. That is its outermost link, as in `frontend/children/winPresentation/references/counter.root`.
 
+## Words
+
+- A word comes from the text table in the session's language, exactly as the session names it. `en-US` does not take the words of `en`.
+- A word that the language does not have is shown by its key, and `report` hears of it once.
+- Before the session starts, no word is missing.
+
 ## Groups
 
 - A group's orchestrations reach its own children, what those expose, and the systems. Nothing else is in their scope.

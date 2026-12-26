@@ -1,0 +1,91 @@
+{
+  "name": "mechanaria-button-frontend",
+  "version": "0.1.0",
+  "title": "Button",
+  "about": "Announces a press, and can step through the choices of a field.",
+  "settings": {
+    "name": {
+      "type": "word",
+      "title": "Name",
+      "default": "button",
+      "about": "What it is called for a player who does not see it."
+    },
+    "activeWhile": {
+      "type": "choice",
+      "title": "Can be pressed",
+      "options": ["idle", "idle-and-presenting"],
+      "default": "idle",
+      "about": "Between rounds, or also while a round is shown, where a press can mean skip."
+    },
+    "step": {
+      "type": "choice",
+      "title": "Step",
+      "options": ["none", "next", "previous"],
+      "default": "none",
+      "about": "With `none` it is a plain button. The others carry the choice above or below the current one, and are off when there is none."
+    },
+    "choices": {
+      "type": "field",
+      "title": "Choices",
+      "of": "data",
+      "default": "rules.betLevels",
+      "about": "A list of money."
+    },
+    "choice": {
+      "type": "field",
+      "title": "Current choice",
+      "of": "money",
+      "default": "chosen.bet"
+    }
+  },
+  "events": {
+    "pressed": {
+      "with": {
+        "choice": {
+          "type": "money",
+          "optional": true,
+          "about": "What it steps to. A plain button carries none."
+        }
+      }
+    },
+    "choiceLost": {
+      "about": "The choices changed, and the current one is not among them. It carries the nearest one below, or else the lowest.",
+      "with": {
+        "choice": {
+          "type": "money"
+        }
+      }
+    }
+  },
+  "references": {
+    "root": {
+      "kind": "element",
+      "title": "Button"
+    },
+    "face": {
+      "kind": "element",
+      "title": "Face",
+      "part": "face"
+    },
+    "press": {
+      "kind": "sound",
+      "title": "It is pressed"
+    }
+  },
+  "fields": {
+    "chosen.bet": {
+      "type": "money",
+      "about": "The bet of the next round.",
+      "start": "0"
+    }
+  },
+  "template": {
+    "sounds": {
+      "press": {
+        "title": "Button click",
+        "kind": "effect",
+        "file": "sounds/button-click.wav"
+      }
+    }
+  }
+}

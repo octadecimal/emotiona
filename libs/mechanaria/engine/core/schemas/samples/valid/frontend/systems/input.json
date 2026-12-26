@@ -1,18 +1,14 @@
 {
   "name": "input",
-  "about": "Presses that belong to no one module, such as Space.",
+  "about": "Presses on elements for modules, and the keys of no one module.",
   "triggers": {
-    "enable": {
-      "finishes": "enabled"
-    },
-    "disable": {
-      "finishes": "disabled"
+    "skip": {
+      "about": "Passes on that a press means skip. The app ends the round.",
+      "finishes": "skipPressed"
     }
   },
   "events": {
-    "enabled": {},
-    "disabled": {},
-    "spinPressed": {},
-    "skipPressed": {}
+    "spinPressed": { "about": "Space was pressed." },
+    "skipPressed": { "about": "The player wants to see the end of the round." }
   }
 }

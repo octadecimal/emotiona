@@ -1,0 +1,191 @@
+{
+  "name": "mechanaria-hud-frontend",
+  "version": "0.1.0",
+  "title": "HUD",
+  "about": "The spin button, the bet controls and the readouts.",
+  "children": {
+    "spinButton": {
+      "title": "Spin button",
+      "library": "mechanaria-button-frontend",
+      "version": "0.1.0",
+      "settings": {
+        "name": "spin",
+        "activeWhile": "idle-and-presenting"
+      }
+    },
+    "lessBet": {
+      "title": "Lower the bet",
+      "library": "mechanaria-button-frontend",
+      "version": "0.1.0",
+      "settings": {
+        "name": "lessBet",
+        "step": "previous"
+      }
+    },
+    "moreBet": {
+      "title": "Raise the bet",
+      "library": "mechanaria-button-frontend",
+      "version": "0.1.0",
+      "settings": {
+        "name": "moreBet",
+        "step": "next"
+      }
+    },
+    "balance": {
+      "title": "Balance",
+      "library": "mechanaria-label-frontend",
+      "version": "0.1.0",
+      "settings": {
+        "word": "balance",
+        "format": "money"
+      }
+    },
+    "bet": {
+      "title": "Bet",
+      "library": "mechanaria-label-frontend",
+      "version": "0.1.0",
+      "settings": {
+        "word": "bet",
+        "format": "money",
+        "shows": "chosen.bet"
+      }
+    },
+    "win": {
+      "title": "Win",
+      "library": "mechanaria-label-frontend",
+      "version": "0.1.0",
+      "settings": {
+        "word": "win"
+      }
+    }
+  },
+  "orchestrations": {
+    "spinByButton": {
+      "title": "Spin with the button",
+      "on": {
+        "target": "spinButton",
+        "event": "pressed"
+      },
+      "do": [
+        {
+          "block": "run",
+          "orchestration": "spinOrSkip"
+        }
+      ]
+    },
+    "spinByKey": {
+      "title": "Spin with Space",
+      "on": {
+        "target": "input",
+        "event": "spinPressed"
+      },
+      "do": [
+        {
+          "block": "run",
+          "orchestration": "spinOrSkip"
+        }
+      ]
+    },
+    "spinOrSkip": {
+      "title": "Ask for a round, or skip the one that is shown",
+      "do": [
+        {
+          "block": "if",
+          "condition": {
+            "left": {
+              "from": "lifecycle"
+            },
+            "is": "equal",
+            "right": {
+              "value": "idle"
+            }
+          },
+          "then": [
+            {
+              "block": "call",
+              "target": "network",
+              "trigger": "requestRound",
+              "with": {
+                "bet": {
+                  "from": "chosen.bet"
+                }
+              }
+            }
+          ],
+          "else": [
+            {
+              "block": "if",
+              "condition": {
+                "left": {
+                  "from": "lifecycle"
+                },
+                "is": "equal",
+                "right": {
+                  "value": "presenting"
+                }
+              },
+              "then": [
+                {
+                  "block": "call",
+                  "target": "input",
+                  "trigger": "skip"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "lowerBet": {
+      "title": "Lower the bet",
+      "on": {
+        "target": "lessBet",
+        "event": "pressed"
+      },
+      "do": [
+        {
+          "block": "run",
+          "orchestration": "takeBet"
+        }
+      ]
+    },
+    "raiseBet": {
+      "title": "Raise the bet",
+      "on": {
+        "target": "moreBet",
+        "event": "pressed"
+      },
+      "do": [
+        {
+          "block": "run",
+          "orchestration": "takeBet"
+        }
+      ]
+    },
+    "correctBet": {
+      "title": "Take a bet that the session allows",
+      "on": {
+        "target": "moreBet",
+        "event": "choiceLost"
+      },
+      "do": [
+        {
+          "block": "run",
+          "orchestration": "takeBet"
+        }
+      ]
+    },
+    "takeBet": {
+      "title": "Take this bet",
+      "do": [
+        {
+          "block": "set",
+          "field": "chosen.bet",
+          "to": {
+            "from": "event.choice"
+          }
+        }
+      ]
+    }
+  }
+}

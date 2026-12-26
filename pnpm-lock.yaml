@@ -283,6 +283,9 @@ importers:
 
   apps/mechanaria/client:
     dependencies:
+      mechanaria-button-frontend:
+        specifier: workspace:*
+        version: link:../../../libs/mechanaria/modules/button/frontend
       mechanaria-counter-frontend:
         specifier: workspace:*
         version: link:../../../libs/mechanaria/modules/counter/frontend
@@ -292,6 +295,12 @@ importers:
       mechanaria-engine-frontend:
         specifier: workspace:*
         version: link:../../../libs/mechanaria/engine/frontend
+      mechanaria-hud-frontend:
+        specifier: workspace:*
+        version: link:../../../libs/mechanaria/groups/hud/frontend
+      mechanaria-label-frontend:
+        specifier: workspace:*
+        version: link:../../../libs/mechanaria/modules/label/frontend
       mechanaria-pocket-lines:
         specifier: workspace:*
         version: link:../../../libs/mechanaria/games/pocket-lines
@@ -539,6 +548,37 @@ importers:
         specifier: 5.1.2
         version: 5.1.2(@types/node@24.19.5)(jsdom@31.3.0)(vite@8.4.2(@types/node@24.19.5)(jiti@2.7.0)(yaml@2.9.0))
 
+  libs/mechanaria/groups/hud/frontend:
+    dependencies:
+      mechanaria-button-frontend:
+        specifier: workspace:*
+        version: link:../../../modules/button/frontend
+      mechanaria-engine-core:
+        specifier: workspace:*
+        version: link:../../../engine/core
+      mechanaria-label-frontend:
+        specifier: workspace:*
+        version: link:../../../modules/label/frontend
+    devDependencies:
+      '@types/node':
+        specifier: 24.19.5
+        version: 24.19.5
+      eslint:
+        specifier: 10.17.0
+        version: 10.17.0(jiti@2.7.0)(supports-color@7.2.0)
+      mechanaria-tools:
+        specifier: workspace:*
+        version: link:../../../tools
+      prettier:
+        specifier: 3.10.3
+        version: 3.10.3
+      typescript:
+        specifier: 6.0.3
+        version: 6.0.3
+      vitest:
+        specifier: 5.1.2
+        version: 5.1.2(@types/node@24.19.5)(jsdom@31.3.0)(vite@8.4.2(@types/node@24.19.5)(jiti@2.7.0)(yaml@2.9.0))
+
   libs/mechanaria/groups/reel-set/frontend:
     dependencies:
       mechanaria-engine-core:
@@ -601,7 +641,57 @@ importers:
         specifier: 5.1.2
         version: 5.1.2(@types/node@24.19.5)(jsdom@31.3.0)(vite@8.4.2(@types/node@24.19.5)(jiti@2.7.0)(yaml@2.9.0))
 
+  libs/mechanaria/modules/button/frontend:
+    dependencies:
+      mechanaria-engine-core:
+        specifier: workspace:*
+        version: link:../../../engine/core
+    devDependencies:
+      '@types/node':
+        specifier: 24.19.5
+        version: 24.19.5
+      eslint:
+        specifier: 10.17.0
+        version: 10.17.0(jiti@2.7.0)(supports-color@7.2.0)
+      mechanaria-tools:
+        specifier: workspace:*
+        version: link:../../../tools
+      prettier:
+        specifier: 3.10.3
+        version: 3.10.3
+      typescript:
+        specifier: 6.0.3
+        version: 6.0.3
+      vitest:
+        specifier: 5.1.2
+        version: 5.1.2(@types/node@24.19.5)(jsdom@31.3.0)(vite@8.4.2(@types/node@24.19.5)(jiti@2.7.0)(yaml@2.9.0))
+
   libs/mechanaria/modules/counter/frontend:
+    dependencies:
+      mechanaria-engine-core:
+        specifier: workspace:*
+        version: link:../../../engine/core
+    devDependencies:
+      '@types/node':
+        specifier: 24.19.5
+        version: 24.19.5
+      eslint:
+        specifier: 10.17.0
+        version: 10.17.0(jiti@2.7.0)(supports-color@7.2.0)
+      mechanaria-tools:
+        specifier: workspace:*
+        version: link:../../../tools
+      prettier:
+        specifier: 3.10.3
+        version: 3.10.3
+      typescript:
+        specifier: 6.0.3
+        version: 6.0.3
+      vitest:
+        specifier: 5.1.2
+        version: 5.1.2(@types/node@24.19.5)(jsdom@31.3.0)(vite@8.4.2(@types/node@24.19.5)(jiti@2.7.0)(yaml@2.9.0))
+
+  libs/mechanaria/modules/label/frontend:
     dependencies:
       mechanaria-engine-core:
         specifier: workspace:*

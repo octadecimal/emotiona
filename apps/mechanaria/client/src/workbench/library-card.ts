@@ -9,6 +9,9 @@ import {
 } from "mechanaria-engine-core/contract";
 import { engineFields } from "mechanaria-engine-core/engine";
 import { buildGraph, type Graph } from "mechanaria-engine-core/graph";
+import { clock, type Clock } from "mechanaria-engine-core/systems/clock";
+import { createEngine } from "mechanaria-engine-core/walk";
+import type { Session } from "mechanaria-engine-core/wire";
 import {
   card,
   controls,
@@ -24,6 +27,7 @@ import {
   choicesSchema,
   gameOf,
   rootsIn,
+  workbenchLanguage,
   type Choices,
   type LibraryGame,
   type Scenes,
@@ -40,6 +44,30 @@ export interface LibraryCardOptions {
 }
 
 const only = "only";
+
+/** The session that every library starts in. Its fields can be set by hand after that. */
+const session: Pick<Session, "balance" | "currency" | "language" | "rules"> = {
+  balance: "100000",
+  currency: "USD",
+  language: workbenchLanguage,
+  rules: {
+    betLevels: ["100", "200", "500", "1000"],
+    minimumSpinMs: 0,
+    autoplay: false,
+    turbo: false,
+  },
+};
+
+/** Has the engine start the session, and leaves the graph to the card after that. */
+function startSession(
+  graph: Graph,
+  { systems }: LibraryCardOptions,
+  report: (failure: unknown) => void,
+) {
+  const time = systems.find(({ contract }) => contract === clock);
+  if (!time) throw new Error("The page has no clock.");
+  createEngine({ graph, clock: time.system as Clock, report }).start(session);
+}
 
 /** The library that a person chose to run, or null while all of them are listed. */
 function chosenLibrary({ location }: Document) {
@@ -86,6 +114,8 @@ export function libraryCard(library: Library, options: LibraryCardOptions) {
       throw error;
     }
     content.push(...choicesForm(page, name, opened, scenes));
+    const report = (failure: unknown) =>
+      note(title, `failed: ${messageOf(failure)}`);
     const graph = mustPass(
       "It",
       buildGraph({
@@ -95,12 +125,10 @@ export function libraryCard(library: Library, options: LibraryCardOptions) {
         systems,
         engineFields,
         scenes,
-        report: (failure) => note(title, `failed: ${messageOf(failure)}`),
+        report,
       }),
     );
-    // No session starts here, and without one no amount can be written.
-    graph.model.write("session.currency", "USD");
-    graph.model.write("session.language", "en");
+    startSession(graph, options, report);
     content.push(...graphControls(title, graph, options));
   } catch (error) {
     problem(error);
