@@ -13,7 +13,7 @@ async function openSecondEditor(page: Page) {
   // Both editors must finish their initial refresh on the same revision.
   // Otherwise a competing edit can queue behind it or become the first editor's baseline.
   for (const editor of [page, other]) {
-    await expect(button(editor, 'Update right glow')).toBeEnabled({ timeout: 15_000 });
+    await expect(button(editor, 'Update right glow')).toBeEnabled();
   }
   return other;
 }

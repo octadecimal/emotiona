@@ -13,7 +13,7 @@ export async function submitOfflineColor(page: Page, prompt: string) {
       if (!(element instanceof HTMLButtonElement) || element.matches(':disabled')) return false;
       element.click();
       return true;
-    }), { message: 'Generate variant is enabled after the saved scene is synchronized' }).toBe(true),
+    }), { timeout: 5_000, message: 'Generate variant is enabled after the saved scene is synchronized' }).toBe(true),
   ]);
   expect(receipt.status(), 'Offline color refinement submission').toBe(201);
 }
