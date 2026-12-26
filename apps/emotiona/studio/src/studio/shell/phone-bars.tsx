@@ -1,3 +1,4 @@
+import { buttonClassName } from "@slotbench/ui/button";
 import { useId, useLayoutEffect, useRef } from "react";
 import type { ReactNode, RefObject } from "react";
 import type { StudioDraft } from "../../model/draft";
@@ -68,7 +69,10 @@ export function PhoneTopBar<Draft>({
       {PlaytestView && (
         <button
           type="button"
-          className="button button-icon studio-shell-ptop-btn"
+          className={buttonClassName({
+            icon: true,
+            className: "studio-shell-ptop-btn",
+          })}
           ref={playtestToggle}
           aria-label="Playtest"
           title="Playtest"
@@ -82,7 +86,10 @@ export function PhoneTopBar<Draft>({
       <button
         ref={moreButtonRef}
         type="button"
-        className="button button-icon studio-shell-ptop-btn"
+        className={buttonClassName({
+          icon: true,
+          className: "studio-shell-ptop-btn",
+        })}
         aria-label="More"
         title="More"
         aria-haspopup="dialog"

@@ -1,4 +1,4 @@
-import { DialogActions } from "@slotbench/ui/dialog";
+import { dialogClassName, DialogActions } from "@slotbench/ui/dialog";
 import { Status } from "@slotbench/ui/status";
 import { FieldError } from "@slotbench/ui/field-error";
 import { Field } from "@slotbench/ui/field";
@@ -941,18 +941,18 @@ function DisableDialog({
     >
       <AlertDialog.Portal>
         <AlertDialog.Overlay
-          className="ui-scrim ui-confirm-scrim"
+          className={dialogClassName("modalBackdrop")}
           data-studio-dialog=""
         />
         <AlertDialog.Content
-          className="ui-dialog ui-dialog-sheet"
+          className={dialogClassName("sheet")}
           data-studio-dialog=""
           onCloseAutoFocus={onCloseAutoFocus}
         >
-          <AlertDialog.Title className="ui-heading ui-dialog-title">
+          <AlertDialog.Title className={dialogClassName("title")}>
             Disable {username}?
           </AlertDialog.Title>
-          <AlertDialog.Description className="ui-dialog-description">
+          <AlertDialog.Description className={dialogClassName("description")}>
             {username} is signed out everywhere and cannot sign in until you
             enable the account.
           </AlertDialog.Description>
@@ -1023,21 +1023,21 @@ function ResetDialog({
     >
       <Dialog.Portal>
         <Dialog.Overlay
-          className="ui-scrim ui-confirm-scrim"
+          className={dialogClassName("modalBackdrop")}
           data-studio-dialog=""
         />
         <Dialog.Content
-          className="ui-dialog ui-dialog-sheet"
+          className={dialogClassName("sheet")}
           data-studio-dialog=""
           onCloseAutoFocus={onCloseAutoFocus}
           onEscapeKeyDown={(event) => {
             if (pending) event.preventDefault();
           }}
         >
-          <Dialog.Title className="ui-heading ui-dialog-title">
+          <Dialog.Title className={dialogClassName("title")}>
             Reset password for {username}
           </Dialog.Title>
-          <Dialog.Description className="ui-dialog-description">
+          <Dialog.Description className={dialogClassName("description")}>
             {username} is signed out everywhere and signs in with the new
             password.
           </Dialog.Description>

@@ -1,3 +1,5 @@
+import { dialogClassName } from "@slotbench/ui/dialog";
+import { IconButton } from "@slotbench/ui/button";
 import * as Dialog from "@radix-ui/react-dialog";
 import type { ReactNode, RefObject } from "react";
 import { CloseIcon } from "../../stage-kit/icons";
@@ -35,12 +37,12 @@ export function ShareFrame({
     >
       <Dialog.Portal>
         <Dialog.Overlay
-          className="ui-scrim ui-confirm-scrim"
+          className={dialogClassName("modalBackdrop")}
           data-studio-dialog=""
         />
         <Dialog.Content
           ref={content}
-          className={`ui-dialog ui-dialog-sheet ${className}`}
+          className={dialogClassName("sheet", className)}
           data-studio-dialog=""
           aria-describedby={undefined}
           tabIndex={-1}
@@ -66,22 +68,21 @@ export function ShareFrame({
         >
           {close ? (
             <header>
-              <Dialog.Title className="ui-heading ui-dialog-title">
+              <Dialog.Title className={dialogClassName("title")}>
                 {heading}
               </Dialog.Title>
-              <button
+              <IconButton
                 type="button"
-                className="button button-icon"
-                aria-label="Close"
+                label="Close"
                 title="Close"
                 disabled={locked}
                 onClick={onClose}
               >
                 <CloseIcon />
-              </button>
+              </IconButton>
             </header>
           ) : (
-            <Dialog.Title className="ui-heading ui-dialog-title">
+            <Dialog.Title className={dialogClassName("title")}>
               {heading}
             </Dialog.Title>
           )}

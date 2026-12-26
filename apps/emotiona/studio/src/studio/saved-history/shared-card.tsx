@@ -1,3 +1,5 @@
+import { Panel, panelClassName } from "@slotbench/ui/panel";
+import { Button } from "@slotbench/ui/button";
 import { useEffect, useRef, useState } from "react";
 import { GamesError } from "../../games/client";
 import { validGameId } from "../../games/ids";
@@ -122,7 +124,7 @@ export function SharedCard({
   if (state.kind === "dismissed") return null;
   if (state.kind === "loading")
     return (
-      <div className="ui-panel studio-shared-card">
+      <div className={panelClassName({ className: "studio-shared-card" })}>
         <Skeleton rows={2} showIcon={false} label="Loading the shared game" />
       </div>
     );
@@ -130,10 +132,7 @@ export function SharedCard({
     const { revision } = state;
     const { game } = revision;
     return (
-      <section
-        className="ui-panel studio-shared-card"
-        aria-labelledby="shared-title"
-      >
+      <Panel className="studio-shared-card" aria-labelledby="shared-title">
         <div>
           <span className="ui-eyebrow">Shared with you</span>
           <h2 id="shared-title" className="ui-title">
@@ -153,20 +152,23 @@ export function SharedCard({
             </p>
           )}
         </div>
-        <button
+        <Button
           type="button"
-          className="button button-secondary"
+          variant="secondary"
           disabled={disabled || copying}
           onClick={(event) => void copy(revision, event.currentTarget)}
         >
           {copying ? "Copying…" : "Copy to your games"}
-        </button>
-      </section>
+        </Button>
+      </Panel>
     );
   }
   const failed = state.kind === "failed";
   return (
-    <div className="ui-panel studio-shared-card" role="status">
+    <div
+      className={panelClassName({ className: "studio-shared-card" })}
+      role="status"
+    >
       <StatusIcon status={failed ? "failed" : "attention"} />
       <div>
         <h2 className="ui-heading">
@@ -181,21 +183,13 @@ export function SharedCard({
         </p>
       </div>
       {failed && (
-        <button
-          type="button"
-          className="button button-secondary"
-          onClick={shared.retry}
-        >
+        <Button type="button" variant="secondary" onClick={shared.retry}>
           Try again
-        </button>
+        </Button>
       )}
-      <button
-        type="button"
-        className="button button-secondary"
-        onClick={shared.dismiss}
-      >
+      <Button type="button" variant="secondary" onClick={shared.dismiss}>
         Dismiss
-      </button>
+      </Button>
     </div>
   );
 }

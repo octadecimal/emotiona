@@ -1,3 +1,6 @@
+import { dialogClassName, dialogActionsClassName } from "@slotbench/ui/dialog";
+import { Field } from "@slotbench/ui/field";
+import { buttonClassName, Button } from "@slotbench/ui/button";
 import * as Dialog from "@radix-ui/react-dialog";
 import { useEffect, useState } from "react";
 import { ConfirmDialog } from "../../stage-kit/draft-confirm-dialog";
@@ -35,20 +38,20 @@ export function RenameDialog({
     >
       <Dialog.Portal>
         <Dialog.Overlay
-          className="ui-scrim ui-confirm-scrim"
+          className={dialogClassName("modalBackdrop")}
           data-studio-dialog=""
         />
         <Dialog.Content
-          className="ui-dialog ui-dialog-sheet"
+          className={dialogClassName("sheet")}
           data-studio-dialog=""
           onEscapeKeyDown={(event) => {
             if (pending) event.preventDefault();
           }}
         >
-          <Dialog.Title className="ui-heading ui-dialog-title">
+          <Dialog.Title className={dialogClassName("title")}>
             Rename game
           </Dialog.Title>
-          <Dialog.Description className="ui-dialog-description">
+          <Dialog.Description className={dialogClassName("description")}>
             Choose a new title for this saved game.
           </Dialog.Description>
           <form
@@ -61,8 +64,7 @@ export function RenameDialog({
           >
             <label className="studio-lifecycle-field">
               Game name
-              <input
-                className="ui-field"
+              <Field
                 maxLength={120}
                 value={value}
                 disabled={pending}
@@ -71,21 +73,21 @@ export function RenameDialog({
               />
             </label>
             <FieldError>{error}</FieldError>
-            <div className="ui-dialog-actions">
+            <div className={dialogActionsClassName()}>
               <Dialog.Close
                 type="button"
-                className="button button-secondary"
+                className={buttonClassName({ variant: "secondary" })}
                 disabled={pending}
               >
                 Cancel
               </Dialog.Close>
-              <button
+              <Button
                 type="submit"
-                className="button button-primary"
+                variant="primary"
                 disabled={!trimmed || pending}
               >
                 {pending ? "Saving…" : "Save name"}
-              </button>
+              </Button>
             </div>
           </form>
         </Dialog.Content>

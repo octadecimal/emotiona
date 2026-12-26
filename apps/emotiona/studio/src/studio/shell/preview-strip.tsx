@@ -1,3 +1,4 @@
+import { Button } from "@slotbench/ui/button";
 // The strip above a stage while a chat proposal is previewed: what is shown,
 // or where to see it, and the way out.
 
@@ -68,17 +69,17 @@ export function PreviewStrip({
       </p>
       <div>
         {stale ? (
-          <button
+          <Button
             type="button"
-            className="button button-secondary"
+            variant="secondary"
             onClick={() => void preview.recalculate()}
           >
             Recalculate
-          </button>
+          </Button>
         ) : here ? (
-          <button
+          <Button
             type="button"
-            className="button button-secondary"
+            variant="secondary"
             disabled={pending}
             onClick={() => {
               if (preview.payoutWarnings.length > 0) setAsking(preview.id);
@@ -86,15 +87,15 @@ export function PreviewStrip({
             }}
           >
             Apply
-          </button>
+          </Button>
         ) : (
-          <button type="button" className="button" onClick={() => show(drawn)}>
+          <Button type="button" onClick={() => show(drawn)}>
             Show
-          </button>
+          </Button>
         )}
-        <button type="button" className="button" onClick={() => preview.end()}>
+        <Button type="button" onClick={() => preview.end()}>
           End preview
-        </button>
+        </Button>
       </div>
       <ApplyPayoutWarningDialog
         warnings={asking === preview.id && !stale ? preview.payoutWarnings : []}

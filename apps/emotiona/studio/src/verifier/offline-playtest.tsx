@@ -1,3 +1,4 @@
+import { menuKeyClassName } from "@slotbench/ui/menu";
 import { Status } from "@slotbench/ui/status";
 import {
   Panel,
@@ -422,7 +423,7 @@ export function OfflinePlaytest({
     >
       {isPlaying ? "Snap" : "Spin · " + wagerLabel}
       {!phone && (
-        <kbd className="ui-key" aria-hidden="true">
+        <kbd className={menuKeyClassName()} aria-hidden="true">
           Space
         </kbd>
       )}

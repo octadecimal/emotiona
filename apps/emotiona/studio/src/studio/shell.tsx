@@ -1,3 +1,6 @@
+import { statusClassName } from "@slotbench/ui/status";
+import { buttonClassName, Button, IconButton } from "@slotbench/ui/button";
+import { panelClassName } from "@slotbench/ui/panel";
 // These come before the shell's styles, which win over them at equal specificity.
 import "../stage-kit/theme-kit.css";
 import "../stage-kit/mode-inheritance-bar.css";
@@ -1066,15 +1069,14 @@ export function StudioShell<Draft>({
           editorProps={baseEditorProps}
           closeButton={
             !phone && (
-              <button
+              <IconButton
                 type="button"
-                className="button button-icon"
-                aria-label={`Close ${activePanelTitle}`}
+                label={`Close ${activePanelTitle}`}
                 disabled={pending}
                 onClick={closePanel}
               >
                 <CloseIcon />
-              </button>
+              </IconButton>
             )
           }
         />
@@ -1298,7 +1300,7 @@ export function StudioShell<Draft>({
               firstPanel && (
                 <button
                   type="button"
-                  className="button"
+                  className={buttonClassName()}
                   ref={reopenButton}
                   data-inspector-trigger=""
                   disabled={pending && !canRecoverInInspector()}
@@ -1387,34 +1389,30 @@ export function StudioShell<Draft>({
             {alert && (
               <div className="studio-preview-card studio-preview-notice studio-preview-host-alert">
                 <p role="alert">{alert}</p>
-                <button
+                <Button
                   type="button"
-                  className="button button-secondary"
+                  variant="secondary"
                   onClick={() => {
                     heading.current?.focus();
                     onDismissAlert?.();
                   }}
                 >
                   Dismiss
-                </button>
+                </Button>
               </div>
             )}
             {!playtestOpen && redirectNotice && (
               <div className="studio-preview-notice studio-shell-locked-notice">
                 <span
-                  className="ui-status"
+                  className={statusClassName()}
                   data-status="attention"
                   aria-hidden="true"
                 />
                 <p role="status">{redirectNotice}</p>
                 <span className="studio-shell-sp" />
-                <button
-                  type="button"
-                  className="button"
-                  onClick={clearRedirectNotice}
-                >
+                <Button type="button" onClick={clearRedirectNotice}>
                   Dismiss
-                </button>
+                </Button>
               </div>
             )}
             {!playtestOpen && conflictState.conflict && !draftMenuOpen && (
@@ -1423,13 +1421,13 @@ export function StudioShell<Draft>({
                   {conflictState.message ||
                     `${(conflictState.gone && draftBlocker?.reason) || "A newer draft was saved elsewhere"}. Your edits are still in this tab.`}
                 </p>
-                <button
+                <Button
                   type="button"
-                  className="button button-secondary"
+                  variant="secondary"
                   onClick={() => setDraftMenuOpen(true)}
                 >
                   Review conflict
-                </button>
+                </Button>
               </div>
             )}
             {!playtestOpen && pendingStage && pendingStage !== stage && (
@@ -1466,16 +1464,16 @@ export function StudioShell<Draft>({
                       {stages[pendingStage]} is unavailable. Discard the
                       unapplied input to continue with the last valid draft.
                     </p>
-                    <button
+                    <Button
                       type="button"
-                      className="button button-secondary"
+                      variant="secondary"
                       onClick={() => {
                         draft.discardPending();
                         heading.current?.focus();
                       }}
                     >
                       Discard unapplied {stages[pendingStage]} input
-                    </button>
+                    </Button>
                   </>
                 )}
               </div>
@@ -1560,7 +1558,11 @@ export function StudioShell<Draft>({
                   );
                 })}
                 {checkingResult && !playtestOpen && (
-                  <div className="ui-panel studio-result-loading">
+                  <div
+                    className={panelClassName({
+                      className: "studio-result-loading",
+                    })}
+                  >
                     <Skeleton rows={4} label="Checking the result" />
                   </div>
                 )}

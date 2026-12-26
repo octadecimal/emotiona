@@ -1,3 +1,4 @@
+import { Button } from "@slotbench/ui/button";
 import {
   useCallback,
   useEffect,
@@ -1240,9 +1241,10 @@ export function StudioHost<Draft>({
     </p>
   );
   const reopen = recent && (
-    <button
+    <Button
       key="reopen"
-      className="button button-secondary studio-home-reopen"
+      variant="secondary"
+      className="studio-home-reopen"
       type="button"
       onClick={(event) =>
         unsavedBehind
@@ -1251,12 +1253,13 @@ export function StudioHost<Draft>({
       }
     >
       <ReturnIcon /> Reopen draft
-    </button>
+    </Button>
   );
   const newButton = newGameSource && (
-    <button
+    <Button
       key="new"
-      className="button button-primary studio-home-new"
+      variant="primary"
+      className="studio-home-new"
       type="button"
       onClick={(event) => {
         if (newGameChoices.length === 1) {
@@ -1271,7 +1274,7 @@ export function StudioHost<Draft>({
         <path d="M12 5v14m-7-7h14" />
       </StrokeIcon>
       {newGameChoices.length > 1 ? "New game" : newGameSource.label}
-    </button>
+    </Button>
   );
   return (
     <TourHostContext.Provider value={tourHostValue}>

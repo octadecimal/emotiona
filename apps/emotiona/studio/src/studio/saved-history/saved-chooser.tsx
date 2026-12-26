@@ -1,3 +1,9 @@
+import {
+  menuClassName,
+  menuItemClassName,
+  menuDividerClassName,
+} from "@slotbench/ui/menu";
+import { Button } from "@slotbench/ui/button";
 import * as Popover from "@radix-ui/react-popover";
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
@@ -453,9 +459,10 @@ export function SavedChooser({
             role="group"
             aria-label="Saved game filter"
           >
-            <button
+            <Button
               type="button"
-              className="studio-preview-outline"
+              variant="secondary"
+              wrap
               aria-pressed={scope === "owned"}
               disabled={pending}
               onClick={() => {
@@ -473,10 +480,11 @@ export function SavedChooser({
               {counts !== null && (
                 <span className="studio-saved-count">{counts.active}</span>
               )}
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
-              className="studio-preview-outline"
+              variant="secondary"
+              wrap
               aria-pressed={scope === "archived"}
               disabled={pending}
               onClick={() => {
@@ -494,7 +502,7 @@ export function SavedChooser({
               {counts !== null && (
                 <span className="studio-saved-count">{counts.archived}</span>
               )}
-            </button>
+            </Button>
           </div>
           <label className="studio-saved-search">
             <span className="studio-preview-sr-only">Search saved games</span>
@@ -725,7 +733,9 @@ export function SavedChooser({
                               <Popover.Content
                                 sideOffset={4}
                                 align="end"
-                                className="ui-menu studio-home-game-popover"
+                                className={menuClassName(
+                                  "studio-home-game-popover",
+                                )}
                                 aria-label={`Actions for ${game.title}`}
                               >
                                 <p className="studio-home-menu-note">
@@ -746,7 +756,7 @@ export function SavedChooser({
                                     <Popover.Close asChild>
                                       <button
                                         type="button"
-                                        className="ui-menu-item"
+                                        className={menuItemClassName()}
                                         aria-label={`Rename ${game.title}`}
                                         disabled={
                                           rowsBlocked ||
@@ -763,7 +773,7 @@ export function SavedChooser({
                                     <Popover.Close asChild>
                                       <button
                                         type="button"
-                                        className="ui-menu-item"
+                                        className={menuItemClassName()}
                                         aria-label={`Duplicate ${game.title}`}
                                         disabled={rowsBlocked}
                                         onClick={() =>
@@ -788,7 +798,7 @@ export function SavedChooser({
                                     <Popover.Close asChild>
                                       <button
                                         type="button"
-                                        className="ui-menu-item"
+                                        className={menuItemClassName()}
                                         aria-label={`Archive ${game.title}`}
                                         disabled={rowsBlocked}
                                         onClick={() => {
@@ -803,11 +813,11 @@ export function SavedChooser({
                                         Archive
                                       </button>
                                     </Popover.Close>
-                                    <div className="ui-menu-divider" />
+                                    <div className={menuDividerClassName()} />
                                     <Popover.Close asChild>
                                       <button
                                         type="button"
-                                        className="ui-menu-item"
+                                        className={menuItemClassName()}
                                         data-tone="danger"
                                         aria-label={`Delete ${game.title}`}
                                         disabled={rowsBlocked}
@@ -829,7 +839,7 @@ export function SavedChooser({
                                       <Popover.Close asChild>
                                         <button
                                           type="button"
-                                          className="ui-menu-item"
+                                          className={menuItemClassName()}
                                           aria-label={`Restore and open ${game.title}`}
                                           disabled={rowsBlocked}
                                           onClick={({ currentTarget }) =>
@@ -865,7 +875,7 @@ export function SavedChooser({
                                     <Popover.Close asChild>
                                       <button
                                         type="button"
-                                        className="ui-menu-item"
+                                        className={menuItemClassName()}
                                         aria-label={`Restore ${game.title}`}
                                         disabled={rowsBlocked}
                                         onClick={() =>
@@ -913,7 +923,7 @@ export function SavedChooser({
                                       <Popover.Close asChild>
                                         <button
                                           type="button"
-                                          className="ui-menu-item"
+                                          className={menuItemClassName()}
                                           aria-label={`Duplicate and open ${game.title}`}
                                           disabled={rowsBlocked}
                                           onClick={({ currentTarget }) =>
@@ -940,11 +950,11 @@ export function SavedChooser({
                                         </button>
                                       </Popover.Close>
                                     )}
-                                    <div className="ui-menu-divider" />
+                                    <div className={menuDividerClassName()} />
                                     <Popover.Close asChild>
                                       <button
                                         type="button"
-                                        className="ui-menu-item"
+                                        className={menuItemClassName()}
                                         data-tone="danger"
                                         aria-label={`Delete ${game.title}`}
                                         disabled={rowsBlocked}
@@ -972,9 +982,10 @@ export function SavedChooser({
               </table>
               {next && (
                 <div className="studio-saved-more">
-                  <button
+                  <Button
                     type="button"
-                    className="studio-preview-outline"
+                    variant="secondary"
+                    wrap
                     disabled={rowsBlocked || loadingMore}
                     onClick={() => {
                       const requestSeq = querySeqRef.current;
@@ -1027,7 +1038,7 @@ export function SavedChooser({
                     }}
                   >
                     More games
-                  </button>
+                  </Button>
                 </div>
               )}
             </div>
@@ -1120,29 +1131,32 @@ export function SavedChooser({
               : "This saved game is archived and has no Studio draft, so it can't be opened. You can restore it, duplicate it or delete it permanently."}
           </p>
           <div className="studio-saved-row-actions">
-            <button
+            <Button
               type="button"
-              className="studio-preview-primary"
+              variant="primary"
+              wrap
               disabled={pending}
               onClick={({ currentTarget }) =>
                 linkedAction(archivedDeepLink, currentTarget, restoreLinked)
               }
             >
               {archivedDeepLink.hasStudioDraft ? "Restore & Open" : "Restore"}
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
-              className="studio-preview-soft"
+              wrap
               disabled={pending}
               onClick={({ currentTarget }) =>
                 linkedAction(archivedDeepLink, currentTarget, duplicateLinked)
               }
             >
               Duplicate
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
-              className="studio-preview-outline studio-saved-danger-btn"
+              variant="secondary"
+              wrap
+              className="studio-saved-danger-btn"
               disabled={pending}
               onClick={() => {
                 setDialogError("");
@@ -1154,16 +1168,17 @@ export function SavedChooser({
               }}
             >
               Delete permanently
-            </button>
+            </Button>
             {onClearArchivedDeepLink && (
-              <button
+              <Button
                 type="button"
-                className="studio-preview-outline"
+                variant="secondary"
+                wrap
                 disabled={pending}
                 onClick={onClearArchivedDeepLink}
               >
                 Dismiss
-              </button>
+              </Button>
             )}
           </div>
         </div>

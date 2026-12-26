@@ -1,3 +1,5 @@
+import { Button } from "@slotbench/ui/button";
+import { Chip } from "@slotbench/ui/chip";
 import type { ReactNode } from "react";
 import { encodeEditor } from "../../games/revision-client";
 import type { Revision } from "../../games/revision-client";
@@ -78,14 +80,14 @@ export function RevisionCompare({
       {choices.includes("targets") && (
         <p>The adopted threshold uses this draft’s maximum return policy.</p>
       )}
-      <button
+      <Button
         type="button"
-        className="button button-secondary"
+        variant="secondary"
         disabled={disabled || !choices.length}
         onClick={onAdopt}
       >
         Adopt selected changes
-      </button>
+      </Button>
     </fieldset>
   );
 }
@@ -145,18 +147,18 @@ export function RevisionList({
                   {date && ` · ${date}`}
                 </span>
               </span>
-              {revision.shared && <span className="ui-chip">Shared</span>}
+              {revision.shared && <Chip>Shared</Chip>}
             </button>
             {expanded && (
               <div className="studio-history-row-body">
-                <button
+                <Button
                   type="button"
-                  className="button button-secondary"
+                  variant="secondary"
                   disabled={busy}
                   onClick={() => onCompare(revision.id)}
                 >
                   Compare with current draft
-                </button>
+                </Button>
                 {comparison}
                 <div className="studio-history-fork">
                   <input
@@ -166,14 +168,14 @@ export function RevisionList({
                     value={forkName}
                     onChange={(event) => onForkName(event.target.value)}
                   />
-                  <button
+                  <Button
                     type="button"
-                    className="button button-secondary"
+                    variant="secondary"
                     disabled={forkDisabled}
                     onClick={(event) => onFork(revision, event.currentTarget)}
                   >
                     Fork revision
-                  </button>
+                  </Button>
                 </div>
               </div>
             )}

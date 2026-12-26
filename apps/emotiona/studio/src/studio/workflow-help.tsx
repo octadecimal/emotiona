@@ -1,3 +1,7 @@
+import { menuItemClassName, menuClassName } from "@slotbench/ui/menu";
+import { dialogClassName } from "@slotbench/ui/dialog";
+import { Chip } from "@slotbench/ui/chip";
+import { buttonClassName, Button, IconButton } from "@slotbench/ui/button";
 import * as Dialog from "@radix-ui/react-dialog";
 import { useCallback, useId, useLayoutEffect, useRef, useState } from "react";
 import type { KeyboardEvent, RefObject } from "react";
@@ -72,7 +76,9 @@ function TourLauncher({
     return (
       <button
         type="button"
-        className={`ui-menu-item studio-help-item studio-help-item-${kind}`}
+        className={menuItemClassName(
+          `studio-help-item studio-help-item-${kind}`,
+        )}
         aria-current={current ? "location" : undefined}
         data-launch={node.id}
         disabled={blocked || !node.available}
@@ -82,7 +88,7 @@ function TourLauncher({
         {current && (
           <>
             {" "}
-            <span className="ui-chip ui-chip-good">Current</span>
+            <Chip variant="good">Current</Chip>
           </>
         )}
       </button>
@@ -95,17 +101,17 @@ function TourLauncher({
         <Dialog.Title asChild>
           <h2 className="ui-heading studio-help-title">Tour</h2>
         </Dialog.Title>
-        {running && <span className="ui-chip ui-chip-good">Tour active</span>}
+        {running && <Chip variant="good">Tour active</Chip>}
         {phone && (
-          <button
+          <IconButton
             type="button"
-            className="button button-icon studio-help-close"
-            aria-label="Close"
+            className="studio-help-close"
+            label="Close"
             title="Close"
             onClick={onClose}
           >
             <CloseIcon />
-          </button>
+          </IconButton>
         )}
       </div>
 
@@ -116,9 +122,10 @@ function TourLauncher({
       )}
 
       <div className="studio-help-group">
-        <button
+        <Button
           type="button"
-          className="button button-secondary studio-help-split"
+          variant="secondary"
+          className="studio-help-split"
           data-launch="quick"
           disabled={blocked}
           onClick={() => onLaunch("quick")}
@@ -130,20 +137,16 @@ function TourLauncher({
               : "Start live tour"}
           </span>{" "}
           <span className="studio-help-duration">Hands-free · ~2m</span>
-        </button>
+        </Button>
         <p className="studio-help-small">
           Drives all 6 stages inside Studio. Pause or take over anytime.
         </p>
       </div>
 
       {running && (
-        <button
-          type="button"
-          className="button studio-help-end"
-          onClick={onEnd}
-        >
+        <Button type="button" className="studio-help-end" onClick={onEnd}>
           End tour
-        </button>
+        </Button>
       )}
 
       {pendingBlocked && (
@@ -157,29 +160,30 @@ function TourLauncher({
           <span className="ui-eyebrow studio-help-eyebrow">
             {offered === stage ? "This stage" : "This section"}
           </span>
-          <button
+          <Button
             type="button"
-            className="button button-secondary studio-help-split"
+            variant="secondary"
+            className="studio-help-split"
             data-launch={offered}
             disabled={blocked}
             onClick={() => onLaunch(offered)}
           >
             Start {tourName(offered)}
-          </button>
+          </Button>
         </div>
       )}
 
       <div className="studio-help-all">
-        <button
+        <Button
           type="button"
-          className="button studio-help-split studio-help-all-toggle"
+          className="studio-help-split studio-help-all-toggle"
           aria-expanded={showAll}
           aria-controls={listId}
           onClick={() => setShowAll((shown) => !shown)}
         >
           All tours
           <ChevronDownIcon />
-        </button>
+        </Button>
         <ul
           id={listId}
           className="studio-help-list"
@@ -296,7 +300,9 @@ export function WorkflowHelp({
           ref={triggerRef}
           type="button"
           className={
-            phone ? "button button-icon" : "button studio-help-trigger"
+            phone
+              ? buttonClassName({ icon: true })
+              : buttonClassName({ className: "studio-help-trigger" })
           }
           aria-busy={tourLoading || undefined}
           aria-label="Tour"
@@ -314,7 +320,12 @@ export function WorkflowHelp({
       <Dialog.Root open={open} modal={phone} onOpenChange={setOpen}>
         <Dialog.Portal>
           {phone && (
-            <Dialog.Overlay className="ui-scrim studio-preview-sheet-scrim" />
+            <Dialog.Overlay
+              className={dialogClassName(
+                "backdrop",
+                "studio-preview-sheet-scrim",
+              )}
+            />
           )}
           <Dialog.Content
             id={contentId}
@@ -322,7 +333,7 @@ export function WorkflowHelp({
             className={
               phone
                 ? "studio-preview ui-sheet studio-help-sheet"
-                : "studio-preview ui-menu studio-help-popover"
+                : menuClassName("studio-preview studio-help-popover")
             }
             data-studio-dialog=""
             aria-describedby={undefined}

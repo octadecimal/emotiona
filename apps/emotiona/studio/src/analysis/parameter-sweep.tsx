@@ -1,3 +1,4 @@
+import { statusClassName } from "@slotbench/ui/status";
 import { MenuItem, menuClassName } from "@slotbench/ui/menu";
 import { Button, buttonClassName } from "@slotbench/ui/button";
 import { Field, SelectField } from "@slotbench/ui/field";
@@ -194,7 +195,7 @@ function SweepPointStatus({ status }: { status: PointResult["status"] }) {
             : "in-progress";
   return (
     <span className="sweep-point-status" title={label} data-state={status}>
-      <span aria-hidden="true" className="ui-status" data-status={tone}>
+      <span aria-hidden="true" className={statusClassName()} data-status={tone}>
         {tone === "in-progress" && (
           <StrokeIcon>
             <circle cx="12" cy="12" r="8" />

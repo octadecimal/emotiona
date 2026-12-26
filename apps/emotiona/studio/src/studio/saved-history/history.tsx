@@ -1,3 +1,5 @@
+import { menuItemClassName, menuDividerClassName } from "@slotbench/ui/menu";
+import { Button } from "@slotbench/ui/button";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ComponentType } from "react";
 import { createPortal } from "react-dom";
@@ -340,8 +342,8 @@ export function SavedHistory({
     : "";
 
   const rowClass = phone
-    ? "ui-menu-item studio-shell-more-row"
-    : "ui-menu-item studio-shell-menu-btn";
+    ? menuItemClassName("studio-shell-more-row")
+    : menuItemClassName("studio-shell-menu-btn");
   const manageClass = phone ? `${rowClass} studio-saved-nested` : rowClass;
 
   function rename() {
@@ -420,14 +422,14 @@ export function SavedHistory({
   );
 
   const saveButton = (
-    <button
+    <Button
       type="button"
-      className="button button-secondary"
+      variant="secondary"
       disabled={saveDisabled}
       onClick={requestSave}
     >
       {saveLabel}
-    </button>
+    </Button>
   );
 
   return (
@@ -438,15 +440,16 @@ export function SavedHistory({
       {phone && headerSaveSlot ? (
         <>
           {createPortal(
-            <button
+            <Button
               type="button"
-              className="button button-primary studio-shell-more-save-btn"
+              variant="primary"
+              className="studio-shell-more-save-btn"
               aria-label={saveLabel}
               disabled={saveDisabled}
               onClick={requestSave}
             >
               {saveRetry.current ? "Retry" : "Save"}
-            </button>,
+            </Button>,
             headerSaveSlot,
           )}
           {saved && (
@@ -459,7 +462,9 @@ export function SavedHistory({
         <form className="studio-saved-form-compact" onSubmit={submit}>
           <button
             type="submit"
-            className="ui-menu-item studio-shell-menu-btn studio-saved-menu-save"
+            className={menuItemClassName(
+              "studio-shell-menu-btn studio-saved-menu-save",
+            )}
             disabled={saveDisabled}
           >
             {saveLabel}
@@ -486,9 +491,11 @@ export function SavedHistory({
             This game was archived in another tab. Restore it to save your
             edits, or save your edits as a new game.
           </p>
-          <button
+          <Button
             type="button"
-            className="studio-preview-primary studio-preview-full"
+            variant="primary"
+            wrap
+            className="studio-preview-full"
             disabled={busy || pending}
             onClick={() =>
               void doWork(async () => {
@@ -506,15 +513,16 @@ export function SavedHistory({
             }
           >
             Restore and retry save
-          </button>
-          <button
+          </Button>
+          <Button
             type="button"
-            className="studio-preview-soft studio-preview-full"
+            wrap
+            className="studio-preview-full"
             disabled={busy || pending}
             onClick={() => void doWork(saveEditsAsNewGame)}
           >
             Save edits as new game
-          </button>
+          </Button>
         </div>
       )}
       {recoveryMode === "deleted" && gameId && (
@@ -527,17 +535,21 @@ export function SavedHistory({
             This game was deleted in another tab. Save your edits as a new game,
             or discard them and return to Studio home.
           </p>
-          <button
+          <Button
             type="button"
-            className="studio-preview-primary studio-preview-full"
+            variant="primary"
+            wrap
+            className="studio-preview-full"
             disabled={busy || pending}
             onClick={() => void doWork(saveEditsAsNewGame)}
           >
             Save as new game
-          </button>
-          <button
+          </Button>
+          <Button
             type="button"
-            className="studio-preview-outline studio-saved-danger-btn studio-preview-full"
+            variant="secondary"
+            wrap
+            className="studio-saved-danger-btn studio-preview-full"
             disabled={busy}
             onClick={() => {
               clearSavedDraftStorage(owner, gameId);
@@ -545,14 +557,15 @@ export function SavedHistory({
             }}
           >
             Discard and return to Studio home
-          </button>
+          </Button>
         </div>
       )}
       {conflict && gameId && recoveryMode === null && (
         <div className="studio-saved-conflict">
-          <button
+          <Button
             type="button"
-            className="studio-preview-soft studio-preview-full"
+            wrap
+            className="studio-preview-full"
             disabled={busy || pending}
             onClick={(event) => {
               const from = event.currentTarget;
@@ -574,14 +587,14 @@ export function SavedHistory({
             }}
           >
             Compare with latest saved draft
-          </button>
+          </Button>
         </div>
       )}
       {!dialog && <FieldError>{error}</FieldError>}
       {phone && shell && (
         <button
           type="button"
-          className="ui-menu-item studio-shell-more-row"
+          className={menuItemClassName("studio-shell-more-row")}
           onClick={() => shell.setOpen(true)}
         >
           <ShellShareIcon size={18} />
@@ -650,7 +663,7 @@ export function SavedHistory({
       ) : (
         <>
           {(unsavedManage || manageSection) && (
-            <div className="ui-menu-divider" />
+            <div className={menuDividerClassName()} />
           )}
           {unsavedManage}
           {manageSection}

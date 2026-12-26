@@ -1,3 +1,4 @@
+import { Button } from "@slotbench/ui/button";
 import {
   useEffect,
   useLayoutEffect,
@@ -274,9 +275,9 @@ export function ConnectionStrip({
         >
           <StatusIcon status="attention" />
           <span className="ui-connection-strip-copy">{CONNECTION_MESSAGE}</span>
-          <button
+          <Button
             type="button"
-            className="button button-secondary"
+            variant="secondary"
             disabled={checking}
             aria-busy={checking || undefined}
             onClick={() => {
@@ -285,7 +286,7 @@ export function ConnectionStrip({
             }}
           >
             Retry
-          </button>
+          </Button>
         </div>
       )}
     </div>

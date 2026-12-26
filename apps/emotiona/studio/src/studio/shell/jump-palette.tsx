@@ -1,3 +1,5 @@
+import { buttonClassName } from "@slotbench/ui/button";
+import { menuKeyClassName } from "@slotbench/ui/menu";
 import * as Dialog from "@radix-ui/react-dialog";
 import { useEffect, useId, useRef, useState } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
@@ -265,7 +267,7 @@ function PaletteDialog({
               className="studio-jump-close"
               aria-label="Close Jump to"
             >
-              <kbd className="ui-key">Esc</kbd>
+              <kbd className={menuKeyClassName()}>Esc</kbd>
             </Dialog.Close>
           </div>
           <div
@@ -307,7 +309,7 @@ function PaletteDialog({
                     )}
                     {(entry.shortcut ||
                       (active?.id === entry.id && !entry.disabled)) && (
-                      <kbd className="ui-key" aria-hidden="true">
+                      <kbd className={menuKeyClassName()} aria-hidden="true">
                         {entry.shortcut ?? "↵"}
                       </kbd>
                     )}
@@ -354,7 +356,7 @@ export function ShortcutDialog({
               Keyboard shortcuts
             </Dialog.Title>
             <Dialog.Close
-              className="button button-icon"
+              className={buttonClassName({ icon: true })}
               aria-label="Close keyboard shortcuts"
             >
               <CloseIcon />
@@ -369,7 +371,7 @@ export function ShortcutDialog({
                 <dt>{label}</dt>
                 <dd>
                   {keys.map((key) => (
-                    <kbd key={key} className="ui-key">
+                    <kbd key={key} className={menuKeyClassName()}>
                       {key}
                     </kbd>
                   ))}

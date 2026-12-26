@@ -1,3 +1,11 @@
+import {
+  menuClassName,
+  menuItemClassName,
+  menuDividerClassName,
+} from "@slotbench/ui/menu";
+import { dialogClassName } from "@slotbench/ui/dialog";
+import { Button, IconButton } from "@slotbench/ui/button";
+import { chipClassName, dotClassName, Chip } from "@slotbench/ui/chip";
 import type { DraftSaveOutcome } from "../../model/registry";
 import * as Dialog from "@radix-ui/react-dialog";
 import {
@@ -130,9 +138,11 @@ function DraftHistoryList<Draft>({
         </span>
         {phone && (dirty || conflict || saved) ? (
           <span
-            className={`ui-chip${saved && !dirty && !conflict ? "" : " ui-chip-attention"}`}
+            className={chipClassName({
+              variant: saved && !dirty && !conflict ? "neutral" : "attention",
+            })}
           >
-            <span className="ui-dot" aria-hidden="true" />
+            <span className={dotClassName()} aria-hidden="true" />
             {conflict ? "Save conflict" : dirty ? "Unsaved" : "Saved"}
           </span>
         ) : (
@@ -385,7 +395,12 @@ export function DraftMenu<Draft>({
       >
         <Dialog.Portal>
           {phone && (
-            <Dialog.Overlay className="ui-scrim studio-preview-sheet-scrim" />
+            <Dialog.Overlay
+              className={dialogClassName(
+                "backdrop",
+                "studio-preview-sheet-scrim",
+              )}
+            />
           )}
           <Dialog.Content
             id={phone ? "studio-more-sheet" : "studio-game-menu"}
@@ -393,7 +408,7 @@ export function DraftMenu<Draft>({
             className={
               phone
                 ? "studio-preview ui-sheet studio-shell-more-sheet"
-                : "studio-preview ui-menu studio-shell-game-menu"
+                : menuClassName("studio-preview studio-shell-game-menu")
             }
             aria-label={phone ? "More" : "Game menu"}
             aria-describedby={undefined}
@@ -450,30 +465,32 @@ export function DraftMenu<Draft>({
                     ref={setHeaderSaveSlot}
                     className="studio-shell-more-save-slot"
                   />
-                  <button
+                  <IconButton
                     type="button"
-                    className="button button-icon studio-shell-more-close"
-                    aria-label="Close menu"
+                    className="studio-shell-more-close"
+                    label="Close menu"
                     title="Close menu"
                     onClick={onClose}
                   >
                     <CloseIcon />
-                  </button>
+                  </IconButton>
                 </div>
                 <div className="studio-shell-more-undo-row">
-                  <button
+                  <Button
                     type="button"
-                    className="button button-secondary studio-shell-more-undo-btn"
+                    variant="secondary"
+                    className="studio-shell-more-undo-btn"
                     data-tour="draft-undo"
                     disabled={pending || history.position === 0}
                     onClick={draft.undo}
                   >
                     <ShellUndoIcon size={18} />
                     <span>Undo</span>
-                  </button>
-                  <button
+                  </Button>
+                  <Button
                     type="button"
-                    className="button button-secondary studio-shell-more-undo-btn"
+                    variant="secondary"
+                    className="studio-shell-more-undo-btn"
                     disabled={
                       pending || history.position + 1 === history.labels.length
                     }
@@ -481,7 +498,7 @@ export function DraftMenu<Draft>({
                   >
                     <ShellRedoIcon size={18} />
                     <span>Redo</span>
-                  </button>
+                  </Button>
                 </div>
                 {sandbox && (
                   <div
@@ -507,7 +524,7 @@ export function DraftMenu<Draft>({
                   {inspectorLabel && (
                     <button
                       type="button"
-                      className="ui-menu-item studio-shell-more-row"
+                      className={menuItemClassName("studio-shell-more-row")}
                       data-inspector-trigger=""
                       aria-label={
                         issueCount > 0
@@ -523,12 +540,9 @@ export function DraftMenu<Draft>({
                       <PanelsIcon />
                       <span>{inspectorLabel}</span>
                       {issueCount > 0 && (
-                        <span
-                          className="ui-chip ui-chip-attention"
-                          aria-hidden="true"
-                        >
+                        <Chip variant="attention" aria-hidden="true">
                           {issueCount} {issueCount === 1 ? "issue" : "issues"}
-                        </span>
+                        </Chip>
                       )}
                       <span className="studio-shell-sp" />
                       <ShellRightIcon size={14} />
@@ -536,7 +550,7 @@ export function DraftMenu<Draft>({
                   )}
                   <button
                     type="button"
-                    className="ui-menu-item studio-shell-more-row"
+                    className={menuItemClassName("studio-shell-more-row")}
                     onClick={() => {
                       onClose();
                       onOpenPreferences();
@@ -550,7 +564,7 @@ export function DraftMenu<Draft>({
                   {hasHelp && (
                     <button
                       type="button"
-                      className="ui-menu-item studio-shell-more-row"
+                      className={menuItemClassName("studio-shell-more-row")}
                       data-tour="help-trigger"
                       onClick={() => {
                         onClose();
@@ -566,7 +580,7 @@ export function DraftMenu<Draft>({
                   {onExit ? (
                     <button
                       type="button"
-                      className="ui-menu-item studio-shell-more-row"
+                      className={menuItemClassName("studio-shell-more-row")}
                       onClick={() => {
                         onClose();
                         onExit();
@@ -585,11 +599,11 @@ export function DraftMenu<Draft>({
                 </div>
                 {account && (
                   <>
-                    <div className="ui-menu-divider" />
+                    <div className={menuDividerClassName()} />
                     <div className="studio-shell-more-list">
                       <button
                         type="button"
-                        className="ui-menu-item studio-shell-more-row"
+                        className={menuItemClassName("studio-shell-more-row")}
                         onClick={() => {
                           onClose();
                           account.onOpenAccount();
@@ -602,7 +616,7 @@ export function DraftMenu<Draft>({
                       {account.role === "root" && account.onOpenAccounts && (
                         <button
                           type="button"
-                          className="ui-menu-item studio-shell-more-row"
+                          className={menuItemClassName("studio-shell-more-row")}
                           onClick={() => {
                             onClose();
                             account.onOpenAccounts?.();
@@ -618,7 +632,7 @@ export function DraftMenu<Draft>({
                 )}
                 {(account || releaseVersion) && (
                   <>
-                    <div className="ui-menu-divider" />
+                    <div className={menuDividerClassName()} />
                     <div className="studio-shell-more-account-row">
                       {account && (
                         <span
@@ -640,16 +654,16 @@ export function DraftMenu<Draft>({
                       )}
                       <span className="studio-shell-sp" />
                       {account && onRequestSignOut && (
-                        <button
+                        <Button
                           type="button"
-                          className="button studio-shell-more-signout"
+                          className="studio-shell-more-signout"
                           onClick={() => {
                             onClose();
                             onRequestSignOut();
                           }}
                         >
                           Sign out
-                        </button>
+                        </Button>
                       )}
                     </div>
                   </>
@@ -674,11 +688,11 @@ export function DraftMenu<Draft>({
                 ) : (
                   <div className="studio-shell-menu-saved">{historyNode}</div>
                 )}
-                <div className="ui-menu-divider" />
+                <div className={menuDividerClassName()} />
                 {wideToggleAvailable && (
                   <button
                     type="button"
-                    className="ui-menu-item studio-shell-menu-btn"
+                    className={menuItemClassName("studio-shell-menu-btn")}
                     aria-pressed={wideLayout}
                     onClick={onToggleWideLayout}
                   >
@@ -689,7 +703,7 @@ export function DraftMenu<Draft>({
                 )}
                 <button
                   type="button"
-                  className="ui-menu-item studio-shell-menu-btn"
+                  className={menuItemClassName("studio-shell-menu-btn")}
                   onClick={() => {
                     onClose();
                     onOpenPreferences();
@@ -697,11 +711,11 @@ export function DraftMenu<Draft>({
                 >
                   <span>Preferences</span>
                 </button>
-                <div className="ui-menu-divider" />
+                <div className={menuDividerClassName()} />
                 {onExit ? (
                   <button
                     type="button"
-                    className="ui-menu-item studio-shell-menu-btn"
+                    className={menuItemClassName("studio-shell-menu-btn")}
                     onClick={() => {
                       onClose();
                       onExit();

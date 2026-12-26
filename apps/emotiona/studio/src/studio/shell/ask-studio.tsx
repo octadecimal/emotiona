@@ -1,3 +1,4 @@
+import { Button } from "@slotbench/ui/button";
 import type { ChatDockProps } from "../../chat/panel/dock";
 import { useStudioValue } from "../../model/draft";
 import { LazyBoundary } from "../lazy-boundary";
@@ -18,13 +19,9 @@ export function ChatSlot(props: ChatDockProps) {
       failure={(retry) => (
         <div className="studio-preview-notice studio-preview-card">
           <p role="alert">Ask Studio couldn't load.</p>
-          <button
-            type="button"
-            className="button button-secondary"
-            onClick={retry}
-          >
+          <Button type="button" variant="secondary" onClick={retry}>
             Try again
-          </button>
+          </Button>
         </div>
       )}
     >

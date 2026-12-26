@@ -1,3 +1,7 @@
+import { dialogActionsClassName, dialogClassName } from "@slotbench/ui/dialog";
+import { statusClassName } from "@slotbench/ui/status";
+import { fieldClassName, Field, SelectField } from "@slotbench/ui/field";
+import { Button } from "@slotbench/ui/button";
 import { useEffect, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type { Revision } from "../../games/revision-client";
@@ -40,7 +44,7 @@ function Steps({
         return (
           <li key={step} data-waiting={index > current || undefined}>
             <span
-              className="ui-status"
+              className={statusClassName()}
               data-status={status}
               role="img"
               aria-label={label}
@@ -142,8 +146,7 @@ function ShareForm({
             {!matching && (
               <label className="studio-share-name">
                 <span className="ui-label">Revision name</span>
-                <input
-                  className="ui-field"
+                <Field
                   maxLength={80}
                   value={name}
                   onFocus={() => setChoice("current")}
@@ -167,8 +170,7 @@ function ShareForm({
                 </span>
               </label>
               {choice === "earlier" && (
-                <select
-                  className="ui-field"
+                <SelectField
                   aria-label="Earlier revision"
                   value={chosen?.id ?? ""}
                   onChange={(event) => setEarlierId(event.target.value)}
@@ -184,7 +186,7 @@ function ShareForm({
                         .join(" · ")}
                     </option>
                   ))}
-                </select>
+                </SelectField>
               )}
             </div>
           )}
@@ -229,32 +231,28 @@ function ShareForm({
               title="This game is public"
               detail="Make it private to stop every shared link."
             >
-              <button
+              <Button
                 type="button"
-                className="button button-secondary"
+                variant="secondary"
                 onClick={share.askPrivate}
               >
                 Make private
-              </button>
+              </Button>
             </Manage>
           </div>
         )}
       </div>
-      <div className="ui-dialog-actions">
-        <button
-          type="button"
-          className="button button-secondary"
-          onClick={onCancel}
-        >
+      <div className={dialogActionsClassName()}>
+        <Button type="button" variant="secondary" onClick={onCancel}>
           Cancel
-        </button>
-        <button
+        </Button>
+        <Button
           type="submit"
-          className="button button-primary"
+          variant="primary"
           disabled={naming && !name.trim()}
         >
           {naming && unsaved ? "Save and share" : "Share"}
-        </button>
+        </Button>
       </div>
     </form>
   );
@@ -280,19 +278,19 @@ function ShareLink({
           <div className="studio-share-link">
             <input
               ref={field}
-              className="ui-field"
+              className={fieldClassName()}
               readOnly
               aria-label="Share link"
               value={link}
               onFocus={(event) => event.currentTarget.select()}
             />
-            <button
+            <Button
               type="button"
-              className="button button-primary"
+              variant="primary"
               onClick={() => void copy(link)}
             >
               {state === "copied" ? "Copied" : "Copy link"}
-            </button>
+            </Button>
           </div>
           <p className="ui-label studio-share-link-note" role="status">
             {state === "blocked"
@@ -313,66 +311,66 @@ function ShareLink({
               title="Show the game’s name and your username"
               detail="This link shows only the revision’s name."
             >
-              <button
+              <Button
                 type="button"
-                className="button button-secondary"
+                variant="secondary"
                 disabled={share.busy}
                 onClick={() => share.showNames(revision)}
               >
                 Show names
-              </button>
+              </Button>
             </Manage>
           )}
           <Manage
             title="Share another version"
             detail="This link keeps working."
           >
-            <button
+            <Button
               type="button"
-              className="button button-secondary"
+              variant="secondary"
               disabled={share.busy}
               onClick={share.chooseVersion}
             >
               Choose version
-            </button>
+            </Button>
           </Manage>
           <Manage
             title={`Stop sharing “${revision.name}”`}
             detail="This link stops working. Copies stay with their owners."
           >
-            <button
+            <Button
               type="button"
-              className="button button-secondary"
+              variant="secondary"
               disabled={share.busy}
               onClick={() => share.stopSharing(revision)}
             >
               Stop sharing
-            </button>
+            </Button>
           </Manage>
           <Manage
             title="Make the game private"
             detail="Every shared link stops working."
           >
-            <button
+            <Button
               type="button"
-              className="button button-secondary"
+              variant="secondary"
               disabled={share.busy}
               onClick={share.askPrivate}
             >
               Make private
-            </button>
+            </Button>
           </Manage>
         </div>
       </div>
-      <div className="ui-dialog-actions">
-        <button
+      <div className={dialogActionsClassName()}>
+        <Button
           type="button"
-          className="button button-secondary"
+          variant="secondary"
           disabled={share.busy}
           onClick={onDone}
         >
           Done
-        </button>
+        </Button>
       </div>
     </>
   );
@@ -440,14 +438,9 @@ export function ShareDialog({
     tone: "primary" | "secondary" | "danger" = "secondary",
   ) {
     return (
-      <button
-        type="button"
-        className={`button button-${tone}`}
-        disabled={working}
-        onClick={onClick}
-      >
+      <Button type="button" variant={tone} disabled={working} onClick={onClick}>
         {label}
-      </button>
+      </Button>
     );
   }
 
@@ -473,7 +466,7 @@ export function ShareDialog({
             </p>
           )}
         </div>
-        <div className="ui-dialog-actions">
+        <div className={dialogActionsClassName()}>
           {action(text.action ? "Cancel" : "Close", onClose)}
           {text.action &&
             action(
@@ -515,7 +508,7 @@ export function ShareDialog({
     heading = `Make “${title}” private?`;
     body = (
       <>
-        <p className="ui-dialog-description">
+        <p className={dialogClassName("description")}>
           Every shared link to this game stops working. Making the game public
           again doesn’t bring them back. You would need to share each revision
           again. Copies that other members already made stay theirs.
@@ -525,7 +518,7 @@ export function ShareDialog({
             {error}
           </p>
         )}
-        <div className="ui-dialog-actions">
+        <div className={dialogActionsClassName()}>
           {action("Cancel", share.cancelPrivate)}
           {action("Make private", share.makePrivate, "danger")}
         </div>
@@ -538,7 +531,9 @@ export function ShareDialog({
         <div className="studio-share-body" role="status">
           <Steps progress={progress} failed={false} />
         </div>
-        <div className="ui-dialog-actions">{action("Cancel", onClose)}</div>
+        <div className={dialogActionsClassName()}>
+          {action("Cancel", onClose)}
+        </div>
       </>
     );
   } else if (progress && (view === "failed" || view === "resumed")) {
@@ -567,7 +562,7 @@ export function ShareDialog({
             </p>
           )}
         </div>
-        <div className="ui-dialog-actions">
+        <div className={dialogActionsClassName()}>
           {access && action("Make private", share.askPrivate)}
           {action("Close", onClose)}
           {action("Try again", share.retry, "primary")}
@@ -582,7 +577,7 @@ export function ShareDialog({
             Studio could not read this game and its revisions.
           </p>
         </div>
-        <div className="ui-dialog-actions">
+        <div className={dialogActionsClassName()}>
           {action("Cancel", onClose)}
           {action("Try again", share.reload, "primary")}
         </div>
@@ -594,7 +589,9 @@ export function ShareDialog({
         <div className="studio-share-body">
           <Skeleton rows={4} label="Loading this game’s revisions" />
         </div>
-        <div className="ui-dialog-actions">{action("Cancel", onClose)}</div>
+        <div className={dialogActionsClassName()}>
+          {action("Cancel", onClose)}
+        </div>
       </>
     );
   }

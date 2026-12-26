@@ -1,5 +1,9 @@
 import { Chip } from "@slotbench/ui/chip";
-import { menuClassName, menuItemClassName } from "@slotbench/ui/menu";
+import {
+  menuKeyClassName,
+  menuClassName,
+  menuItemClassName,
+} from "@slotbench/ui/menu";
 import { Button, buttonClassName } from "@slotbench/ui/button";
 import * as Popover from "@radix-ui/react-popover";
 import { memo, useEffect, useMemo, useRef, type ReactNode } from "react";
@@ -664,7 +668,7 @@ export const LiveMathCabinet = memo(function LiveMathCabinet({
           >
             {spinning ? "Snap" : "Spin"} · {cost}
             {!phone && (
-              <span className="pt-kbd ui-key" aria-hidden="true">
+              <span className={menuKeyClassName("pt-kbd")} aria-hidden="true">
                 Space
               </span>
             )}

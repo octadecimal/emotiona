@@ -1,3 +1,5 @@
+import { menuItemClassName, menuClassName } from "@slotbench/ui/menu";
+import { buttonClassName, Button } from "@slotbench/ui/button";
 import * as Popover from "@radix-ui/react-popover";
 import { useLayoutEffect } from "react";
 import { signal, useStudioValue } from "../../model/draft";
@@ -87,20 +89,20 @@ export function PendingEditActions<Draft>({
       aria-label={`Pending ${name} actions`}
     >
       {apply?.disabled && apply.reason && <p role="status">{apply.reason}</p>}
-      <button
+      <Button
         type="button"
-        className="button button-secondary"
+        variant="secondary"
         onClick={() => {
           draft.discardPending();
           if (!draft.pending.get()) onResolve?.();
         }}
       >
         {discard.label}
-      </button>
+      </Button>
       {apply && (
-        <button
+        <Button
           type="button"
-          className="button button-primary"
+          variant="primary"
           disabled={apply.disabled}
           onClick={() => {
             const applied = apply.run();
@@ -112,7 +114,7 @@ export function PendingEditActions<Draft>({
           }}
         >
           {apply.label}
-        </button>
+        </Button>
       )}
     </div>
   );
@@ -272,10 +274,10 @@ function Secondary({
       type="button"
       className={
         phone
-          ? "ui-menu-item"
+          ? menuItemClassName()
           : action.quiet
-            ? "button studio-action-quiet"
-            : "button button-secondary"
+            ? buttonClassName({ className: "studio-action-quiet" })
+            : buttonClassName({ variant: "secondary" })
       }
       disabled={action.disabled}
       data-tour={action.tourId}
@@ -340,14 +342,16 @@ function ActionSlot({
       {phone && secondary?.length ? (
         <DraftPopover>
           <Popover.Trigger
-            className="button button-secondary button-icon"
+            className={buttonClassName({ variant: "secondary", icon: true })}
             aria-label="Stage actions"
           >
             <ShellMoreIcon />
           </Popover.Trigger>
           <Popover.Portal>
             <Popover.Content
-              className="studio-preview ui-menu studio-stage-actions-menu"
+              className={menuClassName(
+                "studio-preview studio-stage-actions-menu",
+              )}
               aria-label="Stage actions"
               side="top"
               align="start"
@@ -363,7 +367,9 @@ function ActionSlot({
       <button
         type="button"
         className={
-          running ? "button button-secondary" : "button button-primary"
+          running
+            ? buttonClassName({ variant: "secondary" })
+            : buttonClassName({ variant: "primary" })
         }
         data-tour={primary.tourId}
         aria-describedby={primary.describedBy}

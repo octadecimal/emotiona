@@ -1,3 +1,4 @@
+import { Button } from "@slotbench/ui/button";
 import { useStudioValue } from "../model/draft";
 import type { StudioDraft } from "../model/draft";
 import type { LinesDraft } from "../model/lines-draft";
@@ -70,9 +71,10 @@ export function ModeInheritanceBar({
         </span>
         <div className="studio-mode-bar-actions">
           {!allOverridden && (
-            <button
+            <Button
               type="button"
-              className="studio-preview-outline"
+              variant="secondary"
+              wrap
               disabled={pending}
               onClick={() =>
                 runEdit(
@@ -82,12 +84,13 @@ export function ModeInheritanceBar({
               }
             >
               Detach all
-            </button>
+            </Button>
           )}
           {anyOverridden && (
-            <button
+            <Button
               type="button"
-              className="studio-preview-outline"
+              variant="secondary"
+              wrap
               disabled={pending}
               onClick={() =>
                 runEdit(
@@ -97,7 +100,7 @@ export function ModeInheritanceBar({
               }
             >
               Revert to Base
-            </button>
+            </Button>
           )}
         </div>
       </div>
@@ -121,9 +124,10 @@ export function ModeInheritanceBar({
       </span>
       <div className="studio-mode-bar-actions">
         {isOverridden ? (
-          <button
+          <Button
             type="button"
-            className="studio-preview-outline"
+            variant="secondary"
+            wrap
             disabled={pending}
             onClick={() =>
               runEdit(
@@ -133,12 +137,12 @@ export function ModeInheritanceBar({
             }
           >
             Revert to Base
-          </button>
+          </Button>
         ) : (
           <>
-            <button
+            <Button
               type="button"
-              className="studio-preview-soft"
+              wrap
               disabled={pending}
               onClick={() =>
                 runEdit(
@@ -148,10 +152,11 @@ export function ModeInheritanceBar({
               }
             >
               Override
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
-              className="studio-preview-outline"
+              variant="secondary"
+              wrap
               disabled={pending}
               onClick={() =>
                 runEdit(
@@ -161,7 +166,7 @@ export function ModeInheritanceBar({
               }
             >
               Detach all
-            </button>
+            </Button>
           </>
         )}
       </div>

@@ -1,3 +1,5 @@
+import { Button } from "@slotbench/ui/button";
+import { Chip } from "@slotbench/ui/chip";
 import { useEffect, useRef, useState } from "react";
 import { fetchAccount, reportUnauthenticated } from "../auth/client";
 import { maxArtifactBytes } from "../runs/client";
@@ -267,9 +269,9 @@ export function RunHistory({
           {history &&
             `Results expire ${history.hours} hours after a search ends unless you keep them.`}
         </p>
-        <button
+        <Button
           type="button"
-          className="button button-secondary"
+          variant="secondary"
           aria-label="Refresh run history"
           disabled={!history && !error}
           onClick={() => {
@@ -278,7 +280,7 @@ export function RunHistory({
           }}
         >
           Refresh
-        </button>
+        </Button>
       </div>
       {error && (
         <p role="alert" className="studio-runs-error">
@@ -300,13 +302,13 @@ export function RunHistory({
                   <details>
                     <summary>
                       <span>{runLabels.get(run.id) ?? run.id.slice(0, 8)}</span>
-                      <span className="ui-chip">
+                      <Chip>
                         {!run.available
                           ? "Expired"
                           : isLinked(run)
                             ? "This game"
                             : "Account run"}
-                      </span>
+                      </Chip>
                     </summary>
                     <div className="studio-run-details">
                       <p>
@@ -332,14 +334,14 @@ export function RunHistory({
                         run.input &&
                         run.result &&
                         run.available && (
-                          <button
+                          <Button
                             type="button"
-                            className="button button-secondary"
+                            variant="secondary"
                             disabled={active !== undefined}
                             onClick={() => void select(run)}
                           >
                             Select verified run
-                          </button>
+                          </Button>
                         )}
                       <dl>
                         {keepable(run) && run.expires !== null && (
