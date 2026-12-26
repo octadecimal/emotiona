@@ -1,0 +1,23 @@
+{
+  "fails": {
+    "rule": "schema",
+    "at": "fields/shown.grid/start/0/__proto__"
+  },
+  "why": "JavaScript loses a key with this name, however deep in the data.",
+  "document": {
+    "name": "mechanaria-probe-frontend",
+    "version": "0.1.0",
+    "title": "Probe",
+    "about": "A sample.",
+    "fields": {
+      "shown.grid": {
+        "type": "data",
+        "start": [
+          {
+            "__proto__": 1
+          }
+        ]
+      }
+    }
+  }
+}

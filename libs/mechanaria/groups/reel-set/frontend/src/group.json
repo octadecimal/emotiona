@@ -1,0 +1,79 @@
+{
+  "name": "mechanaria-reel-set-frontend",
+  "version": "0.1.0",
+  "title": "Reel set",
+  "about": "Spins the reels and stops them on the recorded grid.",
+  "children": {
+    "reels": {
+      "library": "mechanaria-reels-frontend",
+      "version": "0.1.0"
+    },
+    "symbols": {
+      "library": "mechanaria-symbols-frontend",
+      "version": "0.1.0"
+    }
+  },
+  "exposes": {
+    "triggers": {
+      "spin": {
+        "child": "reels",
+        "trigger": "spin"
+      },
+      "stop": {
+        "child": "reels",
+        "trigger": "stop"
+      }
+    },
+    "events": {
+      "reelStopped": {
+        "child": "reels",
+        "event": "reelStopped"
+      }
+    },
+    "settings": {
+      "speed": {
+        "child": "reels",
+        "setting": "speed"
+      },
+      "stagger": {
+        "child": "reels",
+        "setting": "stagger"
+      }
+    }
+  },
+  "orchestrations": {
+    "spin": {
+      "title": "Spin the reels",
+      "on": {
+        "round": "spin-started"
+      },
+      "do": [
+        {
+          "block": "call",
+          "target": "reels",
+          "trigger": "spin"
+        }
+      ]
+    },
+    "stopOnGrid": {
+      "title": "Stop on the grid",
+      "on": {
+        "round": "grid-revealed"
+      },
+      "do": [
+        {
+          "block": "set",
+          "field": "shown.grid",
+          "to": {
+            "from": "event.payload.columns"
+          }
+        },
+        {
+          "block": "call",
+          "target": "reels",
+          "trigger": "stop"
+        }
+      ]
+    }
+  }
+}

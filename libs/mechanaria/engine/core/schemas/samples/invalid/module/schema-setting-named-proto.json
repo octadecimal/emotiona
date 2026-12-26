@@ -1,0 +1,20 @@
+{
+  "fails": {
+    "rule": "schema",
+    "at": "settings/__proto__"
+  },
+  "why": "JavaScript loses a key with this name.",
+  "document": {
+    "name": "mechanaria-probe-frontend",
+    "version": "0.1.0",
+    "title": "Probe",
+    "about": "A sample.",
+    "settings": {
+      "__proto__": {
+        "type": "text",
+        "title": "Text",
+        "default": ""
+      }
+    }
+  }
+}

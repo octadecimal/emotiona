@@ -29,7 +29,8 @@ export async function writeLibrary(
   const library = libraryAt(folder);
   if (library?.type !== type) {
     throw new Error(
-      `Use one of these. Names are lower case, with hyphens:
+      `Use one of these. Names are lower case, with hyphens. The engine, the tools and the
+apps keep their own names, and a game's name does not end in a side:
   module <name> <frontend or backend>
   group <name> <frontend or backend>
   game <name>
@@ -39,6 +40,16 @@ export async function writeLibrary(
   }
   if (existsSync(join(root, folder, "project.json"))) {
     throw new Error(`${folder} already holds a library.`);
+  }
+  // A module and a group of one name and side would be one package.
+  for (const other of ["module", "group"]) {
+    const namesake = [parents[other], ...names].join("/");
+    if (
+      libraryAt(namesake)?.name === library.name &&
+      existsSync(join(root, namesake))
+    ) {
+      throw new Error(`${namesake} already has the name ${library.name}.`);
+    }
   }
   for (const [path, content] of Object.entries(libraryFiles(library))) {
     const file = join(root, folder, path);

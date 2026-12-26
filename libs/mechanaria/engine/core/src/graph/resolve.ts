@@ -2,18 +2,20 @@ import type {
   Child,
   Fields,
   Group,
-  Link,
   ModuleContext,
   ModuleLibrary,
   Problem,
   ReferenceTarget,
 } from "../contract/index.ts";
 import {
+  atLink,
   checkGraph,
   circularLinks,
   fieldsDeclaredIn,
   groupOf,
+  insideLink,
   linkedLibrary,
+  missingProblems,
   own,
   type Game,
   type GraphSide,
@@ -32,6 +34,8 @@ export interface Place {
   readonly at: string;
   /** For something inside a link, the path from there, as in `counter.`. */
   readonly inside?: string;
+  /** The way to it, also through libraries, as the check of the document writes it. */
+  readonly path: string;
 }
 
 /** A module with everything that its links and the scenes give it. */
@@ -62,7 +66,6 @@ export interface ResolvedGraph {
 }
 
 /** The rules in schemas/RULES.md that need every link followed. */
-const isRegistered = 13;
 const isThere = 18;
 const isSet = 30;
 
@@ -70,10 +73,16 @@ type ElementTarget = Extract<ReferenceTarget, { element: string }>;
 
 type Entries<Value> = readonly (readonly [name: string, value: Value])[];
 
+/** What a link gives a reference, and where that link says so. */
+interface Given {
+  readonly target: ReferenceTarget;
+  readonly at: string;
+}
+
 /** What the links around a child say about it, the outermost last, so that it wins. */
 interface Overrides {
   readonly settings: Entries<string | number | boolean>;
-  readonly references: Entries<ReferenceTarget>;
+  readonly references: Entries<Given>;
 }
 
 /** Checks one graph of the document, and works out what each of its modules is given. */
@@ -87,7 +96,11 @@ export function resolveGraph(
   const warnings: Problem[] = [];
   // The check has reported each circle. Following one would never end.
   if (circularLinks(game[side], side, world).length > 0) {
-    const top = { place: { at: side }, group: game[side], children: {} };
+    const top = {
+      place: { at: side, path: side },
+      group: game[side],
+      children: {},
+    };
     return { top, fields: {}, problems, warnings };
   }
 
@@ -109,36 +122,39 @@ export function resolveGraph(
     name: string,
     child: Child,
     outside: Overrides,
-    { at, inside }: Place,
+    { at, inside, path }: Place,
   ): ResolvedModule | ResolvedGroup | undefined => {
-    const here = `${at}/children/${name}`;
+    const here = `${path}/children/${name}`;
     // Inside a link, the document holds nothing but that link.
     const linked =
       inside === undefined ? undefined : { at, inside: `${inside}${name}.` };
     if ("group" in child) {
-      return resolveGroup(
-        child.group,
-        outside,
-        linked ?? { at: `${here}/group` },
-      );
+      const group = `${here}/group`;
+      return resolveGroup(child.group, outside, {
+        ...(linked ?? { at: group }),
+        path: group,
+      });
     }
 
     const overrides: Overrides = {
       settings: [...Object.entries(child.settings), ...outside.settings],
-      references: [...Object.entries(child.references), ...outside.references],
+      references: [
+        ...Object.entries(child.references).map(
+          ([key, target]) =>
+            [key, { target, at: `${here}/references/${key}` }] as const,
+        ),
+        ...outside.references,
+      ],
     };
-    const place = linked ?? { at: here, inside: "" };
+    const place = {
+      ...(linked ?? { at: here, inside: "" }),
+      path: insideLink(here),
+    };
     const group = groupOf(child, world);
     if (group) return resolveGroup(group, overrides, place);
 
     const library = linkedLibrary(child, world);
-    if (!library || !("descriptor" in library)) {
-      // The check of the document sees its own links, and not those inside a library.
-      if (inside !== undefined) {
-        problems.push(notRegistered(child, at, `${inside}${name}`));
-      }
-      return undefined;
-    }
+    if (!library || !("descriptor" in library)) return undefined;
     const settings = Object.fromEntries([
       ...Object.entries(library.descriptor.settings).map(
         ([setting, { default: value }]) => [setting, value] as const,
@@ -155,18 +171,17 @@ export function resolveGraph(
 
   const resolveReferences = (
     { descriptor }: ModuleLibrary,
-    set: Readonly<Record<string, ReferenceTarget>>,
+    set: Readonly<Record<string, Given>>,
     at: string,
   ): ModuleContext["references"] => {
     const references: Record<string, ReferenceTarget> = {};
-    const root = own(set, "root");
+    const root = own(set, "root")?.target;
     const under = root && "element" in root ? find(root) : undefined;
     for (const [name, reference] of Object.entries(descriptor.references)) {
-      const target = own(set, name);
-      if (target) {
-        references[name] = target;
-        const problem = notFound(target, `${at}${name}`);
-        if (problem) problems.push(problem);
+      const given = own(set, name);
+      if (given) {
+        references[name] = given.target;
+        problems.push(...missing(given).map(atLink));
         continue;
       }
       const part = "part" in reference ? reference.part : undefined;
@@ -196,49 +211,41 @@ export function resolveGraph(
     return tree && elementWith(target.element, tree.elements);
   };
 
-  const notFound = (
-    target: ReferenceTarget,
-    at: string,
-  ): Problem | undefined => {
-    // The check of the document knows every sound and scene that the game has.
-    if ("sound" in target || find(target)) return undefined;
+  /** What the game lacks of what a reference names. */
+  const missing = ({ target, at }: Given): Problem[] => {
+    if ("sound" in target) {
+      return missingProblems(game, "sound", target.sound, `${at}/sound`);
+    }
     const { scene, element } = target;
+    const problems = missingProblems(game, "scene", scene, `${at}/scene`);
+    if (problems.length > 0 || find(target)) return problems;
     return own(scenes, scene)
-      ? {
-          rule: isThere,
-          at: `${at}/element`,
-          message: `The scene "${scene}" has no element "${element}".`,
-        }
-      : {
-          rule: isThere,
-          at: `${at}/scene`,
-          message: `Nobody gave the tree of the scene "${scene}".`,
-        };
+      ? [
+          {
+            rule: isThere,
+            at: `${at}/element`,
+            message: `The scene "${scene}" has no element "${element}".`,
+          },
+        ]
+      : [
+          {
+            rule: isThere,
+            at: `${at}/scene`,
+            message: `Nobody gave the tree of the scene "${scene}".`,
+          },
+        ];
   };
 
   const top = resolveGroup(
     game[side],
     { settings: [], references: [] },
-    { at: side },
+    { at: side, path: side },
   );
   return {
     top,
     fields: fieldsDeclaredIn(game[side], world),
     problems,
     warnings,
-  };
-}
-
-/** For a link inside a library. The document can only change its own link, at `at`. */
-function notRegistered(
-  { library, version }: Link,
-  at: string,
-  path: string,
-): Problem {
-  return {
-    rule: isRegistered,
-    at: `${at}/library`,
-    message: `Inside it, "${path}" needs ${library} ${version}, which the registry does not have.`,
   };
 }
 

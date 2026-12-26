@@ -146,6 +146,25 @@ export function nameOutside(
   return named?.[0] ?? event;
 }
 
+/**
+ * The setting that a name stands for, by the real names of the children that hold it. A
+ * group can show one setting under two names.
+ */
+export function settingBehind(
+  group: Group | undefined,
+  name: string,
+  world: World,
+): string {
+  if (!group) return name;
+  const [first = "", ...rest] = name.split(".");
+  const { child, setting } = own(group.exposes.settings, name) ?? {
+    child: own(group.exposes.children, first) ?? first,
+    setting: rest.join("."),
+  };
+  const inside = own(group.children, child);
+  return `${child}.${settingBehind(inside && groupOf(inside, world), setting, world)}`;
+}
+
 /** What a target such as `reelSet`, `winPresentation.counter` or `audio` offers. */
 export function offerOf(
   target: string,

@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { Ajv2020 } from "ajv/dist/2020.js";
 import { format } from "prettier";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
@@ -30,15 +31,15 @@ describe.each(Object.entries(files))("%s.schema.json", (kind, schema) => {
   });
 
   it("refuses the samples that break the schema, and only those", () => {
-    const committed = z.fromJSONSchema(
-      JSON.parse(readFileSync(file, "utf8")) as z.core.JSONSchema.JSONSchema,
+    const committed = new Ajv2020({ strict: false }).compile(
+      JSON.parse(readFileSync(file, "utf8")) as object,
     );
     for (const { name, json } of samplesIn(`invalid/${kind}`)) {
       const { document, fails } = json as {
         document: unknown;
         fails: { rule: unknown };
       };
-      expect([name, committed.safeParse(document).success]).toEqual([
+      expect([name, committed(document)]).toEqual([
         name,
         fails.rule !== "schema",
       ]);

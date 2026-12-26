@@ -117,9 +117,15 @@ const both = defineGroup({
   title: "Both",
   about,
   children: {
-    left: { library: "mechanaria-readout-frontend", version },
+    left: {
+      library: "mechanaria-readout-frontend",
+      version,
+      settings: { amount: "counted.win" },
+    },
     right: { library: "mechanaria-inner-frontend", version },
   },
+  // The engine alone sets `shown.win`.
+  fields: { "counted.win": { type: "money", start: "0" } },
   triggers: { flash: { finishes: "flashed" } },
   exposes: {
     triggers: { tint: { child: "left", trigger: "tint" } },
@@ -136,7 +142,7 @@ const both = defineGroup({
     start: {
       title: "Start from nothing",
       on: { round: "spin-started" },
-      do: [{ block: "set", field: "shown.win", to: { value: "0" } }],
+      do: [{ block: "set", field: "counted.win", to: { value: "0" } }],
     },
     reveal: {
       title: "Take the wins with the grid",
@@ -149,7 +155,7 @@ const both = defineGroup({
       do: [
         {
           block: "set",
-          field: "shown.win",
+          field: "counted.win",
           to: { from: "event.runningTotal" },
         },
         call("count", { to: { from: "event.runningTotal" } }),
@@ -166,10 +172,30 @@ const lost = defineGroup({
   children: { gone: { library: "mechanaria-gone-frontend", version } },
 });
 
+/** Has a name without a break in every place of its card. */
+const long = "aNameThatIsMuchLongerThanAPhoneIsWideAndHasNoPlaceToBreak";
+const wordy = defineModule(
+  {
+    name: "mechanaria-wordy-frontend",
+    version,
+    title: long,
+    about: long,
+    settings: { [long]: { type: "number", title: "Long", default: 0 } },
+    references: { [long]: { kind: "sound", title: "Long" } },
+    fields: { [long]: { type: "text", start: "" } },
+    triggers: {
+      [long]: { with: { [long]: { type: "text" } }, finishes: "ended" },
+    },
+    events: { ended: {} },
+  },
+  (_, descriptor) =>
+    createRunning(descriptor, () => ({ triggers: { [long]: () => {} } })),
+);
+
 showWorkbench({
   page: document,
   systems: Object.values(await startSystems(document)),
-  registry: [readout, deaf, inner, both, lost],
+  registry: [readout, deaf, inner, both, lost, wordy],
   scenes,
   rounds: { win, loss },
 });

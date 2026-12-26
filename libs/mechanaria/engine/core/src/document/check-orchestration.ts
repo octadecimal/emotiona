@@ -14,13 +14,15 @@ import {
 import { offerOf, own, type Face } from "./face.ts";
 import { missingProblems, type Named } from "./missing.ts";
 
+export type Orchestrations = Readonly<Record<string, Orchestration>>;
+
 /** Everything that an orchestration may name. */
 export interface Scope {
   readonly children: Readonly<Record<string, Face>>;
   readonly systems: readonly SystemDescriptor[];
   /** The triggers of the group that holds the orchestration. */
   readonly triggers: Group["triggers"];
-  readonly orchestrations: Readonly<Record<string, Orchestration>>;
+  readonly orchestrations: Orchestrations;
   readonly engineFields: Fields;
   /** The fields that blocks may set. */
   readonly fields: Fields;
@@ -136,6 +138,7 @@ function checkBlock(
           `The group has no orchestration "${block.orchestration}".`,
         );
       }
+      checkPassed(block.orchestration, at, local, scope, report);
       break;
     case "sequence":
     case "together":
@@ -166,6 +169,33 @@ function checkBlock(
       const inside = new Map([...local, [block.item, undefined]]);
       checkBlocks(block.do, `${at}/do`, inside, scope, report);
       break;
+    }
+  }
+}
+
+/**
+ * Checks what a `run` block passes on: the caller's `event`, and nothing else that
+ * starts an orchestration.
+ */
+function checkPassed(
+  orchestration: string,
+  at: string,
+  local: Local,
+  { orchestrations }: Scope,
+  report: Report,
+): void {
+  const passed = new Map([["event", local.get("event")]]);
+  const run = [...reachedFrom(orchestration, orchestrations)];
+  for (const from of new Set(
+    run.flatMap((name) => pathsIn(orchestrations, name)),
+  )) {
+    const [first = ""] = from.split(".");
+    if (first !== "event" && first !== "claimed") continue;
+    const message = passed.has(first)
+      ? misreads(from, passed.get(first))
+      : "`run` does not pass it on.";
+    if (message) {
+      report(9, `${at}/orchestration`, `It reads "${from}". ${message}`);
     }
   }
 }
@@ -268,6 +298,23 @@ function declared({ engineFields, fields }: Scope): string[] {
   return [...Object.keys(engineFields), ...Object.keys(fields)];
 }
 
+/**
+ * Why a path finds nothing in what starts an orchestration, or undefined when it may.
+ * The names inside a recorded event are the math's, so nothing is known of them.
+ */
+function misreads(
+  from: string,
+  inside: Parameters | undefined,
+): string | undefined {
+  const [, second, ...rest] = from.split(".");
+  if (!inside || second === undefined) return undefined;
+  const type = own(inside, second)?.type;
+  if (!type) return `What starts this carries no "${second}".`;
+  return holds(type, rest)
+    ? undefined
+    : `"${second}" has no "${rest.join(".")}" inside.`;
+}
+
 function checkValue(
   value: Value,
   at: string,
@@ -277,17 +324,10 @@ function checkValue(
 ): void {
   if ("value" in value) return;
   const { from } = value;
-  const [first = "", second, ...rest] = from.split(".");
+  const [first = ""] = from.split(".");
   if (local.has(first)) {
-    // The names inside a recorded event are the math's, so nothing is known of them.
-    const inside = local.get(first);
-    if (!inside || second === undefined) return;
-    const type = own(inside, second)?.type;
-    if (!type) {
-      report(9, `${at}/from`, `What starts this carries no "${second}".`);
-    } else if (!holds(type, rest)) {
-      report(9, `${at}/from`, `"${second}" has no "${rest.join(".")}" inside.`);
-    }
+    const message = misreads(from, local.get(first));
+    if (message) report(9, `${at}/from`, message);
     return;
   }
   // `shown.win` may be declared beside `shown`, and the longer name is the one meant.
@@ -307,33 +347,69 @@ function checkValue(
 }
 
 /** The orchestrations that a `run` block leads back to themselves. */
-export function circularRuns(
-  orchestrations: Readonly<Record<string, Orchestration>>,
-): string[] {
-  const runs = (name: string) => {
-    const orchestration = own(orchestrations, name);
-    return orchestration && "do" in orchestration
-      ? runsIn(orchestration.do)
-      : [];
-  };
-  return Object.keys(orchestrations).filter((name) => {
-    const seen = new Set<string>();
-    const left = runs(name);
-    for (let next = left.pop(); next !== undefined; next = left.pop()) {
-      if (next === name) return true;
-      if (seen.has(next)) continue;
-      seen.add(next);
-      left.push(...runs(next));
-    }
-    return false;
-  });
+export function circularRuns(orchestrations: Orchestrations): string[] {
+  return Object.keys(orchestrations).filter((name) =>
+    blocksOf(orchestrations, name)
+      .flatMap(runsOf)
+      .some((next) => reachedFrom(next, orchestrations).has(name)),
+  );
 }
 
-function runsIn(blocks: readonly Block[]): string[] {
-  return blocks.flatMap((block) => {
-    if (block.block === "run") return [block.orchestration];
-    if ("do" in block) return runsIn(block.do);
-    if ("then" in block) return runsIn([...block.then, ...(block.else ?? [])]);
-    return [];
-  });
+/** An orchestration, and every one that it leads to by `run`. */
+function reachedFrom(
+  name: string,
+  orchestrations: Orchestrations,
+): ReadonlySet<string> {
+  const reached = new Set([name]);
+  // A set also hands out what is added while it is read.
+  for (const next of reached) {
+    for (const run of blocksOf(orchestrations, next).flatMap(runsOf)) {
+      reached.add(run);
+    }
+  }
+  return reached;
+}
+
+/** Every block of an orchestration, with the ones inside other blocks. */
+function blocksOf(orchestrations: Orchestrations, name: string): Block[] {
+  const orchestration = own(orchestrations, name);
+  return orchestration && "do" in orchestration
+    ? withInner(orchestration.do)
+    : [];
+}
+
+function withInner(blocks: readonly Block[]): Block[] {
+  return blocks.flatMap((block) => [
+    block,
+    ...("do" in block ? withInner(block.do) : []),
+    ...("then" in block
+      ? withInner([...block.then, ...(block.else ?? [])])
+      : []),
+  ]);
+}
+
+function runsOf(block: Block): string[] {
+  return block.block === "run" ? [block.orchestration] : [];
+}
+
+/** Every path that an orchestration reads. */
+function pathsIn(orchestrations: Orchestrations, name: string): string[] {
+  return blocksOf(orchestrations, name)
+    .flatMap(valuesOf)
+    .flatMap((value) => ("from" in value ? [value.from] : []));
+}
+
+function valuesOf(block: Block): readonly Value[] {
+  switch (block.block) {
+    case "call":
+      return Object.values(block.with);
+    case "set":
+      return [block.to];
+    case "if":
+      return [block.condition.left, block.condition.right];
+    case "for-each":
+      return [block.in];
+    default:
+      return [];
+  }
 }
