@@ -21,23 +21,40 @@ const productLimit = {
   onlyDependOnLibsWithTags: ["product:mechanaria", "product:shared"],
 };
 
-/** Bans a package however it is imported. */
-function ban(name: string, message: string) {
-  const source = `/^${name.replaceAll(/[./]/g, "\\$&")}(\\/|$)/`;
+// Every file that TypeScript or Node can load, so that none goes unchecked. The two
+// kinds differ because TypeScript knows no types for the JavaScript ones here.
+const typescript = ["**/*.{ts,mts,cts,tsx}"];
+const javascript = ["**/*.{js,mjs,cjs,jsx}"];
+
+/** Bans an import, however it is written, by a pattern for what it names. */
+function banImport(source: string, message: string) {
   return {
     selector: `:matches(ImportDeclaration, ExportNamedDeclaration, ExportAllDeclaration, ImportExpression, TSImportType)[source.value=${source}]`,
     message,
   };
 }
 
-const pixi = ban(
-  "pixi.js",
+const packageNamed = (name: string) =>
+  `/^${name.replaceAll(/[./]/g, "\\$&")}(\\/|$)/`;
+
+const pixi = banImport(
+  packageNamed("pixi.js"),
   "Only the engine frontend library may import pixi.js.",
 );
-const reader = ban(
-  "@emotiona/consumer",
+const reader = banImport(
+  packageNamed("@emotiona/consumer"),
   "The package reader must not reach players. Only a frontend test may import it.",
 );
+
+const testFile = banImport(
+  "/\\.(test|test-support)\\.[cm]?[jt]sx?$/",
+  "Only a test may import a test or a test-support file.",
+);
+// The bans read what an import names, so it has to be there to read.
+const plainString = {
+  selector: 'ImportExpression:not([source.type="Literal"])',
+  message: "Give import() a plain string, so that the boundaries can check it.",
+};
 
 /** The lint settings of the library in this folder. Pass `import.meta.dirname`. */
 export function libraryLint(folder: string) {
@@ -49,29 +66,37 @@ export function libraryLint(folder: string) {
   // has one when it runs a target.
   readCachedProjectGraph();
 
-  const always = library.name === "mechanaria-engine-frontend" ? [] : [pixi];
-  const shipped = library.side === "frontend" ? [...always, reader] : always;
+  const always =
+    library.name === "mechanaria-engine-frontend"
+      ? [plainString]
+      : [plainString, pixi];
+  const outsideTests = library.side === "frontend" ? [reader] : [];
 
   return defineConfig([
-    { ignores: ["dist/**"] },
+    // The layout check compares the two settings files word for word.
+    { ignores: ["dist/**", "eslint.config.mjs", "vitest.config.mjs"] },
     nx.configs["flat/base"],
     {
-      files: ["**/*.ts"],
-      extends: [
-        js.configs.recommended,
-        tseslint.configs.recommendedTypeChecked,
-      ],
-      languageOptions: {
-        parserOptions: { projectService: true, tsconfigRootDir: folder },
-      },
+      files: [...typescript, ...javascript],
+      extends: [js.configs.recommended, tseslint.configs.recommended],
+      languageOptions: { parserOptions: { tsconfigRootDir: folder } },
       linterOptions: { reportUnusedDisableDirectives: "error" },
       rules: {
         "@nx/enforce-module-boundaries": [
           "error",
           { depConstraints: [productLimit, ...typeLimits, ...sideLimits] },
         ],
-        "no-restricted-syntax": ["error", ...shipped],
+        "no-restricted-syntax": ["error", ...always, ...outsideTests, testFile],
       },
+    },
+    {
+      files: typescript,
+      extends: [tseslint.configs.recommendedTypeCheckedOnly],
+      languageOptions: { parserOptions: { projectService: true } },
+    },
+    {
+      files: ["**/*.test-support.ts"],
+      rules: { "no-restricted-syntax": ["error", ...always, ...outsideTests] },
     },
     {
       files: ["**/*.test.ts"],

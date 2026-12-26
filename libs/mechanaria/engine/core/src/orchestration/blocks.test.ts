@@ -172,45 +172,39 @@ it("wait-for-time takes its time", async () => {
 
 describe("set", () => {
   it("takes a fixed value or a path", () => {
-    const stage = run([set("shown.win", "5"), logFrom("shown.win")]);
+    const stage = run([set("shown.count", "5"), logFrom("shown.count")]);
     expect(stage.log).toEqual(["0 5"]);
   });
 });
 
-it("run does the blocks of another, which sees the event and no items", async () => {
+it("run does the blocks of another, which sees the event", async () => {
   const stage = createStage({
     it: {
       title: "It",
-      do: [
-        {
-          block: "for-each",
-          item: "word",
-          in: { value: ["a", "b"] },
-          do: [{ block: "run", orchestration: "other" }],
-        },
-        log("end"),
-      ],
+      do: [{ block: "run", orchestration: "other" }, log("end")],
     },
     other: { title: "Other", do: [wait(5), logFrom("event.name")] },
-    lost: {
-      title: "Lost",
-      do: [
-        {
-          block: "for-each",
-          item: "word",
-          in: { value: ["a"] },
-          do: [{ block: "run", orchestration: "reader" }],
-        },
-      ],
-    },
-    reader: { title: "Reader", do: [logFrom("word")] },
   });
   stage.runner.start("it", stage.scope, { event: { name: "press" } });
   await stage.advance(10);
-  expect(stage.log).toEqual(["5 press", "10 end"]);
-  await expect(stage.runner.start("lost", stage.scope).done).rejects.toThrow(
-    "word",
-  );
+  expect(stage.log).toEqual(["5 press", "5 end"]);
+});
+
+it("run does not pass on the claimed events", async () => {
+  const claiming = { round: "award-applied", claims: ["award-applied"] };
+  const stage = createStage({
+    it: {
+      title: "It",
+      on: claiming,
+      do: [{ block: "run", orchestration: "other" }],
+    },
+    other: { title: "Other", on: claiming, do: [logFrom("claimed.0.type")] },
+  });
+  const given = { claimed: [{ type: "award-applied" }] };
+  await stage.runner.start("other", stage.scope, given).done;
+  expect(stage.log).toEqual(["0 award-applied"]);
+  const { done } = stage.runner.start("it", stage.scope, given);
+  await expect(done).rejects.toThrow("claimed");
 });
 
 it("sequence does its blocks in order", async () => {
@@ -291,21 +285,21 @@ describe("first-of", () => {
 describe("if", () => {
   const blocks = (right: Json) => [
     {
-      ...when({ from: "win" }, "above", { value: right }),
+      ...when({ from: "won" }, "above", { value: right }),
       then: [log("yes")],
       else: [log("no")],
     },
-    { ...when({ from: "win" }, "above", { value: right }), then: [log("too")] },
+    { ...when({ from: "won" }, "above", { value: right }), then: [log("too")] },
     log("end"),
   ];
 
   it("takes one side, and needs no else", () => {
-    expect(run([set("win", "10"), ...blocks("9")]).log).toEqual([
+    expect(run([set("won", "10"), ...blocks("9")]).log).toEqual([
       "0 yes",
       "0 too",
       "0 end",
     ]);
-    expect(run([set("win", "10"), ...blocks("10")]).log).toEqual([
+    expect(run([set("won", "10"), ...blocks("10")]).log).toEqual([
       "0 no",
       "0 end",
     ]);
@@ -314,9 +308,9 @@ describe("if", () => {
   it("reads the model when it is reached", async () => {
     const stage = run([
       wait(5),
-      { ...when({ from: "win" }, "equal", { value: "7" }), then: [log("yes")] },
+      { ...when({ from: "won" }, "equal", { value: "7" }), then: [log("yes")] },
     ]);
-    stage.model.write("win", "7");
+    stage.model.write("won", "7");
     await stage.advance(5);
     expect(stage.log).toEqual(["5 yes"]);
   });
@@ -351,12 +345,19 @@ describe("for-each", () => {
   });
 
   it("passes over an empty list, and reads the claimed events", async () => {
-    const blocks = [each("claimed", logFrom("one.type")), log("end")];
-    const none = run(blocks, { claimed: [] });
-    await expect(none.run.done).resolves.toBe("finished");
-    expect(none.log).toEqual(["0 end"]);
-    const one = run(blocks, { claimed: [{ type: "award-applied" }] });
-    expect(one.log).toEqual(["0 award-applied", "0 end"]);
+    const stage = createStage({
+      it: {
+        title: "It",
+        on: { round: "win-rules-evaluated", claims: ["award-applied"] },
+        do: [each("claimed", logFrom("one.type")), log("end")],
+      },
+    });
+    const start = (...claimed: Json[]) =>
+      stage.runner.start("it", stage.scope, { claimed }).done;
+    await start();
+    expect(stage.log).toEqual(["0 end"]);
+    await start({ type: "award-applied" });
+    expect(stage.log).toEqual(["0 end", "0 award-applied", "0 end"]);
   });
 });
 

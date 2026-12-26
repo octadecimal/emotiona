@@ -4,19 +4,15 @@ import {
   defineModule,
   mustPass,
   type Data,
-  type Fields,
   type Json,
   type ModuleContext,
   type Registry,
   type RunningSystem,
 } from "../contract/index.ts";
 import { checkGame } from "../document/index.ts";
+import { engineFields } from "../engine/index.ts";
 import { createStandInClock } from "../systems/clock/index.ts";
 import { buildGraph, type SceneTrees } from "./index.ts";
-
-export const engineFields: Fields = {
-  lifecycle: { type: "text", start: "idle" },
-};
 
 const data = { type: "data" } as const;
 
@@ -180,15 +176,12 @@ export function run(
     scenes = {},
     game = {},
     systems = [],
-    fields = engineFields,
   }: {
     readonly groups?: Registry;
     readonly scenes?: SceneTrees;
     readonly game?: object;
     /** Besides the clock. */
     readonly systems?: readonly RunningSystem<unknown>[];
-    /** Those of the engine. */
-    readonly fields?: Fields;
   } = {},
 ) {
   const { library, lamps } = createLamps();
@@ -199,7 +192,7 @@ export function run(
     side: "frontend",
     libraries: [library, ...groups],
     systems: [clock, ...systems],
-    engineFields: fields,
+    engineFields,
     scenes,
     language: () => "en",
     report: (failure) => reported.push(failure),

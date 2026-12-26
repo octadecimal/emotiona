@@ -1,6 +1,5 @@
 import type { Json } from "../contract/index.ts";
 import { samplesIn } from "../document/samples.test-support.ts";
-import { engineFields } from "../engine/index.ts";
 import {
   keep,
   lamp,
@@ -17,13 +16,16 @@ import {
 import type { RecordedRound, RoundAnswer } from "../wire/index.ts";
 import { createEngine } from "./index.ts";
 
-/** The two Pocket Lines rounds. The win has two awards, after event 8. */
+/**
+ * The two Pocket Lines rounds, of which the win has two awards after event 8, and one
+ * whose cap pays less than its win asks for.
+ */
 export const rounds = Object.fromEntries(
   samplesIn("valid/wire/recorded-round").map(({ name, json }) => [
     name,
     json as RecordedRound,
   ]),
-) as Readonly<Record<"win" | "loss", RecordedRound>>;
+) as Readonly<Record<"win" | "loss" | "capped", RecordedRound>>;
 
 type Settled = Extract<RoundAnswer, { outcome: "settled" }>;
 
@@ -58,7 +60,7 @@ export function play(
   options: Parameters<typeof run>[1] & { readonly minimumSpinMs?: number } = {},
 ) {
   const { minimumSpinMs = 0, ...more } = options;
-  const stage = run(frontend, { fields: engineFields, ...more });
+  const stage = run(frontend, more);
   const { graph, clock, reported } = stage;
   const { model } = graph;
   const engine = createEngine({

@@ -14,8 +14,11 @@ type Answer = { status: number; body?: unknown; headers?: Record<string, string>
 const servers: { close(): void }[] = [];
 after(() => servers.forEach((server) => server.close()));
 
-/** A stand-in service. `message` answers the chat POST. */
-async function service(message: Answer, login: Answer = signedIn) {
+/**
+ * A stand-in service. `message` answers the chat POST, and `openrouter` each
+ * request about the member's OpenRouter account in turn.
+ */
+async function service(message: Answer, login: Answer = signedIn, openrouter: Answer[] = []) {
   const seen: Seen[] = [];
   const server = createServer((request: IncomingMessage, response: ServerResponse) => {
     let body = '';
@@ -28,7 +31,9 @@ async function service(message: Answer, login: Answer = signedIn) {
           ? login
           : url === '/api/auth/logout'
             ? { status: 204 }
-            : method === 'GET'
+            : url.startsWith('/api/studio/chat/openrouter')
+              ? openrouter.shift()!
+              : method === 'GET'
               ? { status: 200, body: { version: 1, offered: true, sources: [] } }
               : message;
       response.writeHead(answer.status, answer.headers);
@@ -145,6 +150,60 @@ test('follows no redirect', async () => {
 
   assert.equal(result.code, 1);
   assert.equal(other.seen.length, 0);
+});
+
+const attempt = (state: string): Answer => ({
+  status: 200,
+  body: { available: true, connected: state === 'connected', attempt: state },
+});
+const started: Answer = { status: 200, body: { url: 'https://openrouter.test/auth?x=1' } };
+
+test('connects OpenRouter from the address that the browser has open', async () => {
+  const answers = [started, attempt('waiting'), attempt('connected')];
+  const { url, seen } = await service(reply, signedIn, answers);
+  const localhost = url.replace('127.0.0.1', 'localhost');
+  const result = await run(['--url', localhost, '--connect']);
+
+  assert.equal(result.code, 0, result.err);
+  assert.match(result.out, /^https:\/\/openrouter\.test\/auth\?x=1$/m);
+  assert.match(result.out, /^OpenRouter is connected$/m);
+  assert.deepEqual(
+    seen.map(({ method, path }) => `${method} ${path}`),
+    [
+      'POST /api/auth/login',
+      'POST /api/studio/chat/openrouter/start',
+      'GET /api/studio/chat/openrouter',
+      'GET /api/studio/chat/openrouter',
+      'POST /api/auth/logout',
+    ],
+  );
+  // The service builds the return address from these.
+  assert.equal(seen[1]?.headers.origin, localhost);
+  assert.equal(`http://${seen[1]?.headers.host}`, localhost);
+});
+
+test('fails when OpenRouter was not connected', async () => {
+  const { url, seen } = await service(reply, signedIn, [started, attempt('refused')]);
+  const result = await run(['--url', url, '--connect']);
+  assert.equal(result.code, 1);
+  assert.match(result.err, /not connected: refused/);
+  assert.equal(seen.at(-1)?.path, '/api/auth/logout');
+});
+
+test('disconnects OpenRouter', async () => {
+  const { url, seen } = await service(reply, signedIn, [attempt('none')]);
+  const result = await run(['--url', url, '--disconnect']);
+  assert.equal(result.code, 0, result.err);
+  assert.equal(seen[1]?.path, '/api/studio/chat/openrouter/disconnect');
+  assert.match(result.out, /^OpenRouter is disconnected$/m);
+});
+
+test('takes one action at a time', async () => {
+  for (const args of [['--connect', 'hello'], ['--connect', '--disconnect'], []]) {
+    const result = await run(args);
+    assert.equal(result.code, 2, args.join(' '));
+    assert.match(result.err, /usage/);
+  }
 });
 
 test('refuses any address that is not local', async () => {

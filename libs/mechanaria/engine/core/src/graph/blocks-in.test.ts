@@ -4,6 +4,7 @@ import {
   type Offer,
   type RunningSystem,
 } from "../contract/index.ts";
+import { engineFields } from "../engine/index.ts";
 import { clock } from "../systems/clock/index.ts";
 import {
   answersIn,
@@ -15,7 +16,6 @@ import {
 import {
   call,
   createLamps,
-  engineFields,
   gameOf,
   lamp,
   library,

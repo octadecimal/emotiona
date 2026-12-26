@@ -97,7 +97,10 @@ pub(crate) async fn guard(
             && reads
         {
             let normalized = normalized_path(path);
-            if !site.is_public(&normalized) && !Site::is_verify_page(&normalized) {
+            if !site.is_public(&normalized)
+                && !Site::is_verify_page(&normalized)
+                && !Site::is_connect_page(&normalized)
+            {
                 // A request with no cookie cannot be signed in, so skip the database.
                 if let (_, Some(token)) = cookie_token(request.headers()) {
                     let client = client_address(&request);

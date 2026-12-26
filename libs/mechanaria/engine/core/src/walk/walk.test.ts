@@ -88,11 +88,11 @@ it("takes the bet at the start, and adds each win once it was shown", async () =
 describe("claimed events", () => {
   const claiming = (claims: string[]) => ({
     fields: {
-      claimed: { type: "data", start: null },
+      taken: { type: "data", start: null },
       own: { type: "number", start: 0 },
     },
     orchestrations: {
-      win: onRound("win-rules-evaluated", [keep("claimed", "claimed")], {
+      win: onRound("win-rules-evaluated", [keep("taken", "claimed")], {
         claims,
       }),
       award: onRound("award-applied", [set("own", 1)]),
@@ -107,7 +107,7 @@ describe("claimed events", () => {
     );
     stage.engine.present(answer(rounds.win));
     await stage.untilIdle();
-    expect(stage.read("claimed")).toMatchObject([
+    expect(stage.read("taken")).toMatchObject([
       { payload: { id: "win-0" }, runningTotal: "400" },
       { payload: { id: "win-1" }, runningTotal: "600" },
     ]);
@@ -124,7 +124,7 @@ describe("claimed events", () => {
       answer({ ...rounds.win, events: [start, spin, ...rest] }),
     );
     await stage.untilIdle();
-    expect(stage.read("claimed")).toEqual([]);
+    expect(stage.read("taken")).toEqual([]);
     expect(stage.read("own")).toBe(1);
   });
 });

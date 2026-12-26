@@ -51,6 +51,7 @@ for (const [folder, expected] of [
   ['apps/emotiona/studio', [/changes\.sh: .*apps\/emotiona\/studio/]],
   ['libs/emotiona/consumer', [/changes\.sh: .*libs\/emotiona\/consumer/]],
   ['docs/emotiona/solar-ridge', [/project\.json: .*docs\/emotiona\/solar-ridge/]],
+  ['libs/emotiona', [/changes\.sh: watched folder 'libs\/emotiona' /]],
   ['deploy', [/changes\.sh: .*deploy/]],
   ['scripts/release', [/changes\.sh: .*scripts\/release/]],
 ]) {
