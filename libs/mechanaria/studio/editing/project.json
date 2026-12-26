@@ -3,7 +3,7 @@
   "name": "mechanaria-studio-editing",
   "tags": ["product:mechanaria", "type:editing", "side:shared"],
   "namedInputs": {
-    "library": ["{projectRoot}/**/*"]
+    "library": ["{projectRoot}/**/*", "{workspaceRoot}/tsconfig.base.json"]
   },
   "targets": {
     "format": {
