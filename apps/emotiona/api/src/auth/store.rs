@@ -80,6 +80,7 @@ impl Auth {
         crate::games::migrate(&mut connection)?;
         crate::jobs::migrate(&mut connection)?;
         crate::jobs::migrate_exports(&mut connection)?;
+        crate::chat::migrate_keys(&mut connection)?;
         connection.execute_batch("PRAGMA journal_mode = WAL;")?;
         Ok(Auth {
             shared: Arc::new(Shared {
@@ -123,8 +124,9 @@ impl Auth {
         summary(&self.db(), &username, self.clock.now_secs())
     }
 
-    /// Disables or enables a member. Disabling deletes the account's sessions in
-    /// the same transaction, and enabling never brings them back.
+    /// Disables or enables a member. Disabling deletes the account's sessions and
+    /// its OpenRouter key in the same transaction, and enabling never brings them
+    /// back.
     pub fn set_disabled(
         &self,
         username: &str,
@@ -142,13 +144,15 @@ impl Auth {
         )?;
         if disabled {
             delete_sessions(&transaction, id)?;
+            crate::chat::delete_key(&transaction, id)?;
         }
         let result = summary(&transaction, &username, now)?;
         transaction.commit()?;
         Ok(result)
     }
 
-    /// Replaces a member's password and deletes all of the account's sessions.
+    /// Replaces a member's password and deletes all of the account's sessions and
+    /// its OpenRouter key.
     /// The password is checked before the account is looked up.
     pub fn reset_password(
         &self,
@@ -171,6 +175,7 @@ impl Auth {
             (hash, id),
         )?;
         delete_sessions(&transaction, id)?;
+        crate::chat::delete_key(&transaction, id)?;
         let result = summary(&transaction, &username, now)?;
         transaction.commit()?;
         Ok(result)

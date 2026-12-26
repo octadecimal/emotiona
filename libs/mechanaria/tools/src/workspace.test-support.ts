@@ -26,6 +26,10 @@ export class TemporaryWorkspace {
 
   constructor() {
     this.write("nx.json", '{ "neverConnectToCloud": true }');
+    this.write(
+      "tsconfig.base.json",
+      readFileSync(join(tools, "../../../tsconfig.base.json"), "utf8"),
+    );
     this.write("package.json", '{ "name": "temporary", "private": true }');
     this.write(
       "pnpm-workspace.yaml",

@@ -1,7 +1,7 @@
 # Chat command and local settings
 
 `send.ts` sends one chat message to a service on this machine and prints the
-reply. It asks for the password without showing it, or reads it from stdin, so
+reply, or connects the account to OpenRouter. It asks for the password without showing it, or reads it from stdin, so
 it stays out of the process list and the shell history. It refuses any address
 that is not local, and signs out when it is done.
 
@@ -10,13 +10,44 @@ node scripts/chat/send.ts --user root "make 5 cherries pay 10x"
 node scripts/chat/send.ts --url http://127.0.0.1:43132 --source openrouter "hello"
 ```
 
-Only the root account is offered the chat. Two settings are for tests and local
-previews. The service refuses to start with either when `EMOTIONA_RELEASE` is
-set or it listens on a public address.
+Only the root account is offered the chat. These settings are for tests and
+local previews. The service refuses to start with any of them when
+`EMOTIONA_RELEASE` is set or it listens on a public address.
 
-| Setting                         | Effect                                            |
-| ------------------------------- | ------------------------------------------------- |
-| `EMOTIONA_CHAT_ACCESS=everyone` | Offers the chat to every account                  |
-| `EMOTIONA_CHAT_SOURCE=recorded` | Answers from recorded replies, and calls no model |
+| Setting                                            | Effect                                            |
+| -------------------------------------------------- | ------------------------------------------------- |
+| `EMOTIONA_CHAT_ACCESS=everyone`                    | Offers the chat to every account                  |
+| `EMOTIONA_CHAT_SOURCE=recorded`                    | Answers from recorded replies, and calls no model |
+| `EMOTIONA_OPENROUTER_ORIGIN=http://127.0.0.1:9000` | Asks a stand-in at this address, never OpenRouter |
 
 The recorded replies are in the service's `chat/recorded.json`.
+
+## Connect OpenRouter
+
+A local service can store OpenRouter keys once it has a secret to encrypt them
+with. Make one, and give the service the same value each time it starts:
+
+```sh
+node -p "crypto.randomBytes(32).toString('hex')"
+```
+
+```powershell
+$env:EMOTIONA_KEY_ENCRYPTION_SECRET = "<the 64 digits>"
+```
+
+Keep the secret out of files that Git tracks. With another secret, stored keys
+can't be read, and the account connects again.
+
+1. Open Studio at a `localhost` address, such as `http://localhost:5173`, and
+   sign in. OpenRouter documents `localhost` return addresses, but not
+   `127.0.0.1`.
+2. Run the command with that same address, then open the address it prints in
+   the same browser. The command waits until the browser is back.
+
+```sh
+node scripts/chat/send.ts --url http://localhost:5173 --user root --connect
+node scripts/chat/send.ts --url http://localhost:5173 --user root --disconnect
+```
+
+Disconnecting deletes the stored key. The key itself lasts until it expires or
+is deleted at [OpenRouter](https://openrouter.ai/keys).

@@ -340,6 +340,14 @@ dialogs, and active guided tours, including transitions between cards.
 Shortcut actions follow the same availability and pending-edit rules as the
 controls they invoke.
 
+### Ask Studio
+
+- **Button:** beside Jump to, 170px with a `/` key cap, icon only below 1200px and on phones. Pressed, it is raised with a mint edge below.
+- **Bar:** floats 20px above the foot of the workspace, at most 640px wide, panel fill, strong outline, radius 10, shadow. Its field row is 44px (phone 48px). Above the row it shows only the last message and its answer. Collapse and Escape step back one form at a time.
+- **Expanded:** the same bar, up to 580px tall, with a header and the conversation. On phones it is a sheet 84% high whose field grows with the text.
+- **Replies:** one card each. An applied change lists old → new, the figures Studio recomputed and Undo. A change that waits has a warning outline, its reasons, Apply and Discard. Words from a model or a game are plain text.
+- **Waiting:** the elapsed seconds and Cancel. One message runs at a time.
+
 ### Selection and position
 
 Selection is a raised surface plus a mint edge: left on rows, bottom on segments and strip pills.

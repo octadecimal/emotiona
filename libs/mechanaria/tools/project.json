@@ -5,6 +5,7 @@
   "namedInputs": {
     "library": [
       "{projectRoot}/**/*",
+      "{workspaceRoot}/tsconfig.base.json",
       "{workspaceRoot}/.nvmrc",
       "{workspaceRoot}/.github/workflows/ci.yml",
       {

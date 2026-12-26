@@ -1,0 +1,19 @@
+{
+  "fails": {
+    "rule": 5,
+    "at": "fields/event.total"
+  },
+  "why": "`event` is what started an orchestration, so nothing could read the field.",
+  "document": {
+    "name": "mechanaria-probe-frontend",
+    "version": "0.1.0",
+    "title": "Probe",
+    "about": "A sample.",
+    "fields": {
+      "event.total": {
+        "type": "money",
+        "start": "0"
+      }
+    }
+  }
+}
