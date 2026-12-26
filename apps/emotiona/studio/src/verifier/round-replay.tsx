@@ -6,7 +6,7 @@ import {
   panelClassName,
 } from "@slotbench/ui/panel";
 import { Button, IconButton, buttonClassName } from "@slotbench/ui/button";
-import { Chip } from "@slotbench/ui/chip";
+import { Chip, Dot } from "@slotbench/ui/chip";
 import {
   useEffect,
   useMemo,
@@ -554,7 +554,7 @@ export function RoundReplay({
             <span className="ui-figure">{delta}</span>
             {frame.settlement.isCapped && (
               <Chip variant="attention">
-                <span className="ui-dot" />
+                <Dot aria-hidden={undefined} />
                 Capped
               </Chip>
             )}

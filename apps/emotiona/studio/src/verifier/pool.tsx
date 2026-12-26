@@ -1,3 +1,4 @@
+import { Status } from "@slotbench/ui/status";
 import { Chip } from "@slotbench/ui/chip";
 import { Panel, panelClassName } from "@slotbench/ui/panel";
 import { Button } from "@slotbench/ui/button";
@@ -369,11 +370,7 @@ export function PoolPanel({
           </div>
           {shortfalls.map((item, index) => (
             <div className="verifier-vrow verifier-shortfall" key={index}>
-              <span
-                className="ui-status"
-                data-status="attention"
-                aria-hidden="true"
-              />
+              <Status status="attention" />
               <strong>
                 {formatWagerMultiplier(item.lower)}
                 {item.lower !== item.upper &&

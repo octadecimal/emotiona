@@ -1,3 +1,4 @@
+import { Status } from "@slotbench/ui/status";
 import { IconButton, Button } from "@slotbench/ui/button";
 import type { PoolStats, VerificationResult } from "@emotiona/consumer";
 import { buildCheckFacts, listChecks, type CheckRow } from "./checks-model";
@@ -92,11 +93,7 @@ export function CheckInspectorContent({
           className="verifier-insp-body"
         >
           <div className="verifier-insp-head">
-            <span
-              className="ui-status"
-              data-status={check.uiStatus}
-              aria-hidden="true"
-            />
+            <Status status={check.uiStatus} />
             <div className="verifier-insp-head-copy">
               <h3 className="ui-heading">{check.label}</h3>
               <div className="ui-label">{subtitle}</div>

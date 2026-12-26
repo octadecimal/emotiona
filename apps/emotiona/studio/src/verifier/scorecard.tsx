@@ -1,3 +1,4 @@
+import { Status } from "@slotbench/ui/status";
 import { panelClassName } from "@slotbench/ui/panel";
 import { IconButton } from "@slotbench/ui/button";
 import { useEffect, useRef, useState } from "react";
@@ -105,10 +106,9 @@ export function Scorecard({
         data-verdict={verdict.tone}
       >
         <div className="verifier-verdict-top">
-          <span
-            className="ui-status verifier-verdict-status"
-            data-status={verdict.uiStatus}
-            aria-hidden="true"
+          <Status
+            status={verdict.uiStatus}
+            className="verifier-verdict-status"
           />
           <div className="verifier-verdict-copy">
             {isPhone ? (
@@ -192,11 +192,7 @@ export function Scorecard({
                   onSelectStage?.(check.id, event.currentTarget)
                 }
               >
-                <span
-                  className="ui-status"
-                  data-status={check.uiStatus}
-                  aria-hidden="true"
-                />
+                <Status status={check.uiStatus} />
                 <span className="verifier-check-row-body">
                   <span className="verifier-check-row-name">{check.label}</span>
                   <span className="verifier-sr-only">

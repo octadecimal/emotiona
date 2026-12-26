@@ -1,4 +1,5 @@
-import { Chip } from "@slotbench/ui/chip";
+import { Status } from "@slotbench/ui/status";
+import { Chip, Dot } from "@slotbench/ui/chip";
 import { Button, buttonClassName } from "@slotbench/ui/button";
 import { panelClassName } from "@slotbench/ui/panel";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
@@ -433,7 +434,7 @@ export function VerifierApp() {
     if (verdict.tone === "development") {
       return (
         <Chip variant="attention">
-          <span className="ui-dot" aria-hidden="true" />
+          <Dot />
           <span>{verdict.chipLabel}</span>
         </Chip>
       );
@@ -731,10 +732,9 @@ export function VerifierApp() {
                     })}
                   >
                     <div className="ui-empty">
-                      <span
-                        className="ui-status verifier-verdict-status"
-                        data-status="failed"
-                        aria-hidden="true"
+                      <Status
+                        status="failed"
+                        className="verifier-verdict-status"
                       />
                       <h2 className="ui-heading">
                         {UNAVAILABLE_HEADINGS[activeSection]}

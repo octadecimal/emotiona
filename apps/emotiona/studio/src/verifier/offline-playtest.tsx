@@ -1,3 +1,4 @@
+import { Status } from "@slotbench/ui/status";
 import {
   Panel,
   PanelBody,
@@ -7,7 +8,7 @@ import {
 import { Button } from "@slotbench/ui/button";
 import { toggleClassName } from "@slotbench/ui/toggle";
 import { Field } from "@slotbench/ui/field";
-import { Chip, chipClassName } from "@slotbench/ui/chip";
+import { Chip, Dot, chipClassName } from "@slotbench/ui/chip";
 import { createPortal } from "react-dom";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -380,7 +381,7 @@ export function OfflinePlaytest({
         className={panelClassName({ className: "verifier-inline-alert" })}
         role="alert"
       >
-        <span className="ui-status" data-status="failed" aria-hidden="true" />
+        <Status status="failed" />
         <div>
           <strong>Offline playtest unavailable</strong>
           <p>{samplerResult.error}</p>
@@ -558,7 +559,7 @@ export function OfflinePlaytest({
           className={panelClassName({ className: "verifier-inline-alert" })}
           role="alert"
         >
-          <span className="ui-status" data-status="failed" aria-hidden="true" />
+          <Status status="failed" />
           <div>
             <strong>Sampling failed</strong>
             <p>{spinError}</p>
@@ -577,7 +578,7 @@ export function OfflinePlaytest({
             role="status"
             data-motion-beat={activeBeat?.kind ?? "idle"}
           >
-            {activeBeat && <span className="ui-dot ui-dot-live" />}
+            {activeBeat && <Dot live aria-hidden={undefined} />}
             {activeBeat?.label ?? (settledSpin ? "Settled" : "Ready")}
           </Chip>
           <span className="verifier-spacer" />
@@ -614,7 +615,7 @@ export function OfflinePlaytest({
               </span>
               {settledSpin.finalFrame.settlement.isCapped && (
                 <Chip variant="attention">
-                  <span className="ui-dot" />
+                  <Dot aria-hidden={undefined} />
                   Capped
                 </Chip>
               )}
