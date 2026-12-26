@@ -289,7 +289,8 @@ test('the fitted grid follows undo, redo, reopening and history restore', async 
     await button(page, 'Save snapshot').click();
     await expect(page.getByRole('button', { name: /Before fitting/ })).toBeVisible();
     await button(page, 'History').click();
-    await fit.click();
+    await fit.press('Enter');
+    await expect(page.getByRole('region', { name: 'Scene canvas' })).toBeFocused();
     await expect(fit).toBeHidden();
     await expect(saved).toBeVisible();
     await button(page, 'Undo').click();
@@ -313,6 +314,39 @@ test('the fitted grid follows undo, redo, reopening and history restore', async 
     await expect(fit).toBeInViewport();
     await fit.click();
     await expect(fit).toBeHidden();
+  });
+});
+
+test('Fit grid explains a worker connection failure until the page reloads', async ({ page }) => {
+  const worker = '**/grid-fit.worker-*.js';
+  await withEditor(page, /grid needs fitting/, async () => {
+    const message = page.getByText("Couldn't check whether the grid fits. Reload the page to try again.");
+    await expect(message).toBeVisible();
+    await expect(button(page, 'Fit grid')).toHaveCount(0);
+    await page.unroute(worker);
+    await page.reload();
+    await expect(button(page, 'Fit grid')).toBeVisible();
+    await expect(message).toHaveCount(0);
+  }, async () => { await page.route(worker, route => route.abort()); });
+});
+
+test('Undo clears a failed fit message when it brings back a different grid', async ({ page }) => {
+  const worker = '**/grid-fit.worker-*.js';
+  await withEditor(page, /grid needs fitting/, async () => {
+    const fit = button(page, 'Fit grid');
+    await expect(fit).toBeVisible();
+    // Simulate a grid check that offers no placement after the initial edit.
+    await page.route(worker, route => route.fulfill({ contentType: 'text/javascript',
+      body: "globalThis.onmessage = () => postMessage({ kind: 'misfit', opening: null });" }), { times: 1 });
+    await fit.click();
+    await expect(page.getByText('Saved', { exact: true })).toBeVisible();
+    await fit.click();
+    const noPlacement = page.getByText('No grid placement was found that fits this reel opening.');
+    await expect(noPlacement).toBeVisible();
+    await expect(fit).toBeFocused();
+    await button(page, 'Undo').click();
+    await expect(page.getByText('The symbol grid doesn’t fit the frame’s opening.')).toBeVisible();
+    await expect(noPlacement).toHaveCount(0);
   });
 });
 

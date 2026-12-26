@@ -145,7 +145,7 @@ export class SceneController {
     void this.drain();
   };
 
-  edit(change: Change, direction?: Stack) {
+  edit(change: Change, direction?: Stack): true | undefined {
     if (!this.editable) return;
     try {
       const item = { change, id: crypto.randomUUID(), override: false };
@@ -160,9 +160,11 @@ export class SceneController {
       this.error = '';
       this.emit();
       void this.drain();
+      return true;
     } catch (error) {
       this.error = error instanceof SceneConflict ? error.message : 'Check the values for this adjustment.';
       this.emit();
+      return;
     }
   }
 
