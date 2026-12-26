@@ -4,13 +4,17 @@ import {
   defineGroup,
   defineModule,
 } from "mechanaria-engine-core/contract";
+import { clock } from "mechanaria-engine-core/systems/clock";
 import { stage } from "mechanaria-engine-core/systems/frontend/stage";
+import loss from "mechanaria-pocket-lines/math/rounds/loss.json" with { type: "json" };
+import win from "mechanaria-pocket-lines/math/rounds/win.json" with { type: "json" };
 import { scenes, startSystems } from "../../src/start-systems.ts";
 import { showWorkbench } from "../../src/workbench/show-workbench.ts";
 
 const about = "Only for this test.";
 const version = "0.1.0";
 
+/** Shows an amount on its value, and takes its time to count to another. */
 const readout = defineModule(
   {
     name: "mechanaria-readout-frontend",
@@ -24,6 +28,13 @@ const readout = defineModule(
         of: "money",
         default: "shown.win",
       },
+      ms: { type: "number", title: "Time to count", default: 0 },
+      look: {
+        type: "choice",
+        title: "Color of the words",
+        options: ["#ffffff", "#000000"],
+        default: "#ffffff",
+      },
     },
     references: {
       root: { kind: "element", title: "Root" },
@@ -34,16 +45,23 @@ const readout = defineModule(
         with: { color: { type: "text" }, wide: { type: "boolean" } },
         finishes: "tinted",
       },
+      count: { with: { to: { type: "money" } }, finishes: "counted" },
     },
-    events: { tinted: { with: { color: { type: "text" } } } },
+    events: { tinted: { with: { color: { type: "text" } } }, counted: {} },
   },
   (context, descriptor) => {
-    const { model, references } = context;
+    const { model, references, settings } = context;
+    const amount = settings["amount"] as string;
     const value = context.system(stage).element(references["value"]);
     const drawing = value?.attachDrawing();
-    const text = value?.attachText({ size: 30, color: "#ffffff" });
-    const write = () => text?.write(model.read("shown.win") as string);
-    model.subscribe(["shown.win"], write);
+    const text = value?.attachText({
+      size: 30,
+      color: settings["look"] as string,
+    });
+    const write = () => text?.write(model.read(amount) as string);
+    write();
+    model.subscribe([amount], write);
+    let callOff = () => {};
     return createRunning(descriptor, () => ({
       triggers: {
         tint({ color, wide }) {
@@ -54,8 +72,19 @@ const readout = defineModule(
           }
           return { color: color as string };
         },
+        async count({ to }) {
+          await new Promise<void>((resolve) => {
+            const ms = settings["ms"] as number;
+            callOff = context.system(clock).after(ms, resolve);
+          });
+          text?.write(to as string);
+        },
       },
-      snap: () => drawing?.draw([]),
+      snap() {
+        callOff();
+        drawing?.draw([]);
+        write();
+      },
     }));
   },
 );
@@ -68,6 +97,20 @@ const deaf = defineModule(
   },
 );
 
+const inner = defineGroup({
+  name: "mechanaria-inner-frontend",
+  version,
+  title: "Inner",
+  about,
+  children: { deep: { library: "mechanaria-readout-frontend", version } },
+});
+
+const call = (trigger: string, given: object) => ({
+  block: "call",
+  target: "left",
+  trigger,
+  with: given,
+});
 const both = defineGroup({
   name: "mechanaria-both-frontend",
   version,
@@ -75,13 +118,58 @@ const both = defineGroup({
   about,
   children: {
     left: { library: "mechanaria-readout-frontend", version },
-    right: { library: "mechanaria-readout-frontend", version },
+    right: { library: "mechanaria-inner-frontend", version },
   },
+  triggers: { flash: { finishes: "flashed" } },
+  exposes: {
+    triggers: { tint: { child: "left", trigger: "tint" } },
+    settings: { time: { child: "left", setting: "ms" } },
+  },
+  orchestrations: {
+    flash: {
+      title: "Flash",
+      on: { trigger: "flash" },
+      do: [
+        call("tint", { color: { value: "#ff0000" }, wide: { value: true } }),
+      ],
+    },
+    start: {
+      title: "Start from nothing",
+      on: { round: "spin-started" },
+      do: [{ block: "set", field: "shown.win", to: { value: "0" } }],
+    },
+    reveal: {
+      title: "Take the wins with the grid",
+      on: { round: "grid-revealed", claims: ["win-rules-evaluated"] },
+      do: [{ block: "wait-for-time", ms: 1 }],
+    },
+    award: {
+      title: "Count an award",
+      on: { round: "award-applied" },
+      do: [
+        {
+          block: "set",
+          field: "shown.win",
+          to: { from: "event.runningTotal" },
+        },
+        call("count", { to: { from: "event.runningTotal" } }),
+      ],
+    },
+  },
+});
+
+const lost = defineGroup({
+  name: "mechanaria-lost-frontend",
+  version,
+  title: "Lost",
+  about,
+  children: { gone: { library: "mechanaria-gone-frontend", version } },
 });
 
 showWorkbench({
   page: document,
   systems: Object.values(await startSystems(document)),
-  registry: [readout, deaf, both],
+  registry: [readout, deaf, inner, both, lost],
   scenes,
+  rounds: { win, loss },
 });

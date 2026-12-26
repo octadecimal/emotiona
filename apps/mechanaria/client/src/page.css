@@ -108,6 +108,25 @@ progress {
 .workbench :is(input[type="number"], input[type="text"]) {
   width: 6rem;
 }
+.workbench a,
+.workbench summary {
+  display: inline-block;
+  padding: 0.5rem 0;
+  color: #f0cf8a;
+  cursor: pointer;
+}
+.workbench button:disabled {
+  opacity: 0.5;
+}
+.workbench article [role="alert"] {
+  position: static;
+  margin: 0.5rem 0;
+  padding: 0;
+  width: auto;
+  height: auto;
+  white-space: pre-line;
+  color: #ff9d8a;
+}
 .workbench button {
   background: #245b52;
   color: #fff;

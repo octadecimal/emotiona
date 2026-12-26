@@ -1,17 +1,19 @@
 import { readdirSync, readFileSync } from "node:fs";
 import {
+  defineGroup,
+  defineModule,
   libraryGroupSchema,
   moduleDescriptorSchema,
+  published,
   referenceTargetSchema,
+  systemDescriptorSchema,
 } from "mechanaria-engine-core/contract";
+import { engineFields } from "mechanaria-engine-core/engine";
+import { resolveGraph } from "mechanaria-engine-core/graph";
 import { assetManifestSchema } from "mechanaria-engine-core/systems/frontend/assets";
 import { readScene } from "mechanaria-engine-frontend/scene";
-import { expect, it } from "vitest";
-import {
-  createModel,
-  moduleContext,
-  withChildren,
-} from "./workbench/context.ts";
+import { describe, expect, it } from "vitest";
+import { child, gameOf, withChildren } from "./workbench/library-game.ts";
 
 const libraries = new URL("../../../../libs/mechanaria/", import.meta.url);
 const game = new URL("games/pocket-lines/", libraries);
@@ -93,20 +95,74 @@ it("has every element that the draft game and its three groups name", () => {
   expect(missing).toEqual([]);
 });
 
-it.each([
-  ["button", "spin-button"],
-  ["counter", "balance-readout"],
-  ["label", "balance-readout"],
-  ["reels", "reel-area"],
-])("lets the workbench start the draft %s on %s", (module, element) => {
-  const descriptor = moduleDescriptorSchema.parse(
-    json(new URL(`frontend/modules/${module}.json`, drafts)),
+describe("the workbench", () => {
+  const samples = (folder: string) =>
+    readdirSync(new URL(`frontend/${folder}/`, drafts)).map((file) =>
+      json(new URL(`frontend/${folder}/${file}`, drafts)),
+    );
+  const modules = samples("modules").map((descriptor) =>
+    defineModule(descriptor, () => {
+      throw new Error("No draft has code.");
+    }),
   );
-  const { references } = moduleContext(
-    descriptor,
-    createModel([descriptor]),
-    [],
-    { table: scene },
+  const groups = samples("groups").map(defineGroup);
+  const world = {
+    libraries: [...modules, ...groups],
+    systems: samples("systems").map((system) =>
+      systemDescriptorSchema.parse(system),
+    ),
+    engineFields,
+  };
+  const scenes = { table: scene };
+  /** Runs a draft by itself, as far as that goes without its code. */
+  const openDraft = (library: string) => {
+    const found = world.libraries.find(
+      (one) => published(one).name === `mechanaria-${library}-frontend`,
+    );
+    if (!found) throw new Error(`There is no draft "${library}".`);
+    const none = { settings: {}, references: {} };
+    const { game, choices } = gameOf(found, world, scenes, none);
+    const { problems, top } = resolveGraph(game, "frontend", world, scenes);
+    const roots = Object.fromEntries(
+      Object.entries(choices.references).map(([name, target]) => [
+        name,
+        "element" in target ? target.element : undefined,
+      ]),
+    );
+    return { problems, roots, resolved: top.children[child] };
+  };
+
+  it.each([
+    ["button", { root: "spin-button" }],
+    ["counter", { root: "balance-readout" }],
+    ["label", { root: "balance-readout" }],
+    ["reels", { root: "reel-area" }],
+    [
+      "hud",
+      {
+        "spinButton.root": "spin-button",
+        "lessBet.root": "bet-minus",
+        "moreBet.root": "bet-plus",
+        "balance.root": "balance-readout",
+        "bet.root": "bet-readout",
+        "win.root": "win-readout",
+      },
+    ],
+  ])("starts the draft %s where its parts are", (library, roots) => {
+    expect(openDraft(library)).toMatchObject({ problems: [], roots });
+  });
+
+  it.each(["reel-set", "win-presentation"])(
+    "finds a root for each module of the draft %s",
+    (library) => {
+      const { problems, resolved } = openDraft(library);
+      expect(problems).toEqual([]);
+      if (!resolved || !("group" in resolved)) throw new Error(library);
+      for (const module of Object.values(resolved.children)) {
+        expect(module).toMatchObject({
+          references: { root: { scene: "table" } },
+        });
+      }
+    },
   );
-  expect(references["root"]).toEqual({ scene: "table", element });
 });

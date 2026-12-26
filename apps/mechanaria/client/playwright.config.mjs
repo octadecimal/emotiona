@@ -1,3 +1,4 @@
+import process from "node:process";
 import { defineConfig, devices } from "@playwright/test";
 
 const port = process.env.MECHANARIA_CLIENT_E2E_PORT ?? "5274";
@@ -5,6 +6,7 @@ const url = `http://127.0.0.1:${port}`;
 
 export default defineConfig({
   testDir: "./e2e",
+  fullyParallel: true,
   forbidOnly: Boolean(process.env.CI),
   use: {
     ...devices["Desktop Chrome"],

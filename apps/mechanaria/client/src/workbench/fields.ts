@@ -1,6 +1,6 @@
 import type { Json, ValueType } from "mechanaria-engine-core/contract";
-import { withChildren, type Scenes } from "./context.ts";
 import { element } from "./element.ts";
+import { withChildren, type Scenes } from "./library-game.ts";
 
 /** A place to fill in one value of a trigger, or of the model. */
 export interface Field {
@@ -11,13 +11,18 @@ export interface Field {
   set(value: Json): void;
 }
 
+/** For a value of this type, or for one of these texts. */
 export function createField(
   name: string,
-  type: ValueType,
+  type: ValueType | readonly string[],
   optional: boolean,
   scenes: Scenes,
+  about = "",
 ): Field {
-  const { control, get, set } = createControl(type, scenes);
+  const { control, get, set } = createControl(type, optional, scenes);
+  control.title = about;
+  // Not with the text of every option, as the label around it would say.
+  control.ariaLabel = name;
   if (control.type !== "checkbox") control.required = !optional;
   return {
     name,
@@ -27,9 +32,22 @@ export function createField(
   };
 }
 
-function createControl(type: ValueType, scenes: Scenes) {
+function createControl(
+  type: ValueType | readonly string[],
+  optional: boolean,
+  scenes: Scenes,
+) {
+  const choose = (options: readonly Option[]) =>
+    choices(optional ? [["", undefined], ...options] : options);
+  if (typeof type !== "string") return choose(type.map((one) => [one, one]));
   switch (type) {
     case "boolean": {
+      // A box that is not checked would say no.
+      if (optional)
+        return choose([
+          ["yes", true],
+          ["no", false],
+        ]);
       const control = element("input", { type: "checkbox" });
       return {
         control,
@@ -38,13 +56,13 @@ function createControl(type: ValueType, scenes: Scenes) {
       };
     }
     case "scene":
-      return choices(Object.keys(scenes).map((id) => [id, id]));
+      return choose(Object.keys(scenes).map((id) => [id, id]));
     case "element":
-      return choices(
+      return choose(
         Object.entries(scenes).flatMap(([scene, { elements }]) =>
           elements
             .flatMap(withChildren)
-            .map(({ id }): [string, Json] => [
+            .map(({ id }): Option => [
               Object.keys(scenes).length > 1 ? `${scene}: ${id}` : id,
               { scene, element: id },
             ]),
@@ -87,7 +105,9 @@ function text(
   };
 }
 
-function choices(options: readonly (readonly [string, Json])[]) {
+type Option = readonly [title: string, value: Json | undefined];
+
+function choices(options: readonly Option[]) {
   const control = element(
     "select",
     {},
