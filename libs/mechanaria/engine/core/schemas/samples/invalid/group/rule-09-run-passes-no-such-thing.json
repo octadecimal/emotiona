@@ -1,0 +1,62 @@
+{
+  "fails": {
+    "rule": 9,
+    "at": "orchestrations/caller/do/0/orchestration"
+  },
+  "why": "`probe` reads the `ms` of its own trigger, and `caller` passes on an event without it.",
+  "document": {
+    "name": "mechanaria-probe-frontend",
+    "version": "0.1.0",
+    "title": "Probe",
+    "about": "A sample.",
+    "fields": {
+      "shown.ms": {
+        "type": "number",
+        "start": 0
+      }
+    },
+    "triggers": {
+      "probe": {
+        "with": {
+          "ms": {
+            "type": "number"
+          }
+        },
+        "finishes": "probeDone"
+      },
+      "caller": {
+        "with": {},
+        "finishes": "callerDone"
+      }
+    },
+    "orchestrations": {
+      "probe": {
+        "title": "Probe",
+        "on": {
+          "trigger": "probe"
+        },
+        "do": [
+          {
+            "block": "set",
+            "field": "shown.ms",
+            "to": {
+              "from": "event.ms"
+            }
+          }
+        ]
+      },
+      "caller": {
+        "title": "Probe",
+        "on": {
+          "trigger": "caller"
+        },
+        "do": [
+          {
+            "block": "run",
+            "orchestration": "probe"
+          }
+        ]
+      }
+    }
+  }
+}

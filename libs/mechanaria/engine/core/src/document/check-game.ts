@@ -1,5 +1,10 @@
-import { check, type Checked, type Problem } from "../contract/index.ts";
-import { groupProblems, targetProblems } from "./check-group.ts";
+import {
+  check,
+  type Checked,
+  type Group,
+  type Problem,
+} from "../contract/index.ts";
+import { groupProblems } from "./check-group.ts";
 import type { World } from "./face.ts";
 import { gameSchema, type Game, type GraphSide } from "./game.ts";
 import { missingProblems } from "./missing.ts";
@@ -30,4 +35,20 @@ export function checkGraph(
   world: World,
 ): Problem[] {
   return groupProblems(game[side], side, world, game);
+}
+
+/** Checks the scenes and sounds that the document's own references point at. */
+function targetProblems(game: Game, group: Group, at: string): Problem[] {
+  return Object.entries(group.children).flatMap(([name, child]) => {
+    const where = `${at}/children/${name}`;
+    if ("group" in child) {
+      return targetProblems(game, child.group, `${where}/group`);
+    }
+    return Object.entries(child.references).flatMap(([reference, target]) => {
+      const path = `${where}/references/${reference}`;
+      return "sound" in target
+        ? missingProblems(game, "sound", target.sound, `${path}/sound`)
+        : missingProblems(game, "scene", target.scene, `${path}/scene`);
+    });
+  });
 }
