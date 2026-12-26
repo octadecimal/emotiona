@@ -1,0 +1,4 @@
+CREATE TABLE signups (
+  email TEXT PRIMARY KEY NOT NULL,
+  created_at TEXT NOT NULL -- UTC, ISO 8601
+);

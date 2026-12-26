@@ -177,6 +177,11 @@ echo "start $unit" >>"$state/calls"
 echo "$nonce" >"$state/preflight-nonce"
 set -a
 for f in "${env_files[@]}"; do
+  # A leading "-" makes the file optional, as in a unit.
+  if [[ $f == -* ]]; then
+    f=${f#-}
+    [ -e "$f" ] || continue
+  fi
   # shellcheck disable=SC1090
   . "$f"
 done
@@ -384,8 +389,8 @@ write_binary() {
     printf '#!/usr/bin/env bash\nMODE=%s\n' "$mode"
     cat <<'EOF'
 ROLE=${STUB_ROLE:-live}
-printf "ADDR=%s\nSTATIC_DIR=%s\nRELEASE=%s\nDATA_DIR=%s\n" "${EMOTIONA_ADDR:-}" "${EMOTIONA_STATIC_DIR:-}" \
-  "${EMOTIONA_RELEASE:-}" "${EMOTIONA_DATA_DIR:-}" >"$STUB_STATE/$ROLE-env"
+printf "ADDR=%s\nSTATIC_DIR=%s\nRELEASE=%s\nDATA_DIR=%s\nSECRET=%s\n" "${EMOTIONA_ADDR:-}" "${EMOTIONA_STATIC_DIR:-}" \
+  "${EMOTIONA_RELEASE:-}" "${EMOTIONA_DATA_DIR:-}" "${EMOTIONA_KEY_ENCRYPTION_SECRET-unset}" >"$STUB_STATE/$ROLE-env"
 if [[ $MODE == *-live ]]; then
   if [ "$ROLE" = live ]; then MODE=${MODE%-live}; else MODE=ok; fi
 fi
@@ -470,6 +475,8 @@ SERVICE_GROUP=$EMOTIONA_SERVICE_GROUP
 SYSTEMCTL=$EMOTIONA_SYSTEMCTL
 SYSTEMD_RUN=$EMOTIONA_SYSTEMD_RUN
 ENV_FILE=$EMOTIONA_ENV_FILE
+[ "$SECRETS_FILE" = "/etc/$STUB_INSTANCE/secrets.env" ] || { echo "unexpected secrets file: $SECRETS_FILE" >&2; exit 1; }
+SECRETS_FILE=$EMOTIONA_SECRETS_FILE
 PREFLIGHT_PORT=$EMOTIONA_PREFLIGHT_PORT
 PREFLIGHT_TIMEOUT=$EMOTIONA_PREFLIGHT_TIMEOUT
 JOURNALCTL=$EMOTIONA_JOURNALCTL
@@ -515,9 +522,12 @@ setup() {
   # The ADDR and STATIC_DIR here must lose against the pre-flight's own override.
   printf 'EMOTIONA_ADDR=127.0.0.1:%s\nEMOTIONA_STATIC_DIR=/nonexistent\nEMOTIONA_DATA_DIR=%s\n' \
     "$STUB_PORT" "$CASE/data" >"$EMOTIONA_ENV_FILE"
+  # Absent unless a case writes it.
+  EMOTIONA_SECRETS_FILE=$CASE/secrets.env
   export EMOTIONA_ROOT EMOTIONA_SERVICE_GROUP EMOTIONA_SYSTEMCTL STUB_STATE STUB_PORT \
     EMOTIONA_BASE_URL EMOTIONA_HEALTH_TIMEOUT EMOTIONA_HEALTH_INTERVAL EMOTIONA_LOCK_FILE EMOTIONA_MANIFEST \
-    EMOTIONA_SYSTEMD_RUN EMOTIONA_JOURNALCTL EMOTIONA_PREFLIGHT_PORT EMOTIONA_PREFLIGHT_TIMEOUT EMOTIONA_ENV_FILE
+    EMOTIONA_SYSTEMD_RUN EMOTIONA_JOURNALCTL EMOTIONA_PREFLIGHT_PORT EMOTIONA_PREFLIGHT_TIMEOUT EMOTIONA_ENV_FILE \
+    EMOTIONA_SECRETS_FILE
   unset EMOTIONA_KEEP_RELEASES EMOTIONA_MAX_ARCHIVE_BYTES STUB_FAIL_MARKER_ID STUB_FAIL_ORDER_PUBLISH STUB_FAIL_SWAP STUB_LATE_SECONDS \
     STUB_FAIL_SHA256 STUB_FAIL_SHA256_ONLY STUB_SHA256_GARBAGE STUB_FAIL_OD EMOTIONA_SS
   : >"$STUB_STATE/calls"
@@ -1519,6 +1529,336 @@ case_install_file_uses_no_target_directory() {
   check "no temporary file is left" eq "$(ls -A "$d")" "file"
 }
 
+# ---- secrets file -------------------------------------------------------------
+
+SECRET_LINE_RE='^EMOTIONA_KEY_ENCRYPTION_SECRET=[0-9a-f]{64}$'
+secret_of() { sed -n 's/^EMOTIONA_KEY_ENCRYPTION_SECRET=//p' "$1"; }
+# Files the pre-flight must refuse, as "<line> <printf format>": systemd would log
+# part of the file, drop it all, or read a later line as part of an earlier value.
+SECRETS_REFUSED=(
+  '2 GOOD=1\nMY-NAME=hush\n' '2 GOOD=1\nexport NAME=hush\n' '1 1NAME=hush\n' '1 hush\n' '1 =hush\n'
+  '1 # note\rMY-NAME=hush\nGOOD=1\n' '1 # note\rGOOD=1\rMY-NAME=hush\r' '1 GOOD=1\rMY-NAME=hush\n'
+  '1 # hush\r\nGOOD=1\r\n' '2 # note\nGOOD=hush\r\n' '2 GOOD=1\n\r\n# hush\n'
+  '2 GOOD=1\nOTHER="hush\nLATER=1\n' "2 GOOD=1\\nOTHER='hush\\nLATER=1\\n" "1 OTHER=abc'hush\\nLATER=1\\n" '1 OTHER="hush"\n'
+  '1 OTHER=hush\\\nLATER=1\n' '1 OTHER=hu\\sh\n' '1 # hush\\\nLATER=1\n'
+  '1 OTHER=hush\001\n' '1 OTHER=hush\377\n' '1 OTHER=hush\303\251\n' '1 OTHER=hush\000\n' '2 GOOD=1\n# hush\000\n'
+  '1 \357\273\277OTHER=hush\n' '1 OTHER = hush\n' '1 OTHER=hush hush\n' '1  OTHER=hush\n' '3 GOOD=1\n\nMY-NAME=hush'
+)
+secrets_leftovers() { find "$1" -mindepth 1 -maxdepth 1 -name '*secrets.env*' ! -name secrets.env; }
+
+# Without root nothing can really change owner. These stubs record the owner that
+# chown sets for an inode and report it back, so the installer's checks see it.
+# A new file belongs to nobody:nogroup until something changes that.
+prepare_secrets_installer() {
+  prepare_fake_installer
+  rm -rf "$CASE/owners"
+  mkdir "$CASE/owners"
+  cat >"$CASE/bin/chown" <<'EOF'
+#!/usr/bin/env bash
+if [ "$1" = -h ]; then shift; fi
+if [ "${2##*/}" = secrets.env ]; then echo "chown secrets.env" >>"$FAKE_LOG"; fi
+printf '%s\n' "$1" >"$FAKE_ROOT/../owners/$(/usr/bin/stat -c %i "$2")"
+EOF
+  cat >"$CASE/bin/stat" <<'EOF'
+#!/usr/bin/env bash
+if [ "$1 $2" = '-c %U:%G' ]; then
+  cat "$FAKE_ROOT/../owners/$(/usr/bin/stat -c %i "$3")" 2>/dev/null || echo nobody:nogroup
+else
+  exec /usr/bin/stat "$@"
+fi
+EOF
+  chmod +x "$CASE/bin/chown" "$CASE/bin/stat"
+}
+owner_of() { cat "$CASE/owners/$(stat -c %i "$1")" 2>/dev/null || echo nobody:nogroup; }
+
+# stub_secrets_ln <code>: runs the code just before the secrets file gets its name.
+stub_secrets_ln() {
+  printf '#!/usr/bin/env bash\nif [ "${!#}" = "$FAKE_ROOT/etc/emotiona/secrets.env" ]; then\n%s\nfi\nexec /usr/bin/ln "$@"\n' "$1" >"$CASE/bin/ln"
+  chmod +x "$CASE/bin/ln"
+}
+
+# A first install creates the file, and neither a loose nor a strict umask in the
+# calling shell changes who can read it.
+case_installer_creates_secrets_file() {
+  setup secrets-new
+  local file=$CASE/fake/etc/emotiona/secrets.env mask before
+  for mask in 000 022 777; do
+    prepare_secrets_installer
+    # Record who could read each file in the folder while the random bytes are
+    # drawn, and again when the finished file gets its name.
+    cat >"$CASE/bin/od" <<'EOF'
+#!/usr/bin/env bash
+/usr/bin/stat -c 'od %a' "$FAKE_ROOT"/etc/emotiona/*secrets* "$FAKE_ROOT"/etc/emotiona/.*secrets* 2>/dev/null >>"$FAKE_LOG"
+exec /usr/bin/od "$@"
+EOF
+    chmod +x "$CASE/bin/od"
+    stub_secrets_ln '/usr/bin/stat -c "ln %a" "${@: -2:1}" >>"$FAKE_LOG"'
+    # The mask applies to the installer alone, not to this test's own files.
+    printf '#!/usr/bin/env bash\numask %s\nexec bash "%s" "$@"\n' "$mask" "$CASE/pkg/install.real.sh" >"$CASE/wrapper"
+    mv "$CASE/pkg/install.sh" "$CASE/pkg/install.real.sh"
+    mv "$CASE/wrapper" "$CASE/pkg/install.sh"
+    run_fake_installer
+    check "umask $mask: the installer succeeds" test "$?" -eq 0
+    check "umask $mask: only root can read the file" eq "$(stat -c %a "$file" 2>/dev/null) $(owner_of "$file")" "600 root:root"
+    check "umask $mask: it was private from the first byte" eq "$(grep -E '^(od|ln) ' "$CASE/fake.log" | tr '\n' ' ')" "od 600 ln 600 "
+    check "umask $mask: it holds one secret of 32 bytes in hex" eq "$(grep -cE "$SECRET_LINE_RE" "$file")" 1
+    check "umask $mask: every other line is a comment" bash -c '! grep -vE "$2" "$1" | grep -v "^#"' _ "$file" "$SECRET_LINE_RE"
+    check "umask $mask: no temporary copy is left" eq "$(secrets_leftovers "${file%/*}")" ""
+    check "umask $mask: the output says it was created" grep -qxF "$file: created" "$CASE/install.out"
+    check "umask $mask: the output does not show it" bash -c '! grep -qF "$1" "$2"' _ "$(secret_of "$file")" "$CASE/install.out"
+    check "umask $mask: secrets differ between installs" test "$(secret_of "$file")" != "${before:-}"
+    before=$(secret_of "$file")
+  done
+  run_fake_installer
+  check "the next run finds nothing wrong with the new file" bash -c '! grep -q "^note:.*secrets" "$1"' _ "$CASE/install.out"
+}
+
+# Another run keeps every byte: unknown names, comments, order, spacing and a last
+# line without a newline.
+case_installer_keeps_secrets_file() {
+  setup secrets-keep
+  local file=$CASE/fake/etc/emotiona/secrets.env before
+  prepare_secrets_installer
+  run_fake_installer
+  check "the first install succeeds" test "$?" -eq 0
+  {
+    printf '# written by hand, it'"'"'s "fine"\n\nEMOTIONA_LATER=http://100.64.0.1:8787/a?b=c#d\n\n\n'
+    sed '/^#/d' "$file"
+    printf '#\nEMOTIONA_EMPTY=\n#end\nEMOTIONA_LAST=x'
+  } >"$CASE/edited"
+  cat "$CASE/edited" >"$file"
+  before=$(stat -c '%i %a %y' "$file")
+  : >"$CASE/fake.log"
+  run_fake_installer
+  check "another run succeeds" test "$?" -eq 0
+  check "the content is the same, byte for byte" cmp "$CASE/edited" "$file"
+  check "the file itself was not touched" eq "$(stat -c '%i %a %y' "$file")" "$before"
+  check "its owner was not set again" bash -c '! grep -q "chown secrets.env" "$1"' _ "$CASE/fake.log"
+  check "the output says unchanged" grep -qxF "$file: unchanged" "$CASE/install.out"
+  check "there is nothing to note" bash -c '! grep -q "^note:.*secrets" "$1"' _ "$CASE/install.out"
+}
+
+# A file that lost its privacy gets it back, keeps its content, and the person is
+# told when others could have seen it.
+case_installer_repairs_secrets_permissions() {
+  setup secrets-repair
+  local file=$CASE/fake/etc/emotiona/secrets.env spec mode owner exposed
+  prepare_secrets_installer
+  run_fake_installer
+  cp "$file" "$CASE/before"
+  for spec in "644 root:root yes" "666 root:root yes" "640 root:emotiona yes" "600 emotiona:emotiona yes" \
+    "600 root:emotiona no" "400 root:root no" "4600 root:root no" "0 root:root no"; do
+    read -r mode owner exposed <<<"$spec"
+    chmod "$mode" "$file"
+    printf '%s\n' "$owner" >"$CASE/owners/$(stat -c %i "$file")"
+    run_fake_installer
+    check "$spec: the installer succeeds" test "$?" -eq 0
+    check "$spec: repaired" eq "$(stat -c %a "$file") $(owner_of "$file")" "600 root:root"
+    check "$spec: same content" cmp "$CASE/before" "$file"
+    check "$spec: the output says what it was" grep -qxF "$file: repaired (was $mode $owner)" "$CASE/install.out"
+    check "$spec: possible exposure is noted: $exposed" eq \
+      "$(grep -c "^note: other accounts may have read or changed $file" "$CASE/install.out")" "$([ "$exposed" = yes ] && echo 1 || echo 0)"
+  done
+}
+
+# Anything but one plain file at the path, or a linked folder, stops the installer
+# before it changes the thing or writes the manifest.
+case_installer_refuses_odd_secrets_path() {
+  setup secrets-odd
+  local dir=$CASE/fake/etc/emotiona file=$CASE/fake/etc/emotiona/secrets.env kind manifest rc
+  manifest=$CASE/fake/usr/local/lib/emotiona/installed.sha256
+  for kind in link dangling-link hard-link directory fifo linked-folder; do
+    prepare_secrets_installer
+    printf 'victim\n' >"$CASE/victim"
+    chmod 0644 "$CASE/victim"
+    rm -rf "$CASE/elsewhere"
+    mkdir "$CASE/elsewhere"
+    [ "$kind" = linked-folder ] || mkdir "$dir"
+    case $kind in
+      link) ln -s "$CASE/victim" "$file" ;;
+      dangling-link) ln -s "$CASE/absent" "$file" ;;
+      hard-link) ln "$CASE/victim" "$file" ;;
+      directory) mkdir "$file" ;;
+      fifo) mkfifo "$file" ;;
+      linked-folder) ln -s "$CASE/elsewhere" "$dir" ;;
+    esac
+    run_fake_installer
+    rc=$?
+    check "$kind: the installer stops with an error (got $rc)" test "$rc" -eq 1
+    check "$kind: it names the path" grep -q "^install.sh: $dir.*refusing" "$CASE/install.out"
+    check "$kind: no manifest" test ! -e "$manifest"
+    check "$kind: the other file is untouched" eq "$(stat -c %a "$CASE/victim") $(cat "$CASE/victim")" "644 victim"
+    check "$kind: nothing was created behind the link" test ! -e "$CASE/absent" -a -z "$(ls -A "$CASE/elsewhere")"
+    check "$kind: no temporary copy is left" eq "$(secrets_leftovers "$dir/")" ""
+  done
+}
+
+# The two instances share nothing: own file, own secret, own unit line.
+case_installer_separates_secrets() {
+  setup secrets-apart
+  local prod=$CASE/fake/etc/emotiona/secrets.env dev=$CASE/fake/etc/emotiona-dev/secrets.env other unit
+  prepare_secrets_installer
+  run_fake_installer --instance dev
+  check "the dev installer succeeds" test "$?" -eq 0
+  check "dev gets a secret" grep -Eq "$SECRET_LINE_RE" "$dev"
+  check "dev creates none for production" test ! -e "$prod"
+  cp "$dev" "$CASE/dev-before"
+  run_fake_installer
+  check "the production installer succeeds" test "$?" -eq 0
+  check "production gets a secret" grep -Eq "$SECRET_LINE_RE" "$prod"
+  check "it is not dev's" test "$(secret_of "$prod")" != "$(secret_of "$dev")"
+  check "dev's file is unchanged" cmp "$CASE/dev-before" "$dev"
+  for unit in emotiona emotiona-dev; do
+    other=$([ "$unit" = emotiona ] && echo emotiona-dev || echo emotiona)
+    check "$unit.service loads its own file, and only if it exists" grep -qxF "EnvironmentFile=-/etc/$unit/secrets.env" "$HERE/$unit.service"
+    check "$unit.service names one secrets file" eq "$(grep -c 'secrets\.env' "$HERE/$unit.service")" 1
+    check "$unit.service never names $other's settings" bash -c '! grep -q "/etc/$2/" "$1"' _ "$HERE/$unit.service" "$other"
+  done
+}
+
+# Even a traced run shows no secret. The trace holds every argument the installer
+# passes, so this covers process arguments too.
+case_installer_never_shows_the_secret() {
+  setup secrets-trace
+  local file=$CASE/fake/etc/emotiona/secrets.env run
+  prepare_secrets_installer
+  sed -i '1a set -x' "$CASE/pkg/install.sh"
+  for run in create keep repair; do
+    if [ "$run" = repair ]; then chmod 0644 "$file"; fi
+    run_fake_installer
+    check "$run: the installer succeeds" test "$?" -eq 0
+    check "$run: the trace covers the secrets step" grep -q '^+.*ensure_secrets_file' "$CASE/install.out"
+    check "$run: the secret is not in the output or the trace" bash -c '! grep -qF "$1" "$2"' _ "$(secret_of "$file")" "$CASE/install.out"
+    check "$run: the secret is in no other file" eq "$(grep -rlF "$(secret_of "$file")" "$CASE")" "$file"
+  done
+}
+
+# A run killed at the worst moments: nothing half-written ever has the real name,
+# and the next run cleans up and finishes.
+case_installer_survives_a_kill() {
+  setup secrets-kill
+  local dir=$CASE/fake/etc/emotiona file=$CASE/fake/etc/emotiona/secrets.env when before
+  for when in writing before-ln after-ln; do
+    prepare_secrets_installer
+    case $when in
+      writing) printf '#!/usr/bin/env bash\nprintf " 01 02"\nkill -KILL "$(ps -o ppid= -p "$PPID")" "$PPID"\n' >"$CASE/bin/od" ;;
+      before-ln) stub_secrets_ln 'kill -KILL "$PPID"; exit 1' ;;
+      after-ln) stub_secrets_ln '/usr/bin/ln "$@"; kill -KILL "$PPID"; exit 1' ;;
+    esac
+    chmod +x "$CASE/bin"/*
+    run_fake_installer 2>/dev/null
+    check "$when: the killed run fails" test "$?" -ne 0
+    check "$when: the kill left a temporary file, so this case tests the clean-up" test -n "$(secrets_leftovers "$dir")"
+    before=""
+    if [ "$when" = after-ln ]; then
+      check "$when: the finished file is complete" grep -Eq "$SECRET_LINE_RE" "$file"
+      before=$(secret_of "$file")
+    else
+      check "$when: there is no unfinished secrets file" test ! -e "$file"
+    fi
+    # The owner's own copy has a similar name and must survive.
+    printf 'mine\n' >"$dir/secrets.env.backup"
+    rm -f "$CASE/bin/od" "$CASE/bin/ln"
+    run_fake_installer
+    check "$when: the next run succeeds" test "$?" -eq 0
+    check "$when: there is one complete secret" eq "$(grep -cE "$SECRET_LINE_RE" "$file")" 1
+    check "$when: the leftover is gone and the owner's copy is not" eq "$(secrets_leftovers "$dir")" "$dir/secrets.env.backup"
+    if [ -n "$before" ]; then check "$when: the secret is kept" eq "$(secret_of "$file")" "$before"; fi
+  done
+}
+
+# Too few random bytes, or a file that turns up while the secret is made: an error,
+# never a weak secret or an overwrite.
+case_installer_never_writes_a_bad_secret() {
+  setup secrets-bad
+  local dir=$CASE/fake/etc/emotiona file=$CASE/fake/etc/emotiona/secrets.env od
+  for od in 'exit 1' 'printf " 01 02"' 'printf "%064d" 0; exit 1' 'exit 0'; do
+    prepare_secrets_installer
+    printf '#!/usr/bin/env bash\n%s\n' "$od" >"$CASE/bin/od"
+    chmod +x "$CASE/bin/od"
+    run_fake_installer
+    check "od '$od': the installer fails" test "$?" -eq 1
+    check "od '$od': it says why" grep -q '^install.sh: cannot generate' "$CASE/install.out"
+    check "od '$od': nothing is left" eq "$(find "$dir" -name '*secrets*')" ""
+  done
+  prepare_secrets_installer
+  stub_secrets_ln 'echo theirs >"${!#}"'
+  run_fake_installer
+  check "a file that turns up meanwhile stops the installer" test "$?" -eq 1
+  check "it keeps its content" eq "$(cat "$file")" theirs
+  check "no temporary copy is left beside it" eq "$(secrets_leftovers "$dir")" ""
+}
+
+case_installers_at_once_make_one_secret() {
+  setup secrets-race
+  local dir=$CASE/etc n
+  mkdir "$dir" "$CASE/slow"
+  # Slow enough that every run would draw a secret if nothing kept them apart.
+  printf '#!/usr/bin/env bash\necho drawn >>"%s"\nsleep 1\nexec /usr/bin/od "$@"\n' "$CASE/draws" >"$CASE/slow/od"
+  chmod +x "$CASE/slow/od"
+  for n in 1 2 3; do
+    (
+      PATH=$CASE/slow:$PATH
+      # shellcheck source=deploy/vps/install.sh
+      source "$INSTALL"
+      ensure_secrets_file "$dir/secrets.env" "$(id -un):$(id -gn)"
+    ) >"$CASE/race.$n" 2>&1 &
+  done
+  wait
+  check "one run creates it and the others keep it" eq "$(cat "$CASE"/race.* | sort | tr '\n' '|')" \
+    "$dir/secrets.env: created|$dir/secrets.env: unchanged|$dir/secrets.env: unchanged|"
+  check "one secret was drawn" eq "$(wc -l <"$CASE/draws")" 1
+  check "no temporary copy is left" eq "$(secrets_leftovers "$dir")" ""
+}
+
+# The installer never edits an existing file, not even to add a missing secret. It
+# says so and finishes, because everything but connecting accounts works.
+case_installer_notes_a_missing_secret() {
+  setup secrets-none
+  local file=$CASE/fake/etc/emotiona/secrets.env content good
+  good=$(printf '%064d' 7)
+  prepare_secrets_installer
+  mkdir "${file%/*}"
+  for content in '' 'OTHER=leave-me' '#EMOTIONA_KEY_ENCRYPTION_SECRET='"$good" 'EMOTIONA_KEY_ENCRYPTION_SECRET=' \
+    "EMOTIONA_KEY_ENCRYPTION_SECRET=${good%0007}" "EMOTIONA_KEY_ENCRYPTION_SECRET=${good}00" \
+    "EMOTIONA_KEY_ENCRYPTION_SECRET=$good"$'\n''EMOTIONA_KEY_ENCRYPTION_SECRET=oops'; do
+    printf '%s' "$content" >"$file"
+    cp "$file" "$CASE/before"
+    chmod 0600 "$file"
+    run_fake_installer
+    check "'$content': the installer succeeds" test "$?" -eq 0
+    check "'$content': the file is as it was" cmp "$CASE/before" "$file"
+    check "'$content': the note names the file and the setting" \
+      grep -q "^note: $file has no usable EMOTIONA_KEY_ENCRYPTION_SECRET" "$CASE/install.out"
+    check "'$content': no value is shown" bash -c '! grep -Eq "leave-me|oops|0000000" "$1"' _ "$CASE/install.out"
+  done
+}
+
+# A hand edit that the pre-flight would refuse is noted here, before the next deploy.
+case_installer_notes_a_refused_line() {
+  setup secrets-refused
+  local file=$CASE/fake/etc/emotiona/secrets.env spec format
+  prepare_secrets_installer
+  run_fake_installer # creates the file as root's, so no note about its owner follows
+  for spec in "${SECRETS_REFUSED[@]}"; do
+    format=${spec#* }
+    # shellcheck disable=SC2059
+    printf "$format" >"$file"
+    cp "$file" "$CASE/before"
+    chmod 0600 "$file"
+    run_fake_installer
+    check "$format: the installer succeeds" test "$?" -eq 0
+    check "$format: the file is as it was" cmp "$CASE/before" "$file"
+    check "$format: one note names the line" eq "$(grep '^note:.*secrets' "$CASE/install.out" | cut -d';' -f1)" \
+      "note: line ${spec%% *} of $file is not allowed, so the next activation will fail"
+    check "$format: the text is not shown" bash -c '! grep -qa hush "$1"' _ "$CASE/install.out"
+  done
+  # The pre-flight applies the same rule: one function, copied word for word.
+  check "both scripts hold the rule" grep -q '^bad_secrets_line()' "$INSTALL"
+  check "the rule is the same in both scripts" diff \
+    <(sed -n '/^bad_secrets_line()/,/^}/p' "$INSTALL") <(sed -n '/^bad_secrets_line()/,/^}/p' "$HERE/activate-release.sh")
+}
+
 # ---- pre-flight cases ---------------------------------------------------------
 
 # A release that cannot start, or serves the wrong thing, fails the pre-flight:
@@ -1689,17 +2029,17 @@ case_preflight_pass_then_switch() {
   check "pre-flight DATA_DIR comes from the env file" eq "$(grep '^DATA_DIR=' "$env")" "DATA_DIR=$CASE/data"
   check "the live service runs on the production address" eq "$(grep '^ADDR=' "$STUB_STATE/live-env")" "ADDR=127.0.0.1:$STUB_PORT"
 
-  local args=$STUB_STATE/preflight-args props first second
+  check "pre-flight runs without a secret when there is no secrets file" grep -qx 'SECRET=unset' "$env"
+
+  local args=$STUB_STATE/preflight-args props
   props=$(preflight_props)
   check "argv names the unit" grep -qx -- '--unit=emotiona-preflight.service' "$args"
   check "argv is a one-off exec unit" grep -qx -- '--service-type=exec' "$args"
   check "argv runs as the service user" grep -qx 'User=emotiona' <<<"$props"
   check "argv runs as the service group" grep -qx "Group=$EMOTIONA_SERVICE_GROUP" <<<"$props"
-  first=$(grep '^EnvironmentFile=' <<<"$props" | sed -n 1p)
-  second=$(grep '^EnvironmentFile=' <<<"$props" | sed -n 2p)
-  check "the production env file comes first" eq "$first" "EnvironmentFile=$EMOTIONA_ENV_FILE"
-  check "the override file comes second" grep -Eq "^EnvironmentFile=$EMOTIONA_ROOT/releases/\.incoming\.[^/]+/preflight\.env$" <<<"$second"
-  check "exactly two env files" eq "$(grep -c '^EnvironmentFile=' <<<"$props")" 2
+  check "the environment files are the optional secrets, the settings and then the override" diff \
+    <(printf 'EnvironmentFile=%s\n' "-$EMOTIONA_SECRETS_FILE" "$EMOTIONA_ENV_FILE" "$EMOTIONA_ROOT/releases/.incoming.X/preflight.env") \
+    <(grep '^EnvironmentFile=' <<<"$props" | sed -E 's#/\.incoming\.[^/]+/#/.incoming.X/#')
   check "the runtime cap is the deadline plus the cleanup budget plus 60 s" \
     grep -qx "RuntimeMaxSec=$((6 + 55 + 60))" <<<"$props"
   check "the unit stop timeout matches the service" grep -qx 'TimeoutStopSec=20' <<<"$props"
@@ -1736,6 +2076,73 @@ case_preflight_sandbox_matches_unit() {
 }
 
 case_dev_preflight_sandbox_matches_unit() { case_preflight_sandbox_matches_unit emotiona-dev; }
+
+# With a secrets file, the pre-flight gets the secret and the settings still win.
+case_preflight_loads_secrets() {
+  setup psecrets "${1:-emotiona}"
+  local secret
+  secret=$(printf '%064x' 3735928559)
+  build_release "$CASE/r1.tgz" 1 ok
+  build_release "$CASE/r2.tgz" 2 crash
+  printf '# it'"'"'s a "note"\n\nEMOTIONA_LATER=http://100.64.0.1:8787/a?b=c#d\nEMOTIONA_KEY_ENCRYPTION_SECRET=%s\nEMOTIONA_DATA_DIR=/wrong\nEMOTIONA_RELEASE=wrong' \
+    "$secret" >"$EMOTIONA_SECRETS_FILE"
+  run_activate "$(id_for 1)" "$CASE/r1.tgz"
+  check "release 1 activates (got $RC: $ERR)" eq "$RC" 0
+  check "the pre-flight has the secret" grep -qx "SECRET=$secret" "$STUB_STATE/preflight-env"
+  check "the settings win over the secrets file" grep -qx "DATA_DIR=$CASE/data" "$STUB_STATE/preflight-env"
+  check "the release wins over the secrets file" grep -qx "RELEASE=$(sha_for 1)" "$STUB_STATE/preflight-env"
+  check "the secret is not in systemd-run's arguments" bash -c '! grep -qF "$1" "$2"' _ "$secret" "$STUB_STATE/preflight-args"
+  check "the secret is not in the output" bash -c '! grep -qF "$1" <<<"$2"' _ "$secret" "$OUT$ERR"
+  run_activate "$(id_for 2)" "$CASE/r2.tgz"
+  check "a crashing release fails (got $RC)" eq "$RC" 1
+  check "the secret is not in the failure output either" bash -c '! grep -qF "$1" <<<"$2"' _ "$secret" "$OUT$ERR"
+}
+
+case_dev_preflight_loads_secrets() { case_preflight_loads_secrets emotiona-dev; }
+
+# systemd can log the text of a file it cannot use, and a failed pre-flight prints
+# that log into CI's public output. So such a file is refused before systemd reads it.
+case_preflight_refuses_unreadable_secrets() {
+  setup pbadsecrets
+  local spec format
+  build_release "$CASE/r1.tgz" 1 ok
+  build_release "$CASE/r2.tgz" 2 ok
+  run_activate "$(id_for 1)" "$CASE/r1.tgz"
+  check "release 1 activates (got $RC: $ERR)" eq "$RC" 0
+  rm -f "$STUB_STATE/preflight-args"
+  capture_state
+  for spec in "${SECRETS_REFUSED[@]}"; do
+    format=${spec#* }
+    # shellcheck disable=SC2059
+    printf "$format" >"$EMOTIONA_SECRETS_FILE"
+    run_activate "$(id_for 2)" "$CASE/r2.tgz"
+    check "$format: exit 1 (got $RC)" eq "$RC" 1
+    check "$format: the reason names the line and the fix" grep -Eq \
+      "^pre-flight of $(id_for 2) failed: line ${spec%% *} of $EMOTIONA_SECRETS_FILE is not allowed; use NAME=value .*; nothing changed$" <<<"$ERR"
+    check "$format: the text is not shown" bash -c '! grep -qa hush <<<"$1"' _ "$OUT$ERR"
+    check "$format: systemd-run never ran" test ! -e "$STUB_STATE/preflight-args"
+  done
+  check_untouched "$(sha_for 1)"
+  chmod 0000 "$EMOTIONA_SECRETS_FILE"
+  capture_state
+  run_activate "$(id_for 2)" "$CASE/r2.tgz"
+  check "a file that cannot be checked: exit 1 (got $RC: $ERR)" eq "$RC" 1
+  check "a file that cannot be checked: the reason says so" grep -qF "failed: could not read $EMOTIONA_SECRETS_FILE; nothing changed" <<<"$ERR"
+  check_untouched "$(sha_for 1)"
+  for spec in link directory fifo; do
+    rm -rf "$EMOTIONA_SECRETS_FILE"
+    case $spec in
+      link) ln -s "$CASE/env" "$EMOTIONA_SECRETS_FILE" ;;
+      directory) mkdir "$EMOTIONA_SECRETS_FILE" ;;
+      fifo) mkfifo "$EMOTIONA_SECRETS_FILE" ;;
+    esac
+    capture_state
+    run_activate "$(id_for 2)" "$CASE/r2.tgz"
+    check "$spec: exit 1 (got $RC: $ERR)" eq "$RC" 1
+    check "$spec: the reason names the path" grep -qF "failed: $EMOTIONA_SECRETS_FILE is not a regular file; nothing changed" <<<"$ERR"
+    check_untouched "$(sha_for 1)"
+  done
+}
 
 # Re-activating the running release re-checks it; it has no use for a pre-flight.
 case_reactivate_current_runs_no_preflight() {
@@ -2321,6 +2728,17 @@ CASES=(
   case_installer_dev
   case_installer_manifest_is_last
   case_installer_refuses_odd_destinations
+  case_installer_creates_secrets_file
+  case_installer_keeps_secrets_file
+  case_installer_repairs_secrets_permissions
+  case_installer_refuses_odd_secrets_path
+  case_installer_separates_secrets
+  case_installer_never_shows_the_secret
+  case_installer_survives_a_kill
+  case_installer_never_writes_a_bad_secret
+  case_installers_at_once_make_one_secret
+  case_installer_notes_a_missing_secret
+  case_installer_notes_a_refused_line
   case_install_file_uses_no_target_directory
   case_install_helpers_fail_loudly
   case_install_manifest
@@ -2354,6 +2772,9 @@ CASES=(
   case_preflight_pass_then_switch
   case_preflight_sandbox_matches_unit
   case_dev_preflight_sandbox_matches_unit
+  case_preflight_loads_secrets
+  case_dev_preflight_loads_secrets
+  case_preflight_refuses_unreadable_secrets
   case_reactivate_current_runs_no_preflight
   case_preflight_crash_fails_fast
   case_preflight_clears_leftover_unit

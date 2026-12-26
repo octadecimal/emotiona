@@ -4,10 +4,13 @@
 
 <p align="center">A studio for exploring slot math.</p>
 
+This repository also holds the [Slotbench landing page](apps/site/README.md).
+
 ## License
 
-Copyright © 2026 Dylan Heyes. Emotiona's own code is licensed under the
-PolyForm Noncommercial License 1.0.0. See [LICENSE](LICENSE). Third-party
+Copyright © 2026 Dylan Heyes. The code in this repository is licensed under the
+PolyForm Noncommercial License 1.0.0. See [LICENSE](LICENSE). The product names,
+logos and brand artwork are reserved. See [NOTICE.md](NOTICE.md). Third-party
 dependencies retain their own licenses. Commercial licensing is available
 separately. For inquiries, contact the project maintainer through
 [GitHub repository issues](https://github.com/octadecimal/slotbench/issues).
@@ -36,6 +39,8 @@ when working on frontend or targeted changes:
 
 - `corepack pnpm check:studio` runs only Studio checks (`format`, `lint`,
   `typecheck`, `test`, `build`).
+- `corepack pnpm check:emotiona` and `corepack pnpm check:site` run the checks of
+  one product. CI runs them in separate jobs.
 - `corepack pnpm check:affected` runs checks for projects affected relative to
   `main` (`apps/emotiona/studio/` edits affect only `emotiona-studio`, while Rust
   or shared fixture edits affect their crate, the crates that use it and

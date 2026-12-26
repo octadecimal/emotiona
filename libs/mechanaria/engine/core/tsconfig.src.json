@@ -1,5 +1,8 @@
 {
-  "extends": "mechanaria-tools/tsconfig/shared.json",
+  "extends": [
+    "../../../../tsconfig.base.json",
+    "mechanaria-tools/tsconfig/shared.json"
+  ],
   "include": ["src"],
   "exclude": ["src/**/*.test.ts", "src/**/*.test-support.ts"]
 }

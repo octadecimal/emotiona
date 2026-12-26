@@ -24,10 +24,12 @@ function target(command: string) {
 
 /**
  * Every library depends on the tools, so what they list here re-checks every library:
- * the Node version, and the workflow that runs the checks.
+ * the TypeScript options of every product, the Node version, and the workflow that runs
+ * the checks.
  */
 const toolsInputs = [
   "{projectRoot}/**/*",
+  "{workspaceRoot}/tsconfig.base.json",
   "{workspaceRoot}/.nvmrc",
   "{workspaceRoot}/.github/workflows/ci.yml",
   { runtime: "node -v" },
@@ -35,7 +37,12 @@ const toolsInputs = [
 
 /** The settings every library shares. The layout check fails one that differs. */
 export function sharedSettings(library: Library) {
-  const platform = `mechanaria-tools/tsconfig/${library.side}.json`;
+  // Each library names the root file itself. A relative path in the tools package would
+  // break in the tools that look for it where the package is linked.
+  const compiler = [
+    posix.relative(library.folder, "tsconfig.base.json"),
+    `mechanaria-tools/tsconfig/${library.side}.json`,
+  ];
   return {
     "project.json": {
       $schema: posix.relative(
@@ -57,12 +64,12 @@ export function sharedSettings(library: Library) {
     },
     // Tests may use Node. What ships is checked again without it.
     "tsconfig.json": {
-      extends: platform,
+      extends: compiler,
       compilerOptions: { types: ["node"] },
       include: ["src"],
     },
     "tsconfig.src.json": {
-      extends: platform,
+      extends: compiler,
       include: ["src"],
       exclude: ["src/**/*.test.ts", "src/**/*.test-support.ts"],
     },

@@ -114,6 +114,7 @@ mechanaria_changes() {
     ':(glob,exclude)*.md' \
     ':(glob,exclude)docs/**' \
     ':(glob,exclude)apps/emotiona/**' \
+    ':(glob,exclude)apps/site/**' \
     ':(glob,exclude)libs/emotiona/**' \
     ':(glob,exclude)deploy/**' \
     ':(glob,exclude)scripts/release/**' \

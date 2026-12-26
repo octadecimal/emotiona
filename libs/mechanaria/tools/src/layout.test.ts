@@ -100,12 +100,17 @@ describe("the command", () => {
           ]),
         ) as string[]
       ).sort();
+    const everyLibrary = [
+      "mechanaria-tools",
+      "mechanaria-engine-core",
+      ...made.map(({ name }) => name),
+    ].sort();
     expect(affected("libs/mechanaria/tools/src/eslint.ts")).toEqual(
-      [
-        "mechanaria-tools",
-        "mechanaria-engine-core",
-        ...made.map(({ name }) => name),
-      ].sort(),
+      everyLibrary,
+    );
+    // Every product's settings start from this file.
+    expect(affected("tsconfig.base.json")).toEqual(
+      expect.arrayContaining(everyLibrary),
     );
     expect(affected("apps/emotiona/studio/main.ts")).toEqual([
       "emotiona-studio",

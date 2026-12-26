@@ -8,6 +8,8 @@ StartLimitBurst=5
 Type=exec
 User=emotiona-dev
 Group=emotiona-dev
+# Optional, and first so that no line in it can change the settings below.
+EnvironmentFile=-/etc/emotiona-dev/secrets.env
 EnvironmentFile=/etc/emotiona-dev/env
 EnvironmentFile=/opt/emotiona-dev/current/release.env
 ExecStart=/opt/emotiona-dev/current/bin/emotiona-api
