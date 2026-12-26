@@ -3,11 +3,11 @@
 **Status:** active
 **Follows:** [Generation fidelity](generation-fidelity.md)
 
-On 25 December 2026 the owner approved splitting the chosen concept into
-layers instead of painting each layer from words. Slices 1 to 5 are merged.
-On 26 December the owner compared the results, picked a default and asked for
-a choice of methods (Decisions 5 to 10). This revision records that, adds
-Slices 7a and 8a, and authorizes every remaining slice. Slice 10 has a gate.
+On 25 December 2026 the owner approved splitting the chosen concept into layers
+instead of painting each layer from words. Slices 1 to 5 are merged. On 26
+December the owner compared the results, picked a default and asked for a
+choice of methods (Decisions 5 to 10). This revision records that, adds Slices
+7a, 7b and 8a, and authorizes every remaining slice. Slice 10 has a gate.
 
 [Planning index](../plans.md)
 
@@ -188,7 +188,8 @@ Only the worker talks to ComfyUI today. The API knows whether the local app's
 features are on, and never which models are installed. Proposed:
 
 - The program that starts the local app gives the API the worker's check of a
-  workflow's models. The packaged servers don't, so they offer no methods.
+  workflow's models, which Slice 7 extends to name the missing files. The
+  packaged servers don't, so they offer no methods.
 - When the choice opens, the editor asks the API, which answers for each method:
   ready, missing a named model, or not known because ComfyUI doesn't answer. The
   answer is read each time and never saved.
@@ -219,9 +220,9 @@ in the build job. Proposed:
   refuses one its own configuration doesn't allow, in plain words.
 - An approval saved while building was off keeps its method. Choosing another
   goes through **Edit plan**.
-- Each layer's artwork record names the split and the method that made it, so
-  the scene's current method is always the one of the layers it shows. The
-  scene document needs no new field for this.
+- Each layer's artwork record names the saved split it came from, and the split
+  names its method. So the scene's current method is always the one of the
+  layers it shows, and the scene document needs no new field.
 
 ### Where the methods run
 
@@ -264,11 +265,12 @@ cells sit at rest.
 - The artist sets the grid placement in concept review, as today
   ([D33](../scenaria/design/README.md#creative-workflow)). The build adds the
   reel mask and never moves the grid placement. If they don't fit, the scene
-  still opens, and the reels carry a flag that says so in plain words.
-- **Fit grid** (proposed). The app's estimate fitted the reel area on only about
-  half of Slice 5's screens. The pictures the owner judged used a placement
-  fitted to the mask, as a stand-in for the artist's. So the flag offers that
-  fitted placement as one step, which the artist can take and undo.
+  still opens, and the editor says so in plain words for as long as it is true.
+- **Fit grid** (proposed). The app's estimate fitted the reel area on only
+  about half of Slice 5's screens. The pictures the owner judged used a
+  placement fitted to the mask, as a stand-in for the artist's. So the warning
+  offers a fitted placement as one step, which the artist can take and undo
+  (Slice 7b).
 - Each reel draws extra symbols above and below its cells, enough to cover the
   reel mask at every point of the spin. Only the reel mask cuts them.
 - Inside the reel mask, the layer behind the symbols shows a panel with no
@@ -289,8 +291,8 @@ cell:
 
 Rules 1 and 2 are measured on pixels. Rule 3 is measured and also judged by
 eye, and rule 4 is judged by eye. If the mask reaches a whole symbol or more
-past the grid, an extra whole symbol would show, so the reels are flagged as a
-grid placement that doesn't fit.
+past the grid, an extra whole symbol would show, so the grid placement counts
+as one that doesn't fit.
 
 ### Today's behavior and what happens to it
 
@@ -312,7 +314,7 @@ anything this list doesn't name.
 | Previews appear as each layer is saved, then the first editable scene | Kept, with the split's layers as previews |
 | A painted frame without a measurable opening is painted again. Three rejections of one layer in a row, or a seventh in all, stop the build | Changed. If no reel area is found once the foreground is off, the build stops at once and says so, and the artist chooses another concept, another method or edits the plan. A frame that can't be separated stays in the background, and Chat says so. |
 | Flags for a missing or restored rail and a tight glow crop | Dropped. The frame and objects are the concept's own. |
-| The flag for an unusually smooth background patch, which only a background retry gives | Kept for hidden areas. New flags say when the frame stayed in the background or the grid placement doesn't fit the reel mask. |
+| The flag for an unusually smooth background patch, which only a background retry gives | Kept for hidden areas. A new flag says when the frame stayed in the background. A grid placement that doesn't fit shows a live warning instead, which goes once it fits. |
 | Layers list: Background, Reel frame, Runtime reels, and each prop with its Artwork, Glow and Shadow | Changed to the [three-layer scene](#the-three-layer-scene) |
 | Move, resize, hide, lock, undo, Compare concept, save, reopen and History | Kept |
 | Retry one flagged layer ([D31](../scenaria/design/README.md#creative-workflow)) | Dropped on three-layer scenes, and Slice 6 revises D31. The layers come from one split and must agree at rest. From Slice 8a, **Split again** makes a new split of the whole scene. |
@@ -365,21 +367,22 @@ history stay.
 
 | Can start together | After |
 | --- | --- |
-| Slices 6, 7 and 7a | Now. Slice 7a finishes after Slice 7, on its new concepts |
-| Slice 8 | Slices 6, 7 and 7a |
+| Slices 6, 7, 7a and 7b | Now. Slice 7a finishes after Slice 7, on its new concepts |
+| Slice 8 | Slices 6, 7, 7a and 7b |
 | Slice 8a | Slice 8 |
 | Slices 9 and 9a, one at a time | Slice 8a |
 | Slice 10 | Slice 8, and its gate |
 
 Each shared rule has one owner. Slice 3 keeps the concept's pixels, Slice 2
 owns the three-layer contract, Slice 2a the reel mask and how the reels are
-drawn, Slice 7a the steps around each stage, and Slice 8 what a built scene
-stores about its split. Later slices call these and never copy them. The build
-orders these merges with other open work that changes the same files.
+drawn, Slice 7a the steps around each stage, Slice 7b the fitted grid, Slice 8
+the saved split, and Slice 8a the change that swaps a whole scene's layers.
+Later slices call these and never copy them. The build orders these merges with
+other open work that changes the same files.
 
 Every slice merges on green (Decision 10). Slices without a `Risk` were judged
 to carry none of the listed kinds: Slice 6 changes only a document, and no
-member can reach the code in Slices 7 and 7a until Slice 8.
+member can reach the code in Slices 7, 7a and 7b until Slice 8.
 
 ### Slice 1: Record how Build Scene works today
 
@@ -516,6 +519,21 @@ Rules:
 - Before splitting, color each fill to match the concept beside a hidden edge.
 - Don't compare the "foreground hidden" row with today's method without the
   note beside it in the record.
+- The six rows are marked by eye like this. A frame kept in the background is
+  counted apart and is no fault.
+  - **Reels:** the [pass rule](#the-reel-area) holds at rest and mid-spin, the
+    mask follows the frame's inner edge, and no painted symbol from the concept
+    shows between the runtime ones.
+  - **Frame behind the foreground:** with the Foreground hidden and shifted, the
+    frame has no gap, rough fill or leftover piece of an object.
+  - **Foreground hidden:** the scenery has no hole, leftover piece of an object,
+    invented object or moved item.
+  - **Reels hidden,** where the frame separated: the scenery behind it is
+    complete, with no leftover rail.
+  - **The three layers:** every foreground object is in the Foreground, and no
+    part of the frame is.
+  - **Drift:** with the Foreground moved by 1% of the picture's width and Reels
+    by 0.5%, no halo or rough edge shows at actual size.
 
 ### Slice 6: Record the design change
 
@@ -524,9 +542,11 @@ Rules:
 - **Depends on:** Slice 5
 - **Touches:** `docs/scenaria/design/README.md`
 
-**Outcome** The [design brief](../scenaria/design/README.md) says how new scenes
-are built and why, before any default changes. It records only what the owner
-has confirmed in [Decisions](#decisions). Anything new goes to the owner first.
+**Outcome** The [design brief](../scenaria/design/README.md) says how new
+scenes are built and why, before any default changes. It records two kinds of
+change, kept apart and dated: the owner's own [Decisions](#decisions), and the
+updates named below, which were approved with this plan. Only a change beyond
+these goes to the owner first.
 
 The slice covers:
 
@@ -546,18 +566,18 @@ The slice covers:
   that scene.
 
 **Verify** The plan and mockup checks pass, and every changed link resolves.
-Each changed decision cites the plan decision behind it, and a proposal in this
-plan is labelled as proposed.
+Each changed decision says whether it is the owner's own, with its number here,
+or was approved with this plan.
 
 ### Slice 7: Workflows for the three methods
 
 - **Status:** authorized on Dec 26, 2026
 - **Merge:** on green
 - **Depends on:** Slice 5
-- **Touches:** `libs/scenaria/contracts/operations.ts`, `libs/scenaria/provider/**`, `apps/scenaria/worker/layer-provider.ts`, `apps/scenaria/tests/provider/**`, `apps/scenaria/tests/operations.test.ts`
+- **Touches:** `libs/scenaria/contracts/operations.ts`, `libs/scenaria/provider/**`, `apps/scenaria/worker/index.ts`, `apps/scenaria/worker/creative.ts`, `apps/scenaria/worker/layer-provider.ts`, `apps/scenaria/tests/provider/**`, `apps/scenaria/tests/operations.test.ts`
 
 **Outcome** Versioned workflows for every stage of the three methods, each run
-as one provider operation, so the build can save each stage before the next.
+as one provider operation, so that Slice 8 can save each stage before the next.
 Slice 4's check accepts the narrow frames it wrongly refused. Nothing in
 members' flows calls these until Slice 8.
 
@@ -565,42 +585,51 @@ The slice covers:
 
 - Add three operations beside `reelArea`, each one ComfyUI prompt with its own
   deadline: removing the objects in front of the frame, removing the frame, and
-  the layer-splitting model's run. Resuming an interrupted stage reuses its
-  seed.
+  the layer-splitting model's run. The caller gives the seed.
 - Take the graphs and settings from Slice 5's runner without changing one. The
   edit's wording is an input, and Slice 7a writes it.
 - Let an operation return several pictures, where today's provider reads
   exactly one. Only the layer-splitting run does.
 - Check for every model a stage needs, including the layer-splitting model's
-  three files. A missing one is reported by name as a missing dependency.
+  three files. Today's check gives one of four answers and no name. Keep those
+  answers, and add a second question that names a workflow's missing files.
 - Record the workflow ID and version with each result
   ([D69 and D70](../scenaria/design/README.md#project-guidance-and-runtime-direction)).
 - Lower the check's smallest opening width from 35% of the picture to 30%. In
   Slice 5 it refused two good frames, one with an opening of 31% and one of 33
   to 34%. The other limits stay.
 
-**The limit's test.** Fix the 30% before painting anything. Paint new concepts
-from Scenaria's concept recipe, none used before in tests or trials, until at
-least three have an opening between 30% and 35% wide, by hand measurement. Add
-at least two without a frame and two with a wide one. Measure and list every
-painting before running the check, and drop none. Don't tune a limit on them.
-Run every stage of all three methods with the runner, so Slice 7a can use the
-results.
+**The limit's test.** Everything is fixed before the first concept is painted:
+the 30%, and 24 concept texts in a set order, written for this test. Sixteen
+ask in their own words for a tall, narrow frame, four for a wide one, and four
+are painted without the app's frame sentence, as Slice 5 did. Each is painted
+once, with one recorded seed.
 
-- The new limit ships if every concept without a frame is refused and every
-  opening of 30% to 35% is accepted, with a mask on the frame's inner edge by
+- Paint in order. Measure each opening by hand before the check sees it. Stop
+  once there are three openings 30% to 35% wide, two concepts without a frame
+  and two openings wider than 35%. List every painting, and drop none. Then run
+  the check once on all of them.
+- The new limit ships if every concept without a frame is refused, and every
+  narrow and wide opening is accepted with a mask on the frame's inner edge by
   eye.
-- Otherwise the limit stays at 35%, the result is recorded, and such frames
-  stay refused. The rest of the slice still ships.
+- An opening narrower than 30%, or refused for another reason than its width,
+  such as a window in three parts, doesn't count either way. If that leaves too
+  few, go on painting in the same order.
+- If the 24 run out first, or the test fails, the limit stays at 35% and the
+  result is recorded. Nothing is tuned and tried again. The rest of the slice
+  still ships.
 - Slice 4's and Slice 5's saved pictures are run again only to show that no
   earlier answer changed for the worse.
 
+Then run every stage of all three methods with the runner on the concepts that
+counted, with one seed, so Slice 7a can use the results.
+
 **Verify** Against the test double for ComfyUI, the graphs equal the runner's
-for the same inputs. A stage that times out is marked interrupted while earlier
-stages stay saved. A reply with several pictures is read whole, and one with a
-missing picture is refused. A missing file of each model is named. One trusted
-run of each method on two of Slice 5's concepts gives the runner's pictures for
-the same seeds. The provider notes record the limit's test.
+for the same inputs. A stage that times out is reported as interrupted. A reply
+with several pictures is read whole, and one with a missing picture is refused.
+A missing file of each model is named. One trusted run of each method on two of
+Slice 5's concepts gives the runner's pictures for the same seeds. The provider
+notes record the limit's test.
 
 ### Slice 7a: Assemble the layers cleanly
 
@@ -620,9 +649,9 @@ The slice covers:
 
 - Move these from the runner into `libs/scenaria/concept-layers`: the removal
   wording, what an edit removed, which layer each object joins, the frame taken
-  from the frame-removal edit, the fitted grid placement and the plain strip
-  beside the reel area. The app parses the concept's direction and passes the
-  parts in, because a library can't import the app.
+  from the frame-removal edit and the plain strip beside the reel area. The app
+  parses the concept's direction and passes the parts in, because a library
+  can't import the app.
 - **Fix the background.** Take pixels from the frame-removal edit only where
   the frame was. Elsewhere keep the background from before it, with each
   object's own fill.
@@ -632,39 +661,84 @@ The slice covers:
   outlines, so no old scenery or piece of the frame is left behind. Color each
   fill to match the concept beside a hidden edge before `splitLayers` runs.
 - **Notice a frame that left with the objects.** On one of Slice 5's concepts,
-  removing the objects also removed the frame. The library reports it, so the
-  build can reject that stage and try again with a new seed, within today's
-  limits. After those it stops and suggests another method.
+  removing the objects also removed the frame, with both seeds. The library
+  reports it when what the edit changed runs along the top, left and right of
+  the middle of the picture. The share of each side is set on Slice 5's saved
+  edits, where it must catch both of those runs and no other, and then holds on
+  Slice 7's concepts. An object over one or two rails, however large, must not
+  set it off. If no share does this, leave the rule out. The reel area check
+  already refuses such a picture.
 - Make the runner call the library, so there is one copy.
 
 **The matched check.** Assemble Slice 5's results and Slice 7's new concepts
-with the old and the new steps, with the same method and seed. Shuffle the
-screens together, and have two markers, not told which is which, mark
-all of them again on Slice 5's six rows. Look at each whole screen first, then
-with layers hidden and moved. A fault that either marker sees counts. The change
-passes if:
+with the old and the new steps, with the same method and seed. Each screen
+keeps the reel mask its run found, so neither a limit nor a changed background
+can refuse one here. Slice 8's trusted run tests the two together. Shuffle the
+screens, and have two markers, not told which is which, mark all of
+them again on [Slice 5's six rows](#slice-5-compare-ways-to-split-the-concept).
+Look at each whole screen first, then with layers hidden and moved. A fault that
+either marker sees counts. The change passes if:
 
 - no screen gains a fault in the reels, the frame or the foreground-hidden
   rows. A mark counts as noise only where the marked pixels didn't change.
 - the screens have fewer halos and fewer leftover frame pieces in all.
-- no screen that was made before is now refused, and no frame that separated
-  before now stays in the background.
+- no frame that separated before now stays in the background, and no run that
+  had a screen is now taken for a lost frame.
 - at rest, `splitLayers` reports no fault on any screen.
 
 If one fix fails, leave it out, and record why. The owner's own notes come
 first: the reel cut, a whole frame, and no gaps where leaves covered it.
 
-**Verify** Tests cover each step on small pictures, including each fixed fault
-and a frame removed with the objects. The runner's drawing is unchanged where
-no fix applies. The matched check and its counts are recorded beside Slice 5's.
+**Verify** Tests cover each step on small pictures, including each fixed fault,
+a frame removed with the objects, and large objects over two rails that leave
+the frame standing. The runner's drawing is unchanged where no fix applies. The
+matched check and its counts are recorded beside Slice 5's.
+
+### Slice 7b: Fit the grid to the frame
+
+- **Status:** authorized on Dec 26, 2026
+- **Merge:** on green
+- **Depends on:** Slice 2a and Slice 5
+- **Risk:** data
+- **Touches:** `libs/scenaria/scene/**`, `libs/scenaria/revisions/**`, `apps/scenaria/studio/scene/**`, `apps/scenaria/studio/live/**`, `apps/scenaria/tools/trial-layers.ts`, `apps/scenaria/tests/**`
+
+**Outcome** When a scene's grid doesn't fit its reel mask, the editor says so and
+offers **Fit grid**. No member has such a scene until Slice 8.
+
+The slice covers:
+
+- The editor runs `checkReels` on the open scene, at rest and mid-spin, when the
+  scene opens and when its grid or mask changes. It needs only the grid and the
+  mask picture that the editor already loads, and takes a fraction of a second.
+  The warning is never stored, so it goes when the grid fits and comes back with
+  Undo.
+- Move the runner's fitted placement into `libs/scenaria/scene`, and make the
+  runner import it. It keeps the columns and rows.
+- **Fit grid** applies the fitted placement only if `checkReels` accepts it.
+  Otherwise the editor says that no placement was found and changes nothing.
+- It is one new scene edit that carries the new placement. Undo, Redo and
+  History handle it like any other edit, so History can restore across a
+  changed grid.
+- A layout or full lock on Runtime reels, or on a group that holds it, asks for
+  the same confirmation as moving it.
+
+`Risk` is data because saved scenes and their history hold a new kind of edit.
+Slices 7a and 7b both edit the runner, so merge them one at a time. Expect about
+350 changed lines.
+
+**Verify** On a synthetic scene whose grid misses the mask, the warning shows,
+Fit grid clears it, and Undo, Redo, History and reopening each give the right
+grid and warning. A mask that no placement fits changes nothing. Each lock asks
+first. A scene without a mask never shows the warning. Backup and restore
+verify the edit.
 
 ### Slice 8: Build scenes from the concept
 
 - **Status:** authorized on Dec 26, 2026
 - **Merge:** on green
-- **Depends on:** Slice 1, Slice 2, Slice 2a, Slice 3, Slice 4, Slice 6, Slice 7 and Slice 7a
+- **Depends on:** Slice 1, Slice 2, Slice 2a, Slice 3, Slice 4, Slice 6, Slice 7, Slice 7a and Slice 7b
 - **Risk:** data
-- **Touches:** `apps/scenaria/worker/**`, `libs/scenaria/concepts/**`, `libs/scenaria/contracts/concepts.ts`, `libs/scenaria/contracts/jobs.ts`, `libs/scenaria/jobs/**`, `libs/scenaria/scene/**`, `libs/scenaria/revisions/**`, `apps/scenaria/api/**`, `apps/scenaria/studio/home/**`, `apps/scenaria/studio/concept/**`, `apps/scenaria/studio/live/**`, `apps/scenaria/studio/scene/**`, `apps/scenaria/studio/tours/**`, `apps/scenaria/hosted/links.ts`, `apps/scenaria/hosted/recovery.ts`, `apps/scenaria/tests/**`, `docs/scenaria/journey-verification.md`
+- **Touches:** `apps/scenaria/worker/**`, `libs/scenaria/splits/**`, `libs/scenaria/queue/**`, `libs/scenaria/artwork/**`, `libs/scenaria/concepts/**`, `libs/scenaria/contracts/concepts.ts`, `libs/scenaria/contracts/jobs.ts`, `libs/scenaria/jobs/**`, `libs/scenaria/refinements/**`, `libs/scenaria/scene/**`, `libs/scenaria/revisions/**`, `apps/scenaria/api/**`, `apps/scenaria/studio/home/**`, `apps/scenaria/studio/concept/**`, `apps/scenaria/studio/live/**`, `apps/scenaria/studio/scene/**`, `apps/scenaria/studio/tours/**`, `apps/scenaria/hosted/links.ts`, `apps/scenaria/hosted/recovery.ts`, `apps/scenaria/tests/**`, `docs/scenaria/journey-verification.md`
 
 **Outcome** In the local app, Build Scene splits the chosen concept into
 background, reels and foreground with the method the artist picked.
@@ -675,13 +749,15 @@ background, reels and foreground with the method the artist picked.
   draw, props to name or groups to make.
 - The confirmation asks **How to split the picture**, with Combined already
   chosen. A method whose models are missing says so and can't be chosen.
-- The build shows its stages by name, then the layers as previews, and opens a
-  scene that keeps the concept's look. The symbols are cut only by the frame's
-  inner edge, and hiding the Foreground shows the frame and scenery.
+- The build shows its stages, in proposed words "Splitting the picture",
+  "Taking off the objects", "Finding the reel area" and "Taking off the frame",
+  then the layers as previews, and opens a scene that keeps the concept's look.
+  The symbols are cut only by the frame's inner edge, and hiding the Foreground
+  shows the frame and scenery.
 - A concept with no reel area stops the build with a plain message. A frame
   that can't be separated stays in the background, and Chat says so.
-- Where the grid doesn't fit the frame's opening, the reels say so and offer
-  **Fit grid**.
+- Where the grid doesn't fit the frame's opening, the editor says so and offers
+  **Fit grid**, from Slice 7b.
 - The rail and glow flags are gone, and a three-layer scene offers no
   single-layer Retry.
 
@@ -704,15 +780,27 @@ The slice covers:
   concept review. Keep today's estimate of the grid placement.
 - **The stages.** Run each stage from Slice 7 as a saved build step, with
   Slice 7a's steps between them, and assemble with Slice 3. Keep today's limits
-  of two retries for a step and six for a job, each with a new seed.
-  `ReelAreaRefused` stops the build at once with its own message.
-- **What the scene stores.** Each layer's picture is the concept's full size.
-  Its artwork record names the split and the method, and keeps the coverage and
-  fills, so Slices 9 and 9a can run Slice 3 again.
-- **The grid.** Never move the artist's placement. Flag the reels when it
-  doesn't fit or fails the [pass rule](#the-reel-area). **Fit grid** is one new
-  scene edit that moves the placement to the fitted one. Undo, Redo and History
-  handle it like any other edit.
+  of two retries for a step and six for a job, each with a new seed. An
+  interrupted stage that resumes keeps its seed.
+- **A lost frame**, where Slice 7a's rule reports one, is a rejected stage.
+  Another seed barely changes a Kontext edit, so the retries may not help. The
+  build then stops and suggests another method.
+- **Reasons in plain words.** Today the queue passes on only a fixed reason, so
+  let a stopped step carry a message to Chat. `ReelAreaRefused` stops the build
+  at once with its own, and a missing model is named. Before the first stage,
+  check the models of every stage, where today's worker checks one workflow.
+- **The saved split.** Save each split in one form, in `libs/scenaria/splits`,
+  that Slices 8a, 9 and 9a read: the method, the concept, the layers' pictures,
+  and exactly what `splitLayers` was given. That includes the Frame's coverage
+  before the reel mask cuts it, and the fill behind the symbols even without a
+  Panel. The build's job result holds it, so Slice 8a can list it.
+- **What the scene stores.** Each layer's picture is the concept's full size,
+  and its artwork record names the saved split. The scene holds only the
+  pictures of the split it shows, one for each layer.
+- **No mixing.** On these scenes the server refuses to change one layer's
+  artwork by itself, whether from the variant menu, a retry or a refinement.
+- **The grid.** Never move the artist's placement. Slice 7b warns about a misfit,
+  so the build stores no flag for it.
 - **The frame.** When it stays in the background, flag it and still open a
   scene that plays.
 - **Today's behaviors.** Classify every one in Slice 1's record as kept, changed
@@ -721,16 +809,28 @@ The slice covers:
 
 **Before it starts**, the coordinator asks the owner about the
 [behaviors the plan doesn't name](../scenaria/journey-verification.md#behaviors-the-plan-doesnt-name).
-The proposed answer is to keep each, with four exceptions: Move up and Move
-down in concept review and the warning about overlapping props go, the wording
-of the confirmation and of Chat follows the new build, and a refused reel area
-stops at once. Repairs that need a prop stay on scenes with props. Other work
-in the slice can start while the owner answers.
+Other work in the slice can start meanwhile. The proposed answer is to keep
+each one, except these on three-layer scenes in the local app:
+
+- Concept review asks the artist to check only the grid's position.
+- The checks that the grid sits inside the frame's region, and leaves room for
+  rails, go. The plan has no frame region.
+- Move up and Move down in concept review go, with the groups.
+- The warning about a prop that overlaps the opening goes.
+- The confirmation, and Chat's messages when a build is ready or stopped, are
+  rewritten for the new build. Chat names a missing model.
+- A concept with no reel area stops the build at the first refusal.
+- The **Artwork variant** menu isn't offered, because it would mix the layers of
+  two splits.
+- The warning about the grid clears itself once the grid fits. Every other flag
+  stays after a repair, as today.
+- The tight-crop flag, Extract again, Compare both, Try Structure Control and Use
+  latest workflow stay on scenes with props, and so do the messages about a
+  failed retry. The Local fill flag does too, until Slice 9a.
 
 `Risk` is data because Build Scene writes new kinds of scene documents,
-approvals and artwork records. Expect about 1,300 changed lines. **Fit grid** can
-merge first as a part of the slice. The rest can't be split without concept
-review offering a plan that no build can make.
+approvals and artwork records. Expect about 1,300 changed lines. It can't be
+split further without concept review offering a plan that no build can make.
 
 **Verify** With the deterministic provider, each method turns a concept into a
 three-layer scene. A concept with no reel area stops with its message and no
@@ -739,11 +839,12 @@ With each model missing in turn, the choice shows what
 [is proposed](#when-a-model-is-missing), a request for a missing or unavailable
 method is refused, and a model lost during a build stops the job with its
 finished stages saved. A build interrupted between stages resumes without
-running a finished stage again. Fit grid works with Undo, Redo, History and
-reopening. An approval made before the slice still builds with today's method,
-and backup and restore verify both kinds. The hosted app offers no methods and
-refuses a request for one. Each behavior in Slice 1's record matches its
-classification.
+running a finished stage again. Running `splitLayers` on a saved split gives
+its pictures again, with and without a Frame and a Panel. A request to change
+one layer's artwork is refused. An approval made before the slice still builds
+with today's method, and backup and restore verify both kinds. The hosted app
+offers no methods and refuses a request for one. Each behavior in Slice 1's
+record matches its classification.
 
 A trusted run in the local app builds at least three new concepts with Combined
 and one with each other method, using only Scenaria's own screens
@@ -760,7 +861,7 @@ concept, spin the reels, hide the Foreground and drift each layer.
 - **Merge:** on green
 - **Depends on:** Slice 8
 - **Risk:** data
-- **Touches:** `libs/scenaria/contracts/jobs.ts`, `libs/scenaria/contracts/scene.ts`, `libs/scenaria/splits/**`, `libs/scenaria/jobs/**`, `libs/scenaria/scene/**`, `libs/scenaria/revisions/**`, `libs/scenaria/concepts/**`, `apps/scenaria/worker/**`, `apps/scenaria/api/**`, `apps/scenaria/hosted/links.ts`, `apps/scenaria/hosted/recovery.ts`, `apps/scenaria/studio/live/**`, `apps/scenaria/studio/scene/**`, `apps/scenaria/tests/**`, `docs/scenaria/journey-verification.md`
+- **Touches:** `libs/scenaria/contracts/jobs.ts`, `libs/scenaria/splits/**`, `libs/scenaria/jobs/**`, `libs/scenaria/scene/**`, `libs/scenaria/revisions/**`, `libs/scenaria/concepts/**`, `apps/scenaria/worker/**`, `apps/scenaria/api/**`, `apps/scenaria/hosted/links.ts`, `apps/scenaria/hosted/recovery.ts`, `apps/scenaria/studio/live/**`, `apps/scenaria/studio/scene/**`, `apps/scenaria/tests/**`, `docs/scenaria/journey-verification.md`
 
 **Outcome** After a scene is built, the artist can split the same concept again
 with any of the three methods, compare the new layers with the current ones, and
@@ -772,13 +873,14 @@ method in use, and allows the same one again. Work on the scene can go on while
 it runs, with the stages in Chat. When it finishes:
 
 - **Compare splits** shows the current scene and the new one side by side, both
-  with the artist's own positions. Both can be spun, and both can hide any
-  layer, since that is where methods differ.
+  with the artist's own positions. Both can be spun, and any layer can be
+  hidden in both. That only changes the view, never the scene.
 - **Apply** swaps every layer and the reel mask in one step. Undo and Redo take
   it back and forth in one step.
 - Every finished split stays listed with its method and time, including the
   first. The artist can compare and bring back any of them, also after
-  reopening the project. History can restore a version from before a swap.
+  reopening the project. That brings back the split's own layers, without later
+  repairs. History can restore a version from before a swap.
 
 The slice covers:
 
@@ -792,17 +894,27 @@ The slice covers:
   layers and the reel mask. The existing candidates hold one layer, and their
   table can't hold more, so the job's saved result holds it. Slices 9 and 9a
   reuse it.
-- **The swap.** One new scene change names a split, and the server reads all
-  its layers from the saved result. A request can't mix layers of two splits.
-- **What stays.** Names, positions, sizes, hidden layers, locks and the grid
-  placement. If the grid doesn't fit the new mask, the reels are flagged and
-  offer Fit grid.
+- **The swap.** One new scene edit carries everything it changes: every layer's
+  picture, the reel mask, and any Frame or Panel it adds or takes away, with its
+  settings. So the browser can still apply, undo and redo it without asking the
+  server, and a backup check can replay it. The server accepts it only if all
+  its pictures and the mask are those of one saved split of this project.
+- **History.** Restoring a version that shows another split starts with this
+  edit, then makes the other changes as today.
+- **What stays.** Names, positions, sizes, pivots, order, hidden layers, locks
+  and the grid placement. If the grid doesn't fit the new mask, Slice 7b's
+  warning shows.
 - **When the splits have different layers.** A Frame or Panel that only the new
   split has appears directly in front of or behind the reels, visible and
-  unlocked. One that it lacks leaves the scene. Its name, position and lock come
-  back when that split does.
-- **Locked layers.** Applying over one asks for the confirmation that Apply asks
-  for today.
+  unlocked. One that it lacks leaves the scene. When it comes back, it has its
+  last name, position, size, pivot, order, visibility and lock. Undo has them in
+  the edit, and the list takes them from the last saved version of the scene
+  that showed it. The scene document needs no new field.
+- **Locked layers.** Apply asks for the same confirmation as today if any layer
+  or group has an artwork or full lock, or if a Frame or Panel that would leave
+  has any lock.
+- **If the scene changed.** Apply works only on the version that was compared.
+  If it changed since, the comparison refreshes and the artist applies again.
 - **Where it isn't offered.** Scenes built with today's method don't offer it,
   because their approval describes other layers, and the editor says that a new
   project can use the new build. The hosted app doesn't offer it, and refuses
@@ -815,19 +927,20 @@ documents, scene changes and Chat entries as JSON, without a list of allowed
 kinds. If the build finds that a migration is needed after all, it stops and
 asks the owner for a maintenance window (Decision 10).
 
-Expect about 1,000 changed lines with tests. If it grows, the whole-scene
-candidate, its swap, Undo, History and recovery can merge first as a part of the
-slice, and the job, the button and the comparison follow.
+Expect about 1,100 changed lines with tests. If it grows, the swap with Undo,
+History and recovery can merge first as a part of the slice, and the job, the
+button and the comparison follow.
 
 **Verify** With the deterministic provider, a scene split with Combined is
 split again with each method, and with Combined. After Apply, every layer and
 the mask come from one split, and the difference at rest stays within Slice 3's
-limit. Moved, hidden, renamed and locked layers keep those settings through
+limit. Moved, resized, hidden and locked layers keep those settings through
 Apply, Undo, Redo, bringing back the first split and reopening, including when
 the Frame or Panel comes and goes. An edit made while the job runs is kept.
 History restores a version from each side of a swap. A refused, cancelled,
-interrupted and failed split each leave the scene unchanged. A request that
-mixes two splits, or names another project's, is refused. Backup and restore
+interrupted and failed split each leave the scene unchanged. Apply on a scene
+that changed since the comparison is refused. A request that mixes two splits,
+or uses another project's, is refused, also through Undo. Backup and restore
 verify a project with several splits. A trusted run in the local app splits one
 real scene with all three methods, and the owner gets short steps to try it
 once it is live.
@@ -858,8 +971,10 @@ The slice covers:
   fills, so the layers behind take the concept's pixels wherever they now show.
   One edit can change several layers, so the candidate, its comparison, Apply
   and Undo are Slice 8a's, for the whole scene.
-- A repair belongs to the split it was made on, and can be applied only while
-  the scene uses that split.
+- A repair is saved in the same form as a split and names the split it
+  corrects. It is swapped in like one but isn't listed as one, and can be
+  applied only while the scene uses that split. Restore Original goes back to
+  the split's own layers.
 - A changed reel mask is checked against the [pass rule](#the-reel-area)
   before it can be applied.
 - Hosted recovery verifies the new kind of candidate.
@@ -899,8 +1014,8 @@ The slice covers:
   the same fill workflow.
 - Only hidden pixels change, and Slice 3's function runs again on the stored
   fills, so the scene at rest is unchanged.
-- The candidate, its comparison, Apply, Undo and recovery work as in Slice 9,
-  and it belongs to the split it was made on.
+- The candidate, its comparison, Apply, Undo and recovery work as Slice 9's do,
+  and it is saved as one and belongs to the split it was made on.
 
 Slices 9 and 9a share refinement files, so build and merge them one at a time,
 in either order. Expect about 700 changed lines.
@@ -994,7 +1109,7 @@ unchanged.
   causes, Slice 8a offers another method, and Slices 9 and 9a repair one scene
   by hand.
 - **The evidence is still narrow.** All the concepts come from one recipe.
-  Slices 7 and 8 add new ones.
+  Slices 7 and 8 add new ones, at most 24 in Slice 7.
 - **The reel mask can be off.** The owner noted it on four of the eight early
   scenes. The pass rule checks how the symbols are cut, not whether the mask
   matches the frame, so Slices 7 and 8 also judge it by eye. Slice 9 corrects
@@ -1009,5 +1124,6 @@ unchanged.
 - **The layer-splitting model doesn't fit in 12 GB** of graphics memory. A split
   took 93 to 104 s in Slice 5 and may swap with the FLUX models on a busy
   machine. Each stage is saved, so a stall loses one.
-- **Slices 8 and 8a are large and change stored data.** Each names a part that
-  can merge first, and both are tested with backup and restore before merging.
+- **Slices 8 and 8a are large and change stored data.** Slice 7b takes one part
+  out of Slice 8, and Slice 8a names a part that can merge first. Both are tested
+  with backup and restore before merging.
