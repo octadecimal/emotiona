@@ -10,20 +10,27 @@ export function Heading({
   icon,
   badge,
   scene,
+  mark,
+  monospace,
+  badgeClass,
 }: {
   readonly title: string;
   readonly subtitle?: ReactNode;
   readonly icon?: IconName;
   readonly badge?: ReactNode;
   readonly scene?: boolean;
+  /** Stands where the icon would. */
+  readonly mark?: ReactNode;
+  readonly monospace?: boolean;
+  readonly badgeClass?: string;
 }) {
   return (
     <header className="studio-inspector-heading" data-scene={scene}>
       <div>
-        {icon && <Icon name={icon} />}
-        <h2>{title}</h2>
+        {icon ? <Icon name={icon} /> : mark}
+        <h2 data-monospace={monospace}>{title}</h2>
         {badge && (
-          <Chip className={scene ? "studio-inspector-scene" : undefined}>
+          <Chip className={scene ? "studio-inspector-scene" : badgeClass}>
             {badge}
           </Chip>
         )}
@@ -37,7 +44,11 @@ export function countOf(count: number, word: string): string {
   return `${count} ${word}${count === 1 ? "" : "s"}`;
 }
 
-export function FaceRows({ face }: { readonly face: Face }) {
+export function FaceRows({
+  face,
+}: {
+  readonly face: Pick<Face, "triggers" | "events" | "reads" | "children">;
+}) {
   const triggers = Object.entries(face.triggers);
   const events = Object.entries(face.events);
   const reads = Object.entries(face.reads);
