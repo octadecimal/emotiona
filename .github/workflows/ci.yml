@@ -183,6 +183,14 @@ jobs:
           NX_BASE: ${{ needs.hygiene.outputs.base_sha }}
           NX_HEAD: ${{ github.sha }}
         run: corepack pnpm exec nx affected --exclude='*,!tag:product:mechanaria' --targets=format,lint,typecheck,test,build
+      - name: Install Chromium for the client's browser tests
+        working-directory: apps/mechanaria/client
+        run: corepack pnpm exec playwright install --with-deps --only-shell chromium
+      - name: Test the client in a browser
+        env:
+          NX_BASE: ${{ needs.hygiene.outputs.base_sha }}
+          NX_HEAD: ${{ github.sha }}
+        run: corepack pnpm exec nx affected --exclude='*,!tag:product:mechanaria' --targets=e2e
 
   workspace:
     needs: hygiene

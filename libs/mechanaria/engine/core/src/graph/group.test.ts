@@ -172,6 +172,27 @@ describe("a group looks like a module from outside", () => {
     expect(settled).not.toHaveBeenCalled();
   });
 
+  it("says nothing of a trigger that failed just before a snap cut it short", async () => {
+    const quick = library("test-quick-frontend", {
+      fields: { last: { type: "number", start: 0 } },
+      triggers: { play: { finishes: "played" } },
+      orchestrations: { play: onTrigger("play", set("last", 1)) },
+    });
+    const stage = run(
+      { children: { quick: link("test-quick-frontend") } },
+      { groups: [quick] },
+    );
+    const group = stage.child("quick");
+    const settled = vi.fn();
+    stage.graph.model.reader.subscribe(["last"], () => {
+      queueMicrotask(() => group.snap());
+      throw new Error("it broke");
+    });
+    group.call("play").then(settled, settled);
+    await stage.advance(1);
+    expect(settled).not.toHaveBeenCalled();
+  });
+
   it("fails its trigger when what answers it fails", async () => {
     const broken = library("test-broken-frontend", {
       children: { it: link("test-lamp-frontend") },

@@ -1,0 +1,12 @@
+{
+  "fails": {
+    "rule": "schema",
+    "at": "__proto__"
+  },
+  "why": "JavaScript loses a key with this name.",
+  "document": {
+    "name": "probe",
+    "about": "A sample.",
+    "__proto__": {}
+  }
+}

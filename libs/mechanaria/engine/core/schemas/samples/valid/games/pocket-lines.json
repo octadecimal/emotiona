@@ -141,7 +141,7 @@
           },
           "win.root": {
             "scene": "pocket-table",
-            "element": "win-caption"
+            "element": "win-readout"
           }
         }
       }
@@ -176,7 +176,7 @@
         "library": "mechanaria-play-money-operator-backend",
         "version": "0.1.0",
         "settings": {
-          "startBalance": 100000
+          "startBalance": "100000"
         }
       }
     }

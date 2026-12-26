@@ -61,7 +61,12 @@ export function createRunning(
       const part = parts.triggers[name];
       if (!trigger || !part) throw new Error(`There is no trigger "${name}".`);
       const before = snaps;
-      const result = (await part(data)) ?? {};
+      let result: Data = {};
+      try {
+        result = (await part(data)) ?? {};
+      } catch (error) {
+        if (snaps === before) throw error;
+      }
       if (snaps !== before) return new Promise<never>(() => {});
       announce(trigger.finishes, result);
       return result;

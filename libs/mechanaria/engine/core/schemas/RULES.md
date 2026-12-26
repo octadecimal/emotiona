@@ -1,13 +1,14 @@
 # Schemas, samples and rules
 
-The JSON Schema files here are written from the Zod schemas in `src/contract` and `src/document`. Another language can check the same documents with these files, the rules below and the samples.
+The JSON Schema files here are written from the Zod schemas in `src/contract`, `src/document` and, for the asset manifest, `src/systems/frontend/assets`. Another language can check the same documents with these files, the rules below and the samples.
 
-| Schema                       | Describes                           |
-| ---------------------------- | ----------------------------------- |
-| [module](module.schema.json) | A module's `descriptor.json`        |
-| [system](system.schema.json) | What a system offers orchestrations |
-| [group](group.schema.json)   | A library group's `group.json`      |
-| [game](game.schema.json)     | A game document                     |
+| Schema                       | Describes                             |
+| ---------------------------- | ------------------------------------- |
+| [module](module.schema.json) | A module's `descriptor.json`          |
+| [system](system.schema.json) | What a system offers orchestrations   |
+| [group](group.schema.json)   | A library group's `group.json`        |
+| [game](game.schema.json)     | A game document                       |
+| [assets](assets.schema.json) | Which file holds each image and sound |
 
 ## Wire messages
 
@@ -36,16 +37,16 @@ A JSON Schema cannot express these. Each has at least one sample in `samples/inv
 6. A target, a trigger and an event exist, and the orchestration can reach them. It reaches the children and the triggers of its own group, whatever those children expose, and the systems of its side.
 7. A call passes every parameter that the trigger needs, and no other.
 8. A call that keeps what the finishing event carries also waits for it.
-9. A field that is read, set or followed is declared by the engine, the game, a group or a module. A path starts with such a field, `event`, `claimed` or an item. `claimed` needs a `claims` list. A path goes on below a field or a parameter only inside `data`, or to the `scene` or `element` of an element.
+9. A field that is read, set or followed is declared by the engine, the game, a group or a module. A path starts with such a field, `event`, `claimed` or an item. `claimed` needs a `claims` list. A path goes on below a field or a parameter only inside `data`, or to the `scene` or `element` of an element. An orchestration that a `run` block names reads only what the caller's `event` carries, and never `claimed`. This goes on through every `run` that it leads to.
 10. Blocks never set a field that the engine declares.
-11. There is one model. A field that is declared twice has the same type and start both times, and is never one of the engine's.
+11. There is one model. A field that is declared twice has the same type and start both times, whatever the order of names in the start, and is never one of the engine's.
 12. Nothing leads back to itself. A `run` block names an orchestration of the same group, and its chain never returns to where it began. Neither does a chain of library groups that link to each other.
 13. A link names a library of its side's registry, at the version that is registered.
-14. A link changes only what exists: a setting that the library shows, a reference of the right kind, and an orchestration of the group itself.
-15. A group exposes only what its children have. Each trigger and event it shows has a name of its own. Exposing a trigger also exposes the event that finishes it, under the name the group gives that event or else its own.
+14. A link changes only what exists: a setting that the library shows, a reference of the right kind, and an orchestration of the group itself. It sets each setting once, also when the library shows one under two names.
+15. A group exposes only what its children have. Each trigger and event it shows has a name of its own, and it names an event of a child once. Exposing a trigger also exposes the event that finishes it, under the name the group gives that event or else its own.
 16. An orchestration of the group answers each of the group's own triggers.
 17. The orchestrations of a locked group cannot be replaced.
-18. The scenes, elements and sounds that a game names are in its document. This covers a reference, a call, a block that sets a field, the start of a field, and what a linked library group names itself. An element that a module is given is also in the tree of its scene.
+18. The scenes, elements and sounds that a game names are in its document. This covers a reference, a call, a block that sets a field, and the start of a field, also inside a linked library group. The references that a library group sets itself are left out, because a link can replace them. They count once the graph has followed every link. Each element that a module is given is then also in the tree of its scene.
 19. The events of a recorded round are numbered from 0 in order. The first is `round-started`, the last is `round-completed`, and no other event is either.
 20. The running total of each event is the one before it plus its delta, starting from 0. The round's total is that of its last event. Only an `award-applied` has a delta above 0.
 21. An `award-applied` names an accepted candidate of the last `win-rules-evaluated` before it, and no other award names the same one of that list. Its `requested` is that candidate's amount, and more than 0. Its delta is `requested`, or what is left under the round's cap when that is less.
@@ -69,6 +70,14 @@ What the game check finds by these is a warning.
 55. An answer to the round does not read a field that keeps what an event carried. A jump to a step of the round has no such event.
 56. The branches of a `first-of` set the same fields to the same values, or none. A jump takes the first branch.
 57. What runs at the same time does not set the same field, or read what the other sets. This covers the branches of a `together`, the answers to one event in one phase, the answers to one trigger of a group in one phase, and a group's trigger that nothing waits for.
+
+## Where a problem is
+
+A library group is checked again in every document that links to it, because only the document has the scenes, the sounds and the other libraries. The document holds no more of the library than its link, so a problem inside is reported at the outermost link's `library`. The message says where inside. Rules 30 and 51 to 57 keep the way inside in the place, as in `frontend/children/reelSet/orchestrations/spin`. The link can set a reference there, and replace an orchestration of the group itself.
+
+`check` refuses a key called `__proto__` at any depth, also in `data`, because JavaScript loses it. The JSON Schema refuses it too, by a pattern. A Zod schema that parses by itself drops the key without a word, so outside input always goes through `check`.
+
+`check` also refuses a list or an object that is 200 or more steps down in the document. The JSON Schema does not say this.
 
 ## What an orchestration reads
 

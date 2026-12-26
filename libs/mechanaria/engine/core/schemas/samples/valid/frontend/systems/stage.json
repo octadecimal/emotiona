@@ -3,137 +3,76 @@
   "about": "The ordered list of scenes on screen, and their elements.",
   "triggers": {
     "bringOn": {
+      "about": "Puts a scene on stage, in front unless a position is given.",
       "with": {
-        "scene": {
-          "type": "scene"
-        },
+        "scene": { "type": "scene" },
         "position": {
           "type": "number",
+          "about": "Its place in the list of scenes. 0 is the front.",
           "optional": true
         }
       },
       "finishes": "sceneOn"
     },
     "takeOff": {
-      "with": {
-        "scene": {
-          "type": "scene"
-        }
-      },
+      "with": { "scene": { "type": "scene" } },
       "finishes": "sceneOff"
     },
     "reorder": {
+      "about": "Moves a scene in front of others, or behind them.",
       "with": {
-        "scene": {
-          "type": "scene"
-        },
+        "scene": { "type": "scene" },
         "position": {
-          "type": "number"
+          "type": "number",
+          "about": "Its place in the list of scenes. 0 is the front."
         }
       },
       "finishes": "reordered"
     },
     "move": {
-      "about": "Moves an element away from its rest position.",
+      "about": "Moves an element to a distance from its rest position.",
       "with": {
-        "element": {
-          "type": "element"
-        },
-        "x": {
-          "type": "number"
-        },
-        "y": {
-          "type": "number"
-        },
+        "element": { "type": "element" },
+        "x": { "type": "number" },
+        "y": { "type": "number" },
         "ms": {
           "type": "number",
+          "about": "How long it takes. At once when there is none.",
           "optional": true
         }
       },
       "finishes": "moved"
     },
     "fade": {
+      "about": "Fades an element. 1 is as at rest, and 0 cannot be seen.",
       "with": {
-        "element": {
-          "type": "element"
-        },
-        "to": {
-          "type": "number"
-        },
+        "element": { "type": "element" },
+        "to": { "type": "number" },
         "ms": {
           "type": "number",
+          "about": "How long it takes. At once when there is none.",
           "optional": true
         }
       },
       "finishes": "faded"
     },
     "show": {
-      "with": {
-        "element": {
-          "type": "element"
-        }
-      },
+      "with": { "element": { "type": "element" } },
       "finishes": "elementShown"
     },
     "hide": {
-      "with": {
-        "element": {
-          "type": "element"
-        }
-      },
+      "with": { "element": { "type": "element" } },
       "finishes": "elementHidden"
     }
   },
   "events": {
-    "sceneOn": {
-      "with": {
-        "scene": {
-          "type": "scene"
-        }
-      }
-    },
-    "sceneOff": {
-      "with": {
-        "scene": {
-          "type": "scene"
-        }
-      }
-    },
-    "reordered": {
-      "with": {
-        "scene": {
-          "type": "scene"
-        }
-      }
-    },
-    "moved": {
-      "with": {
-        "element": {
-          "type": "element"
-        }
-      }
-    },
-    "faded": {
-      "with": {
-        "element": {
-          "type": "element"
-        }
-      }
-    },
-    "elementShown": {
-      "with": {
-        "element": {
-          "type": "element"
-        }
-      }
-    },
-    "elementHidden": {
-      "with": {
-        "element": {
-          "type": "element"
-        }
-      }
-    }
+    "sceneOn": { "with": { "scene": { "type": "scene" } } },
+    "sceneOff": { "with": { "scene": { "type": "scene" } } },
+    "reordered": { "with": { "scene": { "type": "scene" } } },
+    "moved": { "with": { "element": { "type": "element" } } },
+    "faded": { "with": { "element": { "type": "element" } } },
+    "elementShown": { "with": { "element": { "type": "element" } } },
+    "elementHidden": { "with": { "element": { "type": "element" } } }
   },
   "reads": {
     "scenes": {

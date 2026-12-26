@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { posix } from "node:path";
+import { Script } from "node:vm";
 import { tagsOf, type Library } from "./libraries.ts";
 
 const tools = JSON.parse(
@@ -35,14 +36,29 @@ const toolsInputs = [
   { runtime: "node -v" },
 ];
 
+// Each library names the root file itself. A relative path in the tools package would
+// break in the tools that look for it where the package is linked.
+const compilerOf = ({ side }: Library, folder: string) => [
+  posix.relative(folder, "tsconfig.base.json"),
+  `mechanaria-tools/tsconfig/${side}.json`,
+];
+
+/**
+ * The settings of an app's browser tests. They are in `e2e`, not in `src`, where the unit
+ * tests would run them too.
+ */
+export const browserTests = {
+  folder: "e2e",
+  settings: (library: Library) => ({
+    extends: compilerOf(library, `${library.folder}/e2e`),
+    compilerOptions: { types: ["node"] },
+    include: ["."],
+  }),
+};
+
 /** The settings every library shares. The layout check fails one that differs. */
 export function sharedSettings(library: Library) {
-  // Each library names the root file itself. A relative path in the tools package would
-  // break in the tools that look for it where the package is linked.
-  const compiler = [
-    posix.relative(library.folder, "tsconfig.base.json"),
-    `mechanaria-tools/tsconfig/${library.side}.json`,
-  ];
+  const compiler = compilerOf(library, library.folder);
   return {
     "project.json": {
       $schema: posix.relative(
@@ -119,6 +135,19 @@ function packageJson(library: Library) {
   };
 }
 
+/** Whether a constant can have a name in the file below, beside what that imports. */
+function canName(constant: string): boolean {
+  const imports = "createRunning, defineModule, defineGroup, descriptor, group";
+  try {
+    new Script(
+      `"use strict"; async (${imports}) => { const ${constant} = 0; };`,
+    );
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** A start for the library's own files, which the layout check leaves alone. */
 function sources({
   type,
@@ -127,15 +156,21 @@ function sources({
 }: Library): Record<string, string | object> {
   const data = publishedData[type];
   if (!data) {
-    return type === "core" || type === "systems"
-      ? {}
-      : { "src/index.ts": "export {};\n" };
+    return {
+      "src/index.ts":
+        type === "core" || type === "systems"
+          ? "// TypeScript wants a file to check. Delete this one once a folder here has code.\nexport {};\n"
+          : "export {};\n",
+    };
   }
   const words = name.replace(/^mechanaria-/, "").replace(`-${side}`, "");
   const title = words.replaceAll("-", " ");
   const constant = words.replace(/-([a-z0-9])/g, (_, first: string) =>
     first.toUpperCase(),
   );
+  if (!canName(constant)) {
+    throw new Error(`"${constant}" cannot name what the library exports.`);
+  }
   const facts = {
     name,
     version,

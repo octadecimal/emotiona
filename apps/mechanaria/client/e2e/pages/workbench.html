@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <base href="/" />
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Mechanaria workbench</title>
+    <link rel="stylesheet" href="./src/page.css" />
+  </head>
+  <body class="workbench">
+    <div class="stage">
+      <canvas aria-label="Stage"></canvas>
+      <progress aria-label="Loading"></progress>
+    </div>
+    <section class="log">
+      <h2 id="log-title">Events</h2>
+      <div role="log" aria-labelledby="log-title"></div>
+    </section>
+    <main>
+      <h1>Workbench</h1>
+    </main>
+    <script type="module" src="/e2e/pages/workbench.ts"></script>
+  </body>
+</html>

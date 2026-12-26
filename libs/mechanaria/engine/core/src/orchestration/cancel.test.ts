@@ -231,6 +231,36 @@ describe("a cancel", () => {
     await expect(run.done).resolves.toBe("cancelled");
   });
 
+  it("ends a run whose trigger someone else cut short", async () => {
+    let abort = () => {};
+    const stage = createStage({
+      it: { title: "It", do: [move("reels", "new"), log("next")] },
+    });
+    const { offer } = stage.reels;
+    const running = createRunning(offer, () => ({
+      triggers: {
+        move: () =>
+          new Promise<Data>((_, reject) => {
+            abort = () => reject(new Error("aborted"));
+          }),
+      },
+      snap: () => abort(),
+    }));
+    const scope = { ...stage.scope, targets: { reels: { offer, running } } };
+    const run = stage.runner.start("it", scope);
+    let ended = "";
+    void run.done.then((how) => (ended = how));
+    running.snap();
+    await settle();
+    // The call never settles, so only a cancel gets the run out of its wait.
+    expect(ended).toBe("");
+    run.cancel();
+    await settle();
+    expect(ended).toBe("cancelled");
+    expect(stage.log).toEqual([]);
+    expect(stage.reported).toEqual([]);
+  });
+
   it("silences a trigger that fails because of it", async () => {
     const stage = createStage({
       it: { title: "It", do: [move("reels", "new")] },
