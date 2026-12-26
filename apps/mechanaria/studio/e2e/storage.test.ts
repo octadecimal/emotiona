@@ -300,9 +300,15 @@ test("the long title and warning fit, including while a reload is pending", asyn
   } finally {
     release();
   }
-  await expect(page.getByRole("alert")).toContainText(
-    "changed while the file was loading",
-  );
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: sample.title })).toBeVisible();
+  await expect(status(page, "Saved")).toBeVisible();
   await expect(stagger(page)).toHaveValue("140");
-  await expect(button(page, "Redo")).toBeEnabled();
+  await expect(button(page, "Save")).toBeDisabled();
+  await expect(button(page, "Redo")).toBeDisabled();
+  expect(
+    await page.evaluate(() =>
+      window.dispatchEvent(new Event("beforeunload", { cancelable: true })),
+    ),
+  ).toBe(true);
 });

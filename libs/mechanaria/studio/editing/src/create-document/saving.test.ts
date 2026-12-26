@@ -165,12 +165,15 @@ describe("reloading", () => {
       standIn.storage.file = { ...standInGame, title: "Theirs" };
       const loading = document.reload();
       if (change === "edit") document.run(setting(meter, "time", 200));
-      else document.undo();
+      else {
+        document.run(setting(meter, "time", 300));
+        document.undo();
+      }
       await loading;
       expect(document.read()).toMatchObject({
         file: "failed",
         game: { title: "Stand-in" },
-        canUndo: change === "edit",
+        canUndo: true,
         canRedo: change === "undo",
       });
       expect(document.read().message).toContain(
@@ -182,6 +185,23 @@ describe("reloading", () => {
       expect(document.read().game.title).toBe("Theirs");
     },
   );
+  it("accepts the loaded file after undo returns to the saved text", async () => {
+    const standIn = await open();
+    const { document } = standIn.studio;
+    document.run(setting(meter, "time", 100));
+    standIn.storage.file = { ...standInGame, title: "Theirs" };
+    const loading = document.reload();
+    document.undo();
+    await loading;
+
+    expect(document.read()).toMatchObject({
+      file: "saved",
+      game: { title: "Theirs" },
+      canUndo: false,
+      canRedo: false,
+    });
+    expect(document.read()).not.toHaveProperty("message");
+  });
   it("takes the file and drops the changes and the undo list", async () => {
     const standIn = await open();
     const { document } = standIn.studio;
@@ -224,6 +244,9 @@ describe("reloading", () => {
     expect(document.read()).toMatchObject({ file: "failed", canUndo: true });
     expect(document.read().message).toBeTruthy();
     expect(row(standIn.studio, "Meter", "time")?.value).toBe(100);
+    document.undo();
+    expect(document.read()).toMatchObject({ file: "saved", canRedo: true });
+    expect(document.read()).not.toHaveProperty("message");
   });
 
   it("waits for a save that runs", async () => {

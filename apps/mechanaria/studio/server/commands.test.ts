@@ -115,8 +115,17 @@ it.each([
   },
 );
 
+async function freePort() {
+  const probe = createPortProbe().listen(0, "127.0.0.1");
+  await once(probe, "listening");
+  const address = probe.address();
+  await promisify(probe.close.bind(probe))();
+  if (!address || typeof address === "string") throw new Error("No test port.");
+  return address.port;
+}
+
 it("serves what the page needs, and no other file of the repository", async () => {
-  const port = 5294;
+  const port = await freePort();
   vi.stubEnv("MECHANARIA_STUDIO_PORT", String(port));
   const server = await createServer({
     root,
@@ -173,12 +182,7 @@ it.each([
   ["edit", "EDIT"],
   ["try-save", "TRY"],
 ] as const)("refuses the Vite editor route in %s", async (mode, setting) => {
-  const probe = createPortProbe().listen(0, "127.0.0.1");
-  await once(probe, "listening");
-  const address = probe.address();
-  await promisify(probe.close.bind(probe))();
-  if (!address || typeof address === "string") throw new Error("No test port.");
-  const { port } = address;
+  const port = await freePort();
   vi.stubEnv(`MECHANARIA_STUDIO_${setting}_PORT`, String(port));
   const server = await createServer({
     root,
@@ -225,7 +229,12 @@ it(
     const { stdout } = await promisify(execFile)(
       process.execPath,
       [join(root, "server/try-save.ts")],
-      { env: { ...process.env, MECHANARIA_STUDIO_TRY_PORT: "5292" } },
+      {
+        env: {
+          ...process.env,
+          MECHANARIA_STUDIO_TRY_PORT: String(await freePort()),
+        },
+      },
     );
     const lines = stdout
       .split(/\r?\n/)
