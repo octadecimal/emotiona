@@ -30,7 +30,7 @@ A JSON Schema cannot express these. Each has at least one sample in `samples/inv
 15. A group exposes only what its children have. Each trigger and event it shows has a name of its own. Exposing a trigger also exposes the event that finishes it, under the name the group gives that event or else its own.
 16. An orchestration of the group answers each of the group's own triggers.
 17. The orchestrations of a locked group cannot be replaced.
-18. The scenes and sounds that a game names are in its document, and the elements are in their scenes.
+18. The scenes and sounds that a game names, or that a library group gives its modules, are in the game document, and the elements are in their scenes.
 
 This one needs the scenes too, and what it finds is a warning. The game still runs.
 
