@@ -1,3 +1,6 @@
+import { Button } from "@slotbench/ui/button";
+import { Panel } from "@slotbench/ui/panel";
+import { chipClassName, Chip } from "@slotbench/ui/chip";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { requireGenerationOwner } from "../runs/client";
@@ -202,29 +205,29 @@ function ExampleTrials({
       actions={
         rounds.length > 0 && (
           <div className="studio-round-actions">
-            <button
+            <Button
               type="button"
-              className="button button-secondary"
+              variant="secondary"
               onClick={() => apply([rareVisitExample])}
             >
               Try 1 in 150
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
-              className="button button-secondary"
+              variant="secondary"
               disabled={history.index === 0}
               onClick={() => move(-1)}
             >
               Undo round targets
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
-              className="button button-secondary"
+              variant="secondary"
               disabled={history.index === history.trials.length - 1}
               onClick={() => move(1)}
             >
               Redo round targets
-            </button>
+            </Button>
           </div>
         )
       }
@@ -350,22 +353,20 @@ function RoundTargets({
   const inspectedScope = request?.constraints[0]?.scope;
   return (
     <>
-      <section
-        className="ui-panel studio-round-targets"
-        aria-labelledby={title}
-      >
+      <Panel className="studio-round-targets" aria-labelledby={title}>
         <div className="studio-payout-panel-head">
           <h2 className="ui-heading" id={title}>
             Round targets
           </h2>
-          <span className="ui-chip">
+          <Chip>
             {trial.requests.length} of {maxRoundTargets}
-          </span>
+          </Chip>
           {actions}
           {active && (
-            <button
+            <Button
               type="button"
-              className="button button-secondary studio-round-add"
+              variant="secondary"
+              className="studio-round-add"
               disabled={full || Boolean(inspector?.disabled)}
               onClick={() =>
                 inspector
@@ -374,7 +375,7 @@ function RoundTargets({
               }
             >
               <span aria-hidden="true">+</span> Add target
-            </button>
+            </Button>
           )}
         </div>
         {full && (
@@ -422,14 +423,14 @@ function RoundTargets({
                     ) : (
                       <>
                         <span>{label}</span>
-                        <button
+                        <Button
                           type="button"
-                          className="button button-secondary"
+                          variant="secondary"
                           aria-label={"Remove target " + (index + 1)}
                           onClick={() => remove(index)}
                         >
                           Remove
-                        </button>
+                        </Button>
                       </>
                     )}
                   </li>
@@ -482,14 +483,14 @@ function RoundTargets({
                     ),
                   )}
                 </dl>
-                <button
+                <Button
                   type="button"
-                  className="button button-secondary"
+                  variant="secondary"
                   onClick={() => remove(requestIndex)}
                   disabled={inspector.disabled}
                 >
                   Remove target
-                </button>
+                </Button>
                 <p className="ui-label">
                   To change a target, remove it and add it again.
                 </p>
@@ -502,18 +503,17 @@ function RoundTargets({
         ) : (
           controls && <div className="studio-round-inspector">{controls}</div>
         )}
-      </section>
+      </Panel>
       {check && (
-        <section
-          className="ui-panel studio-round-check"
-          aria-labelledby={checkTitle}
-        >
+        <Panel className="studio-round-check" aria-labelledby={checkTitle}>
           <div className="studio-payout-panel-head">
             <h2 className="ui-heading" id={checkTitle}>
               Round check
             </h2>
             <span
-              className={`ui-chip studio-round-chip ${trial.status === "feasible" ? "studio-round-fit" : trial.status === "pending" || trial.status === "evidence" ? "" : "studio-round-warning"}`}
+              className={chipClassName({
+                className: `studio-round-chip ${trial.status === "feasible" ? "studio-round-fit" : trial.status === "pending" || trial.status === "evidence" ? "" : "studio-round-warning"}`,
+              })}
             >
               {trial.status === "feasible"
                 ? `Adds up exactly on ${rounds.length} seeds`
@@ -562,7 +562,7 @@ function RoundTargets({
             )}
           </div>
           {evidenceDetails}
-        </section>
+        </Panel>
       )}
     </>
   );
@@ -835,21 +835,21 @@ function EvidencePanel({
         commas.
       </p>
       <div className="studio-preview-actions">
-        <button
-          className="button button-secondary"
+        <Button
+          variant="secondary"
           disabled={pending || Boolean(inspector?.disabled)}
         >
           Replay seeds
-        </button>
+        </Button>
         {selected && (
-          <button
-            className="button button-secondary"
+          <Button
+            variant="secondary"
             disabled={pending || Boolean(inspector?.disabled)}
             formNoValidate
             value="retained"
           >
             Use run seeds
-          </button>
+          </Button>
         )}
       </div>
       {applied && (
@@ -872,13 +872,13 @@ function EvidencePanel({
                 {(value ? lastSeeds : seedsText) || "None entered"}
               </strong>
             </div>
-            <button
+            <Button
               type="button"
-              className="button button-secondary"
+              variant="secondary"
               onClick={() => inspector.inspect({ kind: "round-seeds", id: "" })}
             >
               {seedsText || lastSeeds ? "Edit seeds" : "Enter seeds"}
-            </button>
+            </Button>
           </div>
           {inspector.selected?.kind === "round-seeds" && (
             <RoundInspectorPortal draft={inspector.draft}>

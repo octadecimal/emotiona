@@ -1,3 +1,6 @@
+import { dialogClassName } from "@slotbench/ui/dialog";
+import { buttonClassName, Button } from "@slotbench/ui/button";
+import { Panel } from "@slotbench/ui/panel";
 import * as Dialog from "@radix-ui/react-dialog";
 import { useId, useMemo, useState } from "react";
 import { useStudioValue } from "../model/draft";
@@ -180,16 +183,18 @@ export function VolatilityProfileBar({
           ledger.contribution !== null &&
           sameValue(ledger.contribution, presetFraction);
         return (
-          <button
+          <Button
             key={preset}
             type="button"
-            className="studio-preview-outline studio-mix-vol-rtp-btn"
+            variant="secondary"
+            wrap
+            className="studio-mix-vol-rtp-btn"
             aria-pressed={active}
             disabled={pending}
             onClick={() => applyTargetRtp(presetFraction)}
           >
             {preset}%
-          </button>
+          </Button>
         );
       })}
     </div>
@@ -210,13 +215,9 @@ export function VolatilityProfileBar({
             if (visibleError) setVisibleError(null);
           }}
         />
-        <button
-          type="submit"
-          className="studio-preview-outline"
-          disabled={pending}
-        >
+        <Button type="submit" variant="secondary" wrap disabled={pending}>
           Apply RTP
-        </button>
+        </Button>
       </div>
     </form>
   );
@@ -228,8 +229,8 @@ export function VolatilityProfileBar({
 
   if (condensed) {
     return (
-      <section
-        className="ui-panel studio-payout-shape studio-mix-vol-card"
+      <Panel
+        className="studio-payout-shape studio-mix-vol-card"
         aria-label="Volatility & Target RTP"
       >
         <Dialog.Root open={editorShown} onOpenChange={changeEditing}>
@@ -243,7 +244,7 @@ export function VolatilityProfileBar({
                 </b>
               </div>
               <Dialog.Trigger
-                className="button button-secondary"
+                className={buttonClassName({ variant: "secondary" })}
                 disabled={pending}
               >
                 Change
@@ -265,7 +266,9 @@ export function VolatilityProfileBar({
                 <div className="studio-payout-rtp-options">
                   {presets}
                   <Dialog.Trigger
-                    className="button studio-payout-custom"
+                    className={buttonClassName({
+                      className: "studio-payout-custom",
+                    })}
                     disabled={pending}
                   >
                     Custom
@@ -277,11 +280,14 @@ export function VolatilityProfileBar({
           {!phone && !editing && error}
           <Dialog.Portal>
             <Dialog.Overlay
-              className="ui-scrim ui-confirm-scrim"
+              className={dialogClassName("modalBackdrop")}
               data-studio-dialog=""
             />
             <Dialog.Content
-              className="studio-preview ui-dialog ui-dialog-sheet studio-payout-shape-dialog studio-mix-vol-card"
+              className={dialogClassName(
+                "sheet",
+                "studio-preview studio-payout-shape-dialog studio-mix-vol-card",
+              )}
               aria-describedby={undefined}
               data-studio-dialog=""
             >
@@ -289,7 +295,9 @@ export function VolatilityProfileBar({
                 <Dialog.Title className="ui-heading">
                   {phone ? "Volatility & Target RTP" : "Custom RTP"}
                 </Dialog.Title>
-                <Dialog.Close className="button button-secondary">
+                <Dialog.Close
+                  className={buttonClassName({ variant: "secondary" })}
+                >
                   Done
                 </Dialog.Close>
               </div>
@@ -304,7 +312,7 @@ export function VolatilityProfileBar({
             </Dialog.Content>
           </Dialog.Portal>
         </Dialog.Root>
-      </section>
+      </Panel>
     );
   }
 

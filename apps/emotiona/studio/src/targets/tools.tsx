@@ -1,3 +1,6 @@
+import { buttonClassName } from "@slotbench/ui/button";
+import { dialogClassName } from "@slotbench/ui/dialog";
+import { menuClassName, menuItemClassName } from "@slotbench/ui/menu";
 import * as Dialog from "@radix-ui/react-dialog";
 import * as Popover from "@radix-ui/react-popover";
 import { useRef, useState } from "react";
@@ -40,7 +43,7 @@ export function TargetTools({
       <DraftPopover>
         <Popover.Trigger
           ref={trigger}
-          className={`button button-secondary${phone ? " button-icon" : ""}`}
+          className={buttonClassName({ variant: "secondary", icon: phone })}
           aria-label="Tools"
           disabled={disabled}
         >
@@ -55,7 +58,9 @@ export function TargetTools({
         </Popover.Trigger>
         <Popover.Portal>
           <Popover.Content
-            className="studio-preview ui-menu studio-stage-actions-menu"
+            className={menuClassName(
+              "studio-preview studio-stage-actions-menu",
+            )}
             aria-label="Targets tools"
             side={phone ? "top" : "bottom"}
             align={phone ? "start" : "end"}
@@ -68,7 +73,7 @@ export function TargetTools({
             }}
           >
             <Popover.Close
-              className="ui-menu-item"
+              className={menuItemClassName()}
               disabled={disabled}
               onClick={() => openTool("synthesis")}
             >
@@ -76,7 +81,7 @@ export function TargetTools({
             </Popover.Close>
             {available.includes("optimize") && (
               <Popover.Close
-                className="ui-menu-item"
+                className={menuItemClassName()}
                 disabled={disabled}
                 onClick={() => {
                   prepareTargetOptimization(draft);
@@ -87,7 +92,7 @@ export function TargetTools({
               </Popover.Close>
             )}
             <Popover.Close
-              className="ui-menu-item"
+              className={menuItemClassName()}
               disabled={disabled}
               onClick={() => openTool("maximum-return")}
             >
@@ -95,7 +100,7 @@ export function TargetTools({
             </Popover.Close>
             {openPlaytest && (
               <Popover.Close
-                className="ui-menu-item"
+                className={menuItemClassName()}
                 disabled={disabled}
                 onClick={() =>
                   openPlaytest({
@@ -108,7 +113,7 @@ export function TargetTools({
               </Popover.Close>
             )}
             <Popover.Close
-              className="ui-menu-item"
+              className={menuItemClassName()}
               onClick={() => openTool("example")}
             >
               Free Spins example
@@ -124,11 +129,14 @@ export function TargetTools({
       >
         <Dialog.Portal>
           <Dialog.Overlay
-            className="ui-scrim ui-confirm-scrim"
+            className={dialogClassName("modalBackdrop")}
             data-studio-dialog=""
           />
           <Dialog.Content
-            className="studio-preview ui-dialog ui-dialog-sheet studio-target-tool-dialog"
+            className={dialogClassName(
+              "sheet",
+              "studio-preview studio-target-tool-dialog",
+            )}
             data-tool={active ?? undefined}
             data-studio-dialog=""
             aria-describedby={undefined}
@@ -141,7 +149,9 @@ export function TargetTools({
               <Dialog.Title className="ui-heading">
                 {active && toolTitles[active]}
               </Dialog.Title>
-              <Dialog.Close className="button button-secondary">
+              <Dialog.Close
+                className={buttonClassName({ variant: "secondary" })}
+              >
                 {active === "example" ? "Close example" : "Done"}
               </Dialog.Close>
             </div>

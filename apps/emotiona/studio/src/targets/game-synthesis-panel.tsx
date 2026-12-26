@@ -1,3 +1,4 @@
+import { Button } from "@slotbench/ui/button";
 import { useId, useMemo, useState } from "react";
 import { useStudioValue } from "../model/draft";
 import type { StudioDraft } from "../model/draft";
@@ -148,34 +149,37 @@ export function GameSynthesisPanel({
         </div>
         <div className="studio-preview-actions studio-synth-actions">
           {(!startWithProposal || (!activeProposal && !showAppliedBanner)) && (
-            <button
+            <Button
               type="button"
-              className="studio-preview-outline"
+              variant="secondary"
+              wrap
               disabled={pending || checkingPayouts}
               onClick={handleSynthesize}
             >
               Synthesize matching game
-            </button>
+            </Button>
           )}
           {canOptimize && (
-            <button
+            <Button
               type="button"
-              className="studio-preview-outline"
+              variant="secondary"
+              wrap
               disabled={pending || checkingPayouts}
               onClick={handleOptimizeToTarget}
             >
               Optimize to target
-            </button>
+            </Button>
           )}
           {openPlaytest && (
-            <button
+            <Button
               type="button"
-              className="studio-preview-outline"
+              variant="secondary"
+              wrap
               disabled={pending || checkingPayouts}
               onClick={handlePlaytestGame}
             >
               Playtest game
-            </button>
+            </Button>
           )}
         </div>
       </div>
@@ -198,9 +202,10 @@ export function GameSynthesisPanel({
         <div className="studio-mix-feedback studio-synth-applied" role="status">
           <span>Synthesized game applied in one undoable step.</span>
           {canUndo && (
-            <button
+            <Button
               type="button"
-              className="studio-preview-outline"
+              variant="secondary"
+              wrap
               aria-label="Undo synthesized game"
               disabled={pending}
               onClick={() => {
@@ -209,7 +214,7 @@ export function GameSynthesisPanel({
               }}
             >
               <span aria-hidden="true">↶ </span>Undo
-            </button>
+            </Button>
           )}
         </div>
       )}
@@ -368,22 +373,24 @@ export function GameSynthesisPanel({
           </details>
 
           <div className="studio-preview-actions studio-synth-preview-actions">
-            <button
+            <Button
               type="button"
-              className="studio-preview-primary"
+              variant="primary"
+              wrap
               disabled={pending || checkingPayouts || !activeProposal.changed}
               onClick={() => void handleApply()}
             >
               {checkingPayouts ? "Checking payouts…" : "Apply synthesized game"}
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
-              className="studio-preview-outline"
+              variant="secondary"
+              wrap
               disabled={checkingPayouts}
               onClick={handleDismiss}
             >
               Dismiss preview
-            </button>
+            </Button>
           </div>
         </div>
       )}

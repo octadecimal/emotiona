@@ -1,3 +1,6 @@
+import { toggleClassName } from "@slotbench/ui/toggle";
+import { Button } from "@slotbench/ui/button";
+import { Chip } from "@slotbench/ui/chip";
 import { Segmented as SegmentedRadioGroup } from "@slotbench/ui/segmented";
 import { useId, useRef, useState } from "react";
 import { signal, useStudioValue } from "../model/draft";
@@ -490,7 +493,7 @@ function TargetControls<Draft extends TargetDraft>({
             <button
               type="button"
               role="switch"
-              className="ui-toggle"
+              className={toggleClassName()}
               data-tour="targets-lock-button"
               disabled={!!invalid}
               aria-checked={locked}
@@ -559,13 +562,15 @@ function TargetControls<Draft extends TargetDraft>({
             <div className="studio-mix-feedback bad" role="alert">
               <p>{invalid.message} Showing the last valid mix.</p>
             </div>
-            <button
+            <Button
               type="button"
-              className="studio-preview-outline studio-preview-full"
+              variant="secondary"
+              wrap
+              className="studio-preview-full"
               onClick={restore}
             >
               Restore valid values
-            </button>
+            </Button>
           </>
         ) : changes.length > 0 ? (
           <>
@@ -593,16 +598,16 @@ function TargetControls<Draft extends TargetDraft>({
               ))}
             </dl>
             {canUndo && (
-              <button
+              <Button
                 type="button"
-                className="button button-secondary"
+                variant="secondary"
                 onClick={() => {
                   restore();
                   draft.undo();
                 }}
               >
                 <UndoIcon /> Undo edit
-              </button>
+              </Button>
             )}
           </>
         ) : (
@@ -650,13 +655,14 @@ function TargetControls<Draft extends TargetDraft>({
                 disabled={!!invalid}
               />
             </label>
-            <button
+            <Button
               type="submit"
-              className="studio-preview-outline"
+              variant="secondary"
+              wrap
               disabled={!newPayout || !!invalid}
             >
               Add exact payout
-            </button>
+            </Button>
             {addError && <p role="alert">{addError}</p>}
           </form>
         </details>
@@ -803,22 +809,22 @@ function FeatureTargetControls({
             : "The base game takes what the features leave. Change the feature target or the overall RTP to move it."}
         </p>
         {(!noFeatures || summary.targeted) && (
-          <button
+          <Button
             type="button"
-            className="button button-secondary"
+            variant="secondary"
             onClick={() => inspect({ kind: "feature-target", id: "feature" })}
           >
             Edit {name} target
-          </button>
+          </Button>
         )}
-        <button
+        <Button
           type="button"
-          className="button button-secondary"
+          variant="secondary"
           disabled={pending}
           onClick={() => targetView(draft).set("mix")}
         >
           Change overall RTP in Payout mix
-        </button>
+        </Button>
       </div>
     );
   }
@@ -882,7 +888,7 @@ function FeatureTargetControls({
                 <span className="ui-eyebrow">
                   {applied ? "Applied target" : "Preview"}
                 </span>
-                {!applied && <span className="ui-chip">Not applied</span>}
+                {!applied && <Chip>Not applied</Chip>}
               </div>
               <FeaturePoints label="RTP share" value={calculation.bonus} />
               <FeaturePoints label="Base game" value={calculation.base} />
@@ -897,15 +903,15 @@ function FeatureTargetControls({
               Remove a round target to add a feature target.
             </p>
           )}
-          <button
+          <Button
             type="button"
             data-tour="targets-feature-apply"
-            className="button button-secondary"
+            variant="secondary"
             disabled={!calculation.ok || pending || full || applied}
             onClick={applyFeatureTarget}
           >
             Apply feature target
-          </button>
+          </Button>
         </>
       )}
       {rebalanced && (
@@ -945,36 +951,32 @@ function FeatureTargetControls({
             </p>
           </div>
           <div className="studio-feature-undo">
-            <button
+            <Button
               type="button"
-              className="button button-secondary"
+              variant="secondary"
               onClick={draft.undo}
               disabled={pending || history.position === 0}
             >
               Undo edit
-            </button>
+            </Button>
             <span className="ui-label">Overall RTP did not move.</span>
           </div>
         </div>
       )}
       {rulesAvailable && (
-        <button
-          type="button"
-          className="button button-secondary"
-          onClick={editRules}
-        >
+        <Button type="button" variant="secondary" onClick={editRules}>
           {noFeatures ? "Add a feature" : "Edit feature rules"}
-        </button>
+        </Button>
       )}
       {summary.targeted && (
-        <button
+        <Button
           type="button"
-          className="button button-secondary"
+          variant="secondary"
           disabled={pending}
           onClick={() => clearFeatureTarget(draft)}
         >
           Clear feature target
-        </button>
+        </Button>
       )}
     </div>
   );

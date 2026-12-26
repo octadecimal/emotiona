@@ -1,3 +1,4 @@
+import { dotClassName, Chip } from "@slotbench/ui/chip";
 import type { StudioDraft } from "../model/draft";
 import type { LinesDraft } from "../model/lines-draft";
 import { StrokeIcon } from "../stage-kit/icons";
@@ -14,9 +15,9 @@ const paths: Record<Exclude<FeasibilityIcon, "checking">, string> = {
 export function FeasibilityChip({ draft }: { draft: StudioDraft<LinesDraft> }) {
   const { icon, chip } = useFeasibility(draft);
   return (
-    <span className="ui-chip studio-feasibility-chip">
+    <Chip className="studio-feasibility-chip">
       {icon === "checking" ? (
-        <span className="ui-dot ui-dot-live" data-icon={icon} />
+        <span className={dotClassName(true)} data-icon={icon} />
       ) : (
         <span className="studio-feasibility-chip-icon" data-icon={icon}>
           <StrokeIcon size={14}>
@@ -25,6 +26,6 @@ export function FeasibilityChip({ draft }: { draft: StudioDraft<LinesDraft> }) {
         </span>
       )}
       {chip}
-    </span>
+    </Chip>
   );
 }

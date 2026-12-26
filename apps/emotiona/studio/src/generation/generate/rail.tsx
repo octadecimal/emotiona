@@ -1,3 +1,4 @@
+import { Button } from "@slotbench/ui/button";
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { isCategoryAudible, unlockAudio } from "../../preferences/sound-engine";
@@ -282,9 +283,10 @@ export function RailBudgetForm({
 
       <div className="generation-rail-submit-row">
         {!source && (
-          <button
+          <Button
             type="button"
-            className="studio-preview-outline"
+            variant="secondary"
+            wrap
             aria-pressed={customMode}
             onClick={() => {
               if (!customMode) {
@@ -296,12 +298,13 @@ export function RailBudgetForm({
             }}
           >
             {customMode ? "Preset" : "Custom"}
-          </button>
+          </Button>
         )}
         {!slotStart && (
-          <button
+          <Button
             type="submit"
-            className="button button-secondary generation-rail-submit"
+            variant="secondary"
+            className="generation-rail-submit"
             data-tour={source ? undefined : "generate-start"}
             disabled={!canSubmit || busy || (payoutOnly && !payoutOnlyApproved)}
           >
@@ -313,16 +316,12 @@ export function RailBudgetForm({
                 ? "Start payout-only search"
                 : "Start search"}
             <span aria-hidden="true"> ▶</span>
-          </button>
+          </Button>
         )}
         {clear && (
-          <button
-            type="button"
-            className="studio-preview-outline"
-            onClick={clear}
-          >
+          <Button type="button" variant="secondary" wrap onClick={clear}>
             Close extension
-          </button>
+          </Button>
         )}
       </div>
     </form>

@@ -1,3 +1,11 @@
+import {
+  Panel,
+  PanelBody,
+  PanelHeader,
+  panelClassName,
+} from "@slotbench/ui/panel";
+import { chipClassName, Chip } from "@slotbench/ui/chip";
+import { Button } from "@slotbench/ui/button";
 import { memo, useMemo, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
 import { baseWager } from "../round-contract/composed";
@@ -252,7 +260,7 @@ export const Discovery = memo(function Discovery({
       };
 
   const runboxClasses = [
-    "ui-panel",
+    panelClassName(),
     "generation-runbox",
     reduced ? "generation-reduced" : "",
     isIdle ? "generation-idle-stage" : "",
@@ -308,10 +316,10 @@ export const Discovery = memo(function Discovery({
           className={runboxClasses}
           aria-label="Recorded discovery"
         >
-          <div className="ui-panel-header">
+          <PanelHeader>
             <div className="generation-panel-title-row">
               <h2 className="ui-heading">Payout buckets</h2>
-              {isReplaying && <span className="ui-chip">Replaying</span>}
+              {isReplaying && <Chip>Replaying</Chip>}
             </div>
             <span className="studio-preview-sr-only">
               {allFilled
@@ -330,10 +338,10 @@ export const Discovery = memo(function Discovery({
               ).toLocaleString()}{" "}
               kept
             </span>
-          </div>
+          </PanelHeader>
 
-          <div
-            className="generation-buckets ui-panel-body"
+          <PanelBody
+            className="generation-buckets"
             data-tour="generate-vessels"
             aria-label="Payout buckets"
             style={{ "--vessel-cols": vesselCols } as CSSProperties}
@@ -440,14 +448,16 @@ export const Discovery = memo(function Discovery({
                   </span>
                   <span
                     aria-hidden="true"
-                    className={"ui-chip" + (isSaturated ? " ui-chip-good" : "")}
+                    className={chipClassName({
+                      variant: isSaturated ? "good" : "neutral",
+                    })}
                   >
                     {status}
                   </span>
                 </button>
               );
             })}
-          </div>
+          </PanelBody>
 
           <Pages
             page={page}
@@ -459,7 +469,7 @@ export const Discovery = memo(function Discovery({
           />
         </section>
 
-        <div className="generation-phone-rows ui-panel">
+        <div className={panelClassName({ className: "generation-phone-rows" })}>
           {visibleGroups.slice(rowStart, rowStart + 2).map((item) => (
             <button
               type="button"
@@ -494,11 +504,11 @@ export const Discovery = memo(function Discovery({
             runKey={`${runId ?? "idle"}-${scrubReset}`}
             reduced={reduced}
           />
-          <section className="ui-panel generation-pool">
-            <div className="ui-panel-header">
+          <Panel className="generation-pool">
+            <PanelHeader>
               <h2 className="ui-heading">Retained pool</h2>
-            </div>
-            <div className="ui-panel-body">
+            </PanelHeader>
+            <PanelBody>
               <div>
                 <span>Retained</span>
                 <b>
@@ -526,20 +536,20 @@ export const Discovery = memo(function Discovery({
                 <span>Missing payouts</span>
                 <b>{displayReport?.missingKeys ?? "—"}</b>
               </div>
-            </div>
-          </section>
+            </PanelBody>
+          </Panel>
         </div>
-        <div className="ui-panel generation-playback">
+        <div className={panelClassName({ className: "generation-playback" })}>
           {vcrControls && <PlaybackControls vcr={vcrControls} />}
           {commandBar?.onEndSearch && (
-            <button
-              className="button button-secondary"
+            <Button
+              variant="secondary"
               type="button"
               disabled={commandBar.jobActionsDisabled}
               onClick={commandBar.onEndSearch}
             >
               End search
-            </button>
+            </Button>
           )}
 
           <div className="generation-scrubber-wrap">

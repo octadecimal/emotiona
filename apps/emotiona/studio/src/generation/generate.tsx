@@ -1,3 +1,4 @@
+import { Button } from "@slotbench/ui/button";
 import { createPortal } from "react-dom";
 import { TabPanel as SegmentedPanel } from "@slotbench/ui/tabs";
 import { GenerateHeader } from "./actions";
@@ -756,13 +757,13 @@ function GenerateWorkspace({
                   Start a search or select a saved result in Run to adjust
                   pattern weights while keeping exact payout math locked.
                 </p>
-                <button
+                <Button
                   type="button"
-                  className="button button-secondary"
+                  variant="secondary"
                   onClick={() => handleSelectRailMode("run")}
                 >
                   Open Search console
-                </button>
+                </Button>
               </div>
             )}
           </SegmentedPanel>

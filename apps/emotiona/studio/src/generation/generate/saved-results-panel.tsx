@@ -1,3 +1,6 @@
+import { panelClassName, PanelBody, PanelHeader } from "@slotbench/ui/panel";
+import { Button } from "@slotbench/ui/button";
+import { Chip } from "@slotbench/ui/chip";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { isUnseen } from "../../stage-kit/dismissal";
 import { reportUnseenKeep } from "../../stage-kit/report-keep";
@@ -225,14 +228,14 @@ export function SavedResultsPanel({
   return (
     <section
       ref={panel}
-      className="ui-panel generation-saved-panel"
+      className={panelClassName({ className: "generation-saved-panel" })}
       data-tour="generate-saved-results"
       aria-label="Saved results"
     >
-      <div className="ui-panel-header">
+      <PanelHeader>
         <h2 className="ui-heading">Saved results</h2>
-      </div>
-      <div className="ui-panel-body generation-saved-panel-body">
+      </PanelHeader>
+      <PanelBody className="generation-saved-panel-body">
         <p className="ui-label generation-saved-note">
           Results expire 24 hours after a search ends unless you keep them. Kept
           results still count toward your storage.
@@ -252,13 +255,13 @@ export function SavedResultsPanel({
           <div className="generation-saved-retry" role="alert">
             <span>Could not check saved results for this game.</span>
             {selection?.retryRecovery && (
-              <button
+              <Button
                 type="button"
-                className="button button-secondary"
+                variant="secondary"
                 onClick={selection.retryRecovery}
               >
                 Retry
-              </button>
+              </Button>
             )}
           </div>
         )}
@@ -286,17 +289,16 @@ export function SavedResultsPanel({
                       {isPending ? `Opening ${label}…` : label}
                     </span>
                     {row.badge && (
-                      <span
-                        className={`ui-chip${
-                          row.badge.tone === "good"
-                            ? " ui-chip-good"
-                            : row.badge.tone === "attention"
-                              ? " ui-chip-attention"
-                              : ""
-                        }`}
+                      <Chip
+                        variant={
+                          row.badge.tone === "good" ||
+                          row.badge.tone === "attention"
+                            ? row.badge.tone
+                            : "neutral"
+                        }
                       >
                         {row.badge.label}
-                      </span>
+                      </Chip>
                     )}
                   </button>
                   <RunKeep
@@ -363,7 +365,7 @@ export function SavedResultsPanel({
             {issue}
           </p>
         )}
-      </div>
+      </PanelBody>
     </section>
   );
 }

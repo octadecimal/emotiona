@@ -1,3 +1,4 @@
+import { Button } from "@slotbench/ui/button";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { multiplier } from "../model/live-mix-display";
 import {
@@ -242,20 +243,23 @@ export function PoolImpactContent({
             ? "Development only. A mandatory quota is incomplete."
             : "All required counts met. Replay and mathematical checks still pending."}
         </p>
-        <button
+        <Button
           type="button"
-          className="studio-preview-soft studio-preview-full"
+          wrap
+          className="studio-preview-full"
           onClick={onReviewShortfall}
         >
           Review search
-        </button>
-        <button
+        </Button>
+        <Button
           type="button"
-          className="studio-preview-outline studio-preview-full"
+          variant="secondary"
+          wrap
+          className="studio-preview-full"
           onClick={onCloseWeights}
         >
           Back to bucket inspector
-        </button>
+        </Button>
       </div>
     </div>
   );
@@ -614,25 +618,27 @@ function Pagination({
   return (
     pages > 1 && (
       <div className="studio-preview-actions generation-actions">
-        <button
+        <Button
           type="button"
-          className="studio-preview-outline"
+          variant="secondary"
+          wrap
           onClick={() => select(page - 1)}
           disabled={page === 0}
         >
           Previous
-        </button>
+        </Button>
         <span>
           {page + 1} / {pages}
         </span>
-        <button
+        <Button
           type="button"
-          className="studio-preview-outline"
+          variant="secondary"
+          wrap
           onClick={() => select(page + 1)}
           disabled={page + 1 >= pages}
         >
           Next
-        </button>
+        </Button>
       </div>
     )
   );
@@ -1006,9 +1012,10 @@ function PayoutWeights({
           {mix.error && <p role="alert">{mix.error}</p>}
 
           <div className="generation-wbuttons">
-            <button
+            <Button
               type="button"
-              className="studio-preview-outline"
+              variant="secondary"
+              wrap
               disabled={
                 busy ||
                 bucket.patterns.length <= 1 ||
@@ -1017,10 +1024,11 @@ function PayoutWeights({
               onClick={balancePatterns}
             >
               Balance
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
-              className="studio-preview-outline"
+              variant="secondary"
+              wrap
               disabled={busy || !Object.keys(draft).length}
               onClick={() => {
                 setDraft({});
@@ -1028,17 +1036,18 @@ function PayoutWeights({
               }}
             >
               Reset to automatic
-            </button>
+            </Button>
           </div>
 
-          <button
+          <Button
             type="button"
-            className="button button-secondary studio-preview-full"
+            variant="secondary"
+            className="studio-preview-full"
             disabled={busy || !dirty || !!mix.error}
             onClick={() => void save()}
           >
             {busy ? "Saving…" : "Save as new result"}
-          </button>
+          </Button>
           <small className="generation-wmsg">
             {dirty
               ? "Unsaved mix"
@@ -1048,9 +1057,11 @@ function PayoutWeights({
             · {shareFormat.format(allocatedPoints / 100)}% allocated
           </small>
 
-          <button
+          <Button
             type="button"
-            className="studio-preview-outline studio-preview-full"
+            variant="secondary"
+            wrap
+            className="studio-preview-full"
             aria-expanded={compare && !dirty}
             disabled={busy || dirty}
             onClick={() => setCompare((open) => !open)}
@@ -1058,7 +1069,7 @@ function PayoutWeights({
             {compare && !dirty
               ? "Hide natural comparison"
               : "Compare with natural rounds"}
-          </button>
+          </Button>
 
           {compare && !dirty && (
             <DiversityPanel

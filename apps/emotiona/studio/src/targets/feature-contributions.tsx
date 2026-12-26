@@ -1,3 +1,6 @@
+import { Panel, panelClassName } from "@slotbench/ui/panel";
+import { Chip } from "@slotbench/ui/chip";
+import { Button } from "@slotbench/ui/button";
 import { useId } from "react";
 import {
   resolveActiveTargets,
@@ -198,7 +201,9 @@ export function FeatureContributions({
   return (
     <>
       <dl
-        className="ui-panel studio-payout-vitals studio-feature-vitals"
+        className={panelClassName({
+          className: "studio-payout-vitals studio-feature-vitals",
+        })}
         aria-label="Feature contribution totals"
       >
         {[
@@ -244,8 +249,8 @@ export function FeatureContributions({
           </div>
         ))}
       </dl>
-      <section
-        className="ui-panel studio-feature-panel"
+      <Panel
+        className="studio-feature-panel"
         aria-labelledby={title}
         data-tour="targets-features-card"
       >
@@ -254,12 +259,12 @@ export function FeatureContributions({
             Feature contributions
           </h2>
           {total && !over && !orphan && (
-            <span className="ui-chip studio-payout-status">
+            <Chip className="studio-payout-status">
               <StrokeIcon size={14}>
                 <path d="M5 12.5l4.5 4.5L19 7.5" />
               </StrokeIcon>
               Adds up to {formatPercent(total)}
-            </span>
+            </Chip>
           )}
         </div>
         {over && (
@@ -276,23 +281,23 @@ export function FeatureContributions({
               target, or clear it here.
             </p>
             {canAddFeature && (
-              <button
+              <Button
                 type="button"
-                className="button button-secondary"
+                variant="secondary"
                 disabled={disabled}
                 onClick={onAddFeature}
               >
                 Add a feature
-              </button>
+              </Button>
             )}
-            <button
+            <Button
               type="button"
-              className="button button-secondary"
+              variant="secondary"
               disabled={disabled}
               onClick={onClearFeature}
             >
               Clear feature target
-            </button>
+            </Button>
           </div>
         )}
         <div className="studio-payout-bars">
@@ -389,9 +394,9 @@ export function FeatureContributions({
             ))}
           </ul>
         )}
-      </section>
+      </Panel>
       {noFeatures && !summary.targeted && (
-        <section className="ui-panel studio-feature-empty">
+        <Panel className="studio-feature-empty">
           <div className="studio-feature-empty-icon">
             <StrokeIcon size={20}>
               <path d="M12 3v18M3 12h18M6 6l12 12M18 6 6 18" />
@@ -403,15 +408,11 @@ export function FeatureContributions({
             or Hold &amp; Spin to share the return between modes.
           </p>
           {canAddFeature && (
-            <button
-              type="button"
-              className="button button-secondary"
-              onClick={onAddFeature}
-            >
+            <Button type="button" variant="secondary" onClick={onAddFeature}>
               Add a feature
-            </button>
+            </Button>
           )}
-        </section>
+        </Panel>
       )}
     </>
   );
