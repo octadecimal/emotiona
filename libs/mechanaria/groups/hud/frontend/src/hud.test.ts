@@ -354,6 +354,24 @@ describe.each([
     expect(failures).toEqual([]);
   });
 
+  it("ends the same after a skip at each step", async () => {
+    for (let step = 0; step < round.events.length; step += 1) {
+      const hud = open();
+      hud.press(buttons.spinButton);
+      hud.engine.present(hud.answer(round));
+      await hud.advance(10);
+      hud.engine.jumpTo(step);
+      hud.press(buttons.spinButton);
+      await hud.advance(0);
+      expect(hud.read("lifecycle")).toBe("idle");
+      expect(hud.read("shown.win")).toBe(hud.read("settled.win"));
+      expect(hud.shown("balance", "value")).toBe("$54.00");
+      expect(hud.on()).toEqual(["spinButton", "moreBet"]);
+      expect(hud.bets).toEqual(["100"]);
+      expect(hud.failures).toEqual([]);
+    }
+  });
+
   it("ends the same after a jump to each step, and a press under way is dropped", async () => {
     for (let step = 0; step <= round.events.length; step += 1) {
       const hud = open();
