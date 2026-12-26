@@ -22,6 +22,20 @@ env:
   EARCUT: 3.3.0
 
 jobs:
+  tools:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - run: shellcheck scripts/scenaria-import/*.sh
+      - run: node --test scripts/scenaria-import/*.test.mjs
+
   # The old side, built twice from nothing. Each job uses the old repository's own packaging.
   old:
     strategy:
@@ -193,7 +207,6 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: ${{ runner.temp }}/records
-      - run: node --test scripts/scenaria-import/*.test.mjs
       - name: Two old builds are the same
         run: node scripts/scenaria-import/compare.mjs "$RUNNER_TEMP/records/old-a/record.json" "$RUNNER_TEMP/records/old-b/record.json"
       - name: The build with three faults fails with exactly these
@@ -245,7 +258,6 @@ jobs:
         with:
           path: ${{ runner.temp }}/records
       - run: |
-          shellcheck tool/scripts/scenaria-import/*.sh
           cp tool/scripts/scenaria-import/trial-runbook.md move/apps/scenaria/hosted/release/switch-to-slotbench.md
           bash tool/scripts/scenaria-import/rehearse-switch.sh \
             scenaria "$RUNNER_TEMP/records/old-a/scenaria-dev.zip" move "$RUNNER_TEMP/records/new/scenaria-dev.zip"

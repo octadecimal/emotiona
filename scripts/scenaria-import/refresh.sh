@@ -39,6 +39,7 @@ END
 }
 load() {
   [[ -f $state ]] || fail 'No refresh is under way.'
+  local on=
   # shellcheck source=/dev/null
   source "$state"
   [[ $on == "$branch" ]] || fail "The refresh that is under way is on $on."
