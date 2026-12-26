@@ -65,6 +65,16 @@ const sharedPartClasses = {
             }
             for (const reference of variable.references) {
               if (reference.isWrite()) check(reference.writeExpr);
+              const member = reference.identifier.parent;
+              if (
+                member.type === "MemberExpression" &&
+                !member.computed &&
+                member.property.name === "push" &&
+                member.parent.type === "CallExpression" &&
+                member.parent.callee === member
+              ) {
+                member.parent.arguments.forEach(check);
+              }
             }
             break;
           }
@@ -77,6 +87,11 @@ const sharedPartClasses = {
         check(node.alternate);
         return;
       }
+      if (node.type === "LogicalExpression" && node.operator === "&&") {
+        check(node.right);
+        return;
+      }
+      if (node.type === "BinaryExpression" && node.operator !== "+") return;
       if (node.type === "CallExpression") {
         for (const argument of node.arguments) check(argument);
         if (node.callee.type === "MemberExpression") check(node.callee.object);
@@ -90,6 +105,9 @@ const sharedPartClasses = {
     }
     return {
       "JSXAttribute[name.name='className']"(node) {
+        check(node.value);
+      },
+      "Property[key.name='className'], Property[key.value='className']"(node) {
         check(node.value);
       },
     };

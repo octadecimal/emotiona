@@ -19,8 +19,10 @@ it("directs JSX class lists to the shared parts and allows Studio's classes", ()
           '<section className={\`layout ${"ui-panel"}\`} />',
           '<button className={busy ? "button-secondary" : "layout"} />',
           'const classes = ["layout", "ui-menu"]; <div className={classes.join(" ")} />;',
+          'const classes = ["layout"]; classes.push("ui-field"); <div className={classes.join(" ")} />;',
           '<div className="ui-heading account-row-button ui-panel-note" />',
           '<Button className={buttonClassName({ className: "account-row-button" })} />',
+          '<div className={kind === "button" && "account-row-button"} />',
           '<button title="button" />',
         ];
         console.log(JSON.stringify(samples.map((code) =>
@@ -50,6 +52,10 @@ it("directs JSX class lists to the shared parts and allows Studio's classes", ()
     [
       'Use the @slotbench/ui/menu part or its class function in place of "ui-menu".',
     ],
+    [
+      'Use the @slotbench/ui/field part or its class function in place of "ui-field".',
+    ],
+    [],
     [],
     [],
     [],
