@@ -14,7 +14,9 @@ concurrency:
 
 env:
   # The commit of octadecimal/scenaria to record.
-  SOURCE: 2d57895265dc728e9454e96762e962e64aec6fc3
+  SOURCE: 461ce0734796fb5f2b45057f586b4447c4ae1ee9
+  # The branch of the move, which holds the import of that commit.
+  MOVE: scenaria-move-2
 
 jobs:
   # The old side, built twice from nothing. Each job uses the old repository's own packaging.
@@ -82,10 +84,11 @@ jobs:
           path: |
             ${{ runner.temp }}/record.json
             ${{ runner.temp }}/broken.json
+            ${{ runner.temp }}/scenaria-dev.zip
             ${{ runner.temp }}/editor
           if-no-files-found: error
 
-  # The import of the same commit with the smallest hand edits, packaged with pnpm's flat install.
+  # The move, built and packaged by its own scripts.
   new:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -93,7 +96,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          path: tool
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.MOVE }}
+          path: move
           fetch-depth: 0
+          persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: octadecimal/scenaria
@@ -102,61 +111,56 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version-file: .nvmrc
+          node-version-file: move/.nvmrc
           package-manager-cache: false
       - run: npm install --global corepack@0.35.0
-      - name: Import twice and compare the trees
+      - name: The first commit of the move is exactly what the script makes, twice
+        working-directory: move
         run: |
           git config user.name import && git config user.email import@invalid
+          first=$(git log --first-parent --format=%H --grep='^Files from octadecimal/scenaria at commit$' HEAD)
+          [[ $first =~ ^[0-9a-f]{40}$ ]]
           for out in one two; do
-            node scripts/scenaria-import/import.mjs --source scenaria --commit "$SOURCE" --onto HEAD --out "$out" | tee "$RUNNER_TEMP/$out.json"
+            node ../tool/scripts/scenaria-import/import.mjs --source ../scenaria --commit "$SOURCE" --onto "$first^" --out "$out" > "$RUNNER_TEMP/$out.json"
+            [[ $(git rev-parse "$out^{tree}") == $(git rev-parse "$first^{tree}") ]]
           done
           cmp "$RUNNER_TEMP/one.json" "$RUNNER_TEMP/two.json"
-          cp -r scripts/scenaria-import "$RUNNER_TEMP/tool"
-          mv scenaria "$RUNNER_TEMP/scenaria"
-          git switch --quiet one
-      - name: Make the smallest hand edits and add the packages to the lockfile
-        run: |
-          node "$RUNNER_TEMP/tool/trial-edits.mjs" "$RUNNER_TEMP/scenaria"
-          npm run upshot -- plans check
-          bash "$RUNNER_TEMP/tool/workspace.sh" "$RUNNER_TEMP/scenaria"
-          corepack pnpm install --frozen-lockfile --filter ./apps/scenaria --filter ./libs/scenaria
-      - run: npx playwright install --with-deps chromium --only-shell
-        working-directory: apps/scenaria
-      - run: npm run typecheck
-        working-directory: apps/scenaria
-      - run: npm run build
-        working-directory: apps/scenaria
-      - name: List the browser tests
-        working-directory: apps/scenaria
-        run: npx playwright test --list --reporter=json > "$RUNNER_TEMP/browser.json"
-      - name: Package with pnpm, unpack with the receiver and smoke-test
-        working-directory: apps/scenaria
-        run: |
-          mkdir -p dist/node/apps/hosted/dev dist/node/apps/worker
-          echo "import '../../../apps/scenaria/hosted/dev/server.js';" > dist/node/apps/hosted/dev/server.js
-          echo "import '../../apps/scenaria/worker/server.js';" > dist/node/apps/worker/server.js
-          python3 -B "$RUNNER_TEMP/tool/package_flat.py" ../.. hosted/release "$RUNNER_TEMP/flat"
-      # Some tests read files that only Slice 2 brings, such as the deploy job.
+          node ../tool/scripts/scenaria-import/check.mjs HEAD
+      - run: corepack pnpm install --frozen-lockfile --filter ./apps/scenaria --filter ./libs/scenaria
+        working-directory: move
+      - run: corepack pnpm exec playwright install --with-deps chromium --only-shell
+        working-directory: move/apps/scenaria
       - name: Run the unit tests and keep their names
-        id: unit
-        continue-on-error: true
-        working-directory: apps/scenaria
-        run: >-
-          node --test --test-reporter=spec --test-reporter-destination=stdout
-          --test-reporter="$RUNNER_TEMP/tool/test-names.mjs" --test-reporter-destination="$RUNNER_TEMP/unit.json"
-          "**/*.test.{ts,mjs}" "../../libs/scenaria/**/*.test.ts"
+        working-directory: move/apps/scenaria
+        run: |
+          # The move's own command, with the reporters where Node reads them.
+          reporters="--test-reporter=spec --test-reporter-destination=stdout --test-reporter=$GITHUB_WORKSPACE/tool/scripts/scenaria-import/test-names.mjs --test-reporter-destination=$RUNNER_TEMP/unit.json"
+          command=$(node -p 'JSON.parse(fs.readFileSync("package.json")).scripts.test')
+          [[ $command == 'node --test '* ]]
+          bash -c "node --test $reporters ${command#node --test }"
+      - run: npm run build
+        working-directory: move/apps/scenaria
+      - name: List the browser tests
+        working-directory: move/apps/scenaria
+        run: corepack pnpm exec playwright test --list --reporter=json > "$RUNNER_TEMP/browser.json"
+      - name: Package as the move does
+        working-directory: move/apps/scenaria
+        run: |
+          env GITHUB_SHA="$(git rev-parse HEAD)" python3 -B hosted/release/package_release.py
+          python3 -B "$GITHUB_WORKSPACE/tool/scripts/scenaria-import/unpack.py" \
+            hosted/release "$RUNNER_TEMP/scenaria-dev.zip" "$RUNNER_TEMP/release"
       - name: Record the build
         run: |
-          node "$RUNNER_TEMP/tool/record.mjs" --root . --release "$RUNNER_TEMP/flat/release" \
+          node tool/scripts/scenaria-import/record.mjs --root move --release "$RUNNER_TEMP/release" \
             --unit "$RUNNER_TEMP/unit.json" --browser "$RUNNER_TEMP/browser.json" \
             --commit "$SOURCE" --out "$RUNNER_TEMP/record.json"
-          mv apps/scenaria/dist/harness "$RUNNER_TEMP/editor"
+          mv move/apps/scenaria/dist/harness "$RUNNER_TEMP/editor"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: new
           path: |
             ${{ runner.temp }}/record.json
+            ${{ runner.temp }}/scenaria-dev.zip
             ${{ runner.temp }}/editor
           if-no-files-found: error
 
@@ -188,5 +192,38 @@ jobs:
           grep -qx 'server: changed: apps/api/http.js' "$RUNNER_TEMP/broken.txt"
           grep -q '^migrations: changed: ' "$RUNNER_TEMP/broken.txt"
           grep -q '^3 unexplained, ' "$RUNNER_TEMP/broken.txt"
-      - name: List how the imported build differs
-        run: node scripts/scenaria-import/compare.mjs "$RUNNER_TEMP/records/old-a/record.json" "$RUNNER_TEMP/records/new/record.json" || true
+      - name: The move differs only where a reason is written down
+        run: node scripts/scenaria-import/compare.mjs "$RUNNER_TEMP/records/old-a/record.json" "$RUNNER_TEMP/records/new/record.json" scripts/scenaria-import/explained.json
+
+  # The switch and each way back, with both archives on one disposable server.
+  rehearse:
+    needs: [old, new]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          path: tool
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.MOVE }}
+          path: move
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: octadecimal/scenaria
+          ref: ${{ env.SOURCE }}
+          path: scenaria
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: move/.nvmrc
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: ${{ runner.temp }}/records
+      - run: |
+          shellcheck tool/scripts/scenaria-import/*.sh
+          bash tool/scripts/scenaria-import/rehearse-switch.sh \
+            scenaria "$RUNNER_TEMP/records/old-a/scenaria-dev.zip" move "$RUNNER_TEMP/records/new/scenaria-dev.zip"

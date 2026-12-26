@@ -19,7 +19,7 @@ const bodies = git(['cat-file', '--batch'], texts.map(entry => `${entry.blob}\n`
 
 const kinds = path => path.endsWith('.md') ? [/\]\(<?([^)\s:#<>][^)\s:<>]*)[)\s>]/g]
   : path.endsWith('.css') ? [/(?:@import\s*|url\(\s*)['"]?(\.[^'")]+)['"]?/g]
-  : path.endsWith('.sh') ? []
+  : /\.(sh|py)$/.test(path) ? []
   : [/(?:from|import)\s*\(?\s*['"](\.\.?\/[^'"]+)['"]/g, /new URL\(\s*['"](\.\.?\/[^'"]+)['"]/g, /(?:src|href)="(\.\.?\/[^"]+)"/g];
 let count = 0;
 const broken = [];

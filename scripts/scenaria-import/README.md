@@ -22,11 +22,16 @@ It stops when:
 
 ## Bring the move up to date
 
-Import the newer commit with `--since`, then put the hand edits on top of it:
+In the move's worktree, with everything committed:
 
 ```sh
-git rebase --onto <new import> <old import> <the move's branch>
+git fetch origin
+bash <this folder>/refresh.sh <Scenaria clone> <commit>
 ```
+
+[`refresh.sh`](refresh.sh) imports the commit on the newest `main`, puts the hand edits on top of it, and makes the lockfile again as the last commit. It stops when a file that is merged by hand has changed. Carry the change over, then run it again with `--confirm <file>`. After a conflict in a hand edit, finish the rebase and run [`lockfile.sh`](lockfile.sh), which also checks that no other product's entry in the lockfile changed. The old branch stays as `<branch>-before`.
+
+Then set `SOURCE` in [the workflow](../../.github/workflows/scenaria-import.yml) to the commit, push the move, and push this branch after it.
 
 ## Carry over a branch
 
@@ -57,15 +62,13 @@ It checks that the carried branch changes the same paths with the same modes and
 
 [`compare.mjs`](compare.mjs) lists each difference between two records and fails on any, unless a file of reasons explains it. Nothing explains a changed fingerprint. A record whose name ends in `.md` is a document that holds the same JSON.
 
-[The workflow](../../.github/workflows/scenaria-import.yml) shows each command. On every push to this branch it builds the old commit twice, builds the import with the smallest hand edits, packages that with pnpm's flat install, and compares.
+[The workflow](../../.github/workflows/scenaria-import.yml) shows each command. On every push to this branch it builds the old commit twice, builds and packages the branch of the move with its own scripts, and compares. Each difference needs its reason in [`explained.json`](explained.json). It also checks that the move's first commit is exactly what the script makes.
+
+Its last job, [`rehearse-switch.sh`](rehearse-switch.sh), installs the old release on a disposable server, runs the commands of the owner's runbook, and goes through the switch, a release that does not start, and each way back.
 
 ## List unmerged work
 
 `inventory.mjs <Scenaria clone>` prints names and counts. `--details` adds paths, so keep that output private. It stops when the clone has not fetched the newest branches. `ci-times.mjs` records how long the old checks take.
-
-## Trial only
-
-`trial-edits.mjs`, `workspace.sh`, `seed-lockfile.mjs` and `package_flat.py` stand in for hand edits that the move itself makes.
 
 ## Tests
 
