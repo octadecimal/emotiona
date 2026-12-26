@@ -8,7 +8,7 @@ import type { ChatState } from "../contract";
 import type { ChatAccount } from "./account";
 import type { ConversationScope } from "./open-game";
 import { ChatIcon } from "./icons";
-import type { ChatSession } from "./session";
+import type { Conversation } from "./session";
 import "./ask-button.css";
 
 export type FocusTarget = "input" | "collapse";
@@ -55,7 +55,7 @@ export function useWindowMatches(query: string): boolean {
   );
 }
 
-export function createChatSurface() {
+export function createChatSurface(home = false) {
   const open = signal(false);
   const expanded = signal(false);
   /** Counts requests, so the same target can be focused again. */
@@ -63,8 +63,9 @@ export function createChatSurface() {
     to: "input",
     n: 0,
   });
-  const pinned = signal(readPinned());
+  const pinned = signal(!home && readPinned());
   return {
+    home,
     open,
     expanded,
     focus,
@@ -87,7 +88,7 @@ export function createChatSurface() {
     text: signal(""),
     button: { current: null } as RefObject<HTMLButtonElement | null>,
     name: "",
-    session: undefined as ChatSession | undefined,
+    session: undefined as Conversation | undefined,
     conversationScope: signal<ConversationScope | null>(null),
     kept: signal<{ used: number; lastId: number } | undefined>(undefined),
     cleared: signal(false),
@@ -162,13 +163,24 @@ export function useChatSources(enabled: boolean) {
   useEffect(() => {
     if (!enabled) return;
     const abort = new AbortController();
-    // Loaded apart, so the contract's schemas stay out of Studio's first load.
-    void import("./client")
-      .then(({ fetchChatState }) => fetchChatState(abort.signal))
-      .then((state) => {
-        if (!abort.signal.aborted && state?.offered) setSources(state.sources);
-      })
-      .catch(() => {});
+    void (async () => {
+      const response = await fetch("/api/studio/chat", {
+        signal: abort.signal,
+      });
+      if (!response.ok) return;
+      const value: unknown = await response.json();
+      if (
+        abort.signal.aborted ||
+        typeof value !== "object" ||
+        value === null ||
+        !("offered" in value) ||
+        value.offered !== true
+      )
+        return;
+      const { readState } = await import("../validate");
+      const state = readState(value);
+      if (!abort.signal.aborted && state?.offered) setSources(state.sources);
+    })().catch(() => {});
     return () => abort.abort();
   }, [enabled]);
   return enabled ? sources : null;

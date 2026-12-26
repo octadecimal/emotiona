@@ -371,7 +371,8 @@ export function StudioShell<Draft>({
 
   // The chat is offered to a signed-in account, outside the live tour's sandbox.
   const [chat] = useState(createChatSurface);
-  const conversationScope = use(GameOpenerContext)?.conversation ?? null;
+  const opener = use(GameOpenerContext);
+  const conversationScope = opener?.conversation ?? null;
   useLayoutEffect(() => {
     const before = chat.conversationScope.get();
     chat.conversationScope.set(conversationScope);
@@ -394,7 +395,14 @@ export function StudioShell<Draft>({
     chat.name = source.name;
   }, [chat, source.name]);
   const chatOffered = chatSources !== null;
-  const restoreChat = useEffectEvent(() => chat.restore(phone));
+  const initialChat = opener?.initialChat;
+  const restoreChat = useEffectEvent(() => {
+    if (!initialChat?.entries.get().length) return chat.restore(phone);
+    if (phone) {
+      chat.show(true);
+      chat.expanded.set(true);
+    } else chat.pin(true);
+  });
   useEffect(() => {
     if (chatOffered) restoreChat();
   }, [chatOffered]);

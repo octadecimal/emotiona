@@ -4,22 +4,22 @@
 import { useStudioValue } from "../../model/draft";
 import type { ChatAccount } from "./account";
 import { Head, SendAgain } from "./cards";
-import type { CardProps } from "./cards";
 import { useNeedsConnection } from "./connect-panel";
 import * as copy from "./copy";
 import { failureWords, nextSteps } from "./failure";
 import type { Failure, NextStep } from "./failure";
-import type { ChatSession } from "./session";
+import type { Conversation } from "./session";
 
 export function FailureCard({
   failure,
   words,
   session,
   account,
-}: Pick<CardProps, "session"> & {
+}: {
   failure: Failure;
   words: string;
   account: ChatAccount;
+  session: Conversation;
 }) {
   // What was chosen since decides what is offered.
   useStudioValue(account.settings);
@@ -55,7 +55,7 @@ function Step({
 }: {
   step: NextStep;
   account: ChatAccount;
-  session: ChatSession;
+  session: Conversation;
   words: string;
 }) {
   if (step === "send-again")

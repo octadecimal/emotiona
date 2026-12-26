@@ -19,13 +19,10 @@ import type {
   Reply,
   RetryReason,
 } from "../contract";
-import { buildRequest } from "../describe-game";
-import { buildNewGame } from "../new-game";
 import type { BuiltGame } from "../new-game";
-import { postChat } from "../panel/client";
 import { failures, notUnderstood } from "../panel/copy";
 import { createChatSession } from "../panel/session";
-import type { ChatSession } from "../panel/session";
+import type { Conversation } from "../panel/session";
 import { readReply, readRequest, readResponse } from "../validate";
 import list from "./cases.json";
 import { judge } from "./judge";
@@ -204,7 +201,10 @@ const builtOutcome = (made: BuiltGame): Outcome => ({
 });
 
 /** What the conversation's last card says Studio did. */
-function outcomeOf(session: ChatSession, taken: Accepted | undefined): Outcome {
+function outcomeOf(
+  session: Conversation,
+  taken: Accepted | undefined,
+): Outcome {
   const entry = session.entries.get().at(-1);
   if (!entry || entry.kind === "user" || entry.kind === "replaced")
     return { outcome: "failed", says: "" };
@@ -218,7 +218,9 @@ function outcomeOf(session: ChatSession, taken: Accepted | undefined): Outcome {
       awards: entry.rows.map(({ name, after }) => `${name} → ${after}`),
     };
   if (entry.kind === "info")
-    return { outcome: "nothing", says: entry.text, kind: taken?.reply.kind };
+    return !session.draft && entry.starter
+      ? { outcome: "refused", template: entry.starter.id }
+      : { outcome: "nothing", says: entry.text, kind: taken?.reply.kind };
   if (entry.kind === "answer")
     return {
       outcome: "answer",
@@ -232,6 +234,7 @@ function outcomeOf(session: ChatSession, taken: Accepted | undefined): Outcome {
       stage: entry.stage,
       budget: entry.budget,
     };
+  if (!session.draft) return { outcome: "failed", says: "" };
   const draft = session.draft.revision.get().value;
   const named = (symbolIds: ReadonlyMap<string, string>) => (ref: string) =>
     draft.symbols.find(({ id }) => id === symbolIds.get(ref))?.name ?? ref;
@@ -273,29 +276,6 @@ function failureOf(sent: readonly Sent[]) {
   return accepted(sent.slice(-1)) ? undefined : notUnderstood;
 }
 
-/**
- * A message with no game open. Studio has no screen for this yet, so its one
- * retry is asked for here, with Studio's own request and reply checks.
- */
-async function withoutGame(message: string): Promise<void> {
-  let retry: RetryReason | null = null;
-  for (;;) {
-    const built = buildRequest({
-      message,
-      history: [],
-      open: null,
-      source: null,
-      retry,
-    });
-    if (!built.ok) return;
-    const response = await postChat(built.body, new AbortController().signal);
-    if (response?.status !== "reply" || retry) return;
-    const read = readReply(response.reply, null);
-    if (read.ok) return;
-    retry = read.problem;
-  }
-}
-
 interface Handled {
   readonly actual: Outcome;
   /** Why Studio could not do what the reply asks. */
@@ -306,47 +286,28 @@ async function handle(
   item: EvaluationCase,
   sent: readonly Sent[],
 ): Promise<Handled> {
-  if (item.game === null) {
-    await withoutGame(item.message);
-    const failure = failureOf(sent);
-    if (failure !== undefined)
-      return { actual: { outcome: "failed", says: failure } };
-    const reply = accepted(sent)?.reply;
-    if (reply?.kind !== "new-game")
-      return {
-        actual: {
-          outcome: "nothing",
-          says: wordsOf(reply),
-          kind: reply?.kind,
-        },
-      };
-    const made = await buildNewGame(reply);
-    if (made.kind === "draft") return { actual: builtOutcome(made) };
-    if (made.kind === "refused")
-      return {
-        actual: { outcome: "refused", template: made.template.id },
-        refusal: made.reason,
-      };
-    return {
-      actual: { outcome: "failed", says: made.message },
-      refusal: made.message,
-    };
-  }
-  const draft = createStudioDraft(
-    draftFor(item.game),
-    decodeLinesDraft,
-    "base",
-  );
-  const session = createChatSession(draft, () => item.game?.name ?? "Orchard");
+  const session =
+    item.game === null
+      ? createChatSession(null, () => "")
+      : createChatSession(
+          createStudioDraft(draftFor(item.game), decodeLinesDraft, "base"),
+          () => item.game?.name ?? "Orchard",
+        );
   try {
     await session.send(item.message);
     const failure = failureOf(sent);
     if (failure !== undefined)
       return { actual: { outcome: "failed", says: failure } };
     const actual = outcomeOf(session, accepted(sent));
+    const entry = session.entries.get().at(-1);
     return {
       actual,
-      refusal: actual.outcome === "nothing" ? actual.says : undefined,
+      refusal:
+        actual.outcome === "nothing"
+          ? actual.says
+          : actual.outcome === "refused" && entry?.kind === "info"
+            ? entry.text
+            : undefined,
     };
   } finally {
     session.dispose();

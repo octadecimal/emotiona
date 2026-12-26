@@ -57,8 +57,31 @@
   );
 }
 
+.studio-chat-bar.is-home {
+  position: fixed;
+  bottom: 20px;
+}
+
+.studio-chat-phone.is-home {
+  bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+}
+
+.studio-preview.studio-chat-sheet.is-home {
+  height: calc((100dvh - 64px) * 0.86);
+  max-height: calc(100dvh - 12px);
+}
+
+.studio-preview.studio-chat-sheet.is-home.is-connect {
+  height: calc((100dvh - 64px) * 0.56);
+}
+
 .studio-chat-scrim {
   background: var(--color-scrim);
+}
+
+.studio-chat-scrim.is-home {
+  inset-block-start: 64px;
+  backdrop-filter: none;
 }
 
 .studio-preview.studio-chat-sheet {

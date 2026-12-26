@@ -131,7 +131,7 @@ function send(
   response.end(JSON.stringify(body));
 }
 
-function replyTo(message: string): string {
+export function replyTo(message: string): string {
   const found = recorded.messages.find((entry) => entry.message === message);
   const reply = found ? found.reply : recorded.fallback;
   return typeof reply === "string" ? reply : JSON.stringify(reply);

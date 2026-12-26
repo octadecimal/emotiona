@@ -41,7 +41,14 @@ import type { Answer, Subject } from "./answer";
 import { postChat } from "./client";
 import * as copy from "./copy";
 import type { Failure } from "./failure";
-import { newGameName, newGameSummary, replacedLines } from "./new-game-view";
+import {
+  featureNames,
+  newGameFigures,
+  newGameName,
+  newGameSummary,
+  readCreationTarget,
+  replacedLines,
+} from "./new-game-view";
 import {
   describeProposal,
   proposalDisplay,
@@ -127,8 +134,22 @@ export type NewGameEntry = {
       readonly game: BuiltGame;
       readonly recipe?: NewGameReply;
     }
-  | { readonly status: "created" | "replaced" | "discarded" }
+  | {
+      readonly status: "created" | "created-on-home" | "replaced" | "discarded";
+    }
 );
+
+/** The draft and next step at the moment it was created from Home. */
+export interface CreatedGameEntry {
+  readonly kind: "created-game";
+  readonly id: number;
+  readonly name: string;
+  readonly figures: readonly Figure[];
+  readonly estimate: boolean;
+  readonly targetRtp: string | null;
+  readonly features: readonly string[];
+  readonly summary: string;
+}
 
 /** The open game was replaced by a described one, as one undo step. */
 export interface ReplacedEntry {
@@ -233,6 +254,7 @@ export type Entry = (
   | NoteEntry
   | ProposalEntry
   | NewGameEntry
+  | CreatedGameEntry
   | ReplacedEntry
   | InfoEntry
   | AnswerEntry
@@ -361,14 +383,17 @@ function buildChoices(
 export const choiceStale = (card: ChoiceEntry, draft: LinesDraft) =>
   draftFingerprint(draft) !== card.base;
 
-export function createChatSession(
-  draft: StudioDraft<LinesDraft>,
+type OpenDraft = StudioDraft<LinesDraft> | null;
+
+export function createChatSession<Draft extends OpenDraft>(
+  open: Draft,
   gameName: () => string,
   /** How a message goes now. Null leaves it to the service. */
   route: () => Route | null = () => null,
   /** Told which of OpenRouter's models gave each reply. */
   answeredBy: (model: string | null) => void = () => {},
 ) {
+  const draft: OpenDraft = open;
   const entries = signal<readonly Entry[]>([]);
   const busy = signal<Waiting | null>(null);
   const changes = signal(0);
@@ -380,13 +405,12 @@ export function createChatSession(
   let priorCost = 0;
   let running: Running | undefined;
 
-  const preview = previewOf(draft);
-  const highlight = highlightOf(draft);
-  const changed = changedOf(draft);
+  const preview = draft && previewOf(draft);
+  const highlight = draft && highlightOf(draft);
   /** Recalculations on their way, given up with the conversation. */
   let recalculating = new AbortController();
 
-  draft.history.subscribe(() => {
+  draft?.history.subscribe(() => {
     const revision = draft.revision.get();
     const { position } = draft.history.get();
     const gone = (point: UndoPoint) =>
@@ -411,9 +435,9 @@ export function createChatSession(
 
   // A preview of a proposal the game has moved past shows nothing until it is
   // recalculated.
-  draft.revision.subscribe(() => {
-    highlight.set(null);
-    const shown = preview.get();
+  draft?.revision.subscribe(() => {
+    highlight?.set(null);
+    const shown = preview?.get();
     if (shown) show(shown.id);
   });
 
@@ -461,11 +485,12 @@ export function createChatSession(
   }
 
   function endPreview(id?: number) {
-    if (id === undefined || preview.get()?.id === id) preview.set(null);
+    if (id === undefined || preview?.get()?.id === id) preview?.set(null);
   }
 
   /** Publishes the preview of a waiting proposal, as the game now stands. */
   function show(id: number) {
+    if (!draft || !preview) return;
     const card = waiting(id);
     if (!card) return endPreview(id);
     const { proposal } = card;
@@ -489,7 +514,11 @@ export function createChatSession(
   }
 
   /** Where an edit just made sits in the undo history. */
-  function step(label: string, next: LinesDraft): UndoPoint {
+  function step(
+    draft: StudioDraft<LinesDraft>,
+    label: string,
+    next: LinesDraft,
+  ): UndoPoint {
     draft.finishEdit();
     const before = draft.revision.get();
     draft.edit(label, () => next);
@@ -504,12 +533,12 @@ export function createChatSession(
   function apply(id: number) {
     const card = waiting(id);
     // Applying over an unapplied inspector edit would lose it.
-    if (!card || draft.pending.get()) return;
+    if (!draft || !card || draft.pending.get()) return;
     draft.finishEdit();
     const { proposal } = card;
     if (isOutOfDate(proposal, draft.revision.get().value)) return;
-    const applied = step(proposal.label, proposal.candidate);
-    changed.set({
+    const applied = step(draft, proposal.label, proposal.candidate);
+    changedOf(draft).set({
       revision: applied.applied.id,
       awards: new Set(
         proposal.awards.map(({ modeId, symbolId, count }) =>
@@ -533,9 +562,9 @@ export function createChatSession(
   function replaceGame(id: number) {
     const card = waitingGame(id);
     // Replacing the game under an unapplied inspector edit would lose it.
-    if (!card || draft.pending.get()) return;
+    if (!draft || !card || draft.pending.get()) return;
     const { game } = card;
-    const point = step("Chat: replaced the game", game.draft);
+    const point = step(draft, "Chat: replaced the game", game.draft);
     // A saved game keeps its content until the person saves this one over it.
     draft.holdSaving("replaced");
     const { natural, targets: asked } = game.figures;
@@ -597,6 +626,7 @@ export function createChatSession(
     make: (value: LinesDraft) => Promise<ProposalOutcome>,
     { summary, reasons = [] }: { summary: string; reasons?: string[] },
   ): Promise<Entry | undefined> {
+    if (!draft) return undefined;
     const value = draft.revision.get().value;
     const outcome = await make(value);
     if (outcome.kind === "cancelled") return undefined;
@@ -649,7 +679,7 @@ export function createChatSession(
       return;
     }
     // Asked now: the preview may have ended or moved while Studio worked.
-    const previewed = preview.get()?.id === id;
+    const previewed = preview?.get()?.id === id;
     swap(id, { ...still, status: "replaced", recalculating: false });
     add(next);
     if (!previewed) return;
@@ -664,8 +694,8 @@ export function createChatSession(
     edits: readonly AwardEdit[],
   ): Entry {
     const [cell] = plan.changes;
-    if (!cell) return info(copy.nothingChanged);
-    const point = step(plan.label, plan.draft);
+    if (!draft || !cell) return info(copy.nothingChanged);
+    const point = step(draft, plan.label, plan.draft);
     const { applied } = point;
     const figures = plan.figures;
     const target = targets(applied.value)?.rtp;
@@ -716,6 +746,7 @@ export function createChatSession(
    * described game that took this one's place is one too.
    */
   function lastApplied(): Subject["earlier"] {
+    if (!draft) return null;
     const revision = draft.revision.get();
     const { position } = draft.history.get();
     for (const entry of [...entries.get()].reverse()) {
@@ -769,7 +800,7 @@ export function createChatSession(
           ...answerQuestion(
             reply,
             subject,
-            draft.revision.get().value !== subject.draft,
+            draft?.revision.get().value !== subject.draft,
             message,
           ),
           summary: words,
@@ -803,6 +834,8 @@ export function createChatSession(
     let message: string | undefined;
     for (const entry of entries.get()) {
       if (entry.kind === "user") message = entry.told ?? entry.text;
+      else if (entry.kind === "new-game" && entry.status === "created-on-home")
+        continue; // The creation card below carries this exchange's summary.
       else if (message !== undefined && "summary" in entry && entry.summary) {
         exchanges.push({ message, reply: entry.summary });
         message = undefined;
@@ -819,14 +852,14 @@ export function createChatSession(
     sentBy: Route | null,
   ): Promise<Entry | undefined> {
     const { signal: signalled } = turn;
-    const sent = draft.revision.get().value;
+    const sent = draft?.revision.get().value;
     const earlier = lastApplied();
     let retry: RetryReason | null = null;
     for (;;) {
       const built = buildRequest({
         message,
         history: past,
-        open: { draft: sent, name: gameName() },
+        open: sent ? { draft: sent, name: gameName() } : null,
         source: sentBy?.source ?? null,
         retry,
       });
@@ -848,9 +881,22 @@ export function createChatSession(
       if (cost > 0) turn.cost += cost;
       const read = readReply(response.reply, built.request.game);
       if (!read.ok) {
-        if (retry) return info(copy.notUnderstood);
+        if (retry)
+          return info(
+            !sent && read.problem === "unknown-reference"
+              ? copy.noOpenGame
+              : copy.notUnderstood,
+          );
         retry = read.problem;
         continue;
+      }
+      if (read.reply.kind === "new-game")
+        return describe(read.reply, signalled);
+      if (!draft || !sent) {
+        const words = "say" in read.reply ? wordsOf(read.reply) : "";
+        return info(words || copy.noOpenGame, {
+          summary: words || copy.noOpenGame,
+        });
       }
       const edits = awardEdits(read.reply);
       if (!edits) {
@@ -860,8 +906,6 @@ export function createChatSession(
             summary: `Proposed, not applied: ${goals.map((goal) => JSON.stringify(goal)).join(" ")}`,
           });
         }
-        if (read.reply.kind === "new-game")
-          return describe(read.reply, signalled);
         const reply = read.reply as Exclude<
           Reply,
           { readonly kind: "edit" | "goals" | "new-game" }
@@ -969,6 +1013,7 @@ export function createChatSession(
    * for. It then goes the way of a typed edit.
    */
   async function choose(id: number, pick: number | "none") {
+    if (!draft) return;
     const card = entries.get().find((entry) => entry.id === id);
     if (card?.kind !== "choice" || card.picked !== null || running) return;
     if (pick === "none") return decline(card);
@@ -1008,11 +1053,12 @@ export function createChatSession(
     recalculating.abort();
     recalculating = new AbortController();
     endPreview();
-    highlight.set(null);
+    highlight?.set(null);
   }
 
   /** Rebuild a saved card. Loading never applies an edit. */
   async function rebuild(id: number, automatic = false) {
+    if (!draft) return;
     const card = entries.get().find((entry) => entry.id === id);
     if (!card) return;
     const saved = recoveryRecipe(card);
@@ -1093,7 +1139,7 @@ export function createChatSession(
   }
 
   return {
-    draft,
+    draft: open,
     entries,
     changes,
     busy,
@@ -1119,7 +1165,9 @@ export function createChatSession(
       const built = buildRequest({
         message: typicalMessage,
         history: history(),
-        open: { draft: draft.revision.get().value, name: gameName() },
+        open: draft
+          ? { draft: draft.revision.get().value, name: gameName() }
+          : null,
         source: null,
         retry: null,
       });
@@ -1139,6 +1187,7 @@ export function createChatSession(
     recalculate,
     /** The Targets panel's Rebalance, as a proposal. The model isn't asked. */
     rebalance() {
+      if (!draft) return Promise.resolve(false);
       const value = draft.revision.get().value;
       const { game, symbolIds } = describeGame(value, null);
       const target = game.targets ? rtpTarget(game.targets.rtp) : "target";
@@ -1149,7 +1198,7 @@ export function createChatSession(
       );
     },
     togglePreview(id: number) {
-      if (preview.get()?.id === id) endPreview(id);
+      if (preview?.get()?.id === id) endPreview(id);
       else show(id);
     },
     replaceGame,
@@ -1162,7 +1211,7 @@ export function createChatSession(
           ...card,
           summary: card.summary.replace(copy.notCreated, copy.createdFrom),
         },
-        "created",
+        draft ? "created" : "created-on-home",
       );
     },
     discard(id: number) {
@@ -1199,13 +1248,17 @@ export function createChatSession(
       const card = waiting(id);
       if (!card) return;
       endPreview(id);
-      highlight.set(null);
+      highlight?.set(null);
       swap(id, { ...card, status: "discarded" });
     },
   };
 }
 
-export type ChatSession = ReturnType<typeof createChatSession>;
+export type ChatSession = ReturnType<
+  typeof createChatSession<StudioDraft<LinesDraft>>
+>;
+export type HomeChatSession = ReturnType<typeof createChatSession<null>>;
+export type Conversation = ChatSession | HomeChatSession;
 
 /** Executable cards keep only the inputs Studio needs to compute them again. */
 export function recoveryRecipe(
@@ -1261,9 +1314,40 @@ export function recoveryRecipe(
 }
 
 /** Move a completed transcript to the session for the game created from Home. */
-export function handOverConversation(from: ChatSession, to: ChatSession) {
+export function handOverConversation(from: Conversation, to: ChatSession) {
   const entries = from.entries.get();
   const spentBefore = from.spentBefore();
+  const created = entries.find(
+    (entry) => entry.kind === "new-game" && entry.status === "created-on-home",
+  );
+  if (created?.kind === "new-game") {
+    const draft = to.draft.revision.get().value;
+    const { figures, targets } = describeGame(draft, null).game;
+    const receipt: CreatedGameEntry = {
+      kind: "created-game",
+      id: entries.reduce((max, { id }) => Math.max(max, id), 0) + 1,
+      name: created.name,
+      figures: newGameFigures(figures, targets).map(
+        ([label, before, after]) => ({
+          label,
+          before,
+          after,
+        }),
+      ),
+      estimate: figures?.estimate ?? false,
+      targetRtp: readCreationTarget(targets?.rtp) ?? null,
+      features: featureNames(draft),
+      summary: created.summary,
+    };
+    from.newChat();
+    to.acceptConversation(
+      entries.flatMap((entry) =>
+        entry === created ? [entry, receipt] : [entry],
+      ),
+      spentBefore,
+    );
+    return;
+  }
   from.newChat();
   to.acceptConversation(entries, spentBefore);
 }

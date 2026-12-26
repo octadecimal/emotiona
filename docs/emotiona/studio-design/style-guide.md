@@ -342,6 +342,8 @@ controls they invoke.
 
 ### Ask Studio
 
+On Home, **Start from a prompt** is a secondary action between Reopen draft and New game. On phones it spans the heading's width below the title and New game row. Keep it available while the game list is empty or unavailable. It opens the same Ask Studio bar over Home, with the phone bar 12px above the bottom and the conversation in a sheet. The new game proposal offers Create game and Discard. Create game carries the conversation into Studio, where it opens pinned on desktop, expanded below 1200px, and in the sheet on phones.
+
 - **Button:** beside Jump to, 170px with a `/` key cap, icon only below 1200px and on phones. Pressed, it is raised with a mint edge below.
 - **Bar:** floats 20px above the foot of the workspace, at most 640px wide, panel fill, strong outline, radius 10, shadow. Its field row is 44px (phone 48px). Above the row it shows only the last message and its answer. Collapse and Escape step back one form at a time.
 - **Expanded:** the same bar, up to 580px tall, with a header and the conversation. On phones it is a sheet 84% high whose field grows with the text.

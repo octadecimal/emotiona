@@ -21,6 +21,7 @@ import { undoState } from "./session";
 import type {
   AwardRow,
   ChatSession,
+  Conversation,
   Figure,
   InfoEntry,
   NoteEntry,
@@ -118,22 +119,26 @@ export const estimateTag = (
 export function Figures({
   figures,
   estimate,
+  target = false,
 }: {
   figures: readonly Figure[];
   estimate: boolean;
+  target?: boolean;
 }) {
   return (
     <div className="studio-chat-figs">
       <div>
-        <span className="ui-label">Studio recomputed</span>
+        <span className="ui-label">
+          {target ? "Studio’s figures" : "Studio recomputed"}
+        </span>
         {estimate && estimateTag}
       </div>
       <table>
         <thead>
           <tr>
             <th scope="col">Metric</th>
-            <th scope="col">Before</th>
-            <th scope="col">After</th>
+            <th scope="col">{target ? "Now" : "Before"}</th>
+            <th scope="col">{target ? "Target" : "After"}</th>
           </tr>
         </thead>
         <tbody>
@@ -141,8 +146,10 @@ export function Figures({
             <tr key={label}>
               <th scope="row">{label}</th>
               <td>{before}</td>
-              <td className={before === after ? "is-same" : undefined}>
-                {before === after ? "Unchanged" : after}
+              <td
+                className={!target && before === after ? "is-same" : undefined}
+              >
+                {!target && before === after ? "Unchanged" : after}
               </td>
             </tr>
           ))}
@@ -411,7 +418,7 @@ export function SendAgain({
   session,
   words,
 }: {
-  session: ChatSession;
+  session: Conversation;
   words: string;
 }) {
   const waiting = useStudioValue(session.busy);
@@ -427,12 +434,12 @@ export function SendAgain({
   );
 }
 
-function InfoCard({
+export function InfoCard({
   session,
   entry,
   canSend = true,
 }: {
-  session: ChatSession;
+  session: Conversation;
   entry: InfoEntry;
   canSend?: boolean;
 }) {
@@ -496,7 +503,7 @@ export function CompactEntry({
 }
 
 /** The wait for a reply: how long it has been, and the way out. */
-export function WaitingLine({ session }: { session: ChatSession }) {
+export function WaitingLine({ session }: { session: Conversation }) {
   const waiting = useStudioValue(session.busy);
   if (!waiting) return null;
   return <Elapsed since={waiting.since} cancel={() => session.cancel()} />;

@@ -10,7 +10,7 @@ import { moveFocus } from "./focus";
 import { BackIcon, CheckIcon } from "./icons";
 import type { Model } from "./openrouter-client";
 import { dollars, estimate, priceLine, usualReplyTokens } from "./price";
-import type { ChatSession } from "./session";
+import type { Conversation } from "./session";
 
 /** Whether the model's name or id holds every word. */
 function matches({ id, name }: Model, search: string) {
@@ -57,7 +57,7 @@ export function ModelList({
   done,
 }: {
   account: ChatAccount;
-  session: ChatSession;
+  session: Conversation;
   /** What it opens with: one kind of model, or the kind in use. */
   first: "paid" | "free" | "any";
   done: () => void;

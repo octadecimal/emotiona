@@ -14,13 +14,13 @@ const REPO_ROOT = resolve(import.meta.dirname, "../../../../..").replaceAll(
 
 // The whole first load of Studio, uncompressed so the numbers don't depend on a
 // compressor. Raise them deliberately, in the pull request that needs it.
-const STUDIO_JS_BUDGET = 1_326_000;
+const STUDIO_JS_BUDGET = 1_327_000;
 const STUDIO_CSS_BUDGET = 268_000;
 
 // Stages, the tour player and the account pages load on demand. The account
 // buttons on Welcome are the exception.
 const STUDIO_ON_DEMAND_PATTERN =
-  /(?:^|\/)src\/(?:(?:optimize|analysis|export|playtest)\/|accounts\/(?!views\.tsx$)|generation\/generate(?:\.tsx$|\/)|tour\/controller\.tsx$)|\/react-joyride\//u;
+  /(?:^|\/)src\/(?:(?:optimize|analysis|export|playtest)\/|accounts\/(?!views\.tsx$)|chat\/(?:panel\/(?:dock\.tsx|session\.ts)|validate\.ts)$|generation\/generate(?:\.tsx$|\/)|tour\/controller\.tsx$)|\/react-joyride\//u;
 
 interface BuiltChunkInfo {
   readonly code: string;
