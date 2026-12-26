@@ -27,6 +27,11 @@ export function pinTimes(json: string, now: number): string {
     fixedTime.getTime() + Math.round((time - now) / hour) * hour;
   return (
     json
+      // The Operations server starts separately for every shot.
+      .replace(
+        /("uptimeSeconds"\s*:\s*)\d+/gu,
+        (_value, key: string) => `${key}0`,
+      )
       // Unix seconds or milliseconds, as a whole value.
       .replace(/(?<=[:[,]\s*)(?:\d{13}|\d{10})(?=\s*[,}\]])/gu, (found) => {
         const scale = found.length === 10 ? 1000 : 1;

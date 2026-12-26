@@ -8,6 +8,7 @@ import {
   openStage,
   openUtilityPanel,
   saveDraft,
+  selectSweepSetting,
   utilityPanel,
 } from "../studio-panels.ts";
 
@@ -54,17 +55,28 @@ const stage = (name: string) => async (page: Page) => {
   if (name !== "Game") await openStage(page, name);
 };
 
-/** Searches for a result and selects it, which Analyze and Export need. */
-const withResult = (name: "Analyze" | "Export") => async (page: Page) => {
-  await stage("Generate")(page);
+async function search(page: Page) {
   await button(page, "Start search").click();
   await expect(page.getByText("Search complete").first()).toBeVisible({
     timeout: 120_000,
   });
   await button(page, "Analyze result").first().click();
   await expect(heading("Payout ranges")(page)).toBeVisible();
+}
+
+/** Searches for a result and selects it, which Analyze and Export need. */
+const withResult = (name: "Analyze" | "Export") => async (page: Page) => {
+  await stage("Generate")(page);
+  await search(page);
   if (name !== "Analyze") await openStage(page, name);
 };
+
+async function openAnalysisView(page: Page, name: string) {
+  await page
+    .getByRole("navigation", { name: "Analysis views" })
+    .getByRole("button", { name, exact: true })
+    .click();
+}
 
 const section =
   (area: "Analysis" | "Export", name: string) => async (page: Page) => {
@@ -84,6 +96,22 @@ const overviewInspector = (name: string) => async (page: Page) => {
 };
 
 const accounts = (page: Page) => button(page, "Accounts").click();
+
+async function compareRuns(page: Page, tab: "Differences" | "Provenance") {
+  await withResult("Analyze")(page);
+  await openStage(page, "Generate");
+  await search(page);
+  await openAnalysisView(page, "Compare runs");
+  const other = page.getByLabel("Other run", { exact: true });
+  await expect(other).toBeEnabled();
+  await other.selectOption({ index: 1 });
+  await button(page, "Compare").click();
+  await expect(heading("Where return changed")(page)).toBeVisible();
+  await openUtilityPanel(page, "Inspector");
+  await utilityPanel(page, "Compare Runs")
+    .getByRole("tab", { name: tab, exact: true })
+    .click();
+}
 
 async function sampleInspector(
   page: Page,
@@ -218,6 +246,68 @@ export const screens: readonly Screen[] = [
     shows,
   })),
   {
+    name: "analyze-payout-inspector",
+    as: "member",
+    path: "/",
+    open: async (page) => {
+      await section("Analysis", "Distribution")(page);
+      await page
+        .getByRole("group", { name: "Exact payouts chart" })
+        .getByRole("button")
+        .first()
+        .click();
+      await openUtilityPanel(page, "Inspector");
+    },
+    shows: (page) =>
+      page.getByRole("tabpanel", { name: "Payout", exact: true }),
+  },
+  {
+    name: "analyze-sweep-result",
+    as: "member",
+    path: "/",
+    open: async (page) => {
+      await section("Analysis", "Parameter sweep")(page);
+      const sweep = page.getByRole("region", { name: "Parameter Sweep" });
+      await sweep
+        .getByLabel("Parameter", { exact: true })
+        .selectOption({ label: "Cherry · 3 matches" });
+      await selectSweepSetting(page, sweep, "Seeds per point", "64");
+      await sweep
+        .getByRole("group", { name: "Points" })
+        .getByRole("button", { name: "3", exact: true })
+        .click();
+      await sweep.getByLabel(/Lower bound/u).fill("0.5");
+      await sweep.getByLabel(/Upper bound/u).fill("1.5");
+      await sweep
+        .getByLabel("Sweep payout targets only for this draft revision")
+        .check();
+      await button(page, "Run sweep").click();
+    },
+    shows: (page) =>
+      page.getByRole("table", { name: "Sensitivity comparison" }),
+  },
+  ...(["Differences", "Provenance"] as const).map((tab): Screen => ({
+    name: `analyze-compare-${tab.toLowerCase()}`,
+    as: "member",
+    path: "/",
+    open: (page) => compareRuns(page, tab),
+    shows: (page) => page.getByRole("tabpanel", { name: tab, exact: true }),
+  })),
+  ...(["Symbol", "Event", "Run details"] as const).map((tab): Screen => ({
+    name: `analyze-breakdown-${tab.toLowerCase().replaceAll(" ", "-")}`,
+    as: "member",
+    path: "/",
+    open: async (page) => {
+      await section("Analysis", "Symbols & lines")(page);
+      await openUtilityPanel(page, "Inspector");
+      await page
+        .getByRole("tablist", { name: "Breakdown inspector views" })
+        .getByRole("tab", { name: tab, exact: true })
+        .click();
+    },
+    shows: (page) => page.getByRole("tabpanel", { name: tab, exact: true }),
+  })),
+  {
     name: "analyze-run-details",
     as: "member",
     path: "/",
@@ -349,6 +439,23 @@ export const screens: readonly Screen[] = [
     path: "/",
     open: (page) => button(page, "Accounts").click(),
     shows: (page) => button(page, "View studio-member"),
+  },
+  {
+    name: "your-account",
+    as: "member",
+    path: "/",
+    open: (page) => button(page, "Your account").click(),
+    shows: (page) => page.getByLabel("Current password"),
+  },
+  {
+    name: "account-add-member",
+    as: "root",
+    path: "/",
+    open: async (page) => {
+      await accounts(page);
+      await button(page, "Add member").click();
+    },
+    shows: (page) => page.getByLabel("Initial password"),
   },
   {
     name: "account-detail",
