@@ -30,13 +30,17 @@ A JSON Schema cannot express these. Each has at least one sample in `samples/inv
 15. A group exposes only what its children have. Each trigger and event it shows has a name of its own. Exposing a trigger also exposes the event that finishes it, under the name the group gives that event or else its own.
 16. An orchestration of the group answers each of the group's own triggers.
 17. The orchestrations of a locked group cannot be replaced.
-18. The scenes and sounds that a game names are in its document.
+18. The scenes and sounds that a game names are in its document, and the elements are in their scenes.
+
+This one needs the scenes too, and what it finds is a warning. The game still runs.
+
+30. A reference is set. An element that is not takes the part that its descriptor names: the nearest one of that name under the module's root. It stays unset when there is no such part, when two are as near, or when the root is not set. A sound that is not set stays unset.
 
 ## Samples
 
 - `samples/valid` holds draft descriptors of the systems, modules and groups of the first library, by side, and two games. `pocket-lines` uses the drafts as the demo will. `every-part` uses the parts of the format that the demo does not.
 - The drafts are not the final names. The slice that builds a library replaces its draft with the real descriptor. `fields/engine.json` stands in for the model fields of the engine until the wire contract declares them.
-- `samples/invalid/<schema>` holds documents that fail for one reason. `fails` gives the rule, or `schema`, and where. `why` gives the reason in words. The group and module samples are checked with the valid samples of their side.
+- `samples/invalid/<schema>` holds documents that fail for one reason. `fails` gives the rule, or `schema`, and where. `why` gives the reason in words. The group and module samples are checked with the valid samples of their side. A game with `scenes` beside it is checked with those scenes: the tree of each, as `id`, `name` and `children`.
 
 After a change to a schema, run this in `libs/mechanaria/engine/core` to write the files again, and commit them:
 

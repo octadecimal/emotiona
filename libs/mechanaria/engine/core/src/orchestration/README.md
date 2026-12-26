@@ -19,6 +19,12 @@ These are the rules that the documents do not say. The tests beside this file co
 - `wait-for-event` hears what is announced after it starts. The one exception is the event that finishes a trigger which this run called without waiting: if that has come already, the wait ends at once. Each such call counts for one wait.
 - The branches of `together` and `first-of` start in order. When a branch of `first-of` takes no time, those after it never start.
 
+## Groups
+
+- A run that names a trigger or an event which a group exposes goes to the child that has it. A child that is exposed whole is that child. So all runs know a module by one `Running`, and the rules for sharing a module below hold through groups.
+- A group's own trigger is a run of its own, inside the one that calls it. A cancel stops that call at once, also when another run has the same trigger going. It then draws everything that the call touched, also when it had finished.
+- Its step has the steps `inside` it. A jump goes through those, because they may set fields. It does not begin them.
+
 ## Failing
 
 - A trigger that fails ends the whole run, also inside `together` and `first-of`. It then stops as if it was cancelled, and `done` rejects. A module or a listener that fails to draw what a block set does the same.

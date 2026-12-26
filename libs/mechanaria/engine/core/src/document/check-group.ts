@@ -327,6 +327,11 @@ function exposureProblems(
   return problems;
 }
 
+/** Every model field that a group and everything inside it declare. */
+export function fieldsDeclaredIn(group: Group, world: World): Fields {
+  return joinFields(fieldsInside(group, "", world), world).fields;
+}
+
 type Declarations = readonly (readonly [at: string, fields: Fields])[];
 
 /** Every declaration of fields inside a group, and where the document holds it. */

@@ -1,0 +1,267 @@
+import type {
+  Checked,
+  Fields,
+  ModelReader,
+  ModuleContext,
+  Problem,
+  Registry,
+  Running,
+  RunningSystem,
+  SystemContract,
+} from "../contract/index.ts";
+import {
+  faceOfGroup,
+  own,
+  type Game,
+  type GraphSide,
+  type World,
+} from "../document/index.ts";
+import { createModel, type Model } from "../model/index.ts";
+import {
+  createRunner,
+  eventOf,
+  type Run,
+  type Scope,
+  type Target,
+} from "../orchestration/index.ts";
+import { clock } from "../systems/clock/index.ts";
+import {
+  answersTo,
+  inPhases,
+  stepsOfAnswers,
+  type Owned,
+  type Phases,
+  type RoundAnswers,
+  type RoundEvent,
+} from "./answers.ts";
+import {
+  resolveGraph,
+  type ResolvedGroup,
+  type ResolvedModule,
+} from "./resolve.ts";
+import { runGroup, type GroupTarget } from "./run-group.ts";
+import type { SceneTrees } from "./scene-tree.ts";
+
+/** What an app gives to run its side of a game. */
+export interface GraphParts {
+  /** A document that `checkGame` has passed. */
+  readonly game: Game;
+  readonly side: GraphSide;
+  /** The app's registry. */
+  readonly libraries: Registry;
+  /** Every system of the side, with the clock. No other graph may use them. */
+  readonly systems: readonly RunningSystem<unknown>[];
+  readonly engineFields: Fields;
+  /** The tree of each scene that a reference names. The backend has none. */
+  readonly scenes?: SceneTrees;
+  /** The player's language, once it is known. Until then a word is shown by its key. */
+  readonly language?: () => string | undefined;
+  /**
+   * Hears of a failure that nobody else is told of: in what answers an event from
+   * outside the round, in a trigger that nothing waits for, or in a snap.
+   */
+  readonly report: (failure: unknown) => void;
+}
+
+/** One side of a game, running. */
+export interface Graph {
+  /** Only the engine and orchestrations write to it. */
+  readonly model: Model;
+  /** What the top group's orchestrations can reach, such as `reelSet` or `audio`. */
+  readonly scope: Scope;
+  /** The references that are not set. */
+  readonly warnings: readonly Problem[];
+  /**
+   * What answers a recorded event, and how many of those that follow it claims. The
+   * amounts in the events are already in minor units.
+   */
+  readonly answersTo: (
+    event: RoundEvent,
+    following?: readonly RoundEvent[],
+  ) => RoundAnswers;
+  /** Starts all answers, phase by phase, as one run. Whoever starts it handles `done`. */
+  readonly start: (phases: Phases) => Run;
+  /** Draws every module from the model, each once no run has a trigger going on it. */
+  readonly snap: () => void;
+  /** Ends every run and listens to nothing any more. It cannot start again. */
+  readonly stop: () => void;
+}
+
+/** Turns one graph of a game document into running modules, or says what is wrong. */
+export function buildGraph(parts: GraphParts): Checked<Graph> {
+  const { game, side, libraries, systems, engineFields, scenes = {} } = parts;
+  const world: World = {
+    libraries,
+    systems: systems.map(({ contract }) => contract.descriptor),
+    engineFields,
+  };
+  const { top, fields, problems, warnings } = resolveGraph(
+    game,
+    side,
+    world,
+    scenes,
+  );
+  if (problems.length > 0) return { ok: false, problems };
+  const model = createModel({ ...engineFields, ...fields });
+  return { ok: true, value: runGraph(parts, world, top, model, warnings) };
+}
+
+function runGraph(
+  { game, systems, language, report }: GraphParts,
+  world: World,
+  top: ResolvedGroup,
+  model: Model,
+  warnings: readonly Problem[],
+): Graph {
+  const system = <System>({ descriptor }: SystemContract<System>): System => {
+    const found = systems.find(
+      ({ contract }) => contract.descriptor.name === descriptor.name,
+    );
+    if (!found) throw new Error(`There is no system "${descriptor.name}".`);
+    return found.system as System;
+  };
+  const runner = createRunner({ model, clock: system(clock), report });
+
+  let stopped = false;
+  /** What to call off when the graph stops. */
+  const listening = new Set<() => void>();
+
+  const reader: ModelReader = Object.freeze({
+    read: (field: string) => model.reader.read(field),
+    subscribe(names: readonly string[], listener: () => void) {
+      const stop = model.reader.subscribe(names, listener);
+      listening.add(stop);
+      return () => {
+        listening.delete(stop);
+        stop();
+      };
+    },
+  });
+  const word = (key: string) =>
+    own(own(game.text, language?.() ?? ""), key) ?? key;
+
+  /** Every orchestration, the outer groups first. */
+  const owned: Owned[] = [];
+
+  const runModule = ({ library, ...given }: ResolvedModule): Target => {
+    const context: ModuleContext = { ...given, model: reader, word, system };
+    return { offer: library.descriptor, running: library.create(context) };
+  };
+
+  /** Also gives everything that runs inside the group, groups before their modules. */
+  const runInside = ({
+    group,
+    children: inside,
+  }: ResolvedGroup): {
+    target: GroupTarget;
+    scope: Scope;
+    everything: Running[];
+  } => {
+    const targets: Record<string, Target> = Object.fromEntries(
+      systems.map(({ contract: { descriptor }, running }) => [
+        descriptor.name,
+        { offer: descriptor, running },
+      ]),
+    );
+    const scope: Scope = { targets, orchestrations: group.orchestrations };
+    const mine = Object.entries(group.orchestrations).map(
+      ([name, orchestration]): Owned => ({ name, orchestration, scope }),
+    );
+    owned.push(...mine);
+
+    const children: Record<string, Target> = {};
+    const everything: Running[] = [];
+    for (const [name, child] of Object.entries(inside)) {
+      if ("library" in child) {
+        const target = runModule(child);
+        children[name] = target;
+        targets[name] = target;
+        everything.push(target.running);
+      } else {
+        const { target, everything: deeper } = runInside(child);
+        children[name] = target;
+        reachThrough(name, target, targets);
+        everything.push(target.running, ...deeper);
+      }
+    }
+    const target = runGroup({
+      group,
+      offer: faceOfGroup(group, world),
+      children,
+      everything,
+      stepsFor: (trigger, data) =>
+        stepsOfAnswers(
+          inPhases(
+            mine.filter(
+              ({ orchestration: { on } }) =>
+                on && "trigger" in on && on.trigger === trigger,
+            ),
+            () => ({ event: data }),
+          ),
+          model,
+        ),
+      runner,
+    });
+    listening.add(target.stop);
+    return { target, scope, everything };
+  };
+
+  const { target, scope } = runInside(top);
+  const start = (phases: Phases) =>
+    runner.startSteps(stepsOfAnswers(phases, model));
+  for (const [running, answered] of eventsOutsideTheRound(owned)) {
+    const stop = running.listen((event, data) => {
+      const answering = answered.get(event);
+      if (!answering || stopped) return;
+      const phases = inPhases(answering, () => ({ event: data }));
+      start(phases).done.catch(report);
+    });
+    listening.add(stop);
+  }
+
+  return {
+    model,
+    scope,
+    warnings,
+    answersTo: (event, following = []) => answersTo(event, following, owned),
+    start,
+    snap: () => target.running.snap(),
+    stop() {
+      if (stopped) return;
+      stopped = true;
+      for (const stop of listening) stop();
+      runner.stop();
+      // The systems first, because a module draws itself through them.
+      runner.snap(systems.map(({ running }) => running));
+      target.running.snap();
+    },
+  };
+}
+
+/** Names a group and the children it exposes, as in `winPresentation.counter`. */
+function reachThrough(
+  name: string,
+  target: Target,
+  targets: Record<string, Target>,
+): void {
+  targets[name] = target;
+  for (const [inner, child] of Object.entries(target.behind?.children ?? {})) {
+    reachThrough(`${name}.${inner}`, child, targets);
+  }
+}
+
+/** The orchestrations that an event of a module or system starts, by who announces it. */
+function eventsOutsideTheRound(
+  owned: readonly Owned[],
+): Map<Running, Map<string, Owned[]>> {
+  const found = new Map<Running, Map<string, Owned[]>>();
+  for (const one of owned) {
+    const { on } = one.orchestration;
+    if (!on || !("target" in on)) continue;
+    const { running, event } = eventOf(on.target, on.event, one.scope);
+    const events = found.get(running) ?? new Map<string, Owned[]>();
+    events.set(event, [...(events.get(event) ?? []), one]);
+    found.set(running, events);
+  }
+  return found;
+}

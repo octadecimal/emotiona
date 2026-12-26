@@ -3,6 +3,7 @@ import type { Model } from "../model/index.ts";
 import type { Clock } from "../systems/clock/index.ts";
 import {
   stepsOf,
+  type Begun,
   type Given,
   type Scope,
   type Step,
@@ -18,12 +19,23 @@ export interface Run {
   readonly done: Promise<"finished" | "cancelled">;
   /** Stops it now, and draws what it touched from the model. Does nothing once it ended. */
   readonly cancel: () => void;
+  /** Cancels it. Once it ended, still draws what it touched from the model. */
+  readonly snap: () => void;
 }
 
 /** Runs orchestrations in real time. All that share a model share one runner. */
 export interface Runner {
   /** Starts one of the scope's orchestrations. What takes no time is done on return. */
   start(name: string, scope: Scope, given?: Given): Run;
+  /**
+   * Starts steps that were put together in another way. `before` gets the run before its
+   * first step, so that even that step can stop it.
+   */
+  startSteps(steps: Steps, before?: (run: Run) => void): Run;
+  /** Draws these from the model, each as soon as no run has a trigger going on it. */
+  snap(all: readonly Running[]): void;
+  /** Cancels every run, also those that a run started and left alone. Starts no more. */
+  stop(): void;
 }
 
 /** A line of blocks that runs beside others. A run has one, and more inside `together`. */
@@ -43,6 +55,8 @@ interface Call {
   cancelled: boolean;
   /** Only for a call that nothing waited for, until a `wait-for-event` asks for it. */
   finish: Finish | undefined;
+  /** Only for a group's own trigger. */
+  begun: Begun | undefined;
 }
 
 interface Finish {
@@ -65,6 +79,11 @@ export function createRunner({
   const calls = new Set<Call>();
   /** What a cancelled branch touched and still has to be drawn from the model. */
   const unsnapped = new Set<Running>();
+  /** Above 0 while something is being stopped. Only then may the snaps begin. */
+  let stopping = 0;
+  /** Those that have not ended. */
+  const runs = new Set<Run>();
+  let stopped = false;
 
   const callsWithin = (branch: Branch) =>
     [...calls].filter(({ by }) => isWithin(by, branch));
@@ -76,6 +95,7 @@ export function createRunner({
 
   /** Snaps what is due, except a module that a run is still waiting for. */
   const snapUnused = () => {
+    if (stopping > 0) return;
     for (const running of unsnapped) {
       const used = [...calls].some(
         (call) => call.running === running && !call.settled,
@@ -90,18 +110,40 @@ export function createRunner({
     }
   };
 
-  const cancel = (branches: readonly Branch[]) => {
-    for (const branch of branches) end(branch);
-    for (const call of branches.flatMap(callsWithin)) {
+  /** Gives calls up, and has everything they touched drawn from the model. */
+  const abandon = (given: readonly Call[]) => {
+    stopping += 1;
+    for (const call of given) {
       call.cancelled = true;
       forget(call);
-      unsnapped.add(call.running);
+      if (call.begun) call.begun.snap();
+      else unsnapped.add(call.running);
     }
+    stopping -= 1;
     snapUnused();
   };
 
-  return {
-    start(name, scope, given) {
+  const cancel = (branches: readonly Branch[]) => {
+    for (const branch of branches) end(branch);
+    abandon(branches.flatMap(callsWithin));
+  };
+
+  const runner: Runner = {
+    start: (name, scope, given) =>
+      runner.startSteps(stepsOf(name, scope, model, given)),
+    snap(all) {
+      for (const running of all) unsnapped.add(running);
+      snapUnused();
+    },
+    stop() {
+      stopped = true;
+      stopping += 1;
+      for (const run of runs) run.cancel();
+      stopping -= 1;
+      snapUnused();
+    },
+    startSteps(steps, before) {
+      if (stopped) throw new Error("Everything here has been stopped.");
       const root = createBranch();
       let settle: (how: "finished" | "cancelled") => void = () => {};
       let reject: (failure: unknown) => void = () => {};
@@ -111,6 +153,7 @@ export function createRunner({
       });
 
       const fail = (failure: unknown) => {
+        runs.delete(run);
         cancel([root]);
         reject(failure);
       };
@@ -200,6 +243,7 @@ export function createRunner({
           data,
           finishes,
           wait,
+          inside,
         }: Extract<Step, { do: "call" }>,
         goOn: (data: Data) => void,
       ) => {
@@ -209,26 +253,33 @@ export function createRunner({
           settled: false,
           cancelled: false,
           finish: wait ? undefined : listenFor(running, finishes),
+          begun: undefined,
         };
         calls.add(made);
-        running.call(trigger, data).then(
-          (carried) => {
-            made.settled = true;
-            if (wait) goOn(carried);
-            snapUnused();
-          },
-          (failure: unknown) => {
-            made.settled = true;
-            if (made.cancelled) return;
-            if (calls.has(made)) fail(failure);
-            else report(failure);
-          },
-        );
-        // The trigger may have caused the cancel, and gone on to move after the snap.
-        if (made.cancelled) {
-          unsnapped.add(running);
-          snapUnused();
+        const settleWith = (done: Promise<Data>) =>
+          done.then(
+            (carried) => {
+              made.settled = true;
+              if (wait) goOn(carried);
+              snapUnused();
+            },
+            (failure: unknown) => {
+              made.settled = true;
+              if (made.cancelled) return;
+              if (calls.has(made)) fail(failure);
+              else report(failure);
+            },
+          );
+        if (inside) {
+          inside.begin((begun) => {
+            made.begun = begun;
+            void settleWith(begun.done);
+          });
+        } else {
+          void settleWith(running.call(trigger, data));
         }
+        // The trigger may have caused the cancel, and gone on to move after the snap.
+        if (made.cancelled) abandon([made]);
       };
 
       const hear = (
@@ -256,22 +307,33 @@ export function createRunner({
         branch.stop = stop;
       };
 
-      follow(root, stepsOf(name, scope, model, given), () => {
-        callsWithin(root).forEach(forget);
-        snapUnused();
-        settle("finished");
-      });
-
-      return {
+      let ended: readonly Call[] = [];
+      const run: Run = {
         done,
         // Once it ended there is no call left to give up, and `done` is settled.
         cancel() {
+          runs.delete(run);
           cancel([root]);
           settle("cancelled");
         },
+        snap() {
+          run.cancel();
+          abandon(ended);
+        },
       };
+      runs.add(run);
+      before?.(run);
+      follow(root, steps, () => {
+        runs.delete(run);
+        ended = callsWithin(root);
+        ended.forEach(forget);
+        snapUnused();
+        settle("finished");
+      });
+      return run;
     },
   };
+  return runner;
 }
 
 function createBranch(parent?: Branch): Branch {
