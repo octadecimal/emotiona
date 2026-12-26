@@ -101,6 +101,26 @@ describe("a document that does not fit is refused before a module is made", () =
   });
 });
 
+it("is refused, and does not throw, when a library group exposes a child that is not registered", () => {
+  const { library: lamps } = createLamps();
+  const front = library("test-front-frontend", {
+    children: { it: link("test-gone-frontend") },
+    exposes: { children: { front: "it" } },
+  });
+  const built = buildGraph({
+    game: gameOf({ children: { box: link("test-front-frontend") } }),
+    side: "frontend",
+    libraries: [lamps, front],
+    systems: [createStandInClock()],
+    engineFields,
+    report: () => {},
+  });
+  expect(built).toMatchObject({
+    ok: false,
+    problems: [{ rule: 13, at: "frontend/children/box/library" }],
+  });
+});
+
 it("gives a module its settings, references, words, systems and the model", () => {
   const glass = { id: "glass", name: "face", children: [] };
   const stage = run(
@@ -277,6 +297,8 @@ it("stops with nothing left behind, whatever it was doing", async () => {
     await advance(when);
     expect(door.listeners()).toBe(2);
     expect(clock.waiting()).toBeGreaterThan(0);
+    const snaps = () => ["in", "out"].map((name) => lamp(name).snaps());
+    const before = snaps();
 
     graph.stop();
     graph.stop();
@@ -284,6 +306,7 @@ it("stops with nothing left behind, whatever it was doing", async () => {
     expect(clock.waiting()).toBe(0);
     expect([lamp("in").drawn(), lamp("out").drawn()]).toEqual(["off", "off"]);
     expect(door.snaps()).toBe(1);
+    expect(snaps()).toEqual(before.map((count) => count + 1));
 
     const told = lamp("in").told();
     const calls = lamp("in").calls.length;
@@ -299,6 +322,47 @@ it("stops with nothing left behind, whatever it was doing", async () => {
     expect(() => graph.start([])).toThrow("stopped");
     expect(reported).toEqual([]);
   }
+});
+
+it("snaps each system and module once as it stops, however deep a run is in them", async () => {
+  const door = createDoor();
+  const deep = library("test-deep-frontend", {
+    children: { it: lampOf("deep"), idle: lampOf("idle") },
+    fields: shown("deep", "idle"),
+    triggers: { play: { finishes: "played" } },
+    orchestrations: { play: onTrigger("play", move("it", "on")) },
+  });
+  const outer = library("test-outer-frontend", {
+    children: { deep: link("test-deep-frontend"), near: lampOf("near") },
+    fields: shown("near"),
+    triggers: { all: { finishes: "allDone" } },
+    orchestrations: {
+      all: onTrigger(
+        "all",
+        move("near", "on", { wait: false }),
+        call("deep", "play"),
+      ),
+    },
+  });
+  const { graph, lamp, advance } = run(
+    {
+      children: { outer: link("test-outer-frontend"), top: lampOf("top") },
+      fields: shown("top"),
+      orchestrations: {
+        it: onRound("drawn", [
+          move("top", "on", { wait: false }),
+          call("outer", "all"),
+        ]),
+      },
+    },
+    { groups: [deep, outer], systems: [door] },
+  );
+  graph.start(graph.answersTo(event("drawn")).phases);
+  await advance(5);
+  graph.stop();
+  const names = ["top", "near", "deep", "idle"];
+  expect(names.map((name) => lamp(name).snaps())).toEqual([1, 1, 1, 1]);
+  expect(door.snaps()).toBe(1);
 });
 
 it("can be stopped from inside an event that it answers", async () => {

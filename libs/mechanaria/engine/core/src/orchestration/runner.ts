@@ -32,10 +32,17 @@ export interface Runner {
    * first step, so that even that step can stop it.
    */
   startSteps(steps: Steps, before?: (run: Run) => void): Run;
-  /** Draws these from the model, each as soon as no run has a trigger going on it. */
-  snap(all: readonly Running[]): void;
-  /** Cancels every run, also those that a run started and left alone. Starts no more. */
-  stop(): void;
+  /**
+   * Draws these from the model, each as soon as no run has a trigger going on it. What
+   * `first` stops is drawn along with them, and not one more time. Name a group before
+   * what is inside it, because its own snap asks for that too.
+   */
+  snap(all: readonly Running[], first?: () => void): void;
+  /**
+   * Cancels every run, also those that a run started and left alone, and snaps these as
+   * `snap` does. Starts no more.
+   */
+  stop(all?: readonly Running[]): void;
 }
 
 /** A line of blocks that runs beside others. A run has one, and more inside `together`. */
@@ -131,16 +138,18 @@ export function createRunner({
   const runner: Runner = {
     start: (name, scope, given) =>
       runner.startSteps(stepsOf(name, scope, model, given)),
-    snap(all) {
+    snap(all, first) {
       for (const running of all) unsnapped.add(running);
-      snapUnused();
-    },
-    stop() {
-      stopped = true;
       stopping += 1;
-      for (const run of runs) run.cancel();
+      first?.();
       stopping -= 1;
       snapUnused();
+    },
+    stop(all = []) {
+      stopped = true;
+      runner.snap(all, () => {
+        for (const run of runs) run.cancel();
+      });
     },
     startSteps(steps, before) {
       if (stopped) throw new Error("Everything here has been stopped.");

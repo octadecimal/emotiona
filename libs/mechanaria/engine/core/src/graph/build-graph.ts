@@ -206,7 +206,7 @@ function runGraph(
     return { target, scope, everything };
   };
 
-  const { target, scope } = runInside(top);
+  const { target, scope, everything } = runInside(top);
   const start = (phases: Phases) =>
     runner.startSteps(stepsOfAnswers(phases, model));
   for (const [running, answered] of eventsOutsideTheRound(owned)) {
@@ -230,10 +230,7 @@ function runGraph(
       if (stopped) return;
       stopped = true;
       for (const stop of listening) stop();
-      runner.stop();
-      // The systems first, because a module draws itself through them.
-      runner.snap(systems.map(({ running }) => running));
-      target.running.snap();
+      runner.stop([...systems.map(({ running }) => running), ...everything]);
     },
   };
 }
