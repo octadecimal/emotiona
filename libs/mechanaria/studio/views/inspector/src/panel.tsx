@@ -1,0 +1,81 @@
+import { Chip } from "@slotbench/ui/chip";
+import type { Face } from "mechanaria-studio-editing/core";
+import { Icon, type IconName } from "mechanaria-studio-parts/icon";
+import { FaceRow, Note } from "mechanaria-studio-parts/inspector";
+import type { ReactNode } from "react";
+
+export function Heading({
+  title,
+  subtitle,
+  icon,
+  badge,
+  scene,
+}: {
+  readonly title: string;
+  readonly subtitle?: ReactNode;
+  readonly icon?: IconName;
+  readonly badge?: ReactNode;
+  readonly scene?: boolean;
+}) {
+  return (
+    <header className="studio-inspector-heading" data-scene={scene}>
+      <div>
+        {icon && <Icon name={icon} />}
+        <h2>{title}</h2>
+        {badge && (
+          <Chip className={scene ? "studio-inspector-scene" : undefined}>
+            {badge}
+          </Chip>
+        )}
+      </div>
+      {subtitle && <p>{subtitle}</p>}
+    </header>
+  );
+}
+
+export function countOf(count: number, word: string): string {
+  return `${count} ${word}${count === 1 ? "" : "s"}`;
+}
+
+export function FaceRows({ face }: { readonly face: Face }) {
+  const triggers = Object.entries(face.triggers);
+  const events = Object.entries(face.events);
+  const reads = Object.entries(face.reads);
+  const children = Object.keys(face.children);
+  const args = (parameters: Record<string, unknown>) =>
+    `(${Object.keys(parameters).join(", ")})`;
+  return (
+    <>
+      {triggers.map(([name, trigger]) => (
+        <FaceRow key={name} kind="trigger" name={name + args(trigger.with)}>
+          finishes with {trigger.finishes}
+        </FaceRow>
+      ))}
+      {events.map(([name, event]) => (
+        <FaceRow
+          key={name}
+          kind="event"
+          name={name + (Object.keys(event.with).length ? args(event.with) : "")}
+        >
+          event
+        </FaceRow>
+      ))}
+      {reads.map(([name, read]) => (
+        <FaceRow key={name} kind="read" name={name + args(read.with)}>
+          read
+        </FaceRow>
+      ))}
+      {children.map((name) => (
+        <FaceRow key={name} kind="module" name={name}>
+          whole module
+        </FaceRow>
+      ))}
+      {!triggers.length &&
+        !events.length &&
+        !reads.length &&
+        !children.length && (
+          <Note>Nothing to call. It only reads the model.</Note>
+        )}
+    </>
+  );
+}

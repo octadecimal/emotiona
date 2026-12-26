@@ -74,7 +74,7 @@ export function ModeMapView({ studio }: { readonly studio: Studio }) {
             <li
               key={one}
               className="mode-map-state"
-              aria-current={state === one ? "step" : undefined}
+              aria-current={state === one ? "true" : undefined}
             >
               <h2>{title}</h2>
               <p>{about}</p>

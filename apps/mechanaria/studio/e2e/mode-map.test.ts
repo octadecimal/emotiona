@@ -53,10 +53,10 @@ test("the mode map shows Pocket Lines and follows the round", async ({
 });
 
 test("the mode map marks the event of the step it is at", async ({ page }) => {
-  await page.goto("/e2e/pages/mode-map.html");
+  await page.goto("/");
   await page.getByRole("tab", { name: "Mode map" }).click();
   const map = page.getByRole("tabpanel", { name: "Mode map" });
-  await page.getByRole("button", { name: "Go to step 8" }).click();
+  await page.getByRole("button", { name: /^Step 8,/ }).click();
   await expect(map.locator("li[aria-current] .mode-map-event")).toHaveText(
     "grid revealed",
   );

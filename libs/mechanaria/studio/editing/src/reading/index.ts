@@ -143,7 +143,7 @@ function headingOf(name: string, child: Child, world: World): Heading {
 }
 
 /** The link of the game at a place, as in `frontend/children/hud`. */
-function writtenAt(game: Game, at: string): Link | undefined {
+export function writtenAt(game: Game, at: string): Link | undefined {
   // Every third step is a name: `frontend/children/<name>/group/children/<name>`.
   const names = at.split("/").filter((_, index) => index % 3 === 2);
   const last = names.pop() ?? "";

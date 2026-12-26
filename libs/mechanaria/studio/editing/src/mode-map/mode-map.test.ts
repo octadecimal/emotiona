@@ -6,7 +6,7 @@ import {
   standInMath,
   standInRound,
 } from "../stand-in/index.ts";
-import { eventName } from "./events.ts";
+import { eventWords } from "../round/index.ts";
 import { currentEvent, readModeMap } from "./index.ts";
 
 const runs = [{ block: "wait-for-time", ms: 1 }];
@@ -86,7 +86,7 @@ describe("the mode map", () => {
       "round completed",
     ]);
     // A kind that is also a name of every object.
-    expect(eventName("constructor")).toBe("constructor");
+    expect(eventWords("constructor").name).toBe("constructor");
   });
 
   it("works the map out once for each reading", async () => {

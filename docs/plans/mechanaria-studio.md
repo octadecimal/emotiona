@@ -122,6 +122,7 @@ interface DocumentState {
   game: Game; // read with the core's schema, defaults filled in
   reading: Reading;
   file: "saved" | "unsaved" | "saving" | "changed-on-disk" | "failed";
+  reloading?: true; // a load is pending; keep any unsaved edits made while it waits
   message?: string; // why saving or reloading failed
   canUndo: boolean;
   canRedo: boolean;

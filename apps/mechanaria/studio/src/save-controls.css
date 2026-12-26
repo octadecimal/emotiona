@@ -1,0 +1,40 @@
+.studio-file-status {
+  gap: 4px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 4px;
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.studio-save-controls {
+  display: flex;
+  gap: 4px;
+}
+
+.studio-file-notice {
+  margin: 0;
+  border-width: 0 0 1px;
+  border-radius: 0;
+}
+
+.studio-file-notice > span {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.studio-file-message {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.studio-file-message > span + span {
+  margin-inline-start: 12px;
+}
+
+.studio-file-notice svg,
+.studio-file-notice button {
+  flex: none;
+}

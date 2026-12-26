@@ -11,6 +11,8 @@ import { buildHandler, buildResolver, renderBuild } from '../worker/build.ts';
 import { conceptHandler } from '../worker/concepts.ts';
 import { runTurn } from '../worker/runner.ts';
 import { artworkStore } from '../../../libs/scenaria/artwork/index.ts';
+import { applyRemoval, assignLayers, frameFromEdit, framePhrase, matchColors, removalWords, surrounds } from '../../../libs/scenaria/concept-layers/assembly.ts';
+import { readDirection } from '../worker/directions.ts';
 import { splitLayers, type Picture } from '../../../libs/scenaria/concept-layers/index.ts';
 import { ConceptState, FrozenApproval, OperationResult, StartedConcept, type ImageOperations } from '../../../libs/scenaria/contracts/index.ts';
 import { submitJob } from '../../../libs/scenaria/jobs/index.ts';
@@ -24,8 +26,8 @@ import { getJob, runningClaim } from '../../../libs/scenaria/queue/index.ts';
 import { openScene } from '../../../libs/scenaria/revisions/index.ts';
 import { composite, gridSprites, type Sprite } from '../../../libs/scenaria/scene/index.ts';
 import { fitGrid } from '../../../libs/scenaria/scene/fit-grid.ts';
-import { appPlan, applyRemoval, assembleSplit, assignLayers, buildToday, cardTurn, conceptInstructions, conceptSize, findReels, frameFromEdit,
-  framelessInstructions, framePhrase, JobFailed, matchColors, removalWords, runCandidate, savedJobs, splitter, surrounds, Unfinished, views, type RunJob } from '../tools/trial-layers.ts';
+import { appPlan, assembleSplit, buildToday, cardTurn, conceptInstructions, conceptSize, findReels,
+  framelessInstructions, JobFailed, runCandidate, savedJobs, splitter, Unfinished, views, type RunJob } from '../tools/trial-layers.ts';
 import { conceptFixture } from './concept-fixture.ts';
 import { score, tally, type Marks, type Outcome } from './layer-scoring.ts';
 import { promiseOf } from '../../../libs/scenaria/testing/async.ts';
@@ -169,13 +171,13 @@ void test('a candidate\'s screen is the shared split drawn by the app', () => {
 // ---------------------------------------------------------------- the candidates
 
 void test('wording comes from the concept\'s text, or is fixed', () => {
-  const { objects: edits, frame } = removalWords(text);
+  const { objects: edits, frame } = removalWords(readDirection(text));
   assert.equal(edits.length, 2);
   assert.match(edits[0]!, /^Remove the brass diving bell on the left, with anything loose lying beside it\. Show what is behind it\. Keep everything else/);
   assert.match(edits[1]!, /^Remove the coil of rope on the right,/);
   assert.match(frame, /^Remove the weathered driftwood frame bound with rope in the middle of the picture/);
-  assert.equal(framePhrase('A quiet harbor at night.'), 'the large frame');
-  const plain = removalWords('A quiet harbor at night.');
+  assert.equal(framePhrase(readDirection('A quiet harbor at night.').finish), 'the large frame');
+  const plain = removalWords(readDirection('A quiet harbor at night.'));
   assert.equal(plain.objects.length, 1);
   assert.match(plain.objects[0]!, /^Remove everything that stands in front of the frame/);
 });

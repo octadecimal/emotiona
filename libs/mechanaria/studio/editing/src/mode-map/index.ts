@@ -7,7 +7,7 @@ import type { Game } from "mechanaria-engine-core/document";
 import type { Reading } from "../document/index.ts";
 import type { PreviewState } from "../preview/index.ts";
 import type { SampleRound } from "../rounds/index.ts";
-import { eventName } from "./events.ts";
+import { eventWords, modeName } from "../round/index.ts";
 
 export type MapAnswer = KindAnswers["by"][number];
 
@@ -102,7 +102,7 @@ function workOut(game: Game, reading: MapReading): ModeMapView {
 function rowOf({ kind, answered, by, claimedBy }: KindAnswers): MapRow {
   return {
     kind,
-    name: eventName(kind),
+    name: eventWords(kind).name,
     answered,
     by: phases.flatMap((phase) => by.filter((one) => one.phase === phase)),
     claimedBy,
@@ -142,13 +142,6 @@ function asksForRound(graph: Reading["graph"]): ReadonlySet<string> {
       )
       .map(({ at }) => at),
   );
-}
-
-/** As the Round view writes a mode. */
-function modeName(mode: string): string {
-  if (mode === "base") return "Base game";
-  const spaced = mode.replaceAll("-", " ");
-  return spaced.charAt(0).toUpperCase() + spaced.slice(1);
 }
 
 /**

@@ -175,8 +175,6 @@ for (const [columns, rows] of [[1440, 900], [1100, 720]] as const) {
 }
 
 test('at normal motion the tour plays to the end by itself, and the edge is clean', async ({ page }) => {
-  // Drawing without graphics hardware takes about 20 s on two cores, and the CI runner is slower.
-  test.setTimeout(60_000);
   await page.clock.install();
   await home(page);
   const finish = await start(page);
@@ -241,8 +239,6 @@ async function draw(page: Page, path: readonly { x: number; y: number }[]) {
 
 /** Play up to the step that removes the strip, then stop time in the middle of its stroke. */
 async function midStroke(page: Page) {
-  // It plays at normal motion, which takes several times longer on a busy machine.
-  test.setTimeout(60_000);
   await page.clock.install();
   await home(page);
   await start(page);

@@ -337,10 +337,11 @@ test.describe("on a desktop", { tag: "@desktop" }, () => {
     await openFreeSpins(page);
     await answerHere(page);
     const before = await paytable(page);
+    const previews = bar(page).getByRole("button", {
+      name: "Preview in paytable",
+    });
     await ask(page, vague);
-    await bar(page)
-      .getByRole("button", { name: "Preview in paytable" })
-      .click();
+    await previews.click();
     await expect(proposedCells(page).first()).toBeVisible();
 
     await saveDraft(page, "Chat preview");
@@ -349,10 +350,15 @@ test.describe("on a desktop", { tag: "@desktop" }, () => {
     await expect(strip(page)).toHaveCount(0);
     expect(await paytable(page)).toBe(before);
 
-    await ask(page, vague);
-    await bar(page)
-      .getByRole("button", { name: "Preview in paytable" })
-      .click();
+    // The restored proposal stays in the conversation alongside the new one.
+    await askButton(page).click();
+    await expect(previews).toHaveCount(1);
+    await field(page).fill(vague);
+    await field(page).press("Enter");
+    await expect(previews).toHaveCount(2);
+    await previews.last().click();
+    await expect(previews.last()).toHaveAttribute("aria-pressed", "true");
+    await expect(proposedCells(page).first()).toBeVisible();
     await page.getByRole("button", { name: "Emotiona Studio home" }).click();
     await page.getByRole("button", { name: "Start 5×3 Lines" }).click();
     const discard = page.getByRole("button", { name: "Discard and open" });
