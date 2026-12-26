@@ -1,0 +1,90 @@
+{
+  "fails": {
+    "rule": 56,
+    "at": "frontend/orchestrations/start/do/0"
+  },
+  "why": "Only the second branch says that the player skipped.",
+  "math": {
+    "identity": "0000000000000000000000000000000000000000000000000000000000000000",
+    "symbols": ["cherry", "lemon"],
+    "grid": {
+      "reels": 5,
+      "rows": 3
+    },
+    "modes": ["base"],
+    "events": ["round-started"]
+  },
+  "scenes": {
+    "table": {
+      "grid": {
+        "columns": 5,
+        "rows": 3
+      },
+      "elements": [
+        {
+          "id": "readout",
+          "name": "readout",
+          "children": []
+        }
+      ]
+    }
+  },
+  "document": {
+    "schemaVersion": 1,
+    "title": "Probe",
+    "math": {
+      "identity": "0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    "scenes": {
+      "table": {
+        "revision": "1"
+      }
+    },
+    "stage": ["table"],
+    "frontend": {
+      "fields": {
+        "skipped": {
+          "type": "boolean",
+          "start": false
+        }
+      },
+      "orchestrations": {
+        "start": {
+          "title": "Answer",
+          "on": {
+            "round": "round-started"
+          },
+          "do": [
+            {
+              "block": "first-of",
+              "do": [
+                {
+                  "block": "wait-for-time",
+                  "ms": 900
+                },
+                {
+                  "block": "sequence",
+                  "do": [
+                    {
+                      "block": "wait-for-event",
+                      "target": "input",
+                      "event": "skipPressed"
+                    },
+                    {
+                      "block": "set",
+                      "field": "skipped",
+                      "to": {
+                        "value": true
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "backend": {}
+  }
+}

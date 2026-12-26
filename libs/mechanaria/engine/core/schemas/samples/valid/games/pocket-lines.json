@@ -141,7 +141,7 @@
           },
           "win.root": {
             "scene": "pocket-table",
-            "element": "win-caption"
+            "element": "win-readout"
           }
         }
       }

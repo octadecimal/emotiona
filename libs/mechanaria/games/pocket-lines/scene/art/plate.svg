@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="240" height="64">
+  <rect width="240" height="64" rx="14" fill="#07141a" />
+  <rect x="1.5" y="1.5" width="237" height="61" rx="12.5" fill="none" stroke="#4d8a7c" stroke-width="3" />
+</svg>

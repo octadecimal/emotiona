@@ -1,0 +1,223 @@
+import {
+  check,
+  mustPass,
+  published,
+  type Library,
+  type Registry,
+  type RunningSystem,
+  type Setting,
+} from "mechanaria-engine-core/contract";
+import { engineFields } from "mechanaria-engine-core/engine";
+import { buildGraph, type Graph } from "mechanaria-engine-core/graph";
+import {
+  card,
+  controls,
+  form,
+  messageOf,
+  valuesOf,
+  type Note,
+} from "./cards.ts";
+import { element } from "./element.ts";
+import { createField } from "./fields.ts";
+import {
+  child,
+  choicesSchema,
+  gameOf,
+  rootsIn,
+  type Choices,
+  type LibraryGame,
+  type Scenes,
+} from "./library-game.ts";
+import { createRoundForm, type Rounds } from "./round-form.ts";
+
+export interface LibraryCardOptions {
+  readonly page: Document;
+  readonly systems: readonly RunningSystem<unknown>[];
+  readonly registry: Registry;
+  readonly scenes: Scenes;
+  readonly rounds: Rounds;
+  readonly note: Note;
+}
+
+const only = "only";
+
+/** The libraries to show: all of them, or the one that a person chose to see alone. */
+export function librariesToShow({ page, registry }: LibraryCardOptions) {
+  const name = new URL(page.location.href).searchParams.get(only);
+  return registry.filter(
+    (library) => name === null || published(library).name === name,
+  );
+}
+
+/** Runs a module or a group by itself, as the only library of a game. */
+export function libraryCard(library: Library, options: LibraryCardOptions) {
+  const { page, systems, registry, scenes, note } = options;
+  const { name, title, about } = published(library);
+  const world = {
+    libraries: registry,
+    systems: systems.map(({ contract }) => contract.descriptor),
+    engineFields,
+  };
+  const content: Node[] = [aloneLink(page, name)];
+  // What the address has wrong must not keep a person from choosing again.
+  const open = (choices: Choices) => gameOf(library, world, scenes, choices);
+  const problem = (error: unknown) => {
+    content.push(
+      element("p", { role: "alert" }, `It cannot run. ${messageOf(error)}`),
+    );
+  };
+  try {
+    let opened: LibraryGame;
+    try {
+      opened = open(chosenIn(page, name));
+    } catch (error) {
+      content.push(...choicesForm(page, name, open(noChoices), scenes));
+      throw error;
+    }
+    content.push(...choicesForm(page, name, opened, scenes));
+    const graph = mustPass(
+      "It",
+      buildGraph({
+        game: opened.game,
+        side: "frontend",
+        libraries: registry,
+        systems,
+        engineFields,
+        scenes,
+        report: (failure) => note(title, `failed: ${messageOf(failure)}`),
+      }),
+    );
+    content.push(...graphControls(title, graph, options));
+  } catch (error) {
+    problem(error);
+  }
+  return card(title, about, content);
+}
+
+function graphControls(
+  title: string,
+  graph: Graph,
+  { scenes, rounds, note }: LibraryCardOptions,
+): Node[] {
+  const target = graph.scope.targets[child];
+  if (!target) throw new Error("Its graph is empty.");
+  const say = (what: string) => note(title, what);
+  const { form: sendRound, cut } = createRoundForm(graph, rounds, say);
+  return [
+    ...graph.warnings.map(({ at, message }) =>
+      element("p", { className: "warning" }, `${message} (${at})`),
+    ),
+    ...controls(title, target.offer, target.running, scenes, note, () => {
+      cut();
+      graph.snap();
+    }),
+    ...(sendRound ? [sendRound] : []),
+    modelFields(graph, scenes, say),
+  ];
+}
+
+/** Shows every field of the model as it is now, and lets a person set it. */
+function modelFields(
+  { model }: Graph,
+  scenes: Scenes,
+  say: (what: string) => void,
+) {
+  const forms = Object.entries(model.fields).map(([name, { type, about }]) => {
+    const field = createField(name, type, false, scenes);
+    const show = () => field.set(model.reader.read(name));
+    show();
+    model.reader.subscribe([name], show);
+    return form(`Set ${name}`, about, [field], () => {
+      try {
+        // Only text can be empty here.
+        model.write(name, field.get() ?? "");
+      } catch (error) {
+        say(`Set ${name} failed: ${messageOf(error)}`);
+      }
+    });
+  });
+  return element("details", {}, element("summary", {}, "Model"), ...forms);
+}
+
+const noChoices: Choices = { settings: {}, references: {} };
+
+// Nothing here can be taken down, so what a person chooses is in the address, and
+// another choice loads the page again.
+function chosenIn({ location }: Document, name: string): Choices {
+  const chosen = new URL(location.href).searchParams.get(name);
+  if (chosen === null) return noChoices;
+  return mustPass(
+    "What the address chooses",
+    check(choicesSchema, JSON.parse(chosen)),
+  );
+}
+
+/** The roots and the settings that a library shows. An empty one is as the library has it. */
+function choicesForm(
+  page: Document,
+  name: string,
+  { face, choices }: LibraryGame,
+  scenes: Scenes,
+): Node[] {
+  if (!face) return [];
+  const roots = rootsIn(face.references).map((root) =>
+    createField(root, "element", true, scenes),
+  );
+  const settings = Object.entries(face.settings).map(([setting, about]) =>
+    createField(setting, typeOf(about), true, scenes, about.title),
+  );
+  for (const field of roots) {
+    const target = choices.references[field.name];
+    if (target && "element" in target) {
+      field.set({ scene: target.scene, element: target.element });
+    }
+  }
+  for (const field of settings) {
+    const value = choices.settings[field.name];
+    if (value !== undefined) field.set(value);
+  }
+  const fields = [...roots, ...settings];
+  if (fields.length === 0) return [];
+  return [
+    form("Start again", "With these roots and settings.", fields, () => {
+      const chosen = {
+        references: valuesOf(roots),
+        settings: valuesOf(settings),
+      };
+      page.location.assign(addressWith(page, name, JSON.stringify(chosen)));
+    }),
+  ];
+}
+
+function typeOf(setting: Setting) {
+  switch (setting.type) {
+    case "choice":
+      return setting.options;
+    case "field":
+    case "word":
+      return "text";
+    default:
+      return setting.type;
+  }
+}
+
+/** A group and its modules draw on the same elements, so one can be shown without them. */
+function aloneLink(page: Document, name: string) {
+  const isAlone = new URL(page.location.href).searchParams.has(only);
+  return element(
+    "a",
+    { href: addressWith(page, only, isAlone ? null : name) },
+    isAlone ? "Show every library" : "Show it alone",
+  );
+}
+
+function addressWith(
+  { location }: Document,
+  name: string,
+  value: string | null,
+) {
+  const address = new URL(location.href);
+  if (value === null) address.searchParams.delete(name);
+  else address.searchParams.set(name, value);
+  return address.href;
+}

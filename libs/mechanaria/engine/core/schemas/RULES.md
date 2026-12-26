@@ -1,13 +1,14 @@
 # Schemas, samples and rules
 
-The JSON Schema files here are written from the Zod schemas in `src/contract` and `src/document`. Another language can check the same documents with these files, the rules below and the samples.
+The JSON Schema files here are written from the Zod schemas in `src/contract`, `src/document` and, for the asset manifest, `src/systems/frontend/assets`. Another language can check the same documents with these files, the rules below and the samples.
 
-| Schema                       | Describes                           |
-| ---------------------------- | ----------------------------------- |
-| [module](module.schema.json) | A module's `descriptor.json`        |
-| [system](system.schema.json) | What a system offers orchestrations |
-| [group](group.schema.json)   | A library group's `group.json`      |
-| [game](game.schema.json)     | A game document                     |
+| Schema                       | Describes                             |
+| ---------------------------- | ------------------------------------- |
+| [module](module.schema.json) | A module's `descriptor.json`          |
+| [system](system.schema.json) | What a system offers orchestrations   |
+| [group](group.schema.json)   | A library group's `group.json`        |
+| [game](game.schema.json)     | A game document                       |
+| [assets](assets.schema.json) | Which file holds each image and sound |
 
 ## Wire messages
 
@@ -56,9 +57,23 @@ This one needs the scenes too, and what it finds is a warning. The game still ru
 
 30. A reference is set. An element that is not takes the part that its descriptor names: the nearest one of that name under the module's root. It stays unset when there is no such part, when two are as near, or when the root is not set. A sound that is not set stays unset.
 
+These need the math facts, and the scenes with their grid. They are the game check, which runs before the game does. Rule 50 is for either graph, and the rest are for the frontend.
+
+50. The math is the one whose identity the game pins.
+51. Each kind of event that the math records has an answer, or is answered with nothing. A claim is not an answer, because an event of the kind may come where no claim reaches it.
+52. A symbol that a condition compares with a recorded one is in the math.
+53. Each scene of the game has as many reels and rows as the math.
+
+What the game check finds by these is a warning.
+
+54. A look comes from the scene, and not from code.
+55. An answer to the round does not read a field that keeps what an event carried. A jump to a step of the round has no such event.
+56. The branches of a `first-of` set the same fields to the same values, or none. A jump takes the first branch.
+57. What runs at the same time does not set the same field, or read what the other sets. This covers the branches of a `together`, the answers to one event in one phase, the answers to one trigger of a group in one phase, and a group's trigger that nothing waits for.
+
 ## Where a problem is
 
-A library group is checked again in every document that links to it, because only the document has the scenes, the sounds and the other libraries. The document holds no more of the library than its link, so a problem inside is reported at the outermost link's `library`. The message says where inside.
+A library group is checked again in every document that links to it, because only the document has the scenes, the sounds and the other libraries. The document holds no more of the library than its link, so a problem inside is reported at the outermost link's `library`. The message says where inside. Rules 30 and 51 to 57 keep the way inside in the place, as in `frontend/children/reelSet/orchestrations/spin`. The link can set a reference there, and replace an orchestration of the group itself.
 
 `check` refuses a key called `__proto__` at any depth, also in `data`, because JavaScript loses it. The JSON Schema refuses it too, by a pattern. A Zod schema that parses by itself drops the key without a word, so outside input always goes through `check`.
 
@@ -74,7 +89,7 @@ A library group is checked again in every document that links to it, because onl
 - `samples/valid` holds draft descriptors of the systems, modules and groups of the first library, by side, and two games. `pocket-lines` uses the drafts as the demo will. `every-part` uses the parts of the format that the demo does not.
 - The drafts are not the final names. The slice that builds a library replaces its draft with the real descriptor. `valid/frontend/fields/engine.json` holds the model fields that the engine declares. It is written from `src/engine`.
 - `samples/valid/wire/<schema>` holds wire messages and math facts. The two rounds under `recorded-round` are copies of the Pocket Lines sample rounds, and a test of the game's library keeps them equal.
-- `samples/invalid/<schema>` holds documents that fail for one reason. `fails` gives the rule, or `schema`, and where. `why` gives the reason in words. The group and module samples are checked with the valid samples of their side. A game with `scenes` beside it is checked with those scenes: the tree of each, as `id`, `name` and `children`.
+- `samples/invalid/<schema>` holds documents that fail for one reason. `fails` gives the rule, or `schema`, and where. `why` gives the reason in words. The group and module samples are checked with the valid samples of their side. A game with `scenes` beside it is checked with those scenes: the tree of each, as `id`, `name` and `children`. One with `math` beside it too goes through the whole game check, and its scenes have a `grid`.
 
 After a change to a schema, run this in `libs/mechanaria/engine/core` to write the files again, and commit them:
 

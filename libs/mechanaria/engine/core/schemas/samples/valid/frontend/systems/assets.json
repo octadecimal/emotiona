@@ -2,18 +2,15 @@
   "name": "assets",
   "about": "Loads what the scenes and the sound bank need.",
   "events": {
-    "loaded": {},
+    "loaded": { "about": "Every file is here." },
     "failed": {
-      "with": {
-        "file": {
-          "type": "text"
-        }
-      }
+      "about": "A file could not be loaded.",
+      "with": { "file": { "type": "text" } }
     }
   },
   "reads": {
     "progress": {
-      "about": "From 0 to 1.",
+      "about": "The share of the files that is loaded, from 0 to 1.",
       "gives": "number"
     }
   }
