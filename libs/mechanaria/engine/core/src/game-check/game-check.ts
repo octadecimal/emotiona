@@ -1,0 +1,145 @@
+import type { Problem } from "../contract/index.ts";
+import {
+  own,
+  type Game,
+  type GraphSide,
+  type World,
+} from "../document/index.ts";
+import {
+  orchestrationsIn,
+  blocksOf,
+  resolveGraph,
+  type ResolvedGroup,
+  type ResolvedModule,
+  type SceneTree,
+} from "../graph/index.ts";
+import type { MathFacts } from "../math/index.ts";
+import { answersByKind } from "./answers-by-kind.ts";
+import { jumpWarnings } from "./jump-warnings.ts";
+import { symbolProblems } from "./symbol-problems.ts";
+
+/** A scene as the check needs it. What a scene reader gives can be passed in as it is. */
+export interface CheckedScene extends SceneTree {
+  readonly grid: { readonly columns: number; readonly rows: number };
+}
+
+/** What one side of a game is checked with. Nothing here runs. */
+export interface CheckedParts {
+  /** A document that `checkGame` has passed. */
+  readonly game: Game;
+  readonly side: GraphSide;
+  /** What the libraries and the systems of this side publish. */
+  readonly world: World;
+  readonly math: MathFacts;
+  /** Every scene of the game, by its id. Only the frontend needs them. */
+  readonly scenes?: Readonly<Record<string, CheckedScene>>;
+}
+
+export interface GameCheck {
+  /** The game must not run with any of these. */
+  readonly errors: readonly Problem[];
+  /** It runs, but something is missing, provisional or uncertain. */
+  readonly warnings: readonly Problem[];
+}
+
+/** The rules in schemas/RULES.md that need the math. */
+const sameMath = 50;
+const isAnswered = 51;
+const sameGrid = 53;
+const drawnByCode = 54;
+
+/** Says everything that is wrong with one graph of a game, before it runs. */
+export function gameCheck({
+  game,
+  side,
+  world,
+  math,
+  scenes = {},
+}: CheckedParts): GameCheck {
+  const { top, problems, warnings } = resolveGraph(game, side, world, scenes);
+  const errors = [...problems];
+  if (game.math.identity !== math.identity) {
+    errors.push({
+      rule: sameMath,
+      at: "math/identity",
+      message: `The game is made for the math ${game.math.identity}, and this is ${math.identity}.`,
+    });
+  }
+  // Only the frontend presents the recorded round and has scenes.
+  if (side === "backend") return { errors, warnings };
+
+  const unanswered = answersByKind(top, math.events)
+    .filter(({ answered }) => answered === "missing")
+    .map(({ kind, claimedBy }) => ({
+      rule: isAnswered,
+      at: `${side}/orchestrations`,
+      message: `Nothing answers the event "${kind}".${claimedBy.length > 0 ? " It is claimed, but one that no claim reaches would be passed over." : ""} Add an orchestration, or answer it with nothing.`,
+    }));
+  return {
+    errors: [
+      ...errors,
+      ...unanswered,
+      ...gridProblems(game, math, scenes),
+      ...once(
+        orchestrationsIn(top).flatMap((one) =>
+          symbolProblems(blocksOf(one), math.symbols),
+        ),
+      ),
+    ],
+    warnings: [...warnings, ...looks(top), ...once(jumpWarnings(top))],
+  };
+}
+
+function gridProblems(
+  game: Game,
+  { grid: { reels, rows } }: MathFacts,
+  scenes: Readonly<Record<string, CheckedScene>>,
+): Problem[] {
+  return Object.keys(game.scenes).flatMap((id): Problem[] => {
+    const grid = own(scenes, id)?.grid;
+    if (grid?.columns === reels && grid.rows === rows) return [];
+    const message = grid
+      ? `The scene has ${grid.columns} reels of ${grid.rows}, and the math has ${reels} of ${rows}.`
+      : `Nobody gave the scene "${id}", so its grid is not known.`;
+    return [{ rule: sameGrid, at: `scenes/${id}`, message }];
+  });
+}
+
+/** One warning for each look, however many modules draw it. */
+function looks(top: ResolvedGroup): Problem[] {
+  const found = new Map<
+    string,
+    { what: string; until: string; by: string[] }
+  >();
+  const places = new Map<string, string>();
+  for (const { place, library } of modulesIn(top)) {
+    const { title, drawnByCode: drawn } = library.descriptor;
+    for (const { what, until } of drawn) {
+      const key = JSON.stringify([what, until]);
+      const look = found.get(key) ?? { what, until, by: [] };
+      if (!look.by.includes(title)) look.by.push(title);
+      found.set(key, look);
+      if (!places.has(key)) places.set(key, place.at);
+    }
+  }
+  return [...found].map(([key, { what, until, by }]) => ({
+    rule: drawnByCode,
+    at: places.get(key) ?? "",
+    message: `Drawn by code: ${what} (${by.join(", ")}). It ends when: ${until}`,
+  }));
+}
+
+function modulesIn({ children }: ResolvedGroup): ResolvedModule[] {
+  return Object.values(children).flatMap((child) =>
+    "library" in child ? [child] : modulesIn(child),
+  );
+}
+
+/** What two orchestrations lead to is found twice. */
+function once(problems: readonly Problem[]): Problem[] {
+  return [
+    ...new Map(
+      problems.map((problem) => [JSON.stringify(problem), problem]),
+    ).values(),
+  ];
+}

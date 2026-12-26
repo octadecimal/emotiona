@@ -1,0 +1,99 @@
+{
+  "fails": {
+    "rule": 55,
+    "at": "frontend/orchestrations/start/do/1"
+  },
+  "why": "After a jump, `kept` does not hold what the sound's end carried.",
+  "math": {
+    "identity": "0000000000000000000000000000000000000000000000000000000000000000",
+    "symbols": ["cherry", "lemon"],
+    "grid": {
+      "reels": 5,
+      "rows": 3
+    },
+    "modes": ["base"],
+    "events": ["round-started"]
+  },
+  "scenes": {
+    "table": {
+      "grid": {
+        "columns": 5,
+        "rows": 3
+      },
+      "elements": [
+        {
+          "id": "readout",
+          "name": "readout",
+          "children": []
+        }
+      ]
+    }
+  },
+  "document": {
+    "schemaVersion": 1,
+    "title": "Probe",
+    "math": {
+      "identity": "0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    "scenes": {
+      "table": {
+        "revision": "1"
+      }
+    },
+    "stage": ["table"],
+    "frontend": {
+      "fields": {
+        "kept": {
+          "type": "data",
+          "start": null
+        }
+      },
+      "orchestrations": {
+        "start": {
+          "title": "Answer",
+          "on": {
+            "round": "round-started"
+          },
+          "do": [
+            {
+              "block": "call",
+              "target": "audio",
+              "trigger": "play",
+              "with": {
+                "sound": {
+                  "value": "chime"
+                }
+              },
+              "into": "kept"
+            },
+            {
+              "block": "if",
+              "condition": {
+                "left": {
+                  "from": "kept.sound"
+                },
+                "is": "equal",
+                "right": {
+                  "value": "chime"
+                }
+              },
+              "then": [
+                {
+                  "block": "wait-for-time",
+                  "ms": 1
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "backend": {},
+    "sounds": {
+      "chime": {
+        "title": "Chime",
+        "kind": "effect"
+      }
+    }
+  }
+}
