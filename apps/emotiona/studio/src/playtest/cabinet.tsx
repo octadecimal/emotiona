@@ -1,3 +1,6 @@
+import { Chip } from "@slotbench/ui/chip";
+import { menuClassName, menuItemClassName } from "@slotbench/ui/menu";
+import { Button, buttonClassName } from "@slotbench/ui/button";
 import * as Popover from "@radix-ui/react-popover";
 import { memo, useEffect, useMemo, useRef, type ReactNode } from "react";
 import type { CSSProperties } from "react";
@@ -429,7 +432,7 @@ export const LiveMathCabinet = memo(function LiveMathCabinet({
     <button
       type="button"
       key={count}
-      className={phone ? "ui-menu-item" : "pt-auto-btn"}
+      className={phone ? menuItemClassName() : "pt-auto-btn"}
       data-tour={`playtest-auto-${count}`}
       aria-label={`Auto ${count}`}
       disabled={autoDisabled}
@@ -442,17 +445,13 @@ export const LiveMathCabinet = memo(function LiveMathCabinet({
   const auto = (
     <div className="pt-auto-group">
       {autoRemaining > 0 ? (
-        <button
-          type="button"
-          className="button button-secondary"
-          onClick={onStopAuto}
-        >
+        <Button type="button" variant="secondary" onClick={onStopAuto}>
           Stop ({autoRemaining})
-        </button>
+        </Button>
       ) : phone ? (
         <DraftPopover>
           <Popover.Trigger
-            className="button button-secondary"
+            className={buttonClassName({ variant: "secondary" })}
             data-tour="playtest-auto-menu"
           >
             Auto
@@ -466,7 +465,7 @@ export const LiveMathCabinet = memo(function LiveMathCabinet({
             </svg>
           </Popover.Trigger>
           <Popover.Content
-            className="ui-menu pt-popover"
+            className={menuClassName("pt-popover")}
             side="top"
             align="start"
             sideOffset={8}
@@ -501,20 +500,20 @@ export const LiveMathCabinet = memo(function LiveMathCabinet({
           <h2 className="ui-heading">
             {spinNumber ? `Spin ${spinNumber}` : "Reels"}
           </h2>
-          <span
-            className={`ui-chip pt-beat-pill pt-hud-badge ${frame.hudBadgeTone}`}
+          <Chip
+            className={`pt-beat-pill pt-hud-badge ${frame.hudBadgeTone}`}
             data-beat={frame.motionBeat ?? "idle"}
           >
             {frame.motionLabel ?? frame.hudBadge}
-          </span>
+          </Chip>
           {frame.showSkipFeature ? (
-            <button
+            <Button
               type="button"
-              className="button pt-hud-skip"
+              className="pt-hud-skip"
               onClick={onSkipFeature}
             >
               Skip feature
-            </button>
+            </Button>
           ) : phone ? (
             <code>{seedTag}</code>
           ) : (
@@ -572,9 +571,9 @@ export const LiveMathCabinet = memo(function LiveMathCabinet({
             </span>
           </div>
           {onInspectLatest && (frame.canInspectLatest || !frame.motionBeat) && (
-            <button
+            <Button
               type="button"
-              className="button pt-inspect-link"
+              className="pt-inspect-link"
               disabled={!frame.canInspectLatest}
               onClick={onInspectLatest}
               aria-label="Inspect events"
@@ -589,7 +588,7 @@ export const LiveMathCabinet = memo(function LiveMathCabinet({
               >
                 <path d={phone ? "m9 6 6 6-6 6" : "M5 12h14M13 6l6 6-6 6"} />
               </svg>
-            </button>
+            </Button>
           )}
         </div>
 
@@ -654,9 +653,10 @@ export const LiveMathCabinet = memo(function LiveMathCabinet({
           }
         >
           {phone && auto}
-          <button
+          <Button
             type="button"
-            className="button button-primary pt-spin-primary"
+            variant="primary"
+            className="pt-spin-primary"
             data-tour="playtest-spin"
             disabled={spinDisabled}
             aria-keyshortcuts="Space"
@@ -668,7 +668,7 @@ export const LiveMathCabinet = memo(function LiveMathCabinet({
                 Space
               </span>
             )}
-          </button>
+          </Button>
           {!phone && (
             <>
               {auto}
@@ -683,7 +683,7 @@ export const LiveMathCabinet = memo(function LiveMathCabinet({
           {playback}
           <DraftPopover>
             <Popover.Trigger
-              className="button button-secondary button-icon"
+              className={buttonClassName({ variant: "secondary", icon: true })}
               title="Stop rules and seed"
             >
               <svg
@@ -700,7 +700,7 @@ export const LiveMathCabinet = memo(function LiveMathCabinet({
               side="top"
               align="end"
               sideOffset={8}
-              className="ui-menu pt-popover"
+              className={menuClassName("pt-popover")}
               aria-label="Stop rules and seed"
             >
               {rules}

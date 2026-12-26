@@ -1,3 +1,5 @@
+import { Button, buttonClassName } from "@slotbench/ui/button";
+import { Chip } from "@slotbench/ui/chip";
 import {
   useCallback,
   useEffect,
@@ -1407,14 +1409,14 @@ export function PlaytestView({
   const phone = shell?.phone ?? false;
   const seedTag = sessionSeed.slice(0, 8);
   const newSeed = (
-    <button
+    <Button
       type="button"
-      className="button button-secondary"
+      variant="secondary"
       title="Generate a fresh deterministic session seed"
       onClick={() => resetSession({ freshSeed: true })}
     >
       New seed
-    </button>
+    </Button>
   );
   const playback = (
     <>
@@ -1442,7 +1444,11 @@ export function PlaytestView({
       </div>
       <button
         type="button"
-        className="button button-secondary button-icon pt-audio-btn"
+        className={buttonClassName({
+          variant: "secondary",
+          icon: true,
+          className: "pt-audio-btn",
+        })}
         aria-pressed={audioEnabled}
         title={audioEnabled ? "Sound on" : "Sound off"}
         onClick={handleToggleAudio}
@@ -1489,7 +1495,7 @@ export function PlaytestView({
       >
         <div className="pt-heading">
           <h1 className="ui-title">Playtest</h1>
-          {!phone && <span className="ui-chip">Exploratory</span>}
+          {!phone && <Chip>Exploratory</Chip>}
           {!phone && (
             <div className="ui-label">
               Seed <code title={sessionSeed}>{seedTag}</code> · never alters

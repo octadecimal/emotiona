@@ -1,3 +1,4 @@
+import { Button, IconButton } from "@slotbench/ui/button";
 import { createPortal } from "react-dom";
 import type { PlaytestWorkspaceProps } from "../model/registry";
 import { CloseIcon } from "../stage-kit/icons";
@@ -488,14 +489,14 @@ export const PlaytestTelemetryRail = memo(function PlaytestTelemetryRail({
           })}
         </div>
         {shell && !shell.phone && (
-          <button
+          <IconButton
             type="button"
-            className="button button-icon"
-            aria-label="Close Session"
+            label="Close Session"
+
             onClick={shell.closeInspector}
           >
             <CloseIcon />
-          </button>
+          </IconButton>
         )}
       </div>
       <div
@@ -569,13 +570,13 @@ export const PlaytestTelemetryRail = memo(function PlaytestTelemetryRail({
             </div>
             {recent}
             <div className="pt-bankroll-actions">
-              <button
+              <Button
                 type="button"
-                className="button button-secondary"
+                variant="secondary"
                 onClick={snapshot.onResetSession}
               >
                 Reset session
-              </button>
+              </Button>
               <label>
                 Start{" "}
                 <select
