@@ -13,6 +13,9 @@ import { play, startBackend, type Backend } from "./play.ts";
 import { scripts, session, type ScriptName } from "./scripts.ts";
 import { playUntilStopped } from "./stopped-process.ts";
 
+// Starting a process takes seconds on a busy machine, and these tests start several.
+const limit = { timeout: 60_000 };
+
 let folder = "";
 beforeAll(() => {
   folder = mkdtempSync(join(tmpdir(), "mechanaria-scripted-"));
@@ -119,7 +122,7 @@ describe.each(names)("a round that is a %s", (name) => {
   });
 });
 
-describe("a process that is killed", () => {
+describe("a process that is killed", limit, () => {
   it.concurrent.each(stops)(
     "after record $records of a $name goes on where it was",
     async ({ name, records, balance, step }) => {

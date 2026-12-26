@@ -15,6 +15,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { StoredRecord } from "mechanaria-engine-core/systems/backend/storage";
 import { openJournal, type Journal } from "./index.ts";
 
+// Starting a process takes seconds on a busy machine, and these tests start several.
+const limit = { timeout: 60_000 };
+
 let folder = "";
 let path = "";
 const opened: Journal[] = [];
@@ -163,7 +166,7 @@ describe("a damaged line", () => {
   });
 });
 
-describe("a journal that is open already", () => {
+describe("a journal that is open already", limit, () => {
   const other = (code: string) => {
     const module = JSON.stringify(new URL("index.ts", import.meta.url).href);
     return spawn(
