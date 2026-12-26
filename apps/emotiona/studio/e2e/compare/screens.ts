@@ -1172,7 +1172,9 @@ const interactionScreens: Screen[] = [
     as: "member",
     path: "/",
     open: async (page) => {
-      await stage("Targets")(page);
+      await enableFeature("Free Spins")(page);
+      await closePhonePanelSheet(page);
+      await openStage(page, "Targets");
       const round = await openFeatureContributions(page);
       if (isPhoneViewport(page))
         await round
