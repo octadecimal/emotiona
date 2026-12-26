@@ -354,6 +354,30 @@ export function frameFromEdit(bare: Rgba, edited: Rgba, size: Dimensions, reel: 
 
 const rim = 3;
 
+/** A lost frame changes most of the top and both sides of the middle of the picture. */
+function frameRemoved(mask: Mask, { width, height }: Dimensions) {
+  const bands = [
+    { along: [.28, .72], across: [.06, .30], vertical: false },
+    { along: [.28, .68], across: [.12, .36], vertical: true },
+    { along: [.28, .68], across: [.64, .88], vertical: true },
+  ] as const;
+  return bands.every(({ along, across, vertical }) => {
+    const length = vertical ? height : width, depth = vertical ? width : height;
+    const start = Math.floor(along[0] * length), end = Math.ceil(along[1] * length);
+    const near = Math.floor(across[0] * depth), far = Math.ceil(across[1] * depth);
+    let changed = 0;
+    for (let p = start; p < end; p++) {
+      for (let q = near; q < far; q++) {
+        if (mask[vertical ? p * width + q : q * width + p]) {
+          changed++;
+          break;
+        }
+      }
+    }
+    return changed >= .75 * (end - start);
+  });
+}
+
 /** Add what one removal changed to the foreground, and take the edit's pixels only there. */
 export function applyRemoval(concept: Rgba, size: Dimensions, before: { bare: Rgba; foreground: Mask }, edited: Rgba) {
   // The rim takes the object's own soft edge along, which would stay behind as an outline.
@@ -365,7 +389,7 @@ export function applyRemoval(concept: Rgba, size: Dimensions, before: { bare: Rg
   const matched = matchColors(edited, before.bare, grow(gone, size, rim), size);
   soften(gone, size).forEach((value, i) => { if (value) fill.set(matched.subarray(i * 4, i * 4 + 4), i * 4); });
   const coverage = picture(size, soften(foreground, size));
-  return { foreground, coverage,
+  return { foreground, coverage, lostFrame: frameRemoved(changedArea, size),
     bare: withoutForeground({ concept: picture(size, concept), foreground: coverage, background: picture(size, fill) }) };
 }
 

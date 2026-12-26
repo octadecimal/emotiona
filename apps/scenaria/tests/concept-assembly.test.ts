@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { assemblyInput, assignLayers, frameFromEdit, matchColors } from '../../../libs/scenaria/concept-layers/assembly.ts';
+import { applyRemoval, assemblyInput, assignLayers, frameFromEdit, matchColors } from '../../../libs/scenaria/concept-layers/assembly.ts';
 import { splitLayers } from '../../../libs/scenaria/concept-layers/index.ts';
 
 const pixel = (rgba: Uint8Array, width: number, x: number, y: number) =>
@@ -72,6 +72,28 @@ void test('matching the fill works when a reduced plane is one block wide or hig
   const matched = matchColors(fill, truth, hidden, size);
   assert.deepEqual([...matched.subarray(14 * 4, 14 * 4 + 4)], [98, 98, 98, 90]);
   assert.deepEqual([...fill.subarray(14 * 4, 14 * 4 + 4)], [90, 90, 90, 90]);
+});
+
+void test('an edit can remove the frame, but removing objects across two rails does not count', () => {
+  const size = { width: 144, height: 112 };
+  const count = size.width * size.height;
+  const frame = new Uint8Array(count * 4);
+  const noFrame = frame.slice();
+  const twoRails = frame.slice();
+  for (let p = 0; p < count; p++) {
+    const x = p % size.width, y = Math.floor(p / size.width);
+    const top = x >= 24 && x < 120 && y >= 13 && y < 30;
+    const left = x >= 24 && x < 44 && y >= 30 && y < 84;
+    const right = x >= 100 && x < 120 && y >= 30 && y < 84;
+    const before = top || left || right ? 230 : 45;
+    const remaining = right ? 230 : 45;
+    frame.set([before, before, before, 255], p * 4);
+    noFrame.set([45, 45, 45, 255], p * 4);
+    twoRails.set([remaining, remaining, remaining, 255], p * 4);
+  }
+  const before = { bare: frame, foreground: new Uint8Array(count) };
+  assert.equal(applyRemoval(frame, size, before, noFrame).lostFrame, true);
+  assert.equal(applyRemoval(frame, size, before, twoRails).lostFrame, false);
 });
 
 void test('matching a separated frame uses the visible rail to color the fill behind an object', () => {

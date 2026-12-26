@@ -284,7 +284,9 @@ export async function runCandidate(arm: Exclude<Arm, 'today'>, run: RunJob, text
     let state = { bare: concept, foreground: new Uint8Array(size.width * size.height), coverage: picture(size, new Uint8Array(size.width * size.height)) };
     for (const [i, prompt] of words.objects.entries()) {
       const { pictures } = await run(`staged-object-${i}`, prefix => prepareEdit(state.bare, size, prompt, seed, prefix));
-      state = applyRemoval(concept, size, state, pictures[0]!);
+      const removed = applyRemoval(concept, size, state, pictures[0]!);
+      if (removed.lostFrame) return { refused: 'Removing the foreground also removed the frame.', refusal: 'lost-frame', bare: removed.bare };
+      state = removed;
     }
     bare = state.bare;
     split = { foreground: state.coverage, background: picture(size, bare) };
