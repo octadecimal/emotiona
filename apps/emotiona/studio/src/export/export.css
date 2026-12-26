@@ -48,7 +48,9 @@
   font-size: var(--text-label);
 }
 
-.studio-preview .studio-export-top a.studio-preview-outline {
+.studio-preview
+  .studio-export-top
+  a:is(.studio-preview-outline, .button-wrap:where(.button-secondary)) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -70,13 +72,20 @@
     color 120ms ease;
 }
 
-.studio-preview .studio-export-top a.studio-preview-outline:hover {
+.studio-preview
+  .studio-export-top
+  a:is(.studio-preview-outline, .button-wrap:where(.button-secondary)):hover {
   background-color: var(--color-raised);
   border-color: var(--color-line-strong);
   color: var(--color-white);
 }
 
-.studio-preview .studio-export-top a.studio-preview-outline:focus-visible {
+.studio-preview
+  .studio-export-top
+  a:is(
+    .studio-preview-outline,
+    .button-wrap:where(.button-secondary)
+  ):focus-visible {
   outline: 2px solid var(--color-action);
   outline-offset: 2px;
 }

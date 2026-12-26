@@ -1,3 +1,5 @@
+import { Panel, PanelBody, PanelHeader } from "@slotbench/ui/panel";
+import { Button, IconButton } from "@slotbench/ui/button";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import { generationMessage, isCount } from "../runs/client";
@@ -533,11 +535,11 @@ function ReplayEventStream({
   }, [events, index]);
 
   return (
-    <section className="ui-panel studio-export-event-panel">
-      <div className="ui-panel-header">
+    <Panel className="studio-export-event-panel">
+      <PanelHeader>
         <h2 className="ui-heading">Event stream</h2>
         <span className="ui-label">{events.length} events</span>
-      </div>
+      </PanelHeader>
       <div
         ref={list}
         className="studio-export-events"
@@ -577,7 +579,7 @@ function ReplayEventStream({
           </div>
         ))}
       </div>
-    </section>
+    </Panel>
   );
 }
 
@@ -606,10 +608,10 @@ export function RoundReplay({
   const round = review.rounds.find((item) => item.ordinal === ordinal);
   if (!round) {
     return (
-      <section className="ui-panel studio-export-replay-empty">
+      <Panel className="studio-export-replay-empty">
         <h2 className="ui-heading">No retained rounds</h2>
         <p>This run kept no rounds, so there is nothing to replay.</p>
-      </section>
+      </Panel>
     );
   }
   const events =
@@ -625,11 +627,11 @@ export function RoundReplay({
     event && frameState ? awardEvidence(event, frameState, multiplier) : null;
   return (
     <div className="studio-export-replay">
-      <section
-        className="ui-panel studio-export-replay-board"
+      <Panel
+        className="studio-export-replay-board"
         data-tour="export-replay-board"
       >
-        <div className="ui-panel-header studio-export-replay-header">
+        <PanelHeader className="studio-export-replay-header">
           <RoundPicker
             rounds={review.rounds}
             searched={searchedRoundCount(review.targets.checkpoint)}
@@ -641,8 +643,8 @@ export function RoundReplay({
               Event {safeIndex + 1} / {events.length}
             </span>
           )}
-        </div>
-        <div className="ui-panel-body studio-export-replay-body">
+        </PanelHeader>
+        <PanelBody className="studio-export-replay-body">
           {!replayState && (
             <>
               <p role="status" className="studio-export-hint">
@@ -704,20 +706,23 @@ export function RoundReplay({
                     </span>
                   </div>
                 </div>
-                <button
+                <IconButton
                   type="button"
-                  className="button button-icon studio-export-inspect-btn"
-                  aria-label="Inspect event"
+                  className="studio-export-inspect-btn"
+                  label="Inspect event"
+
                   onClick={() => onInspectEvent(safeIndex)}
                 >
                   <span aria-hidden="true">›</span>
-                </button>
+                </IconButton>
               </div>
               <div className="studio-export-bar">
-                <button
+                <IconButton
                   type="button"
-                  className="button button-secondary button-icon studio-export-restart"
-                  aria-label="Restart"
+                  variant="secondary"
+                  className="studio-export-restart"
+                  label="Restart"
+
                   title="Restart"
                   data-tour="export-replay-restart"
                   disabled={safeIndex === 0}
@@ -726,15 +731,16 @@ export function RoundReplay({
                   <StrokeIcon size={16}>
                     <path d="M5 9a7 7 0 1 1 0 6M5 4v5h5" />
                   </StrokeIcon>
-                </button>
-                <button
+                </IconButton>
+                <Button
                   type="button"
-                  className="button button-secondary studio-export-back"
+                  variant="secondary"
+                  className="studio-export-back"
                   disabled={safeIndex === 0}
                   onClick={() => onSelectIndex(safeIndex - 1)}
                 >
                   ← Back
-                </button>
+                </Button>
                 <input
                   className="studio-export-range"
                   type="range"
@@ -748,9 +754,10 @@ export function RoundReplay({
                     emitTourEvent({ type: "export:replay-step" });
                   }}
                 />
-                <button
+                <Button
                   type="button"
-                  className="button button-secondary studio-export-next"
+                  variant="secondary"
+                  className="studio-export-next"
                   data-tour="export-replay-next"
                   disabled={safeIndex >= events.length - 1}
                   onClick={() => {
@@ -759,12 +766,12 @@ export function RoundReplay({
                   }}
                 >
                   Next →
-                </button>
+                </Button>
               </div>
             </>
           )}
-        </div>
-      </section>
+        </PanelBody>
+      </Panel>
       {events && (
         <ReplayEventStream
           events={events}
@@ -925,13 +932,9 @@ export function EventInspector({
           </p>
         </>
       )}
-      <button
-        type="button"
-        className="button button-secondary"
-        onClick={onViewPackage}
-      >
+      <Button type="button" variant="secondary" onClick={onViewPackage}>
         View package
-      </button>
+      </Button>
     </div>
   );
 }

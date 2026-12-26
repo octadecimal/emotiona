@@ -1,3 +1,10 @@
+import { Button, buttonClassName } from "@slotbench/ui/button";
+import {
+  Panel,
+  PanelBody,
+  PanelHeader,
+  panelClassName,
+} from "@slotbench/ui/panel";
 import * as Dialog from "@radix-ui/react-dialog";
 import { useRef, useState, type ReactNode } from "react";
 import { multiplier } from "../model/live-mix-display";
@@ -135,13 +142,9 @@ export function MismatchFact({
   return (
     <VerdictFact {...mismatch}>
       {mismatch.generate && onGenerate && (
-        <button
-          type="button"
-          className="button button-secondary"
-          onClick={onGenerate}
-        >
+        <Button type="button" variant="secondary" onClick={onGenerate}>
           Go to Generate
-        </button>
+        </Button>
       )}
     </VerdictFact>
   );
@@ -352,7 +355,7 @@ export function ReadinessChecks({
   return (
     <>
       <div
-        className="ui-panel studio-export-verdict-card"
+        className={panelClassName({ className: "studio-export-verdict-card" })}
         role="region"
         aria-label="Readiness verdict"
         data-tour="export-readiness-card"
@@ -395,34 +398,30 @@ export function ReadinessChecks({
           {verdict.save && <VerdictFact {...verdict.save} />}
         </div>
       </div>
-      <section className="ui-panel studio-export-readiness-panel">
-        <div className="ui-panel-header">
+      <Panel className="studio-export-readiness-panel">
+        <PanelHeader>
           <h2 className="ui-heading">Checks</h2>
           <p className="ui-label">
             Run against this run’s frozen plan. Open a check to see its
             evidence.
           </p>
-        </div>
-        <div className="ui-panel-body" data-tour="export-checks">
+        </PanelHeader>
+        <PanelBody data-tour="export-checks">
           {checks.map(checkRow)}
           {checkRow(archiveCheck)}
-        </div>
-      </section>
+        </PanelBody>
+      </Panel>
       <div className="studio-export-readiness-links">
-        <button
-          type="button"
-          className="button button-secondary"
-          onClick={onInspectPackage}
-        >
+        <Button type="button" variant="secondary" onClick={onInspectPackage}>
           Inspect package
           <StrokeIcon size={15}>
             <path d="M4 12h16m-7-7 7 7-7 7" />
           </StrokeIcon>
-        </button>
+        </Button>
         {developmentOnly && (
-          <button type="button" className="button" onClick={onReviewMissing}>
+          <Button type="button" onClick={onReviewMissing}>
             Review missing seeds →
-          </button>
+          </Button>
         )}
         {blocked.development !== null && (
           <span>Both package types are blocked.</span>
@@ -452,7 +451,9 @@ export function ReadinessChecks({
               <div className="ui-well studio-export-check-evidence">
                 {selected.children}
               </div>
-              <Dialog.Close className="button button-secondary">
+              <Dialog.Close
+                className={buttonClassName({ variant: "secondary" })}
+              >
                 Done
               </Dialog.Close>
             </Dialog.Content>

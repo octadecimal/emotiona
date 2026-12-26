@@ -1,3 +1,6 @@
+import { TextAreaField } from "@slotbench/ui/field";
+import { Button } from "@slotbench/ui/button";
+import { Panel, PanelBody, PanelHeader } from "@slotbench/ui/panel";
 import { useCopy } from "../stage-kit/use-copy";
 import type { Readiness } from "./client";
 import "./send-result.css";
@@ -14,22 +17,18 @@ function Copy({
   const { state, copy, field } = useCopy<HTMLTextAreaElement>();
   return (
     <>
-      <button
-        type="button"
-        className="button button-secondary"
-        onClick={() => void copy(text)}
-      >
+      <Button type="button" variant="secondary" onClick={() => void copy(text)}>
         <span aria-live="polite">{state === "copied" ? "Copied" : label}</span>
-      </button>
+      </Button>
       {state === "blocked" && (
         <div className="studio-export-send-blocked">
           <p className="ui-label" role="status">
             This browser blocked copying. The text is selected, so copy it from
             the field.
           </p>
-          <textarea
+          <TextAreaField
             ref={field}
-            className="ui-field"
+
             readOnly
             aria-label={fieldLabel}
             rows={text.split("\n").length}
@@ -53,17 +52,17 @@ export function SendResult({ review }: { review: Readiness }) {
     ["Run hash", review.runHash],
   ] as const;
   return (
-    <section
-      className="ui-panel studio-export-readiness-panel studio-export-send"
+    <Panel
+      className="studio-export-readiness-panel studio-export-send"
       aria-label="Send this result"
     >
-      <div className="ui-panel-header">
+      <PanelHeader>
         <h2 className="ui-heading">Send this result</h2>
         <p className="ui-label">
           Share links carry the design only, so send the archive for evidence.
         </p>
-      </div>
-      <div className="ui-panel-body">
+      </PanelHeader>
+      <PanelBody>
         <ol>
           <li>
             <span className="ui-label">1</span>
@@ -122,7 +121,7 @@ export function SendResult({ review }: { review: Readiness }) {
             </div>
           ))}
         </dl>
-      </div>
-    </section>
+      </PanelBody>
+    </Panel>
   );
 }

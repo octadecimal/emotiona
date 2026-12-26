@@ -1,3 +1,5 @@
+import { Field, SelectField } from "@slotbench/ui/field";
+import { Button, buttonClassName } from "@slotbench/ui/button";
 import * as Dialog from "@radix-ui/react-dialog";
 import * as Popover from "@radix-ui/react-popover";
 import { useState } from "react";
@@ -52,8 +54,7 @@ function RoundChoices({
   return (
     <div className="studio-export-round-choices">
       <div className="studio-export-round-filters">
-        <input
-          className="ui-field"
+        <Field
           type="search"
           aria-label="Seed number"
           placeholder="Seed number"
@@ -66,8 +67,7 @@ function RoundChoices({
         />
         <label>
           <span className="ui-label">Payout</span>
-          <select
-            className="ui-field"
+          <SelectField
             aria-label="Payout"
             value={payout}
             onChange={(event) => {
@@ -80,7 +80,7 @@ function RoundChoices({
             <option value="win">Any win</option>
             <option value="under">Below 1×</option>
             <option value="at-least">1× or more</option>
-          </select>
+          </SelectField>
         </label>
       </div>
       <div
@@ -101,13 +101,9 @@ function RoundChoices({
           </button>
         ))}
         {limit < matches.length && (
-          <button
-            className="button"
-            type="button"
-            onClick={() => setLimit(limit + 50)}
-          >
+          <Button type="button" onClick={() => setLimit(limit + 50)}>
             Show more rounds
-          </button>
+          </Button>
         )}
       </div>
       <div className="studio-export-round-count ui-label" role="status">
@@ -119,16 +115,16 @@ function RoundChoices({
       </div>
       {query && (
         <div className="studio-export-round-clear">
-          <button
+          <Button
             type="button"
-            className="button button-secondary"
+            variant="secondary"
             onClick={() => {
               setQuery("");
               setLimit(50);
             }}
           >
             Clear search
-          </button>
+          </Button>
         </div>
       )}
     </div>
@@ -152,15 +148,16 @@ export function RoundPicker({
   const shown = useDismissable(open, () => setOpen(false));
   const roundLabel = `#${String(selected.ordinal).padStart(5, "0")} · ${formatPayout(BigInt(selected.payout))}`;
   const trigger = (
-    <button
+    <Button
       type="button"
-      className="button button-secondary studio-export-round-trigger"
+      variant="secondary"
+      className="studio-export-round-trigger"
       aria-label={`Round ${roundLabel}`}
     >
       <span className="ui-label">Round</span>
       {roundLabel}
       <span aria-hidden="true">⌄</span>
-    </button>
+    </Button>
   );
   const choices = (
     <RoundChoices
@@ -187,7 +184,7 @@ export function RoundPicker({
             <Dialog.Title className="ui-heading">Retained rounds</Dialog.Title>
             <Dialog.Close
               type="button"
-              className="button button-icon"
+              className={buttonClassName({ icon: true })}
               aria-label="Close retained rounds"
             >
               ×
