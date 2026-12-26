@@ -96,8 +96,7 @@ def main():
                 png = svg_to_bytes(svg_path=str(directory / f"{source}.svg"), width=size,
                                    height=size, skip_system_fonts=True)
                 (directory / f"{export}-{size}.png").write_bytes(png)
-        if product != "animatica":
-            copyfile(directory / "mark.svg", BRAND.parent / f"site/assets/{product}-mark.svg")
+        copyfile(directory / "mark.svg", BRAND.parent / f"site/assets/{product}-mark.svg")
 
     emotiona = BRAND / "emotiona"
     docs = ROOT / "docs/emotiona/brand"
