@@ -1050,7 +1050,7 @@ const mainScreens: Screen[] = [
     shows: (page) =>
       page
         .getByRole("status")
-        .getByText("Discovering outcomes", { exact: true }),
+        .filter({ hasText: /^Discovering outcomes$/u }),
   },
   {
     name: "generate-kept-seeds",
