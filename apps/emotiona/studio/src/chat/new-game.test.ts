@@ -13,17 +13,15 @@ import {
 } from "../model/lines-draft";
 import type { LinesDraft } from "../model/lines-draft";
 import { orchardLines } from "../model/lines-starter";
-import { percent } from "../model/live-mix-display";
 import { payRowIssues } from "../model/paytable-model";
 import { countStops } from "../model/reel-constraints";
-import { detectVolatilityProfile } from "../model/volatility-profiles";
 import { resolveLines } from "../round-contract/resolution";
 import { feasibilityPlan } from "../runs/feasibility-client";
 import { studioRegistry } from "../studio/production";
 import { payoutsNotFound } from "../targets/test-rounds";
 import { newGameFixtures, replySamples } from "./contract-files";
 import type { Reply } from "./contract";
-import evaluation from "./evaluation/new-games.json";
+import { cases, summarize } from "./evaluation/run";
 import { buildNewGame, templates } from "./new-game";
 import type { BuiltGame, NewGameReply, NotBuilt } from "./new-game";
 import { readReply } from "./validate";
@@ -78,6 +76,11 @@ async function refused(reply: NewGameReply): Promise<NotBuilt> {
   if (outcome.kind !== "refused") throw new Error("Expected a refusal.");
   return outcome;
 }
+
+/** The evaluation's requests for a new game, with all each recorded reply gives. */
+const evaluation = cases.flatMap(({ name, game, expect, recorded, reply }) =>
+  game === null ? [{ name, reply, expect: { ...expect, ...recorded } }] : [],
+);
 
 const samples = [
   ...replySamples.flatMap((sample) =>
@@ -150,19 +153,7 @@ describe("a new game from a reply", () => {
         return;
       }
       if (outcome.kind !== "draft") throw new Error(JSON.stringify(outcome));
-      const { draft, leftOut } = outcome;
-      const ledger = buildAllocationLedger(draft.targets);
-      expect({
-        outcome: "draft",
-        ...draftDimensions(draft),
-        symbols: draft.symbols.length,
-        lines: draft.lines.length,
-        freeSpins: draft.freeSpins !== undefined,
-        holdSpin: draft.holdSpin !== undefined,
-        rtp: percent(ledger.contribution),
-        volatility: detectVolatilityProfile(draft.targets),
-        ...(leftOut.length > 0 && { leftOut }),
-      }).toEqual(wanted);
+      expect(summarize(outcome)).toEqual(wanted);
     },
   );
 

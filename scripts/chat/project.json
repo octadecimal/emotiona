@@ -4,7 +4,7 @@
   "tags": ["product:emotiona"],
   "targets": {
     "test": {
-      "command": "node --test scripts/chat/send.test.ts",
+      "command": "node --test scripts/chat/send.test.ts scripts/chat/evaluate.test.ts",
       "cache": false
     }
   }

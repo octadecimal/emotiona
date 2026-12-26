@@ -39,6 +39,8 @@ export type ReadRequest =
 const digit = /\p{N}/u;
 const awardText = /^[0-9]{1,9}(\.[0-9]{1,6})?$/;
 const percentText = /^[0-9]{1,3}(\.[0-9]{1,4})?$/;
+/** A value of at most one, which is a percentage written as a fraction. */
+const fractionText = /^(0?\.[0-9]{1,6}|1(\.0{1,6})?)$/;
 
 /**
  * Whether a text says nothing. It counts what either `trim` here or in the
@@ -59,6 +61,32 @@ function parse(raw: string): { value: unknown } | undefined {
   } catch {
     return undefined;
   }
+}
+
+/**
+ * A percentage in its plain form, from "94", "94%" or the fraction "0.94". A
+ * text that is none of these stays as it is, to be refused.
+ */
+function plainPercent(text: string) {
+  const unsigned = text.replace(/\s*%$/, "");
+  if (unsigned !== text) return unsigned;
+  return fractionText.test(text)
+    ? String(Number((Number(text) * 100).toFixed(4)))
+    : text;
+}
+
+/** The reply with every percentage in its plain form. */
+function withPlainPercents(reply: Reply): Reply {
+  if (reply.kind === "goals")
+    return {
+      ...reply,
+      goals: reply.goals.map((goal) =>
+        goal.goal === "rtp" ? { ...goal, rtp: plainPercent(goal.rtp) } : goal,
+      ),
+    };
+  if (reply.kind === "new-game" && reply.rtp !== null)
+    return { ...reply, rtp: plainPercent(reply.rtp) };
+  return reply;
 }
 
 /** What a reply holds, gathered so each rule runs over all of it. */
@@ -277,7 +305,7 @@ export function readReply(
   if (!parsed) return fail("not-json", "The reply is not JSON.");
   const shape = mismatch(replySchema, parsed.value);
   if (shape) return fail("wrong-shape", shape);
-  const { reply } = parsed.value as { reply: Reply };
+  const reply = withPlainPercents((parsed.value as { reply: Reply }).reply);
   const parts = gather(reply);
   const rule = brokenRule(reply, parts);
   if (rule) return fail("wrong-shape", rule);
