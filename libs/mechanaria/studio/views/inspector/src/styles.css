@@ -1,0 +1,63 @@
+.studio-inspector-heading {
+  padding: 12px 14px 10px;
+  border-bottom: 1px solid var(--color-line);
+}
+
+.studio-inspector-heading > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.studio-inspector-heading h2 {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font: 700 15px/20px var(--font-sans);
+  letter-spacing: -0.1px;
+}
+
+.studio-inspector-heading > div > .ui-chip,
+.studio-inspector-panel .ui-editor-section-heading > .ui-chip {
+  margin-left: auto;
+}
+
+.studio-inspector-heading > div > .ui-chip {
+  flex: none;
+}
+
+.studio-inspector-heading p {
+  margin: 4px 0 0;
+  color: var(--color-muted);
+  font: 400 12px/16px var(--font-sans);
+}
+
+.studio-inspector-parent {
+  border: 0;
+  padding: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.studio-inspector-panel .studio-inspector-scene {
+  color: color-mix(in srgb, var(--color-scenaria) 60%, var(--color-cream));
+  background: var(--color-scenaria-soft);
+}
+
+.studio-inspector-heading[data-scene="true"] > div > svg {
+  color: var(--color-scenaria);
+}
+
+.studio-inspector-panel > .ui-editor-section:last-child {
+  border-bottom: 0;
+}
+
+.studio-inspector-reference-note {
+  margin-top: 4px;
+}
+
+.studio-inspector-unset {
+  cursor: default;
+}

@@ -1,3 +1,4 @@
+import { Inspector, opensInspector } from "mechanaria-studio-inspector";
 import type { View } from "./view.ts";
 
 export const views: readonly View[] = [
@@ -5,7 +6,13 @@ export const views: readonly View[] = [
   // Rail · Scenes
   // Centre · Mode map
   // Centre · Board
-  // Inspector · Inspector
+  {
+    id: "inspector",
+    place: "inspector",
+    title: "Inspector",
+    Component: Inspector,
+    opens: opensInspector,
+  },
   // Inspector · Issues
   // Dock · Round
   // Dock · Orchestration
