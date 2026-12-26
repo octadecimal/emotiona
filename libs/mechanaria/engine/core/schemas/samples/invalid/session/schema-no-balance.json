@@ -1,0 +1,18 @@
+{
+  "fails": {
+    "rule": "schema",
+    "at": "balance"
+  },
+  "why": "A session always says what the player has.",
+  "document": {
+    "sessionId": "c2Vzc2lvbi1zYW1wbGUtMDAwMQ",
+    "currency": "USD",
+    "language": "en",
+    "rules": {
+      "betLevels": ["10", "20", "50", "100"],
+      "minimumSpinMs": 1000,
+      "autoplay": false,
+      "turbo": false
+    }
+  }
+}

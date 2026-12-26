@@ -11,6 +11,7 @@ import {
   type Problem,
 } from "../contract/index.ts";
 import { clock } from "../systems/clock/index.ts";
+import { wire } from "../wire/wire.test-support.ts";
 import {
   checkGame,
   checkGraph,
@@ -37,6 +38,9 @@ const sideOf = (json: unknown) =>
 
 /** Everything wrong with a document, checked as its kind is checked for real. */
 const problemsOf: Record<string, (json: unknown) => readonly Problem[]> = {
+  ...Object.fromEntries(
+    Object.entries(wire).map(([kind, { problems }]) => [kind, problems]),
+  ),
   module(json) {
     const checked = checkModuleDescriptor(json);
     return checked.ok

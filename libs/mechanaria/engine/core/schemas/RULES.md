@@ -9,6 +9,21 @@ The JSON Schema files here are written from the Zod schemas in `src/contract` an
 | [group](group.schema.json)   | A library group's `group.json`      |
 | [game](game.schema.json)     | A game document                     |
 
+## Wire messages
+
+These cross between the two apps. Money is a string of digits in whole minor units of the session's currency. A recorded round is the exception: it crosses exactly as the math wrote it, in millionths of the wager.
+
+| Schema                                       | Sent by | Describes                                                                   |
+| -------------------------------------------- | ------- | --------------------------------------------------------------------------- |
+| [session-start](session-start.schema.json)   | Client  | Starts a session, or resumes the one it names                               |
+| [session](session.schema.json)               | Server  | The answer: the session, its balance, currency, language, rules, last round |
+| [spin-request](spin-request.schema.json)     | Client  | A bet, under a request id that is safe to send again                        |
+| [round-answer](round-answer.schema.json)     | Server  | A round that is `settled`, `pending`, `refused` (no debit) or `voided`      |
+| [recorded-round](recorded-round.schema.json) | Server  | The round inside a settled answer                                           |
+| [error](error.schema.json)                   | Server  | Why a message got no other answer                                           |
+
+[math-facts](math-facts.schema.json) is what the core knows of a math package. It does not cross between the apps.
+
 ## Rules
 
 A JSON Schema cannot express these. Each has at least one sample in `samples/invalid`, named after its number.
@@ -31,6 +46,11 @@ A JSON Schema cannot express these. Each has at least one sample in `samples/inv
 16. An orchestration of the group answers each of the group's own triggers.
 17. The orchestrations of a locked group cannot be replaced.
 18. The scenes, elements and sounds that a game names are in its document. This covers a reference, a call, a block that sets a field, and the start of a field, also inside a linked library group. The references that a library group sets itself are left out, because a link can replace them. They count once the graph has followed every link.
+19. The events of a recorded round are numbered from 0 in order. The first is `round-started`, the last is `round-completed`, and no other event is either.
+20. The running total of each event is the one before it plus its delta, starting from 0. The round's total is that of its last event. Only an `award-applied` has a delta above 0.
+21. An `award-applied` names an accepted candidate of the last `win-rules-evaluated` before it, and no other award names the same one of that list. Its `requested` is that candidate's amount, and more than 0. Its delta is `requested`, or what is left under the round's cap when that is less.
+22. The bet levels go from the lowest to the highest, and none is there twice.
+23. The bet of a settled round turns every amount of its events into whole minor units. An amount in minor units is the recorded amount times the bet, divided by the wager.
 
 ## Where a problem is
 
@@ -48,7 +68,8 @@ A library group is checked again in every document that links to it, because onl
 ## Samples
 
 - `samples/valid` holds draft descriptors of the systems, modules and groups of the first library, by side, and two games. `pocket-lines` uses the drafts as the demo will. `every-part` uses the parts of the format that the demo does not.
-- The drafts are not the final names. The slice that builds a library replaces its draft with the real descriptor. `fields/engine.json` stands in for the model fields of the engine until the wire contract declares them.
+- The drafts are not the final names. The slice that builds a library replaces its draft with the real descriptor. `valid/frontend/fields/engine.json` holds the model fields that the engine declares. It is written from `src/engine`.
+- `samples/valid/wire/<schema>` holds wire messages and math facts. The two rounds under `recorded-round` are copies of the Pocket Lines sample rounds, and a test of the game's library keeps them equal.
 - `samples/invalid/<schema>` holds documents that fail for one reason. `fails` gives the rule, or `schema`, and where. `why` gives the reason in words. The group and module samples are checked with the valid samples of their side.
 
 After a change to a schema, run this in `libs/mechanaria/engine/core` to write the files again, and commit them:

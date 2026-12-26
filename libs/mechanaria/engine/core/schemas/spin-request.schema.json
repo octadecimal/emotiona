@@ -1,0 +1,12 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "sessionId": { "type": "string", "pattern": "^[A-Za-z0-9_-]{22,128}$" },
+    "requestId": { "type": "string", "pattern": "^[A-Za-z0-9_-]{8,64}$" },
+    "bet": { "type": "string", "pattern": "^[1-9][0-9]*$" }
+  },
+  "required": ["sessionId", "requestId", "bet"],
+  "additionalProperties": false,
+  "title": "Spin request"
+}

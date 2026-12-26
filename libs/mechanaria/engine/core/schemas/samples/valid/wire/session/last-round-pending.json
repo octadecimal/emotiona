@@ -1,0 +1,17 @@
+{
+  "sessionId": "c2Vzc2lvbi1zYW1wbGUtMDAwMQ",
+  "balance": "10000",
+  "currency": "USD",
+  "language": "en",
+  "rules": {
+    "betLevels": ["10", "20", "50", "100"],
+    "minimumSpinMs": 1000,
+    "autoplay": false,
+    "turbo": false
+  },
+  "lastRound": {
+    "outcome": "pending",
+    "requestId": "request-0001",
+    "bet": "100"
+  }
+}
