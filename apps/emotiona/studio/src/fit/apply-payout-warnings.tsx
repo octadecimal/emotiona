@@ -11,9 +11,13 @@ import { ConfirmDialog } from "../stage-kit/confirm-dialog";
 
 const previewSeedBudget = 512;
 
-export async function applyPayoutWarnings(candidate: LinesDraft) {
+export async function applyPayoutWarnings(
+  candidate: LinesDraft,
+  cancel?: AbortSignal,
+) {
   const modes = [undefined, ...enabledWagerModes(candidate)];
-  const signal = AbortSignal.timeout(5000);
+  const limit = AbortSignal.timeout(5000);
+  const signal = cancel ? AbortSignal.any([cancel, limit]) : limit;
   const warnings: string[] = [];
   for (const mode of modes) {
     if (signal.aborted) break;
