@@ -8,6 +8,7 @@
     "@cloudflare/vite-plugin": "2.2.3",
     "@cloudflare/vitest-plugin": "1.13.2",
     "@playwright/test": "1.66.1",
+    "@slotbench/lint": "workspace:*",
     "@types/node": "24.19.5",
     "cf": "1.4.0",
     "eslint": "10.17.0",

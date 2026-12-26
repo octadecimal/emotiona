@@ -20,7 +20,7 @@ const live = 'a'.repeat(40);
 // A valid route that runs these jobs.
 function routeOf(jobs, { version = 'counted', documentsOnly = false, checksRust = true, rustReference = '' } = {}) {
   const works = jobs.includes('workspace') || jobs.includes('workspace_trusted');
-  const web = { name: 'web', projects: 'emotiona-consumer,emotiona-studio', rust: false, tasks: ['studio-cache-test', ...(jobs.includes('browser') ? ['browser-list'] : [])] };
+  const web = { name: 'web', projects: 'chat-scripts,emotiona-studio', rust: false, tasks: ['studio-cache-test', ...(jobs.includes('browser') ? ['browser-list'] : [])] };
   const crates = [
     { name: 'rust-apps', projects: 'emotiona-api', rust: true, tasks: [] },
     { name: 'rust-libs', projects: 'emotiona-contract,emotiona-core', rust: true, tasks: ['remote-cache-test', 'cargo-cache-test'] },

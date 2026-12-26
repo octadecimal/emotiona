@@ -16,11 +16,11 @@ test("Nx caches Studio checks, invalidates on source and fixture edits, resolves
   const workspace = join(sandbox, "workspace");
   const baseEnv = Object.fromEntries(Object.entries(process.env).filter(([name]) => systemEnv.test(name)));
   mkdirSync(join(workspace, "apps/emotiona/studio"), { recursive: true });
-  mkdirSync(join(workspace, "libs/emotiona/consumer"), { recursive: true });
+  mkdirSync(join(workspace, "libs/shared/emotiona-consumer"), { recursive: true });
   symlinkSync(join(repo, "node_modules"), join(workspace, "node_modules"), "junction");
   mkdirSync(join(workspace, "apps/emotiona/studio/node_modules/@emotiona"), { recursive: true });
   for (const entry of readdirSync(join(repo, "apps/emotiona/studio/node_modules"))) {
-    if (entry === "@emotiona") continue;
+    if (entry === "@emotiona" || entry === "@slotbench") continue;
     symlinkSync(
       join(repo, "apps/emotiona/studio/node_modules", entry),
       join(workspace, "apps/emotiona/studio/node_modules", entry),
@@ -28,15 +28,25 @@ test("Nx caches Studio checks, invalidates on source and fixture edits, resolves
     );
   }
   symlinkSync(
-    join(workspace, "libs/emotiona/consumer"),
+    join(workspace, "libs/shared/emotiona-consumer"),
     join(workspace, "apps/emotiona/studio/node_modules/@emotiona/consumer"),
     "junction",
   );
-  symlinkSync(
-    join(repo, "libs/emotiona/consumer/node_modules"),
-    join(workspace, "libs/emotiona/consumer/node_modules"),
-    "junction",
-  );
+  for (const entry of readdirSync(join(repo, "libs/shared/emotiona-consumer/node_modules"))) {
+    if (entry === "@slotbench") continue;
+    mkdirSync(join(workspace, "libs/shared/emotiona-consumer/node_modules"), { recursive: true });
+    symlinkSync(
+      join(repo, "libs/shared/emotiona-consumer/node_modules", entry),
+      join(workspace, "libs/shared/emotiona-consumer/node_modules", entry),
+      "junction",
+    );
+  }
+  mkdirSync(join(workspace, "libs/shared/lint"), { recursive: true });
+  symlinkSync(join(repo, "libs/shared/lint/node_modules"), join(workspace, "libs/shared/lint/node_modules"), "junction");
+  for (const user of ["apps/emotiona/studio", "libs/shared/emotiona-consumer"]) {
+    mkdirSync(join(workspace, user, "node_modules/@slotbench"), { recursive: true });
+    symlinkSync(join(workspace, "libs/shared/lint"), join(workspace, user, "node_modules/@slotbench/lint"), "junction");
+  }
 
   function write(path, contents) {
     const file = join(workspace, path);
@@ -65,15 +75,19 @@ test("Nx caches Studio checks, invalidates on source and fixture edits, resolves
     "apps/emotiona/studio/tsconfig.json",
     "apps/emotiona/studio/vite.config.ts",
     "apps/emotiona/studio/vitest.config.ts",
-    "libs/emotiona/consumer/project.json",
-    "libs/emotiona/consumer/package.json",
-    "libs/emotiona/consumer/.gitignore",
-    "libs/emotiona/consumer/.prettierignore",
-    "libs/emotiona/consumer/.prettierrc.json",
-    "libs/emotiona/consumer/eslint.config.mjs",
-    "libs/emotiona/consumer/tsconfig.json",
-    "libs/emotiona/consumer/tsconfig.build.json",
-    "libs/emotiona/consumer/vitest.config.ts",
+    "libs/shared/emotiona-consumer/project.json",
+    "libs/shared/emotiona-consumer/package.json",
+    "libs/shared/emotiona-consumer/.gitignore",
+    "libs/shared/emotiona-consumer/.prettierignore",
+    "libs/shared/emotiona-consumer/.prettierrc.json",
+    "libs/shared/emotiona-consumer/eslint.config.mjs",
+    "libs/shared/emotiona-consumer/tsconfig.json",
+    "libs/shared/emotiona-consumer/tsconfig.build.json",
+    "libs/shared/emotiona-consumer/vitest.config.ts",
+    "libs/shared/lint/package.json",
+    "libs/shared/lint/project.json",
+    "libs/shared/lint/src/product-boundaries.ts",
+    "tsconfig.base.json",
   ]) {
     cpSync(join(repo, path), join(workspace, path), { recursive: true });
   }
@@ -112,13 +126,13 @@ test("Nx caches Studio checks, invalidates on source and fixture edits, resolves
   write(symbolFixture, '{"examples":[]}\n');
   write(reelFixture, '{"examples":[]}\n');
 
-  const consumerSource = "libs/emotiona/consumer/src/index.ts";
+  const consumerSource = "libs/shared/emotiona-consumer/src/index.ts";
   write(
     consumerSource,
     ["export function probeVersion(): number {", "  return 1;", "}", ""].join("\n"),
   );
   write(
-    "libs/emotiona/consumer/src/index.test.ts",
+    "libs/shared/emotiona-consumer/src/index.test.ts",
     [
       'import { readFileSync } from "node:fs";',
       'import { describe, expect, it } from "vitest";',
@@ -126,7 +140,10 @@ test("Nx caches Studio checks, invalidates on source and fixture edits, resolves
       "",
       'describe("consumer probe", () => {',
       '  it("reads export fixture", () => {',
-      '    const content = readFileSync("../export/tests/fixtures/probe.tar", "utf8");',
+      "    const content = readFileSync(",
+      '      "../../emotiona/export/tests/fixtures/probe.tar",',
+      '      "utf8",',
+      "    );",
       "    expect(probeVersion()).toBe(1);",
       '    expect(content).toContain("probe");',
       "  });",
@@ -212,6 +229,13 @@ test("Nx caches Studio checks, invalidates on source and fixture edits, resolves
     run(target, "fresh", { args: ["--skip-nx-cache"] });
   }
 
+  // An edit of the shared lint rule invalidates lint alone.
+  const lintSource = "libs/shared/lint/src/product-boundaries.ts";
+  write(lintSource, `${readFileSync(join(workspace, lintSource), "utf8")}\n`);
+  run("lint", "fresh");
+  run("lint", "hit");
+  run("typecheck", "hit");
+
   // Studio source changes invalidate format, lint, typecheck, and test.
   write(
     studioSource,
@@ -284,8 +308,8 @@ test("Nx caches Studio checks, invalidates on source and fixture edits, resolves
   runConsumer("test", "hit");
 
   runConsumer("build", "fresh");
-  assert.equal(existsSync(join(workspace, "libs/emotiona/consumer/dist/index.js")), true);
-  assert.equal(existsSync(join(workspace, "libs/emotiona/consumer/dist/index.d.ts")), true);
+  assert.equal(existsSync(join(workspace, "libs/shared/emotiona-consumer/dist/index.js")), true);
+  assert.equal(existsSync(join(workspace, "libs/shared/emotiona-consumer/dist/index.d.ts")), true);
   runConsumer("build", "fresh");
   runConsumer("format", "hit");
   runConsumer("typecheck", "hit");

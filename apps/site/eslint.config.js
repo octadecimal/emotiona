@@ -1,8 +1,10 @@
+import { productBoundaries } from "@slotbench/lint/product-boundaries";
 import { defineConfig, globalIgnores } from "eslint/config";
 import tseslint from "typescript-eslint";
 
 export default defineConfig(
   globalIgnores(["dist/", ".cloudflare/", ".preview/", ".browser-state/", "docs/", "test-results/"]),
+  productBoundaries("site"),
   tseslint.configs.recommended,
   // The TypeScript and this file get type information and the type-aware rules.
   // site/main.js is published as it is and keeps the rules above.

@@ -47,7 +47,8 @@ when working on frontend or targeted changes:
 - `corepack pnpm check:studio` runs only Studio checks (`format`, `lint`,
   `typecheck`, `test`, `build`).
 - `corepack pnpm check:emotiona` and `corepack pnpm check:site` run the checks of
-  one product. CI runs them in separate jobs.
+  one product. CI runs them in separate jobs. The first also checks the package
+  reader in `libs/shared/emotiona-consumer`, which ships in Studio.
 - `corepack pnpm check:affected` runs checks for projects affected relative to
   `main` (`apps/emotiona/studio/` edits affect only `emotiona-studio`, while Rust
   or shared fixture edits affect their crate, the crates that use it and

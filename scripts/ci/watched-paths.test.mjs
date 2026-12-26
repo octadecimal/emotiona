@@ -47,7 +47,7 @@ for (const [folder, expected] of [
   ...['apps/emotiona/api', 'libs/emotiona/contract', 'libs/emotiona/core', 'libs/emotiona/export']
     .map((crate) => [crate, [new RegExp(`ci\\.yml: hashFiles.*'${crate}/`), new RegExp(`bin-cache\\.ts.*${crate}`)]]),
   ['libs/emotiona/contract', [/studio\/project\.json: .*libs\/emotiona\/contract/]],
-  ['libs/emotiona/consumer', [/studio\/project\.json: .*libs\/emotiona\/consumer/]],
+  ['libs/shared/emotiona-consumer', [/studio\/project\.json: .*libs\/shared\/emotiona-consumer/]],
   ['docs/emotiona/solar-ridge', [/project\.json: .*docs\/emotiona\/solar-ridge/]],
   ['deploy', [/route-table\.mjs: .*deploy/]],
   ['scripts/release', [/route-table\.mjs: .*scripts\/release/]],
