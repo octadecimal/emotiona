@@ -112,6 +112,10 @@ const cases = {
     changes: { 'docs/emotiona/reel-strips/v3/examples.json': edit },
     runs: rust, checks: { workspace: 'emotiona-api,emotiona-core,emotiona-studio' }, rust: true,
   },
+  // A crate with a workspace of its own, which the browser tests and the release leave out.
+  'the chat worker': {
+    changes: { 'apps/emotiona/chat-worker/src/main.rs': edit }, runs: ['workspace'], checks: { workspace: 'emotiona-chat-worker' }, rust: true,
+  },
   'the chat scripts': { changes: { 'scripts/chat/send.ts': edit }, runs: ['workspace'], checks: { workspace: 'chat-scripts' }, rust: false },
   'deploy scripts': { changes: { 'deploy/ci/deploy.sh': edit }, runs: ['deploy_checks'] },
   'release scripts': { changes: { 'scripts/release/build.sh': edit }, runs: ['release'] },

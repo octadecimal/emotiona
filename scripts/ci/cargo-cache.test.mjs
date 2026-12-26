@@ -2,10 +2,11 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, win32 } from "node:path";
+import { dirname, join, resolve, win32 } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
+  crateFolders,
   FINGERPRINTED_ENV,
   fingerprint,
   hasCustomCargoConfig,
@@ -13,6 +14,7 @@ import {
   parseRustcHost,
   probeNativeTools,
 } from "./cargo-cache-input.mjs";
+import { trackedFiles } from "./watched-paths.mjs";
 
 const repo = fileURLToPath(new URL("../../", import.meta.url));
 const nx = fileURLToPath(import.meta.resolve("nx"));
@@ -324,9 +326,13 @@ test("settings in a crate's folder, or above it, make every fingerprint new", (t
   t.after(() => rmSync(sandbox, { recursive: true, force: true }));
   const rootDir = join(sandbox, "workspace");
   const homeDir = join(sandbox, "home");
-  for (const dir of [homeDir, join(rootDir, "apps/emotiona/api"), join(rootDir, "libs/emotiona/core")]) mkdirSync(dir, { recursive: true });
-  const manifest = join(rootDir, "Cargo.toml");
-  writeFileSync(manifest, '[workspace]\nmembers = [\n    "libs/emotiona/core",\n    "apps/emotiona/api",\n]\n');
+  for (const dir of [homeDir, join(rootDir, "apps/emotiona/studio")]) mkdirSync(dir, { recursive: true });
+  for (const crate of ["apps/emotiona/api", "libs/emotiona/core"]) {
+    mkdirSync(join(rootDir, crate), { recursive: true });
+    writeFileSync(join(rootDir, crate, "Cargo.toml"), "\n");
+  }
+  // Studio is no crate, so its settings leave the Cargo results alone.
+  writeFileSync(join(rootDir, "apps/emotiona/studio/.env"), "\n");
   const options = { rootDir, homeDir, env: {}, platform: "linux", runVersion: (program, args) => `${program} ${args.join(" ")}` };
   const settled = () => fingerprint(options) === fingerprint(options);
   assert.equal(settled(), true);
@@ -339,11 +345,12 @@ test("settings in a crate's folder, or above it, make every fingerprint new", (t
     rmSync(join(rootDir, path));
     assert.equal(settled(), true, `without ${path}`);
   }
-  // A list of crates that it cannot read counts as settings that it cannot see.
-  for (const text of ['[workspace]\nmembers = ["libs/*"]\n', "[workspace]\n"]) {
-    writeFileSync(manifest, text);
-    assert.equal(settled(), false, text);
-  }
+  // It finds every crate in this repository that is an Nx project.
+  const files = trackedFiles(repo);
+  const crates = files.filter((path) => path.endsWith("/Cargo.toml") && files.includes(path.replace("Cargo.toml", "project.json")));
+  assert.ok(crates.length > 4);
+  const folders = crateFolders(resolve(repo));
+  for (const crate of crates) assert.ok(folders.includes(dirname(join(repo, crate))), crate);
 });
 
 test("exported override and custom Cargo config helpers support parameterized consumers", (t) => {
