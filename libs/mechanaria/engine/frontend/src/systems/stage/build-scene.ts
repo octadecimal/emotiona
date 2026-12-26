@@ -1,14 +1,6 @@
-import {
-  reelBoxes,
-  reelGrid,
-} from "mechanaria-engine-core/systems/frontend/stage";
+import { reelBoxes } from "mechanaria-engine-core/systems/frontend/stage";
 import { Container, Graphics, Sprite, type Texture } from "pixi.js";
-import {
-  boxIn,
-  restBoxes,
-  type Scene,
-  type SceneElement,
-} from "../../scene/index.ts";
+import { restBoxes, type Scene, type SceneElement } from "../../scene/index.ts";
 import { DrawnElement, DrawnPart } from "./drawn-part.ts";
 
 export interface BuiltScene {
@@ -24,13 +16,12 @@ export function buildScene(
 ): BuiltScene {
   const boxes = restBoxes(scene);
   const elements = new Map<string, DrawnElement>();
-  const { opening, columns, rows } = scene.grid;
 
   const build = (element: SceneElement): Container => {
     const { id, kind, image, children, placement } = element;
     const box = boxes.get(id);
     if (!box) throw new Error(`"${id}" was not measured.`);
-    const grid = reelGrid(boxIn(box.toScene, opening), columns, rows);
+    const { own, grid } = box;
     const container = new Container({
       rotation: placement.rotation,
       scale: { x: placement.scaleX, y: placement.scaleY },
@@ -70,7 +61,7 @@ export function buildScene(
       new DrawnElement(
         id,
         container,
-        box.own,
+        own,
         {
           ...placement.position,
           opacity: placement.opacity,

@@ -27,6 +27,10 @@ const elementSchema = z.discriminatedUnion("kind", [
 ]);
 type ElementRecord = z.infer<typeof elementSchema>;
 
+/** The kinds that show an image of the prop that they are in. */
+const spriteKinds: readonly string[] = ["artwork", "glow", "shadow"];
+const isSprite = ({ kind }: ElementRecord) => spriteKinds.includes(kind);
+
 const placementSchema = z.object({
   position: point,
   scaleX: z.number().positive(),
@@ -111,14 +115,19 @@ export function readScene(json: unknown): Scene {
     check(sceneSchema, json),
   );
   const { size, safeArea, placements } = layouts.landscape;
-  const records = new Map(hierarchy.elements.map((one) => [one.id, one]));
-  const images = new Map(variants.map((one) => [one.id, one]));
-  const unread = new Set(hierarchy.elements.map((one) => one.id));
+  const records = byId("elements", hierarchy.elements);
+  const images = byId("images", variants);
+  const unread = new Set(records.keys());
 
   const imageOf = (
     element: ElementRecord,
     prop?: ElementRecord,
   ): SceneImage | undefined => {
+    if (isSprite(element) && !prop) {
+      throw new Error(
+        `The element "${element.id}" is ${element.kind} outside a prop.`,
+      );
+    }
     const owner = element.kind === "prop" ? undefined : (prop ?? element);
     if (!owner || !("variantId" in owner)) return undefined;
     const variant = images.get(owner.variantId);
@@ -127,7 +136,7 @@ export function readScene(json: unknown): Scene {
     if (!variant || image === undefined) {
       throw new Error(`The scene has no image for "${element.id}".`);
     }
-    const pivot = owner.pivots?.[variant.id] ?? variant.pivot;
+    const pivot = own(owner.pivots ?? {}, variant.id) ?? variant.pivot;
     const { region, output } = variant.crop;
     return {
       id: image,
@@ -143,9 +152,18 @@ export function readScene(json: unknown): Scene {
     };
   };
 
+  // Anything else in a prop would show the image of the prop.
+  const mustHaveSprites = (id: string, inside: readonly string[]) => {
+    const kinds = inside.map((child) => records.get(child)?.kind).sort();
+    if (kinds.join() === spriteKinds.join()) return;
+    throw new Error(
+      `The prop "${id}" needs one artwork, one glow and one shadow, and nothing else.`,
+    );
+  };
+
   const read = (id: string, prop?: ElementRecord): SceneElement => {
     const record = records.get(id);
-    const placement = placements[id];
+    const placement = own(placements, id);
     if (!record || !placement) {
       throw new Error(`The scene has no element or no place for "${id}".`);
     }
@@ -154,6 +172,7 @@ export function readScene(json: unknown): Scene {
     }
     const image = imageOf(record, prop);
     const inside = "children" in record ? record.children : [];
+    if (record.kind === "prop") mustHaveSprites(id, inside);
     return {
       id,
       name: record.name,
@@ -180,4 +199,26 @@ export function readScene(json: unknown): Scene {
     grid,
     elements,
   };
+}
+
+function byId<One extends { readonly id: string }>(
+  what: string,
+  all: readonly One[],
+): ReadonlyMap<string, One> {
+  const found = new Map<string, One>();
+  for (const one of all) {
+    if (found.has(one.id)) {
+      throw new Error(`The scene has two ${what} with the id "${one.id}".`);
+    }
+    found.set(one.id, one);
+  }
+  return found;
+}
+
+/** Skips what every object has, such as `toString`. */
+function own<Value>(
+  record: Readonly<Record<string, Value>>,
+  key: string,
+): Value | undefined {
+  return Object.hasOwn(record, key) ? record[key] : undefined;
 }

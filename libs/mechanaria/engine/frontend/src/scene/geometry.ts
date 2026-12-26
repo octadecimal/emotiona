@@ -1,8 +1,12 @@
-import type { Box } from "mechanaria-engine-core/systems/frontend/stage";
+import {
+  reelGrid,
+  type Box,
+  type ReelGrid,
+} from "mechanaria-engine-core/systems/frontend/stage";
 import type { Placement, Scene, SceneElement } from "./read-scene.ts";
 
 /** x' = a·x + c·y + tx, and y' = b·x + d·y + ty. */
-export interface Matrix {
+interface Matrix {
   readonly a: number;
   readonly b: number;
   readonly c: number;
@@ -11,32 +15,39 @@ export interface Matrix {
   readonly ty: number;
 }
 
-/** What an element is at rest. */
+/** What an element is at rest, in its own coordinates. */
 export interface RestBox {
-  /** What it covers, in its own coordinates. Glow and shadow do not count. */
+  /** What it covers. Glow and shadow do not count. */
   readonly own: Box;
-  /** From its own coordinates to the scene's. */
-  readonly toScene: Matrix;
+  /** The reel area of the scene. */
+  readonly grid: ReelGrid;
 }
 
 /** Measures every element of a scene, by id. */
 export function restBoxes(scene: Scene): ReadonlyMap<string, RestBox> {
-  const boxes = new Map<string, RestBox>();
+  const measured = new Map<string, { own: Box; toScene: Matrix }>();
+  const { opening, columns, rows } = scene.grid;
+  // The opening is where the reel area shows it when nothing is moved. So this is in
+  // the coordinates of the reel area, wherever the scene puts it.
+  const reels = reelGrid(
+    {
+      ...opening,
+      x: opening.x - scene.origin.x,
+      y: opening.y - scene.origin.y,
+    },
+    columns,
+    rows,
+  );
+  let reelsToScene: Matrix | undefined;
   const measure = (element: SceneElement, parent: Matrix): Box | undefined => {
     const { id, kind, image, children, placement } = element;
     const toParent = matrixOf(placement);
     const toScene = multiply(parent, toParent);
     const inside = children.flatMap((child) => measure(child, toScene) ?? []);
-    const { opening } = scene.grid;
+    if (kind === "reels") reelsToScene = toScene;
     const own =
-      kind === "reels"
-        ? {
-            ...opening,
-            x: opening.x - scene.origin.x,
-            y: opening.y - scene.origin.y,
-          }
-        : (image?.box ?? around(inside));
-    boxes.set(id, { own, toScene });
+      kind === "reels" ? reels.opening : (image?.box ?? around(inside));
+    measured.set(id, { own, toScene });
     return kind === "glow" || kind === "shadow"
       ? undefined
       : boxThrough(toParent, own);
@@ -50,24 +61,35 @@ export function restBoxes(scene: Scene): ReadonlyMap<string, RestBox> {
     ty: scene.origin.y,
   };
   for (const element of scene.elements) measure(element, root);
-  return boxes;
+
+  const gridIn = (toScene: Matrix): ReelGrid => {
+    if (!reelsToScene || toScene === reelsToScene) return reels;
+    const fromReels = multiply(inverse(toScene), reelsToScene);
+    const seen = (box: Box) => boxThrough(fromReels, box);
+    return {
+      ...reels,
+      opening: seen(reels.opening),
+      cells: reels.cells.map((reel) => reel.map(seen)),
+    };
+  };
+  return new Map(
+    [...measured].map(([id, { own, toScene }]) => [
+      id,
+      { own, grid: gridIn(toScene) },
+    ]),
+  );
 }
 
-/** A box of the scene, in the coordinates that `toScene` comes from. */
-export function boxIn(toScene: Matrix, box: Box): Box {
-  const { a, b, c, d, tx, ty } = toScene;
+function inverse({ a, b, c, d, tx, ty }: Matrix): Matrix {
   const size = a * d - b * c;
-  return boxThrough(
-    {
-      a: d / size,
-      b: -b / size,
-      c: -c / size,
-      d: a / size,
-      tx: (c * ty - d * tx) / size,
-      ty: (b * tx - a * ty) / size,
-    },
-    box,
-  );
+  return {
+    a: d / size,
+    b: -b / size,
+    c: -c / size,
+    d: a / size,
+    tx: (c * ty - d * tx) / size,
+    ty: (b * tx - a * ty) / size,
+  };
 }
 
 function matrixOf({ position, rotation, scaleX, scaleY }: Placement): Matrix {
