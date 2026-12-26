@@ -2,15 +2,26 @@ import { expect, test, type Page } from "@playwright/test";
 import { colorsAt, compare } from "./pictures.ts";
 import { listenToSpeakers, loudness, startedSounds } from "./speakers.ts";
 
-const address = "/workbench.html?only=mechanaria-win-presentation-frontend";
-const open = async (page: Page) => {
+const library = "mechanaria-win-presentation-frontend";
+const on = (element: string) => ({ scene: "pocket-table", element });
+/** Opens the group alone, on the elements that the demo gives it. */
+const open = async (page: Page, settings: Record<string, number> = {}) => {
+  const choices = {
+    settings,
+    references: {
+      "highlight.root": on("reel-area"),
+      "highlight.cells": on("win-outlines"),
+      "counter.root": on("win-readout"),
+    },
+  };
   await listenToSpeakers(page);
-  await page.goto(address);
+  await page.goto(
+    `/workbench.html?only=${library}&${library}=${JSON.stringify(choices)}`,
+  );
   const card = page.getByRole("article", { name: "Win presentation" });
   await expect(card.getByRole("alert")).toHaveCount(0);
   const round = card.getByRole("form", { name: "Send a round" });
   return {
-    card,
     round,
     latest: page.getByRole("log").locator("div").first(),
     next: round.getByRole("button", { name: "Next event" }),
@@ -53,16 +64,11 @@ const goldCells = async (page: Page) => {
 test("the sample win is marked, counted and heard, and a snap ends it", async ({
   page,
 }) => {
-  const { card, latest, next, snap, whole } = await open(page);
   // Long enough to look at.
-  const again = card.getByRole("form", { name: "Start again" });
-  await again.getByLabel("timeForEachWin").fill("3000");
-  await again.getByLabel("counter.countUpTime").fill("60000");
-  await Promise.all([
-    page.waitForEvent("load"),
-    again.getByRole("button").click(),
-  ]);
-  await expect(whole).toBeVisible();
+  const { latest, next, snap, whole } = await open(page, {
+    timeForEachWin: 3000,
+    "counter.countUpTime": 60_000,
+  });
   const rest = await picture(page);
 
   await whole.click();

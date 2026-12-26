@@ -11,7 +11,7 @@ import {
 /** An audio system for tests, which makes no sound and remembers everything. */
 export interface StandInAudio extends AudioRun {
   /** The ids of all that has started so far. */
-  started(): readonly string[];
+  readonly started: () => readonly string[];
 }
 
 /** It may make a sound from the start. A sound that does not loop takes a second. */

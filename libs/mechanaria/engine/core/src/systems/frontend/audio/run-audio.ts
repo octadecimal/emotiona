@@ -26,11 +26,11 @@ export interface AudioParts {
    * Starts a sound, and says when it has come to its end by itself. Undefined when there
    * is nothing to play, as when its file is missing.
    */
-  play(
+  readonly play: (
     id: string,
     how: Pick<BankSound, "loops" | "volume">,
     ended: () => void,
-  ): Voice | undefined;
+  ) => Voice | undefined;
 }
 
 /** One sound that plays. */
@@ -41,9 +41,9 @@ export interface Voice {
 
 export interface AudioRun extends RunningSystem<Audio> {
   /** Whether the page may make a sound now. It may not at first. */
-  allow(may: boolean): void;
+  readonly allow: (may: boolean) => void;
   /** The ids of all that can be heard now, in the order in which it was asked for. */
-  playing(): readonly string[];
+  readonly playing: () => readonly string[];
   /** Ends every sound, for good. */
   readonly stop: () => void;
 }

@@ -23,7 +23,7 @@ const fading = 0.15;
 export const winHighlight = defineModule(descriptor, (context, descriptor) => {
   const { references, settings } = context;
   const time = settings["time"] as number;
-  const { now, eachFrame } = context.system(clock);
+  const timer = context.system(clock);
   const sound = context.system(audio).sound(references["sound"]);
   const cells = context.system(stage).element(references["cells"]);
   const drawing = cells?.attachDrawing();
@@ -46,7 +46,7 @@ export const winHighlight = defineModule(descriptor, (context, descriptor) => {
   const mark = (positions: readonly Position[]) =>
     new Promise<void>((resolve) => {
       draw(positions, 0);
-      const start = now();
+      const start = timer.now();
       const stop = () => {
         stopFrames();
         drawing?.draw([]);
@@ -56,7 +56,7 @@ export const winHighlight = defineModule(descriptor, (context, descriptor) => {
         stop();
         resolve();
       };
-      const stopFrames = eachFrame((at) => {
+      const stopFrames = timer.eachFrame((at) => {
         const share = (at - start) / time;
         if (share >= 1) end();
         else draw(positions, Math.min(1, share / fading, (1 - share) / fading));

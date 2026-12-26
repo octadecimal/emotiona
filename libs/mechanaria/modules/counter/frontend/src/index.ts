@@ -15,7 +15,7 @@ export const counter = defineModule(descriptor, (context, descriptor) => {
   const { model, references, settings } = context;
   const amount = settings["amount"] as string;
   const time = settings["countUpTime"] as number;
-  const { now, eachFrame } = context.system(clock);
+  const timer = context.system(clock);
   const tick = context.system(audio).sound(references["tick"]);
   const value = context.system(stage).element(references["value"]);
   const text = value?.attachText({
@@ -38,7 +38,7 @@ export const counter = defineModule(descriptor, (context, descriptor) => {
 
   const count = (from: bigint, to: bigint) =>
     new Promise<void>((resolve) => {
-      const start = now();
+      const start = timer.now();
       const stop = () => {
         stopFrames();
         tick?.stop();
@@ -48,7 +48,7 @@ export const counter = defineModule(descriptor, (context, descriptor) => {
         stop();
         resolve();
       };
-      const stopFrames = eachFrame((at) => {
+      const stopFrames = timer.eachFrame((at) => {
         const passed = at - start;
         if (passed >= time) {
           end();
