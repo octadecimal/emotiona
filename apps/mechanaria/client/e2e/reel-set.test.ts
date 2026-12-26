@@ -12,12 +12,20 @@ test.use({ viewport: { width: 800, height: 600 } });
 test("the reels spin, stop on the sample win, and a snap in the middle shows the same", async ({
   page,
 }) => {
+  const failed: string[] = [];
+  page.on("console", (message) => {
+    if (message.type() === "error") failed.push(message.text());
+  });
   await page.goto("/workbench.html?only=mechanaria-reel-set-frontend");
   const card = page.getByRole("article", { name: "Reel set", exact: true });
   const log = page.getByRole("log");
   const changed = async (from: Buffer) =>
     (await compare(page, await picture(page), from, nothing)).largest;
+  await expect(card).toBeVisible();
   await expect(card.getByRole("alert")).toHaveCount(0);
+  // Its sounds are set, and can be played.
+  await expect(card.locator(".warning")).toHaveCount(0);
+  expect(failed).toEqual([]);
   const empty = await picture(page);
 
   await card.getByRole("button", { name: "Whole round" }).click();

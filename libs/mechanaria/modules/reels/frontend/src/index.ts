@@ -1,5 +1,6 @@
 import { createRunning, defineModule } from "mechanaria-engine-core/contract";
 import { clock as clockSystem } from "mechanaria-engine-core/systems/clock";
+import { audio as audioSystem } from "mechanaria-engine-core/systems/frontend/audio";
 import {
   stage,
   type StageElement,
@@ -25,6 +26,9 @@ export const reels = defineModule(descriptor, (context, descriptor) => {
   const clock = context.system(clockSystem);
   const cells = context.system(stage).element(context.references["cells"]);
   const parts = cells ? reelsOf(cells) : [];
+  const audio = context.system(audioSystem);
+  const spinLoop = audio.sound(context.references["spinLoop"]);
+  const stopSound = audio.sound(context.references["stopSound"]);
   const setting = (name: string) => context.settings[name] as number;
   const strip: Strip = {
     length: cells?.grid.rows ?? 1,
@@ -42,6 +46,7 @@ export const reels = defineModule(descriptor, (context, descriptor) => {
       const ended = spin;
       spin = undefined;
       ended?.callOffFrames();
+      spinLoop?.stop();
       return ended;
     };
     const settle = (waiting: (() => void)[]) => {
@@ -70,6 +75,7 @@ export const reels = defineModule(descriptor, (context, descriptor) => {
           stopping(strip, { from, landsIn, bounce }, now - landing.since),
         );
         if (!part.isAtRest()) continue;
+        stopSound?.play();
         announce("reelStopped", { reel });
         // Whoever heard it may have ended this spin.
         if (spin !== mine) return;
@@ -86,6 +92,7 @@ export const reels = defineModule(descriptor, (context, descriptor) => {
     const putAtRest = () => {
       const before = snaps;
       const ended = end();
+      stopSound?.stop();
       const moving = [...parts.entries()].filter(
         ([, part]) => !part.isAtRest(),
       );
@@ -111,6 +118,7 @@ export const reels = defineModule(descriptor, (context, descriptor) => {
       triggers: {
         spin() {
           if (spin && spin.stops.length > 0 && !putAtRest()) return;
+          spinLoop?.play();
           // The first frame moves them. Until then they are at rest, as is seen.
           spin ??= {
             since: clock.now(),
@@ -136,6 +144,7 @@ export const reels = defineModule(descriptor, (context, descriptor) => {
       snap() {
         snaps += 1;
         end();
+        stopSound?.stop();
         for (const part of parts) part.place(undefined);
       },
     };

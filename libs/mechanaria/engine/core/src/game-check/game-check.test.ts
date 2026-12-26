@@ -78,7 +78,6 @@ describe("the demo", () => {
       "50 at math/identity",
       "51 at frontend/orchestrations",
       "51 at frontend/orchestrations",
-      "51 at frontend/orchestrations",
       "53 at scenes/pocket-table",
     ]);
   });
@@ -266,11 +265,11 @@ describe("the mode map", () => {
         by.map(({ title, phase }) => `${phase}: ${title}`),
       ]),
     ).toEqual([
-      ["round-started", "nothing", []],
+      ["round-started", "answered", ["before: Start the amount again"]],
       [
         "spin-started",
         "answered",
-        ["main: Spin the reels", "before: Clear the last round"],
+        ["main: Spin the reels", "before: Clear the last marks"],
       ],
       ["drawn", "nothing", []],
       ["grid-revealed", "answered", ["main: Stop on the grid"]],

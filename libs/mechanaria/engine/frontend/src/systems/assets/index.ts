@@ -9,7 +9,10 @@ import {
 } from "mechanaria-engine-core/systems/frontend/assets";
 
 export interface LoadedAssets extends RunningSystem<Assets> {
-  /** Loads every file of the manifest. Rejects when one is missing. */
+  /**
+   * Loads every file of the manifest. Rejects when an image is missing. The game goes on
+   * without a sound, and `failed` says which one.
+   */
   readonly load: () => Promise<void>;
 }
 
@@ -19,12 +22,13 @@ export function createAssets(
   base: string,
 ): LoadedAssets {
   const files = new Map<string, Uint8Array<ArrayBuffer>>();
-  const wanted = new Set(
-    [
-      ...Object.values(manifest.images),
-      ...Object.values(manifest.sounds),
-    ].flatMap(({ levels }) => levels.map(({ file }) => file)),
-  );
+  const filesOf = (records: AssetManifest["images"]) =>
+    Object.values(records).flatMap(({ levels }) =>
+      levels.map(({ file }) => file),
+    );
+  const needed = new Set(filesOf(manifest.images));
+  const wanted = new Set([...needed, ...filesOf(manifest.sounds)]);
+  let done = 0;
   let announce: (event: string, data?: { file: string }) => void;
 
   const find = (records: AssetManifest["images"], id: string) => {
@@ -42,8 +46,11 @@ export function createAssets(
       files.set(file, new Uint8Array(await response.arrayBuffer()));
     } catch (cause) {
       announce("failed", { file });
-      throw new Error(`Could not load ${file}.`, { cause });
+      if (needed.has(file)) {
+        throw new Error(`Could not load ${file}.`, { cause });
+      }
     }
+    done += 1;
   };
 
   return {
@@ -57,7 +64,7 @@ export function createAssets(
       return {
         triggers: {},
         reads: {
-          progress: () => (wanted.size === 0 ? 1 : files.size / wanted.size),
+          progress: () => (wanted.size === 0 ? 1 : done / wanted.size),
         },
       };
     }),

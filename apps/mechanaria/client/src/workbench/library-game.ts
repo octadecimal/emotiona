@@ -4,6 +4,7 @@ import {
   linkSchema,
   mustPass,
   published,
+  type Child,
   type Library,
   type Link,
   type ReferenceTarget,
@@ -12,10 +13,12 @@ import {
   checkGame,
   circularLinks,
   faceOf,
+  groupOf,
   type Face,
   type Game,
   type World,
 } from "mechanaria-engine-core/document";
+import { bankOf, defaultSounds } from "./sounds.ts";
 import type { Scene, SceneElement } from "mechanaria-engine-frontend/scene";
 
 export type Scenes = Readonly<
@@ -50,12 +53,15 @@ export function gameOf(
   const { name, version, title } = published(library);
   const link = { library: name, version, orchestrations: {}, ...chosen };
   const face = isCircular(link, world) ? undefined : faceOf(link, world);
+  const defaults = face && {
+    ...defaultRoots(face.references, scenes),
+    ...defaultSounds(link, world),
+    // Last, as what the game sets wins over what a group sets for what is in it.
+    ...setInside(link, world),
+  };
   const choices = {
     ...chosen,
-    references: {
-      ...defaultRoots(face?.references ?? {}, scenes),
-      ...chosen.references,
-    },
+    references: { ...defaults, ...chosen.references },
   };
   const game = mustPass(
     "The game of the workbench",
@@ -68,11 +74,33 @@ export function gameOf(
         Object.entries(scenes).map(([id, { revision }]) => [id, { revision }]),
       ),
       stage: [],
+      sounds: bankOf(world.libraries),
       frontend: { children: { [child]: { ...link, ...choices } } },
       backend: {},
     }),
   );
   return { game, face, choices };
+}
+
+/** What the links inside a group set, as in `counter.root`. The outer ones win. */
+function setInside(
+  child: Child,
+  world: World,
+  path = "",
+): Record<string, ReferenceTarget> {
+  const children = Object.entries(groupOf(child, world)?.children ?? {});
+  return Object.fromEntries(
+    children.flatMap(([name, inner]) => {
+      const own = "library" in inner ? Object.entries(inner.references) : [];
+      return [
+        ...Object.entries(setInside(inner, world, `${path}${name}.`)),
+        ...own.map(
+          ([reference, target]) =>
+            [`${path}${name}.${reference}`, target] as const,
+        ),
+      ];
+    }),
+  );
 }
 
 function isCircular(link: Choices & { library: string }, world: World) {

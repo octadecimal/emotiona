@@ -31,6 +31,17 @@ export interface StageParts {
   arrange(onStage: readonly string[]): void;
 }
 
+export interface StageRun extends RunningSystem<Stage> {
+  /**
+   * Hears which scenes are on stage, now and at each change, front first. The events of
+   * the triggers do not do for this, because a snap keeps them from being announced.
+   * Returns how to stop hearing.
+   */
+  readonly followScenes: (
+    listener: (onStage: readonly string[]) => void,
+  ) => () => void;
+}
+
 interface Motion {
   /** Stops it where it is, and never says that it finished. */
   readonly cancel: () => void;
@@ -38,9 +49,10 @@ interface Motion {
 }
 
 /** Gives a stage its triggers. */
-export function runStage(parts: StageParts): RunningSystem<Stage> {
+export function runStage(parts: StageParts): StageRun {
   const { element: find, clock } = parts;
   let onStage: readonly string[] = [];
+  const following = new Set<(onStage: readonly string[]) => void>();
   const motions = {
     move: new Map<StagePart, Motion>(),
     fade: new Map<StagePart, Motion>(),
@@ -63,13 +75,17 @@ export function runStage(parts: StageParts): RunningSystem<Stage> {
     return [part, { element: element as Data }] as const;
   };
 
+  const arrange = (scenes: readonly string[]) => {
+    onStage = scenes;
+    parts.arrange(onStage);
+    for (const listener of following) listener(onStage);
+  };
   const place = (scene: string, position: number) => {
     if (!parts.scenes.includes(scene)) {
       throw new Error(`There is no scene "${scene}".`);
     }
     const others = onStage.filter((id) => id !== scene);
-    onStage = others.toSpliced(position, 0, scene);
-    parts.arrange(onStage);
+    arrange(others.toSpliced(position, 0, scene));
   };
   const mustBeOn = (scene: string) => {
     if (!onStage.includes(scene)) {
@@ -107,6 +123,11 @@ export function runStage(parts: StageParts): RunningSystem<Stage> {
   return {
     contract: stage,
     system: { element: find },
+    followScenes(listener) {
+      listener(onStage);
+      following.add(listener);
+      return () => following.delete(listener);
+    },
     running: createRunning(stage.descriptor, () => ({
       triggers: {
         bringOn({ scene, position }) {
@@ -120,8 +141,7 @@ export function runStage(parts: StageParts): RunningSystem<Stage> {
         },
         takeOff({ scene }) {
           mustBeOn(scene as string);
-          onStage = onStage.filter((id) => id !== scene);
-          parts.arrange(onStage);
+          arrange(onStage.filter((id) => id !== scene));
           return { scene: scene as string };
         },
         reorder({ scene, position }) {

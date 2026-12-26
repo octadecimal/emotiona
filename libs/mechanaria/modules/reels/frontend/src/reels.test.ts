@@ -1,10 +1,18 @@
 import { readFileSync } from "node:fs";
-import type { Data, Running } from "mechanaria-engine-core/contract";
+import type {
+  Data,
+  ReferenceTarget,
+  Running,
+} from "mechanaria-engine-core/contract";
 import {
   clock as clockContract,
   createStandInClock,
   type Clock,
 } from "mechanaria-engine-core/systems/clock";
+import {
+  audio as audioContract,
+  createStandInAudio,
+} from "mechanaria-engine-core/systems/frontend/audio";
 import { createStandInStage } from "mechanaria-engine-core/systems/frontend/stage";
 import { describe, expect, it } from "vitest";
 import descriptor from "./descriptor.json" with { type: "json" };
@@ -14,10 +22,18 @@ import { reels } from "./index.ts";
 const opening = { x: 0, y: 0, width: 300, height: 240 };
 const area = { scene: "table", element: "reels" };
 const cell = 80;
+const bank = {
+  "reel-spin": { kind: "effect", loops: true, volume: 1 },
+  "reel-stop": { kind: "effect", loops: false, volume: 1 },
+} as const;
 
 function play(
   settings: Partial<Record<"speed" | "stagger" | "bounce", number>> = {},
-  references: Record<string, typeof area> = { cells: area },
+  references: Record<string, ReferenceTarget> = {
+    cells: area,
+    spinLoop: { sound: "reel-spin" },
+    stopSound: { sound: "reel-stop" },
+  },
 ) {
   const clock = createStandInClock();
   const stage = createStandInStage(clock.system, {
@@ -26,6 +42,7 @@ function play(
       reels: { element: "reels", opening, columns: 3, rows: 3 },
     },
   });
+  const audio = createStandInAudio(clock.system, bank);
   /** Time that passed without a frame, as in a page that nobody sees. */
   let unseen = 0;
   const page: Clock = {
@@ -43,10 +60,16 @@ function play(
       subscribe: () => () => {},
     },
     word: (key) => key,
-    system: <System>(contract: { readonly descriptor: { name: string } }) =>
-      (contract.descriptor.name === clockContract.descriptor.name
-        ? page
-        : stage.system) as System,
+    system: <System>({ descriptor }: { descriptor: { name: string } }) => {
+      if (descriptor.name === clockContract.descriptor.name) {
+        return page as System;
+      }
+      return (
+        descriptor.name === audioContract.descriptor.name
+          ? audio.system
+          : stage.system
+      ) as System;
+    },
   });
   /** How far each reel is from rest, in cells. */
   const places = () =>
@@ -85,6 +108,8 @@ function play(
     clock,
     running,
     heard,
+    playing: audio.playing,
+    started: audio.started,
     places,
     isAtRest,
     advance,
@@ -394,6 +419,76 @@ describe("a snap", () => {
       expect(clock.waiting()).toBe(0);
     },
   );
+});
+
+describe("the sounds", () => {
+  const spin = "reel-spin";
+  const stop = "reel-stop";
+
+  it.each([120, 0])(
+    "last from the start of a spin until the last reel is at rest, with a stagger of %i",
+    async (stagger) => {
+      const { call, heard, playing, started, advance, isAtRest } = play({
+        stagger,
+      });
+      call("spin");
+      expect(playing()).toEqual([spin]);
+      await advance(500);
+      expect(playing()).toEqual([spin]);
+      call("stop");
+      await advance(long, () => {
+        expect(playing().includes(spin)).toBe(!isAtRest());
+        // One for each reel that has landed so far.
+        const landed = heard.filter((event) => event.startsWith("reelStopped"));
+        expect(started()).toEqual([spin, ...landed.map(() => stop)]);
+      });
+      expect(started()).toEqual([spin, stop, stop, stop]);
+      expect(playing()).toEqual([]);
+    },
+  );
+
+  it.each(["a snap", "stopAtOnce"])(
+    "end with %s, also that of a reel that has just landed",
+    async (how) => {
+      const { call, running, heard, playing, started, advance } = play();
+      call("spin");
+      await advance(500);
+      call("stop");
+      await advance(350);
+      expect(heard).toEqual(["spinning", "reelStopped 0"]);
+      expect(playing()).toEqual([spin, stop]);
+      if (how === "a snap") running.snap();
+      else call("stopAtOnce");
+      expect(playing()).toEqual([]);
+      await advance(long);
+      expect(started()).toEqual([spin, stop]);
+    },
+  );
+
+  it("have one loop when a spin starts again during a stop", async () => {
+    const { call, playing, advance } = play();
+    call("spin");
+    await advance(500);
+    call("stop");
+    await advance(350);
+    call("spin");
+    call("spin");
+    expect(playing().filter((id) => id === spin)).toEqual([spin]);
+    await advance(500);
+    expect(playing()).toEqual([spin]);
+    call("stop");
+    await advance(long);
+    expect(playing()).toEqual([]);
+  });
+
+  it("are skipped when they are not set", async () => {
+    const { call, heard, started, advance } = play({}, { cells: area });
+    call("spin");
+    call("stop");
+    await advance(long);
+    expect(heard.at(-1)).toBe("stopped");
+    expect(started()).toEqual([]);
+  });
 });
 
 describe("a listener that fails", () => {

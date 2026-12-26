@@ -40,6 +40,7 @@
     "count-up-tick": {
       "title": "Count-up tick",
       "kind": "effect",
+      "loops": true,
       "volume": 0.4,
       "placeholder": true
     },
