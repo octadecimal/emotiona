@@ -18,6 +18,10 @@ Run these from the repository root. Without `--output-style=static`, Nx can hide
 - Share `dev` through a relay that gives the server its own local address as the host and the origin. The server refuses every other name.
 - `MECHANARIA_STUDIO_FILE` names another game file, from the repository root. `MECHANARIA_STUDIO_PORT` moves `dev`, `MECHANARIA_STUDIO_EDIT_PORT` moves `edit`, and `MECHANARIA_STUDIO_TRY_PORT` moves `try-save`. Nothing starts when two of the three have the same port. Vite's own `--port` is refused.
 
+## Field shortcuts
+
+Ctrl+Z and Ctrl+Shift+Z, or Cmd on macOS, use the document's history once a field's edit is applied. In an uncontrolled input or textarea, keep its default value at the last applied value so the shell can leave native undo and redo to the field while it holds a draft. A controlled field stops propagation of those keys while it holds a draft. Ctrl+S or Cmd+S applies the focused field through its blur handler, returns focus and the cursor, then saves the document. A rejected value stays in the field with its validation message.
+
 ## What a game file may look like
 
 A save never changes a value that nobody edited. The first one may change the layout of other parts, because Prettier accepts a short object on one line and the studio writes it on several. Both sample games already have the studio's layout.

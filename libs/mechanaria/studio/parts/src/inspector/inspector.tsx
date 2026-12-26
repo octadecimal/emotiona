@@ -330,14 +330,15 @@ export function Note({
 export function Banner({
   children,
   className,
+  icon = "lock",
   ...props
-}: ComponentPropsWithRef<"div">) {
+}: ComponentPropsWithRef<"div"> & { readonly icon?: IconName }) {
   return (
     <div
       {...props}
       className={["ui-editor-banner", className].filter(Boolean).join(" ")}
     >
-      <Icon name="lock" />
+      <Icon name={icon} />
       <span>{children}</span>
     </div>
   );

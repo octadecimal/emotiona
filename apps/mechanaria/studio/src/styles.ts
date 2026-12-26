@@ -6,4 +6,5 @@ import "mechanaria-theme/product-colors.css";
 import "mechanaria-studio-parts/styles.css";
 import "mechanaria-studio-inspector/styles.css";
 import "./shell.css";
+import "./save-controls.css";
 import "mechanaria-studio-rail/styles.css";
