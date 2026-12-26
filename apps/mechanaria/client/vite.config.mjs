@@ -3,6 +3,13 @@ import { defineConfig } from "vite";
 export default defineConfig({
   // Relative, so that the pages also work behind another address.
   base: "./",
+  // The game's images, by the paths in its asset manifest.
+  publicDir: "../../../libs/mechanaria/games/pocket-lines/assets",
+  build: {
+    rolldownOptions: { input: ["index.html", "workbench.html"] },
+    // Pixi alone is larger than the size that Vite warns about.
+    chunkSizeWarningLimit: 1000,
+  },
   server: {
     host: "127.0.0.1",
     port: Number(process.env.MECHANARIA_CLIENT_PORT ?? 5273),
