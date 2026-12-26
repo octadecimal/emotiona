@@ -33,7 +33,8 @@ export function endpoint(
     }
     answer(request, game)
       .catch((reason: unknown) => {
-        const error = reason instanceof Error ? reason : new Error(`${reason}`);
+        const error =
+          reason instanceof Error ? reason : new Error(String(reason));
         report(error);
         return refused(500, error.message);
       })
