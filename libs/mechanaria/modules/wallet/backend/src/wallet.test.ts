@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   moduleDescriptorSchema,
   type Data,
@@ -125,6 +125,51 @@ it("does not try again when storage has failed", async () => {
     running.call("credit", { id: "start", session, amount: "1000" }),
   ).rejects.toThrow("disk is full");
   expect(clock.waiting()).toBe(0);
+});
+
+describe("a call that fails after a snap", () => {
+  const unhandled: unknown[] = [];
+  const note = (reason: unknown) => unhandled.push(reason);
+  beforeEach(() => {
+    unhandled.length = 0;
+    process.on("unhandledRejection", note);
+  });
+  afterEach(() => process.off("unhandledRejection", note));
+
+  it("never settles when the record cannot be written", async () => {
+    const running = start(wallet);
+    storage.failNext(new Error("The disk is full."));
+    const credit = watch(
+      running.call("credit", { id: "c1", session, amount: "40" }),
+    );
+    running.snap();
+    await settle();
+    // Storage did fail, and nobody is told through the call.
+    await expect(
+      storage.system.append({ module: "notes", version: 1 }),
+    ).rejects.toThrow("disk is full");
+    expect([credit, unhandled]).toEqual([{}, []]);
+  });
+
+  it("never settles when a retry is turned down", async () => {
+    const far = createStandInWallet();
+    const running = start(far.library);
+    far.fail("lost");
+    far.fail("answersLate");
+    // There is no such debit, so the wallet can only turn this down.
+    const rollBack = watch(
+      running.call("rollBack", { id: "r1", of: "none", session }),
+    );
+    await settle();
+    clock.advance(retryAfterMs);
+    await settle();
+    expect(far.arrived()).toHaveLength(1);
+    running.snap();
+    clock.advance(2 * retryAfterMs);
+    await settle();
+    expect(clock.waiting()).toBe(0);
+    expect([rollBack, unhandled]).toEqual([{}, []]);
+  });
 });
 
 it("asks for a balance that was never set", async () => {
