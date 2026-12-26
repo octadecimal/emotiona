@@ -35,7 +35,8 @@ export interface Runner {
   /**
    * Draws these from the model, each as soon as no run has a trigger going on it. What
    * `first` stops is drawn along with them, and not one more time. Name a group before
-   * what is inside it, because its own snap asks for that too.
+   * what is inside it, because its own snap asks for that too. When `first` fails, all is
+   * drawn as the model has it then, and the failure goes on to the caller.
    */
   snap(all: readonly Running[], first?: () => void): void;
   /**
@@ -141,9 +142,12 @@ export function createRunner({
     snap(all, first) {
       for (const running of all) unsnapped.add(running);
       stopping += 1;
-      first?.();
-      stopping -= 1;
-      snapUnused();
+      try {
+        first?.();
+      } finally {
+        stopping -= 1;
+        snapUnused();
+      }
     },
     stop(all = []) {
       stopped = true;

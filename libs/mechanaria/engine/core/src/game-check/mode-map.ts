@@ -42,7 +42,8 @@ export const lifecycleMap: ModeMap["lifecycle"] = [
   { state: "idle", next: ["waiting", "presenting"] },
   // Back to idle when there is no round to show.
   { state: "waiting", next: ["presenting", "idle"] },
-  { state: "presenting", next: ["idle"] },
+  // Waits at once when a spin interrupts the round.
+  { state: "presenting", next: ["idle", "waiting"] },
 ];
 
 /** The mode map of a game's frontend graph. */
