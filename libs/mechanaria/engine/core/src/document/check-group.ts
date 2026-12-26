@@ -96,12 +96,12 @@ export function groupProblems(
  * The place of what a link brings in. The document holds no more of it than the link,
  * so an empty step marks where the library begins.
  */
-function insideLink(at: string): string {
+export function insideLink(at: string): string {
   return `${at}/`;
 }
 
 /** Moves a problem inside a library to the document's own link, and says where it was. */
-function atLink(problem: Problem): Problem {
+export function atLink(problem: Problem): Problem {
   const [link = "", ...inside] = problem.at.split("//");
   if (inside.length === 0) return problem;
   const message = `Inside it, at ${inside.join("/")}: ${problem.message}`;
