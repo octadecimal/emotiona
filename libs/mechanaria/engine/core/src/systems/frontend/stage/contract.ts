@@ -1,0 +1,165 @@
+import {
+  systemDescriptorSchema,
+  type ReferenceTarget,
+  type SystemContract,
+} from "../../../contract/index.ts";
+
+/** A rectangle, in scene pixels. */
+export interface Box {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+/** How far a part is from how the scene draws it at rest. */
+export interface Pose {
+  /** Scene pixels to the right of its rest position. */
+  readonly x: number;
+  /** Scene pixels below its rest position. */
+  readonly y: number;
+  /** 1 is as at rest, and 0 cannot be seen. */
+  readonly opacity: number;
+  readonly visible: boolean;
+}
+
+/**
+ * An element of a scene, or one reel of its reel area. Every box and every place that
+ * is given to it is in its own coordinates, so what is attached moves with it.
+ */
+export interface StagePart {
+  /** What it fills at rest. The size to fit things in. */
+  readonly rest: Box;
+  readonly pose: Pose;
+  /** Moves it at once, to this far from rest. For a motion, call it on each frame. */
+  move(x: number, y: number): void;
+  fade(opacity: number): void;
+  show(visible: boolean): void;
+  /** In front of its art and of what was attached before. */
+  attachText(look: TextLook): TextNode;
+  attachDrawing(): DrawingNode;
+}
+
+export interface StageElement extends StagePart {
+  /** The reel area of its scene, in this element's coordinates. */
+  readonly grid: ReelGrid;
+  /**
+   * One reel of the reel area, from 0. Only the element that is the reel area has them.
+   * It has the same coordinates as that element. The opening of the reel area hides
+   * what is outside, and an element's own attachments are in front of all reels.
+   */
+  reel(column: number): StagePart;
+}
+
+export interface ReelGrid {
+  readonly opening: Box;
+  readonly columns: number;
+  readonly rows: number;
+  /** The box of each cell: a list for each reel, from the top. */
+  readonly cells: readonly (readonly Box[])[];
+}
+
+export interface TextLook {
+  /** The height of the letters, in scene pixels. Text that does not fit is smaller. */
+  readonly size: number;
+  /** As in `#ffcc00`. */
+  readonly color: string;
+  readonly align?: "left" | "center" | "right";
+  /** What it must fit in. The rest box when there is none. */
+  readonly within?: Box;
+}
+
+export interface TextNode {
+  write(text: string): void;
+  remove(): void;
+}
+
+export interface DrawingNode {
+  /** Replaces what it showed. The first shape is at the back. */
+  draw(shapes: readonly Shape[]): void;
+  remove(): void;
+}
+
+export type Shape = {
+  /** As in `#ffcc00`. */
+  readonly fill?: string;
+  readonly line?: string;
+  readonly lineWidth?: number;
+  readonly opacity?: number;
+} & (
+  | ({ readonly shape: "rectangle"; readonly corner?: number } & Box)
+  | ({ readonly shape: "ellipse" } & Box)
+  | {
+      readonly shape: "polygon";
+      readonly points: readonly { readonly x: number; readonly y: number }[];
+    }
+);
+
+/** The stage as a module sees it. */
+export interface Stage {
+  /**
+   * The element that a reference points to, on stage or not. Undefined when the
+   * reference is not set, and the module skips that part.
+   */
+  element(reference: ReferenceTarget): StageElement;
+  element(reference: ReferenceTarget | undefined): StageElement | undefined;
+}
+
+const scene = { scene: { type: "scene" } } as const;
+const element = { element: { type: "element" } } as const;
+const position = {
+  type: "number",
+  about: "Its place in the list of scenes. 0 is the front.",
+} as const;
+const ms = {
+  type: "number",
+  optional: true,
+  about: "How long it takes. At once when there is none.",
+} as const;
+
+export const stage: SystemContract<Stage> = {
+  descriptor: systemDescriptorSchema.parse({
+    name: "stage",
+    about: "The ordered list of scenes on screen, and their elements.",
+    triggers: {
+      bringOn: {
+        about: "Puts a scene on stage, in front unless a position is given.",
+        with: { ...scene, position: { ...position, optional: true } },
+        finishes: "sceneOn",
+      },
+      takeOff: { with: scene, finishes: "sceneOff" },
+      reorder: {
+        about: "Moves a scene in front of others, or behind them.",
+        with: { ...scene, position },
+        finishes: "reordered",
+      },
+      move: {
+        about: "Moves an element to a distance from its rest position.",
+        with: { ...element, x: { type: "number" }, y: { type: "number" }, ms },
+        finishes: "moved",
+      },
+      fade: {
+        about: "Fades an element. 1 is as at rest, and 0 cannot be seen.",
+        with: { ...element, to: { type: "number" }, ms },
+        finishes: "faded",
+      },
+      show: { with: element, finishes: "elementShown" },
+      hide: { with: element, finishes: "elementHidden" },
+    },
+    events: {
+      sceneOn: { with: scene },
+      sceneOff: { with: scene },
+      reordered: { with: scene },
+      moved: { with: element },
+      faded: { with: element },
+      elementShown: { with: element },
+      elementHidden: { with: element },
+    },
+    reads: {
+      scenes: {
+        about: "The ids of the scenes on stage, front first.",
+        gives: "data",
+      },
+    },
+  }),
+};
