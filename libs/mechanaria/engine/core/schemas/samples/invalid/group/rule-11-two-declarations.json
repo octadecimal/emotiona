@@ -1,7 +1,7 @@
 {
   "fails": {
     "rule": 11,
-    "at": "children/symbols/fields/shown.grid"
+    "at": "children/symbols/library"
   },
   "why": "Symbols declares `shown.grid` as data.",
   "document": {

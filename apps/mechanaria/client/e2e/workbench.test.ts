@@ -245,7 +245,7 @@ test("a person sends a recorded round to a group, event by event or whole", asyn
   const round = both.getByRole("form", { name: "Send a round" });
   const next = round.getByRole("button", { name: "Next event" });
   const whole = round.getByRole("button", { name: "Whole round" });
-  const shown = both.getByLabel("shown.win", { exact: true });
+  const counted = both.getByLabel("counted.win", { exact: true });
   await both.getByText("Model").click();
 
   await next.click();
@@ -260,14 +260,14 @@ test("a person sends a recorded round to a group, event by event or whole", asyn
   await expect(log).not.toContainText("event 9 of 12");
   await expect(log.getByText("event 1 of 12")).toHaveCount(1);
   // Two awards of two bets and of one, in minor units.
-  await expect(shown).toHaveValue("300");
+  await expect(counted).toHaveValue("300");
 
   await round.getByLabel("bet").fill("250");
   await whole.click();
-  await expect(shown).toHaveValue("750");
+  await expect(counted).toHaveValue("750");
   await round.getByLabel("round").selectOption("loss");
   await whole.click();
-  await expect(shown).toHaveValue("0");
+  await expect(counted).toHaveValue("0");
 });
 
 test("a snap in the middle of a round cuts one event short, and the next can follow", async ({
@@ -288,7 +288,7 @@ test("a snap in the middle of a round cuts one event short, and the next can fol
   await snap.click();
   await expect(log).toContainText("Both cut short: award-applied");
   await expect(next).toBeEnabled();
-  await expect(both.getByLabel("shown.win", { exact: true })).toHaveValue(
+  await expect(both.getByLabel("counted.win", { exact: true })).toHaveValue(
     "200",
   );
   await next.click();

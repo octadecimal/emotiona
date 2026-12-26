@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Registry } from "../contract/index.ts";
+import { checkGame, gameSchema } from "../document/index.ts";
 import { engineFields } from "../engine/index.ts";
 import {
   resolveGraph,
@@ -315,31 +316,151 @@ it("reports a library that a group of a library links to and that is not registe
     "13 at frontend/children/mine/group/children/old/library",
   ]);
   expect(problems.map(({ message }) => message)).toEqual([
-    'Inside it, "gone.deep.it" needs test-gone-frontend 0.1.0, which the registry does not have.',
-    'Inside it, "deep.it" needs test-pair-frontend 0.2.0, which the registry does not have.',
+    'Inside it, at children/gone/children/deep/group/children/it/library: The registry has no library "test-gone-frontend".',
+    "Inside it, at children/deep/group/children/it/version: The registry has version 0.1.0 of test-pair-frontend.",
   ]);
 });
 
-it.each([
-  ["sound", { click: { sound: "gong" } }, "click/sound"],
-  ["scene", { root: { scene: "unlisted", element: "one-lamp" } }, "root/scene"],
-])(
-  "reports once a %s that a library group names and the game lacks",
-  (_, references, end) => {
-    const box = library("test-named-frontend", {
-      children: { it: link("test-lamp-frontend", { references }) },
+describe.each([
+  ["a library group", "test-named-frontend", "it", "children/it"],
+  [
+    "a library group inside another",
+    "test-around-frontend",
+    "deep.named.it",
+    "children/deep/group/children/named/children/it",
+  ],
+])("a reference that %s sets", (_, linked, path, inside) => {
+  const unlisted = { scene: "unlisted", element: "one-lamp" };
+  // The document does not list this scene, so its tree does not make it part of the game.
+  const more = { ...scenes, unlisted: { elements: [node("one-lamp")] } };
+  const around = library("test-around-frontend", {
+    children: {
+      deep: own({ children: { named: link("test-named-frontend") } }),
+    },
+  });
+  const problemsWith = (
+    name: string,
+    target: object,
+    trees: SceneTrees,
+    references = {},
+  ) => {
+    const named = library("test-named-frontend", {
+      children: {
+        it: link("test-lamp-frontend", { references: { [name]: target } }),
+      },
     });
-    // The scene has a tree, so only the document says that it is not in the game.
-    const { problems } = resolve(
-      { children: { box: link("test-named-frontend") } },
-      [box],
-      { ...scenes, unlisted: { elements: [node("one-lamp")] } },
-    );
-    expect(problems.map(({ rule }) => rule)).toEqual([18]);
-    expect(problems[0]?.at).toMatch(/^frontend\/children\/box\//);
-    expect(problems[0]?.at.endsWith(end)).toBe(true);
-  },
-);
+    return resolve(
+      { children: { box: link(linked, { references }) } },
+      [named, around],
+      trees,
+    ).problems;
+  };
+
+  it.each([
+    [
+      "a sound that the bank lacks",
+      "click",
+      { sound: "gong" },
+      { sound: "chime" },
+      scenes,
+      'sound: The sound bank has no "gong".',
+    ],
+    [
+      "a scene that the game lacks",
+      "root",
+      unlisted,
+      element("one-lamp"),
+      scenes,
+      'scene: The game has no scene "unlisted".',
+    ],
+    [
+      "a scene that the game lacks and that has a tree",
+      "root",
+      unlisted,
+      element("one-lamp"),
+      more,
+      'scene: The game has no scene "unlisted".',
+    ],
+    [
+      "an element that its scene lacks",
+      "root",
+      element("gone"),
+      element("one-lamp"),
+      scenes,
+      'element: The scene "table" has no element "gone".',
+    ],
+  ])(
+    "to %s counts once, and not when the game's link replaces it",
+    (_, name, target, instead, trees, message) => {
+      expect(problemsWith(name, target, trees)).toEqual([
+        {
+          rule: 18,
+          at: "frontend/children/box/library",
+          message: `Inside it, at ${inside}/references/${name}/${message}`,
+        },
+      ]);
+      const replaced = { [`${path}.${name}`]: instead };
+      expect(problemsWith(name, target, trees, replaced)).toEqual([]);
+    },
+  );
+});
+
+it("says which link inside a library set the reference that counts", () => {
+  const named = library("test-named-frontend", {
+    children: {
+      it: link("test-lamp-frontend", {
+        references: { click: { sound: "gong" } },
+      }),
+    },
+  });
+  const around = library("test-around-frontend", {
+    children: {
+      named: link("test-named-frontend", {
+        references: { "it.click": { sound: "bell" } },
+      }),
+    },
+  });
+  const { problems } = resolve(
+    { children: { box: link("test-around-frontend") } },
+    [named, around],
+  );
+  expect(problems.map(({ message }) => message)).toEqual([
+    'Inside it, at children/named/references/it.click/sound: The sound bank has no "bell".',
+  ]);
+});
+
+it("reports a sound that the document itself names and lacks once", () => {
+  const json = {
+    schemaVersion: 1,
+    title: "Test",
+    math: { identity: "0".repeat(64) },
+    frontend: {
+      children: {
+        it: link("test-lamp-frontend", {
+          references: { click: { sound: "gong" } },
+        }),
+      },
+    },
+    backend: {},
+    scenes: {},
+    stage: [],
+  };
+  const problem = {
+    rule: 18,
+    at: "frontend/children/it/references/click/sound",
+    message: 'The sound bank has no "gong".',
+  };
+  // Such a document gives no game, so nobody gets to resolve it and hear of it again.
+  expect(checkGame(json)).toEqual({ ok: false, problems: [problem] });
+  // Whoever skips that check still hears of it.
+  const world = {
+    libraries: [createLamps().library],
+    systems: [],
+    engineFields,
+  };
+  const game = gameSchema.parse(json);
+  expect(resolveGraph(game, "frontend", world, {}).problems).toEqual([problem]);
+});
 
 it("reports every problem of the document and of its references together", () => {
   const { problems } = resolve(

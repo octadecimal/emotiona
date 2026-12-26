@@ -8,7 +8,47 @@ export type Json =
   | readonly Json[]
   | { readonly [key: string]: Json };
 
-export const jsonSchema: z.ZodType<Json> = z.json().meta({ id: "Json" });
+/**
+ * A key that can be any text. JavaScript loses one that is called `__proto__`, so the
+ * schemas refuse it, and `check` looks for it before Zod drops it.
+ */
+const keySchema = z.string().regex(/^(?!__proto__$)/);
+
+export const jsonSchema: z.ZodType<Json> = z
+  .lazy(() =>
+    z.union([
+      z.string(),
+      z.number(),
+      z.boolean(),
+      z.null(),
+      z.array(jsonSchema),
+      z.record(keySchema, jsonSchema),
+    ]),
+  )
+  .meta({ id: "Json" });
+
+type Entries = readonly (readonly [string, Json])[];
+
+/** The items of a list or the entries of an object, or undefined for anything else. */
+function inside(value: Json): Entries | undefined {
+  return typeof value === "object" && value !== null
+    ? Object.entries(value)
+    : undefined;
+}
+
+/** Whether two values hold the same. The order of an object's names does not count. */
+export function sameJson(left: Json, right: Json): boolean {
+  if (left === right) return true;
+  const ours = inside(left);
+  const theirs = inside(right);
+  if (!ours || !theirs || ours.length !== theirs.length) return false;
+  if (Array.isArray(left) !== Array.isArray(right)) return false;
+  const other = new Map(theirs);
+  return ours.every(([name, value]) => {
+    const match = other.get(name);
+    return match !== undefined && sameJson(value, match);
+  });
+}
 
 /** The name of a trigger, event, setting, child and so on, as in `countUpTime`. */
 export const nameSchema = z.string().regex(/^[a-z][A-Za-z0-9]*$/);
@@ -32,7 +72,13 @@ export const roundEventSchema = z.string().regex(/^[a-z0-9]+(-[a-z0-9]+)*$/);
 export const soundIdSchema = z.string().regex(/^[a-z0-9]+(-[a-z0-9]+)*$/);
 
 /** Scenaria makes these ids, so any text will do. */
-export const sceneIdSchema = z.string().min(1);
+export const sceneIdSchema = keySchema.min(1);
+
+/** A key of the game's text table. */
+export const wordKeySchema = keySchema.min(1);
+
+/** An amount in whole minor units, as in `"1250"`. */
+export const moneySchema = z.string().regex(/^(0|[1-9][0-9]*)$/);
 
 export const valueTypeSchema = z
   .enum([
@@ -55,7 +101,7 @@ const fits: Readonly<Record<ValueType, z.ZodType>> = {
   boolean: z.boolean(),
   number: z.number(),
   text: z.string(),
-  money: z.string().regex(/^(0|[1-9][0-9]*)$/),
+  money: moneySchema,
   data: jsonSchema,
   scene: sceneIdSchema,
   element: z.strictObject({ scene: sceneIdSchema, element: z.string().min(1) }),
