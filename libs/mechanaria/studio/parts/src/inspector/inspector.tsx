@@ -1,4 +1,5 @@
 import { Button, IconButton } from "@slotbench/ui/button";
+import { FieldError } from "@slotbench/ui/field-error";
 import { Dot } from "@slotbench/ui/chip";
 import { useId, useState } from "react";
 import type { ComponentPropsWithRef, ReactNode } from "react";
@@ -10,9 +11,17 @@ export function Section({
   fold,
   aside,
   beforeFold,
+  open: controlledOpen,
+  onOpenChange,
+  foldedNote,
   children,
-}: {
+  className,
+  ...props
+}: Omit<ComponentPropsWithRef<"section">, "children" | "title"> & {
   readonly title: ReactNode;
+  readonly open?: boolean;
+  readonly onOpenChange?: (open: boolean) => void;
+  readonly foldedNote?: ReactNode;
   readonly fold?: "open" | "closed";
   readonly aside?: ReactNode;
   readonly beforeFold?: {
@@ -23,7 +32,9 @@ export function Section({
   readonly children: ReactNode;
 }) {
   const id = useId();
-  const [open, setOpen] = useState(fold !== "closed");
+  const [localOpen, setOpen] = useState(fold !== "closed");
+  const open = controlledOpen ?? localOpen;
+  const foldable = fold !== undefined || controlledOpen !== undefined;
   const foldButton = (label: ReactNode, headingId?: string) => (
     <button
       id={headingId}
@@ -31,16 +42,23 @@ export function Section({
       className="ui-editor-fold"
       aria-expanded={open}
       aria-controls={id}
-      onClick={() => setOpen(!open)}
+      onClick={() => {
+        if (controlledOpen === undefined) setOpen(!open);
+        onOpenChange?.(!open);
+      }}
     >
       <Icon name={open ? "chevD" : "chevR"} />
       {label}
     </button>
   );
   return (
-    <section className="ui-editor-section" aria-labelledby={id + "-heading"}>
+    <section
+      aria-labelledby={id + "-heading"}
+      {...props}
+      className={["ui-editor-section", className].filter(Boolean).join(" ")}
+    >
       <div className="ui-editor-section-heading">
-        {fold && !beforeFold ? (
+        {foldable && !beforeFold ? (
           foldButton(title, id + "-heading")
         ) : (
           <span id={id + "-heading"}>{title}</span>
@@ -48,15 +66,16 @@ export function Section({
         {aside}
       </div>
       {beforeFold?.content}
-      {fold && beforeFold && (
+      {foldable && beforeFold && (
         <div className="ui-editor-section-heading ui-editor-subheading">
           {foldButton(beforeFold.foldTitle)}
           {beforeFold.foldAside}
         </div>
       )}
-      <div id={id} hidden={Boolean(fold) && !open}>
+      <div id={id} hidden={foldable && !open}>
         {children}
       </div>
+      {foldable && !open && foldedNote}
     </section>
   );
 }
@@ -67,18 +86,25 @@ export function PropertyRow({
   unit,
   changed,
   onRevert,
+  error,
   children,
-}: {
+  className,
+  ...props
+}: Omit<ComponentPropsWithRef<"div">, "children"> & {
   readonly label: string;
   readonly htmlFor?: string;
   readonly unit?: string;
   readonly changed?: boolean;
+  readonly error?: string;
   readonly onRevert?: () => void;
   readonly children: ReactNode;
 }) {
   const Label = htmlFor ? "label" : "span";
   return (
-    <div className="ui-property-row">
+    <div
+      {...props}
+      className={["ui-property-row", className].filter(Boolean).join(" ")}
+    >
       <Label className="ui-property-label" htmlFor={htmlFor}>
         {changed && (
           <span
@@ -105,6 +131,12 @@ export function PropertyRow({
           </IconButton>
         )}
       </div>
+      <FieldError
+        className="ui-property-error"
+        id={htmlFor ? htmlFor + "-error" : undefined}
+      >
+        {error}
+      </FieldError>
     </div>
   );
 }
@@ -112,12 +144,17 @@ export function PropertyRow({
 export function KeyValueRow({
   label,
   children,
-}: {
+  className,
+  ...props
+}: Omit<ComponentPropsWithRef<"div">, "children"> & {
   readonly label: ReactNode;
   readonly children: ReactNode;
 }) {
   return (
-    <div className="ui-key-value-row">
+    <div
+      {...props}
+      className={["ui-key-value-row", className].filter(Boolean).join(" ")}
+    >
       <span>{label}</span>
       <span>{children}</span>
     </div>
@@ -146,7 +183,7 @@ export function ReferenceButton({
       data-missing={missing}
     >
       {source === "scene" && !missing ? (
-        <Dot className="ui-reference-dot" />
+        <SceneDot />
       ) : (
         <Icon name={missing ? "warn" : icon} />
       )}
@@ -161,15 +198,21 @@ export function ReferenceRow({
   actions,
   changed,
   title,
-}: {
+  className,
+  ...props
+}: Omit<ComponentPropsWithRef<"div">, "children"> & {
   readonly label: string;
   readonly children: ReactNode;
   readonly actions?: ReactNode;
   readonly changed?: boolean;
-  readonly title?: string;
 }) {
   return (
-    <div className="ui-reference-row" data-changed={changed}>
+    <div
+      title={title}
+      {...props}
+      className={["ui-reference-row", className].filter(Boolean).join(" ")}
+      data-changed={changed}
+    >
       <span className="ui-reference-key" title={label}>
         {label}
       </span>
@@ -192,13 +235,18 @@ export function FaceRow({
   kind,
   name,
   children,
-}: {
+  className,
+  ...props
+}: Omit<ComponentPropsWithRef<"div">, "children"> & {
   readonly kind: keyof typeof faceIcons;
   readonly name: string;
   readonly children: ReactNode;
 }) {
   return (
-    <div className="ui-face-row">
+    <div
+      {...props}
+      className={["ui-face-row", className].filter(Boolean).join(" ")}
+    >
       <Icon name={faceIcons[kind]} />
       <code>{name}</code>
       <span>{children}</span>
@@ -214,13 +262,20 @@ const checkIcons = {
 } as const;
 export type CheckStatus = keyof typeof checkIcons;
 
-export function CheckMark({ status }: { readonly status: CheckStatus }) {
+export function CheckMark({
+  status,
+  className,
+  ...props
+}: Omit<ComponentPropsWithRef<"span">, "children"> & {
+  readonly status: CheckStatus;
+}) {
   return (
     <span
-      className="ui-check-mark"
-      data-status={status}
       role="img"
       aria-label={status}
+      {...props}
+      className={["ui-check-mark", className].filter(Boolean).join(" ")}
+      data-status={status}
     >
       <Icon name={checkIcons[status]} />
     </span>
@@ -232,14 +287,19 @@ export function CheckRow({
   title,
   children,
   actions,
-}: {
+  className,
+  ...props
+}: Omit<ComponentPropsWithRef<"div">, "children" | "title"> & {
   readonly status: CheckStatus;
   readonly title?: string;
   readonly children: ReactNode;
   readonly actions?: ReactNode;
 }) {
   return (
-    <div className="ui-check-row">
+    <div
+      {...props}
+      className={["ui-check-row", className].filter(Boolean).join(" ")}
+    >
       <CheckMark status={status} />
       <div>
         {title && <strong>{title}</strong>}
@@ -264,9 +324,16 @@ export function Note({
   );
 }
 
-export function Banner({ children }: { readonly children: ReactNode }) {
+export function Banner({
+  children,
+  className,
+  ...props
+}: ComponentPropsWithRef<"div">) {
   return (
-    <div className="ui-editor-banner">
+    <div
+      {...props}
+      className={["ui-editor-banner", className].filter(Boolean).join(" ")}
+    >
       <Icon name="lock" />
       <span>{children}</span>
     </div>
@@ -276,12 +343,17 @@ export function Banner({ children }: { readonly children: ReactNode }) {
 export function PickingBanner({
   children,
   onCancel,
-}: {
+  className,
+  ...props
+}: Omit<ComponentPropsWithRef<"div">, "children"> & {
   readonly children: ReactNode;
   readonly onCancel: () => void;
 }) {
   return (
-    <div className="ui-picking-banner">
+    <div
+      {...props}
+      className={["ui-picking-banner", className].filter(Boolean).join(" ")}
+    >
       <Icon name="target" />
       <span role="status">{children}</span>
       <Button type="button" size="small" onClick={onCancel}>
@@ -309,5 +381,51 @@ export function OrchestrationButton({
       <Icon name="orch" />
       <span>{children}</span>
     </Button>
+  );
+}
+
+export function Subheading({
+  className,
+  ...props
+}: ComponentPropsWithRef<"div">) {
+  return (
+    <div
+      {...props}
+      className={[
+        "ui-editor-section-heading",
+        "ui-editor-subheading",
+        className,
+      ]
+        .filter(Boolean)
+        .join(" ")}
+    />
+  );
+}
+
+export function OverrideRow({
+  children,
+  className,
+  ...props
+}: ComponentPropsWithRef<"div">) {
+  return (
+    <div
+      {...props}
+      className={["ui-override-row", className].filter(Boolean).join(" ")}
+    >
+      <Dot />
+      {children}
+    </div>
+  );
+}
+
+export function SceneDot({
+  className,
+  ...props
+}: Omit<ComponentPropsWithRef<"span">, "children">) {
+  return (
+    <Dot
+      {...props}
+      className={["ui-reference-dot", className].filter(Boolean).join(" ")}
+    />
   );
 }

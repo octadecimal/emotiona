@@ -1,6 +1,9 @@
 import type { ComponentPropsWithRef } from "react";
 
 const paths = {
+  undo: "M4 6.5h5.5a3 3 0 1 1 0 6H6 M4 6.5 6.5 4 M4 6.5 6.5 9",
+  redo: "M12 6.5H6.5a3 3 0 1 0 0 6H10 M12 6.5 9.5 4 M12 6.5 9.5 9",
+  stop: "M4 4h8v8H4z",
   chevR: "M6 3.5 10.5 8 6 12.5",
   chevD: "M3.5 6 8 10.5 12.5 6",
   module: "M8 1.8 13.5 5v6L8 14.2 2.5 11V5z M2.5 5 8 8.2 13.5 5 M8 8.2v6",
@@ -22,7 +25,6 @@ const paths = {
     "M6 11.5V3.5l6-1.2v8 M6 11.5a1.8 1.5 0 1 1-3.6 0 1.8 1.5 0 0 1 3.6 0z M12 10.3a1.8 1.5 0 1 1-3.6 0 1.8 1.5 0 0 1 3.6 0z",
   system: "M3 4.5h10 M3 8h10 M3 11.5h10 M6 3v3 M10.5 6.5v3 M5 10v3",
   link: "M6.5 9.5 9.5 6.5 M7 4.5l1-1a2.5 2.5 0 0 1 3.5 3.5l-1 1 M9 11.5l-1 1A2.5 2.5 0 0 1 4.5 9l1-1",
-  eye: "M1.8 8S4 3.8 8 3.8 14.2 8 14.2 8 12 12.2 8 12.2 1.8 8 1.8 8z M8 6.2a1.8 1.8 0 1 0 0 3.6 1.8 1.8 0 0 0 0-3.6z",
   plus: "M8 3.5v9 M3.5 8h9",
   play: "M5 3.5v9l7.5-4.5z",
   pause: "M5 3.5v9 M11 3.5v9",
@@ -38,8 +40,6 @@ const paths = {
   reset: "M4 6.5h5.5a3 3 0 0 1 0 6H6 M4 6.5 6.5 4 M4 6.5 6.5 9",
   max: "M3 6V3h3 M13 10v3h-3 M3 3l4 4 M13 13 9 9",
   close: "M4 4l8 8 M12 4l-8 8",
-  grip: "M6 4v.01 M10 4v.01 M6 8v.01 M10 8v.01 M6 12v.01 M10 12v.01",
-  ext: "M9 3h4v4 M13 3 7.5 8.5 M11 9.5V13H3V5h3.5",
   search: "M7 2.5a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9z M10.5 10.5 13.5 13.5",
   timer: "M8 4a5 5 0 1 0 0 10A5 5 0 0 0 8 4z M8 6.5V9l1.8 1 M6.5 1.8h3",
   bolt: "M9 1.8 4 9h3.5L7 14.2 12 7H8.5z",
@@ -68,7 +68,9 @@ export function Icon({
       aria-hidden="true"
       focusable="false"
       data-fill={
-        name === "play" || name === "prev" || name === "next" ? "" : undefined
+        name === "stop" || name === "play" || name === "prev" || name === "next"
+          ? ""
+          : undefined
       }
     >
       <path d={paths[name]} />

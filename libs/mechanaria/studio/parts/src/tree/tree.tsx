@@ -1,5 +1,5 @@
 import { Button } from "@slotbench/ui/button";
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import type {
   ComponentPropsWithRef,
   CSSProperties,
@@ -22,6 +22,7 @@ export interface TreeNode {
   readonly countLabel?: string;
   readonly trailing?: ReactNode;
   readonly emphasized?: boolean;
+  readonly monospace?: boolean;
   readonly linked?: "name" | "override";
   readonly dimmed?: boolean;
   readonly picking?: boolean;
@@ -67,6 +68,7 @@ export function Tree({
   className,
   ...props
 }: TreeProps) {
+  const treeId = useId();
   const [focused, setFocused] = useState<string>();
   const elements = useRef(new Map<string, HTMLDivElement>());
   const visible = visibleNodes(nodes, expanded);
@@ -84,7 +86,16 @@ export function Tree({
     node: TreeNode,
     open: boolean,
   ) {
-    if (event.target !== event.currentTarget) return;
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
+    const fromRow = event.target === event.currentTarget;
+    if (
+      !fromRow &&
+      !(
+        event.target instanceof HTMLElement &&
+        event.target.closest('[role="treeitem"]') === event.currentTarget
+      )
+    )
+      return;
     const index = visible.findIndex((item) => item.node.id === node.id);
     switch (event.key) {
       case "ArrowUp":
@@ -111,9 +122,8 @@ export function Tree({
         break;
       case "Enter":
       case " ":
-        if (event.key === "Enter" && event.shiftKey && node.action)
-          node.action.run();
-        else onSelect(node.id);
+        if (!fromRow) return;
+        onSelect(node.id);
         break;
       default:
         return;
@@ -125,6 +135,7 @@ export function Tree({
     return items.map((node) => {
       const branch = Boolean(node.children?.length);
       const open = branch && expanded.has(node.id);
+      const id = `${treeId}-${encodeURIComponent(node.id)}`;
       const depth: CSSProperties & { "--ui-tree-depth": number } = {
         "--ui-tree-depth": level - 1,
       };
@@ -133,22 +144,28 @@ export function Tree({
           key={node.id}
           role="treeitem"
           className="ui-tree-item"
-          aria-label={node.label}
+          data-node-id={node.id}
+          aria-labelledby={[
+            id,
+            node.kind !== undefined && id + "-kind",
+            node.badge && id + "-badge",
+            id + "-end",
+            node.trailing && id + "-trailing",
+          ]
+            .filter(Boolean)
+            .join(" ")}
           aria-level={level}
           aria-expanded={branch ? open : undefined}
           aria-selected={node.id === selected}
           aria-description={
             [
-              node.tag,
               node.countLabel,
               node.dimmed && "Off stage",
               node.picking && "Available to pick",
-              node.action && `Shift+Enter: ${node.action.label}`,
             ]
               .filter(Boolean)
               .join(". ") || undefined
           }
-          aria-keyshortcuts={node.action ? "Shift+Enter" : undefined}
           tabIndex={node.id === tabStop ? 0 : -1}
           ref={(element) => {
             if (element) {
@@ -191,27 +208,37 @@ export function Tree({
               {branch && <Icon name={open ? "chevD" : "chevR"} />}
             </span>
             {node.icon && <Icon name={node.icon} data-source={node.source} />}
-            <span className="ui-tree-label" data-emphasized={node.emphasized}>
+            <span
+              id={id}
+              className="ui-tree-label"
+              data-emphasized={node.emphasized}
+              data-monospace={node.monospace}
+            >
               {node.label}
             </span>
             {node.kind !== undefined && (
-              <span className="ui-tree-kind">{node.kind}</span>
+              <span id={id + "-kind"} className="ui-tree-kind">
+                {node.kind}
+              </span>
             )}
-            {node.badge}
-            <span className="ui-tree-end">
+            {node.badge && <span id={id + "-badge"}>{node.badge}</span>}
+            <span id={id + "-end"} className="ui-tree-end">
               {node.tag && <span className="ui-tree-tag">{node.tag}</span>}
               {node.countIcon && <Icon name={node.countIcon} />}
               {node.count}
-              {node.trailing}
             </span>
+            {node.trailing && (
+              <span id={id + "-trailing"} className="ui-tree-trailing">
+                {node.trailing}
+              </span>
+            )}
             {node.action && (
               <Button
                 type="button"
                 size="small"
-                tabIndex={-1}
+                tabIndex={node.id === tabStop ? 0 : -1}
                 onClick={(event) => {
                   event.stopPropagation();
-                  focus(node.id);
                   node.action?.run();
                 }}
               >

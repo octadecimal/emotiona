@@ -19,6 +19,9 @@ import {
   ReferenceButton,
   ReferenceRow,
   Section,
+  SceneDot,
+  Subheading,
+  OverrideRow,
 } from "./inspector/index.ts";
 import { Tree } from "./tree/index.ts";
 import type { TreeNode } from "./tree/index.ts";
@@ -51,6 +54,7 @@ const tabs = [
         <OrchestrationButton aria-current="true">
           Celebrate big win
         </OrchestrationButton>
+        <OrchestrationButton>Clear wins</OrchestrationButton>
       </div>
     ),
   },
@@ -72,9 +76,33 @@ function Summary() {
         <KeyValueRow label="Modules">9 in 2 groups</KeyValueRow>
         <KeyValueRow label="Orchestrations">11</KeyValueRow>
         <KeyValueRow label="Sound bank">11 sounds</KeyValueRow>
-        <div style={{ margin: "8px 0" }}>Links</div>
-        <KeyValueRow label="Math">Lantern Tide v3, pinned</KeyValueRow>
-        <KeyValueRow label="Scenes">Scenaria rev 41</KeyValueRow>
+        <Subheading>Links</Subheading>
+        <KeyValueRow
+          label={
+            <>
+              <Dot
+                style={{
+                  display: "inline-block",
+                  marginRight: 6,
+                  color: "var(--color-emotiona)",
+                }}
+              />
+              Math
+            </>
+          }
+        >
+          Lantern Tide v3, pinned
+        </KeyValueRow>
+        <KeyValueRow
+          label={
+            <>
+              <SceneDot style={{ display: "inline-block", marginRight: 6 }} />
+              Scenes
+            </>
+          }
+        >
+          Scenaria rev 41
+        </KeyValueRow>
       </Section>
       <Section title="Checks">
         <CheckRow
@@ -96,6 +124,9 @@ function Summary() {
         </CheckRow>
         <CheckRow title="Look" status="warning">
           Line highlighter draws in code. The rest comes from Scenaria.
+        </CheckRow>
+        <CheckRow title="Runtime" status="skipped">
+          The round has not started.
         </CheckRow>
       </Section>
     </>
@@ -210,7 +241,24 @@ function Reels({
     <>
       <Section
         title="Scene references"
+        aside={
+          <Chip
+            style={{
+              marginLeft: "auto",
+              color: "var(--color-scenaria)",
+              background: "var(--color-scenaria-soft)",
+            }}
+          >
+            into Scenaria
+          </Chip>
+        }
         fold="closed"
+        foldedNote={
+          <Note style={{ marginTop: 4 }}>
+            Each part is the element with that name under the root. Nothing to
+            wire.
+          </Note>
+        }
         beforeFold={{
           content: (
             <PropertyRow label="Root">
@@ -237,13 +285,22 @@ function Reels({
           ),
           foldTitle: "5 parts",
           foldAside: (
-            <span>
-              {root
-                ? overridden
-                  ? "4 found by name, 1 re-pointed"
-                  : "5 found by name"
-                : "0 found by name"}
-            </span>
+            <>
+              <span>
+                {root ? (overridden ? 4 : 5) : 0} found by name
+                {overridden && (
+                  <>
+                    , <strong>1 re-pointed</strong>
+                  </>
+                )}
+              </span>
+              {!root && (
+                <Chip variant="attention">
+                  <Icon name="warn" />
+                  {overridden ? 4 : 5} not found
+                </Chip>
+              )}
+            </>
           ),
         }}
       >
@@ -280,7 +337,7 @@ function Reels({
               >
                 {found ? (
                   <>
-                    <Dot className="ui-reference-dot" />
+                    <SceneDot />
                     <span>
                       {changed ? "Overlays › Anticipation glow" : part}
                     </span>
@@ -338,9 +395,12 @@ function Group() {
         <KeyValueRow label="Pinned version">
           <strong>v1.2.0</strong>
         </KeyValueRow>
-        <div style={{ margin: "8px 0" }}>Overrides in this game</div>
-        <Note>Setting “Big win at”: 25 × bet (library: 20)</Note>
-        <Note>Orchestration “Celebrate big win” replaced in this game</Note>
+        <Subheading>Overrides in this game</Subheading>
+        <OverrideRow>Setting “Big win at”: 25 × bet (library: 20)</OverrideRow>
+        <OverrideRow>
+          Orchestration “Celebrate big win” replaced in this game
+        </OverrideRow>
+        <OverrideRow>3 scene references set</OverrideRow>
       </Section>
       <Settings sealed />
       <Section title="Scene references">
@@ -411,9 +471,7 @@ function PartsStudy({ entry }: { readonly entry: Entry }) {
           label: "Reels",
           icon: "module",
           ...(root === "" && {
-            trailing: (
-              <Icon name="warn" style={{ color: "var(--color-warning)" }} />
-            ),
+            trailing: <CheckMark status="warning" />,
           }),
         },
         {
@@ -459,6 +517,9 @@ function PartsStudy({ entry }: { readonly entry: Entry }) {
           icon: "el-frame",
           source: "scene",
           picking: !!picking,
+          count: 1,
+          countIcon: "link",
+          countLabel: "Controlled by Reels",
         },
         {
           id: "area",
@@ -548,15 +609,27 @@ function PartsStudy({ entry }: { readonly entry: Entry }) {
           onExpand={onExpand}
           onSelect={setSelected}
         />
+        <h3 style={heading}>Systems</h3>
+        <Tree
+          aria-label="Systems"
+          nodes={[
+            { id: "stage", label: "stage", icon: "system", monospace: true },
+          ]}
+          selected={selected}
+          expanded={expanded}
+          onExpand={onExpand}
+          onSelect={setSelected}
+        />
         <h2 style={heading}>Scenes</h2>
         {picking && (
           <PickingBanner onCancel={() => setPicking("")}>
             Pick the element for <strong>Reels › {picking}</strong>.
           </PickingBanner>
         )}
+        <h3 style={heading}>On stage now</h3>
         <Tree
-          aria-label="Scene graph"
-          nodes={scene}
+          aria-label="On stage now"
+          nodes={scene.filter((node) => !node.dimmed)}
           selected={selected}
           expanded={expanded}
           onExpand={onExpand}
@@ -572,6 +645,15 @@ function PartsStudy({ entry }: { readonly entry: Entry }) {
               setPicking("");
             } else setSelected(id);
           }}
+        />
+        <h3 style={heading}>Off stage</h3>
+        <Tree
+          aria-label="Off stage"
+          nodes={scene.filter((node) => node.dimmed)}
+          selected={selected}
+          expanded={expanded}
+          onExpand={onExpand}
+          onSelect={setSelected}
         />
       </aside>
       <main

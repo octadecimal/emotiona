@@ -15,6 +15,10 @@
 }
 
 .ui-editor-subheading {
+  margin-top: 8px;
+}
+
+.ui-editor-subheading:has(.ui-editor-fold) {
   margin: 8px 0 0;
 }
 
@@ -292,4 +296,31 @@
 
 .ui-property-control .button {
   flex: none;
+}
+
+.ui-override-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 24px;
+  color: var(--color-foreground);
+  font-size: 12px;
+}
+
+.ui-override-row .ui-dot {
+  flex: none;
+  color: var(--color-warning);
+}
+
+.ui-property-error {
+  grid-column: 2;
+}
+
+.ui-reference-button:is(:disabled, [aria-disabled="true"]) {
+  opacity: 0.42;
+  pointer-events: none;
+}
+
+.ui-editor-subheading strong {
+  color: var(--color-foreground);
 }

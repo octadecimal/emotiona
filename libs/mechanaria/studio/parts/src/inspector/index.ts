@@ -1,5 +1,8 @@
 export {
   Section,
+  Subheading,
+  OverrideRow,
+  SceneDot,
   PropertyRow,
   KeyValueRow,
   ReferenceButton,

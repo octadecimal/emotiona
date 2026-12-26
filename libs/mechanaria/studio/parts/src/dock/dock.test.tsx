@@ -6,7 +6,16 @@ import { Dock } from "./dock.tsx";
 import type { DockMode } from "./dock.tsx";
 
 const tabs = [
-  { value: "round", label: "Round", content: "Round detail" },
+  {
+    value: "round",
+    label: "Round",
+    content: (
+      <>
+        <span>Round detail</span>
+        <input aria-label="Round detail" />
+      </>
+    ),
+  },
   { value: "sounds", label: "Sounds", content: "Sound detail" },
 ] as const;
 
@@ -45,4 +54,16 @@ it("hides, restores, maximizes and reveals the selected tab", async () => {
   expect(region.getAttribute("data-mode")).toBe("maximized");
   await user.click(screen.getByRole("button", { name: "Restore" }));
   expect(region.getAttribute("data-mode")).toBe("normal");
+});
+
+it("keeps a mounted panel's edits and opens a hidden dock from the active tab", async () => {
+  const user = userEvent.setup();
+  render(<Harness />);
+  const field = screen.getByRole("textbox", { name: "Round detail" });
+  await user.type(field, "Saved selection");
+  await user.click(screen.getByRole("button", { name: "Hide the dock" }));
+  expect(screen.queryByRole("textbox")).toBeNull();
+  await user.click(screen.getByRole("tab", { name: "Round", selected: true }));
+  expect(screen.getByRole("textbox", { name: "Round detail" })).toBe(field);
+  expect((field as HTMLInputElement).value).toBe("Saved selection");
 });

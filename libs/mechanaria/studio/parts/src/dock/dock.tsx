@@ -2,12 +2,15 @@ import { IconButton } from "@slotbench/ui/button";
 import { TabPanel, Tabs } from "@slotbench/ui/tabs";
 import type { Choice } from "@slotbench/ui/tabs";
 import { useId } from "react";
-import type { ReactNode } from "react";
+import type { ComponentPropsWithRef, ReactNode } from "react";
 import { Icon } from "../icon/index.ts";
 
 export type DockMode = "normal" | "hidden" | "maximized";
 
-export interface DockProps<T extends string> {
+export interface DockProps<T extends string> extends Omit<
+  ComponentPropsWithRef<"section">,
+  "children"
+> {
   readonly label: string;
   readonly tabs: readonly (Choice<T> & { readonly content: ReactNode })[];
   readonly active: T;
@@ -23,6 +26,8 @@ export function Dock<T extends string>({
   onTab,
   mode,
   onMode,
+  className,
+  ...props
 }: DockProps<T>) {
   const id = useId();
   const hidden = mode === "hidden";
@@ -30,7 +35,12 @@ export function Dock<T extends string>({
   const maximizeLabel = maximized ? "Restore" : "Use the whole centre";
   const hideLabel = hidden ? "Show the dock" : "Hide the dock";
   return (
-    <section aria-label={label} className="ui-editor-dock" data-mode={mode}>
+    <section
+      aria-label={label}
+      {...props}
+      className={["ui-editor-dock", className].filter(Boolean).join(" ")}
+      data-mode={mode}
+    >
       <div className="ui-dock-header">
         <Tabs
           ariaLabel={label}

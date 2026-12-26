@@ -551,6 +551,12 @@ describe("the layout check fails", () => {
     ]);
   });
 
+  it("rejects Storybook settings for a view", () => {
+    expect(after(".storybook/main.ts", () => "", view)).toEqual([
+      `${view}: .storybook/main.ts replaces the shared settings`,
+    ]);
+  });
+
   it.each([
     ["changed", ".storybook/main.ts", (text: string) => `${text}\n`],
     ["changed", ".storybook/preview.ts", (text: string) => `${text}\n`],

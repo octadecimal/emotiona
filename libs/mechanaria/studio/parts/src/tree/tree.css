@@ -51,7 +51,7 @@
 
 .ui-tree-item:focus-visible > .ui-tree-row {
   outline: 2px solid var(--color-action);
-  outline-offset: -2px;
+  outline-offset: 2px;
 }
 
 .ui-tree-label {
@@ -106,4 +106,13 @@
 
 .ui-tree-label[data-emphasized="true"] {
   font-weight: 550;
+}
+
+.ui-tree-label[data-monospace="true"] {
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.ui-tree-trailing {
+  flex: none;
 }

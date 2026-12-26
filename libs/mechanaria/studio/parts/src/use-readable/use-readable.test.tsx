@@ -38,3 +38,19 @@ it("reads the current snapshot and follows the active source until unmount", () 
   unmount();
   expect(next.listeners.size).toBe(0);
 });
+
+it("reads a change made before the subscriber was attached", () => {
+  let value = 0;
+  const { result } = renderHook(useReadable, {
+    initialProps: {
+      read: () => value,
+      subscribe: () => {
+        value = 1;
+        return () => {
+          value = 2;
+        };
+      },
+    },
+  });
+  expect(result.current).toBe(1);
+});
