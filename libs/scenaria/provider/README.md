@@ -421,6 +421,34 @@ preserving unwanted colors. Compare candidates before applying them.
 Run `node --test ../../libs/scenaria/provider/tests/*.test.ts` offline. See the
 [engineering runs](layer-proof.md) for safe prompts and limitations.
 
+## Concept layer stages
+
+The local worker's `localConceptLayers` grant enables four versioned stages.
+Pass the concept or the previous stage's opaque picture as `source`, and save
+the result before calling the next stage. Each request submits one ComfyUI job.
+
+| Operation | Workflow | Output | Default deadline |
+| --- | --- | --- | --- |
+| `removeForeground` | `flux-remove-foreground/v1` | Whole-picture Kontext edit | 5 min |
+| `removeFrame` | `flux-remove-frame/v1` | Whole-picture Kontext edit | 5 min |
+| `reelArea` | `flux-reel-area/v1` | Reel mask and original key-color painting | 5 min |
+| `splitImage` | `qwen-image-layered/v1` | Composite and three layers at 768 × 448 | 10 min |
+
+Provide the seed and wording for the two removals and the split. The removal
+and split graphs and settings match the counted comparison. A split returns
+the composite in `rgba` and `layer.original`, then the three layers back to
+front in `layer.additionalPictures`. Every result pins its workflow and
+version and keeps its seed and settings. Each saved image is checked against
+the submitted job, expected raster size, and total number of pictures.
+
+`probe(workflow)` still returns the four readiness states. Use
+`dependencies(workflow)` to also list missing model files. The three Kontext
+stages need the checkpoint and the Kontext UNET. The split needs
+`qwen_image_layered_fp8mixed.safetensors` in diffusion models,
+`qwen_2.5_vl_7b_fp8_scaled.safetensors` in text encoders and
+`qwen_image_layered_vae.safetensors` in VAE. Discovery and execution use the
+same grant and the provider never downloads model files.
+
 ## Reel area of a concept
 
 `flux-reel-area/v1` asks FLUX.1 Kontext to paint the inside of a frame one flat

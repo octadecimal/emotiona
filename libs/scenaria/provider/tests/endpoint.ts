@@ -18,6 +18,7 @@ export async function endpoint(t: TestContext, png: Buffer, model: string, progr
     menus: {
       control_net_name: ['flux1-dev-controlnet-union-pro-2.0.safetensors'],
       unet_name: ['flux1-dev-kontext_fp8_scaled.safetensors'], weight_dtype: ['default'],
+      clip_name: new Array<string>(), vae_name: new Array<string>(),
     },
     files: new Map([
       ['checkpoints', [model]],
@@ -30,6 +31,7 @@ export async function endpoint(t: TestContext, png: Buffer, model: string, progr
     badUpload: false, weights: true, pending: false, output: {}, otherClient: false, otherGraph: false, otherId: false,
     oldPrefix: false, otherOutputClient: false, extraImage: false,
     rejection: 0, chunked: false, wrongPromptId: false, offline: false, probeStatus: 200, viewStatus: 200, dropView: false,
+    pictures: new Array<Buffer>(),
   };
   const server = createServer((req, res) => { void serve(req, res); });
   async function serve(req: IncomingMessage, res: ServerResponse) {
@@ -77,12 +79,13 @@ export async function endpoint(t: TestContext, png: Buffer, model: string, progr
       const prefix = fake.oldPrefix ? 'scenerra_' + client_id
         : fake.otherOutputClient ? 'scenaria_00000000-0000-4000-8000-000000000000'
           : String(prompt['8']?.inputs.filename_prefix);
-      const filename = prefix + '_00001_.png';
-      const image = { filename, type: 'output', subfolder: '', ...fake.output };
+      const images = Array.from({ length: fake.pictures.length || 1 }, (_, i) => ({
+        filename: prefix + '_' + String(i + 1).padStart(5, '0') + '_.png', type: 'output', subfolder: '', ...fake.output,
+      }));
       const record = {
         prompt: [2, promptId, fake.otherGraph ? {} : prompt, { client_id: fake.otherClient ? 'other' : client_id }, ['8']],
         status: { completed: fake.status === 'success', status_str: fake.status },
-        outputs: { '8': { images: fake.extraImage ? [image, image] : [image] } },
+        outputs: { '8': { images: fake.extraImage ? [...images, images[0]] : images } },
       };
       res.end(JSON.stringify(fake.pending ? {} : { [fake.otherId ? 'other' : promptId]: record }));
     } else if (url.pathname === '/view') {
@@ -91,7 +94,8 @@ export async function endpoint(t: TestContext, png: Buffer, model: string, progr
       if (fake.redirect) res.writeHead(302, { Location: '/untrusted' });
       else res.setHeader('Content-Type', 'image/png');
       if (fake.chunked) res.write(png);
-      res.end(fake.image);
+      const index = Number(url.searchParams.get('filename')?.match(/_(\d+)_\.png$/)?.[1]) - 1;
+      res.end(fake.pictures[index] ?? fake.image);
     } else res.writeHead(404).end();
   }
   const connected = Promise.withResolvers<{
