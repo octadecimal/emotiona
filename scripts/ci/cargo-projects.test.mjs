@@ -79,11 +79,12 @@ test('nx affected reports the crates that use a changed Rust file, Cargo file or
     assert.ok(files.includes(file), `${file} is not tracked`);
     return JSON.parse(nx('show', 'projects', '--affected', `--files=${file}`, '--json')).sort();
   };
-  const everyCrate = ['emotiona-api', 'emotiona-contract', 'emotiona-core', 'emotiona-export', 'emotiona-studio'];
+  const everyCrate = ['emotiona-api', 'emotiona-chat-worker', 'emotiona-contract', 'emotiona-core', 'emotiona-export', 'emotiona-studio'];
   for (const [file, expected] of [
     ...cargoFiles.map((path) => [path, everyCrate]),
+    ['apps/emotiona/chat-worker/src/main.rs', ['emotiona-chat-worker']],
     ['apps/emotiona/api/src/lib.rs', ['emotiona-api', 'emotiona-studio']],
-    ['libs/emotiona/contract/src/lib.rs', ['emotiona-api', 'emotiona-contract', 'emotiona-export', 'emotiona-studio']],
+    ['libs/emotiona/contract/src/lib.rs', ['emotiona-api', 'emotiona-chat-worker', 'emotiona-contract', 'emotiona-export', 'emotiona-studio']],
     ['libs/emotiona/core/src/lib.rs', ['emotiona-api', 'emotiona-core', 'emotiona-studio']],
     ['libs/emotiona/export/src/lib.rs', ['emotiona-api', 'emotiona-export', 'emotiona-studio']],
     ['docs/emotiona/reel-strips/v3/examples.json', ['emotiona-api', 'emotiona-core', 'emotiona-studio']],

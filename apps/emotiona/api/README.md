@@ -24,6 +24,8 @@ Only `EMOTIONA_DATA_DIR` is required. An invalid or missing value stops the serv
 | `EMOTIONA_DRAIN_SECONDS` | `10` | A positive integer. |
 | `EMOTIONA_GENERATION_DRIVER` | unset | Set to `seed-stub-v1` on a loopback listener to allow synthetic jobs in a test installation. |
 | `EMOTIONA_KEY_ENCRYPTION_SECRET` | unset | 64 lowercase hex digits, which encrypt the members' [OpenRouter keys](#openrouter-keys). Without it, or with an invalid value, connecting OpenRouter is off and everything else works. The log says when the value is invalid, and never shows it. |
+| `EMOTIONA_CHAT_WORKER_URL` | unset | The address of the owner's [chat worker](../chat-worker/README.md), such as `http://127.0.0.1:43190`. |
+| `EMOTIONA_CHAT_WORKER_SECRET` | unset | The worker's secret. The subscription is off unless both are set. An invalid value turns it off with a log line and does not stop the service. |
 
 ## Accounts
 
