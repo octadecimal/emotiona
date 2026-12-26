@@ -1,3 +1,6 @@
+import { FieldError } from "@slotbench/ui/field-error";
+import { Panel } from "@slotbench/ui/panel";
+import { Button } from "@slotbench/ui/button";
 import { useId, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import type { Account } from "../auth/client";
@@ -100,7 +103,7 @@ export function AccountPage({
         </p>
       }
     >
-      <section className="ui-panel account-password">
+      <Panel className="account-password">
         <h2 className="ui-heading">Change password</h2>
         <form
           className="account-form"
@@ -119,9 +122,7 @@ export function AccountPage({
               aria-describedby={errorFor("current") ? messageId : undefined}
             />
             {errorFor("current") && (
-              <p id={messageId} className="ui-field-error" role="alert">
-                {errorFor("current")}
-              </p>
+              <FieldError id={messageId}>{errorFor("current")}</FieldError>
             )}
           </div>
           <div className="account-field">
@@ -136,9 +137,7 @@ export function AccountPage({
               aria-describedby={errorFor("next") ? messageId : undefined}
             />
             {errorFor("next") && (
-              <p id={messageId} className="ui-field-error" role="alert">
-                {errorFor("next")}
-              </p>
+              <FieldError id={messageId}>{errorFor("next")}</FieldError>
             )}
           </div>
           <div className="account-field">
@@ -153,9 +152,7 @@ export function AccountPage({
               aria-describedby={errorFor("confirm") ? messageId : undefined}
             />
             {errorFor("confirm") && (
-              <p id={messageId} className="ui-field-error" role="alert">
-                {errorFor("confirm")}
-              </p>
+              <FieldError id={messageId}>{errorFor("confirm")}</FieldError>
             )}
           </div>
           {errorFor() && (
@@ -173,15 +170,16 @@ export function AccountPage({
               Password changed. Your other sessions were signed out.
             </p>
           )}
-          <button
-            className="button button-primary account-submit"
+          <Button
+            variant="primary"
+            className="account-submit"
             type="submit"
             disabled={pending}
           >
             {pending ? "Changing…" : "Change password"}
-          </button>
+          </Button>
         </form>
-      </section>
+      </Panel>
     </AccountPageFrame>
   );
 }

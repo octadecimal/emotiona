@@ -1,3 +1,4 @@
+import { Button } from "@slotbench/ui/button";
 import { useLayoutEffect, useId, useState } from "react";
 import type { ReactNode } from "react";
 
@@ -26,15 +27,15 @@ export function OpsRows<T>({
           <span className="ui-label">
             Showing {expanded ? rows.length : LIMIT} of {rows.length}
           </span>
-          <button
+          <Button
             type="button"
-            className="button button-quiet"
+            className="button-quiet"
             aria-controls={id}
             aria-expanded={expanded}
             onClick={() => setExpanded((all) => !all)}
           >
             {expanded ? "Show less" : "Show all"}
-          </button>
+          </Button>
         </div>
       )}
     </>

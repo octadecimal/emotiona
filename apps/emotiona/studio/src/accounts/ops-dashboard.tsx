@@ -1,3 +1,6 @@
+import { Button } from "@slotbench/ui/button";
+import { Panel, panelClassName } from "@slotbench/ui/panel";
+import { Chip } from "@slotbench/ui/chip";
 import { createPortal } from "react-dom";
 import type { MouseEvent, ReactNode } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -356,13 +359,13 @@ export function OpsDashboard({
       phone={phone}
       serverButton={
         phone && snapshot ? (
-          <button
+          <Button
             type="button"
-            className="button button-secondary"
+            variant="secondary"
             onClick={(event) => select(event, { type: "server" })}
           >
             Server
-          </button>
+          </Button>
         ) : undefined
       }
     />
@@ -408,13 +411,9 @@ export function OpsDashboard({
             <p className="account-error" role="alert">
               {errorMessage}
             </p>
-            <button
-              className="button button-secondary"
-              type="button"
-              onClick={load}
-            >
+            <Button variant="secondary" type="button" onClick={load}>
               Try again
-            </button>
+            </Button>
           </div>
         )}
 
@@ -423,22 +422,15 @@ export function OpsDashboard({
             <span className="ops-alert-text">
               {errorMessage} Showing last loaded snapshot.
             </span>
-            <button
-              className="button button-secondary"
-              type="button"
-              onClick={load}
-            >
+            <Button variant="secondary" type="button" onClick={load}>
               Try again
-            </button>
+            </Button>
           </div>
         )}
 
         {snapshot !== null && issues !== null && (
           <div className="ops-sections">
-            <section
-              className="ui-panel ops-verdict"
-              aria-label="Operations status"
-            >
+            <Panel className="ops-verdict" aria-label="Operations status">
               <h2 className="ui-heading">
                 <span
                   className="ui-status"
@@ -509,7 +501,7 @@ export function OpsDashboard({
                   onShow={() => show("ops-rate-buckets")}
                 />
               )}
-            </section>
+            </Panel>
             {phone && controls}
             <WorkersSection
               workers={snapshot.workers}
@@ -553,14 +545,14 @@ function Issue({
     <div className="ui-row ops-issue">
       <span className="ui-status" aria-hidden="true" data-status={status} />
       <span>{label}</span>
-      <button
+      <Button
         type="button"
-        className="button button-quiet"
+        className="button-quiet"
         aria-label={`Show: ${label}`}
         onClick={onShow}
       >
         Show
-      </button>
+      </Button>
     </div>
   );
 }
@@ -596,9 +588,10 @@ function OpsHeader({
             <span>Auto-refresh (10s)</span>
           </label>
           <div className={phone ? "account-dock" : undefined}>
-            <button
+            <Button
               ref={refreshButton}
-              className="button button-secondary ops-refresh-button"
+              variant="secondary"
+              className="ops-refresh-button"
               type="button"
               aria-label="Refresh"
               aria-busy={refreshing}
@@ -608,7 +601,7 @@ function OpsHeader({
                 <path d="M20 5v5h-5M20 10a8 8 0 1 0 .3 4" />
               </Icon>
               {refreshing ? "Refreshing…" : "Refresh"}
-            </button>
+            </Button>
           </div>
         </div>
       </div>
@@ -794,19 +787,31 @@ function WorkersSection({
       <div
         id="ops-worker-limits"
         tabIndex={-1}
-        className="ui-panel ops-gauge-grid"
+        className={panelClassName({ className: "ops-gauge-grid" })}
       >
-        <h4 className="ui-panel-header ui-heading">Limits</h4>
+        <h4
+          className={panelClassName({
+            part: "header",
+            className: "ui-heading",
+          })}
+        >
+          Limits
+        </h4>
         {workerLimits(workers).map((limit) => (
           <CapacityGauge key={limit.label} {...limit} />
         ))}
       </div>
 
-      <div className="ui-panel ops-subsection">
+      <div className={panelClassName({ className: "ops-subsection" })}>
         <h4>Jobs by kind</h4>
         <div className="ops-kind-grid">
           {kindEntries.map(([kind, counts]) => (
-            <div key={kind} className="ui-panel ops-card ops-kind-card">
+            <div
+              key={kind}
+              className={panelClassName({
+                className: "ops-card ops-kind-card",
+              })}
+            >
               <OpsDetails
                 phone={phone}
                 title={jobKindLabel(kind)}
@@ -844,7 +849,11 @@ function WorkersSection({
         </div>
       </div>
 
-      <div className="ops-subsection ui-panel" id="ops-reasons" tabIndex={-1}>
+      <div
+        className={panelClassName({ className: "ops-subsection" })}
+        id="ops-reasons"
+        tabIndex={-1}
+      >
         <h4>Recent failure reasons</h4>
         {workers.recentFailures.length === 0 ? (
           <p className="ops-empty">No recent worker failures.</p>
@@ -878,7 +887,7 @@ function WorkersSection({
                       }
                     />
                     <span className="ops-failure-reason">{failure.reason}</span>
-                    <span className="ui-chip">{failure.count}×</span>
+                    <Chip>{failure.count}×</Chip>
                     <time
                       className="ops-muted-meta"
                       dateTime={formatIso(failure.latestAt)}
@@ -894,7 +903,11 @@ function WorkersSection({
         )}
       </div>
 
-      <div className="ops-subsection ui-panel" id="ops-jobs" tabIndex={-1}>
+      <div
+        className={panelClassName({ className: "ops-subsection" })}
+        id="ops-jobs"
+        tabIndex={-1}
+      >
         <h4>Recent &amp; active jobs ({workers.jobs.length})</h4>
         {workers.jobs.length === 0 ? (
           <p className="ops-empty">No retained jobs.</p>
@@ -1022,9 +1035,9 @@ function JobDetails({
         </div>
       )}
       <div className="ops-badges">
-        <span className="ui-chip">{jobKindLabel(job.kind)}</span>
-        {job.ephemeral && <span className="ui-chip">Ephemeral</span>}
-        {job.bookmarked && <span className="ui-chip">Bookmarked</span>}
+        <Chip>{jobKindLabel(job.kind)}</Chip>
+        {job.ephemeral && <Chip>Ephemeral</Chip>}
+        {job.bookmarked && <Chip>Bookmarked</Chip>}
       </div>
       <div className="ops-job-progress">
         <div
@@ -1114,9 +1127,16 @@ function StorageSection({
       <div
         id="ops-storage-limits"
         tabIndex={-1}
-        className="ui-panel ops-quota-grid"
+        className={panelClassName({ className: "ops-quota-grid" })}
       >
-        <h4 className="ui-panel-header ui-heading">Quotas</h4>
+        <h4
+          className={panelClassName({
+            part: "header",
+            className: "ui-heading",
+          })}
+        >
+          Quotas
+        </h4>
         <CapacityGauge
           label="Real storage quota"
           used={realQuota.reservedBytes}
@@ -1136,7 +1156,7 @@ function StorageSection({
       </div>
 
       <div className="ops-metric-grid">
-        <div className="ui-panel ops-card">
+        <div className={panelClassName({ className: "ops-card" })}>
           <OpsDetails
             phone={phone}
             title="Active leases &amp; exports"
@@ -1166,7 +1186,7 @@ function StorageSection({
           </OpsDetails>
         </div>
 
-        <div className="ui-panel ops-card">
+        <div className={panelClassName({ className: "ops-card" })}>
           <OpsDetails
             phone={phone}
             title="Protected (bookmarked)"
@@ -1185,7 +1205,7 @@ function StorageSection({
           </OpsDetails>
         </div>
 
-        <div className="ui-panel ops-card">
+        <div className={panelClassName({ className: "ops-card" })}>
           <OpsDetails
             phone={phone}
             title="Reclaimable"
@@ -1214,7 +1234,7 @@ function StorageSection({
           </OpsDetails>
         </div>
 
-        <div className="ui-panel ops-card">
+        <div className={panelClassName({ className: "ops-card" })}>
           <OpsDetails
             phone={phone}
             title="Saved games"
@@ -1237,7 +1257,7 @@ function StorageSection({
           </OpsDetails>
         </div>
 
-        <div className="ui-panel ops-card">
+        <div className={panelClassName({ className: "ops-card" })}>
           <OpsDetails
             phone={phone}
             title="Artwork assets"
@@ -1275,7 +1295,11 @@ function StorageSection({
         </div>
       </div>
 
-      <div className="ui-panel ops-subsection" id="ops-ledger" tabIndex={-1}>
+      <div
+        className={panelClassName({ className: "ops-subsection" })}
+        id="ops-ledger"
+        tabIndex={-1}
+      >
         <h4>Per-account storage &amp; session ledger</h4>
         {accounts.length === 0 ? (
           <p className="ops-empty">No accounts found.</p>
@@ -1344,8 +1368,8 @@ function AccountLedgerRow({
   return (
     <tr data-selected={selected}>
       <td data-label="Account" className="ops-ledger-account">
-        <button
-          className="button button-quiet ops-wrap"
+        <Button
+          className="button-quiet ops-wrap"
           data-ops-row=""
           data-ledger-account={row.username}
           aria-expanded={selected}
@@ -1353,12 +1377,10 @@ function AccountLedgerRow({
           onClick={onSelect}
         >
           {row.username}
-        </button>
+        </Button>
         <span className="ops-badges">
-          <span className="ui-chip">
-            {row.role === "root" ? "Root" : "Member"}
-          </span>
-          {row.disabled && <span className="ui-chip">Disabled</span>}
+          <Chip>{row.role === "root" ? "Root" : "Member"}</Chip>
+          {row.disabled && <Chip>Disabled</Chip>}
         </span>
       </td>
       <td data-label="Games">
@@ -1462,7 +1484,7 @@ function AuthSection({
       <h3 id="ops-auth-heading">Sessions &amp; Auth</h3>
 
       <div className="ops-metric-grid">
-        <div className="ui-panel ops-card">
+        <div className={panelClassName({ className: "ops-card" })}>
           <span className="ops-card-label">Sessions</span>
           <dl className="ops-dl">
             <div>
@@ -1476,7 +1498,7 @@ function AuthSection({
           </dl>
         </div>
 
-        <div className="ui-panel ops-card">
+        <div className={panelClassName({ className: "ops-card" })}>
           <span className="ops-card-label">Session timeouts</span>
           <dl className="ops-dl">
             <div>
@@ -1490,7 +1512,7 @@ function AuthSection({
           </dl>
         </div>
 
-        <div className="ui-panel ops-card">
+        <div className={panelClassName({ className: "ops-card" })}>
           <span className="ops-card-label">Rate limits</span>
           <dl className="ops-dl">
             <div>
@@ -1519,7 +1541,7 @@ function AuthSection({
       </div>
 
       <div className="ops-two-col">
-        <div className="ui-panel ops-subsection">
+        <div className={panelClassName({ className: "ops-subsection" })}>
           <h4>Active sessions ({auth.sessions.length})</h4>
           {auth.sessions.length === 0 ? (
             <p className="ops-empty">No active sessions.</p>
@@ -1542,9 +1564,9 @@ function AuthSection({
                         summary={session.client}
                       >
                         <div className="ops-row-head">
-                          <span className="ui-chip">
+                          <Chip>
                             {session.role === "root" ? "Root" : "Member"}
-                          </span>
+                          </Chip>
                           <span className="ops-mono ops-muted-meta ops-wrap">
                             {session.client}
                           </span>
@@ -1583,7 +1605,7 @@ function AuthSection({
           )}
         </div>
 
-        <div className="ui-panel ops-subsection">
+        <div className={panelClassName({ className: "ops-subsection" })}>
           <h4>Recent sign-ins ({auth.recentEvents.length})</h4>
           {auth.recentEvents.length === 0 ? (
             <p className="ops-empty">No recent sign-in events.</p>
@@ -1602,9 +1624,7 @@ function AuthSection({
                     >
                       <div className="ops-row-head">
                         <strong className="ops-wrap">{event.username}</strong>
-                        <span className="ui-chip">
-                          {event.role === "root" ? "Root" : "Member"}
-                        </span>
+                        <Chip>{event.role === "root" ? "Root" : "Member"}</Chip>
                         <span className="ops-mono ops-muted-meta ops-wrap">
                           {event.client}
                         </span>
@@ -1628,7 +1648,7 @@ function AuthSection({
 
       <div className="ops-two-col">
         <div
-          className="ops-subsection ui-panel"
+          className={panelClassName({ className: "ops-subsection" })}
           id="ops-rate-buckets"
           tabIndex={-1}
         >
@@ -1659,11 +1679,11 @@ function AuthSection({
                       className="ops-card ops-compact-row"
                     >
                       <div className="ops-row-head">
-                        <span className="ui-chip">
+                        <Chip>
                           {bucket.keyType === "username"
                             ? "Username"
                             : "Address"}
-                        </span>
+                        </Chip>
                         <strong className="ops-wrap">
                           {bucketTargetLabel(bucket)}
                         </strong>
@@ -1705,7 +1725,7 @@ function AuthSection({
           )}
         </div>
 
-        <div className="ui-panel ops-subsection">
+        <div className={panelClassName({ className: "ops-subsection" })}>
           <h4>Recent auth failures ({rateLimits.recentFailures.length})</h4>
           {rateLimits.recentFailures.length === 0 ? (
             <p className="ops-empty">No recent authentication failures.</p>
@@ -1723,9 +1743,7 @@ function AuthSection({
                       className="ops-card ops-compact-row"
                     >
                       <div className="ops-row-head">
-                        <span className="ui-chip">
-                          {failureScopeLabel(failure.scope)}
-                        </span>
+                        <Chip>{failureScopeLabel(failure.scope)}</Chip>
                         <span className="ops-job-status">
                           {failure.outcome === "rate_limited" && (
                             <span

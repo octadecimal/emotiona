@@ -1,3 +1,8 @@
+import { FieldError } from "@slotbench/ui/field-error";
+import { Field } from "@slotbench/ui/field";
+import { Panel, panelClassName } from "@slotbench/ui/panel";
+import { Button, buttonClassName } from "@slotbench/ui/button";
+import { Chip } from "@slotbench/ui/chip";
 import * as AlertDialog from "@radix-ui/react-alert-dialog";
 import * as Dialog from "@radix-ui/react-dialog";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
@@ -304,9 +309,9 @@ function RootAccounts({
   const memberCount = accounts.filter(({ role }) => role === "member").length;
   const addAction = (
     <div className="account-dock">
-      <button
+      <Button
         ref={addButton}
-        className={`button ${adding || confirm?.kind === "reset" ? "button-secondary" : "button-primary"}`}
+        variant={adding || confirm?.kind === "reset" ? "secondary" : "primary"}
         type="button"
         aria-disabled={adding || confirm?.kind === "reset"}
         onClick={(event) => {
@@ -319,7 +324,7 @@ function RootAccounts({
           <path d="M12 5v14M5 12h14" />
         </Icon>
         Add member
-      </button>
+      </Button>
     </div>
   );
   const tabs = (
@@ -502,8 +507,13 @@ function RootAccounts({
               {message.text}
             </p>
           )}
-          <section className="ui-panel account-list-panel">
-            <h2 className="ui-panel-header ui-heading account-list-heading">
+          <Panel className="account-list-panel">
+            <h2
+              className={panelClassName({
+                part: "header",
+                className: "ui-heading account-list-heading",
+              })}
+            >
               All accounts
             </h2>
             {load.kind === "loading" && (
@@ -516,13 +526,13 @@ function RootAccounts({
                 <p className="account-error" role="alert">
                   Accounts could not be loaded.
                 </p>
-                <button
-                  className="button button-secondary"
+                <Button
+                  variant="secondary"
                   type="button"
                   onClick={() => reload()}
                 >
                   Try again
-                </button>
+                </Button>
               </div>
             )}
             {load.kind === "ready" && (
@@ -565,7 +575,7 @@ function RootAccounts({
                 )}
               </>
             )}
-          </section>
+          </Panel>
           {confirm?.kind === "disable" && (
             <DisableDialog
               username={confirm.username}
@@ -696,10 +706,10 @@ function AddMember({
       >
         <div className="account-field">
           <label htmlFor="member-username">Username</label>
-          <input
+          <Field
             ref={username}
             id="member-username"
-            className="ui-field"
+
             autoComplete="off"
             autoCapitalize="none"
             spellCheck={false}
@@ -707,26 +717,22 @@ function AddMember({
             aria-describedby={usernameError ? errorId : undefined}
           />
           {usernameError && (
-            <p id={errorId} className="ui-field-error" role="alert">
-              {error.message}
-            </p>
+            <FieldError id={errorId}>{error.message}</FieldError>
           )}
         </div>
         <div className="account-field">
           <label htmlFor="member-password">Initial password</label>
-          <input
+          <Field
             ref={password}
             id="member-password"
-            className="ui-field"
+
             type="password"
             autoComplete="new-password"
             aria-invalid={passwordError}
             aria-describedby={passwordError ? errorId : undefined}
           />
           {passwordError && (
-            <p id={errorId} className="ui-field-error" role="alert">
-              {error.message}
-            </p>
+            <FieldError id={errorId}>{error.message}</FieldError>
           )}
         </div>
         {error && !error.field && (
@@ -735,21 +741,22 @@ function AddMember({
           </p>
         )}
         <div className="account-form-actions">
-          <button
-            className="button button-secondary"
+          <Button
+            variant="secondary"
             type="button"
             disabled={pending}
             onClick={onCancel}
           >
             Cancel
-          </button>
-          <button
-            className="button button-primary account-submit"
+          </Button>
+          <Button
+            variant="primary"
+            className="account-submit"
             type="submit"
             disabled={pending}
           >
             {pending ? "Adding…" : "Add member"}
-          </button>
+          </Button>
         </div>
       </form>
     </>
@@ -793,9 +800,9 @@ function AccountRow({
         onClick={onSelect}
       >
         <strong className="account-name">{account.username}</strong>
-        <span className="ui-chip account-role">
+        <Chip className="account-role">
           {account.role === "root" ? "Root" : "Member"}
-        </span>
+        </Chip>
         <AccountStatus disabled={account.disabled} />
         <span className="account-sessions">
           {sessionsText(account.sessions)}
@@ -832,7 +839,7 @@ function AccountDetails({
     <div className="account-details" tabIndex={-1}>
       <div className="account-detail-name">
         <h3 className="ui-heading">{username}</h3>
-        <span className="ui-chip">{root ? "Root" : "Member"}</span>
+        <Chip>{root ? "Root" : "Member"}</Chip>
       </div>
       <div className="account-detail-meta">
         <AccountStatus disabled={account.disabled} />
@@ -844,24 +851,24 @@ function AccountDetails({
         </p>
       ) : (
         <div className="account-actions">
-          <button
-            className="button button-secondary"
+          <Button
+            variant="secondary"
             type="button"
             aria-label={`Reset password for ${username}`}
             disabled={busy}
             onClick={onReset}
           >
             Reset password
-          </button>
-          <button
-            className="button button-secondary"
+          </Button>
+          <Button
+            variant="secondary"
             type="button"
             aria-label={`Sign out ${username} everywhere`}
             disabled={busy || account.sessions === 0}
             onClick={onRevoke}
           >
             Sign out everywhere
-          </button>
+          </Button>
         </div>
       )}
       <div className="account-logins">
@@ -896,25 +903,27 @@ function AccountDetails({
       </div>
       {!root &&
         (account.disabled ? (
-          <button
-            className="button button-secondary account-disable"
+          <Button
+            variant="secondary"
+            className="account-disable"
             type="button"
             aria-label={`Enable ${username}`}
             disabled={busy}
             onClick={onEnable}
           >
             Enable
-          </button>
+          </Button>
         ) : (
-          <button
-            className="button button-danger account-disable"
+          <Button
+            variant="danger"
+            className="account-disable"
             type="button"
             aria-label={`Disable ${username}`}
             disabled={busy}
             onClick={onDisable}
           >
             Disable
-          </button>
+          </Button>
         ))}
     </div>
   );
@@ -957,13 +966,16 @@ function DisableDialog({
           </AlertDialog.Description>
           <div className="ui-dialog-actions">
             <AlertDialog.Cancel asChild>
-              <button className="button button-secondary" type="button">
+              <button
+                className={buttonClassName({ variant: "secondary" })}
+                type="button"
+              >
                 Cancel
               </button>
             </AlertDialog.Cancel>
             <AlertDialog.Action asChild>
               <button
-                className="button button-danger"
+                className={buttonClassName({ variant: "danger" })}
                 type="button"
                 onClick={(event) => {
                   event.preventDefault();
@@ -1044,38 +1056,34 @@ function ResetDialog({
           >
             <div className="account-field">
               <label htmlFor="reset-password">New password</label>
-              <input
+              <Field
                 ref={password}
                 id="reset-password"
-                className="ui-field"
+
                 type="password"
                 autoComplete="new-password"
                 aria-invalid={invalid}
                 aria-describedby={invalid ? errorId : undefined}
               />
               {invalid && (
-                <p id={errorId} className="ui-field-error" role="alert">
+                <FieldError id={errorId}>
                   Use a password of 1-1024 bytes.
-                </p>
+                </FieldError>
               )}
             </div>
             <div className="ui-dialog-actions">
               <Dialog.Close asChild>
                 <button
-                  className="button button-secondary"
+                  className={buttonClassName({ variant: "secondary" })}
                   type="button"
                   disabled={pending}
                 >
                   Cancel
                 </button>
               </Dialog.Close>
-              <button
-                className="button button-primary"
-                type="submit"
-                disabled={pending}
-              >
+              <Button variant="primary" type="submit" disabled={pending}>
                 {pending ? "Resetting…" : "Reset password"}
-              </button>
+              </Button>
             </div>
           </form>
         </Dialog.Content>
