@@ -45,10 +45,34 @@ describe("the studio's libraries", () => {
     expect(mayImport.view).toEqual([
       "type:editing",
       "type:parts",
+      "type:theme",
       "product:shared",
     ]);
-    expect(mayImport.parts).toEqual(["product:shared"]);
+    expect(mayImport.parts).toEqual(["type:theme", "product:shared"]);
     expect(mayImport.editing).toEqual(["type:core"]);
+  });
+});
+
+describe("the theme's library", () => {
+  const theme = libraryIn("libs/mechanaria/theme");
+
+  it("is a frontend library that reads only shared ones", () => {
+    expect(theme.name).toBe("mechanaria-theme");
+    expect(tagsOf(theme)).toEqual([
+      "product:mechanaria",
+      "type:theme",
+      "side:frontend",
+    ]);
+    expect(mayImport.theme).toEqual(["product:shared"]);
+    expect(mayImport.studio).toContain("type:theme");
+    expect(mayImport.app).not.toContain("type:theme");
+  });
+
+  it("has a Storybook among its shared settings", () => {
+    const files = libraryFiles(theme);
+    expect(files["project.json"]).toContain("storybook build");
+    expect(files[".storybook/main.ts"]).toContain("shared/ui/src/**");
+    expect(files["tsconfig.json"]).toContain(".storybook/*.ts");
   });
 });
 
@@ -56,6 +80,7 @@ describe("React", () => {
   const react = ["react", "react-dom"];
 
   it.each([
+    "libs/mechanaria/theme",
     "libs/mechanaria/studio/parts",
     "libs/mechanaria/studio/views/rail",
     "apps/mechanaria/studio",

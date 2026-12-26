@@ -9,6 +9,7 @@ export const types = [
   "group",
   "game",
   "app",
+  "theme",
   "editing",
   "preview",
   "parts",
@@ -41,7 +42,12 @@ const appImports = [
 ];
 
 /** The types whose libraries use React. No other library gets it. */
-export const reactTypes: readonly LibraryType[] = ["parts", "view", "studio"];
+export const reactTypes: readonly LibraryType[] = [
+  "theme",
+  "parts",
+  "view",
+  "studio",
+];
 
 /** The tags that a library of each type may import, besides the limits by side. */
 export const mayImport: Readonly<Record<LibraryType, readonly string[]>> = {
@@ -51,17 +57,19 @@ export const mayImport: Readonly<Record<LibraryType, readonly string[]>> = {
   group: ["type:core", "type:module"],
   game: ["type:core"],
   app: appImports,
+  theme: [readsPackages],
   editing: ["type:core"],
   // The side limit keeps the backend's systems out.
   preview: ["type:core", "type:systems", "type:editing"],
-  parts: [readsPackages],
-  view: ["type:editing", "type:parts", readsPackages],
+  parts: ["type:theme", readsPackages],
+  view: ["type:editing", "type:parts", "type:theme", readsPackages],
   studio: [
     ...appImports,
     "type:editing",
     "type:preview",
     "type:parts",
     "type:view",
+    "type:theme",
   ],
   tools: [],
 };
@@ -91,6 +99,7 @@ const named: readonly (readonly [LibraryType, RegExp])[] = [
     ),
   ],
   ["app", /^apps\/mechanaria\/(?<name>client|server)$/],
+  ["theme", /^libs\/mechanaria\/theme$/],
   ["editing", /^libs\/mechanaria\/studio\/editing$/],
   ["preview", /^libs\/mechanaria\/studio\/preview$/],
   ["parts", /^libs\/mechanaria\/studio\/parts$/],
@@ -114,6 +123,7 @@ const taken = [
   "mechanaria-client",
   "mechanaria-server",
   "mechanaria-studio",
+  "mechanaria-theme",
   "mechanaria-studio-editing",
   "mechanaria-studio-preview",
   "mechanaria-studio-parts",
@@ -157,6 +167,8 @@ function librarySaidBy(folder: string): Library | undefined {
         };
       case "game":
         return { type, side: "shared", name: `mechanaria-${name}`, folder };
+      case "theme":
+        return { type, side: "frontend", name: "mechanaria-theme", folder };
       case "editing":
         return {
           type,

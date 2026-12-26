@@ -1,0 +1,31 @@
+/* Mechanaria's colors, from the approved studio study. The names are listed in
+   @slotbench/ui/color-names. */
+[data-theme="mechanaria"] {
+  --color-canvas: #0c0b13;
+  --color-chrome: #100f19;
+  --color-card: #151421;
+  --color-input: #0d0c15;
+  --color-raised: #1e1c2d;
+  --color-raised-hover: #29263b;
+  --color-row-hover: #191827;
+  --color-line: #272537;
+  --color-line-strong: #3c3953;
+  --color-foreground: #f3f2fb;
+  --color-secondary: #c3c1d6;
+  --color-muted: #a9a7c1;
+  --color-locked: #83819b;
+  --color-action: #a594ff;
+  --color-action-ink: #17122e;
+  --color-action-hover: #b9acff;
+  --color-action-soft: #2a2552;
+  --color-warning: #ffc384;
+  --color-warning-soft: #382925;
+  --color-warning-line: #5a4030;
+  --color-danger: #ff8f9c;
+  --color-danger-soft: #3a2228;
+  --color-scrim: rgba(5, 4, 10, 0.66);
+  --color-shadow: rgba(3, 2, 8, 0.6);
+  --color-skeleton-sheen: #2e2b42;
+  --color-tile-top: #1f1d2e;
+  --color-tile-bottom: #161522;
+}

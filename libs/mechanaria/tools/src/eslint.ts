@@ -51,7 +51,7 @@ const reader = banImport(
 const react = ["react", "react-dom"].map((name) =>
   banImport(
     packageNamed(name),
-    "Only the studio app, its parts and its views may import React.",
+    "Only the theme, the studio app, its parts and its views may import React.",
   ),
 );
 

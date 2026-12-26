@@ -24,6 +24,7 @@ const preview = "libs/mechanaria/studio/preview";
 const parts = "libs/mechanaria/studio/parts";
 const rail = "libs/mechanaria/studio/views/rail";
 const studio = "apps/mechanaria/studio";
+const theme = "libs/mechanaria/theme";
 
 interface Import {
   readonly from: string;
@@ -38,13 +39,16 @@ const pixi = "Only the engine frontend library may import pixi.js";
 const reader = "The package reader must not reach players";
 const testFile = "Only a test may import a test or a test-support file";
 const plainString = "Give import() a plain string";
-const react = "Only the studio app, its parts and its views may import React";
+const react =
+  "Only the theme, the studio app, its parts and its views may import React";
 const browser = "Editing uses no browser API";
 const typeImport = "Name a type with `import type`";
 const appServer = "The page does not import the app's server";
 const reference = "triple slash reference";
 
 const uses = (name: string) => `import { part } from "${name}"; part();`;
+// A theme is read as its style sheet.
+const themeSheet = 'import "mechanaria-theme/mechanaria.css";';
 
 const allowed: Record<string, Import> = {
   "a side library imports the core": {
@@ -137,6 +141,22 @@ const allowed: Record<string, Import> = {
   "parts import a shared library": {
     from: parts,
     code: uses("@slotbench/ui"),
+  },
+  "the theme imports a shared library": {
+    from: theme,
+    code: uses("@slotbench/ui/color-names"),
+  },
+  "parts import the theme": {
+    from: parts,
+    code: themeSheet,
+  },
+  "a view imports the theme": {
+    from: rail,
+    code: themeSheet,
+  },
+  "the studio app imports the theme": {
+    from: studio,
+    code: themeSheet,
   },
   "parts import React": {
     from: parts,
@@ -474,6 +494,16 @@ const forbidden: Record<string, Import & { readonly why: string }> = {
     code: "export const later = () => globalThis.setTimeout;",
     why: browser,
   },
+  "the theme imports the core": {
+    from: theme,
+    code: uses("mechanaria-engine-core/contract"),
+    why: limit("type:theme"),
+  },
+  "the client imports the theme": {
+    from: client,
+    code: themeSheet,
+    why: limit("type:app"),
+  },
   "editing imports React": {
     from: editing,
     code: uses("react"),
@@ -569,6 +599,7 @@ beforeAll(async () => {
   await make("app", "server");
   await make("editing");
   await make("preview");
+  await make("theme");
   await make("parts");
   await make("view", "rail");
   await make("view", "inspector");

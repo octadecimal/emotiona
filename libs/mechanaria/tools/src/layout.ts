@@ -23,6 +23,10 @@ type Json = Record<string, unknown>;
 const settingFile =
   /^(?:\.prettier(?:rc|ignore)|prettier\.config|\.editorconfig|\.eslintrc|eslint\.config|vitest\.(?:config|workspace)|tsconfig\.json$|package\.json$)/;
 
+// Storybook loads many kinds of file from its folder by their names, so every file
+// there is a settings file. The exception is its own record of the commands it ran.
+const storybookFile = /(?:^|\/)\.storybook\/(?!storybook\.lock$)/;
+
 /** The settings files in a library's folder and the folders below it. */
 function settingFiles(folder: string, below = ""): string[] {
   return readdirSync(join(folder, below), { withFileTypes: true }).flatMap(
@@ -33,7 +37,9 @@ function settingFiles(folder: string, below = ""): string[] {
           ? []
           : settingFiles(folder, path);
       }
-      return settingFile.test(entry.name) ? [path] : [];
+      return settingFile.test(entry.name) || storybookFile.test(path)
+        ? [path]
+        : [];
     },
   );
 }

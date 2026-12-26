@@ -13,7 +13,8 @@ import { TemporaryWorkspace } from "./workspace.test-support.ts";
 vi.setConfig({ testTimeout: 180_000, hookTimeout: 180_000 });
 
 const core = fileURLToPath(new URL("../../engine/core", import.meta.url));
-// The studio app has React and what tests it. The tools use neither.
+// The studio app has React and what tests it, and the theme its Storybook. The tools use
+// none of them.
 const studio = fileURLToPath(
   new URL("../../../../apps/mechanaria/studio/node_modules", import.meta.url),
 );
@@ -27,6 +28,10 @@ const reactPackages = [
   // The one that was installed beside jsdom.
   "vitest",
 ];
+const themeModules = fileURLToPath(
+  new URL("../../theme/node_modules", import.meta.url),
+);
+const storybookPackages = ["@storybook/react-vite", "storybook", "vite"];
 const view = "libs/mechanaria/studio/views/rail";
 
 let workspace: TemporaryWorkspace;
@@ -38,6 +43,9 @@ beforeAll(async () => {
   workspace.copy(core, "libs/mechanaria/engine/core", "mechanaria-engine-core");
   workspace.link("zod", join(core, "node_modules/zod"));
   for (const name of reactPackages) workspace.link(name, join(studio, name));
+  for (const name of storybookPackages) {
+    workspace.link(name, join(themeModules, name));
+  }
   for (const [type, ...names] of [
     ["module", "round-picker", "backend"],
     ["module", "reels", "frontend"],
@@ -45,6 +53,7 @@ beforeAll(async () => {
     ["game", "demo"],
     ["systems", "frontend"],
     ["app", "server"],
+    ["theme"],
     ["editing"],
     ["preview"],
     ["parts"],
@@ -97,6 +106,7 @@ describe("the command", () => {
       "mechanaria-demo",
       "mechanaria-engine-frontend",
       "mechanaria-server",
+      "mechanaria-theme",
       "mechanaria-studio-editing",
       "mechanaria-studio-preview",
       "mechanaria-studio-parts",
@@ -531,6 +541,39 @@ describe("the layout check fails", () => {
     } finally {
       rmSync(join(workspace.root, folder, "src/parts"), { recursive: true });
     }
+  });
+
+  const theme = "libs/mechanaria/theme";
+
+  it.each([
+    ["changed", ".storybook/main.ts", (text: string) => `${text}\n`],
+    ["changed", ".storybook/preview.ts", (text: string) => `${text}\n`],
+    ["missing", ".storybook/main.ts", () => undefined],
+    ["missing", ".storybook/preview.ts", () => undefined],
+  ])("the theme with its %s %s", (_, file, change) => {
+    expect(after(file, change, theme)).toEqual([
+      `${theme}: ${file} does not hold the shared settings`,
+    ]);
+  });
+
+  // Storybook would load these in place of the shared files, or beside them.
+  it.each([
+    "main.js",
+    "main.mjs",
+    "preview.js",
+    "preview.tsx",
+    "manager.ts",
+    "preview-head.html",
+    "middleware.js",
+  ])("the theme with .storybook/%s", (name) => {
+    const file = `.storybook/${name}`;
+    expect(after(file, () => "", theme)).toEqual([
+      `${theme}: ${file} replaces the shared settings`,
+    ]);
+  });
+
+  it("nothing about the file in which Storybook records its commands", () => {
+    expect(after(".storybook/storybook.lock", () => "{}\n", theme)).toEqual([]);
   });
 
   it("TypeScript settings of its own for an app's browser tests", () => {

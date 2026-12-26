@@ -7,7 +7,7 @@
 //   node libs/mechanaria/tools/src/new-library.ts app client
 //   node libs/mechanaria/tools/src/new-library.ts view rail
 //
-// The studio app and its editing, preview and parts libraries take no name.
+// The theme, the studio app and its editing, preview and parts libraries take no name.
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { format } from "prettier";
@@ -21,6 +21,7 @@ const parents: Readonly<Record<string, string>> = {
   core: "libs/mechanaria/engine/core",
   systems: "libs/mechanaria/engine",
   app: "apps/mechanaria",
+  theme: "libs/mechanaria/theme",
   editing: "libs/mechanaria/studio/editing",
   preview: "libs/mechanaria/studio/preview",
   parts: "libs/mechanaria/studio/parts",
@@ -37,14 +38,15 @@ export async function writeLibrary(
   const library = libraryAt(folder);
   if (library?.type !== type) {
     throw new Error(
-      `Use one of these. Names are lower case, with hyphens. The engine, the tools, the apps and
-the studio's libraries keep their own names, a game's or a view's name does not end in a
+      `Use one of these. Names are lower case, with hyphens. The engine, the tools, the theme, the
+apps and the studio's libraries keep their own names, a game's or a view's name does not end in a
 side, and a game's name does not start with studio:
   module <name> <frontend or backend>
   group <name> <frontend or backend>
   game <name>
   systems <frontend or backend>
   app <client or server>
+  theme
   editing
   preview
   parts
@@ -68,9 +70,11 @@ side, and a game's name does not start with studio:
   for (const [path, content] of Object.entries(libraryFiles(library))) {
     const file = join(root, folder, path);
     mkdirSync(dirname(file), { recursive: true });
-    writeFileSync(file, await format(content, { filepath: file }), {
-      flag: "wx",
-    });
+    // Prettier knows no parser for an ignore file.
+    const written = path.endsWith(".gitignore")
+      ? content
+      : await format(content, { filepath: file });
+    writeFileSync(file, written, { flag: "wx" });
   }
   return library;
 }
