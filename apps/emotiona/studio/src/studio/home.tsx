@@ -1,4 +1,7 @@
 import { useSyncExternalStore, type ReactNode } from "react";
+import { ChatIcon } from "../chat/panel/icons";
+import type { ChatSurface } from "../chat/panel/surface";
+import { useStudioValue } from "../model/draft";
 import { SkylineArt } from "../skyline-art";
 import type { StudioSource } from "../model/registry";
 import { StrokeIcon } from "../stage-kit/icons";
@@ -15,7 +18,7 @@ function watchHomePhone(changed: () => void) {
   return () => media?.removeEventListener?.("change", changed);
 }
 
-function useHomePhone() {
+export function useHomePhone() {
   return useSyncExternalStore(
     watchHomePhone,
     () => window.matchMedia?.(homePhoneQuery).matches ?? false,
@@ -27,15 +30,34 @@ export function HomeHeading({
   title,
   subtitle,
   reopen,
+  prompt,
   newButton,
-}: Readonly<Record<"title" | "subtitle" | "reopen" | "newButton", ReactNode>>) {
+}: Readonly<
+  Record<"title" | "subtitle" | "reopen" | "prompt" | "newButton", ReactNode>
+>) {
   const phone = useHomePhone();
   return (
-    <div className="studio-home-heading">
+    <div className={`studio-home-heading${prompt ? " has-prompt" : ""}`}>
       {phone
-        ? [title, newButton, subtitle, reopen]
-        : [title, subtitle, reopen, newButton]}
+        ? [title, newButton, prompt, subtitle, reopen]
+        : [title, subtitle, reopen, prompt, newButton]}
     </div>
+  );
+}
+
+export function HomePrompt({ surface }: { surface: ChatSurface }) {
+  const open = useStudioValue(surface.open);
+  return (
+    <button
+      ref={surface.button}
+      type="button"
+      className="button button-secondary studio-home-prompt"
+      aria-expanded={open}
+      aria-keyshortcuts="/"
+      onClick={() => (open ? surface.close() : surface.show(false))}
+    >
+      <ChatIcon size={16} /> Start from a prompt
+    </button>
   );
 }
 

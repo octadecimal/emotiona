@@ -6,7 +6,7 @@ import {
   loadConversation,
   saveConversation,
 } from "./conversation-store";
-import type { ChatSession } from "./session";
+import type { ChatSession, Conversation } from "./session";
 import type { ChatSurface } from "./surface";
 
 /** Bind once for the session, even if the dock unmounts during a reply. */
@@ -52,9 +52,10 @@ export function bindConversation(session: ChatSession, surface: ChatSurface) {
   };
 }
 
-export function useConversation(session: ChatSession, surface: ChatSurface) {
+export function useConversation(session: Conversation, surface: ChatSurface) {
   useLayoutEffect(() => {
-    surface.stopStoring ??= bindConversation(session, surface);
+    if (session.draft)
+      surface.stopStoring ??= bindConversation(session, surface);
   }, [session, surface]);
   return {
     kept: useStudioValue(surface.kept),

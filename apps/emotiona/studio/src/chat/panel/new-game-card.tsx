@@ -7,12 +7,14 @@ import { useStudioValue } from "../../model/draft";
 import { SymbolGlyph } from "../../stage-kit/symbol-glyph";
 import { useStudioSavedGameId } from "../../stage-kit/saved-game-id";
 import type { BuiltGame } from "../new-game";
+import { targets } from "../describe-game";
 import {
   CompactFigures,
   estimateTag,
   Figures,
   FollowUps,
   Head,
+  OptimizeButton,
   Status,
   UndoControl,
 } from "./cards";
@@ -20,7 +22,8 @@ import type { CardProps } from "./cards";
 import * as copy from "./copy";
 import { describeNewGame } from "./new-game-view";
 import { GameOpenerContext } from "./open-game";
-import type { NewGameEntry, ReplacedEntry } from "./session";
+import { rtpTarget } from "./proposal-view";
+import type { CreatedGameEntry, NewGameEntry, ReplacedEntry } from "./session";
 import "./new-game.css";
 import "./proposal.css";
 
@@ -207,6 +210,7 @@ const settledWords = (
 ) =>
   ({
     created: `Created “${name}” as a new game. This game is unchanged.`,
+    "created-on-home": `Created “${name}” from this proposal, on Home.`,
     replaced: "Replaced this game with the proposal (see below).",
     discarded: `Discarded “${titleOf(name)}”. Nothing changed.`,
   })[status];
@@ -224,7 +228,7 @@ export function NewGameReply(props: CardProps & { card: NewGameEntry }) {
 export function CompactNewGame({
   card,
   actions,
-}: CardProps & { card: NewGameEntry }) {
+}: Pick<CardProps, "actions"> & { card: NewGameEntry }) {
   if (card.status === "discarded")
     return <p className="studio-chat-note">{copy.discarded}</p>;
   if (card.status !== "waiting") return null;
@@ -240,6 +244,77 @@ export function CompactNewGame({
         Review
       </button>
     </div>
+  );
+}
+
+export function CreationSteps({
+  targetRtp,
+  features,
+  created = false,
+}: Pick<CreatedGameEntry, "targetRtp" | "features"> & { created?: boolean }) {
+  return (
+    <ol className="studio-chat-creation-steps">
+      <li aria-current={created ? undefined : "step"}>
+        <span>
+          <b>Create game</b> · {created ? "done" : "a playable draft now"}
+        </span>
+      </li>
+      {targetRtp && (
+        <li aria-current={created ? "step" : undefined}>
+          <span>
+            <b>Run Optimize until {rtpTarget(targetRtp)}</b>
+            {features.length
+              ? ` · exact RTP with ${features.join(" and ")}`
+              : " · refine the draft’s RTP"}
+          </span>
+        </li>
+      )}
+    </ol>
+  );
+}
+
+export function CreatedGameCard({
+  session,
+  actions,
+  card,
+  compact = false,
+}: CardProps & { card: CreatedGameEntry; compact?: boolean }) {
+  const { name, figures, estimate, targetRtp, features } = card;
+  const { value } = useStudioValue(session.draft.revision);
+  const currentRtp = useMemo(() => targets(value)?.rtp, [value]);
+  const title = `Created “${name}”`;
+  const button =
+    targetRtp && targetRtp === currentRtp && actions.optimizeUntilTarget ? (
+      <OptimizeButton actions={actions} target={rtpTarget(targetRtp)} />
+    ) : null;
+  if (compact) {
+    const rtp = figures[0];
+    return (
+      <article className="studio-chat-line" aria-label="Game created">
+        <Status tone="passed" />
+        <span className="studio-chat-changed">{title}</span>
+        {rtp && (
+          <span className="studio-chat-note">
+            {rtp.before} RTP · {rtp.after} target
+          </span>
+        )}
+        {button}
+      </article>
+    );
+  }
+  return (
+    <article className="studio-chat-reply" aria-label="Game created">
+      <Head
+        tone="passed"
+        title={title}
+        small="A playable draft. Its undo history and its chat start here."
+      />
+      {figures.length > 0 && (
+        <Figures figures={figures} estimate={estimate} target />
+      )}
+      <CreationSteps targetRtp={targetRtp} features={features} created />
+      {button && <div className="studio-chat-actions">{button}</div>}
+    </article>
   );
 }
 

@@ -5,6 +5,7 @@ import type { LinesDraft, LinesSymbol } from "../../model/lines-draft";
 import { draftDimensions } from "../../model/lines-draft";
 import { getVolatilityProfile } from "../../model/volatility-profiles";
 import type { BuiltGame, NewGameReply } from "../new-game";
+import type { GameDescription } from "../contract";
 import { profileName, rtpTarget } from "./proposal-view";
 
 export interface NewGameView {
@@ -32,10 +33,33 @@ export interface NewGameView {
 const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 const share = (fraction: number) => `${(fraction * 100).toFixed(2)}%`;
 
-const featureNames = ({ freeSpins, holdSpin }: LinesDraft) => [
+export const featureNames = ({ freeSpins, holdSpin }: LinesDraft) => [
   ...(freeSpins ? ["Free Spins"] : []),
   ...(holdSpin ? ["Hold & Spin"] : []),
 ];
+
+export function readCreationTarget(value: unknown) {
+  return typeof value === "string" && /^\d{1,5}(?:\.\d{1,6})?%$/u.test(value)
+    ? value
+    : undefined;
+}
+
+export function newGameFigures(
+  natural: GameDescription["figures"],
+  targets: GameDescription["targets"],
+): NewGameView["rows"] {
+  return natural && targets
+    ? [
+        ["Natural RTP", share(natural.rtp), targets.rtp],
+        ["Hit rate", share(natural.hitRate), targets.hitRate],
+        [
+          "Volatility σ",
+          `${natural.volatility.toFixed(2)}×`,
+          profileName(targets.volatility),
+        ],
+      ]
+    : [];
+}
 
 /** The reply's name, or one from what the game is. */
 export function newGameName({ name, draft, figures }: BuiltGame) {
@@ -104,18 +128,7 @@ export function describeNewGame(game: BuiltGame): NewGameView {
     profile,
     leftOut: leftOut.length > 0 ? leftOut.join(", ") : null,
     estimate: natural?.estimate ?? false,
-    rows:
-      natural && targets
-        ? [
-            ["Natural RTP", share(natural.rtp), targets.rtp],
-            ["Hit rate", share(natural.hitRate), targets.hitRate],
-            [
-              "Volatility σ",
-              `${natural.volatility.toFixed(2)}×`,
-              profile ?? "",
-            ],
-          ]
-        : [],
+    rows: newGameFigures(natural, targets),
     disclosure:
       figureNotes.length > 0 && targets
         ? [

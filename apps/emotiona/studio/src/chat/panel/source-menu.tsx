@@ -12,7 +12,7 @@ import * as copy from "./copy";
 import { moveFocus } from "./focus";
 import { CheckIcon } from "./icons";
 import { dollars } from "./price";
-import type { ChatSession } from "./session";
+import type { Conversation } from "./session";
 
 type Source = ChatState["sources"][number];
 
@@ -71,7 +71,7 @@ function OpenRouterItems({
   close,
 }: {
   account: ChatAccount;
-  session: ChatSession;
+  session: Conversation;
   close: () => void;
 }) {
   const settings = useStudioValue(account.settings);
@@ -170,7 +170,7 @@ export function SourceBadge({
   session,
 }: {
   account: ChatAccount;
-  session: ChatSession;
+  session: Conversation;
 }) {
   const [wanted, setWanted] = useState(false);
   const open = useDismissable(wanted, () => setWanted(false));

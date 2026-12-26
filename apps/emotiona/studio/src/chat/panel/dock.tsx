@@ -2,9 +2,16 @@
 // phone, the sheet. Loaded when the chat is first opened.
 
 import * as Dialog from "@radix-ui/react-dialog";
-import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  Fragment,
+  use,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import type { FormEvent, KeyboardEvent, RefObject } from "react";
-import { useStudioValue } from "../../model/draft";
+import { signal, useStudioValue } from "../../model/draft";
 import { requestedBudget } from "../../generation/requested-budget";
 import { useDismissable } from "../../stage-kit/dismissal";
 import type { StudioDraft } from "../../model/draft";
@@ -18,7 +25,7 @@ import { ConnectPanel, useNeedsConnection } from "./connect-panel";
 import { conversationDate, useConversation } from "./use-conversation";
 import { connectedNote, limitPlaceholder } from "./copy";
 import { setUntilTarget } from "./optimize";
-import { InBar, InThread } from "./entries";
+import { HomeEntry, InBar, InThread } from "./entries";
 import { chatParts, focusIsHere, useFocusRequest } from "./focus";
 import {
   ChatIcon,
@@ -30,8 +37,9 @@ import {
   UpIcon,
 } from "./icons";
 import { ModelList } from "./model-list";
-import { createChatSession } from "./session";
-import type { ChatSession, Entry } from "./session";
+import { GameOpenerContext } from "./open-game";
+import { createChatSession, handOverConversation } from "./session";
+import type { Conversation, Entry } from "./session";
 import { SourceBadge } from "./source-menu";
 import { PIN_QUERY, useWindowMatches } from "./surface";
 import type { ChatSurface } from "./surface";
@@ -39,10 +47,13 @@ import "./chat.css";
 import "./openrouter.css";
 
 const placeholder = "Ask about or change this game";
+const homeExample =
+  "a high volatility game with free spins, 8 symbols, 3 scatters trigger free spins, 96% RTP";
+const noPending = signal(false);
 
 export interface ChatDockProps {
   readonly surface: ChatSurface;
-  readonly draft: StudioDraft<LinesDraft>;
+  readonly draft: StudioDraft<LinesDraft> | null;
   readonly phone: boolean;
   readonly sources: ChatState["sources"];
   readonly showAward?: CardActions["showAward"];
@@ -83,17 +94,15 @@ function accountFor(surface: ChatSurface, sources: ChatState["sources"]) {
 /** The draft's conversation, which lasts as long as the surface. */
 function sessionFor(
   surface: ChatSurface,
-  draft: StudioDraft<LinesDraft>,
+  draft: StudioDraft<LinesDraft> | null,
   account: ChatAccount,
 ) {
   if (surface.session?.draft === draft) return surface.session;
   if (surface.session) surface.disposeSession();
-  const session = createChatSession(
-    draft,
-    () => surface.name,
-    account.route,
-    account.answeredBy,
-  );
+  const name = () => surface.name;
+  const session = draft
+    ? createChatSession(draft, name, account.route, account.answeredBy)
+    : createChatSession(null, name, account.route, account.answeredBy);
   let seen = 0;
   // A card that waits for Apply opens the conversation, so it can be read.
   session.entries.subscribe(() => {
@@ -143,12 +152,15 @@ function useKeptCaret(
 
 interface InputProps {
   readonly surface: ChatSurface;
-  readonly session: ChatSession;
+  readonly session: Conversation;
   readonly account: ChatAccount;
 }
 
 /** What the empty field says: that the free model is used up, or what to do. */
-function usePlaceholder({ session, account }: InputProps) {
+function usePlaceholder(
+  { surface, session, account }: InputProps,
+  phone = false,
+) {
   const last = useStudioValue(session.entries).at(-1);
   useStudioValue(account.settings);
   useStudioValue(account.offer);
@@ -158,7 +170,11 @@ function usePlaceholder({ session, account }: InputProps) {
     account.source() === "openrouter" &&
     account.isFree()
     ? limitPlaceholder(failure.resetsAt)
-    : placeholder;
+    : surface.home
+      ? phone
+        ? "Describe a game to start it"
+        : "Describe a game to start it: features, symbols, RTP, volatility"
+      : placeholder;
 }
 
 function useMessage({ surface, session }: Omit<InputProps, "account">) {
@@ -248,7 +264,7 @@ function InputRow({
   useKeptCaret(surface, input);
   useFocusRequest(surface, "input", input);
   const { text, waiting, setText, submit } = useMessage({ surface, session });
-  const hint = usePlaceholder({ surface, session, account });
+  const hint = usePlaceholder({ surface, session, account }, phone);
   return (
     <form className="studio-chat-row" onSubmit={submit}>
       {phone ? (
@@ -280,7 +296,7 @@ function InputRow({
       {!phone && !expanded && (
         <SourceBadge account={account} session={session} />
       )}
-      {!phone && <PinButton surface={surface} />}
+      {!phone && !surface.home && <PinButton surface={surface} />}
       {phone ? (
         <button
           type="button"
@@ -310,7 +326,7 @@ function Composer({ surface, session, account }: InputProps) {
   useKeptCaret(surface, input);
   useFocusRequest(surface, "input", input);
   const { text, waiting, setText, submit } = useMessage({ surface, session });
-  const hint = usePlaceholder({ surface, session, account });
+  const hint = usePlaceholder({ surface, session, account }, true);
   function keyDown(event: KeyboardEvent) {
     if (
       event.key !== "Enter" ||
@@ -363,7 +379,7 @@ function Head({
       <div className={`studio-chat-head${note ? " has-note" : ""}`}>
         <span>Ask Studio</span>
         <SourceBadge account={account} session={session} />
-        {talked && !connecting && (
+        {talked && !connecting && !surface.home && (
           <button
             type="button"
             className="button studio-chat-sm studio-chat-new"
@@ -498,12 +514,32 @@ function Thread({
           <span aria-hidden="true">
             <ChatIcon size={20} />
           </span>
-          <h3>{cleared ? "New chat" : "Ask Studio"}</h3>
+          <h3>
+            {surface.home
+              ? "Start from a prompt"
+              : cleared
+                ? "New chat"
+                : "Ask Studio"}
+          </h3>
           <p>
-            {cleared
-              ? `The earlier conversation for ${surface.name} was cleared from this device. The game is unchanged.`
-              : "Say what to change, or ask about the game. Exact values apply at once; anything Studio has to choose comes back as a proposal."}
+            {surface.home
+              ? "Describe the game you want: grid, features, symbols, RTP and volatility. Exact values are kept; Studio proposes the rest before anything is created."
+              : cleared
+                ? `The earlier conversation for ${surface.name} was cleared from this device. The game is unchanged.`
+                : "Say what to change, or ask about the game. Exact values apply at once; anything Studio has to choose comes back as a proposal."}
           </p>
+          {surface.home && (
+            <button
+              type="button"
+              className="button studio-chat-chip"
+              onClick={() => {
+                surface.text.set(homeExample);
+                surface.focusOn("input");
+              }}
+            >
+              Use an example
+            </button>
+          )}
           {cleared && !waiting && (
             <button
               type="button"
@@ -520,12 +556,21 @@ function Thread({
       )}
       {entries.map((entry) => (
         <Fragment key={entry.id}>
-          <InThread
-            entry={entry}
-            session={session}
-            account={account}
-            actions={actions}
-          />
+          {session.draft ? (
+            <InThread
+              entry={entry}
+              session={session}
+              account={account}
+              actions={actions}
+            />
+          ) : (
+            <HomeEntry
+              entry={entry}
+              session={session}
+              account={account}
+              actions={actions}
+            />
+          )}
           {date !== "Today" && kept?.lastId === entry.id && (
             <div className="studio-chat-day">Today</div>
           )}
@@ -571,15 +616,28 @@ function Latest({
           Conversation ({count})
         </button>
       </div>
-      {entries.slice(start + 1).map((entry) => (
-        <InBar
-          key={entry.id}
-          entry={entry}
-          session={session}
-          account={account}
-          actions={actions}
-        />
-      ))}
+      {entries
+        .slice(start + 1)
+        .map((entry) =>
+          session.draft ? (
+            <InBar
+              key={entry.id}
+              entry={entry}
+              session={session}
+              account={account}
+              actions={actions}
+            />
+          ) : (
+            <HomeEntry
+              key={entry.id}
+              entry={entry}
+              session={session}
+              account={account}
+              actions={actions}
+              compact
+            />
+          ),
+        )}
       <WaitingLine session={session} />
     </div>
   );
@@ -598,6 +656,11 @@ export default function ChatDock({
   const [account] = useState(() => accountFor(surface, sources));
   const [session] = useState(() => sessionFor(surface, draft, account));
   const conversation = useConversation(session, surface);
+  const incoming = use(GameOpenerContext)?.initialChat;
+  useLayoutEffect(() => {
+    if (session.draft && incoming?.entries.get().length)
+      handOverConversation(incoming, session);
+  }, [incoming, session]);
   const open = useStudioValue(surface.open);
   const connecting = useNeedsConnection(account);
   const chosen = useStudioValue(account.choosing);
@@ -606,7 +669,7 @@ export default function ChatDock({
   const expanded =
     useStudioValue(surface.expanded) || connecting || choosing !== null;
   const talked = useStudioValue(session.entries).length > 0;
-  const pending = useStudioValue(draft.pending);
+  const pending = useStudioValue(draft?.pending ?? noPending);
   const pinned = useStudioValue(surface.pinned);
   const fits = useWindowMatches(PIN_QUERY);
   const column = !phone && pinned && fits;
@@ -619,7 +682,7 @@ export default function ChatDock({
     surface.shape = shape;
     if (!surface.pinned.get() || !surface.open.get()) return;
     if (column || (before === "phone" && !phone)) surface.expanded.set(true);
-    else if (phone && before !== "phone")
+    else if (phone && before && before !== "phone")
       surface.expanded.set(surface.hasCard());
   }, [column, phone, surface]);
   // Escape in the bar steps back one form at a time.
@@ -643,21 +706,23 @@ export default function ChatDock({
       if (!column && surface.expanded.get()) surface.collapse();
       else surface.focusOn("input");
     },
-    ...(openOptimize && {
-      openOptimize,
-      optimizeUntilTarget: () => {
-        if (phone) surface.expanded.set(false);
-        setUntilTarget(draft);
-        openOptimize();
-      },
-    }),
-    ...(openGenerate && {
-      openGenerate: (rounds) => {
-        if (phone) surface.expanded.set(false);
-        requestedBudget(draft).set(rounds);
-        openGenerate();
-      },
-    }),
+    ...(draft &&
+      openOptimize && {
+        openOptimize,
+        optimizeUntilTarget: () => {
+          if (phone) surface.expanded.set(false);
+          setUntilTarget(draft);
+          openOptimize();
+        },
+      }),
+    ...(draft &&
+      openGenerate && {
+        openGenerate: (rounds) => {
+          if (phone) surface.expanded.set(false);
+          requestedBudget(draft).set(rounds);
+          openGenerate();
+        },
+      }),
     ...(showPreview && {
       showPreview: (place) => {
         // The sheet covers the stage, so it steps aside.
@@ -702,11 +767,13 @@ export default function ChatDock({
       connecting={connecting}
       column={column}
       note={
-        column
-          ? "Pinned · opens here until you unpin"
-          : pinned && !phone
-            ? "Pinned · shown here below 1200px"
-            : undefined
+        surface.home
+          ? "Starts a new game; nothing is created until you choose Create game"
+          : column
+            ? "Pinned · opens here until you unpin"
+            : pinned && !phone
+              ? "Pinned · shown here below 1200px"
+              : undefined
       }
       clear={conversation.clear}
     />
@@ -756,7 +823,11 @@ export default function ChatDock({
     return (
       <div className={`studio-chat-anchor${column ? " is-column" : ""}`}>
         <section
-          className={column ? "studio-chat-column" : `studio-chat-bar${form}`}
+          className={
+            column
+              ? "studio-chat-column"
+              : `studio-chat-bar${form}${surface.home ? " is-home" : ""}`
+          }
           role={column ? "complementary" : undefined}
           aria-label={column ? "Ask Studio, pinned" : "Ask Studio"}
           onKeyDown={escape}
@@ -784,7 +855,7 @@ export default function ChatDock({
     return (
       <div className="studio-chat-anchor">
         <section
-          className="studio-chat-phone"
+          className={`studio-chat-phone${surface.home ? " is-home" : ""}`}
           data-pending={pending || undefined}
           aria-label="Ask Studio"
           onKeyDown={escape}
@@ -802,9 +873,11 @@ export default function ChatDock({
       }}
     >
       <Dialog.Portal>
-        <Dialog.Overlay className="studio-preview-sheet-scrim studio-chat-scrim" />
+        <Dialog.Overlay
+          className={`studio-preview-sheet-scrim studio-chat-scrim${surface.home ? " is-home" : ""}`}
+        />
         <Dialog.Content
-          className={`studio-preview studio-chat-sheet${form}`}
+          className={`studio-preview studio-chat-sheet${form}${surface.home ? " is-home" : ""}`}
           aria-describedby={undefined}
           onOpenAutoFocus={(event) => {
             event.preventDefault();

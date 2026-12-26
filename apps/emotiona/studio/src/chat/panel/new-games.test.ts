@@ -7,7 +7,7 @@ import { orchardLines } from "../../model/lines-starter";
 import { replySamples } from "../contract-files";
 import { decodeEntry, encodeEntry } from "./conversation-codec";
 import { describeNewGame } from "./new-game-view";
-import { createChatSession } from "./session";
+import { createChatSession, handOverConversation } from "./session";
 import type { Entry, NewGameEntry } from "./session";
 
 /** A contract sample's reply, as a model writes it. */
@@ -80,6 +80,48 @@ const whole = (draft: LinesDraft) =>
 afterEach(() => vi.unstubAllGlobals());
 
 describe("a described game", () => {
+  it("retries a draft-only reply on Home, then builds and transfers the new game", async () => {
+    server(more, studySentence);
+    const home = createChatSession(null, () => "");
+    await home.send("design me a new game");
+
+    expect(sent.map((body): unknown => JSON.parse(body))).toMatchObject([
+      { game: null, retry: null },
+      { game: null, retry: "unknown-reference" },
+    ]);
+    const described = card(home.entries.get());
+    if (described.status !== "waiting") throw new Error("Expected a proposal.");
+    home.markCreated(described.id);
+    const { session } = open(described.game.draft);
+    handOverConversation(home, session);
+    const receipt = session.entries.get().at(-1);
+    expect(receipt).toMatchObject({
+      kind: "created-game",
+      name: "High-volatility Free Spins",
+      targetRtp: "96%",
+      estimate: true,
+    });
+    expect(receipt?.cost).toBeUndefined();
+    if (receipt?.kind !== "created-game")
+      throw new Error("Expected a creation card.");
+    expect(decodeEntry(encodeEntry(receipt))).toEqual(receipt);
+    expect(home.entries.get()).toEqual([]);
+    server(studySentence);
+    await session.send("make another game");
+    expect(JSON.parse(sent[0] ?? "{}")).toMatchObject({
+      history: [{ message: "design me a new game", reply: receipt.summary }],
+    });
+  });
+
+  it("explains that a draft-only action needs an open game after the retry", async () => {
+    server(more, more);
+    const home = createChatSession(null, () => "");
+    await home.send("make it more volatile");
+    expect(sent).toHaveLength(2);
+    const reply = home.entries.get().at(-1);
+    expect(reply?.kind === "info" && reply.text).toContain("Open a game");
+  });
+
   it("stops an Optimize run when it replaces the game, as any edit does", async () => {
     server(studySentence);
     const { draft, session } = open();
