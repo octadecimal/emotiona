@@ -14,7 +14,7 @@ concurrency:
 
 env:
   # The commit of octadecimal/scenaria to record.
-  SOURCE: e5589b48906e7ed295846bb28b6c2035d2a634a7
+  SOURCE: 1e6eae2146c33084ccd9e716ae7dea369916e6c2
   # The branch of the move, which holds the import of that commit.
   MOVE: scenaria-move-2
   # The one package of the release whose version changes. Mechanaria uses the same pixi.js, and
@@ -258,6 +258,5 @@ jobs:
         with:
           path: ${{ runner.temp }}/records
       - run: |
-          cp tool/scripts/scenaria-import/trial-runbook.md move/apps/scenaria/hosted/release/switch-to-slotbench.md
           bash tool/scripts/scenaria-import/rehearse-switch.sh \
             scenaria "$RUNNER_TEMP/records/old-a/scenaria-dev.zip" move "$RUNNER_TEMP/records/new/scenaria-dev.zip"
