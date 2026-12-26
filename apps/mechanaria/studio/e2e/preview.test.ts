@@ -449,6 +449,103 @@ test("a context that is lost at any moment before the picture appears is a faile
   );
 });
 
+/** The graphics of the next build, which are lost in its first drawing if `isLost`. */
+const nextGraphics = (page: Page, isLost: boolean) =>
+  page.evaluateHandle((isLost) => {
+    const all = WebGL2RenderingContext.prototype;
+    const real = Reflect.get(all, "drawElements") as () => void;
+    const old = window.canvases();
+    const next: { canvas?: HTMLCanvasElement; graphics?: WEBGL_lose_context } =
+      {};
+    Reflect.set(
+      all,
+      "drawElements",
+      function (this: WebGL2RenderingContext, ...given: []) {
+        const { canvas } = this;
+        if (
+          !next.graphics &&
+          canvas instanceof HTMLCanvasElement &&
+          !old.includes(canvas)
+        ) {
+          const graphics = this.getExtension("WEBGL_lose_context");
+          if (!graphics) throw new Error("The browser cannot lose graphics.");
+          Object.assign(next, { canvas, graphics });
+          // Without this, the browser gives back only what a stage still waits for.
+          canvas.addEventListener("webglcontextlost", (event) =>
+            event.preventDefault(),
+          );
+          if (isLost) graphics.loseContext();
+        }
+        Reflect.apply(real, this, given);
+      },
+    );
+    return next;
+  }, isLost);
+type Graphics = Awaited<ReturnType<typeof nextGraphics>>;
+
+/** Resolves once everyone has heard of it, and tells how often that canvas was drawn on. */
+const turn = (next: Graphics, to: "lost" | "restored") =>
+  next.evaluate(async ({ canvas, graphics }, to) => {
+    if (!canvas || !graphics) throw new Error("Nothing was built.");
+    const all = WebGL2RenderingContext.prototype;
+    const real = Reflect.get(all, "drawElements") as () => void;
+    let drawings = 0;
+    Reflect.set(
+      all,
+      "drawElements",
+      function (this: WebGL2RenderingContext, ...given: []) {
+        if (this.canvas === canvas) drawings += 1;
+        Reflect.apply(real, this, given);
+      },
+    );
+    await new Promise<void>((resolve) => {
+      canvas.addEventListener(`webglcontext${to}`, () => setTimeout(resolve), {
+        once: true,
+      });
+      if (to === "lost") graphics.loseContext();
+      else graphics.restoreContext();
+    });
+    Reflect.set(all, "drawElements", real);
+    return drawings;
+  }, to);
+
+test("a picture whose graphics are lost comes back with them", async ({
+  page,
+}) => {
+  const next = await nextGraphics(page, false);
+  const state = await openAt(page, "win", 9);
+  const before = await page.screenshot();
+  await turn(next, "lost");
+  expect((await page.screenshot()).equals(before)).toBe(false);
+  expect(await turn(next, "restored")).toBeGreaterThan(0);
+  expect((await page.screenshot()).equals(before)).toBe(true);
+  expect(await page.evaluate(() => window.preview.read())).toEqual(state);
+});
+
+for (const what of ["was replaced", "failed"] as const) {
+  test(`graphics that come back to a build that ${what} change nothing`, async ({
+    page,
+  }) => {
+    const first = await nextGraphics(page, false);
+    await openAt(page, "win", 9);
+    const before = await page.screenshot();
+    if (what === "was replaced") await turn(first, "lost");
+    const gone = what === "failed" ? await nextGraphics(page, true) : first;
+    const state = await change(page, "game");
+    expect(state.picture).toBe(what === "failed" ? "old" : "current");
+
+    problems = [];
+    expect(await turn(gone, "restored")).toBe(0);
+    expect(problems).toEqual([]);
+    expect((await page.screenshot()).equals(before)).toBe(true);
+    expect(await page.evaluate(() => window.preview.read())).toEqual(state);
+    expect(await page.evaluate(() => window.canvases().length)).toBe(1);
+
+    expect(await change(page, "game")).toMatchObject({ picture: "current" });
+    expect((await page.screenshot()).equals(before)).toBe(true);
+  });
+}
+
 test("a game that cannot be built leaves the old picture and gives the reason", async ({
   page,
 }) => {
