@@ -1,0 +1,48 @@
+{
+  "name": "mechanaria-label-frontend",
+  "version": "0.1.0",
+  "title": "Label",
+  "about": "Shows a word and a value from the model.",
+  "settings": {
+    "word": {
+      "type": "word",
+      "title": "Word",
+      "default": "label"
+    },
+    "format": {
+      "type": "choice",
+      "title": "Format",
+      "options": ["none", "text", "number", "money"],
+      "default": "none",
+      "about": "With `none` it shows the word alone."
+    },
+    "shows": {
+      "type": "field",
+      "title": "Shows",
+      "of": "data",
+      "default": "shown.balance"
+    }
+  },
+  "references": {
+    "root": {
+      "kind": "element",
+      "title": "Label"
+    },
+    "word": {
+      "kind": "element",
+      "title": "Word",
+      "part": "label"
+    },
+    "value": {
+      "kind": "element",
+      "title": "Value",
+      "part": "value"
+    }
+  },
+  "drawnByCode": [
+    {
+      "what": "The text",
+      "until": "Scenaria has a text element."
+    }
+  ]
+}

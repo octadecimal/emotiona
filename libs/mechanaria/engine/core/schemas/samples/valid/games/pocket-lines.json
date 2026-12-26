@@ -54,7 +54,10 @@
     "en": {
       "balance": "Balance",
       "bet": "Bet",
-      "win": "Win"
+      "win": "Win",
+      "spin": "Spin",
+      "lessBet": "Lower the bet",
+      "moreBet": "Raise the bet"
     }
   },
   "frontend": {
