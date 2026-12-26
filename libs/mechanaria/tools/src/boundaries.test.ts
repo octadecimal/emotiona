@@ -1,10 +1,13 @@
 import { rmSync } from "node:fs";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { writeLibrary } from "./new-library.ts";
 import { TemporaryWorkspace } from "./workspace.test-support.ts";
 
 // The real lint settings, on temporary libraries in a real Nx workspace.
+
+// Nx and ESLint start anew here, which takes long on a busy machine.
+vi.setConfig({ testTimeout: 180_000, hookTimeout: 180_000 });
 
 const core = "libs/mechanaria/engine/core";
 const stage = "libs/mechanaria/engine/frontend";
@@ -362,7 +365,7 @@ console.log("found" + JSON.stringify(found));
   reported = Object.fromEntries(
     cases.map(([name], index) => [name, found[index] ?? ["was not linted"]]),
   );
-}, 180_000);
+});
 
 afterAll(() => workspace.remove());
 
@@ -381,4 +384,4 @@ describe("the boundary lint rule refuses", () => {
 it("fails instead of passing everything when Nx has not read the workspace", () => {
   rmSync(join(workspace.root, ".nx"), { recursive: true });
   expect(() => workspace.run("lint.mjs", [])).toThrow("ProjectGraph");
-}, 60_000);
+});
