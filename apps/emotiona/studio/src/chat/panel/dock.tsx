@@ -3,7 +3,7 @@
 
 import * as Dialog from "@radix-ui/react-dialog";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { FormEvent, KeyboardEvent } from "react";
+import type { FormEvent, KeyboardEvent, RefObject } from "react";
 import { useStudioValue } from "../../model/draft";
 import { requestedBudget } from "../../generation/requested-budget";
 import { useDismissable } from "../../stage-kit/dismissal";
@@ -18,11 +18,12 @@ import { ConnectPanel, useNeedsConnection } from "./connect-panel";
 import { connectedNote, limitPlaceholder } from "./copy";
 import { setUntilTarget } from "./optimize";
 import { InBar, InThread } from "./entries";
-import { focusIsHere, useFocusRequest } from "./focus";
+import { chatParts, focusIsHere, useFocusRequest } from "./focus";
 import {
   ChatIcon,
   CloseIcon,
   DownIcon,
+  PinIcon,
   PlusIcon,
   SendIcon,
   UpIcon,
@@ -31,6 +32,7 @@ import { ModelList } from "./model-list";
 import { createChatSession } from "./session";
 import type { ChatSession, Entry } from "./session";
 import { SourceBadge } from "./source-menu";
+import { PIN_QUERY, useWindowMatches } from "./surface";
 import type { ChatSurface } from "./surface";
 import "./chat.css";
 import "./openrouter.css";
@@ -114,6 +116,30 @@ function sessionFor(
   return session;
 }
 
+/** Carries the caret from one message field to the one that replaces it. */
+function useKeptCaret(
+  surface: ChatSurface,
+  ref: RefObject<HTMLInputElement | HTMLTextAreaElement | null>,
+) {
+  useLayoutEffect(() => {
+    const field = ref.current;
+    if (!field) return;
+    const { caret } = surface;
+    if (caret) {
+      field.setSelectionRange(caret.start, caret.end);
+      if (caret.focused) field.focus({ preventScroll: true });
+      surface.caret = undefined;
+    }
+    return () => {
+      surface.caret = {
+        start: field.selectionStart ?? field.value.length,
+        end: field.selectionEnd ?? field.value.length,
+        focused: document.activeElement === field,
+      };
+    };
+  }, [ref, surface]);
+}
+
 interface InputProps {
   readonly surface: ChatSurface;
   readonly session: ChatSession;
@@ -163,6 +189,50 @@ function SendButton({ waiting }: { waiting: boolean }) {
   );
 }
 
+function PinButton({ surface }: { surface: ChatSurface }) {
+  const pinned = useStudioValue(surface.pinned);
+  const fits = useWindowMatches(PIN_QUERY);
+  const blocked = !pinned && !fits;
+  const button = useRef<HTMLButtonElement>(null);
+  // The column's head and the bar's row each have this button, so crossing
+  // 1200px replaces it. A request for focus elsewhere comes first. The new
+  // button mounts in the same render; any other unmount drops the focus.
+  useLayoutEffect(() => {
+    const element = button.current;
+    if (surface.pinFocused) element?.focus({ preventScroll: true });
+    surface.pinFocused = false;
+    return () => {
+      surface.pinFocused =
+        document.activeElement === element &&
+        surface.focus.get().n === surface.focused;
+      queueMicrotask(() => {
+        surface.pinFocused = false;
+      });
+    };
+  }, [surface]);
+  const label = pinned
+    ? "Unpin: return to the bar"
+    : fits
+      ? "Pin beside the inspector"
+      : "Pin beside the inspector (needs a window 1200px or wider)";
+  return (
+    <button
+      ref={button}
+      type="button"
+      className="button button-icon studio-chat-sm studio-chat-pin"
+      aria-pressed={pinned}
+      aria-disabled={blocked || undefined}
+      aria-label={label}
+      title={label}
+      onClick={() => {
+        if (!blocked) surface.pin(!pinned);
+      }}
+    >
+      <PinIcon />
+    </button>
+  );
+}
+
 function InputRow({
   surface,
   session,
@@ -174,6 +244,7 @@ function InputRow({
   expanded: boolean;
 }) {
   const input = useRef<HTMLInputElement>(null);
+  useKeptCaret(surface, input);
   useFocusRequest(surface, "input", input);
   const { text, waiting, setText, submit } = useMessage({ surface, session });
   const hint = usePlaceholder({ surface, session, account });
@@ -208,6 +279,7 @@ function InputRow({
       {!phone && !expanded && (
         <SourceBadge account={account} session={session} />
       )}
+      {!phone && <PinButton surface={surface} />}
       {phone ? (
         <button
           type="button"
@@ -234,6 +306,7 @@ function InputRow({
 /** The phone sheet's taller field: Enter sends, Shift and Enter adds a line. */
 function Composer({ surface, session, account }: InputProps) {
   const input = useRef<HTMLTextAreaElement>(null);
+  useKeptCaret(surface, input);
   useFocusRequest(surface, "input", input);
   const { text, waiting, setText, submit } = useMessage({ surface, session });
   const hint = usePlaceholder({ surface, session, account });
@@ -270,47 +343,72 @@ function Head({
   account,
   talked,
   connecting,
-}: InputProps & { talked: boolean; connecting: boolean }) {
+  column,
+  note,
+}: InputProps & {
+  talked: boolean;
+  connecting: boolean;
+  /** The head of the pinned column, which hides rather than collapses. */
+  column: boolean;
+  /** How the pin shows, on its own line. */
+  note: string | undefined;
+}) {
   const collapse = useRef<HTMLButtonElement>(null);
   useFocusRequest(surface, "collapse", collapse);
   return (
-    <div className="studio-chat-head">
-      <span>Ask Studio</span>
-      <SourceBadge account={account} session={session} />
-      {talked && !connecting && (
-        <button
-          type="button"
-          className="button studio-chat-sm"
-          onClick={() => {
-            session.newChat();
-            surface.focusOn("input");
-          }}
-        >
-          <PlusIcon />
-          New chat
-        </button>
-      )}
-      {connecting ? (
-        <button
-          type="button"
-          className="button button-icon studio-chat-sm"
-          aria-label="Close Ask Studio"
-          onClick={() => surface.close()}
-        >
-          <CloseIcon />
-        </button>
-      ) : (
-        <button
-          ref={collapse}
-          type="button"
-          className="button studio-chat-sm"
-          onClick={() => surface.collapse()}
-        >
-          <DownIcon />
-          Collapse
-        </button>
-      )}
-    </div>
+    <>
+      <div className={`studio-chat-head${note ? " has-note" : ""}`}>
+        <span>Ask Studio</span>
+        <SourceBadge account={account} session={session} />
+        {talked && !connecting && (
+          <button
+            type="button"
+            className="button studio-chat-sm studio-chat-new"
+            title="New chat"
+            onClick={() => {
+              session.newChat();
+              surface.focusOn("input");
+            }}
+          >
+            <PlusIcon />
+            <span>New chat</span>
+          </button>
+        )}
+        {column ? (
+          <>
+            <PinButton surface={surface} />
+            <button
+              type="button"
+              className="button button-icon studio-chat-sm"
+              aria-label="Hide Ask Studio (stays pinned)"
+              onClick={() => surface.close()}
+            >
+              <CloseIcon />
+            </button>
+          </>
+        ) : connecting ? (
+          <button
+            type="button"
+            className="button button-icon studio-chat-sm"
+            aria-label="Close Ask Studio"
+            onClick={() => surface.close()}
+          >
+            <CloseIcon />
+          </button>
+        ) : (
+          <button
+            ref={collapse}
+            type="button"
+            className="button studio-chat-sm"
+            onClick={() => surface.collapse()}
+          >
+            <DownIcon />
+            Collapse
+          </button>
+        )}
+      </div>
+      {note && <p className="studio-chat-pinnote">{note}</p>}
+    </>
   );
 }
 
@@ -320,6 +418,44 @@ function useFollow(entries: readonly Entry[], waiting: boolean) {
   useLayoutEffect(() => {
     if (log.current) log.current.scrollTop = log.current.scrollHeight;
   }, [entries.length, waiting]);
+  return log;
+}
+
+/**
+ * As useFollow, but keeps the reader's place while the conversation moves
+ * between the column and the bar.
+ */
+function usePlace(
+  surface: ChatSurface,
+  entries: readonly Entry[],
+  waiting: boolean,
+) {
+  const log = useRef<HTMLDivElement>(null);
+  const seen = `${entries.length} ${waiting}`;
+  useLayoutEffect(() => {
+    const element = log.current;
+    if (!element) return;
+    if (surface.place?.seen !== seen) surface.place = { seen, top: null };
+    const settle = () => {
+      element.scrollTop = surface.place?.top ?? element.scrollHeight;
+    };
+    settle();
+    const note = () => {
+      const below =
+        element.scrollHeight - element.scrollTop - element.clientHeight;
+      surface.place = { seen, top: below < 2 ? null : element.scrollTop };
+    };
+    element.addEventListener("scroll", note);
+    const resized =
+      typeof ResizeObserver === "undefined"
+        ? undefined
+        : new ResizeObserver(settle);
+    resized?.observe(element);
+    return () => {
+      element.removeEventListener("scroll", note);
+      resized?.disconnect();
+    };
+  }, [seen, surface]);
   return log;
 }
 
@@ -335,7 +471,7 @@ function Thread({
 }) {
   const entries = useStudioValue(session.entries);
   const waiting = useStudioValue(session.busy) !== null;
-  const log = useFollow(entries, waiting || connecting);
+  const log = usePlace(surface, entries, waiting || connecting);
   return (
     <div
       ref={log}
@@ -439,6 +575,21 @@ export default function ChatDock({
     useStudioValue(surface.expanded) || connecting || choosing !== null;
   const talked = useStudioValue(session.entries).length > 0;
   const pending = useStudioValue(draft.pending);
+  const pinned = useStudioValue(surface.pinned);
+  const fits = useWindowMatches(PIN_QUERY);
+  const column = !phone && pinned && fits;
+  // A pinned chat is already whole when the column stops fitting. It is made
+  // whole again here when the column returns after Collapse, or a phone turns
+  // wider. A wider form that becomes a phone leaves the sheet only for a card.
+  useLayoutEffect(() => {
+    const before = surface.shape;
+    const shape = column ? "column" : phone ? "phone" : "bar";
+    surface.shape = shape;
+    if (!surface.pinned.get() || !surface.open.get()) return;
+    if (column || (before === "phone" && !phone)) surface.expanded.set(true);
+    else if (phone && before !== "phone")
+      surface.expanded.set(surface.hasCard());
+  }, [column, phone, surface]);
   // Escape in the bar steps back one form at a time.
   useEffect(() => {
     if (open) return;
@@ -457,7 +608,7 @@ export default function ChatDock({
     review: () => surface.expand(),
     // The bar comes back, so the change can be seen.
     settled: () => {
-      if (surface.expanded.get()) surface.collapse();
+      if (!column && surface.expanded.get()) surface.collapse();
       else surface.focusOn("input");
     },
     ...(openOptimize && {
@@ -501,7 +652,14 @@ export default function ChatDock({
   function escape(event: KeyboardEvent) {
     if (event.key !== "Escape" || event.defaultPrevented) return;
     event.preventDefault();
-    back();
+    // The pinned chat stays, and the workspace takes focus back. Only the
+    // model list is left first, as in the bar.
+    if (column && !choosing) {
+      const target = surface.outside?.isConnected
+        ? surface.outside
+        : document.querySelector<HTMLElement>(".studio-shell-shead h1");
+      target?.focus({ preventScroll: true });
+    } else back();
   }
   const head = (
     <Head
@@ -510,6 +668,14 @@ export default function ChatDock({
       account={account}
       talked={talked}
       connecting={connecting}
+      column={column}
+      note={
+        column
+          ? "Pinned · opens here until you unpin"
+          : pinned && !phone
+            ? "Pinned · shown here below 1200px"
+            : undefined
+      }
     />
   );
   const row = (
@@ -549,19 +715,33 @@ export default function ChatDock({
   // conversation.
   const form = `${expanded ? " is-expanded" : ""}${connecting && !talked ? " is-connect" : ""}`;
 
-  // The desktop's two forms share one section and keep the field in place, so
-  // focus and the caret stay through the change.
+  // The desktop's forms share one section, so the field and the conversation
+  // stay in place through the change.
   if (!phone)
     return (
-      <div className="studio-chat-anchor">
+      <div className={`studio-chat-anchor${column ? " is-column" : ""}`}>
         <section
-          className={`studio-chat-bar${form}`}
-          aria-label="Ask Studio"
+          className={column ? "studio-chat-column" : `studio-chat-bar${form}`}
+          role={column ? "complementary" : undefined}
+          aria-label={column ? "Ask Studio, pinned" : "Ask Studio"}
           onKeyDown={escape}
+          onFocus={({ relatedTarget }) => {
+            if (
+              relatedTarget instanceof HTMLElement &&
+              !relatedTarget.closest(chatParts)
+            )
+              surface.outside = relatedTarget;
+          }}
         >
-          {expanded && !choosing && head}
-          {expanded ? thread : latest}
-          {!connecting && !choosing && row}
+          {(column || expanded) && !choosing && head}
+          {column || expanded ? thread : latest}
+          {!connecting &&
+            !choosing &&
+            (column ? (
+              <Composer surface={surface} session={session} account={account} />
+            ) : (
+              row
+            ))}
         </section>
       </div>
     );

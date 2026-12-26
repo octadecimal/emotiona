@@ -139,6 +139,108 @@
   height: 32px;
 }
 
+/* The pinned chat, beside the inspector. It stays inside the bar's anchor, so
+   the conversation and the field are not moved in the page. */
+.studio-chat-anchor.is-column {
+  z-index: 24;
+}
+
+.studio-chat-column {
+  position: fixed;
+  top: calc(48px + var(--studio-connection-strip-offset, 0px));
+  right: 0;
+  bottom: 0;
+  display: flex;
+  flex-direction: column;
+  width: var(--studio-chat-width);
+  border-left: 1px solid var(--color-line);
+  background: var(--color-chrome);
+}
+
+.studio-chat-column .studio-chat-head {
+  gap: 2px;
+  min-height: 48px;
+  padding: 4px 8px 4px 16px;
+}
+
+/* The column keeps New chat's icon, so the source is named in full. */
+.studio-chat-column .studio-chat-new {
+  width: var(--control-height);
+  padding: 0;
+}
+
+.studio-chat-column .studio-chat-new span {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* OpenRouter's longest label needs the 320px column's spare space. */
+@media (max-width: 1319px) {
+  .studio-chat-column .studio-chat-head:has(.studio-chat-src-origin) {
+    padding-inline: 12px 4px;
+
+    .studio-chat-sm {
+      --control-height: 26px;
+    }
+
+    .studio-chat-src {
+      padding-inline: 4px;
+    }
+
+    .ui-dot {
+      display: none;
+    }
+  }
+}
+
+.studio-chat-column .studio-chat-composer {
+  padding: 12px 16px 14px;
+}
+
+.studio-preview .studio-chat-column .studio-chat-composer textarea {
+  min-height: 32px;
+  padding: 5px 10px;
+}
+
+.studio-chat-column .studio-chat-send {
+  --control-height: 32px;
+}
+
+/* How the pin shows takes its own line under the head. */
+.studio-chat-head.has-note {
+  border-bottom: 0;
+}
+
+.studio-chat-head.has-note > span:first-child {
+  white-space: nowrap;
+}
+
+.studio-chat-pinnote {
+  flex: none;
+  margin-top: -6px;
+  padding: 0 14px 4px 16px;
+  border-bottom: 1px solid var(--color-line);
+  color: var(--color-muted);
+  font-size: var(--text-eyebrow);
+  font-weight: var(--font-weight-normal);
+  line-height: 14px;
+}
+
+.studio-preview .studio-chat-pin[aria-pressed="true"] {
+  background: var(--color-raised);
+  color: var(--color-foreground);
+  box-shadow: inset 0 -2px var(--color-action);
+}
+
+.studio-preview .studio-chat-pin[aria-disabled="true"] {
+  cursor: not-allowed;
+  pointer-events: auto;
+}
+
 .studio-chat-sm {
   --control-height: 28px;
   padding: 0 10px;

@@ -1628,3 +1628,47 @@
     font-size: var(--text-label);
   }
 }
+
+/* Beside the pinned chat the stage can be narrow in a wide window. */
+.studio-shell.has-chat-column .studio-par-sheet {
+  container: par-sheet / inline-size;
+}
+
+@container par-sheet (max-width: 500px) {
+  .studio-shell.has-chat-column .studio-par-sections .button {
+    padding-inline: 6px;
+  }
+
+  .studio-shell.has-chat-column .studio-par-kpis > div {
+    padding-inline: 10px;
+  }
+
+  .studio-shell.has-chat-column .studio-par-kpis dd {
+    font-size: var(--text-title);
+  }
+}
+
+.studio-shell.has-chat-column .studio-export-flow {
+  container: export-flow / inline-size;
+}
+
+@container export-flow (max-width: 620px) {
+  .studio-shell.has-chat-column .studio-export-replay {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .studio-shell.has-chat-column
+    .studio-export-event-panel
+    .studio-export-events {
+    position: static;
+    max-height: 360px;
+  }
+
+  .studio-shell.has-chat-column .studio-export-verdict {
+    flex-wrap: wrap;
+  }
+
+  .studio-shell.has-chat-column .studio-export-verdict-state {
+    flex-basis: 100%;
+  }
+}
