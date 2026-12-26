@@ -1,9 +1,18 @@
-import { render, screen } from "@testing-library/react";
-import { expect, it } from "vitest";
+import { render, screen, within } from "@testing-library/react";
+import { expect, it, vi } from "vitest";
 import { Page } from "./page.tsx";
 
-it("is a blank page with the studio's name", () => {
-  render(<Page />);
-  const main = screen.getByRole("main", { name: "Mechanaria studio" });
-  expect(main.childElementCount).toBe(0);
+it("announces that the game is opening before the file arrives", () => {
+  const fetch = vi
+    .spyOn(globalThis, "fetch")
+    .mockReturnValue(new Promise(() => {}));
+  try {
+    render(<Page />);
+    const main = screen.getByRole("main", { name: "Mechanaria studio" });
+    expect(within(main).getByRole("status").textContent).toBe(
+      "Opening the game",
+    );
+  } finally {
+    fetch.mockRestore();
+  }
 });

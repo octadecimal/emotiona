@@ -1,6 +1,9 @@
 import { expect, test } from "@playwright/test";
+import sample from "../sample/pocket-lines.json" with { type: "json" };
 
-test("the studio's page opens", async ({ page }) => {
+test("the studio opens the real preview and keeps its marks through dock changes", async ({
+  page,
+}) => {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
 
@@ -10,5 +13,113 @@ test("the studio's page opens", async ({ page }) => {
   await expect(
     page.getByRole("main", { name: "Mechanaria studio" }),
   ).toBeAttached();
+  await expect(page.getByRole("tab", { name: "Preview" })).toBeVisible();
+  await expect(page.getByText("Step 0", { exact: true })).toBeVisible();
+  const preview = page.getByLabel("Live preview of the game at this step");
+  const canvas = preview.locator("canvas:visible");
+  const mark = preview.locator('[aria-hidden="true"] > div:visible');
+  await expect(canvas).toBeVisible();
+  await canvas.click();
+  await expect(mark).toHaveCount(1);
+  const links = page.getByRole("button", { name: "Links" });
+  await links.click();
+  await expect(mark).toHaveCount(0);
+  await links.click();
+  await expect(mark).toHaveCount(1);
+  const before = await canvas.boundingBox();
+  await page.getByRole("button", { name: "Hide the dock" }).click();
+  await expect
+    .poll(async () => (await canvas.boundingBox())?.height)
+    .toBeGreaterThan(before?.height ?? 0);
+  await expect(mark).toHaveCount(1);
+  await page.getByRole("button", { name: "Show the dock" }).click();
+  await page.getByRole("button", { name: "Use the whole centre" }).click();
+  await expect(canvas).toBeHidden();
+  await page.getByRole("button", { name: "Restore", exact: true }).click();
+  await expect(canvas).toBeVisible();
+  await expect(mark).toHaveCount(1);
+  await page.setViewportSize({ width: 1180, height: 800 });
+  await expect(mark).toHaveCount(1);
+  await page.setViewportSize({ width: 393, height: 851 });
+  await canvas.scrollIntoViewIfNeeded();
+  await expect(canvas).toBeInViewport();
+  await expect.poll(() => page.evaluate(() => scrollX)).toBeGreaterThan(0);
   expect(errors).toEqual([]);
+});
+
+test("Vite's editor route is refused", async ({ request }) => {
+  for (const path of [
+    "/__open-in-editor",
+    "/__open-in-editor?probe",
+    "/__open-in-editor/extra",
+    "/__OPEN-IN-EDITOR",
+  ]) {
+    expect((await request.get(path)).status(), path).toBe(404);
+  }
+});
+
+test("the shell names both schema errors and their places", async ({
+  page,
+}) => {
+  await page.route("**/game-file", (route) =>
+    route.fulfill({
+      json: {
+        document: { ...sample, title: false, stage: false },
+        version: "sample",
+      },
+    }),
+  );
+  await page.goto("/");
+  await expect(page.getByRole("alert")).toHaveText(
+    "The game could not be opened",
+  );
+  await expect(page.getByRole("listitem")).toHaveText([
+    /title.*expected string/i,
+    /stage.*expected array/i,
+  ]);
+});
+
+test("the shell opens a game with one bad link and reports the error", async ({
+  page,
+}) => {
+  await page.route("**/game-file", (route) =>
+    route.fulfill({
+      json: {
+        document: {
+          ...sample,
+          frontend: {
+            ...sample.frontend,
+            children: {
+              ...sample.frontend.children,
+              hud: { ...sample.frontend.children.hud, library: "missing-hud" },
+            },
+          },
+        },
+        version: "sample",
+      },
+    }),
+  );
+  await page.goto("/");
+  await expect(
+    page.getByRole("heading", { name: "Pocket Lines" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("status").filter({ hasText: "1 error" }),
+  ).toBeVisible();
+});
+
+test("a view changes the picture using its studio prop", async ({ page }) => {
+  await page.goto("/e2e/pages/shell.html");
+  const preview = page.getByLabel("Live preview of the game at this step");
+  const canvas = preview.locator("canvas:visible");
+  await expect(canvas).toBeVisible();
+  const first = await canvas.elementHandle();
+  const before = await preview.screenshot();
+  await page.getByRole("button", { name: "Move bet readout" }).click();
+  await expect
+    .poll(() => first?.evaluate((element) => element.isConnected))
+    .toBe(false);
+  await expect(canvas).toBeVisible();
+  expect((await preview.screenshot()).equals(before)).toBe(false);
+  await expect(page.getByText("Step 0", { exact: true })).toBeVisible();
 });

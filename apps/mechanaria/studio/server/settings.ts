@@ -7,11 +7,11 @@ export const repository = join(app, "../../..");
 /** Where the copies go. Git, Nx and Prettier ignore it. */
 export const copies = join(app, ".copy");
 
-/** The game that the studio opens. Slice 6 opens the studio's own sample instead. */
+/** The game that the studio opens. */
 export const file = resolve(
   repository,
   process.env["MECHANARIA_STUDIO_FILE"] ||
-    "libs/mechanaria/engine/core/schemas/samples/valid/games/pocket-lines.json",
+    "apps/mechanaria/studio/sample/pocket-lines.json",
 );
 
 /** The port of a command, and the setting that moves it. */
@@ -65,4 +65,5 @@ export const served = [
   ),
   join(repository, "node_modules"),
   join(repository, "libs/mechanaria"),
+  join(repository, "libs/shared/ui"),
 ];

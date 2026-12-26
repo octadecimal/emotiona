@@ -33,6 +33,9 @@ export function gameFile({
     // that guards its own socket.
     config: () => ({ server: { cors: false } }),
     async configureServer({ config, middlewares }) {
+      middlewares.use("/__open-in-editor", (_request, response) => {
+        response.writeHead(404).end();
+      });
       if (config.server.host !== "127.0.0.1") {
         throw new Error(
           "The studio writes files. It listens on 127.0.0.1 only.",
