@@ -187,6 +187,15 @@ describe("a page that may not make a sound, before a press or while hidden", () 
     expect(playing()).toEqual(["tune"]);
   });
 
+  it("starts later what a scene plays once", async () => {
+    const { stage, playing, allow } = open();
+    allow(false);
+    await stage.call("bringOn", { scene: "bonus" });
+    expect(playing()).toEqual([]);
+    allow(true);
+    expect(playing()).toEqual(["tune", "jingle"]);
+  });
+
   it("forgets a loop that is stopped before it could start", () => {
     const { system, running, playing, allow } = open();
     allow(false);
@@ -222,10 +231,28 @@ it("lets go of everything when it stops, for good", async () => {
   spin.play();
   stop();
   stop();
+  allow(true);
   spin.play();
   system.sound({ sound: "click" }).play();
   await stage.call("bringOn", { scene: "bonus" });
-  allow(true);
   expect(playing()).toEqual([]);
   expect(clock.waiting()).toBe(0);
+});
+
+it("does not listen to the stage once it has stopped", () => {
+  const { system: clock } = createStandInClock();
+  const { running } = createStandInStage(clock, {});
+  let listening = 0;
+  const { stop } = createStandInAudio(clock, bank, {
+    stage: {
+      ...running,
+      listen() {
+        listening += 1;
+        return () => (listening -= 1);
+      },
+    },
+  });
+  expect(listening).toBe(1);
+  stop();
+  expect(listening).toBe(0);
 });
