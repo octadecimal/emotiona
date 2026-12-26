@@ -252,10 +252,6 @@
   min-width: 0;
 }
 
-.mode-map-row[data-answered="missing"] > .mode-map-answers {
-  flex-basis: auto;
-}
-
 .mode-map-nothing,
 .mode-map-note {
   color: var(--color-muted);
@@ -278,6 +274,10 @@
 /* The shared button, in the study's color for a title. */
 .mode-map .ui-orchestration-button {
   color: var(--color-foreground);
+}
+
+.mode-map-link {
+  min-width: 0;
 }
 
 .mode-map-text {
@@ -349,6 +349,11 @@
 
 .mode-map-anytime h2 {
   margin-bottom: 6px;
+}
+
+/* The source stays whole here, and only the title is cut. */
+.mode-map-anytime .mode-map-source {
+  flex: none;
 }
 
 .mode-map-anytime .mode-map-note {

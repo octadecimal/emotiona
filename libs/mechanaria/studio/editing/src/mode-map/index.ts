@@ -52,9 +52,9 @@ const phases = ["before", "main", "after"] as const;
 
 type MapReading = Pick<Reading, "world" | "math" | "graph">;
 
-const maps = new WeakMap<MapReading, ModeMapView>();
+const maps = new WeakMap<MapReading, { game: Game; map: ModeMapView }>();
 
-/** The map of a document, worked out once for each reading of it. */
+/** The map of a document, worked out once for each game and reading of it. */
 export function readModeMap({
   game,
   reading,
@@ -63,10 +63,10 @@ export function readModeMap({
   readonly reading: MapReading;
 }): ModeMapView {
   const known = maps.get(reading);
-  if (known) return known;
-  const made = workOut(game, reading);
-  maps.set(reading, made);
-  return made;
+  if (known?.game === game) return known.map;
+  const map = workOut(game, reading);
+  maps.set(reading, { game, map });
+  return map;
 }
 
 function workOut(game: Game, reading: MapReading): ModeMapView {

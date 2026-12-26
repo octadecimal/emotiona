@@ -95,6 +95,21 @@ describe("the mode map", () => {
     expect(readModeMap(state)).toBe(readModeMap(state));
   });
 
+  it("works the map out again for another game with the same reading", async () => {
+    const { studio } = await openStandIn({ document });
+    const state = studio.document.read();
+    const first = readModeMap(state);
+    const { frontend } = state.game;
+    const other = readModeMap({
+      game: { ...state.game, frontend: { ...frontend, orchestrations: {} } },
+      reading: state.reading,
+    });
+    expect(other).not.toBe(first);
+    expect(
+      other.modes[0]?.rows.every(({ answered }) => answered === "missing"),
+    ).toBe(true);
+  });
+
   it("lists several answers by phase", async () => {
     const { modes } = await read();
     expect(modes[0]?.rows[0]).toMatchObject({
