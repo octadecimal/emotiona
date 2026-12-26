@@ -9,98 +9,25 @@ import {
 } from "../model/active-targets";
 import {
   fraction,
-  lessThan,
   type AllocationFraction,
 } from "../round-contract/allocation-fraction";
-import type {
-  LinesAllocationInput,
-  LinesAllocationLedger,
-} from "../model/lines-allocation";
+import type { LinesAllocationLedger } from "../model/lines-allocation";
 import { sameValue } from "../model/live-mix";
 import { decimalText, percent } from "../model/live-mix-display";
 import { usePhoneLayout } from "../stage-kit/sticky-chrome";
 import {
-  MAX_TARGET_RTP,
-  MIN_TARGET_RTP,
   TARGET_RTP_PRESETS,
   VOLATILITY_PROFILES,
-  buildVolatilityMix,
   getVolatilityProfile,
   mixVolatilitySigma,
   parseTargetRtpPercent,
-  rescaleMixRtp,
 } from "../model/volatility-profiles";
 import type { VolatilityProfileId } from "../model/volatility-profiles";
 import { useDismissable } from "../stage-kit/dismissal";
-
-const DEFAULT_PROFILE_RTP = fraction(96n, 100n);
+import { profileMix, rtpMix } from "./target-changes";
 
 function formatSigma(sigma: number | null): string {
   return sigma === null ? "—" : `${sigma.toFixed(2)}×`;
-}
-
-function activeRtpForProfile(
-  contribution: AllocationFraction | null,
-): AllocationFraction {
-  if (
-    contribution &&
-    !lessThan(contribution, MIN_TARGET_RTP) &&
-    !lessThan(MAX_TARGET_RTP, contribution)
-  ) {
-    return contribution;
-  }
-  return DEFAULT_PROFILE_RTP;
-}
-
-function sameMinima(
-  left: LinesAllocationInput["zero"]["minima"],
-  right: LinesAllocationInput["zero"]["minima"],
-): boolean {
-  return (
-    (left?.distinctSeeds ?? undefined) ===
-      (right?.distinctSeeds ?? undefined) &&
-    (left?.grids ?? undefined) === (right?.grids ?? undefined) &&
-    (left?.patterns ?? undefined) === (right?.patterns ?? undefined) &&
-    (left?.experiences ?? undefined) === (right?.experiences ?? undefined)
-  );
-}
-
-function matchesCanonicalProfileMetadata(
-  actual: LinesAllocationInput,
-  canonical: LinesAllocationInput,
-): boolean {
-  if (
-    actual.zero.share.kind !== canonical.zero.share.kind ||
-    !sameMinima(actual.zero.minima, canonical.zero.minima) ||
-    actual.ranges.length !== canonical.ranges.length
-  ) {
-    return false;
-  }
-  for (let i = 0; i < actual.ranges.length; i++) {
-    const a = actual.ranges[i]!;
-    const c = canonical.ranges[i]!;
-    if (
-      a.share.kind !== c.share.kind ||
-      !sameMinima(a.minima, c.minima) ||
-      a.remainder.share.kind !== c.remainder.share.kind ||
-      !sameMinima(a.remainder.minima, c.remainder.minima) ||
-      a.exacts.length !== c.exacts.length
-    ) {
-      return false;
-    }
-    for (let j = 0; j < a.exacts.length; j++) {
-      const ae = a.exacts[j]!;
-      const ce = c.exacts[j]!;
-      if (
-        ae.payout !== ce.payout ||
-        ae.share.kind !== ce.share.kind ||
-        !sameMinima(ae.minima, ce.minima)
-      ) {
-        return false;
-      }
-    }
-  }
-  return true;
 }
 
 export function VolatilityProfileBar({
@@ -159,31 +86,25 @@ export function VolatilityProfileBar({
     ? getVolatilityProfile(activeProfile)
     : null;
 
+  const current = {
+    mix: targets,
+    wager,
+    naturalLimit,
+    contribution: ledger.contribution,
+    activeProfile,
+  };
+
   function applyProfile(profileId: VolatilityProfileId) {
     if (pending) return;
     const profile = getVolatilityProfile(profileId);
-    const nextRtp = activeRtpForProfile(ledger.contribution);
-    if (
-      activeProfile === profileId &&
-      ledger.contribution !== null &&
-      sameValue(ledger.contribution, nextRtp)
-    ) {
-      setVisibleError(null);
-      setCustomRtpText(null);
-      return;
-    }
     try {
-      const nextTargets = buildVolatilityMix(profileId, nextRtp, {
-        cap: targets.cap,
-        wager,
-        naturalLimit,
-        ...(targets.roundTargets ? { roundTargets: targets.roundTargets } : {}),
-      });
+      const next = profileMix(current, profileId);
       setVisibleError(null);
       setCustomRtpText(null);
+      if (!next) return;
       draft.edit(
-        `Apply ${profile.label} volatility (${percent(nextRtp)} RTP)`,
-        (value) => withActiveTargets(value, nextTargets),
+        `Apply ${profile.label} volatility (${percent(next.rtp)} RTP)`,
+        (value) => withActiveTargets(value, next.mix),
       );
     } catch (error) {
       if (!(error instanceof RangeError)) throw error;
@@ -194,48 +115,10 @@ export function VolatilityProfileBar({
   function applyTargetRtp(nextRtp: AllocationFraction) {
     if (pending) return;
     try {
-      let useCanonicalProfile = false;
-      if (activeProfile !== null && ledger.contribution !== null) {
-        try {
-          const canonical = buildVolatilityMix(
-            activeProfile,
-            ledger.contribution,
-            {
-              cap: targets.cap,
-              wager,
-              naturalLimit,
-              ...(targets.roundTargets
-                ? { roundTargets: targets.roundTargets }
-                : {}),
-            },
-          );
-          useCanonicalProfile = matchesCanonicalProfileMetadata(
-            targets,
-            canonical,
-          );
-        } catch {
-          useCanonicalProfile = false;
-        }
-      }
-      const nextTargets =
-        useCanonicalProfile && activeProfile !== null
-          ? buildVolatilityMix(activeProfile, nextRtp, {
-              cap: targets.cap,
-              wager,
-              naturalLimit,
-              ...(targets.roundTargets
-                ? { roundTargets: targets.roundTargets }
-                : {}),
-            })
-          : rescaleMixRtp(targets, nextRtp, wager, naturalLimit);
+      const nextTargets = rtpMix(current, nextRtp);
       setVisibleError(null);
       setCustomRtpText(null);
-      if (
-        ledger.contribution !== null &&
-        sameValue(ledger.contribution, nextRtp)
-      ) {
-        return;
-      }
+      if (!nextTargets) return;
       draft.edit(`Set Target RTP to ${percent(nextRtp)}`, (value) =>
         withActiveTargets(value, nextTargets),
       );

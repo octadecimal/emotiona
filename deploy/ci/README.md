@@ -214,8 +214,8 @@ concurrency group. The skip message is
 whose deploy job is pending, the job reads the files changed between our commit
 and the candidate (the compare API, `per_page=300`). If every changed path
 (renames count both names) is non-runtime, the candidate is ignored and the job
-goes on to the next one. Non-runtime is exactly what the `docs_only` check in
-`.github/workflows/ci.yml` excludes: `**/*.md`, `docs/plans/mockups/*/*.html`
+goes on to the next one. Non-runtime is exactly what `documentPaths` in
+`scripts/ci/route-table.mjs` lists: `**/*.md`, `docs/plans/mockups/*/*.html`
 and images under `docs/` (`png`, `jpg`, `jpeg`, `gif`, `webp`, `avif`, `svg`).
 `deploy.sh` keeps the same list in `DOCS_ONLY_GLOBS`, and a test compares the
 two lists so they cannot drift. The check fails closed. A real runtime path,
@@ -224,25 +224,23 @@ the API lists) counts as a runtime change, so the normal rule applies. A failed
 compare call, a missing or malformed file list, or a glob that cannot be turned
 into a pattern is exit 5, never a skip and never a guess.
 
-CI skips release and deploy for a docs-only push when `EMOTIONA_DEV_DEPLOY_ENABLED`
-is not `true`, or when `$PUBLIC_URL/api/health` reports a live release with only
-documentation changes between it and `HEAD` (or ahead of `HEAD`). When
-undeployed runtime changes exist since the live release—or when the live release
-cannot be read or is not in `HEAD`'s history—`scripts/ci/changes.sh` fails
-closed to `docs_only=false` so a subsequent docs-only merge on `main` cannot
-mask a missed deployment. Pull request runs are unaffected and still diff only
-the pull request against its base. A push containing runtime changes still
-produces its own release. Rule B compares commits regardless of which paths
-changed.
+**What a push runs.** The `hygiene` job works out once which jobs the push needs, and
+every job reads that answer, called the route. Re-running failed jobs keeps it, even if
+dev has changed since. `scripts/ci/route-table.mjs` lists the jobs and says how a new
+product adds its own, and `scripts/ci/route.mjs` asks Nx what the push affects. A push
+of documents alone runs only the quick checks. The run summary shows the route with the
+reason for each job. `check` passes only if the route is valid, every job it names
+succeeded and every other job was skipped.
 
 **Pushes that add no version.** This starts when `apps/emotiona/release-rule.json`
-exists. Until then every push has a version and the paragraph above applies. With the
-file, [the version rule](../../scripts/release/README.md#version-rule) decides which
+exists. Until then every push beyond documents releases. With the file,
+[the version rule](../../scripts/release/README.md#version-rule) decides which
 pushes get a version:
 
-- A push that counts builds and deploys a release. It never takes the docs-only path.
-- A push that does not count skips `release` and `deploy_dev`. If it changes only
-  documents, it always takes the docs-only path, even while dev is behind.
+- A push that counts runs all of Emotiona's jobs, whatever Nx says, and builds and
+  deploys a release.
+- A push that does not count runs only what it affects, and skips `release` and
+  `deploy_dev`, even while dev is behind.
 - `check` works the answer out again from Git. It fails if a counted push has no
   release or an uncounted push has one.
 
@@ -256,23 +254,20 @@ once it has read 100 other runs. The health cross-check then decides whether the
 release is newer. If health cannot be read either, the job goes ahead, and the
 server-side ordering guard refuses an older release.
 
-Any other push to `main` skips only the Rust checks in the workspace job, and only
-when Rust is known to match the live release. `changes.sh` sets
-`rust_changed=false` when all of these hold:
+A push that counts can skip the Rust checks in the workspace job when Rust is known to
+match the live release. That needs all of these:
 
 - `EMOTIONA_DEV_DEPLOY_ENABLED` is `true`, and `$PUBLIC_URL/api/health` reports a live
   release that is an ancestor of `HEAD`.
-- Something differs from that release, and every changed path is one that
-  `classify_changes` lists as not affecting Rust. A new kind of path counts as Rust.
+- Something differs from that release, and Nx says that it affects no Rust project. A
+  path that nothing covers counts as Rust.
 - One push run of this workflow on `main` for the live commit passed both `check`
   and `release` in its latest attempt, according to the GitHub API
   (`scripts/ci/passing-run.mjs`). A release activated by hand without such a run
   doesn't count.
 
-If any of them is false or can't be read, the Rust checks run. The `check` job
-repeats the comparison with `changes.sh confirm-rust-skip` and fails if it can't
-confirm the skip. `deploy_checks` and the from-source `release` build always run
-on these pushes.
+If any of them is false or can't be read, the Rust checks run. `deploy_checks` and the
+from-source `release` build always run on these pushes.
 
 **Rule B: never replace a newer active release.** The active release is the
 `head_sha` of the run whose marker step finished last (by the step's
@@ -406,13 +401,13 @@ limit that:
   manual run, a cancelled run, or any attempt after the first, so a real failure
   fails twice and stays failed. It has `actions: write` and nothing else, and
   uses no secrets and not the `production` environment.
-- **Playwright retries once in CI.** `apps/studio/playwright.config.ts` sets
+- **Playwright retries once in CI.** `apps/emotiona/studio/playwright.config.ts` sets
   `retries: 1` when `CI` is set. A test that fails and then passes is
   "flaky" and the run still exits 0. A test that fails both attempts fails the
   job.
 
 Flaky tests are still bugs. Playwright's `github` reporter shows each one as a
-warning annotation on the run, and `apps/studio/e2e/run.ts` adds a "Flaky
+warning annotation on the run, and `apps/emotiona/studio/e2e/run.ts` adds a "Flaky
 browser tests" list to the job summary. Fix the test; the retries only keep a
 flake from blocking a release.
 
@@ -440,7 +435,7 @@ only bash, coreutils, gzip, git and GNU tar. There is no `jq`: the `gh` stub pri
 what each `--jq` filter would print, so the filters themselves are not run by
 the tests. They cover rule A (a stream of merges that all deploy, pending deploy
 jobs of each status, newer, older and diverged runs, documentation-only
-commits and the fail-closed cases, and that the pattern list matches `ci.yml`), rule B (newer, older, equal,
+commits and the fail-closed cases, and that the pattern list matches `route-table.mjs`), rule B (newer, older, equal,
 diverged, unknown and absent markers, skipped marker steps, a rerun that wins by
 time, the early stop by `updated_at`, markers on job page 11, an incomplete run
 history, job and step state combinations), the health cross-check, server-side ordering guard handling (reachable commit count, shallow-clone rejection, exit 66 warning-skip without setup exit 3, exit 67 same-order conflict failure, and `fetch-depth: 0` in `ci.yml`), every GitHub API

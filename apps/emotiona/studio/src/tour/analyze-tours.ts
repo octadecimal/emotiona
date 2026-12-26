@@ -159,6 +159,7 @@ export const analyzeResultsSteps: readonly TourStepDef[] = [
   },
   {
     id: "analyze-results-session-scrub",
+    phoneTargetAtEnd: true,
     kind: "action",
     target: '[data-tour="analyze-sessions-controls"]',
     title: "Scrub through a simulated session",

@@ -1317,6 +1317,72 @@
     "problem": "unknown-reference"
   },
   {
+    "name": "free spins added with a free-spins award",
+    "request": "orchard",
+    "reply": {
+      "reply": {
+        "kind": "goals",
+        "say": [],
+        "goals": [
+          {
+            "goal": "free-spins",
+            "enabled": true,
+            "trigger": null,
+            "spins": null,
+            "retrigger": null,
+            "retriggerSpins": null,
+            "multiplier": null
+          },
+          {
+            "goal": "awards",
+            "edits": [
+              {
+                "symbol": "s1",
+                "count": 5,
+                "award": "10",
+                "mode": "free-spins"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "problem": null
+  },
+  {
+    "name": "a free-spins award with free spins turned off",
+    "request": "orchard",
+    "reply": {
+      "reply": {
+        "kind": "goals",
+        "say": [],
+        "goals": [
+          {
+            "goal": "free-spins",
+            "enabled": false,
+            "trigger": null,
+            "spins": null,
+            "retrigger": null,
+            "retriggerSpins": null,
+            "multiplier": null
+          },
+          {
+            "goal": "awards",
+            "edits": [
+              {
+                "symbol": "s1",
+                "count": 5,
+                "award": "10",
+                "mode": "free-spins"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "problem": "unknown-reference"
+  },
+  {
     "name": "a choice for a mode the game lacks",
     "request": "orchard",
     "reply": {

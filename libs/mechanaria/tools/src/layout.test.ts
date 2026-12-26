@@ -1,4 +1,4 @@
-import { existsSync, rmSync } from "node:fs";
+import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -105,7 +105,12 @@ describe("the command", () => {
     expect(affected("libs/mechanaria/tools/src/eslint.ts")).toEqual(
       everyLibrary,
     );
-    // Every product's settings start from this file.
+    // Every product's settings start from this file, and each library names it itself.
+    for (const { folder } of made) {
+      expect(
+        readFileSync(join(workspace.root, folder, "project.json"), "utf8"),
+      ).toContain('"{workspaceRoot}/tsconfig.base.json"');
+    }
     expect(affected("tsconfig.base.json")).toEqual(
       expect.arrayContaining(everyLibrary),
     );
