@@ -281,7 +281,7 @@ jobs:
       # The site pins its own Playwright, so it needs its own Chromium.
       - name: Install Chromium
         working-directory: apps/site
-        timeout-minutes: 4
+        timeout-minutes: 5
         run: bash "$GITHUB_WORKSPACE/scripts/ci/install-playwright.sh" --only-shell chromium
       - name: Run site checks
         run: corepack pnpm check:site
@@ -315,7 +315,7 @@ jobs:
         run: corepack pnpm check --projects="$PROJECTS"
       - name: Install Chromium for the client's browser tests
         working-directory: apps/mechanaria/client
-        timeout-minutes: 4
+        timeout-minutes: 5
         run: bash "$GITHUB_WORKSPACE/scripts/ci/install-playwright.sh" --only-shell chromium
       # One app at a time: some of these tests check timing, and two apps' browsers would share the processor.
       - name: Test the apps in a browser
@@ -435,7 +435,7 @@ jobs:
           path: ${{ runner.temp }}/scenaria-parts
       - name: Install Scenaria's Chromium
         working-directory: apps/scenaria
-        timeout-minutes: 4
+        timeout-minutes: 5
         run: bash "$GITHUB_WORKSPACE/scripts/ci/install-playwright.sh" --only-shell chromium
       - name: Run Scenaria browser shard
         working-directory: apps/scenaria
@@ -542,7 +542,7 @@ jobs:
           path: .
       - name: Install Chromium for packaged recovery
         working-directory: apps/scenaria
-        timeout-minutes: 4
+        timeout-minutes: 5
         env:
           PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/scenaria-chromium
         run: bash "$GITHUB_WORKSPACE/scripts/ci/install-playwright.sh" chromium --no-shell
@@ -660,7 +660,7 @@ jobs:
       - run: chmod +x target/release/emotiona-api target/release/examples/inspect
       - name: Install Chromium
         working-directory: apps/emotiona/studio
-        timeout-minutes: 4
+        timeout-minutes: 5
         run: bash "$GITHUB_WORKSPACE/scripts/ci/install-playwright.sh" --only-shell chromium
       - name: Run Studio browser shard
         working-directory: apps/emotiona/studio

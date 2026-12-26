@@ -150,8 +150,9 @@ export async function readAffected(cwd, { base, code, missingBase = false }, nx)
       if (!git(cwd, ['diff', '--raw', '--no-renames', base, 'HEAD', '--', lockfile]).startsWith(':100644 100644 ')) {
         return everything(`\`${lockfile}\` is missing or changed file type`);
       }
-      const roots = workspaceLinkRoots(git(cwd, ['show', `${base}:${lockfile}`]), git(cwd, ['show', `HEAD:${lockfile}`]));
-      if (!roots?.every((root) => root !== '.' && /^[\w@./-]+$/.test(root) && projects.some((project) => project.root === root))) {
+      const projectRoots = new Set(projects.map(({ root }) => root).filter((root) => root !== '.' && /^[\w@./-]+$/.test(root)));
+      const roots = workspaceLinkRoots(git(cwd, ['show', `${base}:${lockfile}`]), git(cwd, ['show', `HEAD:${lockfile}`]), projectRoots);
+      if (!roots) {
         return everything(`\`${lockfile}\` changed beyond assignable workspace links`);
       }
       importerPaths = roots.map((root) => `${root}/package.json`);

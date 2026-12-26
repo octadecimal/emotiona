@@ -47,7 +47,7 @@ let projects;
 let copies = 0;
 // Decides the route for one change, in a checkout of its own.
 // changes maps a path to its new content, or to a function of the old content.
-async function routeFor({ changes, event = 'pull_request', reshapes = false, unknownBase = false }) {
+async function routeFor({ changes, event = 'pull_request', reshapes = false, unknownBase = false, unlistedRoot }) {
   const cwd = join(scratch, `case-${++copies}`);
   await addCheckout(cwd);
   symlinkSync(join(root, 'node_modules'), join(cwd, 'node_modules'), 'junction');
@@ -75,7 +75,7 @@ async function routeFor({ changes, event = 'pull_request', reshapes = false, unk
   const list = reshapes ? nx.projects : () => (projects ??= nx.projects());
   const decision = await decideRoute(cwd, {
     GITHUB_EVENT_NAME: event, GITHUB_SHA: sha, PR_HEAD_SHA: head, BASE_SHA: unknownBase ? 'f'.repeat(40) : base,
-  }, { ...nx, projects: list });
+  }, { ...nx, projects: async () => (await list()).filter(({ root }) => root !== unlistedRoot) });
   // The required check accepts the route once its jobs pass.
   checkJobs({
     hygiene: { result: 'success', outputs: { route: JSON.stringify(decision.route) } },
@@ -340,6 +340,20 @@ const cases = {
     runs: everything,
   },
   'a link outside the workspace': { changes: lockfileChange((text) => addLink(text, 'apps/site', '../../../outside')), runs: everything },
+  'a link to the workspace root': { changes: lockfileChange((text) => addLink(text, 'apps/site', '../..')), runs: everything },
+  'a link to an importer without an Nx project': {
+    changes: lockfileChange((text) => addLink(text, 'apps/site', '../../libs/shared/ui')),
+    unlistedRoot: 'libs/shared/ui', runs: everything,
+  },
+  'a removed link to an importer without an Nx project': {
+    changes: lockfileChange((text) => {
+      const importer = /^  apps\/site:\n(?: +[^\n]*\n)+/m.exec(text)?.[0];
+      assert.ok(importer);
+      return changeText(text, importer, changeText(importer,
+        dependency("'@slotbench/lint'", 'workspace:*', 'link:../../libs/shared/lint'), ''));
+    }),
+    unlistedRoot: 'libs/shared/lint', runs: site,
+  },
   'a malformed lockfile': { changes: { 'pnpm-lock.yaml': '[' }, runs: everything },
   'an absent lockfile': { changes: { 'pnpm-lock.yaml': null }, runs: everything },
   Scenaria: { changes: { 'apps/scenaria/api/http.ts': edit }, runs: scenaria, checks: { scenaria: 'scenaria' } },

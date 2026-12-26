@@ -32,7 +32,7 @@ function dependencies(importer = {}) {
   return entries;
 }
 
-function allowed(root, { name, entry }, own, other, wholeImporter) {
+function allowed(root, { name, entry }, own, other, wholeImporter, projectRoots) {
   if (!record(entry) || Object.keys(entry).length !== 2
     || typeof entry.specifier !== 'string' || typeof entry.version !== 'string') return false;
   const { version } = entry;
@@ -40,7 +40,8 @@ function allowed(root, { name, entry }, own, other, wholeImporter) {
     const path = version.slice(5);
     if (!/^[\w@./-]+$/.test(path) || posix.isAbsolute(path)) return false;
     const target = posix.normalize(posix.join(root, path));
-    return target !== root && Object.hasOwn(own.importers, target);
+    // A removed link only affects the importer that used it.
+    return !projectRoots || (target !== root && projectRoots.has(target) && Object.hasOwn(own.importers, target));
   }
   return wholeImporter && Object.hasOwn(own.snapshots, `${name}@${version}`)
     && Object.values(other.importers).some((importer) => sections.some((section) =>
@@ -48,7 +49,7 @@ function allowed(root, { name, entry }, own, other, wholeImporter) {
 }
 
 // Return the importer roots only when every change can be assigned to them.
-export function workspaceLinkRoots(before, after) {
+export function workspaceLinkRoots(before, after, projectRoots) {
   const base = workspaceLock(before);
   const head = workspaceLock(after);
   if (!base || !head || base.before !== head.before || base.after !== head.after) return;
@@ -58,6 +59,7 @@ export function workspaceLinkRoots(before, after) {
     const previous = Object.hasOwn(base.importers, root) ? base.importers[root] : undefined;
     const next = Object.hasOwn(head.importers, root) ? head.importers[root] : undefined;
     if (isDeepStrictEqual(previous, next)) continue;
+    if (!projectRoots.has(root)) return;
     const metadata = (value = {}) => Object.entries(value).filter(([key]) => !sections.includes(key));
     if (!isDeepStrictEqual(metadata(previous), metadata(next))) return;
     const oldDeps = dependencies(previous);
@@ -71,7 +73,7 @@ export function workspaceLinkRoots(before, after) {
       const oldDep = oldDeps.get(key);
       const newDep = newDeps.get(key);
       if (oldDep && !allowed(root, oldDep, base, head, wholeImporter)) return;
-      if (newDep && !allowed(root, newDep, head, base, wholeImporter)) return;
+      if (newDep && !allowed(root, newDep, head, base, wholeImporter, projectRoots)) return;
     }
     roots.push(root);
   }
