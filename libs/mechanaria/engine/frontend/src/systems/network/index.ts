@@ -41,7 +41,7 @@ export interface PageNetwork extends RunningSystem<Network> {
   readonly start: (
     engine: Pick<Engine, "start" | "wait" | "present" | "resumeAt">,
   ) => void;
-  /** Asks for nothing more. */
+  /** From then on it asks, writes and says nothing more, whatever was under way. */
   readonly stop: () => void;
 }
 
@@ -59,6 +59,22 @@ const postJson: Post = async (path, message, signal) => {
   });
   return response.json();
 };
+
+/** Checks the answer to one spin. One for another spin is of no use. */
+const checkAnswerTo =
+  (asked: Asked) =>
+  (json: unknown): Checked<RoundAnswer> => {
+    const checked = checkRoundAnswer(json);
+    if (!checked.ok) return checked;
+    const problems = (["requestId", "bet"] as const)
+      .filter((at) => checked.value[at] !== asked[at])
+      .map((at) => ({
+        rule: "schema" as const,
+        at,
+        message: "It is not what was asked.",
+      }));
+    return problems.length > 0 ? { ok: false, problems } : checked;
+  };
 
 const isPending = ({ lastRound }: Session) => lastRound?.outcome === "pending";
 
@@ -78,8 +94,18 @@ export function createNetwork({
   ) => void = () => {};
 
   const pause = (tries: number) =>
-    new Promise<void>((resolve) => {
-      clock.after(pauses[tries] ?? pauses[4], resolve);
+    new Promise<void>((resolve, reject) => {
+      const { signal } = over;
+      signal.throwIfAborted();
+      const end = () => {
+        callOff();
+        reject(new Error("The network was stopped."));
+      };
+      const callOff = clock.after(pauses[tries] ?? pauses[4], () => {
+        signal.removeEventListener("abort", end);
+        resolve();
+      });
+      signal.addEventListener("abort", end, { once: true });
     });
 
   /** Asks once. Without an answer that can be used, it is `lost`. */
@@ -132,6 +158,8 @@ export function createNetwork({
       if (!isAway && !again(answer)) {
         if (trouble) announce("reconnected");
         trouble = undefined;
+        // What hears of it may have stopped the network.
+        over.signal.throwIfAborted();
         return answer;
       }
       // One that goes well at the second try is not worth a word.
@@ -213,7 +241,7 @@ export function createNetwork({
     const answer = await ask(
       "/api/spin",
       { sessionId, ...asked },
-      checkRoundAnswer,
+      checkAnswerTo(asked),
       // Another round is open, such as one from a copy of this tab. It will close.
       (one) =>
         one === "round-open" ||
@@ -241,33 +269,42 @@ export function createNetwork({
       finish();
     })());
 
+  const running = createRunning(network.descriptor, (tell) => {
+    announce = (event, data) => {
+      if (!over.signal.aborted) tell(event, data);
+    };
+    return {
+      triggers: {
+        requestRound: ({ bet }) =>
+          ifFree(async () => {
+            const { sessionId } = memory.read();
+            if (sessionId === undefined) {
+              throw new Error("There is no session.");
+            }
+            const requestId = crypto.randomUUID();
+            // At once, so that a second press finds the engine waiting.
+            engine?.wait();
+            return spin(sessionId, { requestId, bet: bet as string });
+          }),
+      },
+    };
+  });
+
   return {
     contract: network,
     system: {},
-    running: createRunning(network.descriptor, (tell) => {
-      announce = tell;
-      return {
-        triggers: {
-          requestRound: ({ bet }) =>
-            ifFree(async () => {
-              const { sessionId } = memory.read();
-              if (sessionId === undefined) {
-                throw new Error("There is no session.");
-              }
-              const requestId = crypto.randomUUID();
-              // At once, so that a second press finds the engine waiting.
-              engine?.wait();
-              return spin(sessionId, { requestId, bet: bet as string });
-            }),
-        },
-      };
-    }),
+    running,
     start(given) {
       engine = given;
       ifFree(begin).catch((failure: unknown) => {
         if (!over.signal.aborted) report(failure);
       });
     },
-    stop: () => over.abort(),
+    stop() {
+      engine = undefined;
+      over.abort();
+      // A trigger that is under way then neither finishes nor fails.
+      running.snap();
+    },
   };
 }

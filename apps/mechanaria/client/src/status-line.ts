@@ -26,12 +26,16 @@ export function showStatus({
 }) {
   let trouble: string | undefined;
   let ended: string | undefined;
+  const { serverAway, roundOpen, balanceTooLow, roundVoided } = statusWords;
+  const amount = (field: string) => BigInt(model.read(field) as string);
+  /** The bet can change after a refusal, and also before the page hears of one. */
+  const isTrue = (key: string | undefined) =>
+    key !== balanceTooLow || amount("chosen.bet") > amount("shown.balance");
   const write = () => {
-    const key = trouble ?? ended;
+    const key = trouble ?? (isTrue(ended) ? ended : undefined);
     const text = key === undefined ? "" : word(key);
     if (line.textContent !== text) line.textContent = text;
   };
-  const { serverAway, roundOpen, balanceTooLow, roundVoided } = statusWords;
   const says = new Map<string, () => void>([
     ["disconnected", () => (trouble = serverAway)],
     ["delayed", () => (trouble = roundOpen)],
@@ -43,11 +47,8 @@ export function showStatus({
     says.get(event)?.();
     write();
   });
-  const amount = (field: string) => BigInt(model.read(field) as string);
   model.subscribe(["lifecycle", "chosen.bet", "shown.balance"], () => {
-    const isCovered = amount("chosen.bet") <= amount("shown.balance");
     if (model.read("lifecycle") === "waiting") ended = undefined;
-    else if (ended === balanceTooLow && isCovered) ended = undefined;
     write();
   });
 }

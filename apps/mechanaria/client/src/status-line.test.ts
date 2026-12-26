@@ -1,6 +1,7 @@
 import { engineFields } from "mechanaria-engine-core/engine";
 import { createModel } from "mechanaria-engine-core/model";
 import { expect, it } from "vitest";
+import { openHeadless, session, settle } from "./game.test-support.ts";
 import { showStatus } from "./status-line.ts";
 
 /** The line with a network and a model that a test speaks for. */
@@ -43,7 +44,7 @@ it("says that the server is away or busy for as long as it is", () => {
   ).toEqual(["serverAway", "roundOpen", "serverAway", ""]);
 });
 
-it("says that the balance is too low until it is not", () => {
+it("says that the balance is too low only while it is", () => {
   const { after, write, says } = open();
   expect(after("refused")).toEqual(["balanceTooLow"]);
   // Still more than there is.
@@ -51,12 +52,39 @@ it("says that the balance is too low until it is not", () => {
   expect(says()).toBe("balanceTooLow");
   write("chosen.bet", "300");
   expect(says()).toBe("");
-  write("chosen.bet", "400");
-  expect(says()).toBe("");
-
-  after("refused");
+  write("shown.balance", "200");
+  expect(says()).toBe("balanceTooLow");
   write("shown.balance", "400");
   expect(says()).toBe("");
+});
+
+it("says nothing of a refused bet that the session no longer offers", async () => {
+  const asked = { requestId: "request-1", bet: "500" };
+  const { sessionId } = session;
+  const { network, engine, model, until } = openHeadless(
+    () =>
+      Promise.resolve({
+        ...session,
+        balance: "300",
+        rules: { ...session.rules, betLevels: ["100", "200"] },
+        lastRound: { ...asked, outcome: "refused", balance: "300" },
+      }),
+    new Map([["mechanaria", JSON.stringify({ sessionId, asked })]]),
+  );
+  const line = { textContent: "" };
+  const heard: string[] = [];
+  network.running.listen((event) => heard.push(event));
+  showStatus({
+    line: line as HTMLElement,
+    network: network.running,
+    model,
+    word: (key) => key,
+  });
+  network.start(engine);
+  await until(() => heard.includes("refused"));
+  await settle();
+  expect(model.read("chosen.bet")).toBe("200");
+  expect(line.textContent).toBe("");
 });
 
 it("says that a round was void until the next spin", () => {

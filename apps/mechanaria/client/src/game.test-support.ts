@@ -19,6 +19,20 @@ import { scenes } from "./start-systems.ts";
 
 export const game = mustPass("The game", checkGame(document));
 
+/** One that has had no round. */
+export const session = {
+  sessionId: "a".repeat(32),
+  balance: "100000",
+  currency: "EUR",
+  language: "en",
+  rules: {
+    betLevels: ["100", "200", "500", "1000"],
+    minimumSpinMs: 0,
+    autoplay: false,
+    turbo: false,
+  },
+};
+
 /** Lets everything that waits for no clock happen. */
 export const settle = async () => {
   for (let turn = 0; turn < 40; turn += 1) await Promise.resolve();
@@ -26,9 +40,9 @@ export const settle = async () => {
 
 /**
  * The finished game with every real module and the real network, on systems that a test
- * controls. The scene is measured as on the page.
+ * controls. The scene is measured as on the page. `kept` is the storage of the tab.
  */
-export function openHeadless(post: Post) {
+export function openHeadless(post: Post, kept = new Map<string, string>()) {
   const clock = createStandInClock();
   const failures: unknown[] = [];
   const report = (failure: unknown) => failures.push(failure);
@@ -56,7 +70,6 @@ export function openHeadless(post: Post) {
     scenes: game.scenes,
     stage,
   });
-  const kept = new Map<string, string>();
   const network = createNetwork({
     clock: clock.system,
     storage: () => ({
@@ -89,6 +102,7 @@ export function openHeadless(post: Post) {
     input,
     audio,
     failures,
+    model: graph.model.reader,
     read,
     /** Every field of the model. */
     all: () =>

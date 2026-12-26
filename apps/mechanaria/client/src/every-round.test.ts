@@ -8,7 +8,7 @@ import {
   type RecordedRound,
 } from "mechanaria-engine-core/wire";
 import { describe, expect, it } from "vitest";
-import { game, openHeadless, settle } from "./game.test-support.ts";
+import { game, openHeadless, session, settle } from "./game.test-support.ts";
 
 const verified = verifyArchive(
   readFileSync(
@@ -24,14 +24,6 @@ const rounds = archive.rounds.map((round, index) =>
   mustPass(`Round ${index}`, checkRecordedRound(round)),
 );
 
-const betLevels = ["100", "200", "500", "1000"];
-const session = {
-  sessionId: "a".repeat(32),
-  balance: "100000",
-  currency: "EUR",
-  language: "en",
-  rules: { betLevels, minimumSpinMs: 0, autoplay: false, turbo: false },
-};
 const spinButton = { scene: "pocket-table", element: "spin-button" };
 const inEuros = new Intl.NumberFormat("en", {
   style: "currency",
