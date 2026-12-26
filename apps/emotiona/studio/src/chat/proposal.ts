@@ -338,7 +338,10 @@ function title(
 }
 
 /** Why the new targets can't be reached, or the report that says they can. */
-async function feasibility(draft: LinesDraft, signal: AbortSignal | undefined) {
+export async function feasibility(
+  draft: LinesDraft,
+  signal: AbortSignal | undefined,
+) {
   const limit = AbortSignal.timeout(15_000);
   let report: FeasibilityReport;
   try {
