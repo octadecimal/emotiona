@@ -29,13 +29,13 @@ function imagesIn({ image, children }: SceneElement): SceneImage[] {
 
 async function decode(bytes: Uint8Array<ArrayBuffer>) {
   const resource = await createImageBitmap(new Blob([bytes]), {
-    premultiplyAlpha: "none",
+    premultiplyAlpha: "premultiply",
     colorSpaceConversion: "none",
   });
   return new Texture({
     source: new ImageSource({
       resource,
-      alphaMode: "premultiply-alpha-on-upload",
+      alphaMode: "premultiplied-alpha",
       // For a window that is much smaller than the scene.
       autoGenerateMipmaps: true,
     }),

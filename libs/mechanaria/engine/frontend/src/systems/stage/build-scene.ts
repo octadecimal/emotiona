@@ -36,7 +36,7 @@ export function buildScene(
       scale: { x: placement.scaleX, y: placement.scaleY },
     });
     // The first child of a Pixi container is at the back.
-    container.addChild(...children.toReversed().map(build));
+    for (const child of children.toReversed()) container.addChild(build(child));
     if (image) {
       const { x, y, width, height } = image.box;
       const texture = textures.get(image.id);
