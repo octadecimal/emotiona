@@ -1,4 +1,5 @@
 import eslint from "@eslint/js";
+import { readFileSync } from "node:fs";
 import { productBoundaries } from "@slotbench/lint/product-boundaries";
 import { defineConfig } from "eslint/config";
 import tseslint from "typescript-eslint";
@@ -13,6 +14,87 @@ import {
   verifierPrivateFolders,
   verifierPrivateRoots,
 } from "./module-layers.mjs";
+
+const sharedStyles = new URL(
+  "../../../libs/shared/ui/src/styles.css",
+  import.meta.url,
+);
+const partClasses = new Map();
+for (const [, path, part] of readFileSync(sharedStyles, "utf8").matchAll(
+  /@import "(\.\/([\w-]+)\/[^"]+\.css)";/gu,
+)) {
+  const css = readFileSync(new URL(path, sharedStyles), "utf8").replace(
+    /\/\*[\s\S]*?\*\//gu,
+    "",
+  );
+  for (const [, name] of css.matchAll(/\.([a-z][\w-]*)/gu)) {
+    if (!partClasses.has(name)) partClasses.set(name, part);
+  }
+}
+
+const sharedPartClasses = {
+  meta: {
+    schema: [],
+    messages: {
+      shared:
+        'Use the @slotbench/ui/{{part}} part or its class function in place of "{{name}}".',
+    },
+  },
+  create(context) {
+    const seen = new Set();
+    function check(node) {
+      if (!node || seen.has(node)) return;
+      seen.add(node);
+      if (node.type === "Literal" || node.type === "TemplateElement") {
+        const value = node.type === "Literal" ? node.value : node.value.cooked;
+        if (typeof value !== "string") return;
+        for (const name of new Set(value.split(/\s+/u))) {
+          const part = partClasses.get(name);
+          if (part)
+            context.report({ node, messageId: "shared", data: { name, part } });
+        }
+        return;
+      }
+      if (node.type === "Identifier") {
+        let scope = context.sourceCode.getScope(node);
+        while (scope) {
+          const variable = scope.set.get(node.name);
+          if (variable) {
+            for (const def of variable.defs) {
+              if (def.type === "Variable") check(def.node.init);
+            }
+            for (const reference of variable.references) {
+              if (reference.isWrite()) check(reference.writeExpr);
+            }
+            break;
+          }
+          scope = scope.upper;
+        }
+        return;
+      }
+      if (node.type === "ConditionalExpression") {
+        check(node.consequent);
+        check(node.alternate);
+        return;
+      }
+      if (node.type === "CallExpression") {
+        for (const argument of node.arguments) check(argument);
+        if (node.callee.type === "MemberExpression") check(node.callee.object);
+        return;
+      }
+      for (const key of context.sourceCode.visitorKeys[node.type] ?? []) {
+        const children = node[key];
+        if (Array.isArray(children)) children.forEach(check);
+        else check(children);
+      }
+    }
+    return {
+      "JSXAttribute[name.name='className']"(node) {
+        check(node.value);
+      },
+    };
+  },
+};
 
 const legacyFolderGlobs = (folders) =>
   folders.flatMap((folder) => [
@@ -111,6 +193,14 @@ export default defineConfig([
   ...[...moduleLayers.keys()]
     .filter((name) => isFolder(name) || name.endsWith(".tsx"))
     .map(importRules),
+  {
+    files: ["src/**/*.tsx"],
+    ignores: ["src/**/*.test.tsx"],
+    plugins: {
+      studio: { rules: { "shared-part-classes": sharedPartClasses } },
+    },
+    rules: { "studio/shared-part-classes": "error" },
+  },
   {
     files: ["src/grid-motion/**/*.{ts,tsx}"],
     rules: {

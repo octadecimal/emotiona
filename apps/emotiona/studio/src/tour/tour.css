@@ -135,12 +135,11 @@
 /* A primary action may itself be inside the spotlight or a modal sheet. */
 body:has(.tour-v1-card .button-primary)
   :is([data-tour-sandbox="true"], .studio-inspector-sheet)
-  :is(
-    .studio-preview-primary,
-    .button-primary,
-    .studio-symbol-primary,
-    [data-tour="playtest-spin"]
-  ):not(.tour-v1-btn, :disabled, [aria-disabled="true"]) {
+  :is(.button-primary, .studio-symbol-primary, [data-tour="playtest-spin"]):not(
+    .tour-v1-btn,
+    :disabled,
+    [aria-disabled="true"]
+  ) {
   border-color: var(--color-line-strong);
   background: var(--color-raised);
   color: var(--color-foreground);
