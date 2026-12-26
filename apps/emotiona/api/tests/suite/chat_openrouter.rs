@@ -38,7 +38,9 @@ const SECRET: &str = "00112233445566778899aabbccddeeff0123456789abcdef0123456789
 const ROOT_KEY: &str = "sk-or-v1-the-root-key";
 const MEMBER_KEY: &str = "sk-or-v1-the-members-key";
 const LIST: &str = include_str!("../fixtures/openrouter-models.json");
-/// The newest model in the fixture that is free and fits.
+/// The default, which the fixture leaves out: see [`StandIn::list_terra`].
+const TERRA: &str = "openai/gpt-6.1-terra";
+/// The newest model in the fixture that is free and fits, so the default there.
 const DEFAULT: &str = "prime-intellect/intellect-4:free";
 const OTHER_FREE: &str = "z-ai/glm-5.3:free";
 const PAID: &str = "moonshotai/kimi-k3.2-flash";
@@ -138,6 +140,18 @@ impl StandIn {
             .as_array_mut()
             .unwrap()
             .retain(|model| keep(model["id"].as_str().unwrap()));
+        *self.list.lock().unwrap() = Act::new(200, list);
+    }
+
+    /// Serves the fixture and the default model, at made-up prices.
+    fn list_terra(&self) {
+        let mut list: Value = serde_json::from_str(LIST).unwrap();
+        let models = list["data"].as_array_mut().unwrap();
+        let mut terra = models[0].clone();
+        terra["id"] = json!(TERRA);
+        terra["created"] = json!(1);
+        terra["pricing"] = json!({"prompt": "0.0000005", "completion": "0.000002"});
+        models.push(terra);
         *self.list.lock().unwrap() = Act::new(200, list);
     }
 
@@ -678,9 +692,64 @@ async fn an_empty_list_has_no_free_model() {
     assert_eq!(service.openrouter.messages(), 0);
 }
 
+#[tokio::test]
+async fn the_default_model_is_paid_and_a_choice_replaces_it() {
+    let service = Service::connected().await;
+    service.openrouter.list_terra();
+    let (_, offer) = service.get(&service.root, MODELS).await;
+    assert_eq!(offer["defaultModel"], TERRA);
+    service.openrouter.reply(completion("{}", json!(0.0011)));
+    assert_eq!(
+        service.send(&service.root, message("hello")).await,
+        (StatusCode::OK, reply("{}", TERRA, json!("0.0011")))
+    );
+    let (_, sent) = service.openrouter.last();
+    assert_eq!(sent["model"], TERRA);
+    assert_eq!(sent.get("models"), None);
+    assert_eq!(
+        sent["provider"]["max_price"],
+        json!({"prompt": 0.5, "completion": 2.0, "request": 0.0})
+    );
+
+    // Without credit nothing is sent to a free model instead.
+    service.openrouter.reply(plain(402));
+    assert_eq!(
+        service.send(&service.root, message("hello")).await.1,
+        error("no-credit")
+    );
+    assert_eq!(service.openrouter.messages(), 2);
+    service.choose(&service.root, Some(OTHER_FREE), false).await;
+    service.send(&service.root, message("hello")).await;
+    assert_eq!(service.openrouter.last().1["model"], OTHER_FREE);
+}
+
+/// The list can't tell whether it has a private provider, so OpenRouter does.
+#[tokio::test]
+async fn the_default_model_keeps_private_models_only() {
+    let service = Service::connected().await;
+    service.openrouter.list_terra();
+    service.choose(&service.root, None, true).await;
+    service.send(&service.root, message("hello")).await;
+    let private = |sent: &Value| {
+        assert_eq!(sent["model"], TERRA);
+        assert_eq!(sent["provider"]["data_collection"], "deny");
+    };
+    private(&service.openrouter.last().1);
+    for (count, act) in no_provider().into_iter().enumerate() {
+        service.openrouter.reply(act);
+        assert_eq!(
+            service.send(&service.root, message("hello")).await.1,
+            error("no-private-provider")
+        );
+        // Once, and to no other model.
+        assert_eq!(service.openrouter.messages(), count + 2);
+        private(&service.openrouter.last().1);
+    }
+}
+
 /// Nor is a router, which picks a model by itself, or one priced by the request.
 #[tokio::test]
-async fn a_paid_model_is_never_the_default() {
+async fn another_paid_model_is_never_the_default() {
     let service = Service::connected().await;
     let free = [DEFAULT, "particle-ai/particle-1:free", OTHER_FREE];
     service.openrouter.list(|id| !free.contains(&id));

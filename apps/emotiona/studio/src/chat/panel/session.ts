@@ -30,13 +30,17 @@ import {
 } from "../proposal";
 import type { Proposal, ProposalOutcome } from "../proposal";
 import { readReply } from "../validate";
+import type { Route } from "./account";
 import { postChat } from "./client";
 import * as copy from "./copy";
+import type { Failure } from "./failure";
 import { describeProposal, proposalName, rtpTarget } from "./proposal-view";
 import type { ProposalDetails } from "./proposal-view";
 
 /** A little over the service's 75 seconds, in case no answer ever comes. */
 const giveUpAfter = 80_000;
+/** Stands in for what isn't typed yet, to size a message. */
+const typicalMessage = "make the game more volatile and keep its RTP";
 
 type Revision = ReturnType<StudioDraft<LinesDraft>["revision"]["get"]>;
 
@@ -100,6 +104,7 @@ export interface InfoEntry {
   readonly note?: string;
   /** The words to send again, when the source failed. */
   readonly again?: string;
+  readonly failure?: Failure;
   readonly summary?: string;
 }
 
@@ -109,11 +114,22 @@ export interface UserEntry {
   readonly text: string;
 }
 
-export type Entry = UserEntry | NoteEntry | ProposalEntry | InfoEntry;
+export type Entry = (UserEntry | NoteEntry | ProposalEntry | InfoEntry) & {
+  /** What the source says it charged for this reply, in US dollars. */
+  readonly cost?: number;
+};
 
 export interface Waiting {
   readonly message: string;
   readonly since: number;
+  readonly source: Route["source"];
+  /** A cancel may not stop the charge. */
+  readonly mayCost: boolean;
+}
+
+/** A message on its way, and what its replies have cost so far. */
+interface Running extends AbortController {
+  cost: number;
 }
 
 export type UndoState = "undo" | "redo" | "buried" | "undone";
@@ -193,11 +209,15 @@ const wordsOf = (reply: Exclude<Reply, { readonly kind: "edit" }>) =>
 export function createChatSession(
   draft: StudioDraft<LinesDraft>,
   gameName: () => string,
+  /** How a message goes now. Null leaves it to the service. */
+  route: () => Route | null = () => null,
+  /** Told which of OpenRouter's models gave each reply. */
+  answeredBy: (model: string | null) => void = () => {},
 ) {
   const entries = signal<readonly Entry[]>([]);
   const busy = signal<Waiting | null>(null);
   let nextId = 1;
-  let running: AbortController | undefined;
+  let running: Running | undefined;
 
   const preview = previewOf(draft);
   const highlight = highlightOf(draft);
@@ -239,6 +259,9 @@ export function createChatSession(
     text: string,
     more: Omit<InfoEntry, "kind" | "id" | "text"> = {},
   ): InfoEntry => ({ kind: "info", id: nextId++, text, ...more });
+
+  const charged = (entry: Entry, { cost }: Running): Entry =>
+    cost > 0 ? { ...entry, cost } : entry;
 
   const waiting = (id: number) => {
     const entry = entries.get().find((item) => item.id === id);
@@ -432,8 +455,10 @@ export function createChatSession(
   async function ask(
     message: string,
     past: readonly Exchange[],
-    signalled: AbortSignal,
+    turn: Running,
+    sentBy: Route | null,
   ): Promise<Entry | undefined> {
+    const { signal: signalled } = turn;
     const sent = draft.revision.get().value;
     let retry: RetryReason | null = null;
     for (;;) {
@@ -441,7 +466,7 @@ export function createChatSession(
         message,
         history: past,
         open: { draft: sent, name: gameName() },
-        source: null,
+        source: sentBy?.source ?? null,
         retry,
       });
       if (!built.ok) return info(copy.failures[built.problem]);
@@ -449,7 +474,17 @@ export function createChatSession(
       if (signalled.aborted) return undefined;
       if (!response) return info(copy.unreachable, { again: message });
       if (response.status === "error")
-        return info(copy.failures[response.error], { again: message });
+        return info(copy.failures[response.error], {
+          again: message,
+          failure: {
+            error: response.error,
+            resetsAt: response.resetsAt,
+            route: sentBy,
+          },
+        });
+      if (response.source === "openrouter") answeredBy(response.model);
+      const cost = Number(response.cost);
+      if (cost > 0) turn.cost += cost;
       const read = readReply(response.reply, built.request.game);
       if (!read.ok) {
         if (retry) return info(copy.notUnderstood);
@@ -504,22 +539,31 @@ export function createChatSession(
   /** Takes one message and answers it. False while another is running. */
   async function run(
     message: string,
-    answer: (signalled: AbortSignal) => Promise<Entry | undefined>,
+    answer: (turn: Running) => Promise<Entry | undefined>,
+    sentBy: Route | null = null,
   ): Promise<boolean> {
     if (!message || running) return false;
-    const abort = new AbortController();
+    const abort: Running = Object.assign(new AbortController(), { cost: 0 });
     running = abort;
     add({ kind: "user", id: nextId++, text: message });
-    busy.set({ message, since: Date.now() });
+    busy.set({
+      message,
+      since: Date.now(),
+      source: sentBy?.source ?? null,
+      mayCost: sentBy?.source === "openrouter" && sentBy.free !== true,
+    });
     let late = false;
     const timer = setTimeout(() => {
       late = true;
       abort.abort();
     }, giveUpAfter);
     try {
-      const entry = await answer(abort.signal);
-      if (entry && !abort.signal.aborted) add(entry);
-      else if (late) add(info(copy.failures["timed-out"], { again: message }));
+      const entry = await answer(abort);
+      if (entry && !abort.signal.aborted) add(charged(entry, abort));
+      else if (late)
+        add(
+          charged(info(copy.failures["timed-out"], { again: message }), abort),
+        );
     } catch {
       add(info(copy.nothingChanged));
     } finally {
@@ -536,7 +580,16 @@ export function createChatSession(
   function send(text: string): Promise<boolean> {
     const message = text.trim();
     const past = history();
-    return run(message, (signalled) => ask(message, past, signalled));
+    const sentBy = route();
+    return run(message, (turn) => ask(message, past, turn, sentBy), sentBy);
+  }
+
+  /** The person gave the message up, for a reason that `text` says. */
+  function giveUp(text: string) {
+    if (!running) return;
+    const turn = running;
+    stop();
+    add(charged(info(text), turn));
   }
 
   function stop() {
@@ -560,9 +613,29 @@ export function createChatSession(
     busy,
     send,
     cancel() {
-      if (!running) return;
-      stop();
-      add(info(copy.cancelled));
+      giveUp(busy.get()?.mayCost ? copy.cancelledPaid : copy.cancelled);
+    },
+    /** The account disconnected OpenRouter, so nothing more is asked of it. */
+    disconnected() {
+      if (busy.get()?.source === "openrouter")
+        giveUp(copy.cancelledByDisconnect);
+    },
+    /** Something Studio says by itself. The model isn't told. */
+    tell(text: string) {
+      add(info(text));
+    },
+    /** What the source says this conversation cost so far, in US dollars. */
+    spent: () => entries.get().reduce((sum, { cost = 0 }) => sum + cost, 0),
+    /** How long the next message is, all told. Null when it can't be sent. */
+    characters(): number | null {
+      const built = buildRequest({
+        message: typicalMessage,
+        history: history(),
+        open: { draft: draft.revision.get().value, name: gameName() },
+        source: null,
+        retry: null,
+      });
+      return built.ok ? built.body.length : null;
     },
     /** The game closed: whatever is still on its way is ignored. */
     dispose: end,
@@ -577,7 +650,7 @@ export function createChatSession(
       const value = draft.revision.get().value;
       const { game, symbolIds } = describeGame(value, null);
       const target = game.targets ? rtpTarget(game.targets.rtp) : "target";
-      return run(`Rebalance to ${target}`, (signalled) =>
+      return run(`Rebalance to ${target}`, ({ signal: signalled }) =>
         fromGoals([{ goal: "rebalance" }], symbolIds, signalled, {
           summary: "Proposed, not applied: a rebalance.",
         }),

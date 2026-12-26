@@ -393,7 +393,7 @@ function CompactNote({
   );
 }
 
-function SendAgain({
+export function SendAgain({
   session,
   words,
 }: {
@@ -416,9 +416,11 @@ function SendAgain({
 function InfoCard({
   session,
   entry,
+  canSend = true,
 }: {
   session: ChatSession;
   entry: InfoEntry;
+  canSend?: boolean;
 }) {
   return (
     <div
@@ -432,7 +434,7 @@ function InfoCard({
       {entry.note && entry.note !== entry.text && (
         <p className="studio-chat-note">{entry.note}</p>
       )}
-      {entry.again && (
+      {entry.again && canSend && (
         <div className="studio-chat-actions">
           <SendAgain session={session} words={entry.again} />
         </div>
@@ -443,15 +445,22 @@ function InfoCard({
 
 export function ThreadEntry({
   entry,
+  canSend,
   ...props
-}: CardProps & { entry: Exclude<Entry, ProposalEntry> }): ReactNode {
+}: CardProps & {
+  entry: Exclude<Entry, ProposalEntry>;
+  /** False while the panel asks the person to connect. */
+  canSend: boolean;
+}): ReactNode {
   switch (entry.kind) {
     case "user":
       return <p className="studio-chat-user">{entry.text}</p>;
     case "note":
       return <NoteCard {...props} note={entry} />;
     default:
-      return <InfoCard session={props.session} entry={entry} />;
+      return (
+        <InfoCard session={props.session} entry={entry} canSend={canSend} />
+      );
   }
 }
 

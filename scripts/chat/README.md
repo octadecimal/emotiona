@@ -27,6 +27,10 @@ local previews. The service refuses to start with any of them when
 
 The recorded replies are in the service's `chat/recorded.json`.
 
+`node apps/emotiona/studio/e2e/openrouter-stand-in.ts 9000` starts a stand-in
+with a sign-in page, about 250 models and the recorded replies. A message such
+as `try: no credit` gets that failure; the file lists the others.
+
 ## Connect OpenRouter
 
 A local service can store OpenRouter keys once it has a secret to encrypt them
@@ -59,8 +63,9 @@ is deleted at [OpenRouter](https://openrouter.ai/keys).
 
 ## Ask through OpenRouter
 
-A message costs money unless a free model answers it. OpenRouter's keys page can
-lower the key's limit before the first one.
+A message costs money unless you choose a free model: the default one costs about
+a tenth of a cent a message. OpenRouter's keys page can lower the key's limit
+before the first one.
 
 ```sh
 node scripts/chat/send.ts --user root --models
@@ -71,8 +76,10 @@ node scripts/chat/send.ts --user root --source openrouter "make 5 cherries pay 1
 ```
 
 `--models` lists the models that can answer, newest first, with their prices.
-The default is the newest free one. `--model` and `--private` change the
-account's settings, which stay until they are changed again.
+The default is `openai/gpt-6.1-terra`, or the newest free one while that isn't in
+the list, and answers an account that never chose. A model chosen by its id stays
+chosen, and `--model default` forgets the choice. `--model` and `--private`
+change the account's settings, which stay until they are changed again.
 
 A reply prints its source, its model and what OpenRouter says it cost. A refusal
 prints one of the chat's

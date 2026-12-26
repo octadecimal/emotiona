@@ -37,7 +37,7 @@ CREATE TABLE openrouter_choices (
 #[derive(Debug, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct Choice {
-    /// OpenRouter's id, or null for the default free model.
+    /// OpenRouter's id, or null for the default one.
     #[serde(deserialize_with = "present")]
     pub(super) model: Option<String>,
     pub(super) private_only: bool,
@@ -121,7 +121,8 @@ impl Choice {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Offer<'a> {
-    /// The model that answers when none is chosen. Null when none is free.
+    /// The model that answers when none is chosen. Null when
+    /// neither the default model nor a free one can.
     default_model: Option<&'a str>,
     /// How many characters the service adds to each message, for an estimate of
     /// what one costs.
