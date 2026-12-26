@@ -2,29 +2,12 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { entry } from "./archive.test-support.ts";
 
 const math = join(import.meta.dirname, "../math");
 
 function readJson(path: string): unknown {
   return JSON.parse(readFileSync(join(math, path), "utf8"));
-}
-
-/** One file of the package, which is a ustar archive. */
-function entry(archive: Buffer, name: string): string {
-  const field = (from: number, length: number) =>
-    archive
-      .subarray(from, from + length)
-      .toString("utf8")
-      .split("\0", 1)[0] ?? "";
-  for (let header = 0; header + 512 <= archive.length;) {
-    const size = Number.parseInt(field(header + 124, 12), 8);
-    const body = header + 512;
-    if (field(header, 100) === name) {
-      return archive.subarray(body, body + size).toString("utf8");
-    }
-    header = body + Math.ceil(size / 512) * 512;
-  }
-  throw new Error(`the package has no ${name}`);
 }
 
 const archive = readFileSync(join(math, "pocket-lines.tar"));
