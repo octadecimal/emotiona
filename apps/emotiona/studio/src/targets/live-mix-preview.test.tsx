@@ -600,7 +600,7 @@ it("falls back to defaultRange in TargetInspector when selection is stale and re
   const user = userEvent.setup();
   const initial = decodeLinesDraft(orchardLines);
   const draft = createStudioDraft(initial, decodeLinesDraft, "base");
-  // Select an exact payout (0.2× in range 0) that does not exist in Low volatility (0.5×, 0.75×)
+  // Select an exact payout (0.2× in range 0) that does not exist in Low volatility (0.5×, 0.7×)
   draft.select(targetSelection({ range: 0, payout: 200_000n }));
 
   render(

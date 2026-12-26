@@ -100,6 +100,9 @@ function profileOptions({ mix, wager, naturalLimit }: CurrentTargets) {
   };
 }
 
+const payouts = ({ ranges }: LinesAllocationInput) =>
+  ranges.flatMap(({ exacts }) => exacts.map(({ payout }) => payout)).join();
+
 /**
  * The mix for a picked profile, or null when it is the one already in use.
  * Throws a RangeError, in words for the designer, when it can't be built.
@@ -112,16 +115,16 @@ export function profileMix(
   readonly rtp: AllocationFraction;
 } | null {
   const rtp = activeRtpForProfile(current.contribution);
+  const mix = buildVolatilityMix(profileId, rtp, profileOptions(current));
   if (
     current.activeProfile === profileId &&
     current.contribution !== null &&
-    sameValue(current.contribution, rtp)
+    sameValue(current.contribution, rtp) &&
+    // A game may still have the payouts the profile planned earlier.
+    payouts(current.mix) === payouts(mix)
   )
     return null;
-  return {
-    mix: buildVolatilityMix(profileId, rtp, profileOptions(current)),
-    rtp,
-  };
+  return { mix, rtp };
 }
 
 /**
@@ -136,12 +139,13 @@ export function rtpMix(
   let useCanonicalProfile = false;
   if (activeProfile !== null && contribution !== null) {
     try {
-      useCanonicalProfile = matchesCanonicalProfileMetadata(
-        mix,
-        buildVolatilityMix(
-          activeProfile,
-          contribution,
-          profileOptions(current),
+      useCanonicalProfile = [false, true].some((earlier) =>
+        matchesCanonicalProfileMetadata(
+          mix,
+          buildVolatilityMix(activeProfile, contribution, {
+            ...profileOptions(current),
+            earlier,
+          }),
         ),
       );
     } catch {
