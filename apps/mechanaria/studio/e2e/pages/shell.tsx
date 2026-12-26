@@ -1,6 +1,8 @@
-import { StrictMode } from "react";
+import { StrictMode, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Chip } from "@slotbench/ui/chip";
+import { settingAt } from "mechanaria-studio-editing/reading";
+import type { Studio } from "mechanaria-studio-editing/studio";
 import { useReadable } from "mechanaria-studio-parts/use-readable";
 import { Page } from "../../src/page.tsx";
 import type { View } from "../../src/view.ts";
@@ -31,6 +33,7 @@ const fixtureViews: readonly View[] = [
           <button type="button" onClick={() => move("bet-readout")}>
             Repair bet readout
           </button>
+          <SaveFixture studio={props.studio} />
           <button
             type="button"
             onClick={() =>
@@ -125,6 +128,60 @@ const fixtureViews: readonly View[] = [
   },
 ];
 
+function SaveFixture({ studio }: { readonly studio: Studio }) {
+  const { reading } = useReadable(studio.document);
+  const [draft, setDraft] = useState<string>();
+  const [error, setError] = useState("");
+  const at = { link: "frontend/children/reelSet", name: "stagger" };
+  const stagger = settingAt(reading.top, at)?.value;
+  if (typeof stagger !== "number") return null;
+  const apply = () => {
+    if (draft === undefined) return;
+    if (!draft.trim() || !Number.isFinite(Number(draft))) {
+      setError("Enter a number.");
+      return;
+    }
+    const problems = studio.document.run({
+      command: "set-setting",
+      at,
+      value: Number(draft),
+    });
+    setError(problems.map(({ message }) => message).join(" "));
+    if (!problems.length) setDraft(undefined);
+  };
+  return (
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        apply();
+      }}
+    >
+      <label>
+        Reel stagger
+        <input
+          value={draft ?? String(stagger)}
+          onChange={(event) => {
+            const entered = event.currentTarget.value;
+            setDraft(entered === String(stagger) ? undefined : entered);
+            setError("");
+          }}
+          onBlur={apply}
+          onKeyDown={(event) => {
+            if (
+              draft !== undefined &&
+              (event.ctrlKey || event.metaKey) &&
+              event.key.toLowerCase() === "z"
+            ) {
+              event.stopPropagation();
+            }
+          }}
+        />
+      </label>
+      {error && <span>{error}</span>}
+      <button type="submit">Apply stagger</button>
+    </form>
+  );
+}
 const root = document.querySelector("#root");
 if (!root) throw new Error("The test page has no root.");
 createRoot(root).render(

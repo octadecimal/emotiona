@@ -75,6 +75,7 @@ export interface DocumentState {
   readonly game: Game;
   readonly reading: Reading;
   readonly file: "saved" | "unsaved" | "saving" | "changed-on-disk" | "failed";
+  readonly reloading?: true;
   /** Why saving or reloading failed. */
   readonly message?: string;
   readonly canUndo: boolean;

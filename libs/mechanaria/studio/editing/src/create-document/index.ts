@@ -36,7 +36,6 @@ export interface DocumentParts {
 interface Failure {
   readonly file: "changed-on-disk" | "failed";
   readonly message: string;
-  readonly of: "save" | "reload";
 }
 
 /** What the document holds now. */
@@ -84,6 +83,7 @@ export function createDocument({
       ? "saving"
       : (failure?.file ?? (current.text === savedText ? "saved" : "unsaved")),
     ...(failure && !saving && { message: failure.message }),
+    ...(running?.reloads && { reloading: true as const }),
     canUndo: done.length > 0,
     canRedo: undone.length > 0,
   });
@@ -101,32 +101,26 @@ export function createDocument({
    * What went wrong with a save or a reload. That the file changed on disk stays known
    * until it is loaded or saved.
    */
-  const fail = (message: string, of: Failure["of"]) => {
+  const fail = (message: string, of: "save" | "reload") => {
     failure =
       failure?.file === "changed-on-disk"
         ? {
             file: "changed-on-disk",
             message: `The file changed on disk. ${message}`,
-            of,
           }
-        : { file: "failed", message, of };
-    forgetFailedSave();
+        : { file: "failed", message };
+    if (of === "save") forgetFailureOnSavedText();
   };
 
-  /** A save that failed no longer matters when nothing is left to save. */
-  const forgetFailedSave = () => {
-    if (
-      failure?.of === "save" &&
-      failure.file === "failed" &&
-      current.text === savedText
-    ) {
+  const forgetFailureOnSavedText = () => {
+    if (failure?.file === "failed" && current.text === savedText) {
       failure = undefined;
     }
   };
 
   const become = (next: Current) => {
     current = next;
-    forgetFailedSave();
+    forgetFailureOnSavedText();
   };
 
   /** Makes changes that were made before in the other direction. */
@@ -242,7 +236,7 @@ export function createDocument({
             failure = undefined;
           } else if (result.why === "changed-on-disk") {
             const { why, message } = result;
-            failure = { file: why, message, of: "save" };
+            failure = { file: why, message };
           } else {
             fail(result.message, "save");
           }
@@ -303,7 +297,22 @@ export function createDocument({
       if (running?.reloads) return running.done;
       // A save that runs goes first, so that its answer is not taken for the new file's.
       const before = running?.done ?? Promise.resolve();
-      return start(true, before.then(load));
+      const requested = current.game;
+      const finished = start(
+        true,
+        before.then(load).then((settle) => () => {
+          if (current.game !== requested && current.text !== savedText) {
+            fail(
+              "The document changed while the file was loading. You can load it again.",
+              "reload",
+            );
+          } else {
+            settle();
+          }
+        }),
+      );
+      publish();
+      return finished;
     },
   };
 }
