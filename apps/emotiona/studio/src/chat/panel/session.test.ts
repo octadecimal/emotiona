@@ -52,7 +52,10 @@ function held() {
   let aborted = false;
   vi.stubGlobal(
     "fetch",
-    vi.fn((_: string, init: RequestInit) => {
+    vi.fn((path: string, init: RequestInit) => {
+      // Only the chat waits; Studio's own checks fail at once.
+      if (path !== "/api/studio/chat")
+        return Promise.resolve(new Response(null, { status: 500 }));
       init.signal?.addEventListener("abort", () => {
         aborted = true;
       });
@@ -159,8 +162,9 @@ describe("an edit that fails the check", () => {
     session.apply(card.id);
     expect(cherry(draft.revision.get().value).amount).toBe("10");
     expect(last(session.entries.get())).toMatchObject({
-      kind: "note",
+      kind: "proposal",
       id: card.id,
+      status: "applied",
     });
   });
 
@@ -173,8 +177,8 @@ describe("an edit that fails the check", () => {
 
     expect(draft.history.get().position).toBe(0);
     expect(last(session.entries.get())).toMatchObject({
-      kind: "info",
-      text: "Discarded. Nothing changed.",
+      kind: "proposal",
+      status: "discarded",
     });
   });
 

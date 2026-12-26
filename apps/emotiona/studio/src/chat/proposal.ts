@@ -17,6 +17,7 @@ import {
   overrideSection,
   resolveModeDraft,
 } from "../model/mode-overrides";
+import { readPayCell } from "../model/paytable-model";
 import {
   VOLATILITY_PROFILES,
   detectVolatilityProfile,
@@ -55,7 +56,10 @@ export interface AwardDifference {
   readonly symbol: string;
   readonly count: number;
   readonly modeId: string;
-  /** Null when there is no award. */
+  /**
+   * Null when there is no award. Equal to after when the change only locks the
+   * award.
+   */
   readonly before: string | null;
   readonly after: string | null;
 }
@@ -87,7 +91,10 @@ export interface Proposal {
   readonly targetsChanged: boolean;
   /** For new targets only. */
   readonly feasibility: FeasibilityReport | null;
+  /** Why a rebalance may fall short. */
   readonly warnings: readonly string[];
+  /** What the panels ask about before they apply such a change. */
+  readonly payoutWarnings: readonly string[];
 }
 
 export type ProposalOutcome =
@@ -266,20 +273,26 @@ function awardDifferences(
       .filter((id) => after.modeOverrides?.[id]?.paytable !== undefined),
   ];
   return modes.flatMap((modeId) => {
+    const wasIn = resolveModeDraft(before, modeId).draft;
+    const isIn = resolveModeDraft(after, modeId).draft;
     const pays = (draft: LinesDraft) =>
       new Map(
-        resolveModeDraft(draft, modeId).draft.awards.map((award) => [
+        draft.awards.map((award) => [
           JSON.stringify([award.symbolId, award.count]),
           award,
         ]),
       );
-    const was = pays(before);
-    const is = pays(after);
+    const was = pays(wasIn);
+    const is = pays(isIn);
     return [...new Set([...was.keys(), ...is.keys()])].flatMap((key) => {
       const old = was.get(key);
       const made = is.get(key);
       const cell = made ?? old;
-      if (!cell || old?.multiplier === made?.multiplier) return [];
+      if (!cell) return [];
+      const locks =
+        readPayCell(isIn, cell).policy === "Locked" &&
+        readPayCell(wasIn, cell).policy !== "Locked";
+      if (old?.multiplier === made?.multiplier && !locks) return [];
       return [
         {
           symbolId: cell.symbolId,
@@ -496,7 +509,8 @@ async function plan(
     gameChanged,
     targetsChanged,
     feasibility: check?.report ?? null,
-    warnings: [...warnings, ...(await applyPayoutWarnings(candidate, signal))],
+    warnings,
+    payoutWarnings: await applyPayoutWarnings(candidate, signal),
   };
 }
 

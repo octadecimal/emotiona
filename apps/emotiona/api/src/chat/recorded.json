@@ -28,7 +28,11 @@
           "kind": "choice",
           "say": [{ "kind": "words", "words": "Which did you mean?" }],
           "choices": [
-            { "edits": [{ "symbol": "s1", "count": 5, "award": "12", "mode": null }] },
+            {
+              "edits": [
+                { "symbol": "s1", "count": 5, "award": "12", "mode": null }
+              ]
+            },
             {
               "edits": [
                 { "symbol": "s1", "count": 3, "award": "1.1", "mode": null },
@@ -46,6 +50,32 @@
           "kind": "cant",
           "say": [{ "kind": "words", "words": "Studio has no sticky wilds." }],
           "reason": "unsupported"
+        }
+      }
+    },
+    {
+      "message": "bring it back to 96% and make it more volatile",
+      "reply": {
+        "reply": {
+          "kind": "goals",
+          "say": [],
+          "goals": [
+            { "goal": "rtp", "rtp": "96" },
+            { "goal": "volatility", "volatility": "more" }
+          ]
+        }
+      }
+    },
+    {
+      "message": "target 94% RTP with medium volatility",
+      "reply": {
+        "reply": {
+          "kind": "goals",
+          "say": [],
+          "goals": [
+            { "goal": "volatility", "volatility": "medium" },
+            { "goal": "rtp", "rtp": "94" }
+          ]
         }
       }
     },
