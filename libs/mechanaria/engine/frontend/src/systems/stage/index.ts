@@ -24,6 +24,8 @@ export interface StageOptions {
   readonly scenes: Readonly<Record<string, Scene>>;
   /** The scenes that are on stage from the start, front first. */
   readonly onStage: readonly string[];
+  /** Called after the stage renders, including on resize and context restoration. */
+  readonly afterDraw?: () => void;
 }
 
 export interface PageStage extends StageRun {
@@ -77,7 +79,7 @@ export async function createStage(options: StageOptions): Promise<PageStage> {
 
 /** Adds how to let go of each thing to `taken`, as soon as it has the thing. */
 async function openStage(
-  { canvas, clock, assets, scenes, onStage }: StageOptions,
+  { canvas, clock, assets, scenes, onStage, afterDraw }: StageOptions,
   taken: (() => void)[],
 ): Promise<Omit<PageStage, "stop">> {
   const { textures, close } = await loadTextures(Object.values(scenes), assets);
@@ -99,7 +101,9 @@ async function openStage(
   let waiting = false;
   const draw = () => {
     waiting = false;
-    if (!stopped) renderer.render(root);
+    if (stopped) return;
+    renderer.render(root);
+    afterDraw?.();
   };
   // Draws once for everything that changes together, before the page is shown.
   const changed = () => {

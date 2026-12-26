@@ -63,10 +63,16 @@ export function createPreview(options: PreviewOptions): PagePreview {
       scenes,
       onAppear(canvas, stage) {
         const unmark = marks.show(stage);
-        const unpoint = pointing.show(canvas, stage);
-        return () => {
-          unpoint();
-          unmark();
+        const pointer = pointing.show(canvas, stage);
+        return {
+          refresh() {
+            marks.refresh();
+            pointer.refresh();
+          },
+          stop() {
+            pointer.stop();
+            unmark();
+          },
         };
       },
       load: () => {

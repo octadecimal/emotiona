@@ -276,11 +276,12 @@ The function `openStudio` in `editing` takes the storage, the scenes, the rounds
 - **Pressing the preview** selects the element in front under the pointer. The artwork, glow and shadow inside a prop count as the prop. Pressing the same place again selects the next element behind it. This matters for Pocket Lines, where a clear element lies over the reels.
 - **A change while a round plays** stops it at that step.
 
-Two small additions to `libs/mechanaria/engine/frontend` are part of Slices 3a and 3b. Neither changes what the client gets. Slice 3 adds the stage's `draw()`, which draws at once and says why when that fails, so the preview can check a new picture in the same step that shows it.
+Slices 3a and 3b add the following capabilities to `libs/mechanaria/engine/frontend` for the preview. Slice 3 adds the stage's `draw()`, which draws at once and says why when that fails, so the preview can check a new picture in the same step that shows it.
 
 | Addition | Why |
 | --- | --- |
 | The stage gives an element's four corners on the canvas, or nothing while it is hidden or off stage | The stage can say whether a point is on an element, but not where to draw an outline around one that is nested, moved or turned |
+| `createStage` accepts an optional `afterDraw` callback | The preview refreshes its outlines and what is under the resting pointer when the stage draws, including after a resize or restored graphics context |
 | `createAudio` can take an output that the caller owns: an audio node to play into, and decoded sounds, which a new exported function makes. It then waits for no press, and never starts, pauses or closes the audio context | It makes its own context today, on the first press after each start. Each change in the studio would silence the preview until the next press, decode every sound again and report each missing file again. With its own node, the preview turns the volume to zero while no round plays |
 
 ### Opening and saving

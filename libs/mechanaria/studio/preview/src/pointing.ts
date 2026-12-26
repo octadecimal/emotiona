@@ -68,10 +68,10 @@ export function pointingIn(scenes: Readonly<Record<string, Scene>>) {
 
       canvas.addEventListener(
         "pointermove",
-        (event) => {
-          if (!event.isPrimary) return;
-          pointer = event;
-          hover(at(event, all));
+        ({ isPrimary, clientX, clientY }) => {
+          if (!isPrimary) return;
+          pointer = { clientX, clientY };
+          hover(at(pointer, all));
         },
         options,
       );
@@ -80,7 +80,7 @@ export function pointingIn(scenes: Readonly<Record<string, Scene>>) {
         (event) => {
           if (!event.isPrimary) return;
           pointer = undefined;
-          reset();
+          if (event.pointerType !== "touch") reset();
           hover(undefined);
         },
         options,
@@ -97,7 +97,7 @@ export function pointingIn(scenes: Readonly<Record<string, Scene>>) {
             ) > 4
           )
             reset();
-          lastPress ??= event;
+          lastPress ??= { clientX: event.clientX, clientY: event.clientY };
 
           let next = at(
             event,
@@ -116,19 +116,26 @@ export function pointingIn(scenes: Readonly<Record<string, Scene>>) {
         options,
       );
 
-      // The pointer can stay still while a different canvas takes its place.
-      queueMicrotask(() => {
-        if (active !== events || !pointer) return;
-        const { clientX, clientY } = pointer;
-        hover(
-          canvas.ownerDocument.elementFromPoint(clientX, clientY) === canvas
-            ? at(pointer, all)
-            : undefined,
-        );
-      });
-      return () => {
-        events.abort();
-        if (active === events) active = undefined;
+      // Notify outside the stage draw or build swap. A listener can change the preview.
+      const refresh = () => {
+        if (!pointer) return;
+        queueMicrotask(() => {
+          if (active !== events || !pointer) return;
+          const { clientX, clientY } = pointer;
+          hover(
+            canvas.ownerDocument.elementFromPoint(clientX, clientY) === canvas
+              ? at(pointer, all)
+              : undefined,
+          );
+        });
+      };
+      refresh();
+      return {
+        refresh,
+        stop() {
+          events.abort();
+          if (active === events) active = undefined;
+        },
       };
     },
     stop() {

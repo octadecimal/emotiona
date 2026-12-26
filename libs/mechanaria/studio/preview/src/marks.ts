@@ -28,22 +28,14 @@ export function marksIn(place: HTMLElement) {
   place.append(layer);
   let stage: PageStage | undefined;
   let marks: ReturnType<typeof makeMark>[] = [];
-  let frame: number | undefined;
   let stopped = false;
 
   const refresh = () => {
-    if (frame !== undefined) cancelAnimationFrame(frame);
     for (const mark of marks) mark.place(stage?.corners(mark.element));
-    frame =
-      stage && marks.length
-        ? requestAnimationFrame(() => {
-            frame = undefined;
-            refresh();
-          })
-        : undefined;
   };
 
   return {
+    refresh,
     show(shown: PageStage) {
       stage = shown;
       refresh();
@@ -78,9 +70,10 @@ function makeMark(layer: HTMLElement, { element, look, label }: Mark) {
   outline.style.zIndex = look === "selected" || look === "over" ? "6" : "5";
   layer.append(outline);
 
-  const tag = label === undefined ? undefined : document.createElement("span");
-  if (tag) {
-    tag.textContent = label ?? "";
+  let tag: HTMLSpanElement | undefined;
+  if (label) {
+    tag = document.createElement("span");
+    tag.textContent = label;
     tag.style.cssText = `position:absolute;top:-2.3cqw;left:0;z-index:7;font:550 1.25cqw/1.9cqw ${font};padding:0 .6cqw;border-radius:.4cqw;background:${action};color:${ink};white-space:nowrap`;
     layer.append(tag);
   }
@@ -111,7 +104,11 @@ function makeMark(layer: HTMLElement, { element, look, label }: Mark) {
       outline.style.width = `${width}px`;
       outline.style.height = `${height}px`;
       outline.style.transform = `matrix(${across.x / width},${across.y / width},${down.x / height},${down.y / height},${origin.x},${origin.y})`;
-      if (tag) tag.style.transform = `translate(${origin.x}px,${origin.y}px)`;
+      if (tag) {
+        const left = Math.min(...corners.map(({ x }) => x));
+        const top = Math.min(...corners.map(({ y }) => y));
+        tag.style.transform = `translate(${left}px,${top}px)`;
+      }
     },
   };
 }

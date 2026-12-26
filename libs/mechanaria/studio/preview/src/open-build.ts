@@ -41,7 +41,7 @@ export interface BuildParts {
   readonly onAppear?: (
     canvas: HTMLCanvasElement,
     stage: PageStage,
-  ) => () => void;
+  ) => { refresh: () => void; stop: () => void };
 }
 
 /** Builds games with the real engine, each on a canvas of its own in `place`. */
@@ -53,6 +53,7 @@ export function buildsIn({
   onAppear,
 }: BuildParts): OpenBuild {
   return async (game, round, changed) => {
+    let tools: ReturnType<NonNullable<BuildParts["onAppear"]>> | undefined;
     const taken: (() => void)[] = [];
     // The last first, as each may need those before it.
     const stop = () => endAll(taken.splice(0).toReversed());
@@ -77,6 +78,7 @@ export function buildsIn({
         assets: files,
         scenes,
         onStage: game.stage,
+        afterDraw: () => tools?.refresh(),
       });
       taken.push(stage.stop);
       // Silent. The preview's sound comes with Slice 3b.
@@ -147,8 +149,14 @@ export function buildsIn({
         walkOn: () => engine.walkOn(),
         appear() {
           stage.draw();
-          if (onAppear) taken.push(onAppear(canvas, stage));
           canvas.style.removeProperty("visibility");
+          if (onAppear) {
+            tools = onAppear(canvas, stage);
+            taken.push(() => {
+              tools?.stop();
+              tools = undefined;
+            });
+          }
         },
         stop,
       };
