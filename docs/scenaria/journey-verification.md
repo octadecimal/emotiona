@@ -1404,6 +1404,24 @@ letters shuffled for each concept, with both seeds, spinning and with layers
 hidden. Refused and stopped runs are shown as such, and so is every scene that
 kept its frame in the background.
 
+#### Assembly follow-up · 26 December 2026
+
+A visual audit with the reels hidden found frame remnants or a frame-shaped
+replacement on 11 of 18 Combined screens and 6 of 8 One pass screens with a
+separated frame, both before and after the assembly fixes. In Combined, five
+screens had missing coverage or remnants at the reel mask edge. On the other
+six, the main defect was already in the raw fill, split evenly between the
+frame-removal edit and the layer-splitting model. One pass had three of each:
+coverage or mask-edge faults and faults in the raw model fill. Every counted
+fault was visible in the saved baseline.
+
+Widening the outline reduced some of the largest rail scraps but changed
+assembled pixels at rest. Growing only outside the reel mask preserved the
+picture at rest, but could move scenery with the frame. Bridging short gaps
+also preserved the picture at rest and still introduced visible seams when
+layers moved. The assembly kept the existing outlines. This audit used only
+the saved jobs and precedes the blind matched check.
+
 ### Engineering delivery and remaining acceptance
 
 The engineering delivery covers the packaged worker, deterministic browser
