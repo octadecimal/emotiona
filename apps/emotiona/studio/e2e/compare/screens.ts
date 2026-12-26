@@ -166,6 +166,7 @@ async function openWagerSettings(page: Page) {
     .getByRole("region", { name: "Wager modes" })
     .getByRole("switch", { name: "Buy Free Spins", exact: true })
     .check();
+  await page.getByRole("group", { name: "Active wager mode" }).getByRole("button", { name: /^Buy Free Spins ·/u }).click();
   await openStage(page, "Optimize");
   if (isPhoneViewport(page)) {
     await page.locator('[data-tour="optimize-priorities-trigger"]').click();
@@ -365,6 +366,18 @@ export const screens: readonly Screen[] = [
         .getByRole("button", { name: "Sweep", exact: true })
         .click();
     },
+    shows: (page) => page.getByRole("button", { name: /^Reproduce /u }),
+  },
+  {
+    name: "analyze-sweep-configuration",
+    as: "member",
+    path: "/",
+    open: async (page) => {
+      await section("Analysis", "Parameter sweep")(page);
+      await page.getByLabel("Parameter", { exact: true }).selectOption({ label: "Reel 1 · Cherry stops" });
+      await openUtilityPanel(page, "Inspector");
+      await utilityPanel(page, "Parameter Sweep").getByRole("button", { name: "Sweep", exact: true }).click();
+    },
     shows: (page) => button(page, "Back to comparison"),
   },
   ...(["Differences", "Provenance"] as const).map((tab): Screen => ({
@@ -381,12 +394,9 @@ export const screens: readonly Screen[] = [
     open: async (page) => {
       await section("Analysis", "Symbols & lines")(page);
       if (tab === "Event") {
-        const payout = page.getByLabel("Breakdown payout");
-        await expect(payout.locator("option").nth(1)).toBeAttached();
-        await payout.selectOption({ index: 1 });
-        const events = page.getByRole("button", {
-          name: /Inspect award event/u,
-        });
+        await page.locator(".breakdown-symbol-rows button.breakdown-row").first().click();
+        await page.getByRole("button", { name: /Inspect award event/u }).first().click();
+      });
         await page
           .locator(".breakdown-stack")
           .getByRole("button", { name: /^Cherry\b/u })
@@ -732,6 +742,12 @@ export const screens: readonly Screen[] = [
     shows: (page) => page.getByText("The username or password is incorrect."),
   },
   {
+    name: "sign-in-expired",
+    as: "nobody",
+    path: "/sign-in?expired=1",
+    shows: (page) => page.getByRole("status").filter({ hasText: "Your session ended." }),
+  },
+  {
     name: "verifier",
     as: "nobody",
     path: "/verify",
@@ -781,3 +797,4 @@ export const shotsOf = (list: readonly Screen[]) =>
       entry,
     })),
   );
+

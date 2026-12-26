@@ -151,6 +151,11 @@ describe("connect.html production build isolation", () => {
       "styles.css",
     ]);
     expect(chunks.flatMap(({ dynamicImports }) => dynamicImports)).toEqual([]);
+    expect(
+      chunks
+        .flatMap(({ moduleIds }) => moduleIds)
+        .filter((id) => id.includes("@radix-ui")),
+    ).toEqual([]);
   });
 });
 
