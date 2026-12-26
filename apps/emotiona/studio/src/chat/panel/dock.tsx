@@ -3,17 +3,21 @@
 
 import * as Dialog from "@radix-ui/react-dialog";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { FormEvent, KeyboardEvent, RefObject } from "react";
+import type { FormEvent, KeyboardEvent } from "react";
 import { useStudioValue } from "../../model/draft";
 import { useDismissable } from "../../stage-kit/dismissal";
 import type { StudioDraft } from "../../model/draft";
 import type { LinesDraft } from "../../model/lines-draft";
 import type { ChatState } from "../contract";
+import { createChatAccount } from "./account";
+import type { ChatAccount } from "./account";
 import { WaitingLine } from "./cards";
 import type { CardActions } from "./cards";
-import { sourceNames } from "./copy";
+import { ConnectPanel, useNeedsConnection } from "./connect-panel";
+import { connectedNote, limitPlaceholder } from "./copy";
 import { setUntilTarget } from "./optimize";
 import { InBar, InThread } from "./entries";
+import { focusIsHere, useFocusRequest } from "./focus";
 import {
   ChatIcon,
   CloseIcon,
@@ -22,10 +26,13 @@ import {
   SendIcon,
   UpIcon,
 } from "./icons";
+import { ModelList } from "./model-list";
 import { createChatSession } from "./session";
 import type { ChatSession, Entry } from "./session";
-import type { ChatSurface, FocusTarget } from "./surface";
+import { SourceBadge } from "./source-menu";
+import type { ChatSurface } from "./surface";
 import "./chat.css";
+import "./openrouter.css";
 
 const placeholder = "Ask about or change this game";
 
@@ -39,8 +46,6 @@ export interface ChatDockProps {
   readonly showPreview?: CardActions["showPreview"];
 }
 
-const chatParts = ".studio-chat-bar, .studio-chat-phone, .studio-chat-sheet";
-
 /**
  * Opens the conversation for a card that waits. The controls that were focused
  * may go with the old form, so focus moves to the field if it was in the chat
@@ -48,25 +53,49 @@ const chatParts = ".studio-chat-bar, .studio-chat-phone, .studio-chat-sheet";
  * keeps the workspace too: the sheet would take both.
  */
 function openForCard(surface: ChatSurface, phone: boolean) {
-  const focused = document.activeElement;
-  const here =
-    !focused ||
-    focused === document.body ||
-    focused.closest(chatParts) !== null;
+  const here = focusIsHere();
   if (!here && phone) return;
   surface.expanded.set(true);
   if (here) surface.focusOn("input");
 }
 
+/** The account's sources, which last as long as the surface. */
+function accountFor(surface: ChatSurface, sources: ChatState["sources"]) {
+  if (surface.account) return surface.account;
+  const account = createChatAccount(sources);
+  account.events.connected = () => {
+    surface.session?.tell(
+      connectedNote(account.isFree(), account.route().model !== null),
+    );
+    surface.expanded.set(true);
+    if (surface.open.get() && focusIsHere()) surface.focusOn("input");
+  };
+  account.events.disconnected = () => surface.session?.disconnected();
+  surface.account = account;
+  return account;
+}
+
 /** The draft's conversation, which lasts as long as the surface. */
-function sessionFor(surface: ChatSurface, draft: StudioDraft<LinesDraft>) {
+function sessionFor(
+  surface: ChatSurface,
+  draft: StudioDraft<LinesDraft>,
+  account: ChatAccount,
+) {
   if (surface.session?.draft === draft) return surface.session;
   surface.session?.dispose();
-  const session = createChatSession(draft, () => surface.name);
+  const session = createChatSession(
+    draft,
+    () => surface.name,
+    account.route,
+    account.answeredBy,
+  );
   let seen = 0;
   // A card that waits for Apply opens the conversation, so it can be read.
   session.entries.subscribe(() => {
     const last = session.entries.get().at(-1);
+    // The key went without Studio's doing, so the chat asks to connect.
+    if (last?.kind === "info" && last.failure?.error === "not-connected")
+      void account.refresh();
     if (
       last?.kind === "proposal" &&
       last.status === "waiting" &&
@@ -83,26 +112,27 @@ function sessionFor(surface: ChatSurface, draft: StudioDraft<LinesDraft>) {
   return session;
 }
 
-/** Focuses the control when the surface asks for it. */
-function useFocusRequest(
-  surface: ChatSurface,
-  target: FocusTarget,
-  ref: RefObject<HTMLElement | null>,
-) {
-  const request = useStudioValue(surface.focus);
-  useLayoutEffect(() => {
-    if (request.to !== target || request.n === surface.focused) return;
-    ref.current?.focus({ preventScroll: true });
-    if (document.activeElement === ref.current) surface.focused = request.n;
-  }, [ref, request, surface, target]);
-}
-
 interface InputProps {
   readonly surface: ChatSurface;
   readonly session: ChatSession;
+  readonly account: ChatAccount;
 }
 
-function useMessage({ surface, session }: InputProps) {
+/** What the empty field says: that the free model is used up, or what to do. */
+function usePlaceholder({ session, account }: InputProps) {
+  const last = useStudioValue(session.entries).at(-1);
+  useStudioValue(account.settings);
+  useStudioValue(account.offer);
+  useStudioValue(account.picked);
+  const failure = last?.kind === "info" ? last.failure : undefined;
+  return failure?.error === "daily-limit" &&
+    account.source() === "openrouter" &&
+    account.isFree()
+    ? limitPlaceholder(failure.resetsAt)
+    : placeholder;
+}
+
+function useMessage({ surface, session }: Omit<InputProps, "account">) {
   const text = useStudioValue(surface.text);
   const waiting = useStudioValue(session.busy) !== null;
   return {
@@ -131,30 +161,20 @@ function SendButton({ waiting }: { waiting: boolean }) {
   );
 }
 
-function SourceBadge({ sources }: { sources: ChatState["sources"] }) {
-  const [first] = sources;
-  return first ? (
-    <span className="studio-chat-src">
-      <span className="ui-dot" aria-hidden="true" />
-      <span>{sourceNames[first.source]}</span>
-    </span>
-  ) : null;
-}
-
 function InputRow({
   surface,
   session,
+  account,
   phone,
-  sources,
   expanded,
 }: InputProps & {
   phone: boolean;
-  sources: ChatState["sources"];
   expanded: boolean;
 }) {
   const input = useRef<HTMLInputElement>(null);
   useFocusRequest(surface, "input", input);
   const { text, waiting, setText, submit } = useMessage({ surface, session });
+  const hint = usePlaceholder({ surface, session, account });
   return (
     <form className="studio-chat-row" onSubmit={submit}>
       {phone ? (
@@ -178,12 +198,14 @@ function InputRow({
         aria-label="Ask Studio"
         aria-keyshortcuts="/"
         maxLength={4000}
-        placeholder={placeholder}
+        placeholder={hint}
         value={text}
         onChange={(event) => setText(event.currentTarget.value)}
       />
       <SendButton waiting={waiting} />
-      {!phone && !expanded && <SourceBadge sources={sources} />}
+      {!phone && !expanded && (
+        <SourceBadge account={account} session={session} />
+      )}
       {phone ? (
         <button
           type="button"
@@ -208,10 +230,11 @@ function InputRow({
 }
 
 /** The phone sheet's taller field: Enter sends, Shift and Enter adds a line. */
-function Composer({ surface, session }: InputProps) {
+function Composer({ surface, session, account }: InputProps) {
   const input = useRef<HTMLTextAreaElement>(null);
   useFocusRequest(surface, "input", input);
   const { text, waiting, setText, submit } = useMessage({ surface, session });
+  const hint = usePlaceholder({ surface, session, account });
   function keyDown(event: KeyboardEvent) {
     if (
       event.key !== "Enter" ||
@@ -229,7 +252,7 @@ function Composer({ surface, session }: InputProps) {
         rows={1}
         aria-label="Message Studio"
         maxLength={4000}
-        placeholder={placeholder}
+        placeholder={hint}
         value={text}
         onChange={(event) => setText(event.currentTarget.value)}
         onKeyDown={keyDown}
@@ -242,16 +265,17 @@ function Composer({ surface, session }: InputProps) {
 function Head({
   surface,
   session,
-  sources,
+  account,
   talked,
-}: InputProps & { sources: ChatState["sources"]; talked: boolean }) {
+  connecting,
+}: InputProps & { talked: boolean; connecting: boolean }) {
   const collapse = useRef<HTMLButtonElement>(null);
   useFocusRequest(surface, "collapse", collapse);
   return (
     <div className="studio-chat-head">
       <span>Ask Studio</span>
-      <SourceBadge sources={sources} />
-      {talked && (
+      <SourceBadge account={account} session={session} />
+      {talked && !connecting && (
         <button
           type="button"
           className="button studio-chat-sm"
@@ -264,20 +288,31 @@ function Head({
           New chat
         </button>
       )}
-      <button
-        ref={collapse}
-        type="button"
-        className="button studio-chat-sm"
-        onClick={() => surface.collapse()}
-      >
-        <DownIcon />
-        Collapse
-      </button>
+      {connecting ? (
+        <button
+          type="button"
+          className="button button-icon studio-chat-sm"
+          aria-label="Close Ask Studio"
+          onClick={() => surface.close()}
+        >
+          <CloseIcon />
+        </button>
+      ) : (
+        <button
+          ref={collapse}
+          type="button"
+          className="button studio-chat-sm"
+          onClick={() => surface.collapse()}
+        >
+          <DownIcon />
+          Collapse
+        </button>
+      )}
     </div>
   );
 }
 
-/** Keeps the newest reply in view. */
+/** Keeps the newest reply, or what follows it, in view. */
 function useFollow(entries: readonly Entry[], waiting: boolean) {
   const log = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -287,15 +322,18 @@ function useFollow(entries: readonly Entry[], waiting: boolean) {
 }
 
 function Thread({
+  surface,
   session,
+  account,
   actions,
-}: {
-  session: ChatSession;
+  connecting,
+}: InputProps & {
   actions: CardActions;
+  connecting: boolean;
 }) {
   const entries = useStudioValue(session.entries);
   const waiting = useStudioValue(session.busy) !== null;
-  const log = useFollow(entries, waiting);
+  const log = useFollow(entries, waiting || connecting);
   return (
     <div
       ref={log}
@@ -303,7 +341,7 @@ function Thread({
       role="log"
       aria-label="Conversation"
     >
-      {entries.length === 0 && (
+      {entries.length === 0 && !connecting && (
         <div className="studio-chat-empty">
           <span aria-hidden="true">
             <ChatIcon size={20} />
@@ -320,10 +358,12 @@ function Thread({
           key={entry.id}
           entry={entry}
           session={session}
+          account={account}
           actions={actions}
         />
       ))}
       <WaitingLine session={session} />
+      {connecting && <ConnectPanel account={account} surface={surface} />}
     </div>
   );
 }
@@ -332,6 +372,7 @@ function Thread({
 function Latest({
   surface,
   session,
+  account,
   actions,
 }: InputProps & { actions: CardActions }) {
   const entries = useStudioValue(session.entries);
@@ -366,6 +407,7 @@ function Latest({
           key={entry.id}
           entry={entry}
           session={session}
+          account={account}
           actions={actions}
         />
       ))}
@@ -383,19 +425,29 @@ export default function ChatDock({
   openOptimize,
   showPreview,
 }: ChatDockProps) {
-  const [session] = useState(() => sessionFor(surface, draft));
+  const [account] = useState(() => accountFor(surface, sources));
+  const [session] = useState(() => sessionFor(surface, draft, account));
   const open = useStudioValue(surface.open);
-  const expanded = useStudioValue(surface.expanded);
+  const connecting = useNeedsConnection(account);
+  const chosen = useStudioValue(account.choosing);
+  const choosing = connecting ? null : chosen;
+  // Both take the expanded form, and give the bar back when they are done.
+  const expanded =
+    useStudioValue(surface.expanded) || connecting || choosing !== null;
   const talked = useStudioValue(session.entries).length > 0;
   const pending = useStudioValue(draft.pending);
   // Escape in the bar steps back one form at a time.
   useEffect(() => {
-    if (!open) surface.expanded.set(false);
-  }, [open, surface]);
+    if (open) return;
+    surface.expanded.set(false);
+    account.choosing.set(null);
+  }, [account, open, surface]);
   // Back and Forward close the sheet, which covers the draft.
-  const sheetShown = useDismissable(phone && open && expanded, () =>
-    surface.expanded.set(false),
-  );
+  const sheetShown = useDismissable(phone && open && expanded, () => {
+    if (connecting) surface.close();
+    account.choosing.set(null);
+    surface.expanded.set(false);
+  });
   if (!open) return null;
 
   const actions: CardActions = {
@@ -428,32 +480,64 @@ export default function ChatDock({
       },
     }),
   };
+  /** One step back: from the list to the conversation, then to the bar. */
+  function back() {
+    if (choosing) {
+      account.choosing.set(null);
+      surface.focusOn("input");
+    } else if (surface.expanded.get() && !connecting) surface.collapse();
+    else surface.close();
+  }
   function escape(event: KeyboardEvent) {
     if (event.key !== "Escape" || event.defaultPrevented) return;
     event.preventDefault();
-    if (surface.expanded.get()) surface.collapse();
-    else surface.close();
+    back();
   }
   const head = (
     <Head
       surface={surface}
       session={session}
-      sources={sources}
+      account={account}
       talked={talked}
+      connecting={connecting}
     />
   );
   const row = (
     <InputRow
       surface={surface}
       session={session}
+      account={account}
       phone={phone}
-      sources={sources}
       expanded={expanded}
     />
   );
   const latest = (
-    <Latest surface={surface} session={session} actions={actions} />
+    <Latest
+      surface={surface}
+      session={session}
+      account={account}
+      actions={actions}
+    />
   );
+  const thread = choosing ? (
+    <ModelList
+      account={account}
+      session={session}
+      first={choosing}
+      done={back}
+    />
+  ) : (
+    <Thread
+      surface={surface}
+      session={session}
+      account={account}
+      actions={actions}
+      connecting={connecting}
+    />
+  );
+  // The panel to connect is as tall as it needs, unless it follows a
+  // conversation.
+  const form = `${expanded ? " is-expanded" : ""}${connecting && !talked ? " is-connect" : ""}`;
 
   // The desktop's two forms share one section and keep the field in place, so
   // focus and the caret stay through the change.
@@ -461,13 +545,13 @@ export default function ChatDock({
     return (
       <div className="studio-chat-anchor">
         <section
-          className={`studio-chat-bar${expanded ? " is-expanded" : ""}`}
+          className={`studio-chat-bar${form}`}
           aria-label="Ask Studio"
           onKeyDown={escape}
         >
-          {expanded && head}
-          {expanded ? <Thread session={session} actions={actions} /> : latest}
-          {row}
+          {expanded && !choosing && head}
+          {expanded ? thread : latest}
+          {!connecting && !choosing && row}
         </section>
       </div>
     );
@@ -489,27 +573,33 @@ export default function ChatDock({
     <Dialog.Root
       open={sheetShown}
       onOpenChange={(next) => {
-        if (!next) surface.collapse();
+        if (!next) back();
       }}
     >
       <Dialog.Portal>
         <Dialog.Overlay className="studio-preview-sheet-scrim studio-chat-scrim" />
         <Dialog.Content
-          className="studio-preview studio-chat-sheet"
+          className={`studio-preview studio-chat-sheet${form}`}
           aria-describedby={undefined}
           onOpenAutoFocus={(event) => {
             event.preventDefault();
             surface.focusOn(surface.focus.get().to);
           }}
-          onCloseAutoFocus={(event) => event.preventDefault()}
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            // The sheet kept the focus until now. The bar takes its own.
+            if (!surface.open.get()) surface.button.current?.focus();
+          }}
         >
           <div className="studio-chat-grab" aria-hidden="true" />
           <Dialog.Title className="studio-preview-sr-only">
             Ask Studio
           </Dialog.Title>
-          {head}
-          <Thread session={session} actions={actions} />
-          <Composer surface={surface} session={session} />
+          {!choosing && head}
+          {thread}
+          {!connecting && !choosing && (
+            <Composer surface={surface} session={session} account={account} />
+          )}
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>

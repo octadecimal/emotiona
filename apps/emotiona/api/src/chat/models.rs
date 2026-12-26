@@ -1,6 +1,7 @@
 //! OpenRouter's live model list, and which of its models can answer.
 //!
-//! No model is named here. The list is public, so it is asked for without a key:
+//! Only the default is named here. The list is public, so it is asked for without
+//! a key:
 //! <https://openrouter.ai/docs/guides/overview/models>.
 
 use super::openrouter::OpenRouter;
@@ -18,6 +19,10 @@ use tokio::{
     time::{Instant, timeout},
 };
 
+/// Who answers an account that chose no model. It is paid from the account's own
+/// credit, about a tenth of a cent a message, and did far better in the chat's
+/// evaluation than the free models.
+const DEFAULT_MODEL: &str = "openai/gpt-6.1-terra";
 /// The most a model may write for one reply, its thinking included. It caps
 /// what a runaway reply can cost the member.
 pub(super) const REPLY_TOKENS: u64 = 16_384;
@@ -255,9 +260,10 @@ impl Models {
         Some(models)
     }
 
-    /// The newest free model.
+    /// The model named above, or the newest free one while that can't answer.
     pub(super) fn default_model(&self) -> Option<&Model> {
-        self.fit.iter().find(|model| model.free)
+        let named = self.fit.iter().find(|model| model.id == DEFAULT_MODEL);
+        named.or_else(|| self.fit.iter().find(|model| model.free))
     }
 
     /// The model that was chosen, or the default. Nothing stands in for a
@@ -340,13 +346,36 @@ mod tests {
         Models::read(json!({ "data": entries }).to_string().as_bytes()).unwrap()
     }
 
+    fn named(id: &str, created: i64) -> Value {
+        let mut entry = with("/id", json!(id));
+        entry["created"] = json!(created);
+        entry
+    }
+
     #[test]
-    fn the_default_is_the_newest_free_model() {
-        let named = |id: &str, created: i64| {
-            let mut entry = with("/id", json!(id));
-            entry["created"] = json!(created);
-            entry
-        };
+    fn the_default_is_the_named_model_when_it_can_answer() {
+        let mut terra = named("openai/gpt-6.1-terra", 5);
+        terra["pricing"]["prompt"] = json!("0.0000005");
+        let free = named("vendor/new:free", 30);
+        let models = read(&[free.clone(), terra.clone()]);
+        let default = models.pick(None).unwrap();
+        assert_eq!(default.id, "openai/gpt-6.1-terra");
+        assert!(!default.free);
+        // A choice stays one.
+        let chosen = models.pick(Some("vendor/new:free")).unwrap();
+        assert_eq!(chosen.id, "vendor/new:free");
+
+        terra["supported_parameters"] = json!(["max_tokens"]);
+        let models = read(&[terra.clone(), free]);
+        assert_eq!(models.pick(None).unwrap().id, "vendor/new:free");
+        assert_eq!(
+            read(&[terra]).pick(None).unwrap_err(),
+            ChatError::NoFreeModel
+        );
+    }
+
+    #[test]
+    fn otherwise_the_default_is_the_newest_free_model() {
         let mut paid = named("vendor/paid", 40);
         paid["pricing"]["prompt"] = json!("0.000001");
         let models = read(&[

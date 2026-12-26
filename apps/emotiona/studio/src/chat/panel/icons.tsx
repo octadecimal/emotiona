@@ -24,3 +24,7 @@ export const ArrowIcon = icon("M5 12h14 M13 6l6 6-6 6");
 export const EyeIcon = icon(
   "M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z M12 9.2a2.8 2.8 0 1 0 0 5.6 2.8 2.8 0 0 0 0-5.6z",
 );
+export const LinkIcon = icon(
+  "M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1 M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1",
+);
+export const BackIcon = icon("m15 6-6 6 6 6");

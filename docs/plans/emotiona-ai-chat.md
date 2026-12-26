@@ -119,7 +119,7 @@ Folders at the top of a Windows drive are often open to every account, and so ar
 - **Backup and loss.** Database backups hold only encrypted keys. The secret is not backed up. Losing it costs each member one reconnect, which is cheaper than guarding a second copy. A key that can't be read counts as not connected.
 - **Disconnecting** deletes our copy at once. Encrypted copies stay in backups for up to 30 days. Only the member can revoke the key, so Studio links to its page at OpenRouter. Disabling an account or resetting its password also deletes the key.
 - **Disconnecting while a proposal waits** changes nothing about it. Studio computed it, so Apply, Discard and Recalculate still work. A new message asks to connect.
-- **Model choice.** Studio reads OpenRouter's live list and names no model in code. The default is the newest free text model that supports structured replies and has room for the largest request. The member's choice is stored. If it disappears, the chat says so and asks again. If no free model qualifies, the chat asks for a paid one.
+- **Model choice.** Studio reads OpenRouter's live list and names one model in code. The default is `openai/gpt-6.1-terra`, or the newest free model that fits while that one isn't in the list, because in the live evaluation it handled 26 of 27 requests at about $0.001 a message and the newest free model handled 8 (user, Dec 26, 2026). A model fits when it writes text, supports structured replies and has room for the largest request. The member's choice is stored. If it disappears, the chat says so and asks again. If neither the default nor a free model can answer, the chat asks for a paid one.
 - **"Private models only"** can't be checked in advance, because the list isn't known to say which providers collect data. If no private provider will answer, the chat says so and asks for another model. It doesn't retry or relax the setting.
 - **"Use a paid model"** opens a list from the live prices, each with an estimate such as "about $0.004 a message" worked out from this conversation's size. Nothing is preselected. Later replies record their real cost, and the menu shows the total for this conversation.
 - **Limits,** to protect a small server: one message at a time and 10 a minute for each account, 8 at once for the server, 2,000 characters a message, the last 10 exchanges, and the service's existing 64 KiB request limit. A game too large for that gets a clear message.
@@ -581,7 +581,7 @@ The slice covers the button in Home's normal, empty, load failure and reopened-d
 - **Status:** authorized on Dec 25, 2026
 - **Merge:** after testing
 - **Depends on:** Slice 4, Slice 5, Slice 12, Slice 19
-- **Gates:** the owner completes parts A and D of the owner checklist, the confinement test and a security review of the whole chat pass, and a full live evaluation passes on OpenRouter's default free model and on the worker
+- **Gates:** the owner completes parts A and D of the owner checklist, the confinement test and a security review of the whole chat pass, and a full live evaluation passes on OpenRouter's default model and on the worker
 - **Touches:** `apps/emotiona/api/src/chat/**`, `apps/emotiona/studio/e2e/**`, `docs/plans/evidence/emotiona-ai-chat/**`
 
 **Outcome** Every member can use the finished chat, with both sources working (Decision 10).
@@ -595,7 +595,7 @@ The slice covers:
 - A security review of the whole chat: the server route, stored keys, the OpenRouter connection and the worker.
 - The two evaluation reports.
 
-If the default free model fails, the owner first chooses another default rule.
+If the default model fails, the owner first chooses another default rule.
 
 **Verify** A new member connects OpenRouter, starts a game from Home, edits it and asks a question. A member never reaches the worker. The owner tests the whole chat on a local Studio, as owner and as member, on desktop and phone. Members on production get it when the owner next promotes a release.
 
@@ -618,7 +618,7 @@ To undo, revert the slice. The chat closes to members, and their stored keys sta
 - **Hostile text reaches the worker's tools.** Only the owner uses the worker until the confinement test in Slice 20 passes, and from then on each command line version is tested before use. Programs on the PC that accept local connections may stay reachable from the worker's account, so having no working tools is the main protection.
 - **Antigravity's terms change or are read differently.** The owner's account could be suspended. The assistant design and the off switch limit this (Decision 12). OpenRouter keeps working.
 - **The worker is too slow.** Slice 1 shows it before the build, and the owner chooses.
-- **Free models are weak, busy or withdrawn.** The live list, the evaluation set and clear messages help, but quality on a free model is not proven yet.
+- **Free models are weak, busy or withdrawn.** In the live evaluation the newest one handled 8 of 27 requests, so the default is a paid model. The live list and clear messages help those who choose a free one.
 - **The exact check is too strict.** Some plain requests become proposals. That costs one press and is the safe direction. New forms come only with tests.
 - **The key store leaks.** Encryption, a separate secret, a prefilled spending limit and an expiry reduce the damage. Someone who controls the running server could still read keys.
 - **Figures mislead on games with features.** They carry the estimate label and point to Optimize.

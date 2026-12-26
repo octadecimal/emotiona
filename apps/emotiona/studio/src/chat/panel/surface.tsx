@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import type { RefObject } from "react";
 import { signal, useStudioValue } from "../../model/draft";
 import type { ChatState } from "../contract";
+import type { ChatAccount } from "./account";
 import { ChatIcon } from "./icons";
 import type { ChatSession } from "./session";
 import "./ask-button.css";
@@ -30,6 +31,8 @@ export function createChatSurface() {
     button: { current: null } as RefObject<HTMLButtonElement | null>,
     name: "",
     session: undefined as ChatSession | undefined,
+    /** The account's sources, which outlive the panel. */
+    account: undefined as ChatAccount | undefined,
     focusOn(to: FocusTarget) {
       focus.set({ to, n: focus.get().n + 1 });
     },
@@ -58,6 +61,7 @@ export function createChatSurface() {
     },
     dispose() {
       this.session?.dispose();
+      this.account?.dispose();
     },
   };
 }

@@ -350,6 +350,10 @@ controls they invoke.
 - **Proposal:** Studio's figures now and after, then what would change, with Apply, Discard and a preview toggle. A card the game has moved past offers Recalculate instead of Apply. Apply asks about planned payouts at risk, as the panels do.
 - **Preview:** proposed values are drawn in place in the paytable and Targets, the old one struck through and the new one dash-underlined, in a dashed outline. A dashed strip above the stage says so and ends it; on other stages the strip says where to look. A preview never changes the draft.
 - **Pointed and applied:** pointing at a change marks its cell or range with a dashed outline and the new value. After Apply, changed paytable cells stay amber until the next edit, with one brief ring unless motion is reduced.
+- **Connect:** without a connection, the panel takes the place of the field: an icon, what connecting means, one secondary button and a quiet way out. While OpenRouter's tab is open it says so and offers Cancel. How a sign-in ended is said above the same panel.
+- **Source badge and menu:** 24px (phone 32px), a dot that is mint only when the source can answer, and the source with its kind of model; phones drop the source's name. The menu is 260px, at the chat's edge. A tick marks the choice, a switch sets “Private models only”, and Disconnect comes last, past a divider.
+- **Models:** the list takes the conversation's place, with Paid and Free segments and a search field. A row has the name, the prices and an estimate for one message. The default comes first and says so. A tick marks the one in use, and nothing changes until pressed.
+- **A failed message:** what happened, that nothing changed, and the choices that help. Studio never switches the source or model, or sends again, by itself. A paid reply has its cost below it.
 
 ### Selection and position
 

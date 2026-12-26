@@ -16,7 +16,7 @@ const openrouterPath = `${chatPath}/openrouter`;
 const pollMilliseconds = 2_000;
 
 type Action = 'send' | 'connect' | 'disconnect' | 'models' | 'choose';
-/** The account's OpenRouter settings. A null model is the default free one. */
+/** The account's OpenRouter settings. A null model is the default one. */
 type Settings = { model: string | null; privateOnly: boolean };
 type Options = {
   url: URL;
@@ -159,7 +159,7 @@ async function listModels(url: URL, cookie: string): Promise<void> {
         (request > 0 ? `, and ${request} USD for each message` : '');
     console.log(`${String(model.id)}: ${price}`);
   }
-  console.log(`default: ${String(defaultModel ?? 'none is free now')}`);
+  console.log(`default: ${String(defaultModel ?? 'none can answer now')}`);
   printSettings(await readSettings(url, cookie));
 }
 
