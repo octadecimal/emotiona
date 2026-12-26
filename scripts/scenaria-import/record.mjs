@@ -54,7 +54,19 @@ for (const file of list(compiled)) {
   server[toOld(file)] = hash(isNew ? compiledToOld(file, content.toString()) : content);
 }
 const harness = join(options.release, 'dist/harness');
-const editor = Object.fromEntries(list(harness).map(file => [file, hash(readFileSync(join(harness, file)))]));
+// Vite puts a hash in each file's name and in every mention of it. The hash also depends on where the
+// source lies, so it is left out of both. Files that then share a name are recorded together.
+const built = list(harness);
+const hashed = /-[\w-]{8}(\.\w+)$/;
+const names = built.map(file => file.split('/').at(-1)).filter(name => hashed.test(name));
+const editor = {};
+for (const file of built) {
+  // Latin-1 keeps every byte of an image.
+  let content = readFileSync(join(harness, file), 'latin1');
+  for (const name of names) content = content.replaceAll(name, name.replace(hashed, '$1'));
+  (editor[file.replace(hashed, '$1')] ??= []).push(hash(Buffer.from(content, 'latin1')));
+}
+for (const [file, hashes] of Object.entries(editor)) editor[file] = hashes.sort().join(' ');
 
 const packages = new Set();
 for (const manifest of globSync('**/package.json', { cwd: join(options.release, 'node_modules') })) {
@@ -67,7 +79,7 @@ for (const manifest of globSync('**/package.json', { cwd: join(options.release, 
 const record = {
   commit: options.commit, builtWith: { node: process.version, platform: `${process.platform}-${process.arch}` },
   migrations: readFileSync(join(options.release, 'MIGRATIONS.sha256'), 'ascii'),
-  totals: { unit: unit.length, browser: browser.length, server: Object.keys(server).length, editor: Object.keys(editor).length, packages: packages.size },
+  totals: { unit: unit.length, browser: browser.length, server: Object.keys(server).length, editor: built.length, packages: packages.size },
   unit: count(unit), browser: count(browser), server: sorted(server), editor: sorted(editor), entries, packages: [...packages].sort(),
 };
 for (const [name, total] of Object.entries(record.totals)) if (!total) throw new Error(`Nothing recorded for ${name}`);

@@ -5,14 +5,15 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 
+const editor = hash => ({ 'dist/harness/index.html': `<script src="/assets/main-${hash}.js">`, [`dist/harness/assets/main-${hash}.js`]: 'run();' });
 const OLD = {
-  'MIGRATIONS.sha256': 'a'.repeat(64), 'dist/harness/index.html': '<html>',
+  'MIGRATIONS.sha256': 'a'.repeat(64), ...editor('AbCd_123'),
   'dist/node/apps/api/http.js': "import { a } from '../../libs/contracts/index.js';\n", 'dist/node/libs/contracts/index.js': 'export const a = 1;\n',
   'dist/node/apps/worker/server.js': "import './index.js';\n", 'dist/node/apps/worker/index.js': '\n',
   'node_modules/zod/package.json': '{"name":"zod","version":"4.6.7"}',
 };
 const NEW = {
-  'MIGRATIONS.sha256': 'a'.repeat(64), 'dist/harness/index.html': '<html>',
+  'MIGRATIONS.sha256': 'a'.repeat(64), ...editor('zYxW-987'),
   'dist/node/apps/scenaria/api/http.js': "import { a } from '../../../libs/scenaria/contracts/index.js';\n",
   'dist/node/libs/scenaria/contracts/index.js': 'export const a = 1;\n',
   'dist/node/apps/scenaria/worker/server.js': "import './index.js';\n", 'dist/node/apps/scenaria/worker/index.js': '\n',
@@ -62,6 +63,7 @@ test('each kind of difference fails', t => {
     'unit: changed: tests/a.test.ts > adds': [NEW, ['adds', 'adds', 'removes']],
     'migrations: changed': [{ ...NEW, 'MIGRATIONS.sha256': 'b'.repeat(64) }],
     'editor: changed: index.html': [{ ...NEW, 'dist/harness/index.html': '<html >' }],
+    'editor: changed: assets/main.js': [{ ...NEW, 'dist/harness/assets/main-zYxW-987.js': 'walk();' }],
     'packages: missing: zod@4.6.7': [{ ...NEW, 'node_modules/zod/package.json': '{"name":"zod","version":"4.6.8"}' }],
     'entries: apps/worker/server.js does more': [{ ...NEW, 'dist/node/apps/worker/server.js': "import '../../apps/scenaria/worker/server.js';\nrun();\n" }],
   };

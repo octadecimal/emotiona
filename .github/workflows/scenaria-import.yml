@@ -181,7 +181,8 @@ jobs:
       - name: The build with three faults fails with exactly these
         run: |
           status=0
-          node scripts/scenaria-import/compare.mjs "$RUNNER_TEMP/records/old-a/record.json" "$RUNNER_TEMP/records/old-b/broken.json" | tee "$RUNNER_TEMP/broken.txt" || status=${PIPESTATUS[0]}
+          node scripts/scenaria-import/compare.mjs "$RUNNER_TEMP/records/old-a/record.json" "$RUNNER_TEMP/records/old-b/broken.json" > "$RUNNER_TEMP/broken.txt" || status=$?
+          cat "$RUNNER_TEMP/broken.txt"
           [[ $status == 1 ]]
           grep -c '^unit: missing: ' "$RUNNER_TEMP/broken.txt" | grep -qx 1
           grep -qx 'server: changed: apps/api/http.js' "$RUNNER_TEMP/broken.txt"
