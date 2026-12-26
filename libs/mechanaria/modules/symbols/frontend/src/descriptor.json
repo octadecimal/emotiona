@@ -1,0 +1,38 @@
+{
+  "name": "mechanaria-symbols-frontend",
+  "version": "0.1.0",
+  "title": "Symbols",
+  "about": "Shows which symbol is in each cell.",
+  "settings": {
+    "grid": {
+      "type": "field",
+      "title": "Shows",
+      "of": "data",
+      "default": "shown.grid"
+    }
+  },
+  "references": {
+    "root": {
+      "kind": "element",
+      "title": "Reel area"
+    },
+    "cells": {
+      "kind": "element",
+      "title": "Cells",
+      "part": "cells"
+    }
+  },
+  "fields": {
+    "shown.grid": {
+      "type": "data",
+      "about": "The symbols on screen: a list for each reel, from the top.",
+      "start": []
+    }
+  },
+  "drawnByCode": [
+    {
+      "what": "The symbols",
+      "until": "Scenaria has symbol art."
+    }
+  ]
+}

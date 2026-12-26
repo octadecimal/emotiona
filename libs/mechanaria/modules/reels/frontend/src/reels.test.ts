@@ -1,0 +1,384 @@
+import { readFileSync } from "node:fs";
+import type { Data } from "mechanaria-engine-core/contract";
+import {
+  clock as clockContract,
+  createStandInClock,
+} from "mechanaria-engine-core/systems/clock";
+import { createStandInStage } from "mechanaria-engine-core/systems/frontend/stage";
+import { describe, expect, it } from "vitest";
+import descriptor from "./descriptor.json" with { type: "json" };
+import { reels } from "./index.ts";
+
+/** Three reels of three cells, each 80 high. */
+const opening = { x: 0, y: 0, width: 300, height: 240 };
+const area = { scene: "table", element: "reels" };
+const cell = 80;
+
+function play(
+  settings: Partial<Record<"speed" | "stagger" | "bounce", number>> = {},
+  references: Record<string, typeof area> = { cells: area },
+) {
+  const clock = createStandInClock();
+  const stage = createStandInStage(clock.system, {
+    table: {
+      elements: { reels: opening },
+      reels: { element: "reels", opening, columns: 3, rows: 3 },
+    },
+  });
+  const running = reels.create({
+    settings: { speed: 28, stagger: 120, bounce: 0.12, ...settings },
+    references,
+    model: {
+      read: () => {
+        throw new Error("It has nothing to read.");
+      },
+      subscribe: () => () => {},
+    },
+    word: (key) => key,
+    system: <System>(contract: { readonly descriptor: { name: string } }) =>
+      (contract.descriptor.name === clockContract.descriptor.name
+        ? clock.system
+        : stage.system) as System,
+  });
+  /** How far each reel is from rest, in cells. */
+  const places = () =>
+    [0, 1, 2].map((column) => {
+      const { pose } = stage.system.element(area).reel(column);
+      expect(pose).toMatchObject({ x: 0, opacity: 1, visible: true });
+      return pose.y / cell;
+    });
+  const isAtRest = () => places().every((place) => place === 0);
+  const heard: string[] = [];
+  running.listen((event, data) => {
+    const { reel } = data;
+    heard.push(typeof reel === "number" ? `${event} ${reel}` : event);
+    // What it says of itself is true at every event.
+    expect([event, running.read("isSpinning")]).toEqual([event, !isAtRest()]);
+  });
+  const settle = async () => {
+    for (let turn = 0; turn < 10; turn += 1) await Promise.resolve();
+  };
+  /** One frame at a time, as in a page. Looks at each when asked. */
+  const advance = async (ms: number, look = () => {}) => {
+    for (let passed = 0; passed < ms; passed += 16) {
+      await settle();
+      clock.advance(16);
+      look();
+    }
+    await settle();
+  };
+  /** Calls a trigger, and says whether it has settled. */
+  const call = (trigger: string, data?: Data) => {
+    const state = { settled: false };
+    void running.call(trigger, data).then(() => (state.settled = true));
+    return state;
+  };
+  return {
+    clock,
+    running,
+    heard,
+    places,
+    isAtRest,
+    advance,
+    settle,
+    call,
+  };
+}
+
+/** Long enough for any motion here to end. */
+const long = 3000;
+
+it("is described as its sample in the core says", () => {
+  const sample = new URL(
+    "../../../../engine/core/schemas/samples/valid/frontend/modules/reels.json",
+    import.meta.url,
+  );
+  expect(descriptor).toEqual(JSON.parse(readFileSync(sample, "utf8")));
+});
+
+describe("a spin", () => {
+  it("speeds up, says so at full speed, and goes on", async () => {
+    const { call, heard, places, advance, running, clock } = play();
+    const spin = call("spin");
+    await advance(32);
+    expect(spin.settled).toBe(false);
+    expect(heard).toEqual([]);
+    expect(running.read("isSpinning")).toBe(true);
+    await advance(400);
+    expect(spin.settled).toBe(true);
+    expect(heard).toEqual(["spinning"]);
+    // 28 cells a second, within the three cells that a reel is long.
+    const [before = 0] = places();
+    clock.advance(16);
+    const [after = 0] = places();
+    expect((after - before + 3) % 3).toBeCloseTo(28 * 0.016);
+    await advance(long, () => {
+      for (const place of places()) {
+        expect(place).toBeGreaterThanOrEqual(0);
+        expect(place).toBeLessThan(3);
+      }
+    });
+    expect(heard).toEqual(["spinning"]);
+  });
+
+  it("goes on when it is asked for again", async () => {
+    const { call, heard, places, advance, settle, clock } = play();
+    const first = call("spin");
+    await advance(64);
+    const at = places();
+    const second = call("spin");
+    expect(places()).toEqual(at);
+    await advance(400);
+    expect([first.settled, second.settled]).toEqual([true, true]);
+    const third = call("spin");
+    await settle();
+    expect(third.settled).toBe(true);
+    expect(heard).toEqual(["spinning", "spinning", "spinning"]);
+    expect(clock.waiting()).toBe(1);
+  });
+});
+
+describe("a stop", () => {
+  it("stops the reels one after the other, each exactly at rest", async () => {
+    const { call, heard, places, advance, clock, running } = play();
+    call("spin");
+    await advance(500);
+    const stop = call("stop");
+    const stoppedAt: number[] = [];
+    let passed = 0;
+    await advance(long, () => {
+      passed += 16;
+      for (const [reel, place] of places().entries()) {
+        const isHeard = heard.includes(`reelStopped ${reel}`);
+        if (isHeard) {
+          stoppedAt[reel] ??= passed;
+          expect(place).toBe(0);
+        }
+      }
+    });
+    expect(heard).toEqual([
+      "spinning",
+      "reelStopped 0",
+      "reelStopped 1",
+      "reelStopped 2",
+      "stopped",
+    ]);
+    expect(stop.settled).toBe(true);
+    const [first = 0, second = 0, third = 0] = stoppedAt;
+    // To the frame.
+    expect(Math.abs(second - first - 120)).toBeLessThanOrEqual(16);
+    expect(Math.abs(third - second - 120)).toBeLessThanOrEqual(16);
+    expect(running.read("isSpinning")).toBe(false);
+    // It asks for frames only while it moves.
+    expect(clock.waiting()).toBe(0);
+  });
+
+  it("goes below rest by the bounce and no further, and comes back", async () => {
+    const { call, places, advance } = play({ stagger: 0, bounce: 0.5 });
+    call("spin");
+    await advance(500);
+    call("stop");
+    const seen: number[] = [];
+    await advance(long, () => void seen.push(places()[0] ?? 0));
+    const end = seen.lastIndexOf(seen.findLast((place) => place > 0) ?? 0);
+    const bounce = seen.slice(end - 6, end + 1);
+    expect(Math.max(...bounce)).toBeLessThanOrEqual(0.5);
+    expect(Math.max(...bounce)).toBeGreaterThan(0.4);
+    expect(seen.at(-1)).toBe(0);
+  });
+
+  it("does nothing without a spin, but says that all is at rest", async () => {
+    const { call, heard, settle, isAtRest, clock } = play();
+    const stop = call("stop");
+    await settle();
+    expect(stop.settled).toBe(true);
+    expect(heard).toEqual(["stopped"]);
+    expect(isAtRest()).toBe(true);
+    expect(clock.waiting()).toBe(0);
+  });
+
+  it.each([0, 64])(
+    "waits for full speed when it is asked for %i ms after a spin",
+    async (ms) => {
+      const { call, heard, advance, isAtRest } = play();
+      const spin = call("spin");
+      await advance(ms);
+      const stop = call("stop");
+      await advance(long);
+      expect(heard).toEqual([
+        "spinning",
+        "reelStopped 0",
+        "reelStopped 1",
+        "reelStopped 2",
+        "stopped",
+      ]);
+      expect([spin.settled, stop.settled]).toEqual([true, true]);
+      expect(isAtRest()).toBe(true);
+    },
+  );
+
+  it("goes on when it is asked for again", async () => {
+    const { call, heard, advance } = play();
+    call("spin");
+    await advance(500);
+    const first = call("stop");
+    await advance(250);
+    const second = call("stop");
+    await advance(long);
+    expect([first.settled, second.settled]).toEqual([true, true]);
+    expect(heard.filter((event) => event.startsWith("reelStopped"))).toEqual([
+      "reelStopped 0",
+      "reelStopped 1",
+      "reelStopped 2",
+    ]);
+    expect(heard.slice(-2)).toEqual(["stopped", "stopped"]);
+  });
+
+  it.each([
+    { stagger: 0 },
+    { bounce: 0 },
+    { stagger: 0, bounce: 0 },
+    { speed: 1, stagger: 0, bounce: 1 },
+    { speed: 500, stagger: 5000 },
+  ])("comes to its end with %o", async (settings) => {
+    const { call, heard, places, advance, isAtRest, clock } = play(settings);
+    const spin = call("spin");
+    await advance(500);
+    const stop = call("stop");
+    await advance(12_000, () => {
+      for (const place of places()) expect(place).not.toBeNaN();
+    });
+    expect([spin.settled, stop.settled]).toEqual([true, true]);
+    expect(heard.at(-1)).toBe("stopped");
+    expect(isAtRest()).toBe(true);
+    expect(clock.waiting()).toBe(0);
+  });
+});
+
+describe("a stop at once", () => {
+  it.each([
+    ["at rest", 0, undefined, []],
+    ["while they speed up", 64, undefined, [0, 1, 2]],
+    ["at full speed", 500, undefined, [0, 1, 2]],
+    ["as they start to stop", 500, 32, [0, 1, 2]],
+    ["when one has stopped", 500, 350, [1, 2]],
+  ] as const)(
+    "puts the reels at rest %s, and settles what it overtakes",
+    async (_, spinning, stopping, left) => {
+      const { call, heard, advance, settle, isAtRest, clock } = play();
+      const calls = [];
+      if (spinning > 0) {
+        calls.push(call("spin"));
+        await advance(spinning);
+      }
+      if (stopping !== undefined) {
+        calls.push(call("stop"));
+        await advance(stopping);
+      }
+      heard.length = 0;
+      calls.push(call("stopAtOnce"));
+      expect(isAtRest()).toBe(true);
+      expect(heard).toEqual(left.map((reel) => `reelStopped ${reel}`));
+      await settle();
+      expect(calls.every(({ settled }) => settled)).toBe(true);
+      // Also when the spin that it overtakes has to say that it is over.
+      expect(heard.at(-1)).toBe("stopped");
+      const after = heard.length;
+      await advance(long);
+      expect(heard).toHaveLength(after);
+      expect(clock.waiting()).toBe(0);
+    },
+  );
+});
+
+it("puts the reels at rest before it spins them again, when they were stopping", async () => {
+  const { call, heard, advance, settle, isAtRest } = play();
+  call("spin");
+  await advance(500);
+  const stop = call("stop");
+  await advance(350);
+  expect(heard).toEqual(["spinning", "reelStopped 0"]);
+  const spin = call("spin");
+  expect(isAtRest()).toBe(true);
+  await settle();
+  expect(stop.settled).toBe(true);
+  expect(heard.slice(2)).toEqual(["reelStopped 1", "reelStopped 2", "stopped"]);
+  await advance(500);
+  expect(spin.settled).toBe(true);
+  expect(isAtRest()).toBe(false);
+  const last = call("stop");
+  await advance(long);
+  expect(last.settled).toBe(true);
+  expect(isAtRest()).toBe(true);
+});
+
+describe("a snap", () => {
+  it("works before anything was called, and twice", () => {
+    const { running, isAtRest, heard } = play();
+    running.snap();
+    running.snap();
+    expect(isAtRest()).toBe(true);
+    expect(heard).toEqual([]);
+  });
+
+  it("ends everything at every frame of a spin and a stop", async () => {
+    // A whole spin and stop takes less than 80 frames.
+    for (let at = 0; at < 80; at += 1) {
+      const { call, running, heard, advance, isAtRest, clock } = play();
+      const spin = call("spin");
+      let stop: { settled: boolean } | undefined;
+      for (let frame = 0; frame < at; frame += 1) {
+        if (frame === 20) stop = call("stop");
+        await advance(16);
+      }
+      const settled = [spin.settled, stop?.settled];
+      const before = heard.length;
+      running.snap();
+      expect(isAtRest()).toBe(true);
+      expect(running.read("isSpinning")).toBe(false);
+      expect(clock.waiting()).toBe(0);
+      await advance(500);
+      expect(isAtRest()).toBe(true);
+      expect(heard).toHaveLength(before);
+      expect([spin.settled, stop?.settled]).toEqual(settled);
+
+      const again = call("spin");
+      await advance(500);
+      expect(again.settled).toBe(true);
+    }
+  });
+
+  it.each(["stop", "stopAtOnce", "spin"])(
+    "ends a %s from inside an event of it",
+    async (trigger) => {
+      const { call, running, heard, advance, isAtRest, clock } = play();
+      call("spin");
+      await advance(500);
+      if (trigger === "spin") {
+        call("stop");
+        await advance(32);
+      }
+      running.listen((event) => {
+        if (event === "reelStopped") running.snap();
+      });
+      heard.length = 0;
+      const called = call(trigger);
+      await advance(long);
+      expect(heard).toEqual(["reelStopped 0"]);
+      expect(called.settled).toBe(false);
+      expect(isAtRest()).toBe(true);
+      expect(clock.waiting()).toBe(0);
+    },
+  );
+});
+
+it("works without its cells", async () => {
+  const { call, heard, advance, clock } = play({}, {});
+  const spin = call("spin");
+  await advance(500);
+  const stop = call("stop");
+  await advance(long);
+  expect([spin.settled, stop.settled]).toEqual([true, true]);
+  expect(heard).toEqual(["spinning", "stopped"]);
+  expect(clock.waiting()).toBe(0);
+});

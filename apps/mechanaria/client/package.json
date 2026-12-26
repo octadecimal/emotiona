@@ -11,7 +11,10 @@
   "dependencies": {
     "mechanaria-engine-core": "workspace:*",
     "mechanaria-engine-frontend": "workspace:*",
-    "mechanaria-pocket-lines": "workspace:*"
+    "mechanaria-pocket-lines": "workspace:*",
+    "mechanaria-reel-set-frontend": "workspace:*",
+    "mechanaria-reels-frontend": "workspace:*",
+    "mechanaria-symbols-frontend": "workspace:*"
   },
   "devDependencies": {
     "@playwright/test": "1.66.0",

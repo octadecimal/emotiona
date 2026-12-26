@@ -41,7 +41,8 @@ test("a person moves and hides an element, and a snap returns it to rest", async
 test("every trigger of every system has a button, and a mistake is logged", async ({
   page,
 }) => {
-  await ready(page, "/workbench.html");
+  // No library has this name, so only the systems are left.
+  await ready(page, "/workbench.html?only=systems");
   const stage = page.getByRole("article", { name: "stage" });
   await expect(stage.getByRole("button")).toHaveText([
     "bringOn",
