@@ -19,8 +19,8 @@ export function check<Schema extends z.ZodType>(
   json: unknown,
   rules: (value: z.output<Schema>) => readonly Problem[] = () => [],
 ): Checked<z.output<Schema>> {
-  const lost = lostKeys(json);
-  if (lost.length > 0) return { ok: false, problems: lost };
+  const unreadable = unreadableParts(json);
+  if (unreadable.length > 0) return { ok: false, problems: unreadable };
   const parsed = schema.safeParse(json);
   const problems = parsed.success
     ? rules(parsed.data)
@@ -34,15 +34,28 @@ export function check<Schema extends z.ZodType>(
     : { ok: false, problems };
 }
 
-/** Zod drops a key that is called `__proto__` without a word, so it is found first. */
-function lostKeys(json: unknown, path: readonly string[] = []): Problem[] {
+/** How many steps down a list or an object may be. */
+const deepest = 200;
+
+/**
+ * What Zod cannot report. It drops a key that is called `__proto__` without a word, and
+ * very deep nesting overflows its stack.
+ */
+function unreadableParts(
+  json: unknown,
+  path: readonly string[] = [],
+): Problem[] {
   if (typeof json !== "object" || json === null) return [];
+  if (path.length >= deepest) {
+    const message = "This is nested too deeply.";
+    return [{ rule: "schema", at: path.join("/"), message }];
+  }
   return Object.entries(json).flatMap(([key, value]) => {
     const here = [...path, key];
     const message = "JavaScript loses a key with this name.";
     return key === "__proto__"
       ? [{ rule: "schema" as const, at: here.join("/"), message }]
-      : lostKeys(value, here);
+      : unreadableParts(value, here);
   });
 }
 

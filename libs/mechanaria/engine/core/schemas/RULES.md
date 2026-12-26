@@ -36,7 +36,9 @@ A JSON Schema cannot express these. Each has at least one sample in `samples/inv
 
 A library group is checked again in every document that links to it, because only the document has the scenes, the sounds and the other libraries. The document holds no more of the library than its link, so a problem inside is reported at the outermost link's `library`. The message says where inside.
 
-A key called `__proto__` is refused everywhere, also in `data`, because JavaScript loses it. The JSON Schema refuses it by a pattern.
+`check` refuses a key called `__proto__` at any depth, also in `data`, because JavaScript loses it. The JSON Schema refuses it too, by a pattern. A Zod schema that parses by itself drops the key without a word, so outside input always goes through `check`.
+
+`check` also refuses a list or an object that is 200 or more steps down in the document. The JSON Schema does not say this.
 
 ## What an orchestration reads
 

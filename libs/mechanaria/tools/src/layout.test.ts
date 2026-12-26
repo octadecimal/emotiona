@@ -299,10 +299,14 @@ describe("the layout check fails", () => {
     }
   });
 
-  it("a library without a version, even when its descriptor has none", () => {
+  it.each([
+    ["without a version", ""],
+    ["with a version that is not text", '"version": ["0.1.0"],'],
+  ])("a library %s, even when its descriptor is the same", (_, version) => {
     const descriptor = `${folder}/src/descriptor.json`;
     const before = workspace.read(descriptor);
-    const without = (text: string) => text.replace(/"version": "[^"]+",/, "");
+    const without = (text: string) =>
+      text.replace(/"version": "[^"]+",/, version);
     workspace.write(descriptor, without(before));
     try {
       expect(after("package.json", without)).toEqual([

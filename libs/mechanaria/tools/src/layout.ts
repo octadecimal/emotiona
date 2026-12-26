@@ -91,7 +91,8 @@ function libraryProblems(
   const manifest = json("package.json");
   same("the package name", manifest["name"], library.name);
   // A link in a document names one exact version, so nothing else can be linked to.
-  if (!/^\d+\.\d+\.\d+$/.test(String(manifest["version"]))) {
+  const { version } = manifest;
+  if (typeof version !== "string" || !/^\d+\.\d+\.\d+$/.test(version)) {
     problems.push("package.json has no version such as 0.1.0");
   }
   same(
