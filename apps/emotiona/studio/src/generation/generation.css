@@ -1803,3 +1803,24 @@
     grid-template-columns: repeat(var(--vessel-cols), minmax(44px, 1fr));
   }
 }
+
+/* Beside the pinned chat the stage can be narrow in a wide window. */
+.studio-shell.has-chat-column .generation-discovery-stage {
+  container: discovery / inline-size;
+}
+
+/* Seeds and the retained pool stack, as they do in a narrow window. */
+@container discovery (max-width: 640px) {
+  .studio-shell.has-chat-column .generation-bento {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Six vessels are too narrow for their labels, so they take two rows. */
+@container discovery (max-width: 640px) {
+  @media (min-width: 641px) {
+    .studio-shell.has-chat-column .generation-buckets {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+  }
+}

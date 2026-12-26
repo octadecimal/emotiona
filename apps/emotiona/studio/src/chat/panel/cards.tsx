@@ -16,6 +16,7 @@ import {
   UndoIcon,
 } from "./icons";
 import { rtpTarget } from "./proposal-view";
+import { StarterOffer } from "./starter-offer";
 import { undoState } from "./session";
 import type {
   AwardRow,
@@ -114,7 +115,7 @@ export const estimateTag = (
   <span className="studio-chat-tag">Base-game estimate</span>
 );
 
-function Figures({
+export function Figures({
   figures,
   estimate,
 }: {
@@ -151,7 +152,11 @@ function Figures({
   );
 }
 
-function CompactFigures({ note }: { note: NoteEntry }) {
+export function CompactFigures({
+  note,
+}: {
+  note: Pick<NoteEntry, "figures" | "estimate">;
+}) {
   return (
     <div className="studio-chat-cfigs">
       {note.figures.map(({ label, before, after }, index) => (
@@ -443,6 +448,7 @@ function InfoCard({
       {entry.note && entry.note !== entry.text && (
         <p className="studio-chat-note">{entry.note}</p>
       )}
+      {entry.starter && <StarterOffer starter={entry.starter} />}
       {entry.again && canSend && (
         <div className="studio-chat-actions">
           <SendAgain session={session} words={entry.again} />

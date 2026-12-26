@@ -24,6 +24,7 @@ export const CloseIcon = icon("M6 6l12 12 M18 6 6 18");
 export const UndoIcon = icon("M9 7 4 12l5 5 M4 12h10a6 6 0 0 1 6 6");
 export const RedoIcon = icon("m15 7 5 5-5 5 M20 12H10a6 6 0 0 0-6 6");
 export const ArrowIcon = icon("M5 12h14 M13 6l6 6-6 6");
+export const PinIcon = icon("M9 4h6l-1 6 3 3v1H7v-1l3-3z M12 14v6");
 export const EyeIcon = icon(
   "M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z M12 9.2a2.8 2.8 0 1 0 0 5.6 2.8 2.8 0 0 0 0-5.6z",
 );

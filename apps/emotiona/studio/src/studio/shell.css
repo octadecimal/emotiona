@@ -644,6 +644,21 @@ button.studio-shell-ptop-mark:hover {
   grid-template-columns: 56px minmax(0, 1fr) auto;
 }
 
+/* Room for Ask Studio pinned beside the inspector. */
+.studio-shell.has-chat-column {
+  --studio-chat-width: 320px;
+}
+
+.studio-shell.has-chat-column .studio-shell-frame {
+  padding-right: var(--studio-chat-width);
+}
+
+@media (min-width: 1320px) {
+  .studio-shell.has-chat-column {
+    --studio-chat-width: 360px;
+  }
+}
+
 .studio-shell-main {
   display: flex;
   flex-direction: column;
@@ -943,6 +958,11 @@ button.studio-shell-ptop-mark:hover {
   height: 24px;
   min-height: 24px;
   padding: 0;
+}
+
+.studio-shell-rail-foot .studio-shell-rail-toggle[aria-disabled="true"] {
+  cursor: not-allowed;
+  pointer-events: auto;
 }
 
 /* Collapsed, the figures stack above the toggle. */

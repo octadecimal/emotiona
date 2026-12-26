@@ -626,3 +626,15 @@
     max-width: 1100px;
   }
 }
+
+/* Beside the pinned chat the stage can be narrow in a wide window. */
+.studio-shell.has-chat-column .result-chart-body {
+  container: result-chart / inline-size;
+}
+
+@container result-chart (max-width: 560px) {
+  .studio-shell.has-chat-column .result-chart-point {
+    flex-basis: 32px;
+    padding-inline: 0;
+  }
+}

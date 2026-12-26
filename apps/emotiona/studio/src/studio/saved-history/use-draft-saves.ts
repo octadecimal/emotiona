@@ -14,6 +14,7 @@ import {
 } from "../../games/client";
 import { operationId } from "../../games/revision-client";
 import type { Revision } from "../../games/revision-client";
+import { useStudioValue } from "../../model/draft";
 import type { StudioDraft } from "../../model/draft";
 import type { LinesDraft } from "../../model/lines-draft";
 import {
@@ -76,7 +77,7 @@ export function useDraftSaves({
   const [recoveryMode, setRecoveryMode] = useState<
     "archived" | "deleted" | null
   >(null);
-  const [manual, setManual] = useState(false);
+  const savingHeld = useStudioValue(draft.savingHeld);
   const [renameOpen, setRenameOpen] = useState(false);
   const [archivePrompt, setArchivePrompt] = useState<{
     readonly dirty: boolean;
@@ -248,7 +249,6 @@ export function useDraftSaves({
       saveRetry.current = null;
       setRecoveryMode(null);
       setStatus("Draft saved");
-      setManual(false);
     } catch (err) {
       if (handleCrossTabLifecycleError(err)) {
         throw err;
@@ -326,7 +326,6 @@ export function useDraftSaves({
         ? "Saved as new game without artwork that could not be copied"
         : "Saved as new game",
     );
-    setManual(false);
   }
 
   const autosave = useEffectEvent(() => {
@@ -341,7 +340,7 @@ export function useDraftSaves({
       recoveryMode !== null ||
       archivePrompt !== null ||
       deleteOpen ||
-      manual ||
+      savingHeld ||
       saveRetry.current ||
       busy
     )
@@ -358,7 +357,7 @@ export function useDraftSaves({
     deleteOpen,
     history,
     busy,
-    manual,
+    savingHeld,
   ]);
 
   function submit(event: FormEvent) {
@@ -524,7 +523,6 @@ export function useDraftSaves({
     recoveryMode,
     setRecoveryMode,
     handleCrossTabLifecycleError,
-    setManual,
     renameOpen,
     setRenameOpen,
     archivePrompt,

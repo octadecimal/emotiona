@@ -104,6 +104,7 @@ export function SavedHistory({
     attachSaved(next, options);
   };
   const pending = useStudioValue(draft.pending);
+  const savingHeld = useStudioValue(draft.savingHeld);
   const history = useStudioValue(draft.history);
   const current = useStudioValue(draft.revision).value;
   const namedRetry = useRef<{ name: string; key: string } | null>(null);
@@ -143,7 +144,6 @@ export function SavedHistory({
     recoveryMode,
     setRecoveryMode,
     handleCrossTabLifecycleError,
-    setManual,
     renameOpen,
     setRenameOpen,
     archivePrompt,
@@ -471,6 +471,11 @@ export function SavedHistory({
           )}
         </form>
       )}
+      {saved && savingHeld === "replaced" && (
+        <p className="studio-saved-hint">
+          Ask Studio replaced this game, so your changes wait until you save.
+        </p>
+      )}
       {recoveryMode === "archived" && gameId && (
         <div
           className="studio-saved-recovery"
@@ -561,7 +566,7 @@ export function SavedHistory({
                   value: latest.value,
                 });
                 setChoices([]);
-                setManual(true);
+                draft.holdSaving("conflict");
                 setConflict(false);
                 setStatus("Review the comparison before saving");
                 openDialog("history", from, "revisions");
