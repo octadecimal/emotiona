@@ -6,6 +6,7 @@ Slotbench is a family of products for slot games. This repository holds:
 | --- | --- | --- |
 | [Emotiona](#emotiona) | A studio for exploring slot math. | [`apps/emotiona`](apps/emotiona), [`libs/emotiona`](libs/emotiona) |
 | [Slotbench landing page](#slotbench-landing-page) | One page with an early-access signup. | [`apps/site`](apps/site) |
+| [Shared interface library](#shared-interface-library) | Interface parts for the products, with a Storybook. | [`libs/shared/ui`](libs/shared/ui) |
 
 Mechanaria, a slot game engine, is in development under its
 [plan](docs/plans/mechanaria-engine.md). Scenaria lives in
@@ -80,6 +81,17 @@ bypassing the cache whenever build-affecting environment overrides or custom
 Cargo configuration files are present. Set `EMOTIONA_E2E_BIN_CACHE_DIR` to
 override the cache directory, or disable reuse for a run with
 `EMOTIONA_E2E_BIN_CACHE=false` or `--no-bin-cache`.
+
+## Shared interface library
+
+`@slotbench/ui` holds the colors, sizes, text styles and parts that the
+products share. To see them in Storybook, at <http://localhost:6006>:
+
+```sh
+corepack pnpm exec nx run shared-ui:dev
+```
+
+Its [instructions](libs/shared/ui/AGENTS.md) say how to add a part or a theme.
 
 ## Emotiona
 

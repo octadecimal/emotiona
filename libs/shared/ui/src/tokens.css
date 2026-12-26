@@ -1,0 +1,48 @@
+/* Type, sizes, corners and spacing. The same for every product; colors are a
+   theme's. */
+:root {
+  --font-sans: "Inter Variable", Inter, system-ui, sans-serif;
+  --font-mono: ui-monospace, Menlo, Consolas, monospace;
+  --font-weight-normal: 400;
+  --font-weight-medium: 550;
+  --font-weight-bold: 700;
+  --text-display: 28px;
+  --text-title: 20px;
+  --text-heading: 15px;
+  --text-body: 13px;
+  --text-label: 12px;
+  --text-eyebrow: 11px;
+  --text-figure: 22px;
+  --control-height: 32px;
+  --control-height-small: 24px;
+  --control-height-phone: 44px;
+  --row-height-phone: 56px;
+  --text-body-phone: 14px;
+  --space-gutter-phone: 14px;
+  --row-height: 40px;
+  --radius-panel: 12px;
+  --radius-control: 8px;
+  --radius-chip: 4px;
+  --radius-overlay: 10px;
+  --radius-sheet: 20px;
+  --space-4: 4px;
+  --space-8: 8px;
+  --space-12: 12px;
+  --space-16: 16px;
+  --space-24: 24px;
+  --space-gutter: var(--space-24);
+  --radius-hairline: 2px;
+  --radius-swatch: 3px;
+  --radius-menu-item: 6px;
+  --radius-pill: 999px;
+  --radius-circle: 50%;
+}
+
+@media (max-width: 640px) {
+  :root {
+    --control-height: var(--control-height-phone);
+    --row-height: var(--row-height-phone);
+    --text-body: var(--text-body-phone);
+    --space-gutter: var(--space-gutter-phone);
+  }
+}
