@@ -17,7 +17,10 @@ export function Section({
   children,
   className,
   ...props
-}: Omit<ComponentPropsWithRef<"section">, "children" | "title"> & {
+}: Omit<
+  ComponentPropsWithRef<"section">,
+  "children" | "title" | "aria-label" | "aria-labelledby"
+> & {
   readonly title: ReactNode;
   readonly open?: boolean;
   readonly onOpenChange?: (open: boolean) => void;

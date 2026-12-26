@@ -139,3 +139,40 @@ it("keeps the current action reachable and names rows from their content", async
   expect(expand).toHaveBeenCalledWith("group", true);
   expect(select).not.toHaveBeenCalled();
 });
+
+it("moves the tab stop to a row whose action is clicked", async () => {
+  const user = userEvent.setup();
+  render(
+    <Tree
+      nodes={[
+        {
+          id: "first",
+          label: "First",
+          children: [
+            {
+              id: "second",
+              label: "Second",
+              action: { label: "Open", run: vi.fn() },
+            },
+          ],
+        },
+      ]}
+      selected="first"
+      expanded={new Set(["first"])}
+      onSelect={vi.fn()}
+      onExpand={vi.fn()}
+    />,
+  );
+  const first = screen.getByRole("treeitem", { name: "First" });
+  const second = screen.getByRole("treeitem", { name: "Second" });
+  const action = screen.getByRole("button", { name: "Open" });
+  await user.tab();
+  expect(document.activeElement).toBe(first);
+  await user.click(action);
+  expect(document.activeElement).toBe(action);
+  expect(second.tabIndex).toBe(0);
+  expect(action.tabIndex).toBe(0);
+  expect(first.tabIndex).toBe(-1);
+  await user.tab({ shift: true });
+  expect(document.activeElement).toBe(second);
+});

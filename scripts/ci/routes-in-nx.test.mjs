@@ -126,12 +126,26 @@ const studioSource = 'apps/emotiona/studio/src/main.tsx';
 const consumerSource = 'libs/shared/emotiona-consumer/src/index.ts';
 
 const mechanariaProjects = git(root, 'ls-files', 'apps/mechanaria/**/project.json', 'libs/mechanaria/**/project.json').trim().split('\n')
-  .map((file) => JSON.parse(readFileSync(join(root, file), 'utf8')));
+  .map((file) => {
+    const project = JSON.parse(readFileSync(join(root, file), 'utf8'));
+    const manifest = JSON.parse(readFileSync(join(root, dirname(file), 'package.json'), 'utf8'));
+    return { ...project, packages: { ...manifest.dependencies, ...manifest.devDependencies } };
+  });
 const hasKind = (project, kinds) => kinds.some((kind) => project.tags.includes(`type:${kind}`));
 const mechanariaNames = (takes) => mechanariaProjects.filter(takes).map(({ name }) => name).join();
 const usingMechanariaCore = mechanariaNames((project) => !hasKind(project, ['tools', 'theme', 'parts']));
-// Slice 6 adds the studio app here when it imports the shared UI and theme.
-const usingMechanariaTheme = mechanariaNames((project) => hasKind(project, ['theme', 'parts', 'view']));
+const projectsByName = new Map(mechanariaProjects.map((project) => [project.name, project]));
+function reachesPackage(project, name, seen = new Set()) {
+  if (project.name === name || Object.hasOwn(project.packages, name)) return true;
+  if (seen.has(project.name)) return false;
+  seen.add(project.name);
+  return Object.entries(project.packages).some(([dependency, version]) => {
+    const next = projectsByName.get(dependency);
+    return next && version.startsWith('workspace:') && reachesPackage(next, name, seen);
+  });
+}
+const usingSharedUi = mechanariaNames((project) => reachesPackage(project, '@slotbench/ui'));
+const usingMechanariaTheme = mechanariaNames((project) => reachesPackage(project, 'mechanaria-theme'));
 const usingReact = mechanariaNames((project) => hasKind(project, ['theme', 'parts', 'view', 'studio']));
 
 // Every Emotiona project, by the part of the workspace job that checks it.
@@ -168,7 +182,7 @@ const cases = {
   },
   'the shared interface library': {
     changes: { 'libs/shared/ui/src/button/button.css': edit }, runs: ['mechanaria', ...studio, 'other_projects'],
-    checks: { mechanaria: usingMechanariaTheme, workspace: 'emotiona-studio', other_projects: 'shared-ui' },
+    checks: { mechanaria: usingSharedUi, workspace: 'emotiona-studio', other_projects: 'shared-ui' },
     parts: { web: 'emotiona-studio' }, rust: false,
   },
   "a color of Mechanaria's theme": {

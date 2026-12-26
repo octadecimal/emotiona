@@ -46,6 +46,12 @@ interface VisibleNode {
   readonly parent?: string;
 }
 
+function ownsFocus(target: EventTarget, row: HTMLDivElement): boolean {
+  return (
+    target instanceof HTMLElement && target.closest('[role="treeitem"]') === row
+  );
+}
+
 function visibleNodes(
   nodes: readonly TreeNode[],
   expanded: ReadonlySet<string>,
@@ -88,14 +94,7 @@ export function Tree({
   ) {
     if (event.altKey || event.ctrlKey || event.metaKey) return;
     const fromRow = event.target === event.currentTarget;
-    if (
-      !fromRow &&
-      !(
-        event.target instanceof HTMLElement &&
-        event.target.closest('[role="treeitem"]') === event.currentTarget
-      )
-    )
-      return;
+    if (!ownsFocus(event.target, event.currentTarget)) return;
     const index = visible.findIndex((item) => item.node.id === node.id);
     switch (event.key) {
       case "ArrowUp":
@@ -176,7 +175,8 @@ export function Tree({
             }
           }}
           onFocus={(event) => {
-            if (event.target === event.currentTarget) setFocused(node.id);
+            if (ownsFocus(event.target, event.currentTarget))
+              setFocused(node.id);
           }}
           onKeyDown={(event) => onKey(event, node, open)}
         >

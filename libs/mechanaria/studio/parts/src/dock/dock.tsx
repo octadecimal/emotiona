@@ -9,7 +9,7 @@ export type DockMode = "normal" | "hidden" | "maximized";
 
 export interface DockProps<T extends string> extends Omit<
   ComponentPropsWithRef<"section">,
-  "children"
+  "children" | "aria-label" | "aria-labelledby"
 > {
   readonly label: string;
   readonly tabs: readonly (Choice<T> & { readonly content: ReactNode })[];

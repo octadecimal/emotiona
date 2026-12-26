@@ -83,6 +83,8 @@ function Summary() {
               <Dot
                 style={{
                   display: "inline-block",
+                  width: 8,
+                  height: 8,
                   marginRight: 6,
                   color: "var(--color-emotiona)",
                 }}
@@ -96,7 +98,12 @@ function Summary() {
         <KeyValueRow
           label={
             <>
-              <SceneDot style={{ display: "inline-block", marginRight: 6 }} />
+              <SceneDot
+                style={{
+                  display: "inline-block",
+                  marginRight: 6,
+                }}
+              />
               Scenes
             </>
           }
@@ -296,7 +303,7 @@ function Reels({
               </span>
               {!root && (
                 <Chip variant="attention">
-                  <Icon name="warn" />
+                  <Icon name="warn" style={{ width: 12, height: 12 }} />
                   {overridden ? 4 : 5} not found
                 </Chip>
               )}
