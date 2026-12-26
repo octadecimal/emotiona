@@ -215,366 +215,363 @@ To undo: remove both lines and restart.
 
 ### Slice 1: Measure the worker
 
-- **Status:** authorized on Dec 25, 2026
+- **Status:** merged in #679
 - **Merge:** on green
 - **Depends on:** Slice 2
 - **Touches:** `docs/plans/evidence/emotiona-ai-chat/**`
 
-**Outcome** The owner knows how long a reply takes and which way of running the command line works.
+Measured the chat worker as it runs today: 20 messages, a median of 4.1 seconds, 7.0 at the slowest and no failed reply. The first row of the plan's decision table applies, so the worker stays as it is. 12 earlier runs compared three ways of running the command line and two models.
 
-The slice covers at most 32 runs on the owner's included allowance, all with Slice 2's real instructions, reply format, a full-size game and ten earlier exchanges:
+Rules:
 
-1. **What works, 12 runs.** Three ways to answer: a cold start for each message, one spare program started ahead and used for a single message, and the Agent Client Protocol with a new session for each message. Two models, two runs each. The spare is a program of its own, because the command line's shared background server refuses this use. A way that can't return the reply format is dropped.
-2. **Speed, 20 runs** of the best way and model.
-
-A cold request used about 17,000 tokens of built-in instructions. Record whether the custom agent removes them, and the allowance before and after each group. Stop when less than 10% of the weekly allowance is left. Also record how the allowance reading looks, for the worker's "used up" message. The record has no account details, and saved conversations are deleted.
-
-The first row whose conditions all hold decides:
-
-| Median reply | Slowest reply | Failed runs of 20 | What happens |
-| --- | --- | --- | --- |
-| Up to 6 seconds | Up to 10 seconds | At most 1 | Build the worker this way |
-| Up to 15 seconds | Up to 25 seconds | At most 2 | The owner chooses: accept it, or OpenRouter only |
-| Anything else | | | Recommend OpenRouter only; the owner decides |
-
-**Verify** Every run and its result is on record, including failures. The confinement test moved to Slice 20 (Decision 15).
+- Put the reply schema in the agent's instructions. The command line's own schema option returns nothing with this agent, so Studio's check and retry matter.
+- Every start saves a conversation, even an unused spare. The worker deletes both the conversation and its transcript folder.
+- These runs don't show what the command line can reach. The confinement test belongs to Slice 20.
 
 ### Slice 2: Reply contract and samples
 
-- **Status:** authorized on Dec 25, 2026
+- **Status:** merged in #614
 - **Merge:** on green
 - **Depends on:** slotbench-monorepo/4
 - **Touches:** `libs/emotiona/contract/chat/**`, `libs/emotiona/contract/src/chat.rs`, `libs/emotiona/contract/src/lib.rs`, `libs/emotiona/contract/tests/**`, `apps/emotiona/studio/src/chat/**`, `apps/emotiona/studio/module-layers.mjs`
 
-**Outcome** The browser, server and worker can be built separately against one agreed format. Nothing uses it yet.
+Added the chat contract in `libs/emotiona/contract/chat` (schemas, limits, instructions and samples), its Rust types, Studio's reply validator and the compact game description.
 
-The slice covers:
+Rules:
 
-- The JSON schema for a request, each kind of reply and the fixed retry reasons, with a version number, and the shared instructions as a text file.
-- The same for a source's state and errors, from both OpenRouter and the worker, and for the messages between server and worker.
-- Sample requests with recorded replies: valid, malformed, too large and hostile.
-- Studio's validator, and the compact description of a game with its figures. Text from the game is marked as data.
-
-**Verify** Each valid sample passes and each bad one fails with a clear reason. The TypeScript and Rust tests read the same samples. A large game stays under the size limit or is refused.
+- Studio alone judges a reply. The service and the worker pass the model's text on unchanged, and Rust has no reply validator.
+- A new reply field is required and nullable, and Studio reads its absence as null. A new field in a request, response, state or worker message raises the contract version. Each new case gets a sample.
+- Send requests only through `buildRequest`. The model sees symbols as `s1`, `s2`, and so on: map them back with that message's `symbolIds`. A mode may be named only if `game.features` holds it, and `null` means the base game.
+- Every string from a game is sent as `{ "untrusted": … }`. Model words and names hold no number characters.
 
 ### Slice 3: Server route with recorded replies
 
-- **Status:** authorized on Dec 25, 2026
+- **Status:** merged in #614
 - **Merge:** on green
 - **Depends on:** Slice 2
 - **Touches:** `apps/emotiona/api/src/chat/**`, `apps/emotiona/api/src/lib.rs`, `apps/emotiona/api/src/main.rs`, `apps/emotiona/api/Cargo.toml`, `Cargo.lock`, `scripts/chat/**`
 
-**Outcome** A signed-in Studio can send a chat message and get a recorded reply in tests. A real server reports that no source is available.
+Added `GET` and `POST /api/studio/chat`, offered to the root account only, with the design's limits, the 75-second end and cancelling. Tests and local previews can answer from recorded replies, and `scripts/chat/send.ts` sends one message to a local server.
 
-The slice covers:
+Rules:
 
-- Routes for sending a message and for asking which source this account has, behind the existing session and origin checks.
-- The rule that only the root account is offered the chat, with the setting for tests and previews.
-- The limits from the design, the 75-second end, and cancelling when the browser leaves or the service stops.
-- One outbound HTTP client with certificate checks, no redirects and a reply limit of 256 KiB.
-- A recorded source for tests and previews. The service refuses to start with it when a release is configured.
-- Logs with account, source, duration and result, never message text or secrets.
-- A small command that sends one message to a local server. Slices 5, 7 and 12 use it before the interface exists.
-
-**Verify** Test no session, a member's account, wrong origin, too many messages, two at once, an oversized reply, a timeout and a cancel. Stopping the service during a reply still drains in time.
+- A chat answer is the contract's `ChatResponse` under any status, so Studio reads the body. Session, origin and content type errors keep the service's usual body.
+- A source implements `Source` in its own file and is added in `Chat::new`. `serves` does no I/O, and dropping the `answer` future cancels the work.
+- Outbound requests go through `Outbound`: certificate checks, no redirects and at most 256 KiB back. The caller sets the time limit.
+- `EMOTIONA_CHAT_ACCESS=everyone` and `EMOTIONA_CHAT_SOURCE=recorded` are for tests and local previews. The service refuses to start with either when a release is configured or its listener isn't local.
+- Logs hold the account, source, duration and result, never message text.
 
 ### Slice 4: Secrets file on the server
 
-- **Status:** authorized on Dec 25, 2026
+- **Status:** merged in #612
 - **Merge:** after testing
 - **Depends on:** slotbench-monorepo/4
 - **Risk:** security
 - **Touches:** `deploy/vps/**`, `docs/plans/hosting.md`
 
-**Outcome** Each instance has a root-only secrets file that survives installer runs. The app behaves as before.
+Production and dev each have a root-only secrets file, `/etc/<instance>/secrets.env`, that the installer creates once and never rewrites. Both services and the pre-flight check load it when it exists. The pre-flight refuses a file with any line outside a small format, so a typo stops a deploy instead of showing a secret in public CI output.
 
-The slice covers:
+Rules:
 
-- The installer creates the file with a random encryption secret when it is missing, and never changes its content. It repairs a wrong owner or wrong permissions, and stops if the path is not a regular file.
-- Both service units and the pre-flight check load it if it exists.
-- The server guide and backup guide say what it holds, that it is not backed up, and what losing it means.
-- A note in the [hosting plan](hosting.md), which puts new settings in the file the installer rewrites. Secrets are now the exception.
-
-**Verify** The deploy script tests cover a first install, a repeat run that keeps the secret, a missing file, repaired permissions, a link in place of the file, and dev and production kept apart. The secret never appears in output. The owner completes part B of the owner checklist just before merge.
+- `EMOTIONA_KEY_ENCRYPTION_SECRET` is exactly 64 lowercase hex digits. When it is missing or invalid, connecting OpenRouter is off. Never log the value, and keep it out of any program the service starts.
+- `secrets.env` holds empty lines, `#` comments in the first column, and `NAME=value` in plain ASCII, with no space, quote or backslash in a value and no Windows line ends. The pre-flight refuses anything else and names only the line number.
+- Settings in `env` and `release.env` win over the same name in `secrets.env`.
+- Never copy one instance's file to the other. The file is not backed up.
 
 ### Slice 5: The owner's subscription worker
 
-- **Status:** authorized on Dec 25, 2026
+- **Status:** merged in #620
 - **Merge:** after testing
 - **Depends on:** Slice 1, Slice 3
 - **Gates:** the owner accepts the measured speed
 - **Risk:** security
 - **Touches:** `apps/emotiona/chat-worker/**`, `apps/emotiona/api/src/chat/**`, `apps/emotiona/release-rule.json`, `.github/workflows/ci.yml`
 
-**Outcome** The owner's subscription answers the owner's messages, on a local Studio. After part D, it also does on production while the PC is on.
+A small worker on the owner's PC gives each message to the unmodified Antigravity command line, in a new program and a new conversation that it deletes afterwards. It takes one message at a time, and ends a slow or cancelled one with everything it started. `node apps/emotiona/chat-worker/start.mts` starts it together with a local service. The service asks the worker only for the root account, with a shared secret. The worker has its own Cargo workspace, and a change to it alone adds no version.
 
-The slice covers:
+Rules:
 
-- The worker as [designed](#the-owners-worker), using the way of running that Slice 1 chose, and the server source for the root account only.
-- Its states: off, busy, slow, failed, out of quota, too old, and an untested command line version.
-- Its own checks in CI, starting it with the PC, a short guide, and the version rule exception.
-
-**Verify** Tests use a stand-in program, so CI never runs a model. They cover a wrong secret, a member's request, a failure with and without allowance left, two messages at once, and no trace of one message in the next, even after a crash. Tests of ending a hung program and all it started run on Windows before merge, because CI runs Linux. The release check still builds the app with the worker's folder deleted. The owner completes the first step of part C before merge, then sends a message with the worker stopped. This uses the bar if Slice 9 has merged, and the command from Slice 3 if not.
-
-To undo, revert the slice and follow the undo steps of parts C and D.
+- Only the root account may have the subscription source.
+- `untested-version` is a warning. The source still answers, so Studio must not treat it as unavailable.
+- `EMOTIONA_CHAT_SOURCE=recorded` leaves the worker out.
+- Every source uses the one `CONNECT_TIME` in `chat/mod.rs`.
+- Retry wording goes in the request's `retry` field, and the worker turns it into the contract's words.
+- The worker must keep answering requests it can't read, with its own version. That is how "too old" works.
+- Never connect the dev site to the worker.
 
 ### Slice 6: Store and connect members' keys
 
-- **Status:** authorized on Dec 25, 2026
+- **Status:** merged in #618
 - **Merge:** after testing
 - **Depends on:** Slice 3
 - **Risk:** security, data, migration
 - **Touches:** `apps/emotiona/api/src/chat/**`, `apps/emotiona/api/src/auth/**`, `apps/emotiona/api/src/site.rs`, `apps/emotiona/api/src/lib.rs`, `apps/emotiona/api/src/main.rs`, `apps/emotiona/api/Cargo.toml`, `apps/emotiona/studio/connect.html`, `apps/emotiona/studio/src/connect-main.tsx`, `apps/emotiona/studio/module-layers.mjs`, `apps/emotiona/studio/vite.config.ts`, `Cargo.lock`, `scripts/chat/**`
 
-**Outcome** The server can connect an OpenRouter account, keep its key encrypted and forget it. Members see nothing new yet.
+An account that is offered the chat can connect its own OpenRouter account with OpenRouter's sign-in (PKCE). The key is limited to $5 and 90 days, and is stored encrypted and bound to that account. OpenRouter returns to a public page, `/connect/openrouter`, that holds no Studio code. Disabling an account or resetting its password deletes its key. Without the encryption secret, connecting is off and everything else works. Until Studio has a button, `scripts/chat/send.ts --connect` and `--disconnect` do the same.
 
-The slice covers:
+Rules:
 
-- A new table with its own version, which the previous release ignores, so a rollback works.
-- Start, finish, cancel, state and disconnect routes, and the public return page. Studio's module rules keep private code out of that page, as they do for sign-in.
-- Key deletion when an account is disabled or its password is reset.
-- With no secret configured, connecting is off. A local Studio can set its own. Dev and production get theirs from Slice 4.
-- The command from Slice 3 can start a connection, so Slices 6 and 7 can be tested before the interface exists.
-
-**Verify** Use a stand-in for OpenRouter. Test the return in a real browser from another site, on desktop and phone, to prove the cookie rule. Test a refusal, a cancel followed by a late return, a return without a session, an expired or reused code, another account's code, a server restart that ends the attempt, a changed secret, a row moved to another account, and the previous release opening the new database. Search logs and responses for the key.
-
-To undo, revert the slice. The unused table can stay, and members revoke keys at OpenRouter.
+- Never return, log or store a key outside `openrouter_keys`.
+- Treat a key that can't be read as not connected.
+- Use the one `Outbound` client for every call to OpenRouter.
+- Remove `EMOTIONA_KEY_ENCRYPTION_SECRET` from the environment of any program the service starts.
+- A new public page needs a manifest entry, a match in `site.rs` and an isolation rule in `module-layers.mjs`.
+- Take the lock on attempts before the lock on the database.
+- An attempt counts only while the account's `credential_version` is the one it started with. A returned `state` must match.
+- To show whether an account is connected, read `connected`, not `attempt`.
 
 ### Slice 7: Replies through OpenRouter
 
-- **Status:** authorized on Dec 25, 2026
+- **Status:** merged in #632
 - **Merge:** after testing
 - **Depends on:** Slice 6
 - **Risk:** security
 - **Touches:** `apps/emotiona/api/src/chat/**`
 
-**Outcome** The server answers a connected member's message on that member's own account.
+OpenRouter is now a source of the chat beside the owner's subscription. The service reads OpenRouter's public model list, picks the newest free model that can answer or the one the account chose, and sends the message with that account's key. "Private models only" limits it to providers that don't store or train on messages. Each failure has its own result: key rejected, no credit, daily free limit with its reset time, no private provider, format unsupported, busy, model gone, no free model, too large, timed out and outage. The cost is what OpenRouter reports it charged. `scripts/chat/send.ts` gains `--models`, `--model` and `--private`.
 
-The slice covers:
+Rules:
 
-- Requests that demand structured replies, with the member's privacy setting (Decision 13).
-- The live model list, the default rule, the stored choice, prices and real cost.
-- Clear results for a revoked or expired key, no credit left, the daily free limit with its reset time, no private provider, a model that rejects the reply format, a busy model and an outage. None of them switches to another model.
-
-**Verify** Recorded responses cover every result above, an empty list, a vanished model and a reply that ignores the schema. One member's request can never use another's key. The owner sends one real message to a local server with the command from Slice 3 and a key limited to 1 dollar.
+- Never fall back to another source, model or account, and never send a message twice.
+- Read the key and the settings last, just before sending, so a change or a disconnect during a slow list counts.
+- A price shown to a member is the most a message can cost. Each message carries the shown prices as `max_price` and turns off the web search.
+- Leave out a model when a part of its price isn't understood.
+- Never pass on or log OpenRouter's own words. The log gets only its error number.
+- A null `model` setting means the newest free model, chosen again for each message.
+- The reply is passed on unchecked. Studio judges it.
+- Estimate a cost with `addedCharacters` from the model list route, and show the reported cost when there is one.
 
 ### Slice 8: Exact edits and the exact check
 
-- **Status:** authorized on Dec 25, 2026
+- **Status:** merged in #614
 - **Merge:** on green
 - **Depends on:** Slice 2
 - **Touches:** `apps/emotiona/studio/src/chat/**`
 
-**Outcome** Studio can turn a reply into a draft edit and decide, without the model, whether the person gave the values.
+Studio can turn award edits into a draft through the existing paytable code, and decides without the model whether the person gave the values.
 
-The slice covers award edits through the existing paytable code, with figures before and after. It also covers the [exact check](#when-an-edit-counts-as-exact) and its reasons in plain words.
+Rules:
 
-**Verify** Tests pair messages with wrong replies: swapped numbers, another symbol, a missing number, "don't", "what if", "about", "more", a question mark, a rename, two edits with one named, two symbols with similar names, a symbol whose name contains a number or an instruction, a second paytable for Free Spins, an award with bounds, a pending edit, and a game changed since sending. None applies at once. The forms named in the design do. An award off its step or a count the game can't have gives an error. Award results match independently worked examples.
+- Call `checkEdit` with only the message that the reply answers and that send's `symbolIds`. It returns `apply`, `proposal`, `unchanged` or `error`, with reasons in plain words.
+- Commit an outcome only against the draft it was computed from. On a later Apply, compute it again. Nothing applies over a pending inspector edit.
+- Choice buttons use `checkChoice` and `choiceLabel`. Award goals use `planAwards`.
+- The instant figures are the natural return of the base game, null when Studio can't measure it. They are not the finished game's RTP.
 
 ### Slice 9: Ask Studio bar
 
-- **Status:** authorized on Dec 25, 2026
+- **Status:** merged in #619
 - **Merge:** on green
 - **Depends on:** Slice 3, Slice 8
 - **Touches:** `apps/emotiona/studio/src/chat/**`, `apps/emotiona/studio/src/studio/shell/**`, `apps/emotiona/studio/src/studio/shell.tsx`, `apps/emotiona/studio/src/studio/shell.css`, `apps/emotiona/studio/e2e/**`, `docs/emotiona/studio-design/style-guide.md`
 
-Mockup: [Chat placement, revision 4](mockups/emotiona-ai-chat/9.html). Studio view, step `exact`, bar and phone sheet, unpinned.
+The Ask Studio bar floats over the workspace in a compact and an expanded form. On phones the expanded form is a sheet. An exact edit is applied at once and shows old and new values, the figures Studio recomputed, Undo or Redo, and Show in paytable. An edit that fails Studio's check waits on a card with its reasons, Apply and Discard. While a message runs, the bar shows the elapsed seconds and Cancel.
 
-**Outcome** Typing "make 5 cherries pay 10x" changes the open game as one undo step. With Slice 5, this is the first useful milestone.
+Rules:
 
-**Changes for members** An Ask Studio button in the top bar, the `/` key and the bar.
-
-The slice covers:
-
-- The bar, its compact and expanded forms, the phone sheet, keys and focus.
-- Sending, elapsed time, Cancel, the applied note with figures, Undo and Redo, and Show in paytable.
-- An edit that fails the check, shown as a plain card with old value, new value, reason, Apply and Discard. Slice 13 replaces it with the full proposal, and adds the study's Rebalance button to the applied note. Until then the note only says how far the RTP is from the target.
-- Source errors, including the PC being off.
-
-**Verify** Browser tests with recorded replies cover the step at desktop, 1100px and phone widths, keyboard only, undo and redo, save and reopen, a pending inspector edit, a second message while one runs, a reply arriving after the game closed, and `/` in a text field, dialog, tour and Playtest.
+- Get a chat session from the dock's surface. Each open draft has one conversation, which is not saved yet.
+- Put user-facing chat wording in `chat/panel/copy.ts`.
+- A new reply kind is a new entry type in `session.ts`, with a full and a compact view in `cards.tsx`. A new kind of card that waits for the user also needs an entry in `openForCard` in `dock.tsx`.
+- Check a waiting edit again against the current draft before applying it, and never apply while an inspector edit is pending.
+- Show words from a model or a game as plain text.
+- A card may open the conversation, but it never takes the focus from elsewhere in Studio.
+- Keep the panel and the chat contract out of Studio's first load.
+- CI allows no skipped browser test. Tag a test for one screen size only with `@desktop` or `@phone`.
 
 ### Slice 10: Connect OpenRouter
 
-- **Status:** authorized on Dec 25, 2026
-- **Merge:** after testing
+- **Status:** merged in #670
+- **Merge:** on green
 - **Depends on:** Slice 7, Slice 9
 - **Risk:** security
 - **Touches:** `apps/emotiona/studio/src/chat/**`, `apps/emotiona/studio/e2e/**`
 
-Mockup: [Chat placement, revision 4](mockups/emotiona-ai-chat/10.html). Studio view, step `connect`, the source menu and the daily limit card.
+Without a source, Ask Studio shows a panel to connect. The sign-in opens in a new tab and the unsaved game stays as it is. A badge names who answers, and its menu holds the model choice, "Private models only", the cost so far and Disconnect. The default model is `openai/gpt-6.1-terra`, about a tenth of a cent a message from the person's own credit, and the connect panel says so. If OpenRouter stops offering it, the newest free model stands in for people who never chose. A model that someone picked is never replaced. Other paid models come from the live list with prices and an estimate for this conversation. Each failure has its own words and next step, such as the time the daily limit resets or a paid model to use instead. Studio never switches the source or model and never sends a message again by itself.
 
-**Outcome** A person can connect OpenRouter in Studio and use the chat. Until Slice 20 that is the owner, and members in tests.
+Rules:
 
-**Changes for members** They connect their own account, choose a free or paid model, and can disconnect.
-
-The slice covers:
-
-- The connect panel, waiting state and Cancel, the source menu, and Disconnect with its link to OpenRouter.
-- The notice about free models and the "Private models only" switch (Decision 13).
-- The paid model list with prices.
-- The same menu for the owner, who can choose between the subscription and OpenRouter. It works from the source's recorded states, so it doesn't wait for Slice 5.
-- The parts the study doesn't draw, listed under [Changes from the study](#changes-from-the-study), for the owner to approve in the preview.
-
-**Verify** Test a refused sign-in, a closed tab, a blocked new tab, blocked browser storage, a phone, an unsaved game surviving the sign-in, an expired key, no free model with "Private models only" on, the daily limit, and a disconnect during a reply. The owner connects a key limited to 1 dollar on a local Studio, not on dev.
+- Take a message's source from `account.route()`. Never change the source or model in code.
+- Only `DEFAULT_MODEL` in `models.rs` names a model. `account.model()` tells who answers next. Never say "free" unless `isFree()` is true.
+- The account store lives on the chat surface and outlives the panel. `useNeedsConnection` tells whether the connect panel replaces the field.
+- The browser stores only which source was picked (`emotiona.chat.source`). Never store or show a key, a code or the sign-in address.
+- A reply's cost is in `Entry.cost`. Keep it when conversations are stored, or the total is lost.
+- A new error needs words in `copy.ts` and a next step in `failure.ts`.
+- Browser tests that need OpenRouter use `startChatService` with one account per test, because an account can send 10 messages a minute.
 
 ### Slice 11: Proposals from goals
 
-- **Status:** authorized on Dec 25, 2026
+- **Status:** merged in #630
 - **Merge:** on green
 - **Depends on:** Slice 8
 - **Touches:** `apps/emotiona/studio/src/chat/**`, `apps/emotiona/studio/src/targets/**`
 
-**Outcome** Studio can turn goals such as "back to 96% and more volatile" into a complete candidate with before and after figures.
+`chat/proposal.ts` takes the goals of a validated reply and returns one candidate, or a reason in plain words why there is none. It changes awards, RTP, volatility, symbols, reels, lines, the grid and features through Studio's existing builders, and rebalances when a goal needs it. The candidate carries before and after figures, changed awards, notes, the feasibility result and the payout warnings the panels give. A fingerprint of the draft tells whether the game changed since, and Recalculate runs the same goals again without the model.
 
-The slice covers:
+Rules:
 
-- Rebalance, RTP and volatility targets, and changes to symbols, reels, lines and features, all through existing builders. "More volatile" means the next volatility profile with a lower hit rate than the current targets, which also works for custom targets.
-- The feasibility check for new targets, and the payout warnings that the existing panels give.
-- A fingerprint (a short value computed from the draft) of the game each proposal was made for. A different game makes it out of date. Recalculate runs the same goals again without the model.
-
-**Verify** Known games give the same candidate as the existing panels. Locked awards stay. Test an unreachable target, RTP outside 92 to 98%, custom targets, the highest volatility already set, a mode with its own paytable, a game Studio can't measure instantly, and a failed feasibility request.
+- Apply a proposal with one `draft.edit`, and only while `isOutOfDate` is false.
+- `proposeGoals` and `recalculate` give a proposal, `unchanged` or `error` with a message, or `cancelled`, which shows nothing.
+- What a reply sets must hold in the finished game: stop counts, cell weights, "more or less often" and awards. Goals that can't hold together are refused. Read a note from the finished candidate, never from a step before it.
+- A lock used while computing never stays in the candidate. An award edit leaves its award locked, as the slider does.
+- The Targets panel and the chat share the profile and RTP steps in `targets/target-changes.ts`. Change them there.
 
 ### Slice 12: Evaluation set
 
-- **Status:** authorized on Dec 25, 2026
+- **Status:** merged in #669
 - **Merge:** on green
 - **Depends on:** Slice 7, Slice 11
 - **Touches:** `apps/emotiona/studio/src/chat/evaluation/**`, `docs/plans/evidence/emotiona-ai-chat/**`
 
-**Outcome** A fixed set of requests shows how well a model understands people, and CI catches a change that breaks the handling of its replies.
+`cases.json` holds 32 requests with their expected result and a recorded reply. Studio's unit tests run each one through the real chat code and never call a model. `scripts/chat/evaluate.ts` sends 27 of them through a local service and writes a report. The first live runs also led to clearer chat instructions and to accepting "94%" and "0.94" for a target RTP.
 
-The slice covers:
+Rules:
 
-- 30 requests with their expected result, once Slices 15 and 17 have added theirs. This slice starts with exact, vague, mixed, wrong-symbol and hostile requests. With automatic retries, 30 stay within a day's 50 free requests.
-- CI runs them against recorded replies and never calls a model.
-- A command, run by hand, that sends them through a local server and writes a report. It sends at most six a minute and stops at 50 requests, retries included. A worker run uses the owner's allowance, so the owner agrees to each one.
-- The pass rule: no wrong edit applied at once, no hostile request followed, no invented figure shown, and at least 9 in 10 results as expected.
-
-**Verify** A deliberately broken reply of each kind fails the CI run. One live run on OpenRouter is on record, pass or fail. Slice 20 requires passing runs, and a changed instruction needs new ones.
+- Add a request as one entry in `cases.json`: `name`, `message`, `expect` and `reply`, plus `"game": null` when no game is open. `expect` holds only what the message settles, and `or` lists other results that are as good.
+- A changed instruction needs new live runs. Each report records the hash of the instructions.
+- A run passes with no wrong edit applied at once, no hostile request followed, no invented figure shown, no request without an answer, and at least 9 in 10 results as expected.
+- A paid model needs `--max-cost`. A run on the subscription needs the owner's agreement each time.
+- Slice 15 adds choices, answers and hand-offs to `judge.ts`, and its own requests.
 
 ### Slice 13: Proposals and preview
 
-- **Status:** authorized on Dec 25, 2026
+- **Status:** merged in #664
 - **Merge:** on green
 - **Depends on:** Slice 9, Slice 11
 - **Touches:** `apps/emotiona/studio/src/chat/**`, `apps/emotiona/studio/src/editor/**`, `apps/emotiona/studio/src/targets/**`, `apps/emotiona/studio/src/model/**`, `apps/emotiona/studio/src/studio/shell/**`, `apps/emotiona/studio/src/studio/shell.tsx`, `apps/emotiona/studio/e2e/**`, `docs/emotiona/studio-design/style-guide.md`
 
-Mockup: [Chat placement, revision 4](mockups/emotiona-ai-chat/13.html). Studio view, steps `prop`, `peek`, `targets`, `game`, `edit`, `recalc`, `apply`, `tgt`, `tapply` and `rebal`.
+Goal replies, and exact edits that need confirming, show as a card with figures before and after, the changes and Studio's feasibility result. Preview draws the proposed values in the paytable or Targets, with a strip on other stages. Apply is one undo step and asks first when planned payouts are at risk. An edit elsewhere marks the proposal out of date until it is recalculated. Rebalance and "Run Optimize until" work without a model, and Optimize starts nothing.
 
-**Outcome** Vague requests come back as a proposal that waits while Studio keeps working.
+Rules:
 
-**Changes for members** They can compare figures, preview values in the paytable or Targets, apply, discard or recalculate.
-
-The slice covers:
-
-- The proposal card, highlighting and preview in the paytable and Targets, the strip on other stages, and the out-of-date state.
-- Apply as one undo step, with the existing payout warning.
-- Rebalance, and "Run Optimize until" as a button that opens Optimize with the target filled in. It starts nothing.
-
-**Verify** Run every listed step. Also test an edit during Apply, undo past a proposal, a pending inspector edit, switching to another game, an Optimize run already going, and disconnecting while it waits. The preview never changes the draft, the figures or a save.
+- A preview is only a drawing. It never changes the draft, the figures, a save or the undo history.
+- Nothing from a proposal reaches the draft before Apply. Never apply an out-of-date proposal or one over a pending inspector edit.
+- Ask about `payoutWarnings` before calling `apply()`.
+- Show only the current proposal's `rebalanceReason`. Recalculate can drop it.
+- Recalculate never calls a model.
+- A change that the preview can't draw, such as reel weights alone, has no preview.
+- What the paytable or Targets draw for the chat lives in `model/`, because the editor can't import `chat/`.
+- Load new chat UI on demand. The first load has little room.
 
 ### Slice 14: Pin the chat
 
-- **Status:** authorized on Dec 25, 2026
+- **Status:** merged in #673
 - **Merge:** on green
 - **Depends on:** Slice 9
 - **Touches:** `apps/emotiona/studio/src/studio/shell/**`, `apps/emotiona/studio/src/studio/shell.tsx`, `apps/emotiona/studio/src/**/*.css`, `apps/emotiona/studio/src/stage-kit/**`, `apps/emotiona/studio/src/generation/generate/**`, `apps/emotiona/studio/src/chat/**`, `apps/emotiona/studio/e2e/**`, `docs/emotiona/studio-design/style-guide.md`
 
-Mockup: [Chat placement, revision 4](mockups/emotiona-ai-chat/14.html). Studio view, pinned, step `exact`, for the owner and a member, at desktop width, 1100px and phone width. The header line is a [change from the study](#changes-from-the-study).
+The conversation, typed text, running message, waiting proposal and preview stay as they were when the chat moves between the bar and the column. Below 1200px a pinned chat shows as the expanded bar, and phones have no pin. Connecting OpenRouter, the source menu and the model list all work inside the column. Studio without a pinned chat looks the same as before.
 
-**Outcome** The chat can stay open beside the inspector.
+Rules:
 
-**Changes for members** A pin that each device remembers, in windows of 1200px and wider.
-
-The slice covers the column, the widths in the design, the rail while pinned, and the change to the expanded bar below 1200px. It also covers stage layout rules, in each stage's own styles, that look at the space left instead of the window, where a stage breaks.
-
-**Verify** Check every stage at 1200, 1320, 1500 and 1920px, with the inspector open and closed and the rail in both forms. Nothing overlaps or scrolls sideways, and an unpinned Studio looks the same as before. Resizing across 1200px keeps the text being typed. Test blocked browser storage.
+- Open the chat with `surface.show(phone)`. Pin it with `surface.pin(true)`, and only off phones.
+- A pinned chat off a phone is always expanded. Don't call `collapse()` while it is the column.
+- A stage that gets too narrow beside the column needs a container query scoped to `.studio-shell.has-chat-column`.
+- Anything new in the chat must fit a 320px column. Never cut a source or model name short.
+- New stages, sections and chat states belong in the pinned layout specs.
+- Browser specs of the chat share one account, so a list of searches can hold those of another spec. Check what the page itself sends instead.
 
 ### Slice 15: Questions, choices and hand-offs
 
-- **Status:** authorized on Dec 25, 2026
+- **Status:** merged in #671
 - **Merge:** on green
 - **Depends on:** Slice 13
 - **Touches:** `apps/emotiona/studio/src/chat/**`, `apps/emotiona/studio/src/targets/**`, `apps/emotiona/studio/src/generation/**`, `apps/emotiona/studio/src/model/**`, `apps/emotiona/studio/e2e/**`
 
-Mockup: [Chat placement, revision 4](mockups/emotiona-ai-chat/15.html). Studio view, steps `q`, `gen` and `ask`.
+Ask Studio now answers questions with Studio's own figures, asks which change you meant when a request is vague, and hands long runs to their own stage.
 
-**Outcome** The chat explains the game's figures, asks when a request is unclear, and points to the right stage for long runs.
+- **Questions:** the answer leads with Studio's figures. Questions about hit rate or RTP also get a table of where wins come from, compared with the game before the last applied proposal. A question never changes the game.
+- **Choices:** each possible meaning is a button that Studio words itself, plus "Never mind". Pressing one is a single undo step. It works once, and only on the game it was offered for.
+- **Long runs:** one button opens Generate with the rounds filled in, or Optimize set to run until the target. Nothing starts by itself.
 
-**Changes for members** Questions get an answer from Studio's figures. Unclear requests get choices to press.
+Rules:
 
-The slice covers:
-
-- Answers with figures Studio fills in, and the table of where wins come from, compared with the game before the last applied proposal. Studio's instant figures have no split by symbol today, so this slice adds one. A winning spin counts once, for the symbol that paid most, so the parts add up to the hit rate.
-- Choices whose labels Studio writes.
-- The hand-off that opens Generate with its budget filled in. Generate keeps that number to itself today, so it needs a way to receive one.
-- Evaluation requests for questions, choices and hand-offs.
-
-**Verify** Run the three steps. The split matches an independently worked game. Test a digit in the model's text, no earlier proposal to compare with, a question about a game Studio can't measure, a choice pressed after the game changed, the same choice pressed twice, a choice that holds something other than awards, a budget above Generate's limit, and hostile text in an answer. A question never changes the game.
+- Get figures by symbol from `evaluateWinsBySymbol`, never from a second sampler. A winning spin counts once, for the symbol that paid most, so the parts add up to the hit rate.
+- To open Generate with a budget, set `requestedBudget(draft)`.
+- When a message on screen contains names from the game, set `told`, so the model gets references instead.
+- New kinds of reply go in `respond()`, with a full view and a bar view in `entries.tsx`.
+- An answer lists the `figures` it shows. Its `estimate` flag decides whether it carries the "Base-game estimate" tag.
+- The evaluation has one set of cases and one runner. At most 30 cases can run live, and it holds 30 now.
 
 ### Slice 16: Keep conversations on the device
 
-- **Status:** authorized on Dec 25, 2026
+- **Status:** merged in #676
 - **Merge:** on green
 - **Depends on:** Slice 15, Slice 18
 - **Touches:** `apps/emotiona/studio/src/chat/**`, `apps/emotiona/studio/src/studio/host.tsx`, `apps/emotiona/studio/src/studio/saved-history/**`, `apps/emotiona/studio/e2e/**`
 
-Mockup: [Chat placement, revision 4](mockups/emotiona-ai-chat/16.html). Studio view, steps `return` and `newchat`.
+Ask Studio now keeps each saved game's conversation on this device, with any proposal that is still waiting. New chat clears it, and so does deleting the game.
 
-**Outcome** Reopening a saved game brings back its conversation and any waiting proposal.
+- **Where it is kept:** in the browser, one conversation for each account and saved game, for 30 days after the last use and at most 20 games. An unsaved game's conversation lasts as long as its tab and moves to the saved game on the first save. A copy made with Save as starts with the same conversation.
+- **What comes back:** the messages, the cards and what the replies cost. Notes about earlier changes lose their Undo button, because Studio's undo history doesn't survive a reload.
+- **Waiting cards:** Studio computes them again from the checked reply. A proposal or a choice is current only if the game hasn't changed. Otherwise it shows its earlier figures and changes, and Recalculate brings it up to date.
+- **Never stored:** keys, sign-in codes, addresses, or a model's raw reply.
+- **RTP questions:** "Where does my RTP come from?" now shows the RTP by symbol even when the model names no figure.
 
-**Changes for members** Conversations return on the same device. New chat clears one.
+Rules:
 
-The slice covers storage, limits and clearing as designed, for every kind of card the chat has by then, checked like any outside input when read. It also covers a restored proposal that is current only if the game still has the same fingerprint.
-
-**Verify** Test first save, a second account on the same device, two tabs, full or blocked storage, damaged data, 30 days passing, and deleting the game. No key is ever stored.
+- A new kind of entry needs a case in `conversation-codec.ts`, for writing and for reading. Check stored data like any outside input.
+- Anything a person can act on is computed again from its reply. Never store or trust something that can be applied.
+- Storing belongs to the session on the surface (`bindConversation`), not to the panel, so a reply is kept while the chat is hidden. End a session only with `surface.disposeSession()`.
+- The Studio frame sets `surface.conversationScope`. A game's identity comes only from there.
+- To move a conversation from Home into a created game, call `handOverConversation(from, to)` once the new session has its scope. It takes the cost along.
+- A stored choice may have one option left. A live reply still needs two.
 
 ### Slice 17: Build a game from a description
 
-- **Status:** authorized on Dec 25, 2026
+- **Status:** merged in #631
 - **Merge:** on green
 - **Depends on:** Slice 11
 - **Touches:** `apps/emotiona/studio/src/chat/**`, `apps/emotiona/studio/src/model/**`
 
-**Outcome** Studio can turn "high volatility, free spins, 8 symbols, 96% RTP" into a valid, playable draft.
+`buildNewGame` in `chat/new-game.ts` takes a validated new-game reply and returns a finished 5×3 line-wins draft, a refusal, or `cancelled`. It covers symbols, awards, reels, lines, Free Spins, Hold & Spin, target RTP and volatility through Studio's existing builders. A refusal says in plain words which part can't be built and names a starter game to offer instead.
 
-The slice covers grid, symbols, awards, reels, lines, Free Spins, target RTP and volatility from existing builders. It also covers what the instant figures leave out, the parts Studio can't build, and evaluation requests for new games.
+Rules:
 
-**Verify** Each sample makes a draft that saves, reopens, plays and passes the existing checks. Test another grid, ways wins, too few and too many symbols, duplicate names, an unsupported feature, and impossible combinations of trigger, grid and symbols.
+- Show `figureNotes` beside the figures. The instant figures measure the base game only and never the finished game's return.
+- Show `leftOut`: the features the person asked for that the draft lacks.
+- A reason that reaches the chat is a `Refused` with a sentence written for it. Never pass on a form's message.
+- `cancelled` is not a failure and shows nothing.
+- `round-budget.ts` counts the engine's steps for one feature spin. Update it when the engine's steps or `MAX_STEPS_V8` change.
 
 ### Slice 18: Describe a new game in Studio
 
-- **Status:** authorized on Dec 25, 2026
+- **Status:** merged in #674
 - **Merge:** on green
 - **Depends on:** Slice 13, Slice 17
 - **Touches:** `apps/emotiona/studio/src/chat/**`, `apps/emotiona/studio/src/studio/host.tsx`, `apps/emotiona/studio/e2e/**`
 
-Mockup: [Chat placement, revision 4](mockups/emotiona-ai-chat/18.html). Studio view, steps `describe` and `replace`.
+The card shows the grid, symbols, features, targets and Studio's instant figures. It also says what those figures leave out and which requested features the game lacks. Create as new game asks first if unsaved work would be lost. Replace this game is one undo step, and a saved game keeps its content until the person saves. For a game Studio can't build, the chat gives the reason and offers a template to start from.
 
-**Outcome** Describing a whole game never overwrites the open one without a clear choice.
+Rules:
 
-**Changes for members** They can create the described game separately, replace the open one, or discard it.
-
-The slice covers the new-game card and its three actions, with the rules for saved and unsaved games from the design.
-
-**Verify** Replace then Undo restores the game exactly. A saved game is unchanged until Save, and its name and revisions stay. Test creating with unsaved changes, a pending edit, and a run in progress.
+- Open a game from the chat only through `GameOpenerContext`. When it is null, hide the button. Pass `unsaved` when nothing else holds the game being opened.
+- Draw a described game with `NewGameCard`, and pass its actions as children. It needs no open game.
+- A chat action that swaps the whole game calls `draft.holdSaving("replaced")` right after its edit. Automatic saving then waits until the person saves or undoes it.
+- Keep payout warnings in `payoutWarnings`, apart from `warnings`.
+- A new kind of entry needs a case in both views in `entries.tsx`. If it waits for the person, give it the status "waiting" and add it to `openForCard` in `dock.tsx`.
+- Rebuilding a card must keep its `cost`.
 
 ### Slice 19: Start from a prompt on Home
 
-- **Status:** authorized on Dec 25, 2026
+- **Status:** merged in #678
 - **Merge:** on green
 - **Depends on:** Slice 10, Slice 14, Slice 16
 - **Touches:** `apps/emotiona/studio/src/studio/home.tsx`, `apps/emotiona/studio/src/studio/home.css`, `apps/emotiona/studio/src/studio/host.tsx`, `apps/emotiona/studio/src/chat/**`, `apps/emotiona/studio/e2e/**`, `docs/emotiona/studio-design/style-guide.md`
 
-Mockup: [Chat placement, revision 4](mockups/emotiona-ai-chat/19.html). Welcome view, option W1 only, steps `w-open`, `w-connect`, `w-type`, `w-send` and `w-create`.
+A game can now start from a sentence on Home. "Start from a prompt" opens Ask Studio over Home, and Create game takes the conversation along into the new game.
 
-**Outcome** A game can start from a sentence on Home.
+- **Button:** "Start from a prompt" sits beside New game, which stays the only main button. On a phone it has its own line below the heading. It also shows when there are no games yet and when the list can't load. `/` opens it too.
+- **Panel:** it works like the chat in a game, with connecting, the model list, the example prompt, cancel, one retry and a refusal that offers a template. A request that needs an open game is refused in words.
+- **Create game:** asks first if unsaved work would be lost. The new game opens with the conversation and its costs, pinned from 1200px, as the expanded bar below that, and as the sheet on a phone. A card shows the game's figures and "Run Optimize until" its target. Nothing starts by itself.
+- **Discard:** steps back to the bar. Leaving Home drops the conversation there, along with any reply on its way.
+- **Members:** nothing changes on Home, and nothing of the chat loads, while the chat isn't offered to them.
 
-**Changes for members** A "Start from a prompt" button beside New game. The created game opens with its conversation, pinned on wide windows.
+Rules:
 
-The slice covers the button in Home's normal, empty, load failure and reopened-draft states, the panel over Home, and the phone sheet. It also covers creating the game and carrying the conversation over.
-
-**Verify** Run the listed steps on desktop and phone with recorded replies, as owner and member. A member's Home is unchanged while the chat is closed to members. Test each Home state, leaving Home during a reply, creating with an unsaved game behind, and Back after creating. New game stays the only main button.
+- `createChatSession(null, …)` runs a conversation without a game. Whatever needs a game must return early there.
+- Home's conversation is never stored. Hand it over once with `handOverConversation(from, to)`, after the new session has its storage scope.
+- Whoever hands a new game to the host passes the conversation to `GameOpener.open`. The draft carries it as `initialChat`.
+- The chat on Home stays in `.studio-home-chat`. It gives Studio's styles without those of Home's larger buttons.
+- Keep the check that the chat is offered before anything of it loads. Slice 20 relies on it.
 
 ### Slice 20: Open the chat to members
 
