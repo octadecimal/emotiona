@@ -37,5 +37,10 @@ The page calls Slotbench "an AI-native software suite" and its products
 "applications" or "software", where the mockup says "a family of AI-native
 studios". This covers the page descriptions, the opening sentence, the menu link,
 the cards' heading and the Emotiona card. The design is otherwise the same,
-but on phones the opening sentence runs one line longer. The comparison fails
-on these differences until the mockup is revised to match.
+but on phones the opening sentence runs one line longer.
+
+The "How it fits" heading ends "a game people love to play" instead of "a game on
+the floor", which suggested land-based casinos only. The sentence under it now
+opens with "Fine-tuned math, striking visuals and smooth mechanics."
+
+The comparison fails on these differences until the mockup is revised to match.

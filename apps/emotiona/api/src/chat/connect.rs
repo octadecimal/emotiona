@@ -293,7 +293,7 @@ impl Connect {
 }
 
 /// Runs `work` off the async runtime. A failure is logged without any value.
-async fn blocking<T: Send + 'static>(
+pub(super) async fn blocking<T: Send + 'static>(
     chat: &Arc<Chat>,
     work: impl FnOnce(&Chat) -> Result<T, AuthError> + Send + 'static,
 ) -> Result<T, ApiError> {
@@ -309,7 +309,10 @@ async fn blocking<T: Send + 'static>(
 }
 
 /// Refuses an account that isn't offered the chat, or when connecting is off.
-fn require_available(chat: &Chat, account: &CurrentAccount) -> Result<Arc<OpenRouter>, ApiError> {
+pub(super) fn require_available(
+    chat: &Chat,
+    account: &CurrentAccount,
+) -> Result<Arc<OpenRouter>, ApiError> {
     if !chat.is_offered_to(account) {
         return Err(ApiError::new(
             StatusCode::FORBIDDEN,
@@ -341,8 +344,8 @@ pub(super) fn routes<S: Clone + Send + Sync + 'static>() -> Router<S> {
         )
 }
 
-type ChatHandle = Extension<Arc<Chat>>;
-type Account = Extension<CurrentAccount>;
+pub(super) type ChatHandle = Extension<Arc<Chat>>;
+pub(super) type Account = Extension<CurrentAccount>;
 
 async fn state(Extension(chat): ChatHandle, Extension(account): Account) -> Response {
     let state = blocking(&chat, move |chat| {

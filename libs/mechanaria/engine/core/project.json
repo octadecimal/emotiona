@@ -3,7 +3,7 @@
   "name": "mechanaria-engine-core",
   "tags": ["product:mechanaria", "type:core", "side:shared"],
   "namedInputs": {
-    "library": ["{projectRoot}/**/*"]
+    "library": ["{projectRoot}/**/*", "{workspaceRoot}/tsconfig.base.json"]
   },
   "targets": {
     "format": {

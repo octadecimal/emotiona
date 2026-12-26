@@ -10,6 +10,7 @@
     "**/*.md",
     "**/*.test.ts",
     "**/*.test.tsx",
+    "apps/emotiona/chat-worker/**",
     "apps/emotiona/studio/e2e/**",
     "apps/emotiona/api/tests/**/*.rs",
     "libs/emotiona/*/tests/**/*.rs",
