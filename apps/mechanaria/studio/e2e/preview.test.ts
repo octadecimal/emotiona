@@ -12,6 +12,9 @@ test.beforeEach(async ({ page }) => {
   page.on("console", (message) => {
     // The test itself reads the pictures back, and the browser calls that slow.
     if (message.text().includes("GPU stall due to ReadPixels")) return;
+    // The sample names placeholder music with no file. The sound test checks reporting.
+    if (message.text().includes('The sound "table-music" cannot be played.'))
+      return;
     if (["error", "warning"].includes(message.type())) {
       problems.push(message.text());
     }

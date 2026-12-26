@@ -2,6 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>The preview alone</title>
     <style>
       body {
@@ -13,7 +14,8 @@
         height: 100dvh;
         overflow: hidden;
       }
-      #outlines-demo {
+      #outlines-demo,
+      #sound-demo {
         position: absolute;
         z-index: 2;
         top: 8px;
@@ -32,6 +34,18 @@
       <button type="button" id="restart">Jump to start</button>
       <button type="button" id="rebuild">Change bet label</button>
       <output id="picked">Press the game picture to select an element.</output>
+    </div>
+    <div id="sound-demo" hidden>
+      <button type="button" id="play-round">Play round</button>
+      <button type="button" id="pause-round">Pause round</button>
+      <button type="button" id="jump-round">Jump to start</button>
+      <button type="button" id="tune-round">Change bet label</button>
+      <label
+        >Sound
+        <select id="sound-files"></select
+      ></label>
+      <button type="button" id="play-sound">Play sound</button>
+      <button type="button" id="stop-sound">Stop sound</button>
     </div>
     <script type="module" src="./preview.ts"></script>
   </body>

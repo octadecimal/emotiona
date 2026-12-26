@@ -10,7 +10,6 @@ import {
   createStandInAssets,
   type Assets,
 } from "mechanaria-engine-core/systems/frontend/assets";
-import { createStandInAudio } from "mechanaria-engine-core/systems/frontend/audio";
 import { createStandInInput } from "mechanaria-engine-core/systems/frontend/input";
 import { createStandInNetwork } from "mechanaria-engine-core/systems/frontend/network";
 import { createEngine } from "mechanaria-engine-core/walk";
@@ -22,6 +21,7 @@ import {
 } from "mechanaria-engine-frontend/systems/stage";
 import { endAll } from "./end-all.ts";
 import type { OpenBuild } from "./run-preview.ts";
+import type { previewSound } from "./sound.ts";
 
 /** What has a settled and a shown form, as in `win`. */
 const values = Object.keys(engineFields).flatMap((field) => {
@@ -37,6 +37,7 @@ export interface BuildParts {
   readonly scenes: Readonly<Record<string, Scene>>;
   /** The files, which every build shares. */
   readonly load: () => Promise<Assets>;
+  readonly audio: ReturnType<typeof previewSound>["build"];
   /** Attaches the preview's tools only while this picture is shown. */
   readonly onAppear?: (
     canvas: HTMLCanvasElement,
@@ -50,6 +51,7 @@ export function buildsIn({
   libraries,
   scenes,
   load,
+  audio: openAudio,
   onAppear,
 }: BuildParts): OpenBuild {
   return async (game, round, changed) => {
@@ -81,12 +83,8 @@ export function buildsIn({
         afterDraw: () => tools?.refresh(),
       });
       taken.push(stage.stop);
-      // Silent. The preview's sound comes with Slice 3b.
-      const audio = createStandInAudio(clock.system, game.sounds, {
-        scenes: game.scenes,
-        stage,
-      });
-      taken.push(audio.stop);
+      const audio = await openAudio(game, stage, files);
+      taken.push(audio.stop, () => audio.audible(false));
 
       const report = (failure: unknown) => console.error(failure);
       const graph = mustPass(
@@ -123,7 +121,10 @@ export function buildsIn({
             "round.events",
             ...values.flatMap((name) => [`settled.${name}`, `shown.${name}`]),
           ],
-          changed,
+          () => {
+            if (reader.read("lifecycle") === "idle") audio.audible(false);
+            changed();
+          },
         ),
       );
       taken.push(stage.followScenes(changed));
@@ -145,8 +146,15 @@ export function buildsIn({
           ),
           onStage: stage.running.read("scenes") as readonly string[],
         }),
-        jumpTo: (step) => engine.jumpTo(step),
-        walkOn: () => engine.walkOn(),
+        jumpTo(step) {
+          audio.audible(false);
+          engine.jumpTo(step);
+        },
+        walkOn() {
+          if (reader.read("lifecycle") !== "presenting") return;
+          audio.audible(true);
+          engine.walkOn();
+        },
         appear() {
           stage.draw();
           canvas.style.removeProperty("visibility");
