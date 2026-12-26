@@ -121,6 +121,11 @@ const everything = ['site', 'mechanaria', ...rust, 'deploy_checks', 'other_proje
 const studioSource = 'apps/emotiona/studio/src/main.tsx';
 const consumerSource = 'libs/shared/emotiona-consumer/src/index.ts';
 
+// Every Mechanaria project uses the core, except the tools.
+const mechanariaProjects = git(root, 'ls-files', 'apps/mechanaria/**/project.json', 'libs/mechanaria/**/project.json').trim().split('\n')
+  .map((file) => JSON.parse(readFileSync(join(root, file), 'utf8')).name);
+const usingMechanariaCore = mechanariaProjects.filter((name) => name !== 'mechanaria-tools');
+
 // runs lists the jobs, and checks the projects of a job. Every case here runs in parallel.
 const cases = {
   // One or more for each row of the table in docs/plans/slotbench-monorepo.md.
@@ -140,13 +145,13 @@ const cases = {
   // A project of a second product that uses it, as Mechanaria's server will.
   'the consumer SDK, once Mechanaria uses it': {
     before: {
-      'libs/mechanaria/modules/round-picker/backend/project.json': JSON.stringify({
-        name: 'mechanaria-round-picker-backend', tags: ['product:mechanaria', 'type:module', 'side:backend'],
+      'libs/mechanaria/modules/reads-packages/backend/project.json': JSON.stringify({
+        name: 'mechanaria-reads-packages-backend', tags: ['product:mechanaria', 'type:module', 'side:backend'],
       }),
-      'libs/mechanaria/modules/round-picker/backend/src/index.ts': 'export { verifyArchive } from "@emotiona/consumer";\n',
+      'libs/mechanaria/modules/reads-packages/backend/src/index.ts': 'export { verifyArchive } from "@emotiona/consumer";\n',
     },
     changes: { [consumerSource]: edit }, reshapes: true, runs: [...studio, 'mechanaria', 'other_projects'],
-    checks: { workspace: 'emotiona-studio', mechanaria: 'mechanaria-round-picker-backend', other_projects: 'emotiona-consumer' }, rust: false,
+    checks: { workspace: 'emotiona-studio', mechanaria: 'mechanaria-reads-packages-backend', other_projects: 'emotiona-consumer' }, rust: false,
   },
   'an archive that the consumer SDK tests read': {
     changes: { 'libs/emotiona/export/tests/fixtures/new.json': '{}\n' }, runs: [...rust, 'other_projects'],
@@ -172,18 +177,18 @@ const cases = {
   'the chat scripts': { changes: { 'scripts/chat/send.ts': edit }, runs: ['workspace'], checks: { workspace: 'chat-scripts' }, rust: false },
   'a Mechanaria library': {
     changes: { 'libs/mechanaria/engine/core/src/contract/index.ts': edit },
-    runs: mechanaria, checks: { mechanaria: 'mechanaria-engine-core,mechanaria-pocket-lines' },
+    runs: mechanaria, checks: { mechanaria: usingMechanariaCore.join() },
   },
   "Mechanaria's tools": {
     changes: { 'libs/mechanaria/tools/src/eslint.ts': edit },
-    runs: mechanaria, checks: { mechanaria: 'mechanaria-engine-core,mechanaria-pocket-lines,mechanaria-tools' },
+    runs: mechanaria, checks: { mechanaria: mechanariaProjects.join() },
   },
   'a new Mechanaria library with a package of its own': {
-    changes: newLibrary('libs/mechanaria/modules/reels/frontend', 'only-reels-use-this'),
-    reshapes: true, runs: mechanaria, checks: { mechanaria: 'mechanaria-reels-frontend' },
+    changes: newLibrary('libs/mechanaria/modules/made-by-a-test/frontend', 'only-this-library-uses-it'),
+    reshapes: true, runs: mechanaria, checks: { mechanaria: 'mechanaria-made-by-a-test-frontend' },
   },
   // Nx compares the packages in the lockfile. An entry without a new one says nothing to it.
-  'a new Mechanaria library without a new package': { changes: newLibrary('libs/mechanaria/modules/reels/frontend'), reshapes: true, runs: everything },
+  'a new Mechanaria library without a new package': { changes: newLibrary('libs/mechanaria/modules/made-by-a-test/frontend'), reshapes: true, runs: everything },
   'deploy scripts': { changes: { 'deploy/ci/deploy.sh': edit }, runs: ['deploy_checks'] },
   'release scripts': { changes: { 'scripts/release/build.sh': edit }, runs: ['release'] },
   'a workflow': { changes: { '.github/workflows/promote.yml': edit }, runs: everything },

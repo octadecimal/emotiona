@@ -1,0 +1,19 @@
+{
+  "fails": {
+    "rule": 22,
+    "at": "rules/betLevels/1"
+  },
+  "why": "The levels go from the lowest to the highest.",
+  "document": {
+    "sessionId": "c2Vzc2lvbi1zYW1wbGUtMDAwMQ",
+    "balance": "10000",
+    "currency": "USD",
+    "language": "en",
+    "rules": {
+      "betLevels": ["20", "10"],
+      "minimumSpinMs": 1000,
+      "autoplay": false,
+      "turbo": false
+    }
+  }
+}

@@ -2,7 +2,7 @@
 
 **Status:** active
 
-Proposed on Dec 25, 2026 from a design discussion with the owner. Merging this plan authorizes Slices 1 to 14, with the merge policies below. Slice 15 stays proposed. None merges before Slice 6 of the [Slotbench monorepo](slotbench-monorepo.md) plan merges, so paths below are the ones after that move. Some may be built ahead of it, as [What can start together](#what-can-start-together) says. No slice authorizes a deployment, a server or repository setting, or a change in Scenaria's repository. Revised on Dec 25, 2026, before any slice started: Decisions 34 and 35, and the library [layout](#layout) that follows from them. Merging the revision approves that layout.
+Proposed on Dec 25, 2026 from a design discussion with the owner. Merging this plan authorizes Slices 1 to 14, with the merge policies below. Slice 15 is replaced by the [Mechanaria studio](mechanaria-studio.md) plan. None merges before Slice 6 of the [Slotbench monorepo](slotbench-monorepo.md) plan merges, so paths below are the ones after that move. Some may be built ahead of it, as [What can start together](#what-can-start-together) says. No slice authorizes a deployment, a server or repository setting, or a change in Scenaria's repository. Revised on Dec 25, 2026, before any slice started: Decisions 34 and 35, and the library [layout](#layout) that follows from them. Merging the revision approves that layout.
 
 [Planning index](../plans.md) · [Decisions](#decisions) · [Design](#design) · [Layout](#layout) · [Demo package](#the-demo-package) · [Proposals](#proposals-the-owner-has-not-confirmed) · [Left for later](#left-for-later-plans) · [Slices](#slices) · [Set aside](#considered-and-set-aside) · [Risks](#risks)
 
@@ -225,7 +225,7 @@ These were laid out in the design discussion and drew no objection. They are not
 
 Builders do not drift into these.
 
-- **The studio:** every editing screen, scaffolding from a math package, adding a module with its template and default orchestrations, storing references by id, detaching a group, and the text form of orchestrations (Decision 6).
+- **The studio:** the [Mechanaria studio](mechanaria-studio.md) plan covers opening, running and tuning a game. Still left are the other editing screens, scaffolding from a math package, adding a module with its template and default orchestrations, storing references by id, detaching a group, and the text form of orchestrations (Decision 6).
 - **Scenaria's side:** several scenes for one game, more layouts, a text element and symbol art. They belong to Scenaria's plans, in its repository until it moves.
 - **More library:** any module, group or event beyond Decision 31 and a Lines game with one win rule. No free spins, no features, no second mode. Also a module with two halves, a `shared` library, and library versions that rise: when one must, ranges, old versions kept, and updating a link.
 - **The per-mode tools of Decision 32:** adding before or after for one mode, settings for one mode, and replacing. Pocket Lines has one mode. The three phases and shared ownership are built.
@@ -556,16 +556,17 @@ The slice covers:
 
 ### Slice 15: Studio shell
 
-- **Status:** proposed
+- **Status:** superseded by [Mechanaria studio](mechanaria-studio.md)
 - **Merge:** after testing
-- **Depends on:** Slice 14, Scenaria's move into this repository, the shared interface library
-- **Gates:** a Mechanaria studio plan is approved. It decides how the studio reaches Scenaria's editing commands, where its interface parts come from and how people sign in, and it either takes this slice over or replaces it
+- **Depends on:** Slice 14
 
 Mockup: [Mechanaria studio shell](mockups/mechanaria-engine/15.html). Study `studio-shell@1`, layout A "Stacked rail", all eight entries of its guided path.
 
 **Outcome** Mechanaria's editor opens a game in the approved shell (Decision 33).
 
-This slice is gated and cannot be built yet. The study itself is approved and is a reference now: the slices above check their data against it. Only layout A is approved. The file also holds layouts B and C, which were not chosen. The study uses a made-up game, and loading, languages and portrait were not designed in it.
+The [Mechanaria studio](mechanaria-studio.md) plan replaces this slice and builds the shell in slices of its own. It takes its interface parts from the shared interface library. Two questions that this slice waited for are not decided there and are left to a later studio plan: how the studio reaches Scenaria's editing commands, and how people sign in.
+
+The text below stays as the record of the approved study. The slices above check their data against it. Only layout A is approved. The file also holds layouts B and C, which were not chosen. The study uses a made-up game, and loading, languages and portrait were not designed in it.
 
 - **The file** is `docs/plans/mockups/mechanaria-engine/15.html`, the approved revision, unchanged. It is one self-contained page.
 - **To check it is the approved file,** run `git hash-object docs/plans/mockups/mechanaria-engine/15.html`. It prints the blob id `ae7546ec73fffefcc3bd32eb2b17f4fe0a6d902d` on any machine. The stored file has LF line endings, 168,816 bytes and SHA-256 `7397536ba85948a5a74ad013bb6097ec7361a2ee7d1070806fab8939a3a75226`, which `git show HEAD:docs/plans/mockups/mechanaria-engine/15.html | sha256sum` prints. A Windows checkout may convert the line endings, and then a plain hash of the working file differs.
@@ -581,7 +582,7 @@ What the study shows, and what must feed it:
 - A recorded round to scrub, with settled and shown values side by side (Decision 25b, Slice 7).
 - The sound bank and a scene's "plays while on stage" list (Decision 23).
 
-**Verify** Set by the studio plan.
+**Verify** Set by the slices of the studio plan.
 
 ## Considered and set aside
 

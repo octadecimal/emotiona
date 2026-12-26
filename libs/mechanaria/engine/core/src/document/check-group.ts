@@ -96,12 +96,12 @@ export function groupProblems(
  * The place of what a link brings in. The document holds no more of it than the link,
  * so an empty step marks where the library begins.
  */
-function insideLink(at: string): string {
+export function insideLink(at: string): string {
   return `${at}/`;
 }
 
 /** Moves a problem inside a library to the document's own link, and says where it was. */
-function atLink(problem: Problem): Problem {
+export function atLink(problem: Problem): Problem {
   const [link = "", ...inside] = problem.at.split("//");
   if (inside.length === 0) return problem;
   const message = `Inside it, at ${inside.join("/")}: ${problem.message}`;
@@ -113,11 +113,11 @@ function keyOf({ name, version }: { name: string; version: string }): string {
 }
 
 /** The links that lead back to a library group that holds them. */
-function circularLinks(
+export function circularLinks(
   { children }: Group,
   at: string,
   world: World,
-  above: readonly string[],
+  above: readonly string[] = [],
 ): Problem[] {
   return Object.entries(children).flatMap(([name, child]) => {
     const where = join(at, `children/${name}`);
@@ -429,6 +429,11 @@ function exposureProblems(
     need(`children/${name}`, child, "face", true);
   }
   return problems;
+}
+
+/** Every model field that a group and everything inside it declare. */
+export function fieldsDeclaredIn(group: Group, world: World): Fields {
+  return joinFields(fieldsInside(group, "", world), world).fields;
 }
 
 type Declarations = readonly (readonly [at: string, fields: Fields])[];

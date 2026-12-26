@@ -1,0 +1,10 @@
+{
+  "fails": {
+    "rule": "schema",
+    "at": "sessionId"
+  },
+  "why": "A session id is long enough that nobody can guess it.",
+  "document": {
+    "sessionId": "1"
+  }
+}
