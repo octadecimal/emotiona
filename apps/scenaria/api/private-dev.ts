@@ -61,11 +61,13 @@ export function servePrivateDev(server: FastifyInstance, root: string) {
     const hashed = /-[\w-]{8}\.(js|css)$/.test(file.name);
     if (type === 'text/javascript') paths.add(path);
     server.get(path, {
-      async onSend(_, reply, payload) {
-        if (hashed && reply.statusCode === 200 && !reply.hasHeader('set-cookie')) {
-          reply.header('Cache-Control', 'public, max-age=31536000, immutable');
-        }
-        return payload;
+      onSend(_, reply, payload) {
+        return new Promise(resolve => {
+          if (hashed && reply.statusCode === 200 && !reply.hasHeader('set-cookie')) {
+            reply.header('Cache-Control', 'public, max-age=31536000, immutable');
+          }
+          resolve(payload);
+        });
       },
     }, (_, reply) => reply.type(type).send(bytes));
   }
@@ -74,5 +76,5 @@ export function servePrivateDev(server: FastifyInstance, root: string) {
   for (const route of ['/', '/project/:id', '/project/:id/']) {
     server.get(route, (_, reply) => reply.type('text/html; charset=utf-8').send(index));
   }
-  server.get('/healthz', async () => ({ sha }));
+  server.get('/healthz', () => Promise.resolve({ sha }));
 }

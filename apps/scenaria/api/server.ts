@@ -12,7 +12,10 @@ const db = await openApiDatabase(path);
 try {
   const app = await createApi({ db, origin, key: Buffer.from(secret, 'hex'), buildEnabled: true,
     artworkRoot: process.env.SCENARIA_ARTWORK_ROOT ?? path + '.artwork' });
-  app.getHttpAdapter().getInstance().addHook('onClose', async () => db.close());
+  app.getHttpAdapter().getInstance().addHook('onClose', () => new Promise<void>(resolve => {
+    db.close();
+    resolve();
+  }));
   app.enableShutdownHooks();
   await app.listen(Number(process.env.PORT ?? 3000), '127.0.0.1');
 } catch (error) {

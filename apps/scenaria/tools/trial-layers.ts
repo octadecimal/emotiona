@@ -10,7 +10,7 @@ import { z } from 'zod';
 import { assemble, inspectFrame, layerSeed, subjects } from '../worker/build-art.ts';
 import { frameDirection, propDirection, readDirection, sceneryDirection } from '../worker/directions.ts';
 import { splitLayers, type Layers, type LayersInput, type Picture } from '../../../libs/scenaria/concept-layers/index.ts';
-import { ApprovedBreakdown, type Dimensions, type Grid, type OperationResult, type Region, type VariantRef } from '../../../libs/scenaria/contracts/index.ts';
+import { ApprovedBreakdown, type Dimensions, type Grid, type Region, type VariantRef } from '../../../libs/scenaria/contracts/index.ts';
 import { prepareLayer, ReelAreaRefused } from '../../../libs/scenaria/provider/layers.ts';
 import { lookupLayer, prepareConcept, type Graph } from '../../../libs/scenaria/provider/workflows.ts';
 import { checkReels, composite, drawScene, gridSprites, provisionalSymbols, type Sprite } from '../../../libs/scenaria/scene/index.ts';
@@ -123,9 +123,9 @@ function lab(rgba: Rgba, size: Dimensions, sigma: number) {
   const planes = [new Float32Array(count), new Float32Array(count), new Float32Array(count)];
   const curve = (t: number) => t > .008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116;
   for (let i = 0; i < count; i++) {
-    const [r, g, b] = rgb.map(plane => linear[Math.min(255, Math.max(0, Math.round(plane[i]!)))]!) as [number, number, number];
-    const x = curve((.412453 * r + .35758 * g + .180423 * b) / .950456), y = curve(.212671 * r + .71516 * g + .072169 * b);
-    const z = curve((.019334 * r + .119193 * g + .950227 * b) / 1.088754);
+    const [r, g, b] = rgb.map(plane => linear[Math.min(255, Math.max(0, Math.round(plane[i]!)))]!);
+    const x = curve((.412453 * r! + .35758 * g! + .180423 * b!) / .950456), y = curve(.212671 * r! + .71516 * g! + .072169 * b!);
+    const z = curve((.019334 * r! + .119193 * g! + .950227 * b!) / 1.088754);
     planes[0]![i] = (116 * y - 16) * 2.55;
     planes[1]![i] = 500 * (x - y);
     planes[2]![i] = 200 * (y - z);
@@ -608,7 +608,7 @@ export type Attempt = { layer: string; seconds: number | undefined; rejected?: s
  * Today's Build Scene on the plan the app proposes: its own requests, workflows,
  * cutouts, checks and retries. A layer gets two retries and the build six.
  */
-export async function buildToday(run: RunJob, text: string, seed: number, concept: Rgba) {
+export async function buildToday(run: RunJob, text: string, seed: number | string, concept: Rgba) {
   const source = { ...conceptSize }, plan = appPlan(source), { opening } = plan.grid;
   const attempts: Attempt[] = [], variants: VariantRef[] = [], images = new Map<string, Rgba>();
   const layers = subjects(plan);
@@ -616,7 +616,7 @@ export async function buildToday(run: RunJob, text: string, seed: number, concep
   for (const subject of layers) {
     const { id, name, kind, region } = subject;
     for (let step = 0; ; step++) {
-      const own = layerSeed({ id: String(seed), stepRetries: step } as Parameters<typeof layerSeed>[0], id);
+      const own = layerSeed({ id: String(seed), stepRetries: step }, id);
       let seconds: number | undefined;
       let rejected: string | undefined;
       try {
@@ -625,7 +625,7 @@ export async function buildToday(run: RunJob, text: string, seed: number, concep
           let job: Awaited<ReturnType<typeof prepareLayer>>;
           const made = await run(`${id}-${step}`, async prefix => job = await prepareLayer({ requestId: 'trial', seed: own, workflow: { id: 'flux-scenery', version: 'v1' },
             operation: { kind: 'inpaint', sourceId: 'concept', dimensions: source, regions: layers.slice(1).map(layer => layer.region), prompt: sceneryDirection(name, text) } },
-          prefix, async () => ({ source: concept, opening }), never));
+          prefix, () => Promise.resolve({ source: concept, opening }), never));
           seconds = made.seconds;
           const { result } = await job!.finish(made.pictures[0]!);
           images.set(variant.id, result.rgba);
@@ -639,7 +639,7 @@ export async function buildToday(run: RunJob, text: string, seed: number, concep
           const done = await job!.finish(made.pictures[0]!);
           images.set(variant.id, done.rgba);
           if (kind === 'frame') {
-            const advice = inspectFrame({ crop: variant.crop, grid: plan.grid, frame: { rgba: done.rgba, dimensions: done.dimensions, workflow: job!.workflow } as OperationResult });
+            const advice = inspectFrame({ crop: variant.crop, grid: plan.grid, frame: { rgba: done.rgba, dimensions: done.dimensions, workflow: job!.workflow } });
             if (!advice) throw new Error('The build\'s layer check rejected the frame');
             variants.push({ ...variant, pivot: advice.pivot });
           } else {
@@ -682,7 +682,7 @@ export async function prepareEdit(source: Rgba, size: Dimensions, prompt: string
 export async function findReels(run: RunJob, name: string, bare: Rgba, size: Dimensions, seed: number) {
   let job: Awaited<ReturnType<typeof prepareLayer>>;
   const made = await run(name, async prefix => job = await prepareLayer({ requestId: 'trial', seed, workflow: kontext,
-    operation: { kind: 'reelArea', sourceId: 'concept', dimensions: size } }, prefix, async () => ({ source: bare }), never));
+        operation: { kind: 'reelArea', sourceId: 'concept', dimensions: size } }, prefix, () => Promise.resolve({ source: bare }), never));
   try {
     return { mask: channel((await job!.finish(made.pictures[0]!)).result.rgba, 0) };
   } catch (error) {
@@ -898,7 +898,9 @@ function failure(error: unknown) {
 async function saveScreen(folder: string, outcome: Candidate & Partial<Awaited<ReturnType<typeof buildToday>>> & { failed?: string }, used: string[], jobs: string) {
   await mkdir(folder, { recursive: true });
   const { screen, layers, bare, ...rest } = outcome;
-  const seconds = Object.fromEntries(await Promise.all(used.map(async name => [name, Saved.parse(JSON.parse(await readFile(join(jobs, name + '.json'), 'utf8'))).seconds ?? null])));
+  const seconds = Object.fromEntries(await Promise.all(used.map(async name => [
+    name, Saved.parse(JSON.parse(await readFile(join(jobs, name + '.json'), 'utf8'))).seconds ?? null,
+  ] as const)));
   const record: Record<string, unknown> = { ...rest, seconds };
   if (bare) await writeFile(join(folder, 'bare.png'), await png(bare, conceptSize));
   if (screen) {

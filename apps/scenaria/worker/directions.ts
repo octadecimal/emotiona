@@ -258,7 +258,9 @@ function takePositions(text: string, opening: boolean, props: Props) {
   for (const [i, match] of matches.entries()) {
     let end = match.index + match[0].length;
     const before = text.slice(start, match.index);
-    const place = (match[1]?.toLowerCase() ?? (/^,? (?:beside|near|next)/i.test(match[0]) ? 'beside' : 'pair')) as keyof Props;
+    const side = match[1]?.toLowerCase();
+    const place = side === 'left' || side === 'right' ? side
+      : /^,? (?:beside|near|next)/i.test(match[0]) ? 'beside' : 'pair';
     const first = match[1] && (props.left ?? props.right);
     const found = first && /^(?:and )?(?:another|(?:an)?other one|a second(?: one)?)$/i.test(before.trim())
       ? { name: first, kept: '' } : placedObject(before, { opening: opening && !start, balanced: !!match[1] && !!matches[i + 1]?.[1], pair: place === 'pair' });
@@ -299,7 +301,7 @@ function takeLeads(note: string, props: Props) {
       object = object.slice(0, join);
     }
     const name = objectName(object.replace(new RegExp(`^${posture} `, 'i'), ''));
-    const place = (lead[1] ?? lead[2])!.toLowerCase() as Side;
+    const place = (lead[1] ?? lead[2])!.toLowerCase() === 'left' ? 'left' : 'right';
     if (!name || props[place]) rest += note.slice(lead.index, leads[i + 1]?.index);
     else {
       props[place] = name;
@@ -442,7 +444,7 @@ export function readDirection(direction: string) {
   const { pair, beside } = props;
   const left = props.left ?? beside ?? pair, right = props.right ?? (left === beside ? undefined : beside) ?? pair;
   // Two placed objects leave no room for another.
-  setting.push(...[beside, pair].filter(name => name !== undefined && name !== left && name !== right) as string[]);
+  setting.push(...[beside, pair].filter((name): name is string => name !== undefined && name !== left && name !== right));
   return {
     setting: setting.map((part, i) => i < setting.length - 1 && !/[.!?。]$/.test(part) ? part + '.' : part).join(' '),
     finish: finish.join(' '), left, right, pair,
@@ -490,8 +492,8 @@ export function propDirection({ name, region }: Pick<Subject, 'name' | 'region'>
   const label = layerName(name, 'Prop').replace(/[.!?]+$/, '');
   const generic = genericProp.exec(label);
   const direction = readDirection(artDirection);
-  const side = generic?.[1]?.toLowerCase() as Side | undefined;
-  const identity = generic ? side ? direction[side] : direction.pair : label;
+  const side = generic?.[1]?.toLowerCase();
+  const identity = generic ? side === 'left' || side === 'right' ? direction[side] : direction.pair : label;
   const style = artStyle.exec(artDirection.replace(/\s+/g, ' '))?.[0];
   // A name that states its own style overrides the concept's.
   const medium = !generic && artStyle.test(label) ? 'Game asset illustration'

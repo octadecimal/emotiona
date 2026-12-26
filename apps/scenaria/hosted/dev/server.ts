@@ -18,7 +18,10 @@ const db = await openApiDatabase('/var/lib/scenaria-dev/scenaria.sqlite');
 try {
   const app = await createApi({ db, origin, key: Buffer.from(secret, 'hex'),
     privateDevRoot: process.cwd(), privateDevGenerationUser, artworkRoot: '/var/lib/scenaria-dev/art' });
-  app.getHttpAdapter().getInstance().addHook('onClose', async () => db.close());
+  app.getHttpAdapter().getInstance().addHook('onClose', () => new Promise<void>(resolve => {
+    db.close();
+    resolve();
+  }));
   app.enableShutdownHooks();
   // systemd passes the host loopback listener across the namespace boundary.
   // Explicit host suppresses Fastify's extra localhost address bindings.

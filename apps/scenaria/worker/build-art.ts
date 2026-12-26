@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { isDeepStrictEqual as equal } from 'node:util';
 import sharp from 'sharp';
-import type { artworkStore } from '../../../libs/scenaria/artwork/index.ts';
+import { Artwork, type artworkStore } from '../../../libs/scenaria/artwork/index.ts';
 import { assessFrame, type assessPlate, type Image } from '../../../libs/scenaria/assessment/index.ts';
 import {
   BuiltScene, type ApprovedBreakdown, type CropTransform, type Dimensions, type Element, type OperationResult,
@@ -14,7 +14,7 @@ type Store = ReturnType<typeof artworkStore>;
 export type Subject = Extract<ApprovedBreakdown['elements'][number], { region: Region }>;
 export type Issue = { elementId: string; region: Region; text: string };
 
-export function layerSeed(job: Job, elementId: string) {
+export function layerSeed(job: Pick<Job, 'id' | 'stepRetries'>, elementId: string) {
   return createHash('sha256').update(JSON.stringify([job.id, elementId, job.stepRetries])).digest().readUInt32BE();
 }
 
@@ -70,7 +70,7 @@ export function plateWarnings(layer: NonNullable<OperationResult['layer']>, find
   return warnings;
 }
 
-export function inspectFrame(input: Parameters<typeof assessFrame>[0] & { frame: OperationResult }) {
+export function inspectFrame(input: Parameters<typeof assessFrame>[0] & { frame: Pick<OperationResult, 'dimensions' | 'rgba' | 'workflow' | 'layer'> }) {
   const { pivot, findings } = assessFrame(input);
   if (!pivot || findings.some(f => f.category !== 'rail-gap')) return;
   const { opening } = input.grid;
@@ -129,36 +129,47 @@ export function assessLayer(plan: ApprovedBreakdown, subject: Subject, result: O
   const { layer, dimensions: output, rgba } = result;
   const { source, grid } = plan;
   const { region, id: elementId } = subject;
-  const issues: Issue[] = [];
-  const flag = (text: string, area = region) => issues.push({ elementId, region: area, text });
   if (!layer) return;
   if (subject.kind === 'background') {
     if (layer.operation.kind !== 'inpaint' || !equal(source, output)
       || rgba.some((value, i) => i % 4 === 3 && value !== 255)) return;
-    return { pivot: { x: source.width / 2, y: source.height / 2 }, issues };
+    return { pivot: { x: source.width / 2, y: source.height / 2 }, issues: [] };
   }
   const variant = layer.variant;
-  if (!variant || !equal(variant.crop.region, region) || !equal(variant.crop.source, source)
-    || output.width !== region.width || output.height !== region.height
-    || !variant.alpha.some(a => a >= 128) || !variant.alpha.includes(0)
-    || variant.alpha.some((a, i) => a !== rgba[i * 4 + 3])) return;
+  if (!variant || !registeredLayer(source, region, output, rgba, variant)) return;
   if (subject.kind === 'frame') {
     if (!equal(layer.opening, grid.opening)) return;
     const advice = inspectFrame({ crop: variant.crop, frame: result, grid });
     if (!advice) return;
-    for (const warning of advice.warnings) issues.push({ elementId, ...warning });
-    return { pivot: advice.pivot, issues };
+    return { pivot: advice.pivot, issues: advice.warnings.map(warning => ({ elementId, ...warning })) };
   }
+  return assessProp(grid.opening, subject, output, rgba, layer, variant);
+}
+
+type Layer = NonNullable<OperationResult['layer']>;
+type LayerPixels = Pick<NonNullable<Layer['variant']>, 'crop' | 'alpha'>;
+
+export function registeredLayer(source: Dimensions, region: Region, output: Dimensions, rgba: Uint8Array,
+  variant: LayerPixels) {
+  return equal(variant.crop.region, region) && equal(variant.crop.source, source)
+    && output.width === region.width && output.height === region.height
+    && variant.alpha.some(a => a >= 128) && variant.alpha.includes(0)
+    && !variant.alpha.some((a, i) => a !== rgba[i * 4 + 3]);
+}
+
+export function assessProp(opening: Region, { region, id: elementId }: Pick<Subject, 'region' | 'id'>,
+  output: Dimensions, rgba: Uint8Array, layer: Pick<Layer, 'lighting' | 'lightingClearance'>,
+  variant: LayerPixels & { effects?: { shadow: Uint8Array; glow: Uint8Array } | undefined }) {
   if (!layer.lighting || !variant.effects) return;
-  if (overlaps(region, grid.opening)) {
-    const o = grid.opening;
-    for (let y = Math.max(o.y, region.y); y < Math.min(o.y + o.height, region.y + region.height); y++) {
-      for (let x = Math.max(o.x, region.x); x < Math.min(o.x + o.width, region.x + region.width); x++) {
+  if (overlaps(region, opening)) {
+    for (let y = Math.max(opening.y, region.y); y < Math.min(opening.y + opening.height, region.y + region.height); y++) {
+      for (let x = Math.max(opening.x, region.x); x < Math.min(opening.x + opening.width, region.x + region.width); x++) {
         if (variant.alpha[(y - region.y) * region.width + x - region.x]) return;
       }
     }
   }
-  if (layer.lightingClearance === 'tight') flag('The crop may clip the glow or shadow.');
+  const issues: Issue[] = layer.lightingClearance === 'tight'
+    ? [{ elementId, region, text: 'The crop may clip the glow or shadow.' }] : [];
   return { pivot: propPivot(output, rgba), issues };
 }
 
@@ -206,7 +217,9 @@ export async function stageLayer(store: Store, plan: ApprovedBreakdown, subject:
   const insert = await store.stagePublication(projectId, {
     variant, workflow, provider, model, derivatives, references: [conceptId],
     prompt: 'prompt' in evidence.operation ? evidence.operation.prompt : '',
-    settings: JSON.parse(JSON.stringify({ ...evidence, ...(pixels && { sourceBounds: crop.region }) })),
+    settings: Artwork.shape.settings.parse(JSON.parse(JSON.stringify({
+      ...evidence, ...(pixels && { sourceBounds: crop.region }),
+    }))),
   }, files);
   return { insert, variant };
 }
@@ -218,7 +231,8 @@ function placement(x = 0, y = 0, opacity = 1): Placement {
 export function assemble(plan: ApprovedBreakdown, variants: VariantRef[]) {
   const { projectId, sceneId, roots, grid, source } = plan;
   const elements: Element[] = [];
-  const placements: Record<string, Placement> = Object.create(null);
+  const placements: Record<string, Placement> = {};
+  Object.setPrototypeOf(placements, null);
   for (const node of plan.elements) {
     if (!('region' in node)) {
       placements[node.id] = placement();

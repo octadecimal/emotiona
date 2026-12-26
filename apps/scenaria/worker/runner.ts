@@ -75,7 +75,8 @@ async function bounded<T>(
   const { signal } = controller;
   const timer = setTimeout(() => controller.abort(), timeout);
   const polling = new AbortController();
-  let poll = setTimeout(checkClaim, 250);
+  const pollClaim = () => { void checkClaim(); };
+  let poll = setTimeout(pollClaim, 250);
   async function checkClaim() {
     try {
       const active = await transaction(db.read, tx => currentClaim(tx, job),
@@ -86,11 +87,14 @@ async function bounded<T>(
       // still applies and publication always checks the claim in a write.
       if (!polling.signal.aborted && !isBusy(error)) controller.abort(error);
     }
-    if (!signal.aborted && !polling.signal.aborted) poll = setTimeout(checkClaim, 250);
+    if (!signal.aborted && !polling.signal.aborted) poll = setTimeout(pollClaim, 250);
   }
   try {
     const aborted = new Promise<never>((_, reject) => {
-      signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+      signal.addEventListener('abort', () => {
+        const reason: unknown = signal.reason;
+        reject(reason instanceof Error ? reason : new Error('Worker operation aborted', { cause: reason }));
+      }, { once: true });
     });
     return await Promise.race([work(signal), aborted]);
   } finally {

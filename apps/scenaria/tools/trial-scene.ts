@@ -45,7 +45,7 @@ export async function seedRedesignScene(database: Awaited<ReturnType<typeof open
     const now = Date.now();
     const claim = claimNext(tx, now);
     assert.equal(claim?.id, job.id);
-    settle(tx, claim!, { kind: 'advance', progress: 1, checkpoint: null }, {
+    settle(tx, claim, { kind: 'advance', progress: 1, checkpoint: null }, {
       canPublish: () => true,
       publish() {
         const { scene } = initialize(tx, scope, plan, command, 'Build');

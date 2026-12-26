@@ -35,11 +35,11 @@ export function validateJournal(tx: Snapshot, projects: Index, revisions: Index)
   // Initial publication writes a result at revision one. Only subsequent
   // draft changes and approvals write concept events.
   const drafts = new Map(tx.all(`SELECT project,concept,draft ->> '$.plan.planRevision' AS revision
-    FROM concept_drafts`).map(row => [`${row.project}:${row.concept}`, { revision: Number(row.revision), latest: 1 }]));
+    FROM concept_drafts`).map(row => [`${String(row.project)}:${String(row.concept)}`, { revision: Number(row.revision), latest: 1 }]));
   const approvals = new Map<string, string | null>();
   for (const row of tx.all(`SELECT project,concept,job,frozen ->> '$.approval.planRevision' AS revision
     FROM concept_approvals`)) {
-    const key = `${row.project}:${row.concept}:${row.revision}`;
+    const key = `${String(row.project)}:${String(row.concept)}:${String(row.revision)}`;
     if (approvals.has(key)) throw new RecoveryError('Multiple approvals for the same draft revision');
     approvals.set(key, row.job === null ? null : String(row.job));
   }
@@ -59,9 +59,8 @@ export function validateJournal(tx: Snapshot, projects: Index, revisions: Index)
     ORDER BY e.project,e.sequence`)) {
     const project = String(row.project);
     if (!projects.has(project)) throw new RecoveryError('Event has no owning project');
-    const { event, sequence } = ProjectEvent.parse({
-      projectId: project, sequence: row.sequence, event: JSON.parse(String(row.payload)),
-    });
+    const payload: unknown = JSON.parse(String(row.payload));
+    const { event, sequence } = ProjectEvent.parse({ projectId: project, sequence: row.sequence, event: payload });
     if (sequence !== (cursors.get(project) ?? 0) + 1) throw new RecoveryError('Gap in project journal');
     cursors.set(project, sequence);
     if ((event.type === 'chat') !== (row.entry !== null)) throw new RecoveryError('Missing or misplaced chat record');
@@ -94,7 +93,8 @@ export function validateJournal(tx: Snapshot, projects: Index, revisions: Index)
       }
       if (event.type !== 'chat') continue;
       const job = getJob(tx, project, event.jobId)!;
-      const { type: _type, ...entry } = event;
+      const entry = { ...event };
+      Reflect.deleteProperty(entry, 'type');
       if (entry.comparisonId !== job.comparisonId || entry.requestId !== job.requestId || entry.attempt > job.attempt
         || !isDeepStrictEqual(JSON.parse(String(row.entry)), entry)) {
         throw new RecoveryError('Chat record does not match its job and event');
@@ -139,11 +139,11 @@ export function validateJournal(tx: Snapshot, projects: Index, revisions: Index)
     if (!latestState || latestState.state !== row.state || latestState.progress !== Number(row.progress)) {
       throw new RecoveryError('Job differs from latest state event');
     }
-    const result = row.result === null ? undefined : JSON.parse(String(row.result));
+    const result: unknown = row.result === null ? undefined : JSON.parse(String(row.result));
     if (!isDeepStrictEqual(results.get(id), result)) throw new RecoveryError('Job differs from latest result event');
   }
   for (const row of tx.all('SELECT project,issue,job FROM issue_retries')) {
-    const key = `${row.project}:${row.issue}`;
+    const key = `${String(row.project)}:${String(row.issue)}`;
     if (latest.get(key) !== row.job) throw new RecoveryError('Issue retry does not match latest job');
     latest.delete(key);
   }
