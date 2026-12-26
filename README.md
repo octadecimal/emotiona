@@ -202,3 +202,4 @@ logos and brand artwork are reserved. See [NOTICE.md](NOTICE.md). Third-party
 dependencies retain their own licenses. Commercial licensing is available
 separately. For inquiries, contact the project maintainer through
 [GitHub repository issues](https://github.com/octadecimal/slotbench/issues).
+Never merged: shows which checks a document change runs.
