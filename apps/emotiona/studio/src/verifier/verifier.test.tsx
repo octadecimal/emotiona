@@ -1,4 +1,11 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -768,7 +775,10 @@ describe("Offline Archive Verifier (/verify)", () => {
       target: { files: [makeTarFile(tamperedBytes, "tampered.tar")] },
     });
     expect(await screen.findByText("Verification failed")).toBeVisible();
-    expect(document.title).toContain("Verification failed");
+    // The title changes in an effect, which can run just after the text appears.
+    await waitFor(() =>
+      expect(document.title).toContain("Verification failed"),
+    );
     expect(document.title).not.toMatch(/Verified archive/iu);
     const alert = screen.getByRole("alert");
     expect(alert.textContent).toContain("Verification failed");
