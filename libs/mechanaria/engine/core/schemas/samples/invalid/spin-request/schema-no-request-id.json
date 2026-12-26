@@ -1,0 +1,11 @@
+{
+  "fails": {
+    "rule": "schema",
+    "at": "requestId"
+  },
+  "why": "Without it a repeat would spin again.",
+  "document": {
+    "sessionId": "c2Vzc2lvbi1zYW1wbGUtMDAwMQ",
+    "bet": "100"
+  }
+}

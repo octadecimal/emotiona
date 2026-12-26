@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "error": {
+      "type": "string",
+      "enum": [
+        "bad-request",
+        "unknown-session",
+        "bet-not-allowed",
+        "round-open",
+        "unavailable"
+      ],
+      "description": "`bad-request`: the message does not fit its schema. `unknown-session`: start a new one. `bet-not-allowed`: the bet is not one of the levels. `round-open`: another round of the session is not closed. `unavailable`: try again later."
+    },
+    "message": {
+      "type": "string",
+      "minLength": 1,
+      "description": "For a log, not for the player."
+    }
+  },
+  "required": ["error", "message"],
+  "additionalProperties": false,
+  "title": "Error"
+}

@@ -12,6 +12,7 @@ import {
 } from "../contract/index.ts";
 import { resolveGraph, type SceneTrees } from "../graph/index.ts";
 import { clock } from "../systems/clock/index.ts";
+import { wire } from "../wire/wire.test-support.ts";
 import {
   checkGame,
   checkGraph,
@@ -41,6 +42,9 @@ const problemsOf: Record<
   string,
   (json: unknown, scenes?: SceneTrees) => readonly Problem[]
 > = {
+  ...Object.fromEntries(
+    Object.entries(wire).map(([kind, { problems }]) => [kind, problems]),
+  ),
   module(json) {
     const checked = checkModuleDescriptor(json);
     return checked.ok
