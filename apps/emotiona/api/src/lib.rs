@@ -1,6 +1,6 @@
 use axum::{
     Json, Router,
-    body::{Body, to_bytes},
+    body::{Body, Bytes, to_bytes},
     extract::{FromRef, Request, State},
     http::{
         HeaderMap, HeaderValue, Method, StatusCode,
@@ -52,7 +52,7 @@ mod playtest;
 mod seeded_round;
 
 pub use auth::{AccountSummary, Auth, AuthError, Clock, Role};
-pub use chat::ChatConfig;
+pub use chat::{ChatConfig, KeySecret};
 use site::Site;
 
 const MAX_REQUEST_BYTES: usize = 64 * 1024;
@@ -227,8 +227,8 @@ pub async fn serve(
 }
 
 /// Checks that the built Studio in `dir` can be served: it needs the Vite
-/// manifest and the `sign-in.html` and `verify.html` entries that say what
-/// signed-out visitors may fetch. The error reads `invalid EMOTIONA_STATIC_DIR: ...`.
+/// manifest and the `sign-in.html`, `verify.html` and `connect.html` entries that
+/// say what signed-out visitors may fetch. The error reads `invalid EMOTIONA_STATIC_DIR: ...`.
 pub fn check_static_dir(dir: &Path) -> io::Result<()> {
     Site::load(dir).map(drop)
 }
@@ -265,6 +265,7 @@ pub(crate) fn app_with_checkpoints(
     let started_at = config.auth.now_secs();
     let run_limit_capacity =
         u32::try_from(config.run_limit.available_permits()).unwrap_or(u32::MAX);
+    let chat = chat::routes(config.chat, config.auth.clone());
     let state = AppState {
         auth: config.auth,
         release: config.release.into(),
@@ -365,7 +366,7 @@ pub(crate) fn app_with_checkpoints(
     };
     let router = router
         .merge(jobs::routes())
-        .merge(chat::routes(config.chat))
+        .merge(chat)
         .with_state(state)
         .layer(guard)
         .layer(middleware::from_fn(jobs::cache_control));
@@ -521,7 +522,17 @@ impl StaticFiles {
 
     /// The public offline verifier page, for a GET or a HEAD.
     fn verify_page(&self, method: &Method) -> Response {
-        let page = self.site.verify_page();
+        Self::public_page(self.site.verify_page(), method, "no-cache")
+    }
+
+    /// The public page that OpenRouter returns to, for a GET or a HEAD. Its
+    /// address holds a sign-in code, so no cache may keep it.
+    fn connect_page(&self, method: &Method) -> Response {
+        Self::public_page(self.site.connect_page(), method, "no-store")
+    }
+
+    /// A page that is the same with and without a session.
+    fn public_page(page: &Bytes, method: &Method, cache: &'static str) -> Response {
         let mut response = if *method == Method::HEAD {
             Response::new(Body::empty())
         } else {
@@ -533,7 +544,7 @@ impl StaticFiles {
             HeaderValue::from_static("text/html; charset=utf-8"),
         );
         headers.insert(CONTENT_LENGTH, page.len().into());
-        headers.insert(CACHE_CONTROL, HeaderValue::from_static("no-cache"));
+        headers.insert(CACHE_CONTROL, HeaderValue::from_static(cache));
         response
     }
 
@@ -553,6 +564,9 @@ impl StaticFiles {
         if reads {
             if Site::is_verify_page(&normalized) {
                 return self.verify_page(request.method());
+            }
+            if Site::is_connect_page(&normalized) {
+                return self.connect_page(request.method());
             }
             let signed_in = auth::http::has_session(&request);
             if !signed_in && !install_file && !self.site.is_public(&normalized) {

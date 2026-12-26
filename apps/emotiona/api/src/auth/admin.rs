@@ -85,7 +85,7 @@ struct PasswordChange {
 
 /// A request body that is a JSON object with exactly the fields of `T`, at
 /// most 4 KiB. Anything else, an array included, is `invalid_request`.
-async fn read_body<T: DeserializeOwned>(request: Request) -> Result<T, ApiError> {
+pub(crate) async fn read_body<T: DeserializeOwned>(request: Request) -> Result<T, ApiError> {
     let body = to_bytes(request.into_body(), MAX_BODY_BYTES)
         .await
         .map_err(|_| ApiError::invalid_request())?;
