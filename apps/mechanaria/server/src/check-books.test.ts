@@ -97,7 +97,7 @@ describe("finds", () => {
       ),
       4,
     ],
-    ["a credit paid twice", without(settled, credit, credit, credit), 9],
+    ["a credit paid twice", without(settled, credit, credit, credit), 8],
     [
       "a pick after a refused debit",
       [...refused.slice(0, 4), round("debited")],
@@ -106,7 +106,7 @@ describe("finds", () => {
     [
       "a rollback after a pick",
       [...settled.slice(0, 6), wallet("rollback"), round("credited")],
-      8,
+      7,
     ],
     ["a move after the close", [...settled, wallet("rollback")], 10],
     [
@@ -135,6 +135,25 @@ describe("finds", () => {
       ],
       9,
     ],
+    [
+      "a rollback after a pick, as the last record",
+      [...settled.slice(0, 6), wallet("rollback", { of: "one-debit" })],
+      7,
+    ],
+    [
+      "a debit under another id, as the last record",
+      [...start, opened, { ...debit, id: "one-wrong" }],
+      4,
+    ],
+    [
+      "a rollback of another round's debit",
+      [...voided.slice(0, 6), wallet("rollback", { of: "two-debit" })],
+      7,
+    ],
+    ["a second debit", [...settled.slice(0, 4), debit], 5],
+    ["a credit before a pick", [...settled.slice(0, 5), credit], 6],
+    ["a round before its session's money", [...start.slice(0, 1), opened], 2],
+    ["a round of no session", [opened], 1],
   ])("%s", (_name, records, line) => {
     expect(() => checkBooks(records)).toThrow(
       `do not agree at record ${line}.`,

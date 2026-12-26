@@ -5,6 +5,7 @@ import { z } from "zod";
 const text = z.string();
 /** The parts of the records that say where money went. The modules check the rest. */
 const recordSchema = z.discriminatedUnion("module", [
+  z.looseObject({ module: z.literal("server") }),
   z.looseObject({
     module: z.literal("session"),
     session: text,
@@ -43,11 +44,18 @@ const movesBy: Readonly<Record<string, readonly string[]>> = {
   refused: ["refused debit"],
 };
 
+/** The one move that may follow each step, before the round's next step is recorded. */
+const nextMove: Readonly<Record<string, string>> = {
+  opened: "debit",
+  picked: "credit",
+  "pick-failed": "rollback",
+};
+
 interface Round {
   readonly session: string;
   readonly bet: string;
   win?: string | undefined;
-  closed: boolean;
+  step: string;
 }
 
 export interface Books {
@@ -58,8 +66,9 @@ export interface Books {
 
 /**
  * Compares the rounds with the moves of money, record by record. The wallet knows no
- * rounds and the round store no money, so neither can see that the two disagree. Throws
- * at the first record that does not follow, and then every balance is
+ * rounds and the round store no money, so neither can see that the two disagree. A stop
+ * can come between a move and the step that records it, so a move is checked by itself.
+ * Throws at the first record that does not follow. Otherwise every balance is
  *
  *     the start, minus the bets of settled rounds, plus their recorded wins
  *
@@ -67,6 +76,7 @@ export interface Books {
  */
 export function checkBooks(records: readonly StoredRecord[]): Books {
   const balances = new Map<string, bigint>();
+  /** The start credits that have not come yet, by their ids. */
   const starts = new Map<string, { session: string; amount: string }>();
   const rounds = new Map<string, Round>();
   /** What each round has moved, and the session's balance right after the last move. */
@@ -74,6 +84,7 @@ export function checkBooks(records: readonly StoredRecord[]): Books {
 
   const follow = (stored: StoredRecord): void => {
     const record = recordSchema.parse(stored);
+    if (record.module === "server") return;
     if (record.module === "session") {
       const { session, startBalance: amount } = record;
       starts.set(`${session}-start`, { session, amount });
@@ -94,7 +105,11 @@ export function checkBooks(records: readonly StoredRecord[]): Books {
       const round = rounds.get(name);
       if (!round) throw new Error("It belongs to no round and no session.");
       mustBe(session, round.session);
-      if (round.closed) throw new Error("Its round was closed before.");
+      mustBe(id, `${name}-${move}`);
+      const { moves = [] } = moved.get(name) ?? {};
+      mustBe(moves.join(", "), movesBy[round.step]?.join(", "));
+      mustBe(move, nextMove[round.step]);
+      if (move === "rollback") mustBe(record.of, `${name}-debit`);
 
       const refused = move === "debit" && outcome === "refused";
       const amount = move === "credit" ? round.win : round.bet;
@@ -107,10 +122,7 @@ export function checkBooks(records: readonly StoredRecord[]): Books {
           : before + BigInt(amount);
       balances.set(session, after);
       moved.set(name, {
-        moves: [
-          ...(moved.get(name)?.moves ?? []),
-          refused ? "refused debit" : move,
-        ],
+        moves: [...moves, refused ? "refused debit" : move],
         balance: after,
       });
       return;
@@ -120,7 +132,10 @@ export function checkBooks(records: readonly StoredRecord[]): Books {
       if (session === undefined || bet === undefined) {
         throw new Error("It has no session or no bet.");
       }
-      rounds.set(name, { session, bet, closed: false });
+      if (!balances.has(session)) {
+        throw new Error("Its session was never given its starting balance.");
+      }
+      rounds.set(name, { session, bet, step });
     }
     const round = rounds.get(name);
     if (!round) throw new Error("Its round was never opened.");
@@ -129,10 +144,8 @@ export function checkBooks(records: readonly StoredRecord[]): Books {
     }
     const { moves = [], balance } = moved.get(name) ?? {};
     mustBe(moves.join(", "), movesBy[as ?? step]?.join(", "));
-    if (step === "closed") {
-      mustBe(record.balance, String(balance));
-      round.closed = true;
-    }
+    if (step === "closed") mustBe(record.balance, String(balance));
+    round.step = step;
   };
 
   for (const [index, record] of records.entries()) {
