@@ -16,7 +16,7 @@ import { findPassingRun } from './passing-run.mjs';
 import { describeUndeployed } from './undeployed.mjs';
 import {
   apiProject, deployPaths, documentPaths, emotiona, jobNames, jobPurposes, otherProjectsJob, productJobs, releasePaths,
-  sharedPaths, studioProject,
+  sharedPaths, studioProject, undividedPart, workspaceParts, workspaceTasks,
 } from './route-table.mjs';
 
 const shaPattern = /^[0-9a-f]{40}$/;
@@ -160,6 +160,22 @@ export async function readAffected(cwd, { base, code, missingBase = false }, nx)
   }
 }
 
+// Divides the projects of the workspace job over its parts, and leaves out the empty ones.
+function divide(projects) {
+  const partOf = (project) => workspaceParts.find(({ takes }) => takes(project)).name;
+  return workspaceParts.map(({ name }) => {
+    const own = projects.filter((project) => partOf(project) === name);
+    return { name, projects: own.map((project) => project.name).join(','), rust: own.some((project) => project.rust) };
+  }).filter((part) => part.projects);
+}
+
+// Gives each task that the route needs to one of its parts.
+function assignTasks(route) {
+  const needed = Object.entries(workspaceTasks).filter(([, { when }]) => when(route));
+  const partFor = ({ part }) => route.parts.find(({ name }) => name === part) ?? route.parts[0];
+  return route.parts.map((part) => ({ ...part, tasks: needed.filter(([, task]) => partFor(task) === part).map(([name]) => name) }));
+}
+
 const affects = (projects) => `Affects ${projects.map(({ name }) => `\`${name}\``).join(', ')}`;
 
 // Turns what a change affects into the route, with the reason for each job that runs.
@@ -183,6 +199,7 @@ export function chooseRoute({ change, answer, rustReference = '', trusted = fals
   // Without a list from Nx, the tags have to do.
   const byTag = Boolean(everything) && !projects;
   let rust = byTag;
+  let parts = [];
   for (const [job, selector] of [
     ...Object.entries(productJobs).map(([tag, job]) => [job, `tag:${tag}`]),
     [otherProjectsJob, ['*', ...Object.keys(productJobs).map((tag) => `!tag:${tag}`)].join(',')],
@@ -192,7 +209,10 @@ export function chooseRoute({ change, answer, rustReference = '', trusted = fals
       && !(isEmotiona && rustReference && project.rust));
     lists[job] = byTag ? selector : chosen.map(({ name }) => name).join(',');
     if (lists[job]) reasons[job] = all || (isEmotiona && whole) || affects(chosen);
-    if (isEmotiona) rust ||= chosen.some((project) => project.rust);
+    if (isEmotiona) {
+      rust ||= chosen.some((project) => project.rust);
+      parts = byTag ? [{ name: undividedPart, projects: selector, rust }] : divide(chosen);
+    }
   }
   if (trusted && reasons.workspace) {
     reasons.workspace_trusted = reasons.workspace;
@@ -212,19 +232,19 @@ export function chooseRoute({ change, answer, rustReference = '', trusted = fals
     deploy_checks: all || (released && whole) || (deploy && `\`${deploy}\` changed`),
   });
 
-  return {
-    route: {
-      base,
-      version,
-      documentsOnly,
-      // Whether the workspace job checks Rust. When a push skips it, rustReference is the release that passed.
-      rust,
-      rustReference,
-      jobs: Object.fromEntries(jobNames.map((job) => [job, Boolean(reasons[job])])),
-      projects: lists,
-    },
-    reasons,
+  const route = {
+    base,
+    version,
+    documentsOnly,
+    // Whether the workspace job checks Rust. When a push skips it, rustReference is the release that passed.
+    rust,
+    rustReference,
+    jobs: Object.fromEntries(jobNames.map((job) => [job, Boolean(reasons[job])])),
+    projects: lists,
+    // How the workspace job divides its projects and its own tests over runners.
+    parts,
   };
+  return { route: { ...route, parts: assignTasks(route) }, reasons };
 }
 
 // The protected cache is for pushes to main in this repository only.
@@ -338,6 +358,8 @@ export function describeRoute({ change, answer, notes, route, reasons }) {
       '| Runs | What it checks | Why |', '| --- | --- | --- |',
       ...running.map((job) => `| \`${job}\` | ${jobPurposes[job]} | ${reasons[job]} |`),
     ].join('\n') : '**Runs:** only the quick checks',
+    ...(route.parts.length ? [`**Emotiona checks in parallel:** ${route.parts.map(({ name, projects }) =>
+      `\`${name}\` (${projects.split(',').map((project) => `\`${project}\``).join(', ')})`).join(', ')}`] : []),
     ...(skipped.length ? [`**Not needed:** ${skipped.map((job) => `\`${job}\``).join(', ')}`] : []),
     ...(route.rustReference ? [`**Rust checks skipped:** no Rust changed since the live release \`${route.rustReference.slice(0, 12)}\`, which passed them.`] : []),
     `**Version and release:** ${outcome}`,

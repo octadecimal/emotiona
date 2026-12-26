@@ -51,6 +51,27 @@ export const productJobs = {
 };
 export const otherProjectsJob = 'other_projects';
 
+// The workspace job checks Emotiona in parts that run at the same time, each on its own
+// runner. A project is checked in the first part that takes it, so a new project needs
+// nothing here. `rust` says that a project has a Cargo.toml. Only parts with projects run.
+export const workspaceParts = [
+  { name: 'rust-apps', takes: ({ rust, root }) => rust && root.startsWith('apps/') },
+  { name: 'rust-libs', takes: ({ rust }) => rust },
+  { name: 'web', takes: () => true },
+];
+// Without a list of projects from Nx, this part checks all of them by their tag.
+export const undividedPart = 'all';
+
+// What the workspace job does besides checking projects. `when` says whether the route
+// needs it. It runs in `part`, or in the first part that runs when that one doesn't. The
+// Rust parts come first above, so the tests that need Rust always run in one of them.
+export const workspaceTasks = {
+  'remote-cache-test': { part: 'rust-libs', when: ({ rust }) => rust },
+  'cargo-cache-test': { part: 'rust-libs', when: ({ rust }) => rust },
+  'studio-cache-test': { part: 'web', when: () => true },
+  'browser-list': { part: 'web', when: ({ jobs }) => jobs.browser },
+};
+
 // Every job that the route decides on, in the order the run summary lists them.
 export const jobPurposes = {
   site: 'Landing page checks and signup journey',
