@@ -28,7 +28,9 @@ it("lets no part import CSS", () => {
     ...scripts().filter(
       (path) =>
         !path.startsWith("../") &&
-        /(?:\bimport|\bfrom)\s*\(?\s*["'][^"']*\.css(?:["']|\?(?!raw))/u.test(text(path)),
+        /(?:\bimport|\bfrom)\s*\(?\s*["'][^"']*\.css(?:["']|\?(?!raw))/u.test(
+          text(path),
+        ),
     ),
     ...partSheets.filter((path) => imports(path).length > 0),
   ];
