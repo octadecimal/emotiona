@@ -96,9 +96,7 @@ export function createChatSurface() {
       return Boolean(
         this.session?.entries
           .get()
-          .some(
-            (entry) => entry.kind === "proposal" && entry.status === "waiting",
-          ),
+          .some((entry) => "status" in entry && entry.status === "waiting"),
       );
     },
     show(phone: boolean) {

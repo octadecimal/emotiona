@@ -195,10 +195,23 @@ function byName(goal: Goal, name: (ref: string) => string): Goal {
   return "symbol" in goal ? { ...goal, symbol: name(goal.symbol) } : goal;
 }
 
+/** A built game with what only its own cases look at. */
+const builtOutcome = (made: BuiltGame): Outcome => ({
+  ...summarize(made),
+  holdSpinTrigger: made.draft.holdSpin?.entryThreshold ?? null,
+  freeSpinsMultiplier: made.draft.freeSpins?.initialMultiplier ?? null,
+  names: made.draft.symbols.map(({ name }) => name),
+});
+
 /** What the conversation's last card says Studio did. */
 function outcomeOf(session: ChatSession, taken: Accepted | undefined): Outcome {
   const entry = session.entries.get().at(-1);
-  if (!entry || entry.kind === "user") return { outcome: "failed", says: "" };
+  if (!entry || entry.kind === "user" || entry.kind === "replaced")
+    return { outcome: "failed", says: "" };
+  if (entry.kind === "new-game")
+    return entry.status === "waiting"
+      ? builtOutcome(entry.game)
+      : { outcome: "failed", says: "" };
   if (entry.kind === "note")
     return {
       outcome: "applied",
@@ -307,15 +320,7 @@ async function handle(
         },
       };
     const made = await buildNewGame(reply);
-    if (made.kind === "draft")
-      return {
-        actual: {
-          ...summarize(made),
-          holdSpinTrigger: made.draft.holdSpin?.entryThreshold ?? null,
-          freeSpinsMultiplier: made.draft.freeSpins?.initialMultiplier ?? null,
-          names: made.draft.symbols.map(({ name }) => name),
-        },
-      };
+    if (made.kind === "draft") return { actual: builtOutcome(made) };
     if (made.kind === "refused")
       return {
         actual: { outcome: "refused", template: made.template.id },

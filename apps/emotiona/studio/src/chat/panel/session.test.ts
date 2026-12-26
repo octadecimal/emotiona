@@ -10,8 +10,6 @@ import type { Entry } from "./session";
 const cherry = (draft: LinesDraft) =>
   readPayCell(draft, { symbolId: "cherry", count: 5 });
 
-const words = (text: string) => ({ kind: "words", words: text });
-
 const edit = (award = "10", count = 5) => ({
   kind: "edit",
   edits: [{ symbol: "s1", count, award, mode: null }],
@@ -250,36 +248,6 @@ describe("a reply Studio can't use", () => {
 
     expect(last(session.entries.get())).toMatchObject({ kind: "info", text });
     expect(cherry(draft.revision.get().value).amount).toBe("1");
-  });
-
-  it("shows other replies' words and says they come later", async () => {
-    server(
-      answered({
-        kind: "new-game",
-        say: [words("Here is a calm orchard.")],
-        name: null,
-        reels: null,
-        rows: null,
-        wins: null,
-        symbols: [],
-        freeSpins: null,
-        holdSpin: null,
-        features: [],
-        lines: null,
-        rtp: null,
-        volatility: "low",
-      }),
-    );
-    const { draft, session } = open();
-
-    await session.send("a calm game");
-
-    expect(draft.history.get().position).toBe(0);
-    expect(last(session.entries.get())).toMatchObject({
-      kind: "info",
-      text: "Here is a calm orchard.",
-      note: "Studio can't act on this kind of reply yet. Nothing changed.",
-    });
   });
 });
 

@@ -1,0 +1,23 @@
+// How a chat card opens another game. The host owns that, so it asks first when
+// an unsaved game would be lost. Apart from the dock, so that Studio's first
+// load holds none of the chat.
+
+import { createContext } from "react";
+import type { StudioSource } from "../../model/registry";
+
+export interface GameOpener {
+  /** Studio's starter games. */
+  readonly starters: readonly StudioSource[];
+  /**
+   * Opens a game as New game does. `opened` runs once it replaces the open one,
+   * and never when the person keeps that. Focus returns to `trigger` then.
+   */
+  readonly open: (
+    source: StudioSource,
+    trigger: HTMLElement,
+    opened?: () => void,
+  ) => void;
+}
+
+/** Null where no game can be opened, which hides the buttons that would. */
+export const GameOpenerContext = createContext<GameOpener | null>(null);

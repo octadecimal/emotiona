@@ -101,7 +101,7 @@ function sessionFor(
     if (last?.kind === "info" && last.failure?.error === "not-connected")
       void account.refresh();
     if (
-      last?.kind === "proposal" &&
+      (last?.kind === "proposal" || last?.kind === "new-game") &&
       last.status === "waiting" &&
       last.id > seen
     ) {
