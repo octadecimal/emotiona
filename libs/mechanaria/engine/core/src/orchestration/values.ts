@@ -46,7 +46,8 @@ function step(
   word: string,
 ): Json | undefined {
   if (!isList(value)) return own(value, word);
-  return word === "count" ? value.length : value[Number(word)];
+  if (word === "count") return value.length;
+  return /^(0|[1-9][0-9]*)$/.test(word) ? value[Number(word)] : undefined;
 }
 
 /** `Array.isArray` does not recognize a readonly list. */

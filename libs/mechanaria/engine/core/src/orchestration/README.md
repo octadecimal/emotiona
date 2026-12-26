@@ -7,6 +7,7 @@ These are the rules that the documents do not say. The tests beside this file co
 ## Values
 
 - A path starts with `event`, `claimed` or an item if there is one of that name. Otherwise it starts with the longest model field that fits.
+- A position in a list is `0`, or digits that do not start with a zero.
 - A path that leads nowhere fails the run. The one exception is an optional parameter of a trigger, which is then left out.
 - A value that does not fit its parameter or its field fails the run.
 - `above`, `at-least`, `below` and `at-most` compare two numbers or two amounts of money. Anything else fails the run.
@@ -16,7 +17,8 @@ These are the rules that the documents do not say. The tests beside this file co
 ## Waiting
 
 - A run ends with its last block. A trigger that it called without waiting may still be going, and is left alone.
-- `wait-for-event` hears what is announced after it starts. The one exception is the event that finishes a trigger which this run called without waiting: if that has come already, the wait ends at once. Each such call counts for one wait.
+- `wait-for-event` hears what is announced after it starts, with one exception: the event that finishes a trigger which this run called without waiting. The wait is then for the end of that call, and ends at once if the call has already finished. No other call ends it, even one that finishes with the same event.
+- Such calls to one module may overlap. Each wait takes the oldest one that no wait has taken yet, whichever finishes first. A wait that is cancelled gives its call back. When every call has been taken, a wait hears the next announcement, whoever caused it.
 - The branches of `together` and `first-of` start in order. When a branch of `first-of` takes no time, those after it never start.
 
 ## Groups
@@ -35,6 +37,6 @@ These are the rules that the documents do not say. The tests beside this file co
 
 - Once `cancel` returns, no block of the run is done any more, whatever the trigger or event it waited for still does. A second cancel, or one after the end, does nothing.
 - A cancelled run snaps every module and system that it called, also those whose trigger had finished. A branch that loses in `first-of` does the same for what that branch called.
-- Another run, or another branch, may still have a trigger going on the same module. A snap would cut that short, and it would wait for ever. The module then snaps as soon as no such trigger is left. A run that only waits for an event of the module does not hold up the snap.
+- Another run, or another branch, may still have a trigger going on the same module. A snap would cut that short, and it would wait for ever. The module then snaps as soon as no such trigger is left. This also holds for a branch that waits for the end of a call which a cancelled branch made. A run that only waits for an event of the module does not hold up the snap.
 - A failure that comes from a trigger after its cancel is ignored.
 - A snap can come at any moment, also while the module announces an event. A trigger written as an async function must check for it after each wait and each announcement, before it moves anything.

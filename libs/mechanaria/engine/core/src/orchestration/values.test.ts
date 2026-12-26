@@ -47,6 +47,11 @@ describe("a path", () => {
     "claimed",
     "grid.9",
     "grid.length",
+    "grid.-0",
+    "grid.00",
+    "grid.01",
+    "grid.1e0",
+    "grid.0x1",
     "lifecycle.count",
     "nowhere",
   ])("%s leads nowhere", (path) => {

@@ -139,6 +139,29 @@ describe("a group looks like a module from outside", () => {
     expect(settled).not.toHaveBeenCalled();
   });
 
+  it("says nothing of a trigger that a snap cut short in its last moment", async () => {
+    const quick = library("test-quick-frontend", {
+      fields: { last: { type: "number", start: 0 } },
+      triggers: { play: { finishes: "played" } },
+      orchestrations: { play: onTrigger("play", set("last", 1)) },
+    });
+    const stage = run(
+      { children: { quick: link("test-quick-frontend") } },
+      { groups: [quick] },
+    );
+    const group = stage.child("quick");
+    const settled = vi.fn();
+    group.listen(settled);
+    // After the last block, and before anyone is told that it was the last.
+    stage.graph.model.reader.subscribe(["last"], () =>
+      queueMicrotask(() => group.snap()),
+    );
+    group.call("play").then(settled, settled);
+    await stage.advance(1);
+    expect(stage.graph.model.reader.read("last")).toBe(1);
+    expect(settled).not.toHaveBeenCalled();
+  });
+
   it("fails its trigger when what answers it fails", async () => {
     const broken = library("test-broken-frontend", {
       children: { it: link("test-lamp-frontend") },
@@ -334,6 +357,54 @@ describe("a run that calls into a group", () => {
     expect(stage.lamp("idle").drawn()).toBe("on");
     stage.graph.snap();
     expect(stage.lamp("idle").drawn()).toBe("off");
+  });
+
+  it("waits for its own call, not for another one that ends with the same event", async () => {
+    const stage = answering({
+      drawn: [play()],
+      "grid-revealed": [
+        wait(5),
+        play({ wait: false }),
+        hear("pair", "played"),
+        set("done", "yes"),
+      ],
+    });
+    start(stage, "drawn");
+    start(stage, "grid-revealed");
+    await stage.advance(20);
+    // The first call ended at 10, and its own at 15.
+    expect(stage.log.at(-1)).toBe('15 done "yes"');
+  });
+
+  it("keeps a call going that another branch waits for, when the one that made it loses", async () => {
+    const stage = answering({
+      drawn: [
+        together(
+          {
+            block: "first-of",
+            do: [
+              {
+                block: "sequence",
+                do: [play({ wait: false }), wait(50)],
+              },
+              wait(5),
+            ],
+          },
+          {
+            block: "sequence",
+            do: [wait(1), hear("pair", "played"), set("done", "yes"), wait(9)],
+          },
+        ),
+      ],
+    });
+    const { cancel } = start(stage, "drawn");
+    await stage.advance(12);
+    expect(stage.log.at(-1)).toBe('10 done "yes"');
+    // It belongs to the branch that waited, and a cancel still reaches it.
+    const { snaps } = stage.lamp("left");
+    const before = snaps();
+    cancel();
+    expect(snaps()).toBe(before + 1);
   });
 
   it("leaves a trigger alone that it did not wait for, until the graph snaps", async () => {
