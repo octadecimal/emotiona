@@ -177,8 +177,6 @@ test('with reduced motion and only a keyboard, Next performs every step on one s
 });
 
 test('at normal motion the tour plays to the end by itself', async ({ page }) => {
-  // Drawing without graphics hardware takes about 20 s on two cores, and the CI runner is slower.
-  test.setTimeout(60_000);
   await page.clock.install();
   await home(page);
   const finish = await start(page);
@@ -290,7 +288,7 @@ test('a real drag takes over from the tour’s own, and dividers let go on relea
     await page.clock.runFor(100);
     await expect(page.locator('.tour-cursor.dragging')).toBeVisible({ timeout: 1 });
     expect(await split()).toBeGreaterThan(90);
-  }).toPass({ intervals: [10] });
+  }).toPass({ intervals: [10], timeout: 30_000 });
   const held = await split();
   async function drag(control: ReturnType<typeof divider>, by: number) {
     const { x, y, width, height } = (await control.boundingBox())!;
@@ -333,7 +331,7 @@ for (const pause of [false, true]) {
     await expect(async () => {
       await page.clock.runFor(100);
       await expect(dragging).toBeVisible({ timeout: 1 });
-    }).toPass({ intervals: [10] });
+    }).toPass({ intervals: [10], timeout: 30_000 });
     if (pause) await button(page, 'Pause').click();
     await button(page, 'Tours').click();
     await expect(card(page).getByRole('status')).toHaveText('Paused');

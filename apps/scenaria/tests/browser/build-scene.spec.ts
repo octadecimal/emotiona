@@ -44,7 +44,6 @@ function changeFrame(stack: Stack, change: Change) {
 }
 
 test('concept review proposes fixed layers and offers these corrections before a build', async ({ page }) => {
-  test.setTimeout(60_000);
   const stack = await journeyPreview();
   try {
     await concept(page, stack);
