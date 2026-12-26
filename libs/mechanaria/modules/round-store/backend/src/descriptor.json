@@ -1,0 +1,114 @@
+{
+  "name": "mechanaria-round-store-backend",
+  "version": "0.1.0",
+  "title": "Round store",
+  "about": "Keeps each round as a sequence of steps, and refuses any other order.",
+  "triggers": {
+    "open": {
+      "about": "Opens a round, or finds the one that the same request opened.",
+      "with": {
+        "session": { "type": "text" },
+        "request": { "type": "text" },
+        "bet": { "type": "money" }
+      },
+      "finishes": "opened"
+    },
+    "record": {
+      "about": "Records a step that has just been taken.",
+      "with": {
+        "round": { "type": "text" },
+        "step": {
+          "type": "text",
+          "about": "One of debited, picked, pick-failed and credited. Record pick-failed before the debit is rolled back."
+        },
+        "recorded": {
+          "type": "data",
+          "about": "The recorded round, exactly as the math wrote it. Only with picked.",
+          "optional": true
+        }
+      },
+      "finishes": "recorded"
+    },
+    "close": {
+      "with": {
+        "round": { "type": "text" },
+        "as": {
+          "type": "text",
+          "about": "Refused after opened, voided after pick-failed, settled after credited."
+        },
+        "balance": {
+          "type": "money",
+          "about": "What the wallet answered last."
+        }
+      },
+      "finishes": "closed"
+    },
+    "findUnfinished": { "finishes": "unfinishedFound" },
+    "findLast": {
+      "with": { "session": { "type": "text" } },
+      "finishes": "lastFound"
+    }
+  },
+  "events": {
+    "opened": {
+      "with": {
+        "outcome": {
+          "type": "text",
+          "about": "One of new, repeated and busy. Busy means that another round of the session is not closed, and carries nothing else."
+        },
+        "round": { "type": "text", "optional": true },
+        "debit": {
+          "type": "text",
+          "about": "The id of the round's debit.",
+          "optional": true
+        },
+        "answer": {
+          "type": "data",
+          "about": "The round answer as it is now, pending or closed.",
+          "optional": true
+        }
+      }
+    },
+    "recorded": {
+      "with": {
+        "credit": {
+          "type": "text",
+          "about": "The id of the round's credit. From picked on.",
+          "optional": true
+        },
+        "win": {
+          "type": "money",
+          "about": "What to credit, which may be 0. From picked on.",
+          "optional": true
+        },
+        "rollback": {
+          "type": "text",
+          "about": "The id of the round's rollback. Only after pick-failed.",
+          "optional": true
+        }
+      }
+    },
+    "closed": {
+      "with": {
+        "answer": { "type": "data", "about": "The round answer." }
+      }
+    },
+    "unfinishedFound": {
+      "with": {
+        "rounds": {
+          "type": "data",
+          "about": "Every round that is not closed, oldest first. Each has round, session, request, bet, step and debit. From picked on it also has recorded, credit and win, and after pick-failed rollback."
+        }
+      }
+    },
+    "lastFound": {
+      "with": {
+        "answer": {
+          "type": "data",
+          "about": "The round answer of the session's last round. Missing when it has none.",
+          "optional": true
+        }
+      }
+    }
+  }
+}
