@@ -1,0 +1,987 @@
+{
+  "name": "mechanaria-play-money-operator-backend",
+  "version": "0.1.0",
+  "title": "Play money operator",
+  "about": "Starts sessions, keeps play money, and picks and settles rounds.",
+  "children": {
+    "session": {
+      "library": "mechanaria-session-backend",
+      "version": "0.1.0"
+    },
+    "wallet": {
+      "library": "mechanaria-wallet-backend",
+      "version": "0.1.0"
+    },
+    "picker": {
+      "library": "mechanaria-round-picker-backend",
+      "version": "0.1.0"
+    },
+    "roundStore": {
+      "library": "mechanaria-round-store-backend",
+      "version": "0.1.0"
+    }
+  },
+  "triggers": {
+    "finishRound": {
+      "about": "Takes a round that a stop interrupted to its end, from the last step it recorded.",
+      "with": {
+        "found": {
+          "type": "data",
+          "about": "One of the rounds that `findUnfinished` gives."
+        }
+      },
+      "finishes": "roundFinished"
+    }
+  },
+  "exposes": {
+    "triggers": {
+      "findUnfinished": {
+        "child": "roundStore",
+        "trigger": "findUnfinished"
+      }
+    },
+    "events": {
+      "pickFailed": {
+        "child": "picker",
+        "event": "failed"
+      }
+    },
+    "settings": {
+      "startBalance": {
+        "child": "session",
+        "setting": "startBalance"
+      },
+      "currency": {
+        "child": "session",
+        "setting": "currency"
+      },
+      "language": {
+        "child": "session",
+        "setting": "language"
+      },
+      "betLevels": {
+        "child": "session",
+        "setting": "betLevels"
+      },
+      "minimumSpinMs": {
+        "child": "session",
+        "setting": "minimumSpinMs"
+      },
+      "autoplay": {
+        "child": "session",
+        "setting": "autoplay"
+      },
+      "turbo": {
+        "child": "session",
+        "setting": "turbo"
+      }
+    },
+    "children": {
+      "wallet": "wallet",
+      "session": "session"
+    }
+  },
+  "fields": {
+    "session.started": {
+      "type": "data",
+      "about": "What the session module says of the session that starts.",
+      "start": {}
+    },
+    "session.last": {
+      "type": "data",
+      "about": "Its last round.",
+      "start": {}
+    },
+    "session.balance": {
+      "type": "data",
+      "about": "What the wallet says it has.",
+      "start": {}
+    },
+    "session.described": {
+      "type": "data",
+      "about": "The message to the player.",
+      "start": {}
+    },
+    "spin.player": {
+      "type": "data",
+      "about": "Whose spin it is.",
+      "start": {}
+    },
+    "spin.bet": {
+      "type": "data",
+      "about": "Whether the bet is allowed.",
+      "start": {}
+    },
+    "spin.opened": {
+      "type": "data",
+      "about": "What the round store says of the request.",
+      "start": {}
+    },
+    "round.id": {
+      "type": "text",
+      "about": "The round that is being settled.",
+      "start": ""
+    },
+    "round.session": {
+      "type": "text",
+      "about": "The fingerprint of its session.",
+      "start": ""
+    },
+    "round.bet": {
+      "type": "money",
+      "start": "0"
+    },
+    "round.debit": {
+      "type": "text",
+      "about": "The id of its debit.",
+      "start": ""
+    },
+    "round.step": {
+      "type": "text",
+      "about": "The last step that is recorded.",
+      "start": ""
+    },
+    "round.debited": {
+      "type": "data",
+      "about": "What the wallet said to the debit.",
+      "start": {}
+    },
+    "round.picked": {
+      "type": "data",
+      "about": "What the picker gave.",
+      "start": {}
+    },
+    "round.next": {
+      "type": "data",
+      "about": "The ids and the amount for the wallet, once the pick is recorded.",
+      "start": {}
+    },
+    "round.paid": {
+      "type": "data",
+      "about": "What the wallet said to the credit, or to the rollback.",
+      "start": {}
+    },
+    "round.closed": {
+      "type": "data",
+      "about": "The round answer.",
+      "start": {}
+    }
+  },
+  "orchestrations": {
+    "startSession": {
+      "title": "Start or resume a session",
+      "on": {
+        "target": "http",
+        "event": "sessionRequested"
+      },
+      "do": [
+        {
+          "block": "call",
+          "target": "session",
+          "trigger": "start",
+          "with": {
+            "id": {
+              "from": "event.id"
+            }
+          },
+          "into": "session.started"
+        },
+        {
+          "block": "if",
+          "condition": {
+            "left": {
+              "from": "session.started.outcome"
+            },
+            "is": "equal",
+            "right": {
+              "value": "unknown"
+            }
+          },
+          "then": [
+            {
+              "block": "call",
+              "target": "http",
+              "trigger": "answer",
+              "with": {
+                "body": {
+                  "value": {
+                    "error": "unknown-session",
+                    "message": "There is no such session."
+                  }
+                }
+              }
+            }
+          ],
+          "else": [
+            {
+              "block": "if",
+              "condition": {
+                "left": {
+                  "from": "session.started.outcome"
+                },
+                "is": "equal",
+                "right": {
+                  "value": "new"
+                }
+              },
+              "then": [
+                {
+                  "block": "call",
+                  "target": "wallet",
+                  "trigger": "credit",
+                  "with": {
+                    "id": {
+                      "from": "session.started.credit"
+                    },
+                    "session": {
+                      "from": "session.started.session"
+                    },
+                    "amount": {
+                      "from": "session.started.startBalance"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "block": "call",
+              "target": "roundStore",
+              "trigger": "findLast",
+              "with": {
+                "session": {
+                  "from": "session.started.session"
+                }
+              },
+              "into": "session.last"
+            },
+            {
+              "block": "call",
+              "target": "wallet",
+              "trigger": "checkBalance",
+              "with": {
+                "session": {
+                  "from": "session.started.session"
+                }
+              },
+              "into": "session.balance"
+            },
+            {
+              "block": "call",
+              "target": "session",
+              "trigger": "describe",
+              "with": {
+                "id": {
+                  "from": "session.started.id"
+                },
+                "balance": {
+                  "from": "session.balance.balance"
+                },
+                "lastRound": {
+                  "from": "session.last.answer"
+                }
+              },
+              "into": "session.described"
+            },
+            {
+              "block": "call",
+              "target": "http",
+              "trigger": "answer",
+              "with": {
+                "body": {
+                  "from": "session.described.answer"
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "spin": {
+      "title": "Open a round and settle it",
+      "on": {
+        "target": "http",
+        "event": "spinRequested"
+      },
+      "do": [
+        {
+          "block": "call",
+          "target": "session",
+          "trigger": "find",
+          "with": {
+            "id": {
+              "from": "event.id"
+            }
+          },
+          "into": "spin.player"
+        },
+        {
+          "block": "if",
+          "condition": {
+            "left": {
+              "from": "spin.player.known"
+            },
+            "is": "equal",
+            "right": {
+              "value": false
+            }
+          },
+          "then": [
+            {
+              "block": "call",
+              "target": "http",
+              "trigger": "answer",
+              "with": {
+                "body": {
+                  "value": {
+                    "error": "unknown-session",
+                    "message": "There is no such session."
+                  }
+                }
+              }
+            }
+          ],
+          "else": [
+            {
+              "block": "call",
+              "target": "session",
+              "trigger": "checkBet",
+              "with": {
+                "bet": {
+                  "from": "event.bet"
+                }
+              },
+              "into": "spin.bet"
+            },
+            {
+              "block": "if",
+              "condition": {
+                "left": {
+                  "from": "spin.bet.allowed"
+                },
+                "is": "equal",
+                "right": {
+                  "value": false
+                }
+              },
+              "then": [
+                {
+                  "block": "call",
+                  "target": "http",
+                  "trigger": "answer",
+                  "with": {
+                    "body": {
+                      "value": {
+                        "error": "bet-not-allowed",
+                        "message": "The bet is not one of the levels."
+                      }
+                    }
+                  }
+                }
+              ],
+              "else": [
+                {
+                  "block": "call",
+                  "target": "roundStore",
+                  "trigger": "open",
+                  "with": {
+                    "session": {
+                      "from": "spin.player.session"
+                    },
+                    "request": {
+                      "from": "event.request"
+                    },
+                    "bet": {
+                      "from": "event.bet"
+                    }
+                  },
+                  "into": "spin.opened"
+                },
+                {
+                  "block": "if",
+                  "condition": {
+                    "left": {
+                      "from": "spin.opened.outcome"
+                    },
+                    "is": "equal",
+                    "right": {
+                      "value": "busy"
+                    }
+                  },
+                  "then": [
+                    {
+                      "block": "call",
+                      "target": "http",
+                      "trigger": "answer",
+                      "with": {
+                        "body": {
+                          "value": {
+                            "error": "round-open",
+                            "message": "Another round of the session is not closed."
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "block": "if",
+                  "condition": {
+                    "left": {
+                      "from": "spin.opened.outcome"
+                    },
+                    "is": "equal",
+                    "right": {
+                      "value": "other-bet"
+                    }
+                  },
+                  "then": [
+                    {
+                      "block": "call",
+                      "target": "http",
+                      "trigger": "answer",
+                      "with": {
+                        "body": {
+                          "value": {
+                            "error": "bad-request",
+                            "message": "The request id was sent before, with another bet."
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "block": "if",
+                  "condition": {
+                    "left": {
+                      "from": "spin.opened.outcome"
+                    },
+                    "is": "equal",
+                    "right": {
+                      "value": "repeated"
+                    }
+                  },
+                  "then": [
+                    {
+                      "block": "call",
+                      "target": "http",
+                      "trigger": "answer",
+                      "with": {
+                        "body": {
+                          "from": "spin.opened.answer"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "block": "if",
+                  "condition": {
+                    "left": {
+                      "from": "spin.opened.outcome"
+                    },
+                    "is": "equal",
+                    "right": {
+                      "value": "new"
+                    }
+                  },
+                  "then": [
+                    {
+                      "block": "set",
+                      "field": "round.id",
+                      "to": {
+                        "from": "spin.opened.round"
+                      }
+                    },
+                    {
+                      "block": "set",
+                      "field": "round.session",
+                      "to": {
+                        "from": "spin.player.session"
+                      }
+                    },
+                    {
+                      "block": "set",
+                      "field": "round.bet",
+                      "to": {
+                        "from": "event.bet"
+                      }
+                    },
+                    {
+                      "block": "set",
+                      "field": "round.debit",
+                      "to": {
+                        "from": "spin.opened.debit"
+                      }
+                    },
+                    {
+                      "block": "set",
+                      "field": "round.step",
+                      "to": {
+                        "value": "opened"
+                      }
+                    },
+                    {
+                      "block": "run",
+                      "orchestration": "settle"
+                    },
+                    {
+                      "block": "call",
+                      "target": "http",
+                      "trigger": "answer",
+                      "with": {
+                        "body": {
+                          "from": "round.closed.answer"
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "recover": {
+      "title": "Finish a round after a restart",
+      "on": {
+        "trigger": "finishRound"
+      },
+      "do": [
+        {
+          "block": "set",
+          "field": "round.id",
+          "to": {
+            "from": "event.found.round"
+          }
+        },
+        {
+          "block": "set",
+          "field": "round.session",
+          "to": {
+            "from": "event.found.session"
+          }
+        },
+        {
+          "block": "set",
+          "field": "round.bet",
+          "to": {
+            "from": "event.found.bet"
+          }
+        },
+        {
+          "block": "set",
+          "field": "round.debit",
+          "to": {
+            "from": "event.found.debit"
+          }
+        },
+        {
+          "block": "set",
+          "field": "round.step",
+          "to": {
+            "from": "event.found.step"
+          }
+        },
+        {
+          "block": "set",
+          "field": "round.next",
+          "to": {
+            "from": "event.found"
+          }
+        },
+        {
+          "block": "run",
+          "orchestration": "settle"
+        }
+      ]
+    },
+    "settle": {
+      "title": "Take a round from its last step to its end",
+      "do": [
+        {
+          "block": "if",
+          "condition": {
+            "left": {
+              "from": "round.step"
+            },
+            "is": "equal",
+            "right": {
+              "value": "opened"
+            }
+          },
+          "then": [
+            {
+              "block": "run",
+              "orchestration": "takeBet"
+            }
+          ]
+        },
+        {
+          "block": "if",
+          "condition": {
+            "left": {
+              "from": "round.step"
+            },
+            "is": "equal",
+            "right": {
+              "value": "debited"
+            }
+          },
+          "then": [
+            {
+              "block": "run",
+              "orchestration": "pick"
+            }
+          ]
+        },
+        {
+          "block": "if",
+          "condition": {
+            "left": {
+              "from": "round.step"
+            },
+            "is": "equal",
+            "right": {
+              "value": "pick-failed"
+            }
+          },
+          "then": [
+            {
+              "block": "run",
+              "orchestration": "giveBack"
+            }
+          ]
+        },
+        {
+          "block": "if",
+          "condition": {
+            "left": {
+              "from": "round.step"
+            },
+            "is": "equal",
+            "right": {
+              "value": "picked"
+            }
+          },
+          "then": [
+            {
+              "block": "run",
+              "orchestration": "pay"
+            },
+            {
+              "block": "call",
+              "target": "roundStore",
+              "trigger": "record",
+              "with": {
+                "round": {
+                  "from": "round.id"
+                },
+                "step": {
+                  "value": "credited"
+                }
+              }
+            },
+            {
+              "block": "set",
+              "field": "round.step",
+              "to": {
+                "value": "credited"
+              }
+            },
+            {
+              "block": "call",
+              "target": "roundStore",
+              "trigger": "close",
+              "with": {
+                "round": {
+                  "from": "round.id"
+                },
+                "as": {
+                  "value": "settled"
+                },
+                "balance": {
+                  "from": "round.paid.balance"
+                }
+              },
+              "into": "round.closed"
+            },
+            {
+              "block": "set",
+              "field": "round.step",
+              "to": {
+                "value": "closed"
+              }
+            }
+          ]
+        },
+        {
+          "block": "if",
+          "condition": {
+            "left": {
+              "from": "round.step"
+            },
+            "is": "equal",
+            "right": {
+              "value": "credited"
+            }
+          },
+          "then": [
+            {
+              "block": "run",
+              "orchestration": "pay"
+            },
+            {
+              "block": "call",
+              "target": "roundStore",
+              "trigger": "close",
+              "with": {
+                "round": {
+                  "from": "round.id"
+                },
+                "as": {
+                  "value": "settled"
+                },
+                "balance": {
+                  "from": "round.paid.balance"
+                }
+              },
+              "into": "round.closed"
+            },
+            {
+              "block": "set",
+              "field": "round.step",
+              "to": {
+                "value": "closed"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "takeBet": {
+      "title": "Take the bet",
+      "do": [
+        {
+          "block": "call",
+          "target": "wallet",
+          "trigger": "debit",
+          "with": {
+            "id": {
+              "from": "round.debit"
+            },
+            "session": {
+              "from": "round.session"
+            },
+            "amount": {
+              "from": "round.bet"
+            }
+          },
+          "into": "round.debited"
+        },
+        {
+          "block": "if",
+          "condition": {
+            "left": {
+              "from": "round.debited.outcome"
+            },
+            "is": "equal",
+            "right": {
+              "value": "done"
+            }
+          },
+          "then": [
+            {
+              "block": "call",
+              "target": "roundStore",
+              "trigger": "record",
+              "with": {
+                "round": {
+                  "from": "round.id"
+                },
+                "step": {
+                  "value": "debited"
+                }
+              }
+            },
+            {
+              "block": "set",
+              "field": "round.step",
+              "to": {
+                "value": "debited"
+              }
+            }
+          ],
+          "else": [
+            {
+              "block": "call",
+              "target": "roundStore",
+              "trigger": "close",
+              "with": {
+                "round": {
+                  "from": "round.id"
+                },
+                "as": {
+                  "value": "refused"
+                },
+                "balance": {
+                  "from": "round.debited.balance"
+                }
+              },
+              "into": "round.closed"
+            },
+            {
+              "block": "set",
+              "field": "round.step",
+              "to": {
+                "value": "closed"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "pick": {
+      "title": "Pick a round, now that the bet is taken",
+      "do": [
+        {
+          "block": "call",
+          "target": "picker",
+          "trigger": "pick",
+          "into": "round.picked"
+        },
+        {
+          "block": "if",
+          "condition": {
+            "left": {
+              "from": "round.picked.outcome"
+            },
+            "is": "equal",
+            "right": {
+              "value": "done"
+            }
+          },
+          "then": [
+            {
+              "block": "call",
+              "target": "roundStore",
+              "trigger": "record",
+              "with": {
+                "round": {
+                  "from": "round.id"
+                },
+                "step": {
+                  "value": "picked"
+                },
+                "recorded": {
+                  "from": "round.picked.recorded"
+                }
+              },
+              "into": "round.next"
+            },
+            {
+              "block": "set",
+              "field": "round.step",
+              "to": {
+                "value": "picked"
+              }
+            }
+          ],
+          "else": [
+            {
+              "block": "call",
+              "target": "roundStore",
+              "trigger": "record",
+              "with": {
+                "round": {
+                  "from": "round.id"
+                },
+                "step": {
+                  "value": "pick-failed"
+                }
+              },
+              "into": "round.next"
+            },
+            {
+              "block": "set",
+              "field": "round.step",
+              "to": {
+                "value": "pick-failed"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "giveBack": {
+      "title": "Give the bet back",
+      "do": [
+        {
+          "block": "call",
+          "target": "wallet",
+          "trigger": "rollBack",
+          "with": {
+            "id": {
+              "from": "round.next.rollback"
+            },
+            "of": {
+              "from": "round.debit"
+            },
+            "session": {
+              "from": "round.session"
+            }
+          },
+          "into": "round.paid"
+        },
+        {
+          "block": "call",
+          "target": "roundStore",
+          "trigger": "close",
+          "with": {
+            "round": {
+              "from": "round.id"
+            },
+            "as": {
+              "value": "voided"
+            },
+            "balance": {
+              "from": "round.paid.balance"
+            }
+          },
+          "into": "round.closed"
+        },
+        {
+          "block": "set",
+          "field": "round.step",
+          "to": {
+            "value": "closed"
+          }
+        }
+      ]
+    },
+    "pay": {
+      "title": "Pay the win. Asking again moves nothing, and tells the balance",
+      "do": [
+        {
+          "block": "call",
+          "target": "wallet",
+          "trigger": "credit",
+          "with": {
+            "id": {
+              "from": "round.next.credit"
+            },
+            "session": {
+              "from": "round.session"
+            },
+            "amount": {
+              "from": "round.next.win"
+            }
+          },
+          "into": "round.paid"
+        }
+      ]
+    }
+  },
+  "locked": true
+}
