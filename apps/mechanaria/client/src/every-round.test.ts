@@ -42,20 +42,20 @@ const euros = (amount: number) => inEuros.format(amount / 100);
 /** The game with a server that plays these rounds, one after the other. */
 async function open(...next: RecordedRound[]) {
   let balance = Number(session.balance);
-  const opened = openHeadless(async (path, message) => {
-    if (path === "/api/session") return session;
+  const opened = openHeadless((path, message) => {
+    if (path === "/api/session") return Promise.resolve(session);
     const { requestId, bet } = message as Record<string, string>;
     const round = next.shift();
     if (!round || !requestId || !bet) throw new Error("There is no round.");
     balance +=
       Number(toMinorUnits(round.total, bet, round.wager)) - Number(bet);
-    return {
+    return Promise.resolve({
       outcome: "settled",
       requestId,
       bet,
       balance: String(balance),
       round,
-    };
+    });
   });
   const { network, engine, read, until, input } = opened;
   network.start(engine);

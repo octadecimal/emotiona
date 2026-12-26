@@ -232,7 +232,7 @@ export function createNetwork({
   /** One thing at a time. The next may come as soon as the engine hears of this one. */
   const ifFree = (work: () => Promise<() => void>) =>
     (asking ??= (async () => {
-      let finish = () => {};
+      let finish: () => void;
       try {
         finish = await work();
       } finally {

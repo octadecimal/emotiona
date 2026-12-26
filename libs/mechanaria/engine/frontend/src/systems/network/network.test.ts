@@ -57,7 +57,9 @@ const settle = async () => {
  * The network with a server that gives these answers, one for each message. A function
  * makes one from the message, `lost` is no answer, and after the last comes none at all.
  */
-function open(...answers: (object | "lost" | Post)[]) {
+function open(
+  ...answers: (Readonly<Record<string, unknown>> | "lost" | Post)[]
+) {
   const clock = createStandInClock();
   const sent: { path: string; message: Record<string, string> }[] = [];
   const log: string[] = [];
@@ -69,7 +71,9 @@ function open(...answers: (object | "lost" | Post)[]) {
     const next = answers.shift();
     if (next === undefined) {
       return new Promise((_, reject) => {
-        signal.addEventListener("abort", () => reject(new Error("Aborted.")));
+        signal.addEventListener("abort", () => {
+          reject(new Error("Aborted."));
+        });
       });
     }
     if (next === "lost") throw new Error("There is no connection.");
@@ -87,7 +91,7 @@ function open(...answers: (object | "lost" | Post)[]) {
     post,
   });
   network.running.listen((event, data) =>
-    log.push([event, ...Object.values(data)].join(" ")),
+    log.push([event, ...Object.values(data).map(String)].join(" ")),
   );
   const engine = {
     start: ({ balance }: Pick<Session, "balance">) =>
@@ -253,10 +257,12 @@ describe("the session", () => {
         throw new Error("Refused.");
       },
       report: (failure) => failures.push(String(failure)),
-      post: async (path) =>
-        path === "/api/session"
-          ? session()
-          : { ...settled, requestId: "request-1", bet: "200" },
+      post: (path) =>
+        Promise.resolve(
+          path === "/api/session"
+            ? session()
+            : { ...settled, requestId: "request-1", bet: "200" },
+        ),
     });
     const outcomes: string[] = [];
     network.start({

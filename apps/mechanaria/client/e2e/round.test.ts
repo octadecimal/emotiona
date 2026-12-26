@@ -65,7 +65,7 @@ function playOn(page: Page) {
             "fillText",
             function (this: unknown, ...given: [string]) {
               window.written.push(given[0]);
-              return Reflect.apply(write, this, given);
+              Reflect.apply(write, this, given);
             },
           );
         }

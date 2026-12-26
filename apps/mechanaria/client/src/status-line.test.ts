@@ -25,7 +25,7 @@ function open() {
     word: (key) => key,
   });
   return {
-    write: model.write,
+    write: (field: string, value: string) => model.write(field, value),
     /** What it says after each of these. */
     after: (...events: string[]) =>
       events.map((event) => {

@@ -107,7 +107,7 @@ export function openHeadless(post: Post) {
         .map((one) => ("text" in one ? one.text : ""))
         .join(""),
     /** Lets time pass until something is so. Fails when that takes a minute. */
-    async until(isSo: () => boolean) {
+    until: async (isSo: () => boolean) => {
       for (let passed = 0; passed < 60_000; passed += 16) {
         await settle();
         if (isSo()) return;
