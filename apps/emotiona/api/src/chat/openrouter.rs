@@ -3,6 +3,7 @@
 use super::{
     Stop,
     keys::{ApiKey, KeySecret, Keys},
+    models::ModelList,
     outbound::Outbound,
 };
 use crate::Auth;
@@ -29,7 +30,8 @@ const EXCHANGE_TIME: Duration = Duration::from_secs(20);
 pub(super) struct OpenRouter {
     pub(super) origin: String,
     pub(super) keys: Keys,
-    outbound: Outbound,
+    pub(super) models: ModelList,
+    pub(super) outbound: Outbound,
 }
 
 impl OpenRouter {
@@ -37,6 +39,7 @@ impl OpenRouter {
         Ok(Self {
             origin: stand_in.unwrap_or_else(|| ORIGIN.into()),
             keys: Keys::new(auth, secret),
+            models: ModelList::default(),
             outbound: Outbound::new(super::CONNECT_TIME)?,
         })
     }

@@ -1,0 +1,43 @@
+{
+  "$schema": "../../../node_modules/nx/schemas/project-schema.json",
+  "name": "emotiona-chat-worker",
+  "tags": ["product:emotiona"],
+  "implicitDependencies": ["emotiona-contract"],
+  "namedInputs": {
+    "cargoWorkspace": [
+      "{workspaceRoot}/Cargo.toml",
+      "{workspaceRoot}/rust-toolchain*",
+      "{workspaceRoot}/scripts/ci/cargo-cache-input.mjs",
+      { "runtime": "node scripts/ci/cargo-cache-input.mjs" }
+    ],
+    "cargoCrate": ["{projectRoot}/**/*"]
+  },
+  "targets": {
+    "format": {
+      "command": "cargo fmt --manifest-path apps/emotiona/chat-worker/Cargo.toml --check",
+      "cache": true,
+      "inputs": ["cargoWorkspace", "cargoCrate"],
+      "outputs": []
+    },
+    "lint": {
+      "command": "cargo clippy --locked --manifest-path apps/emotiona/chat-worker/Cargo.toml --target-dir target/chat-worker --all-targets -- -D warnings",
+      "cache": true,
+      "inputs": ["cargoWorkspace", "cargoCrate", "^cargoCrate"],
+      "outputs": []
+    },
+    "typecheck": {
+      "command": "cargo check --locked --manifest-path apps/emotiona/chat-worker/Cargo.toml --target-dir target/chat-worker --all-targets",
+      "cache": true,
+      "inputs": ["cargoWorkspace", "cargoCrate", "^cargoCrate"],
+      "outputs": []
+    },
+    "test": {
+      "command": "cargo test --locked --manifest-path apps/emotiona/chat-worker/Cargo.toml --target-dir target/chat-worker",
+      "cache": false
+    },
+    "build": {
+      "command": "cargo build --locked --manifest-path apps/emotiona/chat-worker/Cargo.toml --target-dir target/chat-worker",
+      "cache": false
+    }
+  }
+}
