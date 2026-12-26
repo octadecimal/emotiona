@@ -48,7 +48,7 @@
     "lint": {
       "command": "eslint .",
       "cache": true,
-      "inputs": ["studioCheck", "{workspaceRoot}/libs/shared/lint/src/**/*"],
+      "inputs": ["studioCheck", "{workspaceRoot}/libs/shared/lint/**/*"],
       "outputs": [],
       "options": { "cwd": "apps/emotiona/studio" }
     },

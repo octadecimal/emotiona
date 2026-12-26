@@ -20,9 +20,9 @@ export function productBoundaries(product: string) {
         {
           // Nx refuses every import by path from another project. Some projects read
           // files that no package exports, such as test fixtures, so a path into the
-          // same product, a shared library or scripts/ci passes.
+          // same product, a shared library or scripts/ci passes, unless it leaves again.
           allow: [
-            `^(\\.\\./)+((apps|libs|docs)/(${product}|shared)|scripts/ci)/`,
+            `^(\\.\\./)+((apps|libs|docs)/(${product}|shared)|scripts/ci)/(?!.*\\.\\./)`,
           ],
           depConstraints: [
             {

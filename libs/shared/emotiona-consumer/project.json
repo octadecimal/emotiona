@@ -31,7 +31,7 @@
     "lint": {
       "command": "eslint .",
       "cache": true,
-      "inputs": ["consumerCheck", "{workspaceRoot}/libs/shared/lint/src/**/*"],
+      "inputs": ["consumerCheck", "{workspaceRoot}/libs/shared/lint/**/*"],
       "outputs": [],
       "options": { "cwd": "libs/shared/emotiona-consumer" }
     },

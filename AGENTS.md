@@ -26,7 +26,7 @@ These rules apply to every product. Before changing a product, also read its ins
 
 - A product uses its own libraries and shared ones in `libs/shared`, never another product's.
 - Every Nx project carries one `product:` tag. A test over Nx's project graph fails on a forbidden dependency.
-- Outside Mechanaria, a project that ESLint checks adds `productBoundaries("<product>")` from `@slotbench/lint/product-boundaries` to its settings, and `libs/shared/lint/src` to its lint inputs. Mechanaria's libraries have their own table.
+- Outside Mechanaria, a project that ESLint checks adds `productBoundaries("<product>")` from `@slotbench/lint/product-boundaries` to its settings, and `libs/shared/lint` to its lint inputs. Mechanaria's libraries have their own table.
 
 ## Implementation
 

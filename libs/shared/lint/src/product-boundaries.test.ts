@@ -92,6 +92,12 @@ const cases: readonly (readonly [
     "../../../../libs/two/game/src/index.js",
     byPath,
   ],
+  [
+    "another product by a path through a shared library",
+    one,
+    "../../../../libs/shared/../two/game/src/index.js",
+    byPath,
+  ],
   ["a script of the workspace", one, "../../../../scripts/ci/tool.js"],
   ["another shared library", reader, "shared-parts"],
   ["a product into a shared library", reader, "one-math", otherProduct],
