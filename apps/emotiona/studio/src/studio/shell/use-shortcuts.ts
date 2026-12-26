@@ -38,6 +38,7 @@ interface ShortcutActions {
   save: () => void;
   undo: () => void;
   redo: () => void;
+  ask: () => void;
 }
 
 export function useStudioShortcuts(
@@ -99,7 +100,9 @@ export function useStudioShortcuts(
               ? "inspector"
               : !event.shiftKey && key === "p"
                 ? "playtest"
-                : undefined;
+                : key === "/"
+                  ? "ask"
+                  : undefined;
       if ((!go && !action && !nextStage) || hasShortcutOverlay()) return;
       if (!hasBinding(action ?? "stage")) return;
 
