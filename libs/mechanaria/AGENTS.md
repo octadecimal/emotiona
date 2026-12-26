@@ -12,14 +12,22 @@ Mechanaria is the slot game engine. Its design is in the [engine plan](../../doc
 | `groups/<name>/<side>` | One library group, as data | The core and modules |
 | `games/<name>` | One game, as data | The core |
 | `apps/mechanaria/<client or server>` | The apps. Each has one file that lists the libraries it registers | Everything above, and `product:shared` libraries |
+| `studio/editing` | The studio's document, commands, undo, selection and problems | The core |
+| `studio/preview` | What runs the engine in the studio | The core, `engine/frontend` and editing |
+| `studio/parts` | The parts that only the editor has | `product:shared` libraries |
+| `studio/views/<name>` | One view of the studio | Editing, parts and `product:shared` libraries |
+| `apps/mechanaria/studio` | The studio app | What an app may import, and the four studio kinds |
 | `tools` | The shared settings, the boundaries and the layout check | No other library |
 
 - A side is `frontend` or `backend`, and neither imports the other. Two halves of one feature are two libraries that meet only in wire messages.
 - Only `engine/frontend` imports `pixi.js`. No frontend file imports `@emotiona/consumer`, except a test.
 - The core uses no browser and no Node API. Its tests may use Node.
-- A test ends in `.test.ts`, and its helpers in `.test-support.ts`. No other file imports either.
+- A test ends in `.test.ts`, or `.test.tsx` where there is React, and its helpers in `.test-support.ts`. No other file imports either.
 - An app keeps its browser tests in `e2e`, with a `tsconfig.json` that the layout check compares.
 - `import()` takes a plain string, so that lint can check it.
+- A view never imports another view, the core, the preview or `engine/frontend`. Views meet only through selection and commands, and editing passes on the core's types that they need.
+- Editing uses no React and no browser API. Only the studio app, its parts and its views use React, at the versions that Emotiona's Studio uses.
+- The studio libraries' names are `mechanaria-studio-<name>`, as in `mechanaria-studio-rail`, and the app's is `mechanaria-studio`.
 - A folder's path gives the library's name and tags. [libraries.ts](tools/src/libraries.ts) is the one table of names, tags and imports.
 
 ## Making a library
@@ -33,10 +41,16 @@ corepack pnpm exec nx run-many --projects=mechanaria-reels-frontend,mechanaria-t
 corepack pnpm exec nx run mechanaria-tools:layout
 ```
 
-- The command also makes a `group`, a `game`, the `systems` of a side and an `app`. Run it without arguments to see each form.
+- The command also makes a `group`, a `game`, the `systems` of a side, an `app`, and the studio's `editing`, `preview`, `parts`, `view` and `studio`. Run it without arguments to see each form.
 - Do not change the settings files it writes. The layout check compares them. Change them in `tools` for every library at once.
 - A library keeps its version in `package.json` and in its `descriptor.json` or `group.json`. Both are the same.
 - Add a library to its app's registry file. The workspace file needs no edit.
+
+A new view depends on editing only. Add parts to its `package.json` when it uses them.
+
+In parts, views and the studio app a file can import a style sheet, and a `.test.tsx` test runs in a stand-in for the browser. The app's `server` folder runs in Node, with tests that end in `.test.ts`.
+
+`editing` has an import path for each folder of its `src`, as in `mechanaria-studio-editing/commands`. A new calculation adds a folder and edits no shared file.
 
 A system has a folder in `engine/core/src/systems` with its contract and its stand-in for tests. The clock is at `systems/clock`, and the others are at `systems/<side>/<name>`. The system itself is in `engine/<side>/src/systems/<name>`. A folder's `index.ts` is its import path, as in `mechanaria-engine-core/systems/clock`. There is no shared entry file to edit.
 

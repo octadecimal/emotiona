@@ -19,6 +19,11 @@ const game = "libs/mechanaria/games/demo";
 const client = "apps/mechanaria/client";
 const server = "apps/mechanaria/server";
 const tools = "libs/mechanaria/tools";
+const editing = "libs/mechanaria/studio/editing";
+const preview = "libs/mechanaria/studio/preview";
+const parts = "libs/mechanaria/studio/parts";
+const rail = "libs/mechanaria/studio/views/rail";
+const studio = "apps/mechanaria/studio";
 
 interface Import {
   readonly from: string;
@@ -31,6 +36,8 @@ const pixi = "Only the engine frontend library may import pixi.js";
 const reader = "The package reader must not reach players";
 const testFile = "Only a test may import a test or a test-support file";
 const plainString = "Give import() a plain string";
+const react = "Only the studio app, its parts and its views may import React";
+const browser = "Editing uses no browser API";
 
 const uses = (name: string) => `import { part } from "${name}"; part();`;
 
@@ -105,6 +112,82 @@ const allowed: Record<string, Import> = {
     from: reels,
     file: "more.test-support.ts",
     code: uses("./part.test-support.ts"),
+  },
+  "editing imports the core": {
+    from: editing,
+    code: uses("mechanaria-engine-core/contract"),
+  },
+  "the preview imports the core": {
+    from: preview,
+    code: uses("mechanaria-engine-core/contract"),
+  },
+  "the preview imports the engine frontend library": {
+    from: preview,
+    code: uses("mechanaria-engine-frontend/systems/stage"),
+  },
+  "the preview imports editing": {
+    from: preview,
+    code: uses("mechanaria-studio-editing/commands"),
+  },
+  "parts import a shared library": {
+    from: parts,
+    code: uses("@slotbench/ui"),
+  },
+  "parts import React": {
+    from: parts,
+    code: uses("react"),
+  },
+  "a view imports editing": {
+    from: rail,
+    code: uses("mechanaria-studio-editing/commands"),
+  },
+  "a view imports parts": {
+    from: rail,
+    code: uses("mechanaria-studio-parts"),
+  },
+  "a view imports a shared library": {
+    from: rail,
+    code: uses("@slotbench/ui"),
+  },
+  "a view imports React": {
+    from: rail,
+    code: uses("react-dom/client"),
+  },
+  "the studio app imports the core": {
+    from: studio,
+    code: uses("mechanaria-engine-core/contract"),
+  },
+  "the studio app imports its engine side library": {
+    from: studio,
+    code: uses("mechanaria-engine-frontend/systems/stage"),
+  },
+  "the studio app imports a module": {
+    from: studio,
+    code: uses("mechanaria-reels-frontend"),
+  },
+  "the studio app imports a game": {
+    from: studio,
+    code: uses("mechanaria-demo"),
+  },
+  "the studio app imports a shared library": {
+    from: studio,
+    code: uses("@slotbench/ui"),
+  },
+  "the studio app imports editing": {
+    from: studio,
+    code: uses("mechanaria-studio-editing/commands"),
+  },
+  "the studio app imports the preview": {
+    from: studio,
+    code: uses("mechanaria-studio-preview"),
+  },
+  "the studio app imports parts": {
+    from: studio,
+    code: uses("mechanaria-studio-parts"),
+  },
+  "the studio app imports a view": {
+    from: studio,
+    code: uses("mechanaria-studio-rail"),
   },
 };
 
@@ -278,6 +361,91 @@ const forbidden: Record<string, Import & { readonly why: string }> = {
     code: "export const later = () => import(`mechanaria-symbols-frontend`);",
     why: plainString,
   },
+  "a view imports another view": {
+    from: rail,
+    code: uses("mechanaria-studio-inspector"),
+    why: limit("type:view"),
+  },
+  "a view imports the core": {
+    from: rail,
+    code: uses("mechanaria-engine-core/contract"),
+    why: limit("type:view"),
+  },
+  "a view imports the preview": {
+    from: rail,
+    code: uses("mechanaria-studio-preview"),
+    why: limit("type:view"),
+  },
+  "a view imports the engine frontend library": {
+    from: rail,
+    code: uses("mechanaria-engine-frontend/systems/stage"),
+    why: limit("type:view"),
+  },
+  "parts import editing": {
+    from: parts,
+    code: uses("mechanaria-studio-editing/commands"),
+    why: limit("type:parts"),
+  },
+  "the preview imports a view": {
+    from: preview,
+    code: uses("mechanaria-studio-inspector"),
+    why: limit("type:preview"),
+  },
+  "the preview imports parts": {
+    from: preview,
+    code: uses("mechanaria-studio-parts"),
+    why: limit("type:preview"),
+  },
+  "editing imports the engine frontend library": {
+    from: editing,
+    code: uses("mechanaria-engine-frontend/systems/stage"),
+    why: limit("type:editing"),
+  },
+  "editing uses a browser API": {
+    from: editing,
+    code: "export const title = () => document.title;",
+    why: browser,
+  },
+  "editing reaches a browser API through the global object": {
+    from: editing,
+    code: "export const later = () => globalThis.setTimeout;",
+    why: browser,
+  },
+  "editing imports React": {
+    from: editing,
+    code: uses("react"),
+    why: react,
+  },
+  "the preview imports React": {
+    from: preview,
+    code: uses("react-dom/client"),
+    why: react,
+  },
+  "a module imports React": {
+    from: reels,
+    code: uses("react/jsx-runtime"),
+    why: react,
+  },
+  "the studio app imports a backend module": {
+    from: studio,
+    code: uses("mechanaria-wallet-backend"),
+    why: limit("side:frontend"),
+  },
+  "the studio app imports the tools": {
+    from: studio,
+    code: uses("mechanaria-tools/vitest"),
+    why: limit("type:studio"),
+  },
+  "the client imports a studio library": {
+    from: client,
+    code: uses("mechanaria-studio-editing/commands"),
+    why: limit("type:app"),
+  },
+  "a module imports a studio library": {
+    from: wallet,
+    code: uses("mechanaria-studio-editing/commands"),
+    why: limit("type:module"),
+  },
   "a module requires pixi.js": {
     from: reels,
     code: 'export const part: unknown = require("pixi.js");',
@@ -304,6 +472,7 @@ const forbidden: Record<string, Import & { readonly why: string }> = {
 
 const boundaryRules = [
   "@nx/enforce-module-boundaries",
+  "no-restricted-globals",
   "no-restricted-syntax",
   "@typescript-eslint/no-require-imports",
 ];
@@ -334,6 +503,13 @@ beforeAll(async () => {
   await make("game", "demo");
   await make("app", "client");
   await make("app", "server");
+  await make("editing");
+  await make("preview");
+  await make("parts");
+  await make("view", "rail");
+  await make("view", "inspector");
+  await make("studio");
+  project("libs/shared/ui", "@slotbench/ui", ["product:shared"]);
   project("libs/shared/emotiona-consumer", "@emotiona/consumer", [
     "product:shared",
   ]);
@@ -344,26 +520,23 @@ beforeAll(async () => {
     workspace.write(`${from}/src/case-${index}.${file ?? "ts"}`, code);
   }
   workspace.projects();
-  workspace.write(
-    "lint.mjs",
-    `import { ESLint } from "eslint";
-const found = {};
-for (const folder of ${JSON.stringify([...new Set(cases.map(([, { from }]) => from))])}) {
-  const eslint = new ESLint({ cwd: ${JSON.stringify(workspace.root)} + "/" + folder });
-  for (const { filePath, messages } of await eslint.lintFiles("src/case-*")) {
-    const index = /case-(\\d+)/.exec(filePath)[1];
-    found[index] = messages.filter(({ ruleId }) => ruleId === null || ${JSON.stringify(boundaryRules)}.includes(ruleId)).map(({ message }) => message);
-  }
-}
-console.log("found" + JSON.stringify(found));
-`,
+  const folders = [...new Set(cases.map(([, { from }]) => from))];
+  const found = new Map(
+    workspace.lint(folders, "src/case-*").map(({ filePath, messages }) => [
+      /case-(\d+)/.exec(filePath)?.[1],
+      messages
+        // Without a rule, the file could not be read at all.
+        .filter(
+          ({ ruleId }) => ruleId === null || boundaryRules.includes(ruleId),
+        )
+        .map(({ message }) => message),
+    ]),
   );
-  const output = workspace.run("lint.mjs", []);
-  const found = JSON.parse(
-    output.slice(output.lastIndexOf("found{") + 5),
-  ) as Record<string, string[]>;
   reported = Object.fromEntries(
-    cases.map(([name], index) => [name, found[index] ?? ["was not linted"]]),
+    cases.map(([name], index) => [
+      name,
+      found.get(String(index)) ?? ["was not linted"],
+    ]),
   );
 });
 
@@ -383,5 +556,5 @@ describe("the boundary lint rule refuses", () => {
 
 it("fails instead of passing everything when Nx has not read the workspace", () => {
   rmSync(join(workspace.root, ".nx"), { recursive: true });
-  expect(() => workspace.run("lint.mjs", [])).toThrow("ProjectGraph");
+  expect(() => workspace.lint([core], "src/case-*")).toThrow("ProjectGraph");
 });

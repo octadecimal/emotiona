@@ -8,6 +8,7 @@
     "./eslint": "./src/eslint.ts",
     "./vitest": "./src/vitest.ts",
     "./vitest-react": "./src/vitest-react.ts",
+    "./css": "./src/css.d.ts",
     "./prettier.json": "./prettier.json",
     "./tsconfig/*": "./tsconfig/*"
   },

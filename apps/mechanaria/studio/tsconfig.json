@@ -4,7 +4,7 @@
     "mechanaria-tools/tsconfig/react.json"
   ],
   "compilerOptions": {
-    "types": ["node"]
+    "types": ["node", "mechanaria-tools/css"]
   },
   "include": ["src"]
 }

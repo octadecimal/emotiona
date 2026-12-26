@@ -3,6 +3,9 @@
     "../../../tsconfig.base.json",
     "mechanaria-tools/tsconfig/react.json"
   ],
+  "compilerOptions": {
+    "types": ["mechanaria-tools/css"]
+  },
   "include": ["src"],
   "exclude": [
     "src/**/*.test.ts",

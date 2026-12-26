@@ -104,6 +104,8 @@ export function sharedSettings(library: Library) {
   const testFiles = usesReact
     ? ["test.ts", "test.tsx", "test-support.ts", "test-support.tsx"]
     : ["test.ts", "test-support.ts"];
+  // What lets a file of a library with React import a style sheet.
+  const declared = usesReact ? ["mechanaria-tools/css"] : [];
   return {
     "project.json": {
       $schema: posix.relative(
@@ -133,11 +135,12 @@ export function sharedSettings(library: Library) {
     // Tests may use Node. What ships is checked again without it.
     "tsconfig.json": {
       extends: compiler,
-      compilerOptions: { types: ["node"] },
+      compilerOptions: { types: ["node", ...declared] },
       include: ["src"],
     },
     "tsconfig.src.json": {
       extends: compiler,
+      ...(usesReact ? { compilerOptions: { types: declared } } : {}),
       include: ["src"],
       exclude: testFiles.map((ending) => `src/**/*.${ending}`),
     },

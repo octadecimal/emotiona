@@ -9,11 +9,25 @@ import { TemporaryWorkspace } from "./workspace.test-support.ts";
 
 // The command's libraries, checked with the real commands and the real Nx graph.
 
-// Nx, ESLint and the rest start anew for each check and library, which takes long on a
-// busy machine.
-vi.setConfig({ testTimeout: 600_000, hookTimeout: 180_000 });
+// Nx, ESLint and the rest start anew for each check, which takes long on a busy machine.
+vi.setConfig({ testTimeout: 180_000, hookTimeout: 180_000 });
 
 const core = fileURLToPath(new URL("../../engine/core", import.meta.url));
+// The studio app has React and what tests it. The tools use neither.
+const studio = fileURLToPath(
+  new URL("../../../../apps/mechanaria/studio/node_modules", import.meta.url),
+);
+const reactPackages = [
+  "react",
+  "react-dom",
+  "@types/react",
+  "@types/react-dom",
+  "@testing-library/react",
+  "jsdom",
+  // The one that was installed beside jsdom.
+  "vitest",
+];
+const view = "libs/mechanaria/studio/views/rail";
 
 let workspace: TemporaryWorkspace;
 let projects: GraphProject[];
@@ -23,6 +37,7 @@ beforeAll(async () => {
   workspace = new TemporaryWorkspace();
   workspace.copy(core, "libs/mechanaria/engine/core", "mechanaria-engine-core");
   workspace.link("zod", join(core, "node_modules/zod"));
+  for (const name of reactPackages) workspace.link(name, join(studio, name));
   for (const [type, ...names] of [
     ["module", "round-picker", "backend"],
     ["module", "reels", "frontend"],
@@ -47,6 +62,19 @@ it("uses a system by the system's own path", () => {
   const clock = createStandInClock();
   clock.advance(5);
   expect(clock.system.now()).toBe(5);
+});
+`,
+  );
+  workspace.write(`${view}/src/styles.css`, ".ui-rail {\n  margin: 0;\n}\n");
+  workspace.write(
+    `${view}/src/rail.test.tsx`,
+    `import { render, screen } from "@testing-library/react";
+import { expect, it } from "vitest";
+import "./styles.css";
+
+it("renders in a stand-in for the browser", () => {
+  render(<button type="button">Spin</button>);
+  expect(screen.getByRole("button").textContent).toBe("Spin");
 });
 `,
   );
@@ -81,17 +109,52 @@ describe("the command", () => {
     expect(layoutProblems(workspace.root, projects)).toEqual([]);
   });
 
+  const folders = () => made.map(({ folder }) => folder);
+  const tool = (script: string) => join(workspace.root, "node_modules", script);
+
+  it("makes libraries that pass formatting", () => {
+    const prettier = tool("prettier/bin/prettier.cjs");
+    expect(() =>
+      workspace.run(prettier, ["--check", ...folders()]),
+    ).not.toThrow();
+  });
+
+  it("makes libraries that pass lint", () => {
+    const linted = workspace.lint(folders(), ".");
+    // Each library has a file for it to lint.
+    expect(linted.length).toBeGreaterThanOrEqual(made.length);
+    expect(
+      linted.flatMap(({ filePath, messages }) =>
+        messages
+          .filter(({ severity }) => severity === 2)
+          .map(({ message }) => `${filePath}: ${message}`),
+      ),
+    ).toEqual([]);
+  });
+
+  const tsc = "typescript/bin/tsc";
   it.each([
-    ["formatting", "prettier/bin/prettier.cjs", ["--check", "."]],
-    ["lint", "eslint/bin/eslint.js", ["."]],
-    ["types", "typescript/bin/tsc", []],
-    ["shipped types", "typescript/bin/tsc", ["-p", "tsconfig.src.json"]],
+    ["types", tsc, []],
+    ["shipped types", tsc, ["-p", "tsconfig.src.json"]],
     ["tests", "vitest/vitest.mjs", ["run"]],
-  ])("makes libraries that pass %s", (_, script, args) => {
-    for (const { folder } of made) {
-      const path = join(workspace.root, "node_modules", script);
-      expect(() => workspace.run(path, args, folder)).not.toThrow();
-    }
+  ])("makes libraries that pass %s", async (_, script, args) => {
+    expect(await workspace.failures(tool(script), args, folders())).toEqual([]);
+  });
+
+  it("makes a studio app whose server folder passes its own type check", () => {
+    const args = ["-p", "server/tsconfig.json"];
+    expect(() =>
+      workspace.run(tool(tsc), args, "apps/mechanaria/studio"),
+    ).not.toThrow();
+  });
+
+  it("runs a .test.tsx file of a view, which imports a style sheet", () => {
+    const vitest = tool("vitest/vitest.mjs");
+    const output = workspace.run(vitest, ["run", "--reporter=json"], view);
+    expect(JSON.parse(output)).toMatchObject({
+      numPassedTests: 1,
+      numFailedTests: 0,
+    });
   });
 
   it("makes libraries that a change to the tools checks again", () => {
@@ -187,18 +250,30 @@ describe("the layout check fails", () => {
   const folder = "libs/mechanaria/modules/reels/frontend";
 
   /** The problems after one file changes. Without a text, the file is deleted. */
-  function after(file: string, change: (text: string) => string | undefined) {
-    const path = `${folder}/${file}`;
+  function after(
+    file: string,
+    change: (text: string) => string | undefined,
+    library = folder,
+  ) {
+    const path = `${library}/${file}`;
     const isThere = existsSync(join(workspace.root, path));
     const before = isThere ? workspace.read(path) : "";
     const text = change(before);
     if (text === undefined) rmSync(join(workspace.root, path));
     else workspace.write(path, text);
     try {
-      return layoutProblems(workspace.root, workspace.projects());
+      // The check takes names and tags from Nx's graph, which reads them from
+      // project.json. Every other change leaves the graph as it was.
+      return layoutProblems(
+        workspace.root,
+        file === "project.json" ? workspace.projects() : projects,
+      );
     } finally {
       if (isThere) workspace.write(path, before);
       else rmSync(join(workspace.root, path));
+      if (file.startsWith("e2e/")) {
+        rmSync(join(workspace.root, library, "e2e"), { recursive: true });
+      }
     }
   }
 
@@ -297,6 +372,114 @@ describe("the layout check fails", () => {
     const problems = after(file, change);
     expect(problems).not.toEqual([]);
     expect(problems[0]).toContain(`${folder}: ${problem}`);
+  });
+
+  const editing = "libs/mechanaria/studio/editing";
+  const parts = "libs/mechanaria/studio/parts";
+  const app = "apps/mechanaria/studio";
+  const replace =
+    (from: string | RegExp, to: string) =>
+    (text: string): string => {
+      const changed = text.replace(from, to);
+      if (changed === text) throw new Error(`${String(from)} is not there.`);
+      return changed;
+    };
+
+  it.each([
+    [
+      "a view with a wrong tag",
+      view,
+      "project.json",
+      replace("type:view", "type:parts"),
+      "the tag list",
+    ],
+    [
+      "the app with a wrong side",
+      app,
+      "project.json",
+      replace("side:frontend", "side:shared"),
+      "the tag list",
+    ],
+    [
+      "editing with a wrong project name",
+      editing,
+      "project.json",
+      replace("mechanaria-studio-editing", "mechanaria-editing"),
+      "the Nx project name",
+    ],
+    [
+      "parts with a wrong package name",
+      parts,
+      "package.json",
+      replace("mechanaria-studio-parts", "mechanaria-parts"),
+      "the package name",
+    ],
+    [
+      "a view without the React settings",
+      view,
+      "tsconfig.json",
+      replace("tsconfig/react.json", "tsconfig/frontend.json"),
+      "tsconfig.json is",
+    ],
+    [
+      "a view without the style sheet declaration",
+      view,
+      "tsconfig.src.json",
+      replace("mechanaria-tools/css", "node"),
+      "tsconfig.src.json is",
+    ],
+    [
+      "a view without the browser-like test environment",
+      view,
+      "vitest.config.mjs",
+      replace("vitest-react", "vitest"),
+      "vitest.config.mjs does not hold the shared settings",
+    ],
+    [
+      "a view with another version of React",
+      view,
+      "package.json",
+      replace('"react": "19.3.1"', '"react": "18.0.0"'),
+      "the package react is",
+    ],
+    [
+      "a view with another version of the test environment",
+      view,
+      "package.json",
+      replace('"jsdom": "31.3.0"', '"jsdom": "30.0.0"'),
+      "the development package jsdom",
+    ],
+    [
+      "editing that lists React",
+      editing,
+      "package.json",
+      replace('"dependencies": {', '"dependencies": { "react": "19.3.1",'),
+      "package.json lists react",
+    ],
+    [
+      "the app without the Node settings of its server folder",
+      app,
+      "server/tsconfig.json",
+      () => undefined,
+      "server/tsconfig.json is missing",
+    ],
+    [
+      "the app with a server folder that is not checked for types",
+      app,
+      "project.json",
+      replace(" && tsc --project server/tsconfig.json", ""),
+      "the typecheck target",
+    ],
+    [
+      "the app with browser tests and no settings for them",
+      app,
+      "e2e/page.test.ts",
+      () => "",
+      "e2e/tsconfig.json is missing",
+    ],
+  ])("%s", (_, library, file, change, problem) => {
+    const problems = after(file, change, library);
+    expect(problems[0]).toContain(`${library}: ${problem}`);
   });
 
   it("a library with settings files below its top folder", () => {
