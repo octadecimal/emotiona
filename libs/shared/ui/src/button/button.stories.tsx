@@ -69,3 +69,15 @@ export const Variants: Story = {
     </>
   ),
 };
+
+export const WrappingLabels: Story = {
+  render: () => (
+    <div style={{ ...row, width: 140 }}>
+      {(["quiet", "primary", "secondary"] as const).map((variant) => (
+        <Button key={variant} variant={variant} wrap>
+          A longer label that wraps over multiple lines
+        </Button>
+      ))}
+    </div>
+  ),
+};

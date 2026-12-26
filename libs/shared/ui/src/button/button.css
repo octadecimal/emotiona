@@ -17,7 +17,11 @@
   height: var(--control-height);
   white-space: nowrap;
 }
-.button svg {
+.button-wrap {
+  height: auto;
+  white-space: normal;
+}
+.button:where(:not(.button-wrap)) svg {
   flex: none;
 }
 .button:hover {
