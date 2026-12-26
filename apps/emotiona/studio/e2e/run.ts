@@ -194,6 +194,8 @@ try {
       EMOTIONA_E2E_API_BIN: binary,
       EMOTIONA_E2E_PACKAGE_CONSUMER: consumer,
       EMOTIONA_DATA_DIR: dataDir,
+      // Ask Studio answers from recorded replies. It stays offered to root only.
+      EMOTIONA_CHAT_SOURCE: "recorded",
       EMOTIONA_E2E_STATIC_DIR: staticDir,
       EMOTIONA_E2E_AUTH_FILE: join(scratch, "member.json"),
       ...(jsonReport ? { EMOTIONA_E2E_JSON_REPORT: jsonReport } : {}),

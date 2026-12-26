@@ -1,0 +1,52 @@
+{
+  "fails": {
+    "rule": 18,
+    "at": "frontend/orchestrations/drawn/do/0/with/element"
+  },
+  "why": "The game has no scene `harbor`.",
+  "document": {
+    "schemaVersion": 1,
+    "title": "Probe",
+    "math": {
+      "identity": "0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    "scenes": {
+      "table": {
+        "revision": "1"
+      }
+    },
+    "stage": ["table"],
+    "sounds": {
+      "chime": {
+        "title": "Chime",
+        "kind": "effect"
+      }
+    },
+    "frontend": {
+      "orchestrations": {
+        "drawn": {
+          "title": "Probe",
+          "on": {
+            "round": "drawn"
+          },
+          "do": [
+            {
+              "block": "call",
+              "target": "stage",
+              "trigger": "hide",
+              "with": {
+                "element": {
+                  "value": {
+                    "scene": "harbor",
+                    "element": "boat"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    "backend": {}
+  }
+}

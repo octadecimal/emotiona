@@ -1,4 +1,4 @@
-use emotiona_api::{Auth, AuthError, ChatConfig, Config, default_run_limit};
+use emotiona_api::{Auth, AuthError, ChatConfig, Config, KeySecret, default_run_limit};
 use emotiona_contract::compute::{ComputePool, MAX_COMPUTE_THREADS, default_compute_threads};
 use std::{
     env,
@@ -18,6 +18,8 @@ use tokio::{net::TcpListener, sync::Semaphore};
 /// its own: production 127.0.0.1:8080 and dev 127.0.0.1:8090.
 const DEFAULT_ADDR: SocketAddr = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 8080);
 const DEFAULT_RELEASE: &str = "dev";
+/// Encrypts members' OpenRouter keys. Its value is never logged.
+const KEY_SECRET: &str = "EMOTIONA_KEY_ENCRYPTION_SECRET";
 const USAGE: &str = "usage: emotiona-api [create-root <username> | create-member <username>]\n\
   With no arguments, serves Studio and the API.\n\
   create-root and create-member read the new account's password from stdin.\n\
@@ -179,6 +181,40 @@ fn configured_chat(
     Ok(chat)
 }
 
+/// `EMOTIONA_OPENROUTER_ORIGIN` puts a stand-in in OpenRouter's place, for tests
+/// and local previews. It is a local address, and is refused as the chat's test
+/// settings are.
+fn configured_stand_in(
+    value: Option<OsString>,
+    release_configured: bool,
+    address: SocketAddr,
+) -> io::Result<Option<String>> {
+    let Some(value) = value else {
+        return Ok(None);
+    };
+    let local = |origin: &&str| {
+        let authority = origin.strip_prefix("http://");
+        authority.is_some_and(|authority| match authority.strip_prefix("localhost:") {
+            Some(port) => port.parse::<u16>().is_ok(),
+            None => authority
+                .parse::<SocketAddr>()
+                .is_ok_and(|address| address.ip().is_loopback()),
+        })
+    };
+    value
+        .to_str()
+        .filter(local)
+        .filter(|_| !release_configured && address.ip().is_loopback())
+        .map(|origin| Some(origin.to_owned()))
+        .ok_or_else(|| {
+            invalid(
+                "EMOTIONA_OPENROUTER_ORIGIN",
+                "expected an address such as http://127.0.0.1:9000, on a loopback listener with \
+                 no EMOTIONA_RELEASE",
+            )
+        })
+}
+
 type Signal = Pin<Box<dyn Future<Output = ()> + Send>>;
 
 /// Resolves on SIGTERM or Ctrl-C (Ctrl-C only where there is no SIGTERM).
@@ -230,12 +266,22 @@ async fn run() -> io::Result<bool> {
         }
     };
 
-    let chat = configured_chat(
+    let release_configured = env::var_os("EMOTIONA_RELEASE").is_some();
+    let mut chat = configured_chat(
         env::var_os("EMOTIONA_CHAT_ACCESS"),
         env::var_os("EMOTIONA_CHAT_SOURCE"),
-        env::var_os("EMOTIONA_RELEASE").is_some(),
+        release_configured,
         address,
     )?;
+    chat.openrouter_stand_in = configured_stand_in(
+        env::var_os("EMOTIONA_OPENROUTER_ORIGIN"),
+        release_configured,
+        address,
+    )?;
+    let key_secret = env::var_os(KEY_SECRET);
+    chat.key_secret = key_secret
+        .as_ref()
+        .and_then(|secret| KeySecret::parse(secret.to_str()?));
 
     let auth = Auth::open(&data_dir).map_err(io::Error::other)?;
     let run_limit = Arc::new(Semaphore::new(max_runs as usize));
@@ -249,6 +295,10 @@ async fn run() -> io::Result<bool> {
             .map_or_else(|| "none".into(), |dir| dir.display().to_string()),
         data_dir.display(),
     );
+    // Never a reason to stop: everything but connecting OpenRouter works.
+    if key_secret.is_some() && chat.key_secret.is_none() {
+        eprintln!("{KEY_SECRET} is not 64 lowercase hex digits, so connecting OpenRouter is off");
+    }
     let mut config = Config::new(auth);
     config.static_dir = static_dir;
     config.release = release;
@@ -399,15 +449,16 @@ mod tests {
         );
     }
 
-    /// A Vite build that has sign-in and verify entries.
+    /// A Vite build that has its public entries.
     fn write_build(path: &Path) {
         std::fs::create_dir_all(path.join(".vite")).unwrap();
         std::fs::write(path.join("index.html"), "<html>").unwrap();
         std::fs::write(path.join("sign-in.html"), "<html>sign in").unwrap();
         std::fs::write(path.join("verify.html"), "<html>verify").unwrap();
+        std::fs::write(path.join("connect.html"), "<html>connect").unwrap();
         std::fs::write(
             path.join(".vite/manifest.json"),
-            r#"{"sign-in.html": {"file": "assets/sign-in.js", "isEntry": true}, "verify.html": {"file": "assets/verify.js", "isEntry": true}}"#,
+            r#"{"sign-in.html": {"file": "assets/sign-in.js", "isEntry": true}, "verify.html": {"file": "assets/verify.js", "isEntry": true}, "connect.html": {"file": "assets/connect.js", "isEntry": true}}"#,
         )
         .unwrap();
     }

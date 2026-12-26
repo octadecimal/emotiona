@@ -12,7 +12,7 @@ import {
   type Value,
 } from "../contract/index.ts";
 import { offerOf, own, type Face } from "./face.ts";
-import type { Game } from "./game.ts";
+import { missingProblems, type Named } from "./missing.ts";
 
 /** Everything that an orchestration may name. */
 export interface Scope {
@@ -25,7 +25,7 @@ export interface Scope {
   /** The fields that blocks may set. */
   readonly fields: Fields;
   /** The game that holds the orchestration. A library belongs to none. */
-  readonly game: Pick<Game, "scenes" | "sounds"> | undefined;
+  readonly game: Named | undefined;
 }
 
 type Report = (rule: number, at: string, message: string) => void;
@@ -113,7 +113,7 @@ function checkBlock(
       break;
     case "wait-for-event":
       findEvent(block, at, scope, report);
-      if (block.into) checkSet(block.into, `${at}/into`, scope, report);
+      if (block.into) checkInto(block.into, `${at}/into`, scope, report);
       break;
     case "wait-for-time":
       break;
@@ -124,6 +124,7 @@ function checkBlock(
         block.to,
         own(scope.fields, block.field)?.type,
         `${at}/to`,
+        scope,
         report,
       );
       break;
@@ -197,21 +198,13 @@ function checkCall(
       report(7, where, `${call.trigger} takes no "${name}".`);
     }
     checkValue(value, where, local, scope, report);
-    checkType(value, parameter?.type, where, report);
-    if (scope.game && "value" in value && typeof value.value === "string") {
-      if (parameter?.type === "sound" && !own(scope.game.sounds, value.value)) {
-        report(18, where, `The sound bank has no "${value.value}".`);
-      }
-      if (parameter?.type === "scene" && !own(scope.game.scenes, value.value)) {
-        report(18, where, `The game has no scene "${value.value}".`);
-      }
-    }
+    checkType(value, parameter?.type, where, scope, report);
   }
   if (call.into) {
     if (!call.wait) {
       report(8, `${at}/into`, "A call that goes on has nothing to keep yet.");
     }
-    checkSet(call.into, `${at}/into`, scope, report);
+    checkInto(call.into, `${at}/into`, scope, report);
   }
 }
 
@@ -228,15 +221,47 @@ function checkSet(
   }
 }
 
+/** What an event carries is an object, so only a `data` field can keep it. */
+function checkInto(
+  field: string,
+  at: string,
+  scope: Scope,
+  report: Report,
+): void {
+  checkSet(field, at, scope, report);
+  const type = own(scope.fields, field)?.type;
+  if (type && type !== "data") {
+    report(2, at, `"${field}" is of the type ${type}, not data.`);
+  }
+}
+
+/** Checks a fixed value. What a path gives is known only when it runs. */
 function checkType(
   value: Value,
   type: ValueType | undefined,
   at: string,
+  { game }: Scope,
   report: Report,
 ): void {
-  if ("value" in value && type && !fitsType(type, value.value)) {
+  if (!("value" in value) || !type) return;
+  if (!fitsType(type, value.value)) {
     report(2, `${at}/value`, `This is not of the type ${type}.`);
+  } else if (game) {
+    for (const problem of missingProblems(game, type, value.value, at)) {
+      report(18, problem.at, problem.message);
+    }
   }
+}
+
+/** Whether a path can go on inside a value of a type. */
+function holds(type: ValueType, inside: readonly string[]): boolean {
+  if (inside.length === 0 || type === "data") return true;
+  const [part = "", ...rest] = inside;
+  return (
+    type === "element" &&
+    (part === "scene" || part === "element") &&
+    rest.length === 0
+  );
 }
 
 function declared({ engineFields, fields }: Scope): string[] {
@@ -252,19 +277,32 @@ function checkValue(
 ): void {
   if ("value" in value) return;
   const { from } = value;
-  const [first = "", second] = from.split(".");
+  const [first = "", second, ...rest] = from.split(".");
   if (local.has(first)) {
     // The names inside a recorded event are the math's, so nothing is known of them.
     const inside = local.get(first);
-    if (inside && second !== undefined && !own(inside, second)) {
+    if (!inside || second === undefined) return;
+    const type = own(inside, second)?.type;
+    if (!type) {
       report(9, `${at}/from`, `What starts this carries no "${second}".`);
+    } else if (!holds(type, rest)) {
+      report(9, `${at}/from`, `"${second}" has no "${rest.join(".")}" inside.`);
     }
-  } else if (
-    !declared(scope).some(
-      (field) => from === field || from.startsWith(`${field}.`),
-    )
-  ) {
+    return;
+  }
+  // `shown.win` may be declared beside `shown`, and the longer name is the one meant.
+  const [field] = declared(scope)
+    .filter((name) => from === name || from.startsWith(`${name}.`))
+    .sort((a, b) => b.length - a.length);
+  if (field === undefined) {
     report(9, `${at}/from`, `Nothing declares "${from}".`);
+    return;
+  }
+  const type = (own(scope.engineFields, field) ?? own(scope.fields, field))
+    ?.type;
+  const inside = from.slice(field.length + 1);
+  if (type && inside && !holds(type, inside.split("."))) {
+    report(9, `${at}/from`, `"${field}" has no "${inside}" inside.`);
   }
 }
 

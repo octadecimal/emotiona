@@ -1,0 +1,41 @@
+{
+  "fails": {
+    "rule": 9,
+    "at": "orchestrations/probe/do/0/condition/left/from"
+  },
+  "why": "An amount has nothing inside.",
+  "document": {
+    "name": "mechanaria-probe-frontend",
+    "version": "0.1.0",
+    "title": "Probe",
+    "about": "A sample.",
+    "orchestrations": {
+      "probe": {
+        "title": "Probe",
+        "on": {
+          "round": "drawn"
+        },
+        "do": [
+          {
+            "block": "if",
+            "condition": {
+              "left": {
+                "from": "shown.win.bogus"
+              },
+              "is": "equal",
+              "right": {
+                "value": "0"
+              }
+            },
+            "then": [
+              {
+                "block": "wait-for-time",
+                "ms": 1
+              }
+            ]
+          }
+        ]
+      }
+    }
+  }
+}

@@ -328,9 +328,12 @@ function PaletteDialog({
 }
 
 export function ShortcutDialog({
+  askStudio = false,
   close,
   restoreFocus,
 }: {
+  /** The account is offered Ask Studio. */
+  askStudio?: boolean;
   close: () => void;
   restoreFocus: () => void;
 }) {
@@ -358,7 +361,10 @@ export function ShortcutDialog({
             </Dialog.Close>
           </header>
           <dl>
-            {studioShortcuts.map(([label, ...keys]) => (
+            {[
+              ...studioShortcuts,
+              ...(askStudio ? [["Ask Studio", "/"] as const] : []),
+            ].map(([label, ...keys]) => (
               <div key={label}>
                 <dt>{label}</dt>
                 <dd>

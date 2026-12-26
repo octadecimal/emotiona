@@ -1,7 +1,14 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { browserShards, checkBrowser, checkJobs, checkMechanaria, checkShardJobs, selectWorkspace, skipExceptions } from './check.mjs';
+import { browserShards, checkBrowser, checkJobs as checkEveryJob, checkMechanaria, checkShardJobs, selectWorkspace, skipExceptions } from './check.mjs';
+
+const siteIndex = 10;
+// Gives the site job the result its path needs, so that only the other jobs decide.
+// The site tests below pass their own.
+function checkJobs(...results) {
+  return checkEveryJob(...results.toSpliced(siteIndex, 0, results[0] === 'true' ? 'skipped' : 'success'));
+}
 
 test('only configured protected main pushes in Emotiona select the trusted workspace', () => {
   const trusted = {
@@ -162,6 +169,46 @@ test('required check wants a release from a counted push and none from an uncoun
     pull('skipped', 'success', 'false', state);
     assert.throws(() => pull('skipped', 'skipped', 'true', state), /Required CI jobs/, state);
   }
+});
+
+test('required check wants the site job on every path except documents', () => {
+  const paths = {
+    'pull request': ['false', 'regular', 'success', 'success', 'skipped', 'success', 'success', 'success', 'success', 'skipped', 'true', 'true', 'true', 'pull_request', false, 'uncounted'],
+    'Studio-only pull request': ['false', 'regular', 'success', 'success', 'skipped', 'success', 'skipped', 'success', 'skipped', 'success', 'false', 'false', 'false', 'pull_request', false, 'counted'],
+    'counted push': ['false', 'regular', 'success', 'success', 'skipped', 'success', 'success', 'success', 'success', 'skipped', 'true', 'true', 'true', 'push', false, 'counted'],
+    'uncounted push': ['false', 'regular', 'success', 'success', 'skipped', 'success', 'success', 'success', 'skipped', 'skipped', 'true', 'true', 'true', 'push', false, 'uncounted'],
+    'documents': ['true', 'none', 'success', 'skipped', 'skipped', 'skipped', 'skipped', 'skipped', 'skipped', 'skipped', 'false', 'false', 'false', 'push', false, 'uncounted'],
+  };
+  for (const [name, results] of Object.entries(paths)) {
+    const check = (site) => checkEveryJob(...results.toSpliced(siteIndex, 0, site));
+    const expected = name === 'documents' ? 'skipped' : 'success';
+    check(expected);
+    for (const site of ['success', 'failure', 'cancelled', 'skipped', '', undefined].filter((result) => result !== expected)) {
+      assert.throws(() => check(site), /Required CI jobs/, `${name}: site ${site}`);
+    }
+  }
+});
+
+test('ci.yml runs the site apart from Emotiona, without a deploy or a Cloudflare credential', () => {
+  const workflow = readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  const job = (name) => {
+    const block = workflow.split(new RegExp(`^  ${name}:\\n`, 'm'))[1]?.split(/^  [A-Za-z0-9_-]+:\n/m)[0];
+    assert.ok(block, `expected job ${name} in .github/workflows/ci.yml`);
+    return block.replace(/^ *#.*\n/gm, '');
+  };
+  const site = job('site');
+  assert.match(site, /^    needs: hygiene$/m);
+  assert.match(site, /^    if: needs\.hygiene\.outputs\.docs_only == 'false'$/m);
+  assert.match(site, /corepack pnpm check:site$/m);
+  assert.match(site, /nx run site:e2e$/m);
+  assert.doesNotMatch(site, /secrets\.|vars\.|environment:|id-token|continue-on-error/);
+  assert.match(job('check'), /^    needs: \[[^\]]*\bsite\]$/m);
+  assert.match(job('check'), /^          SITE: \$\{\{ needs\.site\.result \}\}$/m);
+  assert.match(job('check'), /"\$RELEASE_STUDIO_PREVIEW" "\$SITE" "\$RUST_CHANGED"/);
+  // Emotiona's jobs neither wait for the site nor repeat its checks.
+  assert.equal(workflow.match(/^    needs:.*\bsite\b.*$/gm).length, 1);
+  assert.doesNotMatch(job('workspace'), /pnpm check$|site/m);
+  assert.doesNotMatch(workflow, /\bcf (?:deploy|auth)\b|wrangler|CLOUDFLARE_/i);
 });
 
 test('required check enforces release and release_studio_preview mutual exclusivity', () => {

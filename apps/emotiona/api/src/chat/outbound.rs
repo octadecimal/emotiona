@@ -1,9 +1,5 @@
 //! The one client for requests the service sends: to a member's model provider
 //! and to the owner's worker.
-#![cfg_attr(
-    not(test),
-    expect(dead_code, reason = "Slices 5 and 7 send through it")
-)]
 
 use axum::{body::Bytes, http};
 use emotiona_contract::chat::REPLY_BYTES;

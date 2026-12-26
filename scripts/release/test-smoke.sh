@@ -403,9 +403,16 @@ set -euo pipefail
 printf 'corepack %s\n' "$*" >>"$STUB_BUILD_LOG"
 printf 'env NX_DAEMON=%s SOURCE_DATE_EPOCH=%s TZ=%s LC_ALL=%s\n' \
   "${NX_DAEMON:-}" "${SOURCE_DATE_EPOCH:-}" "${TZ:-}" "${LC_ALL:-}" >>"$STUB_BUILD_LOG"
+# Fail like pnpm when a project in the lockfile has no package.json.
+if [[ "$*" == "pnpm install --frozen-lockfile" ]]; then
+  for project in apps/other libs/other/kit; do
+    [[ -f "$project/package.json" ]] || { echo "ERR_PNPM_OUTDATED_LOCKFILE: $project has no package.json" >&2; exit 1; }
+  done
+fi
 if [[ "$*" == "pnpm nx run emotiona-studio:build --skip-nx-cache" && -n "${STUB_WRITE_DIST:-}" ]]; then
   for probe in "docs/plans.md:z-[741]" ".github/workflows/ci.yml:z-[742]" "scripts/release/rule.ts:z-[742]" "deploy/ci/deploy.sh:z-[742]" \
-    "apps/emotiona/studio/src/left-out.test.tsx:z-[743]" "apps/emotiona/studio/e2e/left-out.spec.ts:z-[744]" "apps/emotiona/studio/project.json:z-[745]"; do
+    "apps/emotiona/studio/src/left-out.test.tsx:z-[743]" "apps/emotiona/studio/e2e/left-out.spec.ts:z-[744]" "apps/emotiona/studio/project.json:z-[745]" \
+    "apps/other/project.json:z-[745]" "apps/other/package.json:z-[746]" "libs/other/kit/package.json:z-[746]"; do
     file="${probe%%:*}"
     needle="${probe#*:}"
     if ! grep -qF "$needle" "$file"; then
@@ -413,7 +420,8 @@ if [[ "$*" == "pnpm nx run emotiona-studio:build --skip-nx-cache" && -n "${STUB_
       exit 1
     fi
   done
-  for left_out in docs/guide.md apps/emotiona/studio/src/studio.test.tsx apps/emotiona/studio/e2e/studio.spec.ts apps/emotiona/api/tests/http.rs; do
+  for left_out in docs/guide.md apps/emotiona/studio/src/studio.test.tsx apps/emotiona/studio/e2e/studio.spec.ts apps/emotiona/api/tests/http.rs \
+    apps/other/src/main.ts libs/other/kit/index.ts; do
     if [[ -e "$left_out" ]]; then
       echo "$left_out adds no version, but the independent build has it" >&2
       exit 1
@@ -519,13 +527,17 @@ fi
 repro="$work/repro-repo"
 mkdir -p "$repro/docs" "$repro/.github/workflows" "$repro/apps/emotiona/studio/src" \
   "$repro/apps/emotiona/studio/e2e" "$repro/apps/emotiona/studio/dist" "$repro/scripts/release" \
-  "$repro/apps/emotiona/api/tests" "$repro/deploy/ci" \
+  "$repro/apps/emotiona/api/tests" "$repro/deploy/ci" "$repro/apps/other/src" "$repro/libs/other/kit" \
   "$repro/target/release"
 printf '# Plans\n' >"$repro/docs/plans.md"
 printf '# Guide\n' >"$repro/docs/guide.md"
 printf 'echo deploy\n' >"$repro/deploy/ci/deploy.sh"
 printf '// test\n' >"$repro/apps/emotiona/api/tests/http.rs"
 printf '{"name":"emotiona-studio"}\n' >"$repro/apps/emotiona/studio/project.json"
+# Another product, which the version rule leaves out whole.
+printf '{"name":"other"}\n' | tee "$repro/apps/other/project.json" >"$repro/apps/other/package.json"
+printf '{"name":"other-kit"}\n' >"$repro/libs/other/kit/package.json"
+printf '// other\n' | tee "$repro/apps/other/src/main.ts" >"$repro/libs/other/kit/index.ts"
 printf 'import "./app.tsx";\n' >"$repro/apps/emotiona/studio/src/main.tsx"
 printf '// app\n' >"$repro/apps/emotiona/studio/src/app.tsx"
 printf 'name: CI\n' >"$repro/.github/workflows/ci.yml"
@@ -538,7 +550,7 @@ cp "$here/../../apps/emotiona/release-rule.json" "$repro/apps/emotiona/"
   cd "$repro" || exit 1
   git init --quiet
   git add docs .github apps/emotiona/studio/src apps/emotiona/studio/e2e apps/emotiona/studio/project.json \
-    apps/emotiona/api apps/emotiona/release-rule.json deploy scripts
+    apps/emotiona/api apps/emotiona/release-rule.json apps/other libs deploy scripts
   git -c user.name='Release fixture' -c user.email=release@example.invalid -c commit.gpgSign=false \
     commit --quiet -m 'chore: initial fixture'
 )

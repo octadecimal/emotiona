@@ -1,0 +1,35 @@
+{
+  "fails": {
+    "rule": 18,
+    "at": "frontend/fields/chosen/start"
+  },
+  "why": "The bank has no `waves`.",
+  "document": {
+    "schemaVersion": 1,
+    "title": "Probe",
+    "math": {
+      "identity": "0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    "scenes": {
+      "table": {
+        "revision": "1"
+      }
+    },
+    "stage": ["table"],
+    "sounds": {
+      "chime": {
+        "title": "Chime",
+        "kind": "effect"
+      }
+    },
+    "frontend": {
+      "fields": {
+        "chosen": {
+          "type": "sound",
+          "start": "waves"
+        }
+      }
+    },
+    "backend": {}
+  }
+}
