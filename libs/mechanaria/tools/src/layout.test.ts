@@ -543,6 +543,39 @@ describe("the layout check fails", () => {
     }
   });
 
+  const theme = "libs/mechanaria/theme";
+
+  it.each([
+    ["changed", ".storybook/main.ts", (text: string) => `${text}\n`],
+    ["changed", ".storybook/preview.ts", (text: string) => `${text}\n`],
+    ["missing", ".storybook/main.ts", () => undefined],
+    ["missing", ".storybook/preview.ts", () => undefined],
+  ])("the theme with its %s %s", (_, file, change) => {
+    expect(after(file, change, theme)).toEqual([
+      `${theme}: ${file} does not hold the shared settings`,
+    ]);
+  });
+
+  // Storybook would load these in place of the shared files, or beside them.
+  it.each([
+    "main.js",
+    "main.mjs",
+    "preview.js",
+    "preview.tsx",
+    "manager.ts",
+    "preview-head.html",
+    "middleware.js",
+  ])("the theme with .storybook/%s", (name) => {
+    const file = `.storybook/${name}`;
+    expect(after(file, () => "", theme)).toEqual([
+      `${theme}: ${file} replaces the shared settings`,
+    ]);
+  });
+
+  it("nothing about the file in which Storybook records its commands", () => {
+    expect(after(".storybook/storybook.lock", () => "{}\n", theme)).toEqual([]);
+  });
+
   it("TypeScript settings of its own for an app's browser tests", () => {
     const app = "apps/mechanaria/server";
     const settings = `${app}/e2e/tsconfig.json`;
