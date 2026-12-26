@@ -6,7 +6,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import game from "./game.json" with { type: "json" };
+import game from "mechanaria-pocket-lines/game.json" with { type: "json" };
 import { pausableSteps } from "./pause.ts";
 import { startServer } from "./start.ts";
 
@@ -28,9 +28,11 @@ try {
       "Name the folder for the journal: --data <folder>, or MECHANARIA_DATA.",
     );
   }
-  const port = Number(values.port ?? 8180);
+  const port = Number(
+    values.port ?? process.env["MECHANARIA_SERVER_PORT"] ?? 8180,
+  );
   if (!Number.isInteger(port) || port < 0 || port > 65_535) {
-    throw new Error("--port is a number from 0 to 65535.");
+    throw new Error("The port is a number from 0 to 65535.");
   }
   const asked = values["pause-after"];
   const pauseAfter = pausableSteps.find((step) => step === asked);

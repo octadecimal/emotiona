@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import type {} from "./pages/stage.ts";
-import { colorsAt } from "./pictures.ts";
+import { colorsAt, compare } from "./pictures.ts";
 
 const spin = [1330, 798] as const;
 const orange = [226, 100, 63];
@@ -58,6 +58,48 @@ test("moving and fading start from rest, and a snap undoes only what triggers di
     panel,
     button,
   ]);
+});
+
+test("the picture comes back when the browser gives the graphics back", async ({
+  page,
+}) => {
+  const picture = () => page.locator("canvas").screenshot();
+  await page.evaluate(() => {
+    const element = { scene: "first", element: "spin-button" };
+    window.stage.system
+      .element(element)
+      .attachText({ size: 40, color: "#ffffff" })
+      .write("Spin");
+  });
+  const before = await picture();
+  // A context that is lost no longer gives the extension.
+  const graphics = await page.evaluateHandle(() => {
+    const gl = document.querySelector("canvas")?.getContext("webgl2");
+    const extension = gl?.getExtension("WEBGL_lose_context");
+    if (!extension) throw new Error("The browser cannot lose its graphics.");
+    return extension;
+  });
+  /** Resolves once the stage, which listened first, has heard of it too. */
+  const make = (event: string, act: "loseContext" | "restoreContext") =>
+    graphics.evaluate(
+      (extension, [event, act]) =>
+        new Promise<void>((resolve) => {
+          document
+            .querySelector("canvas")
+            ?.addEventListener(event, () => setTimeout(resolve), {
+              once: true,
+            });
+          extension[act]();
+        }),
+      [event, act] as const,
+    );
+  const nothing = { x: 0, y: 0, width: 0, height: 0 };
+  const changed = async () =>
+    (await compare(page, await picture(), before, nothing)).largest;
+  await make("webglcontextlost", "loseContext");
+  expect(await changed()).toBeGreaterThan(100);
+  await make("webglcontextrestored", "restoreContext");
+  expect(await changed()).toBe(0);
 });
 
 test("text and drawings go in front of an element, and move with it", async ({

@@ -1,3 +1,4 @@
+import { jsonSchema } from "mechanaria-engine-core/contract";
 import { describe, expect, it } from "vitest";
 import { openStudio } from "../open-studio/index.ts";
 import { openStandIn } from "../stand-in/index.ts";
@@ -10,10 +11,10 @@ import {
   pocketWorld,
 } from "./samples.test-support.ts";
 
-async function openSample() {
+async function openSample(file = pocketLines) {
   // The stand-in's preview, storage and sounds, with the engine's game.
   const parts = await openStandIn();
-  parts.storage.file = pocketLines;
+  parts.storage.file = file;
   const opened = await openStudio({
     storage: parts.storage,
     preview: parts.preview,
@@ -56,8 +57,13 @@ describe("the engine's Pocket Lines sample", () => {
   });
 
   it("opens and takes a good change although it has an error already", async () => {
-    const { studio } = await openSample();
-    // The sample's math identity is all zeros.
+    const ofOtherMath = original.replace(
+      /(?<="identity":")\w+/,
+      "0".repeat(64),
+    );
+    const { studio } = await openSample(
+      jsonSchema.parse(JSON.parse(ofOtherMath)),
+    );
     const errors = studio.document.read().reading.errors;
     expect(errors.map(({ at }) => at)).toEqual(["math/identity"]);
 

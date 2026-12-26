@@ -2,12 +2,18 @@ import process from "node:process";
 import { defineConfig, devices } from "@playwright/test";
 
 const port = process.env.MECHANARIA_CLIENT_E2E_PORT ?? "5274";
+// Where the tests of a round start the server. They read it here too.
+process.env.MECHANARIA_SERVER_E2E_PORT ??= "5275";
 const url = `http://127.0.0.1:${port}`;
 
 export default defineConfig({
   testDir: "./e2e",
   fullyParallel: true,
   forbidOnly: Boolean(process.env.CI),
+  // CI has no graphics card, so the processor draws every picture. With several tests
+  // side by side, one picture and its comparison can take longer than the usual 5 seconds.
+  expect: { timeout: 20_000 },
+  timeout: 90_000,
   use: {
     ...devices["Desktop Chrome"],
     baseURL: url,
@@ -16,7 +22,10 @@ export default defineConfig({
   },
   webServer: {
     command: "vite",
-    env: { MECHANARIA_CLIENT_PORT: port },
+    env: {
+      MECHANARIA_CLIENT_PORT: port,
+      MECHANARIA_SERVER_PORT: process.env.MECHANARIA_SERVER_E2E_PORT,
+    },
     url,
   },
 });

@@ -16,13 +16,28 @@ import pocketTable from "mechanaria-pocket-lines/scene/pocket-table.json" with {
 /** The scenes of the game, by id. */
 export const scenes = { "pocket-table": readScene(pocketTable) };
 
+/** What a page needs of a game besides its files. */
+interface Given {
+  readonly bank?: SoundBank;
+  /** What each scene plays while it is on stage. */
+  readonly plays?: SceneSounds;
+  /** Front first. Every scene, unless it is given. */
+  readonly onStage?: readonly string[];
+}
+
+/** Tells the player why there is no game. */
+export function showFailure(page: Document, error: unknown) {
+  page.querySelector("progress")?.remove();
+  const message = page.createElement("p");
+  message.role = "alert";
+  message.textContent = `The game cannot start. ${error instanceof Error ? error.message : String(error)}`;
+  page.querySelector("canvas")?.after(message);
+}
+
 /** Loads the game's files, and starts the systems of the page. */
 export async function startSystems(
   page: Document,
-  sounds: { readonly bank: SoundBank; readonly scenes: SceneSounds } = {
-    bank: {},
-    scenes: {},
-  },
+  { bank = {}, plays = {}, onStage = Object.keys(scenes) }: Given = {},
 ) {
   const canvas = page.querySelector("canvas");
   const progress = page.querySelector("progress");
@@ -43,10 +58,11 @@ export async function startSystems(
       clock: clock.system,
       assets: assets.system,
       scenes,
-      onStage: Object.keys(scenes),
+      onStage,
     });
     const audio = await createAudio({
-      ...sounds,
+      bank,
+      scenes: plays,
       page,
       assets: assets.system,
       stage,
@@ -55,10 +71,7 @@ export async function startSystems(
     const input = createInput({ canvas, stage });
     return { stage, assets, audio, clock, input };
   } catch (error) {
-    const message = page.createElement("p");
-    message.role = "alert";
-    message.textContent = `The game cannot start. ${error instanceof Error ? error.message : String(error)}`;
-    canvas.after(message);
+    showFailure(page, error);
     throw error;
   } finally {
     stopShowing();

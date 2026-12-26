@@ -1,0 +1,630 @@
+import { readFileSync } from "node:fs";
+import type { Json } from "mechanaria-engine-core/contract";
+import { createStandInClock } from "mechanaria-engine-core/systems/clock";
+import type { RoundAnswer, Session } from "mechanaria-engine-core/wire";
+import { beforeEach, describe, expect, it } from "vitest";
+import { createNetwork, type Post } from "./index.ts";
+
+const sample = (path: string) =>
+  JSON.parse(
+    readFileSync(
+      new URL(
+        `../../../../core/schemas/samples/valid/wire/${path}.json`,
+        import.meta.url,
+      ),
+      "utf8",
+    ),
+  ) as unknown;
+const { lastRound: sampleRound, ...sampleSession } = sample(
+  "session/last-round-settled",
+) as Session;
+if (sampleRound?.outcome !== "settled") throw new Error("It is not settled.");
+const round = sampleRound.round;
+
+const id = "a".repeat(32);
+const otherId = "b".repeat(32);
+/** An answer for a request, which has its id and its bet. */
+const settled = { outcome: "settled", balance: "900", round } as const;
+const refused = { outcome: "refused", balance: "50" } as const;
+const voided = { outcome: "voided", balance: "1000" } as const;
+const pending = { outcome: "pending" } as const;
+const error = (error: string) => ({ error, message: "For a log." });
+const session = (more: object = {}) => ({
+  ...sampleSession,
+  sessionId: id,
+  balance: "1000",
+  ...more,
+});
+const lastRound = (outcome: object, requestId = "request-0", bet = "200") => ({
+  lastRound: { ...outcome, requestId, bet },
+});
+
+let kept: Map<string, string>;
+beforeEach(() => {
+  kept = new Map();
+});
+const keep = (asked?: { requestId: string; bet: string }, sessionId = id) =>
+  kept.set("mechanaria", JSON.stringify({ sessionId, asked }));
+const inMemory = () =>
+  JSON.parse(kept.get("mechanaria") ?? "{}") as Record<string, Json>;
+
+/** Lets everything that waits for no clock happen. */
+const settle = async () => {
+  for (let turn = 0; turn < 50; turn += 1) await Promise.resolve();
+};
+
+/**
+ * The network with a server that gives these answers, one for each message. A function
+ * makes one from the message, `lost` is no answer, and after the last comes none at all.
+ */
+function open(
+  ...answers: (Readonly<Record<string, unknown>> | "lost" | Post)[]
+) {
+  const clock = createStandInClock();
+  const sent: { path: string; message: Record<string, string> }[] = [];
+  const log: string[] = [];
+  const failures: unknown[] = [];
+  const given: RoundAnswer[] = [];
+  const post: Post = async (path, message, signal) => {
+    const asked = message as Record<string, string>;
+    sent.push({ path, message: asked });
+    const next = answers.shift();
+    if (next === undefined) {
+      return new Promise((_, reject) => {
+        signal.addEventListener("abort", () => {
+          reject(new Error("Aborted."));
+        });
+      });
+    }
+    if (next === "lost") throw new Error("There is no connection.");
+    if (typeof next === "function") return next(path, message, signal);
+    if (!("outcome" in next)) return next;
+    return { requestId: asked["requestId"], bet: asked["bet"], ...next };
+  };
+  const network = createNetwork({
+    clock: clock.system,
+    storage: () => ({
+      getItem: (key) => kept.get(key) ?? null,
+      setItem: (key, value) => void kept.set(key, value),
+    }),
+    report: (failure) => failures.push(failure),
+    post,
+  });
+  network.running.listen((event, data) =>
+    log.push([event, ...Object.values(data).map(String)].join(" ")),
+  );
+  const engine = {
+    start: ({ balance }: Pick<Session, "balance">) =>
+      log.push(`start ${balance}`),
+    wait: () => log.push("wait"),
+    present: (answer: RoundAnswer) => {
+      given.push(answer);
+      log.push(`present ${answer.outcome}`);
+    },
+    resumeAt: (answer: RoundAnswer) => {
+      given.push(answer);
+      log.push(`resumeAt ${answer.outcome}`);
+    },
+  };
+  return {
+    ...network,
+    clock,
+    sent,
+    log,
+    failures,
+    given,
+    add: (...more: typeof answers) => answers.push(...more),
+    begin: async () => {
+      network.start(engine);
+      await settle();
+    },
+    spin: async (bet = "200") => {
+      void network.running.call("requestRound", { bet });
+      await settle();
+    },
+    advance: async (ms: number) => {
+      for (let passed = 0; passed < ms; passed += 50) {
+        clock.advance(50);
+        await settle();
+      }
+    },
+  };
+}
+
+/** One that has started its session. */
+async function started(...answers: Parameters<typeof open>) {
+  const network = open(session(), ...answers);
+  await network.begin();
+  network.log.length = 0;
+  network.sent.length = 0;
+  return network;
+}
+
+describe("the session", () => {
+  it("starts when the tab has none, and is kept", async () => {
+    const { begin, sent, log, failures } = open(session());
+    await begin();
+    expect(sent).toEqual([{ path: "/api/session", message: {} }]);
+    expect(log).toEqual(["start 1000"]);
+    expect(inMemory()).toEqual({ sessionId: id });
+    expect(failures).toEqual([]);
+  });
+
+  it("goes on with the one that is kept, at the end of its last round", async () => {
+    keep();
+    const { begin, sent, log } = open(session(lastRound(settled)));
+    await begin();
+    expect(sent).toEqual([
+      { path: "/api/session", message: { sessionId: id } },
+    ]);
+    expect(log).toEqual(["start 1000", "resumeAt settled", "resumed 200"]);
+  });
+
+  it.each(["unknown-session", "bad-request"])(
+    "is a new one when the server says %s, without a word to the player",
+    async (code) => {
+      keep({ requestId: "request-1", bet: "200" });
+      const { begin, sent, log, failures } = open(
+        error(code),
+        session({ sessionId: otherId }),
+      );
+      await begin();
+      expect(sent.map(({ message }) => message)).toEqual([
+        { sessionId: id },
+        {},
+      ]);
+      expect(log).toEqual(["start 1000"]);
+      expect(inMemory()).toEqual({ sessionId: otherId });
+      expect(failures).toEqual([]);
+    },
+  );
+
+  it("is asked for until the server answers, less and less often", async () => {
+    const lost = Array.from({ length: 7 }, () => "lost" as const);
+    const { begin, advance, sent, log, clock } = open(...lost, session());
+    await begin();
+    const times = [0];
+    while (sent.length < 8) {
+      const before = sent.length;
+      await advance(50);
+      if (sent.length > before) times.push(clock.system.now());
+    }
+    expect(times.map((time, index) => time - (times[index - 1] ?? 0))).toEqual([
+      0, 250, 500, 1000, 2000, 4000, 4000, 4000,
+    ]);
+    // One that goes well at the second try would not have been worth a word.
+    expect(log).toEqual(["disconnected", "reconnected", "start 1000"]);
+  });
+
+  it.each([
+    ["a kept session", id, { sessionId: id }],
+    ["a new one", undefined, {}],
+  ])(
+    "asks again for %s that is unavailable, and forgets nothing",
+    async (_, sessionId, message) => {
+      if (sessionId) keep({ requestId: "request-1", bet: "200" });
+      const away = error("unavailable");
+      const { begin, advance, sent, log, failures } = open(
+        away,
+        away,
+        away,
+        session(lastRound(settled, "request-1")),
+      );
+      await begin();
+      await advance(1750);
+      expect(sent.map((one) => one.message)).toEqual(Array(4).fill(message));
+      expect(log).toEqual([
+        "disconnected",
+        "reconnected",
+        "start 1000",
+        "resumeAt settled",
+        "resumed 200",
+      ]);
+      expect(failures).toEqual([]);
+    },
+  );
+
+  it("asks again when the server takes too long", async () => {
+    const { begin, add, advance, sent, log } = open();
+    await begin();
+    add(session());
+    await advance(4_950);
+    expect(sent).toHaveLength(1);
+    await advance(300);
+    expect(sent).toHaveLength(2);
+    expect(log).toEqual(["start 1000"]);
+  });
+
+  it("asks again after an answer that is no session, and does not repeat it", async () => {
+    const { begin, advance, log, failures } = open(
+      { ...session(), sessionId: `${id}!` },
+      error("bad-request"),
+      session(),
+    );
+    await begin();
+    await advance(1000);
+    expect(log).toEqual(["disconnected", "reconnected", "start 1000"]);
+    expect(failures.map(String)).toEqual([
+      "Error: The answer from /api/session is not valid, at sessionId.",
+    ]);
+  });
+
+  it("goes on when the browser keeps nothing", async () => {
+    const failures: unknown[] = [];
+    const network = createNetwork({
+      clock: createStandInClock().system,
+      storage: () => {
+        throw new Error("Refused.");
+      },
+      report: (failure) => failures.push(String(failure)),
+      post: (path, { requestId }: { requestId?: string }) =>
+        Promise.resolve(
+          path === "/api/session"
+            ? session()
+            : { ...settled, requestId, bet: "200" },
+        ),
+    });
+    const outcomes: string[] = [];
+    network.start({
+      start: () => {},
+      wait: () => {},
+      present: ({ outcome }) => outcomes.push(outcome),
+      resumeAt: () => {},
+    });
+    await settle();
+    await network.running.call("requestRound", { bet: "200" });
+    expect(outcomes).toEqual(["settled"]);
+    expect(new Set(failures)).toEqual(
+      new Set(["Error: The browser does not keep the session."]),
+    );
+  });
+});
+
+describe("a spin", () => {
+  it("waits at once, sends the bet, and hands on the answer", async () => {
+    const network = await started(settled);
+    const asked = network.running.call("requestRound", { bet: "200" });
+    expect(network.log).toEqual(["wait"]);
+    const message = network.sent[0]?.message ?? {};
+    expect(network.sent).toEqual([
+      {
+        path: "/api/spin",
+        message: {
+          sessionId: id,
+          requestId: expect.stringMatching(/^[\w-]{8,64}$/) as string,
+          bet: "200",
+        },
+      },
+    ]);
+    expect(message["requestId"]).not.toContain(id);
+    // Kept while it has no answer, and no longer.
+    expect(inMemory()).toEqual({
+      sessionId: id,
+      asked: { requestId: message["requestId"], bet: "200" },
+    });
+    await asked;
+    expect(network.log).toEqual(["wait", "present settled", "roundReceived"]);
+    expect(network.given).toEqual([
+      { ...settled, requestId: message["requestId"], bet: "200" },
+    ]);
+    expect(inMemory()).toEqual({ sessionId: id });
+  });
+
+  it("has a new id each time", async () => {
+    const { spin, sent } = await started(settled, settled);
+    await spin();
+    await spin();
+    expect(new Set(sent.map(({ message }) => message["requestId"])).size).toBe(
+      2,
+    );
+  });
+
+  it("is asked for once, however often it is pressed", async () => {
+    const { spin, add, sent, log, advance } = await started("lost");
+    await spin();
+    await spin();
+    add(settled);
+    await advance(250);
+    expect(sent).toHaveLength(2);
+    expect(log).toEqual([
+      "wait",
+      "present settled",
+      "roundReceived",
+      "roundReceived",
+    ]);
+  });
+
+  it("asks for nothing while the session starts", async () => {
+    const { begin, spin, sent, log } = open();
+    await begin();
+    await spin();
+    expect(sent).toHaveLength(1);
+    expect(log).toEqual([]);
+  });
+
+  it("says so when there is no session", async () => {
+    const { running, log } = open();
+    await expect(running.call("requestRound", { bet: "200" })).rejects.toThrow(
+      "There is no session.",
+    );
+    expect(log).toEqual([]);
+  });
+
+  it.each([
+    ["the connection is lost", "lost", "disconnected"],
+    ["the server is away", error("unavailable"), "disconnected"],
+    ["it is not closed yet", pending, "delayed"],
+    ["another round is open", error("round-open"), "delayed"],
+  ] as const)(
+    "is sent again with the same id when %s",
+    async (_, answer, event) => {
+      const network = await started(answer, answer, settled);
+      await network.spin();
+      expect(network.log).toEqual(["wait"]);
+      await network.advance(250);
+      expect(network.log).toEqual(["wait", event]);
+      await network.advance(500);
+      expect(network.log).toEqual([
+        "wait",
+        event,
+        "reconnected",
+        "present settled",
+        "roundReceived",
+      ]);
+      const [first, ...others] = network.sent;
+      expect(others).toEqual([first, first]);
+    },
+  );
+
+  it.each([
+    ["requestId", { requestId: "request-of-another" }],
+    ["bet", { bet: "500" }],
+  ])(
+    "is asked for again when the answer has another %s, which is never shown",
+    async (place, other) => {
+      const network = await started(
+        { ...settled, ...other },
+        { ...refused, ...other },
+        settled,
+      );
+      await network.spin();
+      await network.advance(750);
+      const [first, ...others] = network.sent;
+      expect(others).toEqual([first, first]);
+      expect(network.log).toEqual([
+        "wait",
+        "disconnected",
+        "reconnected",
+        "present settled",
+        "roundReceived",
+      ]);
+      const report = `Error: The answer from /api/spin is not valid, at ${place}.`;
+      expect(network.failures.map(String)).toEqual([report, report]);
+    },
+  );
+
+  it("says what changes while it waits, once each", async () => {
+    const { spin, advance, log } = await started(
+      "lost",
+      "lost",
+      "lost",
+      pending,
+      pending,
+      settled,
+    );
+    await spin();
+    await advance(8000);
+    expect(log.slice(0, 5)).toEqual([
+      "wait",
+      "disconnected",
+      "delayed",
+      "reconnected",
+      "present settled",
+    ]);
+  });
+
+  it.each([
+    [refused, "refused"],
+    [voided, "voided"],
+  ] as const)("says how one without a round ended: %j", async (answer, end) => {
+    const { spin, log } = await started(answer);
+    await spin();
+    expect(log).toEqual(["wait", `present ${end}`, end, "roundReceived"]);
+  });
+
+  it.each(["unknown-session", "bet-not-allowed", "bad-request"])(
+    "starts the session again when the server says %s",
+    async (code) => {
+      const { spin, sent, log } = await started(
+        error(code),
+        session({ balance: "700" }),
+      );
+      await spin();
+      expect(sent.map(({ path }) => path)).toEqual([
+        "/api/spin",
+        "/api/session",
+      ]);
+      expect(log).toEqual(["wait", "start 700", "roundReceived"]);
+      expect(inMemory()).toEqual({ sessionId: id });
+    },
+  );
+
+  it("can be asked for by what hears of the end of the last one", async () => {
+    const network = await started(refused, settled);
+    let again = true;
+    network.running.listen((event) => {
+      if (event !== "refused" || !again) return;
+      again = false;
+      void network.running.call("requestRound", { bet: "100" });
+    });
+    await network.spin();
+    expect(network.sent.map(({ message }) => message["bet"])).toEqual([
+      "200",
+      "100",
+    ]);
+    expect(network.log).toContain("present settled");
+  });
+});
+
+describe("a page that is loaded again", () => {
+  const asked = { requestId: "request-1", bet: "500" };
+
+  it("shows the end of the spin that had no answer", async () => {
+    keep(asked);
+    const { begin, log, sent } = open(
+      session(lastRound(settled, "request-1", "500")),
+    );
+    await begin();
+    expect(log).toEqual(["start 1000", "resumeAt settled", "resumed 500"]);
+    expect(sent).toHaveLength(1);
+    expect(inMemory()).toEqual({ sessionId: id });
+  });
+
+  it.each([
+    [refused, "refused"],
+    [voided, "voided"],
+  ] as const)("says how it ended without a round: %j", async (answer, end) => {
+    keep(asked);
+    const { begin, log } = open(session(lastRound(answer, "request-1", "500")));
+    await begin();
+    expect(log).toEqual(["start 1000", `resumeAt ${end}`, "resumed 500", end]);
+  });
+
+  it("does not repeat what the player was told already", async () => {
+    keep();
+    const { begin, log } = open(session(lastRound(refused)));
+    await begin();
+    expect(log).toEqual(["start 1000", "resumeAt refused", "resumed 200"]);
+  });
+
+  it("looks twice for a spin that the server does not have, and drops it", async () => {
+    keep(asked);
+    const { begin, advance, sent, log } = open(session(), session());
+    await begin();
+    expect(log).toEqual([]);
+    await advance(250);
+    expect(sent.map(({ path }) => path)).toEqual([
+      "/api/session",
+      "/api/session",
+    ]);
+    expect(log).toEqual(["start 1000"]);
+    expect(inMemory()).toEqual({ sessionId: id });
+  });
+
+  it("finds a spin that reached the server just after the page did", async () => {
+    keep(asked);
+    const { begin, advance, log } = open(
+      session(lastRound(settled)),
+      session({
+        balance: "900",
+        ...lastRound(settled, "request-1", "500"),
+      }),
+    );
+    await begin();
+    await advance(250);
+    expect(log).toEqual(["start 900", "resumeAt settled", "resumed 500"]);
+  });
+
+  it("waits for a round that is not closed, and shows its end", async () => {
+    keep(asked);
+    const notClosed = session(lastRound(pending, "request-1", "500"));
+    const { begin, advance, sent, log, spin } = open(
+      notClosed,
+      notClosed,
+      notClosed,
+      session({ balance: "900", ...lastRound(settled, "request-1", "500") }),
+    );
+    await begin();
+    expect(log).toEqual(["start 1000", "resumeAt pending"]);
+    // Still kept, in case the page is loaded once more.
+    expect(inMemory()).toMatchObject({ asked });
+    await spin();
+    await advance(2000);
+    expect(sent.map(({ path }) => path)).toEqual(
+      Array.from({ length: 4 }, () => "/api/session"),
+    );
+    expect(log.slice(2)).toEqual([
+      "delayed",
+      "reconnected",
+      "start 900",
+      "resumeAt settled",
+      "resumed 500",
+      "roundReceived",
+    ]);
+    expect(inMemory()).toEqual({ sessionId: id });
+  });
+
+  it("starts from nothing when what is kept is not its own", async () => {
+    for (const text of ["{", "[]", '{"sessionId":"short"}', "null"]) {
+      kept.set("mechanaria", text);
+      const { begin, sent } = open(session());
+      await begin();
+      expect([text, sent[0]?.message]).toEqual([text, {}]);
+    }
+  });
+});
+
+it("asks for nothing more after a stop", async () => {
+  const waiting = await started("lost");
+  await waiting.spin();
+  waiting.stop();
+  await waiting.advance(20_000);
+  expect(waiting.sent).toHaveLength(1);
+  expect([...waiting.log, ...waiting.failures]).toEqual(["wait"]);
+
+  const asked = open();
+  await asked.begin();
+  asked.stop();
+  await settle();
+  await asked.advance(20_000);
+  expect(asked.sent).toHaveLength(1);
+  expect([...asked.log, ...asked.failures]).toEqual([]);
+});
+
+it("does nothing more when what hears of the server stops it", async () => {
+  const stopAt = (network: ReturnType<typeof open>, event: string) =>
+    network.running.listen((heard) => {
+      if (heard === event) network.stop();
+    });
+
+  const spinning = await started("lost", "lost", settled);
+  stopAt(spinning, "reconnected");
+  await spinning.spin();
+  await spinning.advance(20_000);
+  expect(spinning.log).toEqual(["wait", "disconnected", "reconnected"]);
+  // The next page finds the spin there, and shows its end.
+  expect(inMemory()).toHaveProperty("asked");
+
+  kept.clear();
+  const starting = open("lost", "lost", session());
+  stopAt(starting, "reconnected");
+  await starting.begin();
+  await starting.advance(20_000);
+  expect(starting.log).toEqual(["disconnected", "reconnected"]);
+  expect(inMemory()).toEqual({});
+
+  keep({ requestId: "request-1", bet: "200" });
+  const resuming = open(session(lastRound(refused, "request-1")));
+  stopAt(resuming, "resumed");
+  await resuming.begin();
+  expect(resuming.log).toEqual([
+    "start 1000",
+    "resumeAt refused",
+    "resumed 200",
+  ]);
+
+  const refusing = await started(refused);
+  stopAt(refusing, "refused");
+  await refusing.spin();
+  expect(refusing.log).toEqual(["wait", "present refused", "refused"]);
+  for (const { failures } of [spinning, starting, resuming, refusing]) {
+    expect(failures).toEqual([]);
+  }
+});
+
+it("never says the session's id in a report", async () => {
+  const { begin, failures } = open({ ...session(), balance: id });
+  await begin();
+  expect(failures.map(String).join()).toContain("at balance");
+  expect(failures.map(String).join()).not.toContain(id);
+});

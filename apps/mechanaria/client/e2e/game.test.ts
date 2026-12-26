@@ -8,8 +8,10 @@ const reference = readFileSync(
 );
 const opening = { x: 400, y: 130, width: 800, height: 480 };
 
-test("the game page shows the scene as Scenaria draws it", async ({ page }) => {
-  await page.goto("/");
+test("the scene without its game looks as Scenaria draws it", async ({
+  page,
+}) => {
+  await page.goto("/e2e/pages/scene.html");
   await expect(page.getByRole("progressbar")).toHaveCount(0);
   const difference = await compare(
     page,
