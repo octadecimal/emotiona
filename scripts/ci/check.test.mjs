@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { browserShards, checkBrowser, checkJobs, checkPartJobs, partJobs, readRoute, checkScenariaBrowser, scenariaBrowserShards, skipExceptions } from './check.mjs';
+import { browserParts } from './scenaria-browser-parts.mjs';
 import { emotiona, jobNames, jobPurposes, otherProjectsJob, productJobs, scenariaCompanionJobs, workspaceParts, workspaceTasks } from './route-table.mjs';
 
 const workflow = readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
@@ -327,6 +328,7 @@ test('ci.yml packages the Scenaria that it tested, and stores a release only for
   assert.match(build, /id: build\n        uses: actions\/upload-artifact@[^\n]*\n        with:[\s\S]*?path: apps\/scenaria\/dist\n/);
   for (const job of ['scenaria_browser', 'scenaria_release', 'scenaria_recovery']) {
     const consumer = jobBlock(job);
+    assert.match(consumer, /BUILD_ARTIFACT_ID: \$\{\{ needs\.scenaria_build\.outputs\.artifact \}\}\n        run: '\[\[ "\$BUILD_ARTIFACT_ID" =~ \^\[1-9\]\[0-9\]\*\$ \]\]'\n      - name: Download the shared Scenaria build/);
     assert.match(consumer, /artifact-ids: \$\{\{ needs\.scenaria_build\.outputs\.artifact \}\}\n          path: apps\/scenaria\/dist/);
     assert.doesNotMatch(consumer, /pnpm (?:run )?build|scenaria:build|pnpm check/);
   }
@@ -379,7 +381,12 @@ test('ci.yml runs, names and verifies exactly the browser shards that the guard 
     const shards = Array.from({ length: count }, (_, index) => index + 1);
     assert.equal(only(job, /^        shard: \[(.*)\]$/gm), shards.join(', '));
     assert.ok(jobBlock(job).includes(`    name: ${job} (\${{ matrix.shard }}/${count})\n`));
-    assert.equal(only(job, / --shard="\$SHARD\/(.*?)"/g), String(count));
+    if (job === 'browser') {
+      assert.equal(only(job, / --shard="\$SHARD\/(.*?)"/g), String(count));
+    } else {
+      assert.match(jobBlock(job), /--fail-on-flaky-tests --test-list="\$RUNNER_TEMP\/scenaria-parts\/scenaria-part-\$SHARD\.txt"/);
+      assert.match(jobBlock('scenaria_build'), /node scripts\/ci\/scenaria-browser-parts.mjs/);
+    }
     assert.ok(jobBlock('check').includes(
       `check.mjs" ${command} ${prefix}-inventory.json ${shards.map((shard) => `${prefix}-shard-${shard}.json`).join(' ')}\n`,
     ));
@@ -422,10 +429,31 @@ test('Scenaria browser manifests account for every named test once with a passin
   assert.throws(() => checkScenariaBrowser(listed, [first], ...remaining), /Missing browser test scenaria:id-1/);
   assert.throws(() => checkScenariaBrowser(listed, [first, second, other[0]], ...remaining), /Duplicate browser test scenaria:id-2/);
   assert.throws(() => checkScenariaBrowser(listed, [first, { ...second, title: 'renamed' }], ...remaining), /Unexpected browser test/);
-  for (const status of ['failed', 'skipped', 'not run']) {
+  for (const status of ['failed', 'skipped', 'not run', 'retried']) {
     assert.throws(() => checkScenariaBrowser(listed, [first, { ...second, status }], ...remaining),
       /Browser test did not pass|Unexpected skip/);
   }
+});
+
+test('Scenaria assigns every inventory entry once, even when it has no measured time', () => {
+  const newTests = Array.from({ length: 12 }, (_, index) => ({
+    file: 'tests/browser/new.spec.ts', id: `new-${index}`, title: `new test ${index}`, selector: `new test ${index}`,
+  }));
+  const title = 'Play all runs every tour in the list, stops for a person, resumes and ends';
+  const playlist = { file: 'tests/browser/tours-arrange.spec.ts', id: 'playlist', title, selector: title };
+  const inventory = [...newTests, playlist];
+  const parts = browserParts(inventory);
+  assert.deepEqual(parts, browserParts([...inventory].reverse()));
+  const selectors = (entries) => entries.map(({ file, selector }) => `${file.replace('tests/browser/', '')} › ${selector}`).sort();
+  assert.deepEqual(parts[0], selectors([playlist]));
+  assert.deepEqual(parts.flat().sort(), selectors(inventory));
+  const renamed = { ...playlist, id: 'renamed', title: 'new title', selector: 'new title' };
+  assert.deepEqual(browserParts([...newTests, renamed]).flat().sort(),
+    selectors([...newTests, renamed]));
+  assert.throws(() => browserParts([...inventory, playlist]), /duplicate/);
+  const nested = { ...playlist, id: 'prefix', title: `${title} > child`, selector: `${title} › child` };
+  assert.deepEqual(browserParts([...inventory, nested]).flat().sort(),
+    [...selectors(newTests), 'tours-arrange.spec.ts'].sort());
 });
 
 test('individual part jobs must have a successful latest result, including after a partial rerun', () => {

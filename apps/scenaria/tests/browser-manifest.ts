@@ -16,14 +16,16 @@ export default class BrowserManifest implements Reporter {
 
   async onEnd() {
     const entries = this.tests.map(test => {
-      const result = test.results.at(-1);
+      const [result] = test.results;
       return {
         project: 'scenaria',
         id: test.id,
         file: relative(process.cwd(), test.location.file).replaceAll('\\', '/'),
         title: test.titlePath().slice(3).join(' > '),
+        selector: test.titlePath().slice(3).join(' › '),
         status: this.options.list ? 'listed' :
-          test.expectedStatus === 'passed' ? result?.status ?? 'not run' : `expected ${test.expectedStatus}`,
+          test.expectedStatus !== 'passed' ? `expected ${test.expectedStatus}` :
+            test.results.length > 1 ? 'retried' : result?.status ?? 'not run',
       };
     });
     await writeFile(this.options.manifest, JSON.stringify(entries));

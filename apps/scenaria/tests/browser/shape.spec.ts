@@ -5,6 +5,7 @@ import { frozen } from '../../../../libs/scenaria/refinements/index.ts';
 import { openScene } from '../../../../libs/scenaria/revisions/index.ts';
 import { redesignPreview } from '../redesign-preview.ts';
 import { baselineSeed, colorPrompt, detachedSeed } from '../redesign-provider.ts';
+import { saveScene } from './stored-scene.ts';
 
 type Stack = Awaited<ReturnType<typeof redesignPreview>>;
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
@@ -166,21 +167,21 @@ test('a shape request opens the drawing step, paints from the drawing and keeps 
 
     // Applying, undoing and reopening keep both versions.
     await button(page, 'Compare candidate 1').click();
-    await button(page, 'Apply candidate').click();
+    await saveScene(() => scene(stack), () => button(page, 'Apply candidate').click());
     await saved(page);
     const drawnId = leftVariant(scene(stack));
     expect(drawnId).not.toBe(originalId);
-    await button(page, 'Undo').click();
+    await saveScene(() => scene(stack), () => button(page, 'Undo').click());
     await saved(page);
     expect(leftVariant(scene(stack))).toBe(originalId);
-    await button(page, 'Redo').click();
+    await saveScene(() => scene(stack), () => button(page, 'Redo').click());
     await saved(page);
     await page.reload();
     await button(page, 'Left lantern').click();
     const variants = page.getByLabel('Artwork variant');
     await expect(variants).toHaveValue(drawnId);
     await expect(variants.locator('option')).toHaveCount(2);
-    await variants.selectOption(originalId);
+    await saveScene(() => scene(stack), () => variants.selectOption(originalId));
     await saved(page);
     expect(leftVariant(scene(stack))).toBe(originalId);
 
@@ -378,7 +379,7 @@ test('an artwork change from elsewhere closes the drawing, says so and leaves th
     await other.getByRole('button', { name: /Redesign baseline/ }).click();
     await button(other, 'Left lantern').click();
     await button(other, 'Compare candidate 1').click();
-    await button(other, 'Apply candidate').click();
+    await saveScene(() => scene(stack), () => button(other, 'Apply candidate').click());
     await saved(other);
     await other.close();
 

@@ -86,7 +86,7 @@ export const jobPurposes = {
   mechanaria: 'Mechanaria layout, format, lint, types, unit tests, build and browser tests',
   scenaria: 'Scenaria lint, types and unit tests',
   scenaria_build: 'The Scenaria build and browser test inventory',
-  scenaria_browser: 'Scenaria browser tests, in three parts',
+  scenaria_browser: 'Scenaria browser tests, in eight parts',
   scenaria_release: 'Scenaria release checks and package',
   scenaria_recovery: 'Scenaria restore of a packaged installation',
   workspace: 'Emotiona format, lint, types, unit tests and build',

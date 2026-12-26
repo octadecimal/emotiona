@@ -97,7 +97,7 @@ export function checkJobs(needs, context) {
 // The browser job in .github/workflows/ci.yml uses the same count.
 // check.test.mjs fails when they differ.
 export const browserShards = 6;
-export const scenariaBrowserShards = 3;
+export const scenariaBrowserShards = 8;
 
 function shardNames(job, count) {
   return Array.from({ length: count }, (_, index) => `${job} (${index + 1}/${count})`);

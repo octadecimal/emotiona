@@ -4,6 +4,7 @@ const baseURL = 'http://127.0.0.1:4284';
 const manifest = process.env.SCENARIA_E2E_MANIFEST;
 export default defineConfig({
   testDir: './tests/browser',
+  forbidOnly: Boolean(process.env.CI),
   ...(manifest && {
     reporter: [
       ['list'],

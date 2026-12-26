@@ -1,0 +1,148 @@
+{
+  "run": 51967815466,
+  "files": {
+    "assembly.spec.ts": {
+      "seconds": 2.5
+    },
+    "build-scene.spec.ts": {
+      "seconds": 4.9
+    },
+    "concept.spec.ts": {
+      "seconds": 0.8
+    },
+    "harness.spec.ts": {
+      "seconds": 0.2
+    },
+    "home.spec.ts": {
+      "seconds": 2.9,
+      "slowerTests": {
+        "unanswered variation and Edit plan replies recover without automatic resubmission": 12.1
+      }
+    },
+    "icons.spec.ts": {
+      "seconds": 0.2
+    },
+    "journey-entrypoints.spec.ts": {
+      "seconds": 3.7
+    },
+    "journeys.spec.ts": {
+      "seconds": 3.9,
+      "slowerTests": {
+        "two independent concepts become editable scenes with isolated, preserved refinements": 25.6
+      }
+    },
+    "layers.spec.ts": {
+      "seconds": 1.2,
+      "slowerTests": {
+        "an artist hides, moves, locks and undoes each layer, and spins the reels": 23.2
+      }
+    },
+    "live.spec.ts": {
+      "seconds": 4.5
+    },
+    "material.spec.ts": {
+      "seconds": 6,
+      "slowerTests": {
+        "empty Desktop trial builds independent artwork and keeps one material result through restart": 22.8
+      }
+    },
+    "private-dev.spec.ts": {
+      "seconds": 2.4
+    },
+    "production-callbacks.spec.ts": {
+      "seconds": 0.6
+    },
+    "production.spec.ts": {
+      "seconds": 0.5
+    },
+    "redesign.spec.ts": {
+      "seconds": 3.7,
+      "slowerTests": {
+        "Desktop launcher defaults to Scenaria directories without touching old ones and reopens old or copied workspaces": 14.0,
+        "Desktop launcher uses independent opt-ins and recovers the workspace on restart": 16.8
+      }
+    },
+    "reels.spec.ts": {
+      "seconds": 3.4,
+      "slowerTests": {
+        "Spin turns the reels, Stop brings them to rest, and nothing is edited": 14.3
+      }
+    },
+    "renderer-api.spec.ts": {
+      "seconds": 0.4
+    },
+    "renderer.spec.ts": {
+      "seconds": 1.2
+    },
+    "routing.spec.ts": {
+      "seconds": 4.7
+    },
+    "scene.spec.ts": {
+      "seconds": 3.2
+    },
+    "shape.spec.ts": {
+      "seconds": 3.8
+    },
+    "sign-in.spec.ts": {
+      "seconds": 1.1
+    },
+    "tours-arrange.spec.ts": {
+      "seconds": 7.0,
+      "slowerTests": {
+        "Play all runs every tour in the list, stops for a person, resumes and ends": 246.0,
+        "at normal motion the tour plays to the end by itself": 42.6
+      }
+    },
+    "tours-cutout.spec.ts": {
+      "seconds": 9.6,
+      "slowerTests": {
+        "Next after a Keep mark instead of a Remove mark in step 5 starts that step’s result again": 12.5,
+        "Next after a mark they undid in step 5 starts that step’s result again": 14.0,
+        "Next after a second Remove mark in step 6 starts that step’s result again": 14.0,
+        "Next after applying early in step 8 starts that step’s result again": 16.7,
+        "Next after opening the flag from Chat in step 2 goes on with it": 12.8,
+        "Next after rebuilding the lantern instead in step 7 starts that step’s result again": 17.9,
+        "Next after refining again in step 8 goes on with it": 13.8,
+        "Next after refining early in step 6 starts that step’s result again": 16.8,
+        "Next after refining themselves in step 7 goes on with it": 12.1,
+        "Next after refining they canceled in step 7 starts that step’s result again": 15.0,
+        "Next after selecting the lantern alone in step 2 starts that step’s result again": 14.2,
+        "a paused stroke leaves no mark on Next": 14.9,
+        "at normal motion the tour plays to the end by itself, and the edge is clean": 57.4,
+        "the applied edge shows the sea beside the tassel, and Undo brings the strip back": 12.6
+      }
+    },
+    "tours-draw.spec.ts": {
+      "seconds": 6.8,
+      "slowerTests": {
+        "Next after a box with no room to widen in step 3 starts that step’s result again": 26.8,
+        "Next after a box with no room to widen in step 4 starts that step’s result again": 27.8,
+        "at normal motion the tour plays to the end by itself, and the sample can be drawn on again": 33.5
+      }
+    },
+    "tours-history.spec.ts": {
+      "seconds": 6.8,
+      "slowerTests": {
+        "at normal motion the tour plays to the end by itself, and the scene is restored": 66.0
+      }
+    },
+    "tours-home.spec.ts": {
+      "seconds": 4.0,
+      "slowerTests": {
+        "at normal motion the tour plays to the end by itself": 17.6
+      }
+    },
+    "tours-project.spec.ts": {
+      "seconds": 4.7
+    },
+    "tours.spec.ts": {
+      "seconds": 2.9
+    },
+    "workbench-chat.spec.ts": {
+      "seconds": 3.0
+    },
+    "workspace.spec.ts": {
+      "seconds": 0.6
+    }
+  }
+}

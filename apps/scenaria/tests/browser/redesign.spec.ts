@@ -25,6 +25,7 @@ import {
 import { scoreDesign } from '../redesign-scoring.ts';
 import { submitOfflineColor } from './offline-color.ts';
 import { saveAndReread } from './reread.ts';
+import { saveScene } from './stored-scene.ts';
 
 type Stack = Awaited<ReturnType<typeof redesignPreview>>;
 type Candidate = ReturnType<typeof candidate>;
@@ -263,7 +264,7 @@ test('v4 retries the same seed and publishes a scored redesign for Compare, Appl
     expect(shiftedScore.finished.contactPass).toBe(false);
     expect(shiftedScore.finished.geometryPass).toBe(false);
     expect(requestedStripes(shiftedScore.unmasked, prior.crop.output.width)).toBe(true);
-    await button(page, 'Apply candidate').click();
+    await saveScene(() => scene(stack), () => button(page, 'Apply candidate').click());
     await expect(variant).toHaveValue(shifted.artwork.variant.id);
     await saved(page);
     const shiftedScene = scene(stack);
@@ -277,7 +278,7 @@ test('v4 retries the same seed and publishes a scored redesign for Compare, Appl
     expect(Math.floor(last / (4 * size.width)) + 1).toBe(anchor.y);
     const shiftedImage = await renderBuild(stack.store, shiftedScene);
     assertIsolation(oldCanvas, await canvasPixels(page, shiftedImage.rgba), oldFootprint, await footprint(stack, shiftedScene));
-    await variant.selectOption(prior.id);
+    await saveScene(() => scene(stack), () => variant.selectOption(prior.id));
     await saved(page);
 
     stack.fake.offline = true;
@@ -297,7 +298,7 @@ test('v4 retries the same seed and publishes a scored redesign for Compare, Appl
     expect([...stack.manifest.values()].map(entry => entry.seed)).toEqual(planned);
     expect(stack.fake.seeds).toEqual([baselineSeed, ...planned]);
     await button(page, 'Done reviewing').click();
-    await variant.selectOption(item.artwork.variant.id);
+    await saveScene(() => scene(stack), () => variant.selectOption(item.artwork.variant.id));
     await saved(page);
     await page.reload();
     await button(page, 'Left lantern').click();
