@@ -13,8 +13,9 @@ node scripts/scenaria-import/check.mjs <new branch>
 
 It stops when:
 
-- A file has no rule in [`map.mjs`](map.mjs).
-- `--onto` already holds an imported file.
+- A file has no rule in [`map.mjs`](map.mjs), or its kind is not listed there. Say whether it holds text with paths.
+- An entry is not an ordinary file, such as a symbolic link.
+- `--onto` already holds a file that the commit or the branch brings.
 - `--since <commit>` is given and a file that is merged by hand has changed since then. Name the commit of the last import there. Carry each change over, then add `--confirm <file>` for it.
 
 `check.mjs` lists relative references that lead nowhere and old paths that are left in code. On a fresh import it names the files that need a hand edit. It passes once they are made.
@@ -43,9 +44,24 @@ It checks that the carried branch changes the same paths with the same modes and
 
 ## Compare two builds
 
-[`record.mjs`](record.mjs) writes down what a build holds: the names and results of the tests, the compiled server files, the editor's files, the packages and the database fingerprint. It maps the new layout back to the old one. [`compare.mjs`](compare.mjs) lists each difference between two records and fails on any, unless a file of reasons explains it. Nothing explains a changed fingerprint.
+[`record.mjs`](record.mjs) writes down what a build holds. Every file of the release lands in one part:
+
+- `unit` and `browser`: the names of the tests, and the results of the unit tests.
+- `server`: the compiled files, by their old paths. A reference that leads out of Scenaria's folders is marked, so it cannot pass as the old text.
+- `entries`: the two entry files. The new layout must have both and no other.
+- `editor`: the editor's files, without the hashes in their names. Files that then share a name get a number that follows their content, so a file that loads the wrong one of them is a difference.
+- `packages`: each package by the folder that holds it, with its version and a hash of its files.
+- `manifest`: each field of the release's `package.json`.
+- `other`: every file that belongs nowhere else.
+- `migrations`: the database fingerprint.
+
+[`compare.mjs`](compare.mjs) lists each difference between two records and fails on any, unless a file of reasons explains it. Nothing explains a changed fingerprint. A record whose name ends in `.md` is a document that holds the same JSON.
 
 [The workflow](../../.github/workflows/scenaria-import.yml) shows each command. On every push to this branch it builds the old commit twice, builds the import with the smallest hand edits, packages that with pnpm's flat install, and compares.
+
+## List unmerged work
+
+`inventory.mjs <Scenaria clone>` prints names and counts. `--details` adds paths, so keep that output private. It stops when the clone has not fetched the newest branches. `ci-times.mjs` records how long the old checks take.
 
 ## Trial only
 

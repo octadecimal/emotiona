@@ -92,3 +92,49 @@ test('the live services keep the paths of the entry files, and other mentions mo
   assert.equal(rewrite('apps/hosted/a.service', line, at), 'node dist/node/apps/scenaria/worker/server.js dist/node/apps/scenaria/hosted/r2.js');
   assert.equal(rewrite('apps/hosted/a.md', 'node <ARCHIVED_OLD_RELEASE>/dist/node/apps/hosted/r2.js', at), 'node <ARCHIVED_OLD_RELEASE>/dist/node/apps/hosted/r2.js');
 });
+
+test('a symbolic link stops the import', t => {
+  const { source, run } = setUp(t);
+  const blob = execFileSync('git', ['hash-object', '-w', '--stdin'], { cwd: source.cwd, input: '../../libs/contracts/index.ts', encoding: 'utf8' }).trim();
+  source.git('update-index', '--add', '--cacheinfo', `120000,${blob},apps/api/link.ts`);
+  source.git('commit', '--quiet', '-m', 'feat: link');
+  const result = run('--commit', source.git('rev-parse', 'HEAD'), '--out', 'one');
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /apps\/api\/link\.ts/);
+});
+
+test("a branch's new file may not replace a file that is already here", t => {
+  const { source, target, run } = setUp(t);
+  target.commit({ 'docs/plans/existing.md': 'ours\n' }, 'docs: plan');
+  const branch = source.commit({ 'docs/plans/existing.md': 'theirs\n' }, 'docs: plan');
+  const result = run('--commit', source.first, '--branch', branch, '--out', 'one');
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /already holds:\s+docs\/plans\/existing\.md/);
+});
+
+test('a file of an unknown kind stops the import', t => {
+  const { source, run } = setUp(t);
+  const commit = source.commit({ 'apps/api/http.mts': "import '../../libs/contracts/index.ts';\n" }, 'feat: kind');
+  const result = run('--commit', commit, '--out', 'one');
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /apps\/api\/http\.mts/);
+});
+
+test('a path after a shell variable moves, and the check names one that a rule cannot move', t => {
+  const { source, target, run } = setUp(t);
+  const commit = source.commit({
+    'apps/hosted/dev/a.nft': '\n', 'tests/net.sh': 'cp "$repo_root/apps/hosted/dev/a.nft" "${root}/apps/hosted/dev/a.nft"\n',
+  }, 'test: net');
+  assert.equal(run('--commit', commit, '--out', 'one').status, 0);
+  assert.equal(target.git('show', 'one:apps/scenaria/tests/net.sh'), 'cp "$repo_root/hosted/dev/a.nft" "${root}/hosted/dev/a.nft"');
+  const check = out => spawnSync(process.execPath, [join(import.meta.dirname, 'check.mjs'), out], { cwd: target.cwd, encoding: 'utf8' });
+  assert.equal(check('one').status, 0, check('one').stdout);
+  const lines = ['const a = `libs/${dir}/index.ts`;', 'const b = `${root}/apps/api/http.ts`;', 'const c = `../libs/${dir}.ts`;', "const d = root + '/libs/contracts';"];
+  lines.forEach((line, index) => {
+    const bad = source.commit({ 'tests/paths.ts': `${line}\n` }, 'test: paths');
+    assert.equal(run('--commit', bad, '--out', `bad-${index}`).status, 0);
+    const result = check(`bad-${index}`);
+    assert.equal(result.status, 1, line);
+    assert.match(result.stdout, /paths\.ts/);
+  });
+});

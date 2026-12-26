@@ -14,7 +14,7 @@ concurrency:
 
 env:
   # The commit of octadecimal/scenaria to record.
-  SOURCE: 9df50801f5e3b1ee4a5a5999e4648e21c40fa292
+  SOURCE: 2d57895265dc728e9454e96762e962e64aec6fc3
 
 jobs:
   # The old side, built twice from nothing. Each job uses the old repository's own packaging.

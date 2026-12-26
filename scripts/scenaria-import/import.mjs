@@ -38,11 +38,13 @@ if (from) {
 function read(commit, known = []) {
   const entries = source('ls-tree', '-r', '-z', commit).toString().split('\0').filter(Boolean).map(line => {
     const [, mode, type, blob, path] = /^(\d+) (\w+) (\w+)\t([^]*)$/.exec(line);
-    if (type !== 'blob') throw new Error(`Unsupported ${type} at ${path}`);
+    if (type !== 'blob' || !/^100(644|755)$/.test(mode)) throw new Error(`Unsupported ${type} with mode ${mode} at ${path}`);
     return { mode, blob, path };
   });
   const unknown = entries.filter(entry => toNew(entry.path) === undefined);
   if (unknown.length) throw new Error(`No rule for:\n${unknown.map(entry => `  ${entry.path}`).join('\n')}`);
+  const strange = entries.filter(entry => toNew(entry.path) !== null && isText(entry.path) === undefined);
+  if (strange.length) throw new Error(`Say in map.mjs whether these hold text with paths:\n${strange.map(entry => `  ${entry.path}`).join('\n')}`);
   const files = new Set(entries.map(entry => entry.path));
   const folders = new Set(known);
   for (const file of files) for (let folder = posix.dirname(file); folder !== '.'; folder = posix.dirname(folder)) folders.add(folder);
@@ -71,8 +73,9 @@ function read(commit, known = []) {
 }
 
 const first = read(main);
+const second = branch && read(branch, first.folders);
 const present = new Set(here('ls-tree', '-r', '-z', '--name-only', base).toString().split('\0').filter(Boolean));
-const taken = [...first.files.keys()].filter(path => present.has(path));
+const taken = [...first.files.keys(), ...(second?.files.keys() ?? [])].filter(path => present.has(path));
 const extra = [...present].filter(path => /^(apps|libs|docs)\/scenaria\//.test(path));
 if (taken.length || extra.length) throw new Error(`${options.onto} already holds:\n${[...new Set([...taken, ...extra])].slice(0, 20).map(path => `  ${path}`).join('\n')}`);
 
@@ -94,7 +97,6 @@ function commit(mark, parent, sha, message, files, previous) {
 }
 const at = name => source('show', '-s', '--format=%s', name).toString().trim();
 commit(1, base, main, `feat(scenaria): move Scenaria into the workspace\n\nFiles from octadecimal/scenaria at commit\n${main}.\n`, first.files, new Map());
-const second = branch && read(branch, first.folders);
 if (second) commit(2, ':1', branch, `${at(branch)}\n\nFrom octadecimal/scenaria at commit\n${branch}.\n`, second.files, first.files);
 chunks.push('done\n');
 

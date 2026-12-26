@@ -50,7 +50,9 @@ const FOLDERS = [
 const folderToNew = path => { for (const [from, to] of FOLDERS) if (from.test(path)) return path.replace(from, (...m) => to.replace(/\$(\d)/g, (_, i) => m[i] ?? '')); };
 
 const TEXT = /\.(ts|tsx|mjs|js|json|css|html|svg|md|sh|py|yml|service|socket|conf|nft|webmanifest)$/;
-export const isText = path => TEXT.test(path);
+const AS_IS = /(\.(png|jpe?g|gif|webp|avif|woff2?|sqlite(-wal)?)|(^|\/)\.gitattributes)$|^tests\/fixtures\/.*\/[^/.]+$/;
+/** True for a file with paths to rewrite, false for one that is copied, `undefined` for an unknown kind. */
+export const isText = path => (TEXT.test(path) ? true : AS_IS.test(path) ? false : undefined);
 
 // The live service files and the server's receiver start or require these two compiled files.
 // Packaging keeps a small entry file at each path, so these mentions stay as they are.
@@ -93,14 +95,13 @@ export function rewrite(path, text, { files, folders }) {
   if (path.endsWith('.json')) return path === 'package.json' || path.startsWith('tsconfig') ? text : dist(text);
   if (/\.(service|socket|conf|nft|py)$/.test(path)) return dist(text);
   let next = text.replace(/(['"`])(\.\.?\/[^'"`\n$]*)\1/g, (_, quote, reference) => quote + relative(reference) + quote);
-  // Paths from the folder where the commands run. Only a shell script may have a variable in one.
-  const quoted = path.endsWith('.sh') ? /(['"])((?:\.\/)?(?:apps|libs|docs)\/[^'"\n ]*)\1/g : /(['"`])((?:\.\/)?(?:apps|libs|docs)\/[^'"`\n$ ]*)\1/g;
-  next = next.replace(quoted, (whole, quote, mention) => {
-    const clean = mention.replace(/^\.\//, '');
-    const moved = fromRoot(clean, files, folders);
-    if (moved === clean && !/^docs\/plans\//.test(clean)) return whole;
+  // Paths from the folder where the commands run. In a shell script, a variable may hold that folder.
+  const quoted = path.endsWith('.sh') ? /(['"])((?:\$\w+\/|\$\{\w+\}\/|\.\/)?)((?:apps|libs|docs)\/[^'"\n ]*)\1/g : /(['"`])((?:\.\/)?)((?:apps|libs|docs)\/[^'"`\n$ ]*)\1/g;
+  next = next.replace(quoted, (whole, quote, start, mention) => {
+    const moved = fromRoot(mention, files, folders);
+    if (moved === mention && !/^docs\/plans\//.test(mention)) return whole;
     const to = posix.relative(HOME, moved) || '.';
-    return quote + (mention.startsWith('./') && !to.startsWith('.') ? './' : '') + to + (moved.endsWith('/') ? '/' : '') + quote;
+    return quote + (start === './' && to.startsWith('.') ? '' : start) + to + (moved.endsWith('/') ? '/' : '') + quote;
   });
   return dist(next);
 }
@@ -132,7 +133,8 @@ export function compiledToOld(path, text) {
   const oldFolder = posix.dirname(toOld(path));
   return text.replace(/(['"`])(\.\.?\/[^'"`\n$]*)\1/g, (whole, quote, reference) => {
     const to = posix.normalize(posix.join(newFolder, reference));
-    if (toOld(to) === to) return whole;
+    // It leads out of Scenaria's folders, so it means something else than the same text did before.
+    if (toOld(to) === to) return `${quote}outside: ${to}${quote}`;
     const old = posix.relative(oldFolder, toOld(to));
     return quote + (old.startsWith('.') ? old : `./${old}`) + quote;
   });

@@ -37,7 +37,11 @@ for (const { path } of texts) {
   }
   if (path.endsWith('.md')) continue;
   text.split('\n').forEach((line, index) => {
-    if (/(^|[^\w/.@-])(?:apps|libs)\/(?!scenaria\b)[\w*{]/.test(line)) old.push(`${path}:${index + 1}: ${line.trim().slice(0, 140)}`);
+    // An old folder at the start of a path or after a variable. A path after `../` is checked above.
+    const named = /(?<![\w.@-]|dist\/node\/|\.\/)(?:apps|libs)\/(?!scenaria\b)[\w*{$]/.test(line);
+    // The start of a path that goes on with a variable must at least name a folder.
+    const computed = [...line.matchAll(/['"`](\.\.?\/[^'"`\s]*?)\$\{/g)].some(([, start]) => !folders.has(posix.normalize(posix.join(posix.dirname(path), start.replace(/[^/]*$/, ''))).replace(/\/$/, '')));
+    if (named || computed) old.push(`${path}:${index + 1}: ${line.trim().slice(0, 140)}`);
   });
 }
 console.log(`${imported.size} imported files, ${count} relative references, ${broken.length} broken`);

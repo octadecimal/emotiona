@@ -25,5 +25,5 @@ for (const path of new Set([...expected.keys(), ...actual.keys()])) {
 }
 console.log(`${expected.size} changed files, ${expected.size - byEye.length} compared, ${wrong.length} different, ${byEye.length} to read by eye`);
 for (const line of wrong) console.log(`  ${line}`);
-for (const path of byEye) console.log(`  read: git diff ${script}:${path} ${carried}:${path}`);
+for (const path of byEye) console.log(`  read: git diff ${script} ${carried} -- ${path}`);
 process.exitCode = wrong.length ? 1 : 0;
