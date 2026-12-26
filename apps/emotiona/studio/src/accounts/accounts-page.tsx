@@ -580,8 +580,13 @@ function RootAccounts({
           {confirm?.kind === "disable" && (
             <ConfirmDialog
               open
-              title={`Disable ${confirm.username}?`}
-              description={`${confirm.username} is signed out everywhere and cannot sign in until you enable the account.`}
+              title={<>Disable {confirm.username}?</>}
+              description={
+                <>
+                  {confirm.username} is signed out everywhere and cannot sign in
+                  until you enable the account.
+                </>
+              }
               confirmLabel="Disable account"
               backdropProps={{ "data-studio-dialog": "" }}
               dialogProps={{
