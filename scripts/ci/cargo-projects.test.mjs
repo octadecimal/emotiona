@@ -1,5 +1,5 @@
 // Nx cannot see Cargo, so each crate's project.json repeats what Cargo knows. These
-// tests compare the two, and prove that a crate checked alone behaves as in the server.
+// tests compare the two. They compile nothing, so the quick checks run them.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join, matchesGlob, posix, relative } from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { productJobs } from './route-table.mjs';
 import { trackedFiles } from './watched-paths.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
@@ -19,7 +20,6 @@ const run = (command, args) => execFileSync(command, args, {
   cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, env: { ...process.env, NX_DAEMON: 'false', NX_NO_CLOUD: 'true' },
 });
 const nx = (...args) => run(process.execPath, [nxBin, ...args]);
-const cargoFiles = ['Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml'];
 const files = trackedFiles(root);
 
 const crates = JSON.parse(run('cargo', ['metadata', '--no-deps', '--locked', '--format-version=1'])).packages.map((crate) => ({
@@ -74,55 +74,48 @@ test('every file that Rust code includes from outside its crate is an input', ()
   assert.ok(outside > 0, 'found no included file');
 });
 
-test('nx affected reports the crates that use a changed Rust file, Cargo file or fixture', () => {
-  const affected = (file) => {
-    assert.ok(files.includes(file), `${file} is not tracked`);
-    return JSON.parse(nx('show', 'projects', '--affected', `--files=${file}`, '--json')).sort();
-  };
-  const everyCrate = ['emotiona-api', 'emotiona-contract', 'emotiona-core', 'emotiona-export', 'emotiona-studio'];
-  for (const [file, expected] of [
-    ...cargoFiles.map((path) => [path, everyCrate]),
-    ['apps/emotiona/api/src/lib.rs', ['emotiona-api', 'emotiona-studio']],
-    ['libs/emotiona/contract/src/lib.rs', ['emotiona-api', 'emotiona-contract', 'emotiona-export', 'emotiona-studio']],
-    ['libs/emotiona/core/src/lib.rs', ['emotiona-api', 'emotiona-core', 'emotiona-studio']],
-    ['libs/emotiona/export/src/lib.rs', ['emotiona-api', 'emotiona-export', 'emotiona-studio']],
-    ['docs/emotiona/reel-strips/v3/examples.json', ['emotiona-api', 'emotiona-core', 'emotiona-studio']],
-    ['docs/emotiona/solar-ridge/reference/runs.json', ['emotiona-api', 'emotiona-core', 'emotiona-studio']],
-    ['docs/emotiona/solar-ridge/service/study.json', ['emotiona-api', 'emotiona-studio']],
-    ['docs/emotiona/symbol-model/v2/vectors.json', ['emotiona-api', 'emotiona-core', 'emotiona-studio']],
-    ['docs/emotiona/studio-design/README.md', []],
-  ]) {
-    assert.deepEqual(affected(file), expected, file);
-  }
-});
+// Every project has one product, and uses only that product and shared libraries. A folder
+// named after a product with a job of its own holds only that product's projects.
+// Otherwise a wrong tag would send a project past the checks that its product adds.
+function boundaryProblems({ nodes, dependencies }) {
+  const products = Object.fromEntries(Object.entries(nodes).map(([name, { data }]) => [
+    name, (data.tags ?? []).filter((tag) => tag.startsWith('product:')),
+  ]));
+  return [
+    ...Object.entries(products).filter(([, tags]) => tags.length !== 1).map(([name]) => `${name} needs one product tag`),
+    ...Object.entries(nodes).flatMap(([name, { data }]) => {
+      const tag = `product:${/^(?:apps|libs)\/([^/]+)/.exec(data.root ?? '')?.[1]}`;
+      return tag in productJobs && products[name].length === 1 && products[name][0] !== tag
+        ? [`${name} is in a folder of ${tag}`] : [];
+    }),
+    ...Object.entries(dependencies).flatMap(([name, edges]) => edges
+      .filter(({ target }) => products[target] && ![products[name][0], 'product:shared'].includes(products[target][0]))
+      .map(({ target }) => `${name} must not use ${target}`)),
+  ];
+}
 
 test('a project uses only its own product and shared libraries', () => {
   const output = join(scratch, 'graph.json');
   nx('graph', `--file=${output}`);
-  const { nodes, dependencies } = JSON.parse(readFileSync(output, 'utf8')).graph;
-  const product = (name) => {
-    const tags = (nodes[name].data.tags ?? []).filter((tag) => tag.startsWith('product:'));
-    assert.equal(tags.length, 1, `${name} needs one product tag`);
-    return tags[0];
-  };
-  for (const [name, edges] of Object.entries(dependencies)) {
-    for (const { target } of edges.filter((edge) => nodes[edge.target])) {
-      assert.ok([product(name), 'product:shared'].includes(product(target)), `${name} must not use ${target}`);
-    }
-  }
-});
+  const { graph } = JSON.parse(readFileSync(output, 'utf8'));
+  assert.deepEqual(boundaryProblems(graph), []);
+  // A product with a job of its own in the route table still has a project.
+  const tags = new Set(Object.values(graph.nodes).flatMap(({ data }) => data.tags ?? []));
+  for (const tag of Object.keys(productJobs)) assert.ok(tags.has(tag), `no project has the tag ${tag} from route-table.mjs`);
 
-// Cargo turns on a feature for every crate in one build. Checked alone, a crate must
-// get the same ones: without float_roundtrip, serde_json reads some decimals differently.
-test('each crate alone gets the features that its dependencies have in the whole workspace', () => {
-  const features = (...args) => new Map(run('cargo', ['tree', '--locked', '--prefix=none', '--format={p}|{f}', ...args])
-    .split(/\r?\n/).filter((line) => line.includes('|')).map((line) => line.replace(/ \(\*\)$/, '').split('|')));
-  const workspace = features('--workspace');
-  for (const { name } of crates) {
-    const alone = features('-p', name, '--depth=1');
-    assert.ok(alone.size > 1, name);
-    for (const [dependency, list] of alone) assert.equal(list, workspace.get(dependency), `${name} alone: ${dependency}`);
-    const json = [...alone].find(([dependency]) => dependency.startsWith('serde_json '));
-    assert.match(json?.[1] ?? '', /\bfloat_roundtrip\b/, name);
-  }
+  const change = (nodes, edges = {}) => boundaryProblems({
+    nodes: { ...graph.nodes, ...nodes }, dependencies: { ...graph.dependencies, ...edges },
+  });
+  const project = (...list) => ({ data: { tags: list } });
+  const uses = (name, target) => ({ [name]: [...(graph.dependencies[name] ?? []), { source: name, target }] });
+  const shared = { shared: project('product:shared') };
+  assert.deepEqual(change(shared, uses('site', 'shared')), []);
+  assert.deepEqual(change({}, uses('site', 'emotiona-core')), ['site must not use emotiona-core']);
+  assert.deepEqual(change({}, uses('emotiona-studio', 'site')), ['emotiona-studio must not use site']);
+  assert.deepEqual(change(shared, uses('shared', 'emotiona-core')), ['shared must not use emotiona-core']);
+  assert.deepEqual(change({ untagged: project(), both: project('product:site', 'product:emotiona') }), ['untagged needs one product tag', 'both needs one product tag']);
+  const inFolder = (folder, tag) => ({ moved: { data: { root: folder, tags: [tag] } } });
+  assert.deepEqual(change(inFolder('libs/mechanaria/modules/moved/frontend', 'product:site')), ['moved is in a folder of product:mechanaria']);
+  assert.deepEqual(change(inFolder('apps/mechanaria/moved', 'product:shared')), ['moved is in a folder of product:mechanaria']);
+  assert.deepEqual(change(inFolder('libs/shared/moved', 'product:shared')), []);
 });

@@ -3,7 +3,7 @@
   "name": "mechanaria-reel-set-frontend",
   "tags": ["product:mechanaria", "type:group", "side:frontend"],
   "namedInputs": {
-    "library": ["{projectRoot}/**/*"]
+    "library": ["{projectRoot}/**/*", "{workspaceRoot}/tsconfig.base.json"]
   },
   "targets": {
     "format": {

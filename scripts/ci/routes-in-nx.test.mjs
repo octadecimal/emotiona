@@ -1,0 +1,250 @@
+// Runs the real Nx over changes in a temporary copy of the workspace, and checks the
+// route of each one. route.test.mjs covers the rest of route.mjs without Nx.
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { availableParallelism, tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { after, describe, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { libraryAt } from '../../libs/mechanaria/tools/src/libraries.ts';
+import { libraryFiles } from '../../libs/mechanaria/tools/src/library-files.ts';
+import { checkJobs } from './check.mjs';
+import { decideRoute, nxIn } from './route.mjs';
+import { jobNames } from './route-table.mjs';
+
+const root = fileURLToPath(new URL('../../', import.meta.url));
+const scratch = mkdtempSync(join(tmpdir(), 'ci-routes-in-nx-'));
+after(() => rmSync(scratch, { recursive: true, force: true }));
+const workspace = join(scratch, 'workspace');
+const gitEnv = {
+  ...process.env,
+  GIT_AUTHOR_NAME: 'Test', GIT_AUTHOR_EMAIL: 'test@example.com', GIT_COMMITTER_NAME: 'Test', GIT_COMMITTER_EMAIL: 'test@example.com',
+};
+const git = (cwd, ...args) => execFileSync('git', ['-c', 'core.autocrlf=false', '-c', 'core.longpaths=true', ...args], {
+  cwd, encoding: 'utf8', env: gitEnv, maxBuffer: 64 * 1024 * 1024,
+}).trim();
+
+// The working tree, so that a local edit is tested before it is committed.
+for (const path of git(root, 'ls-files', '-z', '--cached', '--others', '--exclude-standard').split('\0')) {
+  if (path && existsSync(join(root, path))) cpSync(join(root, path), join(workspace, path));
+}
+git(workspace, 'init', '-q', '-b', 'main');
+git(workspace, 'add', '-A');
+git(workspace, 'commit', '-qm', 'base');
+const base = git(workspace, 'rev-parse', 'HEAD');
+
+let projects;
+let copies = 0;
+// Decides the route for one change, in a checkout of its own.
+// changes maps a path to its new content, or to a function of the old content.
+async function routeFor({ changes, event = 'pull_request', reshapes = false, unknownBase = false }) {
+  const cwd = join(scratch, `case-${++copies}`);
+  git(workspace, 'worktree', 'add', '-q', '--detach', cwd, base);
+  symlinkSync(join(root, 'node_modules'), join(cwd, 'node_modules'), 'junction');
+  for (const [path, change] of Object.entries(changes)) {
+    const file = join(cwd, path);
+    const old = existsSync(file) ? readFileSync(file, 'utf8') : undefined;
+    if (typeof change === 'function') assert.notEqual(old, undefined, `${path} has to exist`);
+    const content = typeof change === 'function' ? change(old) : change;
+    assert.notEqual(content, old, `${path} has to change`);
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, content);
+  }
+  git(cwd, 'add', '-A', '--', ...Object.keys(changes).filter((path) => !path.includes('/node_modules/')));
+  const tree = git(cwd, 'write-tree');
+  const head = git(cwd, 'commit-tree', tree, '-p', base, '-m', 'change');
+  const sha = event === 'push' ? head : git(cwd, 'commit-tree', tree, '-p', base, '-p', head, '-m', 'merge');
+  git(cwd, 'checkout', '-q', '--detach', sha);
+
+  const nx = nxIn(cwd);
+  // Only a change to the projects themselves needs a new list of them.
+  const list = reshapes ? nx.projects : () => (projects ??= nx.projects());
+  const decision = await decideRoute(cwd, {
+    GITHUB_EVENT_NAME: event, GITHUB_SHA: sha, PR_HEAD_SHA: head, BASE_SHA: unknownBase ? 'f'.repeat(40) : base,
+  }, { ...nx, projects: list });
+  // The required check accepts the route once its jobs pass.
+  checkJobs({
+    hygiene: { result: 'success', outputs: { route: JSON.stringify(decision.route) } },
+    ...Object.fromEntries(jobNames.map((job) => [job, { result: decision.route.jobs[job] ? 'success' : 'skipped' }])),
+  }, { eventName: event, versionState: decision.change.version });
+  return decision;
+}
+
+const edit = (text) => `${text}\n`;
+// Changes the recorded content of one package, as an update of it does.
+const updatePackage = (name) => (lockfile) => {
+  const entry = new RegExp(`^(  '?${name}@[^:('\n]+'?:\r?\n    resolution: \\{integrity: sha512-)(.)`, 'gm');
+  assert.equal(lockfile.match(entry)?.length, 1, `expected one version of ${name} in pnpm-lock.yaml`);
+  return lockfile.replace(entry, (_, start, first) => start + (first === 'A' ? 'B' : 'A'));
+};
+// A library as Mechanaria's command makes it, with what an install adds to the lockfile.
+// ownPackage is a package that no other project uses.
+function newLibrary(folder, ownPackage) {
+  const files = Object.fromEntries(Object.entries(libraryFiles(libraryAt(folder))).map(([path, content]) => [`${folder}/${path}`, content]));
+  const manifest = JSON.parse(files[`${folder}/package.json`]);
+  if (ownPackage) {
+    manifest.dependencies[ownPackage] = '1.0.0';
+    // Nx looks up the installed package, as it is in the hygiene job. Git leaves it out.
+    files[`${folder}/node_modules/${ownPackage}/package.json`] = JSON.stringify({ name: ownPackage, version: '1.0.0' });
+  }
+  return {
+    ...files,
+    [`${folder}/package.json`]: JSON.stringify(manifest),
+    'pnpm-lock.yaml': (text) => {
+      const lockfile = text.replaceAll('\r\n', '\n');
+      const [, game] = /^  libs\/mechanaria\/games\/pocket-lines:\n    dependencies:\n((?: {4}.*\n)+)/m.exec(lockfile);
+      const own = ownPackage ? `      ${ownPackage}:\n        specifier: 1.0.0\n        version: 1.0.0\n` : '';
+      const added = { importers: `  ${folder}:\n    dependencies:\n${own}${game.replaceAll('link:../../', 'link:../../../')}\n` };
+      if (ownPackage) {
+        added.packages = `  ${ownPackage}@1.0.0:\n    resolution: {integrity: sha512-${'A'.repeat(86)}==}\n\n`;
+        added.snapshots = `  ${ownPackage}@1.0.0: {}\n\n`;
+      }
+      // The first of the file's two documents is about pnpm itself.
+      const start = lockfile.lastIndexOf('\n---\n');
+      return lockfile.slice(0, start) + lockfile.slice(start).replace(/^(\w+):\n\n/gm, (heading, name) => heading + (added[name] ?? ''));
+    },
+  };
+}
+const project = (name, ...tags) => ({ [`apps/${name}/project.json`]: JSON.stringify({ name, tags }) });
+
+const site = ['site'];
+const mechanaria = ['mechanaria'];
+const studio = ['workspace', 'browser_api', 'browser', 'release_studio_preview'];
+const rust = ['workspace', 'browser_api', 'browser', 'release'];
+const everything = ['site', 'mechanaria', ...rust, 'deploy_checks'];
+const studioSource = 'apps/emotiona/studio/src/main.tsx';
+const consumerSource = 'libs/emotiona/consumer/src/index.ts';
+
+// Every Mechanaria project uses the core, except the tools.
+const mechanariaProjects = git(root, 'ls-files', 'apps/mechanaria/**/project.json', 'libs/mechanaria/**/project.json').trim().split('\n')
+  .map((file) => JSON.parse(readFileSync(join(root, file), 'utf8')).name);
+const usingMechanariaCore = mechanariaProjects.filter((name) => name !== 'mechanaria-tools');
+
+// runs lists the jobs, and checks the projects of a job. Every case here runs in parallel.
+const cases = {
+  // One or more for each row of the table in docs/plans/slotbench-monorepo.md.
+  documents: { changes: { 'README.md': edit, 'apps/emotiona/studio/README.md': '# Studio\n', 'docs/plans.md': edit }, runs: [] },
+  'the site': { changes: { 'apps/site/src/index.ts': edit }, runs: site },
+  'a package only the site uses': {
+    changes: { 'apps/site/package.json': edit, 'pnpm-lock.yaml': updatePackage('@cloudflare/vite-plugin') }, runs: site,
+  },
+  Studio: { changes: { [studioSource]: edit }, runs: studio, checks: { workspace: 'emotiona-studio' }, rust: false },
+  'a package only Studio uses': {
+    changes: { 'pnpm-lock.yaml': updatePackage('react') }, runs: studio, checks: { workspace: 'emotiona-studio' }, rust: false,
+  },
+  'the consumer SDK': {
+    changes: { [consumerSource]: edit }, runs: studio, checks: { workspace: 'emotiona-consumer,emotiona-studio' }, rust: false,
+  },
+  'a crate': {
+    changes: { 'libs/emotiona/core/src/lib.rs': edit },
+    runs: rust, checks: { workspace: 'emotiona-api,emotiona-core,emotiona-studio' }, rust: true,
+  },
+  'a Cargo file': { changes: { 'Cargo.lock': edit }, runs: rust, rust: true },
+  'a shared fixture': {
+    changes: { 'docs/emotiona/reel-strips/v3/examples.json': edit },
+    runs: rust, checks: { workspace: 'emotiona-api,emotiona-core,emotiona-studio' }, rust: true,
+  },
+  // A crate with a workspace of its own, which the browser tests and the release leave out.
+  'the chat worker': {
+    changes: { 'apps/emotiona/chat-worker/src/main.rs': edit }, runs: ['workspace'], checks: { workspace: 'emotiona-chat-worker' }, rust: true,
+  },
+  'the chat scripts': { changes: { 'scripts/chat/send.ts': edit }, runs: ['workspace'], checks: { workspace: 'chat-scripts' }, rust: false },
+  'a Mechanaria library': {
+    changes: { 'libs/mechanaria/engine/core/src/contract/index.ts': edit },
+    runs: mechanaria, checks: { mechanaria: usingMechanariaCore.join() },
+  },
+  "Mechanaria's tools": {
+    changes: { 'libs/mechanaria/tools/src/eslint.ts': edit },
+    runs: mechanaria, checks: { mechanaria: mechanariaProjects.join() },
+  },
+  'a new Mechanaria library with a package of its own': {
+    changes: newLibrary('libs/mechanaria/modules/made-by-a-test/frontend', 'only-this-library-uses-it'),
+    reshapes: true, runs: mechanaria, checks: { mechanaria: 'mechanaria-made-by-a-test-frontend' },
+  },
+  // Nx compares the packages in the lockfile. An entry without a new one says nothing to it.
+  'a new Mechanaria library without a new package': { changes: newLibrary('libs/mechanaria/modules/made-by-a-test/frontend'), reshapes: true, runs: everything },
+  'deploy scripts': { changes: { 'deploy/ci/deploy.sh': edit }, runs: ['deploy_checks'] },
+  'release scripts': { changes: { 'scripts/release/build.sh': edit }, runs: ['release'] },
+  'a workflow': { changes: { '.github/workflows/promote.yml': edit }, runs: everything },
+  'a CI script': { changes: { 'scripts/ci/check.mjs': edit }, runs: everything },
+  'nx.json': { changes: { 'nx.json': edit }, runs: everything },
+  'the root package.json': { changes: { 'package.json': edit }, runs: everything },
+  'pnpm-workspace.yaml': { changes: { 'pnpm-workspace.yaml': edit }, runs: everything },
+  '.nvmrc': { changes: { '.nvmrc': edit }, runs: everything },
+  'a path no row covers': { changes: { 'new-area/file.txt': 'new\n', [studioSource]: edit }, runs: everything },
+  'a lockfile change that affects no project': { changes: { 'pnpm-lock.yaml': updatePackage('jose') }, runs: everything },
+
+  // Several rows run all of their jobs.
+  'the site and a document of Studio': { changes: { 'apps/site/src/index.ts': edit, 'apps/emotiona/studio/README.md': '# Studio\n' }, runs: site },
+  'the site, Studio and deploy scripts': {
+    changes: { 'apps/site/src/index.ts': edit, [studioSource]: edit, 'deploy/ci/deploy.sh': edit }, runs: ['site', ...studio, 'deploy_checks'],
+  },
+  'Studio and release scripts': { changes: { [studioSource]: edit, 'scripts/release/build.sh': edit }, runs: rust, rust: false },
+  'a package every product uses': { changes: { 'pnpm-lock.yaml': updatePackage('typescript') }, runs: ['site', 'mechanaria', ...studio] },
+
+  // A tag without a job of its own never leaves a project unchecked.
+  'projects without a job of their own': {
+    changes: {
+      ...project('new-game', 'product:new-game'), ...project('shared', 'product:shared'),
+      ...project('untagged'), ...project('two-products', 'product:emotiona', 'product:site'),
+    },
+    reshapes: true, runs: ['other_projects'], checks: { other_projects: 'new-game,shared,two-products,untagged' },
+  },
+  'a shared library that the site uses': {
+    changes: {
+      ...project('shared', 'product:shared'),
+      'apps/site/project.json': (text) => JSON.stringify({ ...JSON.parse(text), implicitDependencies: ['shared'] }),
+    },
+    reshapes: true, runs: ['site', 'other_projects'], checks: { other_projects: 'shared' },
+  },
+  // Nx cannot read the projects, so the jobs select theirs by tag.
+  'a broken project': {
+    changes: { 'apps/site/project.json': '{' },
+    reshapes: true, runs: [...everything, 'other_projects'],
+    checks: {
+      workspace: 'tag:product:emotiona', site: 'tag:product:site', mechanaria: 'tag:product:mechanaria',
+      other_projects: '*,!tag:product:emotiona,!tag:product:site,!tag:product:mechanaria',
+    },
+  },
+
+  // A push that counts runs all of Emotiona and builds the release, whatever Nx says.
+  'a push of Studio': {
+    event: 'push', changes: { [studioSource]: edit }, version: 'counted', runs: [...rust, 'deploy_checks'], rust: true,
+  },
+  'a push of Studio and the site': {
+    event: 'push', changes: { [studioSource]: edit, 'apps/site/src/index.ts': edit }, version: 'counted', runs: ['site', ...rust, 'deploy_checks'], rust: true,
+  },
+  // Any other push runs what changed, and builds no release.
+  'a push of Mechanaria': {
+    event: 'push', changes: { 'libs/mechanaria/engine/core/src/contract/index.ts': edit }, version: 'uncounted', runs: mechanaria,
+  },
+  'a push of the site': { event: 'push', changes: { 'apps/site/src/index.ts': edit }, version: 'uncounted', runs: site },
+  'a push of Studio tests': {
+    event: 'push', changes: { 'apps/emotiona/studio/src/new.test.ts': 'test\n' }, version: 'uncounted', runs: ['workspace', 'browser_api', 'browser'],
+  },
+  'a push of release scripts': { event: 'push', changes: { 'scripts/release/build.sh': edit }, version: 'uncounted', runs: [] },
+  'a push of a CI script': {
+    event: 'push', changes: { 'scripts/ci/check.mjs': edit }, version: 'uncounted', runs: everything.filter((job) => job !== 'release'), rust: true,
+  },
+  'a push with an unknown base': {
+    event: 'push', unknownBase: true, changes: { 'README.md': edit }, version: 'uncounted', runs: everything.filter((job) => job !== 'release'), rust: true,
+  },
+};
+
+const sorted = (list) => list.split(',').sort().join();
+describe('the route of a change to', { concurrency: Math.min(8, availableParallelism()) }, () => {
+  for (const [name, { runs, checks = {}, version, rust: checksRust, ...change }] of Object.entries(cases)) {
+    test(name, async () => {
+      const { change: { version: state }, route } = await routeFor(change);
+      assert.deepEqual(jobNames.filter((job) => route.jobs[job]).sort(), [...runs].sort());
+      for (const [job, names] of Object.entries(checks)) assert.equal(sorted(route.projects[job]), sorted(names), job);
+      if (checksRust !== undefined) assert.equal(route.rust, checksRust, 'Rust checks');
+      if (version) assert.equal(state, version);
+      if (state === 'counted') {
+        for (const job of ['workspace', 'browser_api', 'browser']) assert.ok(route.jobs[job], `a change with a version runs ${job}`);
+        assert.ok(route.jobs.release || route.jobs.release_studio_preview, 'a change with a version builds or rehearses a release');
+      }
+    });
+  }
+});
