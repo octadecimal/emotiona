@@ -9,13 +9,13 @@ import { createPresses, type PressArea } from "./presses.ts";
 /** An input for tests, which hears only what the test does. */
 export interface StandInInput extends RunningSystem<Input> {
   /** Every element that can be pressed, as it is now. */
-  buttons(): readonly PressArea[];
+  readonly buttons: () => readonly PressArea[];
   /** Starts a press on an element. */
-  hold(element: ReferenceTarget): void;
+  readonly hold: (element: ReferenceTarget) => void;
   /** Ends it. It does not count when it slid off. */
-  release(counts: boolean): void;
-  press(element: ReferenceTarget): void;
-  pressSpace(): void;
+  readonly release: (counts: boolean) => void;
+  readonly press: (element: ReferenceTarget) => void;
+  readonly pressSpace: () => void;
 }
 
 export function createStandInInput(): StandInInput {

@@ -15,12 +15,13 @@ const margin = 12;
 
 export const label = defineModule(descriptor, (context, descriptor) => {
   const { model, references, settings } = context;
-  const { element } = context.system(stage);
+  const onStage = context.system(stage);
   const field = settings["shows"] as string;
   const format = settings["format"];
 
-  const word = element(references["word"])?.attachText(wordLook);
-  const plate = format === "none" ? undefined : element(references["value"]);
+  const word = onStage.element(references["word"])?.attachText(wordLook);
+  const plate =
+    format === "none" ? undefined : onStage.element(references["value"]);
   const value = plate?.attachText({
     ...valueLook,
     within: {
@@ -38,7 +39,7 @@ export const label = defineModule(descriptor, (context, descriptor) => {
       const currency = model.read("session.currency") as string;
       return formatMoney(shown as string, { currency, language });
     }
-    return String(shown);
+    return typeof shown === "string" ? shown : JSON.stringify(shown);
   };
   const draw = () => {
     const language = model.read("session.language") as string;

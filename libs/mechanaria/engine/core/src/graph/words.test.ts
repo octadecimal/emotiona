@@ -11,8 +11,8 @@ it("finds words in the session's language, and reports each missing one once", (
   let read = (): void => {};
   const sign = defineModule(
     { name: "test-sign-frontend", version: "0.1.0", title: "S", about: "S" },
-    ({ word }, descriptor) => {
-      read = () => void words.push(word("win"), word("lose"));
+    (context, descriptor) => {
+      read = () => void words.push(context.word("win"), context.word("lose"));
       // A module may need a word as soon as it is made.
       read();
       return createRunning(descriptor, () => ({ triggers: {} }));

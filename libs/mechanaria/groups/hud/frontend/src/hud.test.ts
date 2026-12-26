@@ -128,7 +128,9 @@ function open(betLevels = session.rules.betLevels) {
   const clock = createStandInClock();
   const input = createStandInInput();
   const elements = scenes.table.elements.flatMap(({ id, children }) =>
-    [id, ...children.map((child) => child.id)].map((name) => [name, box]),
+    [id, ...children.map((child) => child.id)].map(
+      (name): [string, typeof box] => [name, box],
+    ),
   );
   const stage = createStandInStage(clock.system, {
     table: { elements: Object.fromEntries(elements) },

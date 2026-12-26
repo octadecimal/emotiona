@@ -151,7 +151,8 @@ function runGraph(
   const languageNow = () => {
     if (language) return language() ?? "";
     const field = "session.language";
-    return own(model.fields, field) ? String(model.reader.read(field)) : "";
+    const spoken = own(model.fields, field) && model.reader.read(field);
+    return typeof spoken === "string" ? spoken : "";
   };
   const missing = new Set<string>();
   const word = (key: string) => {
