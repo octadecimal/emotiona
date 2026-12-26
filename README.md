@@ -1,28 +1,34 @@
-<h1 align="center">
-  <img src="docs/emotiona/brand/wordmark.svg" alt="Emotiona" width="280">
-</h1>
+# Slotbench
 
-<p align="center">A studio for exploring slot math.</p>
+Slotbench is a family of products for slot games. This repository holds:
 
-This repository also holds the [Slotbench landing page](apps/site/README.md).
+| Product | What it is | Where |
+| --- | --- | --- |
+| [Emotiona](#emotiona) | A studio for exploring slot math. | [`apps/emotiona`](apps/emotiona), [`libs/emotiona`](libs/emotiona) |
+| [Slotbench landing page](#slotbench-landing-page) | One page with an early-access signup. | [`apps/site`](apps/site) |
 
-## License
+Mechanaria, a slot game engine, is in development under its
+[plan](docs/plans/mechanaria-engine.md). Scenaria lives in
+[its own repository](https://github.com/octadecimal/scenaria) for now.
 
-Copyright © 2026 Dylan Heyes. The code in this repository is licensed under the
-PolyForm Noncommercial License 1.0.0. See [LICENSE](LICENSE). The product names,
-logos and brand artwork are reserved. See [NOTICE.md](NOTICE.md). Third-party
-dependencies retain their own licenses. Commercial licensing is available
-separately. For inquiries, contact the project maintainer through
-[GitHub repository issues](https://github.com/octadecimal/slotbench/issues).
+Contributors and agents start with the [contributor instructions](AGENTS.md).
 
-## Quick start
+## Setup
 
 ### Prerequisites
 
-Install Node.js 24.19.0 (see `.nvmrc`) and [rustup](https://rustup.rs/). On Windows
-with the default MSVC Rust toolchain, install Visual Studio Build Tools with the
-Desktop development with C++ workload and a Windows SDK. The first Cargo command
-selects the toolchain, rustfmt, and Clippy from `rust-toolchain.toml`.
+Clone the repository and work from its root:
+
+```sh
+git clone https://github.com/octadecimal/slotbench.git
+cd slotbench
+```
+
+Install Node.js 24.19.0 (see `.nvmrc`). Emotiona also needs
+[rustup](https://rustup.rs/). On Windows with the default MSVC Rust toolchain,
+install Visual Studio Build Tools with the Desktop development with C++ workload
+and a Windows SDK. The first Cargo command selects the toolchain, rustfmt, and
+Clippy from `rust-toolchain.toml`.
 
 ```sh
 npm install --global corepack@0.35.0
@@ -75,6 +81,12 @@ Cargo configuration files are present. Set `EMOTIONA_E2E_BIN_CACHE_DIR` to
 override the cache directory, or disable reuse for a run with
 `EMOTIONA_E2E_BIN_CACHE=false` or `--no-bin-cache`.
 
+## Emotiona
+
+<img src="docs/emotiona/brand/wordmark.svg" alt="Emotiona" width="280">
+
+A studio for exploring slot math.
+
 ### Run Studio
 
 Studio needs a signed-in account, and accounts live in a data directory. Create
@@ -93,6 +105,9 @@ the same `EMOTIONA_DATA_DIR`.
 ```sh
 cargo run --locked --release -p emotiona-api
 ```
+
+To chat with the owner's subscription as the root account, start the service with
+the [chat worker](apps/emotiona/chat-worker/README.md) instead.
 
 Once the service is listening, start Studio in the second.
 
@@ -159,3 +174,31 @@ step through a retained round in **Round replay**. Choose Verified or Developmen
 when eligible, then select **Verify and download**. The optional reports can be
 omitted. The [consumer example](libs/emotiona/export/README.md) reopens the
 downloaded archive.
+
+## Slotbench landing page
+
+The page for https://slotbench.com. Its [README](apps/site/README.md) covers
+running, checking and deploying it.
+
+## Existing clones
+
+For a clone made before this repository was renamed and reorganized:
+
+1. Run `git remote set-url origin https://github.com/octadecimal/slotbench.git`.
+   Linked worktrees share the setting. Old links redirect.
+2. Bring a branch from before the move up to date with `git merge origin/main`,
+   which follows renamed files. Then check for new files left in an old folder.
+3. After pulling the move, run `corepack pnpm install`. Then delete what is left
+   of `apps/studio`, `crates` and `packages`. Only ignored files, such as
+   `node_modules` and `dist`, should remain there.
+4. Use one clone per product. Folder names are free to choose.
+5. Remove a leftover remote branch only after checking that its work has merged.
+
+## License
+
+Copyright © 2026 Dylan Heyes. The code in this repository is licensed under the
+PolyForm Noncommercial License 1.0.0. See [LICENSE](LICENSE). The product names,
+logos and brand artwork are reserved. See [NOTICE.md](NOTICE.md). Third-party
+dependencies retain their own licenses. Commercial licensing is available
+separately. For inquiries, contact the project maintainer through
+[GitHub repository issues](https://github.com/octadecimal/slotbench/issues).

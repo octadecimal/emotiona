@@ -1,20 +1,25 @@
-//! The chat routes: which source an account has, and one message to it. The
-//! server stores no conversation and never edits a game.
+//! The chat routes: which source an account has, one message to it, and how a
+//! member connects OpenRouter. The server stores no conversation and never edits
+//! a game.
 //!
 //! A message answers with the contract's `ChatResponse` under every status, so
 //! Studio reads the body. The status is for logs and proxies, and is never 502
 //! or 504, whose bodies a proxy may replace.
 
+mod connect;
+mod keys;
 mod limits;
+mod openrouter;
 mod outbound;
 mod recorded;
 mod source;
+mod worker;
 
 #[cfg(test)]
 mod tests;
 
 use crate::{
-    Role,
+    Auth, Role,
     auth::{CurrentAccount, admin},
 };
 use axum::{
@@ -28,19 +33,26 @@ use axum::{
     response::{IntoResponse, Response},
     routing::get,
 };
+use connect::Connect;
 use emotiona_contract::chat::{
     ChatError, ChatResponse, ChatState, REPLY_BYTES, REQUEST_BYTES, RequestedSource,
     Source as Kind, Version, read_request,
 };
+pub use keys::KeySecret;
+pub(crate) use keys::{delete as delete_key, migrate as migrate_keys};
 use limits::{Limits, MESSAGE_TIME};
+use openrouter::OpenRouter;
 use source::{Failure, Source};
-use std::{error::Error as _, sync::Arc, thread};
+use std::{error::Error as _, sync::Arc, thread, time::Duration};
 use tokio::{
     sync::watch,
     time::{Instant, timeout_at},
 };
+pub use worker::WorkerAccess;
 
 const PATH: &str = "/api/studio/chat";
+/// How long anything the service sends to has to accept the connection.
+const CONNECT_TIME: Duration = Duration::from_millis(2500);
 
 /// How the chat is assembled.
 #[derive(Clone, Debug, Default)]
@@ -50,6 +62,14 @@ pub struct ChatConfig {
     pub open_to_members: bool,
     /// Answers from recorded replies. For tests and local previews.
     pub recorded: bool,
+    /// What members' OpenRouter keys are encrypted with. Without it no account
+    /// can be connected, and everything else works.
+    pub key_secret: Option<KeySecret>,
+    /// The origin to use in place of OpenRouter's, for tests and local previews.
+    pub openrouter_stand_in: Option<String>,
+    /// The owner's subscription worker, for the root account only. Recorded
+    /// replies leave it out.
+    pub worker: Option<WorkerAccess>,
     /// How the running service ends waiting messages.
     pub(crate) stop: Stop,
     /// Stand-in sources for this crate's tests.
@@ -85,20 +105,33 @@ struct Chat {
     sources: Vec<Arc<dyn Source>>,
     limits: Limits,
     stop: Stop,
+    connect: Connect,
 }
 
 impl Chat {
-    fn new(config: ChatConfig) -> Self {
+    fn new(config: ChatConfig, auth: Auth) -> Self {
+        let openrouter = config.key_secret.and_then(|secret| {
+            OpenRouter::new(auth.clone(), secret, config.openrouter_stand_in)
+                .inspect_err(|error| eprintln!("chat: connecting OpenRouter is off: {error}"))
+                .ok()
+                .map(Arc::new)
+        });
         let mut sources: Vec<Arc<dyn Source>> = Vec::new();
         #[cfg(test)]
         sources.extend(config.sources);
         if config.recorded {
             sources.push(Arc::new(recorded::RecordedSource::new()));
+        } else if let Some(access) = config.worker {
+            match worker::WorkerSource::new(access) {
+                Ok(source) => sources.push(Arc::new(source)),
+                Err(error) => eprintln!("chat: the subscription worker is off: {error}"),
+            }
         }
         Self {
             open_to_members: config.open_to_members,
             sources,
             limits: Limits::default(),
+            connect: Connect::new(auth, openrouter),
             stop: config.stop,
         }
     }
@@ -230,13 +263,17 @@ impl Drop for Record {
     }
 }
 
-pub(crate) fn routes<S: Clone + Send + Sync + 'static>(config: ChatConfig) -> Router<S> {
+pub(crate) fn routes<S: Clone + Send + Sync + 'static>(
+    config: ChatConfig,
+    auth: Auth,
+) -> Router<S> {
     Router::new()
         .route(
             PATH,
             get(state).post(send).fallback(admin::get_or_post_only),
         )
-        .route_layer(Extension(Arc::new(Chat::new(config))))
+        .merge(connect::routes())
+        .route_layer(Extension(Arc::new(Chat::new(config, auth))))
 }
 
 async fn state(

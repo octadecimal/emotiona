@@ -12,17 +12,20 @@ The service logs one line to stderr when it is ready. It names the address, rele
 
 ## Environment
 
-Only `EMOTIONA_DATA_DIR` is required. An invalid or missing value stops the service at start with an `invalid EMOTIONA_...` error.
+Only `EMOTIONA_DATA_DIR` is required. An invalid or missing value stops the service at start with an `invalid EMOTIONA_...` error, except where the table says otherwise. The chat's settings for tests and local previews are in its [guide](../../../scripts/chat/README.md).
 
 | Variable | Default | Rules |
 | --- | --- | --- |
 | `EMOTIONA_DATA_DIR` | none, required | An existing directory that does not contain, and is not inside, `EMOTIONA_STATIC_DIR`. The service keeps its SQLite database, `accounts.sqlite3`, there and creates the file on first use (mode 0600 on Unix). The account commands need it too. |
 | `EMOTIONA_ADDR` | `127.0.0.1:8080` | A socket address such as `0.0.0.0:8080` or `[::1]:8081`. |
-| `EMOTIONA_STATIC_DIR` | unset | A built Studio: a directory that holds `index.html`, `sign-in.html` and `.vite/manifest.json` (Vite's `build.manifest`) with a `sign-in.html` entry. Unset serves the API only. |
+| `EMOTIONA_STATIC_DIR` | unset | A built Studio: a directory that holds `index.html`, the public pages `sign-in.html`, `verify.html` and `connect.html`, and `.vite/manifest.json` (Vite's `build.manifest`) with an entry for each public page. Unset serves the API only. |
 | `EMOTIONA_RELEASE` | `dev` | Any non-empty UTF-8 text. It is reported by the health endpoint. |
 | `EMOTIONA_MAX_RUNS` | one less than the CPU count, at least 1 | A positive integer. |
 | `EMOTIONA_DRAIN_SECONDS` | `10` | A positive integer. |
 | `EMOTIONA_GENERATION_DRIVER` | unset | Set to `seed-stub-v1` on a loopback listener to allow synthetic jobs in a test installation. |
+| `EMOTIONA_KEY_ENCRYPTION_SECRET` | unset | 64 lowercase hex digits, which encrypt the members' [OpenRouter keys](#openrouter-keys). Without it, or with an invalid value, connecting OpenRouter is off and everything else works. The log says when the value is invalid, and never shows it. |
+| `EMOTIONA_CHAT_WORKER_URL` | unset | The address of the owner's [chat worker](../chat-worker/README.md), such as `http://127.0.0.1:43190`. |
+| `EMOTIONA_CHAT_WORKER_SECRET` | unset | The worker's secret. The subscription is off unless both are set. An invalid value turns it off with a log line and does not stop the service. |
 
 ## Accounts
 
@@ -44,7 +47,7 @@ Do not put a password on the command line. Pipe it, so it stays out of shell his
 
 ## Sign-in
 
-Every `/api` path except `GET /api/health` and `POST /api/auth/login` needs a signed-in session. This includes `/api/v1/*`, `/api/auth/me`, `/api/auth/logout` and unknown `/api` paths, however they are spelled (`/%61pi`, `//api`, `/./api`). A request without a valid session gets 401 `unauthenticated`. Studio's own pages and code need a session too. The sign-in page, its dependencies, and the install resources are public. See [Static files](#static-files).
+Every `/api` path except `GET /api/health` and `POST /api/auth/login` needs a signed-in session. This includes `/api/v1/*`, `/api/auth/me`, `/api/auth/logout` and unknown `/api` paths, however they are spelled (`/%61pi`, `//api`, `/./api`). A request without a valid session gets 401 `unauthenticated`. Studio's own pages and code need a session too. The [public pages](#static-files), their dependencies, and the install resources are public. See [Static files](#static-files).
 
 | Endpoint | Behavior |
 | --- | --- |
@@ -89,6 +92,25 @@ An account is `{"username", "role", "disabled", "createdAt", "sessions"}`. `role
 - A wrong method on any of these routes answers a JSON 405 `method_not_allowed` with `Allow` and `Cache-Control: no-store`. A `{username}` that is not valid UTF-8 once decoded, or not a valid username, is 404 `account_not_found`.
 - Passwords are hashed before the database lock is taken, and neither passwords nor tokens are logged. Storage failures log `<operation> failed: <error>` and answer 500.
 - Every response from these routes carries `Cache-Control: no-store`.
+
+## OpenRouter keys
+
+An account that is offered the chat can connect its own OpenRouter account. Studio opens OpenRouter in a new tab, and OpenRouter returns to the public page `/connect/openrouter`. That page removes the code from its address and posts it to `finish`, because the browser sends no `SameSite=Strict` cookie with the return itself. The service exchanges the code for a key and stores it encrypted.
+
+| Endpoint | Behavior |
+| --- | --- |
+| `GET /api/studio/chat/openrouter` | 200 with `{"available", "connected", "attempt"}`. `available` says whether this account can start to connect, and `connected` whether it has a readable key. `attempt` is `none`, `waiting`, `connected`, `refused`, `failed` or `expired`. |
+| `POST /api/studio/chat/openrouter/start` | Body `{}`. 200 returns the `{"url"}` to open. It returns to the origin of this request, and starts with a 5 USD limit and a life of 90 days, which the member can change at OpenRouter. An earlier attempt of the account ends. |
+| `POST /api/studio/chat/openrouter/finish` | Body exactly `{"code", "state"}`, each text or null, from the return page. 200 returns `{"result"}`: `connected`, `refused` (it came back without a code), `failed` (OpenRouter gave no usable key within 20 seconds) or `ended` (the return belongs to no attempt of this account that is waiting). A `state` must be that attempt's, and may be missing only when the code is too. |
+| `POST /api/studio/chat/openrouter/cancel` | Body `{}`. Ends the attempt, and returns the same body as the GET. A later return is refused. |
+| `POST /api/studio/chat/openrouter/disconnect` | Body `{}`. Deletes the key at once and ends the attempt. Returns the same body as the GET. The key itself lasts until it expires or the member deletes it at OpenRouter. |
+
+- `start` and `finish` answer 403 `chat_not_offered` to an account that isn't offered the chat, and 409 `connecting_off` without an encryption secret.
+- Each account has one attempt, in memory. It accepts one code, within 10 minutes, and only from the account that started it. A restart ends it, and so does anything that raises the account's [credential version](#account-management).
+- A key is encrypted with XChaCha20-Poly1305 and bound to its account. A key that can't be read, because the secret changed or the row was moved, counts as not connected.
+- Disabling an account or resetting its password deletes its key.
+- No response, page, log line or browser storage holds a key. The log has one line for each return, with the account and the result.
+- The keys are in a table that older releases ignore. An older release that disables an account or resets its password leaves the key in place.
 
 ## Durable generation jobs
 
@@ -378,9 +400,11 @@ Missing or invalid history, an unverified release or a switch in progress return
 
 These rules apply only when `EMOTIONA_STATIC_DIR` is set.
 
-**Start.** The service reads `.vite/manifest.json` and `sign-in.html` once. It refuses to start with `invalid EMOTIONA_STATIC_DIR: ...` when the manifest is missing or unreadable, has no `sign-in.html` entry with `isEntry`, imports a chunk it does not define, or the page is missing. It also refuses to start with `invalid EMOTIONA_DATA_DIR: overlaps EMOTIONA_STATIC_DIR` when the two directories are the same or one is inside the other, after resolving symbolic links and `..`, so the account database can never be served as a file.
+**Start.** The service reads `.vite/manifest.json` and the public pages once: `sign-in.html`, `verify.html` and `connect.html`. It refuses to start with `invalid EMOTIONA_STATIC_DIR: ...` when the manifest is missing or unreadable, lacks an entry with `isEntry` for a public page, imports a chunk it does not define, or a public page is missing. It also refuses to start with `invalid EMOTIONA_DATA_DIR: overlaps EMOTIONA_STATIC_DIR` when the two directories are the same or one is inside the other, after resolving symbolic links and `..`, so the account database can never be served as a file.
 
-**The public set.** It holds the `sign-in.html` entry's `file`, `css` and `assets`, plus the same fields of every chunk in its `imports`, followed transitively. That covers the sign-in script, the shared chunk it imports, their CSS, fonts and the logo. The install resources `/manifest.webmanifest`, `/emotiona-192.png`, `/emotiona-512.png`, `/emotiona-maskable-512.png` and `/emotiona-touch-192.png` are also public. `dynamicImports` are left out: a chunk loaded only on demand is not needed to show the sign-in page, and listing it could expose code the sign-in page never runs. A build whose sign-in page needs a dynamic chunk fails in the browser journeys, not silently in production. A path is public only when its decoded, normalized form (`/%61ssets`, `//assets` and `/./assets` all mean `/assets`) equals a path in the set exactly.
+**The public set.** It holds the `file`, `css` and `assets` of the public pages' entries, plus the same fields of every chunk in their `imports`, followed transitively. That covers their scripts, the shared chunks these import, their CSS, fonts and the logo. The install resources `/manifest.webmanifest`, `/emotiona-192.png`, `/emotiona-512.png`, `/emotiona-maskable-512.png` and `/emotiona-touch-192.png` are also public. `dynamicImports` are left out: a chunk loaded only on demand is not needed to show a public page, and listing it could expose code the page never runs. A build whose public page needs a dynamic chunk fails in the browser journeys, not silently in production. A path is public only when its decoded, normalized form (`/%61ssets`, `//assets` and `/./assets` all mean `/assets`) equals a path in the set exactly.
+
+**The other public pages.** `/verify` is `verify.html` with `Cache-Control: no-cache`. `/connect/openrouter` is `connect.html` with `Cache-Control: no-store`, because its address can hold a sign-in code. Both are the same with and without a session.
 
 **Without a session** (no cookie, or one that is invalid, expired or disabled), for GET and HEAD:
 
