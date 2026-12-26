@@ -34,7 +34,8 @@ if (from) {
   if (unused.length) throw new Error(`Nothing to confirm in ${unused.join(', ')}`);
 }
 
-function read(commit) {
+// `known` holds the folders of an earlier commit, so that text about a deleted folder still changes.
+function read(commit, known = []) {
   const entries = source('ls-tree', '-r', '-z', commit).toString().split('\0').filter(Boolean).map(line => {
     const [, mode, type, blob, path] = /^(\d+) (\w+) (\w+)\t([^]*)$/.exec(line);
     if (type !== 'blob') throw new Error(`Unsupported ${type} at ${path}`);
@@ -43,7 +44,7 @@ function read(commit) {
   const unknown = entries.filter(entry => toNew(entry.path) === undefined);
   if (unknown.length) throw new Error(`No rule for:\n${unknown.map(entry => `  ${entry.path}`).join('\n')}`);
   const files = new Set(entries.map(entry => entry.path));
-  const folders = new Set();
+  const folders = new Set(known);
   for (const file of files) for (let folder = posix.dirname(file); folder !== '.'; folder = posix.dirname(folder)) folders.add(folder);
 
   const moved = entries.filter(entry => toNew(entry.path) !== null);
@@ -66,7 +67,7 @@ function read(commit) {
     if (result.has(path)) throw new Error(`Two files map to ${path}`);
     result.set(path, { mode: entry.mode, body });
   }
-  return { files: result, edited, left: entries.filter(entry => toNew(entry.path) === null).map(entry => entry.path) };
+  return { files: result, folders, edited, left: entries.filter(entry => toNew(entry.path) === null).map(entry => entry.path) };
 }
 
 const first = read(main);
@@ -93,7 +94,7 @@ function commit(mark, parent, sha, message, files, previous) {
 }
 const at = name => source('show', '-s', '--format=%s', name).toString().trim();
 commit(1, base, main, `feat(scenaria): move Scenaria into the workspace\n\nFiles from octadecimal/scenaria at commit\n${main}.\n`, first.files, new Map());
-const second = branch && read(branch);
+const second = branch && read(branch, first.folders);
 if (second) commit(2, ':1', branch, `${at(branch)}\n\nFrom octadecimal/scenaria at commit\n${branch}.\n`, second.files, first.files);
 chunks.push('done\n');
 

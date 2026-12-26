@@ -1,8 +1,8 @@
 """Trial: package Scenaria's built tree with pnpm's flat install instead of npm's.
 
-Runs the old repository's own package_release.py from its checkout, and replaces only its
-`npm ci`. The archive is therefore made, unpacked and smoke-tested by the released code.
-Use: package_flat.py <workspace> <old checkout> <directory to keep the result in>
+Runs Scenaria's own package_release.py in the current folder and replaces only its `npm ci`. The
+archive is therefore made, unpacked and smoke-tested by the code that makes today's releases.
+Use: package_flat.py <workspace> <folder of package_release.py> <new folder for the result>
 """
 import json
 import os
@@ -11,8 +11,8 @@ import shutil
 import subprocess
 import sys
 
-workspace, checkout, keep = (Path(p).resolve() for p in sys.argv[1:4])
-sys.path.insert(0, str(checkout / "apps/hosted/release"))
+workspace, scripts, keep = (Path(p).resolve() for p in sys.argv[1:4])
+sys.path.insert(0, str(scripts))
 import activate  # noqa: E402
 import package_release  # noqa: E402
 
@@ -37,10 +37,12 @@ def install(args, **options):
 
 
 subprocess.run = install
-sha = package_release.command("git", "rev-parse", "HEAD")
+sha = os.environ["SOURCE"]
 provenance = dict(repository="octadecimal/scenaria", sha=sha, order=1, run=1, attempt=1,
                   node=package_release.command("node", "--version"))
 os.environ["GITHUB_SHA"] = sha
+# The new layout has no npm lockfile, and nothing reads this one.
+Path("package-lock.json").touch()
 work = keep / "work"
 work.mkdir(parents=True)
 archive = keep / "scenaria-dev.zip"

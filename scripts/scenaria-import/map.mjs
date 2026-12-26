@@ -115,7 +115,7 @@ function fromRoot(mention, files, folders) {
   // A path that no longer exists still says where such a file would be today. Anything else, such as
   // `apps/*` or a folder of another repository, is not Scenaria's.
   const [top, folder] = clean.split('/');
-  const known = folder ? folders.has(`${top}/${folder}`) || top === 'tests' || top === 'tools' : rest !== '*';
+  const known = folder ? /^(tests|tools)$/.test(top) || /^apps\/(editor|api|worker|hosted)$/.test(`${top}/${folder}`) || folders.has(`${top}/${folder}`) : rest !== '*';
   if (!known) return mention;
   const moved = folders.has(clean) ? folderToNew(clean) : toNew(clean) ?? folderToNew(clean);
   return moved ? moved + slash + rest : mention;

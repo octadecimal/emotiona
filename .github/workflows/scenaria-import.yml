@@ -75,14 +75,15 @@ jobs:
             ${{ runner.temp }}/browser.json
           if-no-files-found: error
 
-  # The same build, packaged with pnpm's flat install from this workspace's lockfile.
-  flat:
+  # The import of the same commit with the smallest hand edits, packaged with pnpm's flat install.
+  new:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: octadecimal/scenaria
@@ -94,36 +95,65 @@ jobs:
           node-version-file: .nvmrc
           package-manager-cache: false
       - run: npm install --global corepack@0.35.0
-      - run: npm ci
-        working-directory: scenaria
+      - name: Import twice and compare the trees
+        run: |
+          git config user.name import && git config user.email import@invalid
+          for out in one two; do
+            node scripts/scenaria-import/import.mjs --source scenaria --commit "$SOURCE" --onto HEAD --out "$out" | tee "$RUNNER_TEMP/$out.json"
+          done
+          cmp "$RUNNER_TEMP/one.json" "$RUNNER_TEMP/two.json"
+          cp -r scripts/scenaria-import "$RUNNER_TEMP/tool"
+          mv scenaria "$RUNNER_TEMP/scenaria"
+          git switch --quiet one
+          npm run upshot -- plans check
+      - name: Make the smallest hand edits and add the packages to the lockfile
+        run: |
+          node "$RUNNER_TEMP/tool/trial-edits.mjs"
+          bash "$RUNNER_TEMP/tool/workspace.sh" "$RUNNER_TEMP/scenaria"
+          corepack pnpm install --frozen-lockfile --filter ./apps/scenaria --filter ./libs/scenaria
+      - run: npx playwright install --with-deps chromium --only-shell
+        working-directory: apps/scenaria
+      - run: npm run typecheck
+        working-directory: apps/scenaria
       - run: npm run build
-        working-directory: scenaria
-      - name: Add Scenaria's packages to the workspace lockfile
-        run: bash scripts/scenaria-import/workspace.sh scenaria
+        working-directory: apps/scenaria
+      - name: List the browser tests
+        working-directory: apps/scenaria
+        run: npx playwright test --list --reporter=json > "$RUNNER_TEMP/browser.json"
       - name: Package with pnpm, unpack with the receiver and smoke-test
-        working-directory: scenaria
-        run: python3 -B ../scripts/scenaria-import/package_flat.py .. . "$RUNNER_TEMP/flat"
+        working-directory: apps/scenaria
+        run: |
+          mkdir -p dist/node/apps/hosted/dev dist/node/apps/worker
+          echo "import '../../../apps/scenaria/hosted/dev/server.js';" > dist/node/apps/hosted/dev/server.js
+          echo "import '../../apps/scenaria/worker/server.js';" > dist/node/apps/worker/server.js
+          python3 -B "$RUNNER_TEMP/tool/package_flat.py" ../.. hosted/release "$RUNNER_TEMP/flat"
+      # Some tests read files that only Slice 2 brings, such as the deploy job.
+      - name: Run the unit tests and keep their names
+        id: unit
+        continue-on-error: true
+        working-directory: apps/scenaria
+        run: >-
+          node --test --test-reporter=spec --test-reporter-destination=stdout
+          --test-reporter="$RUNNER_TEMP/tool/test-names.mjs" --test-reporter-destination="$RUNNER_TEMP/unit.json"
+          "**/*.test.{ts,mjs}" "../../libs/scenaria/**/*.test.ts"
+      - name: Record the build
+        run: |
+          node "$RUNNER_TEMP/tool/record.mjs" --root . --release "$RUNNER_TEMP/flat/release" \
+            --unit "$RUNNER_TEMP/unit.json" --browser "$RUNNER_TEMP/browser.json" \
+            --commit "$SOURCE" --out "$RUNNER_TEMP/record.json"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: flat-release
-          path: ${{ runner.temp }}/flat/scenaria-dev.zip
+          name: new
+          path: ${{ runner.temp }}/record.json
           if-no-files-found: error
-          compression-level: 0
-          retention-days: 7
 
   compare:
-    needs: [old, flat]
+    needs: [old, new]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          persist-credentials: false
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: octadecimal/scenaria
-          ref: ${{ env.SOURCE }}
-          path: scenaria
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -135,11 +165,5 @@ jobs:
       - run: node --test scripts/scenaria-import/*.test.mjs
       - name: Two old builds are the same
         run: node scripts/scenaria-import/compare.mjs "$RUNNER_TEMP/records/old-a/record.json" "$RUNNER_TEMP/records/old-b/record.json"
-      - name: List how the packages of the flat install differ
-        run: |
-          cd "$RUNNER_TEMP/records"
-          python3 -B "$GITHUB_WORKSPACE/scripts/scenaria-import/unpack.py" \
-            "$GITHUB_WORKSPACE/scenaria/apps/hosted/release" flat-release/scenaria-dev.zip flat
-          node "$GITHUB_WORKSPACE/scripts/scenaria-import/record.mjs" --root "$GITHUB_WORKSPACE/scenaria" --release flat \
-            --unit old-a/unit.json --browser old-a/browser.json --commit "$SOURCE" --out flat.json
-          node "$GITHUB_WORKSPACE/scripts/scenaria-import/compare.mjs" old-a/record.json flat.json || true
+      - name: List how the imported build differs
+        run: node scripts/scenaria-import/compare.mjs "$RUNNER_TEMP/records/old-a/record.json" "$RUNNER_TEMP/records/new/record.json" || true
