@@ -25,7 +25,8 @@ and D68 now say which scenes they describe, as the same plan sets out.
 - A **scene with props** has separate foreground objects, each painted from
   words. The hosted app keeps building these, and saved ones stay valid.
 
-The switch is pending. The local app also builds scenes with props until
+The design is adopted before the app changes. The local app also builds scenes
+with props until
 [Slice 8 of the layers plan](../../plans/concept-layers.md#slice-8-build-scenes-from-the-concept)
 merges.
 
@@ -265,8 +266,10 @@ build never moves the grid that the artist placed. If the two don't fit, the
 scene still opens, and the editor says so and offers **Fit grid**.
 
 **Spin** scrolls the symbols in the editor, so the artist can check how they are
-cut. It saves nothing. Spin and the drawing of a mask are in the app. The
-builds that add a mask, the warning and Fit grid are still to come.
+cut. It saves nothing. Spin and the drawing of a mask came first. The warning
+and Fit grid come with
+[Slice 7b](../../plans/concept-layers.md#slice-7b-fit-the-grid-to-the-frame), and
+the first builds that add a mask with Slice 8.
 
 *The owner's [Decision 9](../../plans/concept-layers.md#decisions), 25 December
 2026.* Where the reel area is taller than the grid, partial symbols show at
@@ -275,9 +278,10 @@ rest.
 **D15 · Split the concept into layers for new scenes.** Build Scene splits the
 approved concept into a background, reels and a foreground (D9). Whatever the
 concept shows keeps the concept's own pixels. Image models find the layers and
-paint only the areas that a layer in front hides. This is adopted, and the
-switch is
-[pending](../../plans/concept-layers.md#slice-8-build-scenes-from-the-concept).
+paint only the areas that a layer in front hides. This is adopted, and the local
+app switches to it when
+[Slice 8](../../plans/concept-layers.md#slice-8-build-scenes-from-the-concept)
+merges.
 
 *The owner's [decisions](../../plans/concept-layers.md#decisions):*
 
@@ -334,7 +338,7 @@ D15 had asked for a matched comparison before any reversal, and D10 now holds
 it. Its baseline was Build Scene as it ran, with no manual step.
 
 Plate-first production still describes the hosted app, saved scenes with props
-and, until the switch, the local app. These rules stay for them:
+and, until Slice 8 merges, the local app. These rules stay for them:
 
 - Give each layer only the part of the written direction that it should paint.
   In a [matched comparison](../journey-verification.md#layer-direction-comparison--24-december-2026)
