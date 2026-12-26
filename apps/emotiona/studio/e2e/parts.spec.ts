@@ -77,6 +77,29 @@ async function sample(page: Page, studio: boolean) {
       );
       results.push(await styles(control));
     }
+    if (surface === "parts") {
+      // Both resets share defaults. Vary the surrounding text to expose missing declarations.
+      if (!studio) {
+        await page.addStyleTag({
+          content:
+            "main { font-size: 16px; line-height: 1.6; font-weight: 700; color: var(--color-warning); }",
+        });
+      }
+      const messages = page.locator(
+        ".ui-status-row, .ui-empty-copy, .ui-error, .ui-field-error, .ui-toast, .ui-panel-footer",
+      );
+      results.push(
+        await messages.evaluateAll((nodes) =>
+          nodes.map((node) => {
+            const { color, fontSize, lineHeight } = getComputedStyle(node);
+            return { color, fontSize, lineHeight };
+          }),
+        ),
+        await page
+          .locator(".ui-toast")
+          .evaluate((node) => getComputedStyle(node).fontWeight),
+      );
+    }
   }
   return results;
 }
