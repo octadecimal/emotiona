@@ -34,6 +34,7 @@ import {
   type RoundAnswers,
   type RoundEvent,
 } from "./answers.ts";
+import { fieldsSetByRound } from "./blocks-in.ts";
 import {
   resolveGraph,
   type ResolvedGroup,
@@ -71,6 +72,8 @@ export interface Graph {
   readonly scope: Scope;
   /** The references that are not set. */
   readonly warnings: readonly Problem[];
+  /** The model fields that the answers to the recorded round may set. */
+  readonly fieldsSetByRound: readonly string[];
   /**
    * What answers a recorded event, and how many of those that follow it claims. The
    * amounts in the events are already in minor units.
@@ -81,7 +84,10 @@ export interface Graph {
   ) => RoundAnswers;
   /** Starts all answers, phase by phase, as one run. Whoever starts it handles `done`. */
   readonly start: (phases: Phases) => Run;
-  /** Draws every module from the model, each once no run has a trigger going on it. */
+  /**
+   * Draws every system and then every module from the model, each once no run has a
+   * trigger going on it.
+   */
   readonly snap: () => void;
   /** Ends every run and listens to nothing any more. It cannot start again. */
   readonly stop: () => void;
@@ -143,8 +149,18 @@ function runGraph(
   /** Every orchestration, the outer groups first. */
   const owned: Owned[] = [];
 
-  const runModule = ({ library, ...given }: ResolvedModule): Target => {
-    const context: ModuleContext = { ...given, model: reader, word, system };
+  const runModule = ({
+    library,
+    settings,
+    references,
+  }: ResolvedModule): Target => {
+    const context: ModuleContext = {
+      settings,
+      references,
+      model: reader,
+      word,
+      system,
+    };
     return { offer: library.descriptor, running: library.create(context) };
   };
 
@@ -219,21 +235,26 @@ function runGraph(
     listening.add(stop);
   }
 
+  const snap = () => {
+    // The systems first, because a module draws itself through them.
+    runner.snap(systems.map(({ running }) => running));
+    target.running.snap();
+  };
+
   return {
     model,
     scope,
     warnings,
+    fieldsSetByRound: fieldsSetByRound(top),
     answersTo: (event, following = []) => answersTo(event, following, owned),
     start,
-    snap: () => target.running.snap(),
+    snap,
     stop() {
       if (stopped) return;
       stopped = true;
       for (const stop of listening) stop();
       runner.stop();
-      // The systems first, because a module draws itself through them.
-      runner.snap(systems.map(({ running }) => running));
-      target.running.snap();
+      snap();
     },
   };
 }

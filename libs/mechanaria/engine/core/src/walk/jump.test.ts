@@ -1,0 +1,297 @@
+import { describe, expect, it } from "vitest";
+import type { Json } from "../contract/index.ts";
+import {
+  hear,
+  keep,
+  lamp,
+  library,
+  link,
+  move,
+  onEvent,
+  onRound,
+  onTrigger,
+  set,
+  settle,
+  shown,
+  wait,
+} from "../graph/stand-ins.test-support.ts";
+import { answer, everything, play, rounds } from "./stage.test-support.ts";
+
+const { frontend, options } = everything;
+
+/** A round walked straight: the model at each stop of the cursor, and at the end. */
+async function straight(name: "win" | "loss") {
+  const stage = play(frontend, options);
+  const stops: Record<string, Json>[] = [];
+  stage.graph.model.reader.subscribe(["round.cursor"], () =>
+    stops.push(stage.all()),
+  );
+  stage.engine.present(answer(rounds[name]));
+  stops.unshift({ ...stage.all(), ahead: null });
+  await stage.untilIdle();
+  return { stops, end: stage.all(), took: stage.clock.system.now() };
+}
+
+describe.each(["win", "loss"] as const)("in the sample %s", (name) => {
+  const steps = rounds[name].events.map((_, step) => step);
+
+  it("a jump to any step gives the model that the walk had there", async () => {
+    const { stops } = await straight(name);
+    for (const step of steps) {
+      const stage = play(frontend, options);
+      stage.engine.resumeAt(answer(rounds[name]), step);
+      // A step that is claimed goes on to the end of the claim.
+      const there = stops.find(
+        (model) => (model["round.cursor"] as number) >= step,
+      );
+      expect(stage.all(), `step ${step}`).toEqual(there);
+      expect(stage.allDrawn()).toBe(true);
+      // It holds there.
+      await stage.advance(50);
+      expect(stage.all(), `step ${step}`).toEqual(there);
+    }
+  });
+
+  it("walking on from any step ends as the straight walk does", async () => {
+    const { end } = await straight(name);
+    for (const step of [...steps, rounds[name].events.length, Infinity]) {
+      const stage = play(frontend, options);
+      stage.engine.resumeAt(answer(rounds[name]), step);
+      stage.engine.walkOn();
+      await stage.untilIdle();
+      expect(stage.all(), `step ${step}`).toEqual(end);
+      expect(stage.reported).toEqual([]);
+    }
+  });
+
+  it("a jump at any time of the walk changes nothing of its end", async () => {
+    const { end, took } = await straight(name);
+    expect(took).toBeGreaterThan(20);
+    for (let time = 0; time < took; time += 1) {
+      for (const step of steps) {
+        const stage = play(frontend, options);
+        stage.engine.present(answer(rounds[name]));
+        await stage.advance(time);
+        stage.engine.jumpTo(step);
+        const when = `at ${time} to ${step}`;
+        expect(stage.allDrawn(), when).toBe(true);
+        expect(stage.clock.waiting(), when).toBe(0);
+        stage.engine.walkOn();
+        await stage.untilIdle();
+        expect(stage.all(), when).toEqual(end);
+      }
+    }
+  });
+
+  it("a skip at any time ends the round at once, as the walk does", async () => {
+    const { end, took } = await straight(name);
+    for (let time = 0; time < took; time += 1) {
+      const stage = play(frontend, options);
+      stage.engine.present(answer(rounds[name]));
+      await stage.advance(time);
+      stage.engine.skip();
+      expect(stage.all(), `at ${time}`).toEqual(end);
+      expect(stage.allDrawn()).toBe(true);
+      expect(stage.clock.waiting()).toBe(0);
+      await stage.advance(50);
+      expect(stage.all(), `at ${time}`).toEqual(end);
+    }
+  });
+});
+
+/** Counts the spins, and so depends on what it was before the round. */
+const counting = {
+  children: { grid: lamp("grid"), button: lamp("button") },
+  fields: {
+    ...shown("grid", "button"),
+    last: { type: "text", start: "none" },
+    before: { type: "text", start: "" },
+    muted: { type: "boolean", start: false },
+  },
+  orchestrations: {
+    begin: onRound("round-started", [keep("before", "last")]),
+    stop: onRound("grid-revealed", [
+      set("last", "stopping"),
+      move("grid", "landing"),
+      hear("button", "pressed"),
+      set("last", "stopped"),
+    ]),
+    mute: onEvent("button", "pressed", set("muted", true)),
+  },
+};
+
+describe("a jump", () => {
+  it("starts from the fields as they were when the round came", async () => {
+    const stage = play(counting);
+    stage.engine.resumeAt(answer(rounds.loss));
+    expect(stage.all()).toMatchObject({ before: "none", last: "stopped" });
+    stage.engine.present(answer(rounds.win));
+    await stage.untilCursor(7);
+    await stage.advance(2);
+    expect(stage.all()).toMatchObject({ before: "stopped", last: "stopping" });
+    for (const [step, last] of [
+      [3, "stopped"],
+      [8, "stopped"],
+      [0, "stopped"],
+    ] as const) {
+      stage.engine.jumpTo(step);
+      expect(stage.all()).toMatchObject({ "round.cursor": step, last });
+      expect(stage.read("before")).toBe(step === 0 ? "none" : "stopped");
+    }
+  });
+
+  it("leaves a field alone that the round does not set", async () => {
+    const stage = play(counting);
+    stage.engine.present(answer(rounds.win));
+    await stage.untilCursor(3);
+    stage.lamp("button").press();
+    expect(stage.read("muted")).toBe(true);
+    stage.engine.skip();
+    expect(stage.read("muted")).toBe(true);
+  });
+
+  it("back, and to the current step while an answer waits, starts that event again", async () => {
+    const stage = play(counting);
+    stage.engine.present(answer(rounds.win));
+    await stage.untilCursor(7);
+    await stage.advance(20);
+    // It waits for a press now.
+    expect(stage.lamp("grid").calls).toHaveLength(1);
+    stage.engine.jumpTo(7);
+    expect(stage.all()).toMatchObject({ "round.cursor": 7, last: "none" });
+    stage.lamp("button").press();
+    await settle();
+    expect(stage.read("last")).toBe("none");
+    stage.engine.walkOn();
+    expect(stage.lamp("grid").calls).toHaveLength(2);
+    await stage.advance(20);
+    stage.lamp("button").press();
+    await stage.untilIdle();
+    expect(stage.read("last")).toBe("stopped");
+  });
+
+  it("calls no trigger, waits for nothing and draws each module once", () => {
+    const stage = play(frontend, options);
+    const before = stage.lamp("grid").snaps();
+    stage.engine.resumeAt(answer(rounds.win));
+    expect(stage.read("lifecycle")).toBe("idle");
+    for (const name of ["grid", "wins", "bulb"]) {
+      expect(stage.lamp(name).calls).toEqual([]);
+      expect(stage.lamp(name).snaps()).toBe(before + 1);
+    }
+  });
+
+  it("takes the first branch of a first-of, and nothing of the others", () => {
+    const stage = play({
+      fields: { by: { type: "text", start: "" } },
+      orchestrations: {
+        it: onRound("drawn", [
+          {
+            block: "first-of",
+            do: [
+              { block: "sequence", do: [wait(9), set("by", "first")] },
+              set("by", "second"),
+            ],
+          },
+        ]),
+      },
+    });
+    stage.engine.resumeAt(answer(rounds.win), 3);
+    expect(stage.read("by")).toBe("first");
+  });
+
+  it("keeps what `into` would set as it was before the round", async () => {
+    const stage = play({
+      children: { one: lamp("one") },
+      fields: { ...shown("one"), kept: { type: "data", start: "old" } },
+      orchestrations: {
+        it: onRound("drawn", [move("one", "new", { into: "kept" })]),
+      },
+    });
+    stage.engine.present(answer(rounds.win));
+    await stage.untilCursor(3);
+    expect(stage.read("kept")).toEqual({ to: "new" });
+    stage.engine.jumpTo(3);
+    expect(stage.read("kept")).toBe("old");
+  });
+
+  it("stops a group's trigger that an earlier event left going", async () => {
+    const slow = library("test-slow-frontend", {
+      fields: { slow: { type: "number", start: 0 } },
+      triggers: { go: { finishes: "gone" } },
+      orchestrations: { go: onTrigger("go", wait(30), set("slow", 1)) },
+    });
+    const stage = play(
+      {
+        children: { slow: link("test-slow-frontend") },
+        orchestrations: {
+          it: onRound("drawn", [
+            { block: "call", target: "slow", trigger: "go", wait: false },
+          ]),
+        },
+      },
+      { groups: [slow] },
+    );
+    stage.engine.present(answer(rounds.win));
+    await stage.untilCursor(4);
+    stage.engine.jumpTo(1);
+    await stage.advance(50);
+    expect(stage.read("slow")).toBe(0);
+    expect(stage.clock.waiting()).toBe(0);
+  });
+
+  it("two at once leave the last one's step", () => {
+    const stage = play(frontend, options);
+    stage.engine.present(answer(rounds.win));
+    stage.engine.jumpTo(9);
+    stage.engine.jumpTo(2);
+    expect(stage.read("round.cursor")).toBe(2);
+  });
+
+  it("asked for by a module, in the middle of a walk or of another jump, comes after it", async () => {
+    for (const how of ["walk", "jump"]) {
+      const stage = play(frontend, options);
+      let asked = false;
+      stage.graph.model.reader.subscribe(["drawn"], () => {
+        if (asked) return;
+        asked = true;
+        stage.engine.jumpTo(1);
+        stage.engine.jumpTo(4);
+      });
+      stage.engine.present(answer(rounds.win));
+      if (how === "jump") stage.engine.jumpTo(8);
+      await stage.advance(100);
+      expect([how, stage.read("round.cursor")]).toEqual([how, 4]);
+      expect(stage.read("drawn")).toEqual(rounds.win.events[3]?.payload);
+      expect(stage.allDrawn()).toBe(true);
+      expect(stage.reported).toEqual([]);
+    }
+  });
+
+  it("goes nowhere without a round, and a skip does nothing outside one", () => {
+    const stage = play(frontend, options);
+    const before = stage.all();
+    stage.engine.jumpTo(3);
+    stage.engine.walkOn();
+    stage.engine.skip();
+    expect(stage.all()).toEqual(before);
+    stage.engine.wait();
+    stage.engine.skip();
+    stage.engine.jumpTo(3);
+    expect(stage.read("lifecycle")).toBe("waiting");
+  });
+
+  it("goes back into a round that is over", async () => {
+    const stage = play(frontend, options);
+    stage.engine.present(answer(rounds.win));
+    await stage.untilIdle();
+    stage.engine.jumpTo(3);
+    expect(stage.all()).toMatchObject({
+      lifecycle: "presenting",
+      "round.cursor": 3,
+      "shown.balance": "4400",
+    });
+    stage.engine.skip();
+    expect(stage.read("lifecycle")).toBe("idle");
+  });
+});

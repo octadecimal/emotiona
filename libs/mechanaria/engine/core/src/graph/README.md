@@ -16,6 +16,7 @@ These are the rules that the documents do not say. The tests beside this file co
 - A group's orchestrations reach its own children, what those expose, and the systems. Nothing else is in their scope.
 - A group has the interface of a module: it calls, tells events and snaps. A run goes past that interface to the child itself, as [the rules for running](../orchestration/README.md#groups) say.
 - A group's own trigger is finished when everything in the group that answers it is. The event that says so carries nothing.
+- A snap of the graph draws the systems first and then the modules, because a module draws itself through them. A sound that a finished run left playing ends there too.
 - A snap of a group draws every module inside it, and cuts its triggers short. A module that a run still has a trigger going on is drawn when that trigger is done.
 - Two links to one library are two groups. They share only the model, and so any field that both show or set.
 

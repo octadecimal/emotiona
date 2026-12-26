@@ -154,8 +154,9 @@ export function createRunner({
 
       const fail = (failure: unknown) => {
         runs.delete(run);
-        cancel([root]);
+        // First, because a module that is drawn below may cause a cancel.
         reject(failure);
+        cancel([root]);
       };
 
       /** Takes a branch through its steps, for as long as it is not over. */

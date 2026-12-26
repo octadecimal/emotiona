@@ -180,12 +180,15 @@ export function run(
     scenes = {},
     game = {},
     systems = [],
+    fields = engineFields,
   }: {
     readonly groups?: Registry;
     readonly scenes?: SceneTrees;
     readonly game?: object;
     /** Besides the clock. */
     readonly systems?: readonly RunningSystem<unknown>[];
+    /** Those of the engine. */
+    readonly fields?: Fields;
   } = {},
 ) {
   const { library, lamps } = createLamps();
@@ -196,7 +199,7 @@ export function run(
     side: "frontend",
     libraries: [library, ...groups],
     systems: [clock, ...systems],
-    engineFields,
+    engineFields: fields,
     scenes,
     language: () => "en",
     report: (failure) => reported.push(failure),

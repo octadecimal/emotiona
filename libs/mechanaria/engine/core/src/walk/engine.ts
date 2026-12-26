@@ -1,0 +1,323 @@
+import { mustPass, type Json } from "../contract/index.ts";
+import type { Lifecycle } from "../engine/index.ts";
+import { stepsOfAnswers, type Graph } from "../graph/index.ts";
+import type { Run } from "../orchestration/index.ts";
+import type { Clock } from "../systems/clock/index.ts";
+import {
+  eventsInMinorUnits,
+  toMinorUnits,
+  type RecordedEvent,
+  type RoundAnswer,
+  type Session,
+} from "../wire/index.ts";
+import { goThrough } from "./go-through.ts";
+
+/**
+ * Runs a frontend graph through the lifecycle, and walks each recorded round. The app
+ * tells it what the server said, and it alone writes the engine's model fields.
+ */
+export interface Engine {
+  /**
+   * A session started or was resumed. Sets its balance and rules, forgets the round
+   * before it, and is idle.
+   */
+  start(
+    session: Pick<Session, "balance" | "currency" | "language" | "rules">,
+  ): void;
+  /** A spin was sent. Its round now has to come, and the shortest spin time runs. */
+  wait(): void;
+  /** No round will come, and nothing is known of the balance. Is idle again. */
+  giveUp(): void;
+  /**
+   * The answer to a spin came. A settled round is walked from its start. Without a
+   * round it is idle again, with the balance of the answer. A pending one is waited for.
+   */
+  present(answer: RoundAnswer): void;
+  /** As `present`, but a settled round is shown at a step at once: at its end by default. */
+  resumeAt(answer: RoundAnswer, step?: number): void;
+  /** Ends the round on screen now. Does nothing when no round is being presented. */
+  skip(): void;
+  /**
+   * Shows the round after this many of its events, and holds there. A step inside events
+   * that are claimed goes on to the end of them. The last step ends the round.
+   */
+  jumpTo(step: number): void;
+  /** Walks on from where a jump holds. */
+  walkOn(): void;
+  /** Ends everything, the graph too. Nothing works after it. */
+  stop(): void;
+}
+
+/** The recorded round that the model holds. */
+interface Round {
+  readonly events: readonly RecordedEvent[];
+  /** The balance without the win. */
+  readonly balance: bigint;
+  /** What the fields that its answers set were before it. */
+  readonly before: readonly (readonly [field: string, value: Json])[];
+}
+
+export function createEngine({
+  graph,
+  clock,
+  report,
+}: {
+  /** The frontend graph, made with `engineFields`. */
+  readonly graph: Graph;
+  readonly clock: Clock;
+  /** Hears of everything that goes wrong. The player goes on all the same. */
+  readonly report: (failure: unknown) => void;
+}): Engine {
+  const { model } = graph;
+  let round: Round | undefined;
+  /** How many events have been shown, as `round.cursor`. */
+  let cursor = 0;
+  /** The answers to the event at the cursor, while it walks. */
+  let walking: Run | undefined;
+  /** When the spin was sent. */
+  let spunAt: number | undefined;
+  let stopHolding = () => {};
+  let stopped = false;
+
+  const read = (field: string) => model.reader.read(field);
+  /** The field is set even when a module fails to draw it, so this is no reason to stop. */
+  const write = (field: string, value: Json) => {
+    try {
+      model.write(field, value);
+    } catch (failure) {
+      report(failure);
+    }
+  };
+  const enter = (lifecycle: Lifecycle) => write("lifecycle", lifecycle);
+  const isIn = (lifecycle: Lifecycle) => read("lifecycle") === lifecycle;
+
+  /** Things to do, one after the other. A module may ask for one in the middle of another. */
+  const toDo: (() => void)[] = [];
+  const act = (thing: () => void) => {
+    toDo.push(thing);
+    if (toDo.length > 1) return;
+    for (let next = toDo[0]; next; next = toDo[0]) {
+      try {
+        if (!stopped) next();
+      } catch (failure) {
+        report(failure);
+      } finally {
+        toDo.shift();
+      }
+    }
+  };
+
+  const isOver = () => cursor >= (round?.events.length ?? 0);
+
+  /** What the event at the cursor starts, and where the cursor goes after it. */
+  const nextAnswers = () => {
+    const [event, ...following] = round?.events.slice(cursor) ?? [];
+    if (!event) return undefined;
+    const { phases, claimed } = graph.answersTo(event, following);
+    return { phases, to: cursor + 1 + claimed };
+  };
+
+  /** Puts the cursor after an event, with what the player has seen by then. */
+  const pass = (to: number) => {
+    cursor = to;
+    const win = round?.events[to - 1]?.runningTotal ?? "0";
+    write("shown.win", win);
+    write("shown.balance", String((round?.balance ?? 0n) + BigInt(win)));
+    write("round.cursor", to);
+  };
+
+  /** Stops where it is. */
+  const halt = () => {
+    stopHolding();
+    const run = walking;
+    walking = undefined;
+    run?.cancel();
+  };
+
+  const goOn = () => {
+    const next = nextAnswers();
+    if (!next) {
+      walking = undefined;
+      if (!agree()) graph.snap();
+      end();
+      return;
+    }
+    const run = graph.start(next.phases);
+    walking = run;
+    run.done.then(
+      () =>
+        act(() => {
+          if (walking !== run) return;
+          pass(next.to);
+          goOn();
+        }),
+      (failure: unknown) =>
+        act(() => {
+          report(failure);
+          if (walking === run) goTo(Infinity);
+        }),
+    );
+  };
+
+  const goTo = (step: number) => {
+    halt();
+    enter("presenting");
+    for (const [field, value] of round?.before ?? []) write(field, value);
+    pass(0);
+    for (
+      let next = nextAnswers();
+      next && cursor < step;
+      next = nextAnswers()
+    ) {
+      try {
+        goThrough(stepsOfAnswers(next.phases, model), write);
+      } catch (failure) {
+        report(failure);
+      }
+      pass(next.to);
+    }
+    if (isOver()) agree();
+    graph.snap();
+    if (isOver()) end();
+  };
+
+  /** At the end of a round, what is shown is what is settled. */
+  const agree = (): boolean => {
+    const wrong = ["bet", "balance", "win"].filter((name) => {
+      const shown = read(`shown.${name}`) as string;
+      const settled = read(`settled.${name}`) as string;
+      if (shown === settled) return false;
+      const message = `The round ended with shown.${name} at ${shown}, and settled.${name} is ${settled}.`;
+      report(new Error(message));
+      write(`shown.${name}`, settled);
+      return true;
+    });
+    return wrong.length === 0;
+  };
+
+  /** Is idle, once the spin has taken its shortest time. */
+  const end = () => {
+    const shortest = Number(read("rules.minimumSpinMs"));
+    const left = spunAt === undefined ? 0 : spunAt + shortest - clock.now();
+    if (left > 0) stopHolding = clock.after(left, () => act(beIdle));
+    else beIdle();
+  };
+  const beIdle = () => {
+    spunAt = undefined;
+    enter("idle");
+  };
+
+  /** Ends the round on screen, so that its answers have set all they set. */
+  const leave = () => {
+    if (!isOver()) goTo(Infinity);
+    halt();
+  };
+
+  /** Is idle with a balance and no round. */
+  const forgetRound = (balance: string) => {
+    leave();
+    round = undefined;
+    cursor = 0;
+    write("round.events", []);
+    write("round.cursor", 0);
+    for (const kind of ["settled", "shown"]) {
+      write(`${kind}.win`, "0");
+      write(`${kind}.balance`, balance);
+    }
+    beIdle();
+  };
+
+  /** Puts a settled round in the model, with nothing of it shown yet. */
+  const hold = ({
+    bet,
+    balance,
+    round: recorded,
+  }: Extract<RoundAnswer, { outcome: "settled" }>) => {
+    const events = mustPass("The round", eventsInMinorUnits(recorded, bet));
+    const win = toMinorUnits(recorded.total, bet, recorded.wager);
+    if (win === undefined) {
+      throw new Error(
+        `A bet of ${bet} leaves a fraction of ${recorded.total}.`,
+      );
+    }
+    leave();
+    const rest = BigInt(balance) - BigInt(win);
+    round = {
+      events,
+      balance: rest < 0n ? 0n : rest,
+      before: graph.fieldsSetByRound.map((field) => [field, read(field)]),
+    };
+    write("settled.bet", bet);
+    write("settled.win", win);
+    write("settled.balance", balance);
+    write("round.events", events);
+    write("shown.bet", bet);
+    pass(0);
+    enter("presenting");
+  };
+
+  const take = (answer: RoundAnswer, show: () => void) => {
+    if (answer.outcome === "pending") {
+      leave();
+      enter("waiting");
+    } else if (answer.outcome === "settled") {
+      try {
+        hold(answer);
+      } catch (failure) {
+        report(failure);
+        forgetRound(answer.balance);
+        return;
+      }
+      show();
+    } else {
+      forgetRound(answer.balance);
+    }
+  };
+
+  return {
+    start: ({ balance, currency, language, rules }) =>
+      act(() => {
+        leave();
+        write("session.currency", currency);
+        write("session.language", language);
+        for (const [name, value] of Object.entries(rules)) {
+          write(`rules.${name}`, value);
+        }
+        forgetRound(balance);
+        // Words and money are written in the session's language and currency.
+        graph.snap();
+      }),
+    wait: () =>
+      act(() => {
+        leave();
+        spunAt = clock.now();
+        enter("waiting");
+      }),
+    giveUp: () =>
+      act(() => {
+        leave();
+        beIdle();
+      }),
+    present: (answer) => act(() => take(answer, goOn)),
+    resumeAt: (answer, step = Infinity) =>
+      act(() => take(answer, () => goTo(step))),
+    skip: () =>
+      act(() => {
+        if (isIn("presenting") && !isOver()) goTo(Infinity);
+      }),
+    jumpTo: (step) =>
+      act(() => {
+        if (round && !isIn("waiting")) goTo(step);
+      }),
+    walkOn: () =>
+      act(() => {
+        if (isIn("presenting") && !isOver() && !walking) goOn();
+      }),
+    stop: () =>
+      act(() => {
+        halt();
+        graph.stop();
+        stopped = true;
+      }),
+  };
+}
