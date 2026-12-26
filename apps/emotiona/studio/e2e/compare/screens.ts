@@ -1,5 +1,7 @@
 import { expect } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
+import { mockOwnedGames } from "../home-games.ts";
+import { openTargetShape, openTargetTool } from "../targets-controls.ts";
 import {
   closePhonePanelSheet,
   isPhoneViewport,
@@ -7,6 +9,7 @@ import {
   openDraftMenu,
   openRulesGrid,
   openSavedHistory,
+  openShareDialog,
   openStage,
   openUtilityPanel,
   saveDraft,
@@ -62,6 +65,15 @@ async function search(
   repeat = false,
   ready = heading("Payout ranges"),
 ) {
+  await startSearch(page, repeat);
+  await expect(page.getByText("Search complete").first()).toBeVisible({
+    timeout: 120_000,
+  });
+  await button(page, "Analyze result").first().click();
+  await expect(ready(page)).toBeVisible();
+}
+
+async function startSearch(page: Page, repeat = false) {
   let start = button(page, "Start search");
   if (repeat) {
     const again = button(page, "Search again");
@@ -83,11 +95,6 @@ async function search(
   const reply = await submitted;
   expect(reply.ok()).toBe(true);
   await closePhonePanelSheet(page);
-  await expect(page.getByText("Search complete").first()).toBeVisible({
-    timeout: 120_000,
-  });
-  await button(page, "Analyze result").first().click();
-  await expect(ready(page)).toBeVisible();
 }
 
 /** Searches for a result and selects it, which Analyze and Export need. */
@@ -757,8 +764,351 @@ const editorScreens: readonly Screen[] = [
  * Every screen that is compared, at each width. To add one, add an entry: a
  * name for its pictures, who sees it, the way there and what it must show.
  */
+const dialog = (name: string) => (page: Page) =>
+  page.getByRole("dialog", { name, exact: true });
+
+const chatField = (page: Page) =>
+  page.getByRole("textbox", { name: /^(Ask|Message) Studio$/u });
+
+async function openChat(page: Page) {
+  await button(page, "Start 5×3 Lines").click();
+  await button(page, "Ask Studio").click();
+}
+
+const openRouter = (connected: boolean) => async (page: Page) => {
+  const state = connected ? "ready" : "not-connected";
+  await page.route("**/api/studio/chat", (route) =>
+    route.request().method() === "GET"
+      ? route.fulfill({
+          json: {
+            version: 1,
+            offered: true,
+            sources: [{ source: "openrouter", state }],
+          },
+        })
+      : route.fulfill({ status: 503 }),
+  );
+  await page.route("**/api/studio/chat/openrouter", (route) =>
+    route.fulfill({
+      json: { available: true, connected, attempt: "none" },
+    }),
+  );
+  await page.route("**/api/studio/chat/openrouter/settings", (route) =>
+    route.fulfill({ json: { model: null, privateOnly: false } }),
+  );
+  await page.route("**/api/studio/chat/openrouter/models", (route) =>
+    route.fulfill({
+      json: {
+        defaultModel: "fixture/model",
+        addedCharacters: 400,
+        models: [
+          {
+            id: "fixture/model",
+            name: "Example paid model",
+            free: false,
+            promptPrice: "0.000001",
+            completionPrice: "0.000002",
+            requestPrice: "0",
+          },
+        ],
+      },
+    }),
+  );
+};
+
+async function sendChat(page: Page, message: string) {
+  const field = chatField(page);
+  await field.fill(message);
+  await field.press("Enter");
+}
+
+const mainScreens: Screen[] = [
+  {
+    name: "home-with-games",
+    as: "member",
+    path: "/",
+    prepare: (page) =>
+      mockOwnedGames(page, [
+        {
+          gameId: "11111111-1111-4111-8111-111111111111",
+          owner: "studio-member",
+          title: "Existing draft",
+          access: "owner",
+          visibility: "private",
+          visibilityRevision: 1,
+          contentRevision: 1,
+          createdAt: 1766000000,
+          savedAt: 1766000000,
+          archivedAt: null,
+          hasStudioDraft: true,
+        },
+      ]),
+    shows: (page) => page.getByText("Existing draft", { exact: true }),
+  },
+  {
+    name: "home-prompt",
+    as: "root",
+    path: "/",
+    shows: (page) => button(page, "Start from a prompt"),
+  },
+  ...[false, true].map((created): Screen => ({
+    name: created ? "chat-home-created" : "chat-home-proposal",
+    as: "root",
+    path: "/",
+    open: async (page) => {
+      await button(page, "Start from a prompt").click();
+      await sendChat(
+        page,
+        "a high volatility game with free spins, 8 symbols, 3 scatters trigger free spins, 96% RTP",
+      );
+      if (created) await button(page, "Create game").click();
+    },
+    shows: (page) =>
+      page.getByRole("article", {
+        name: created ? "Game created" : "New game proposal",
+      }),
+  })),
+  {
+    name: "draft-menu",
+    as: "member",
+    path: "/",
+    open: async (page) => {
+      await newGame(page);
+      await openDraftMenu(page);
+    },
+    shows: (page) => button(page, "Preferences"),
+  },
+  {
+    name: "jump-palette",
+    as: "member",
+    path: "/",
+    open: async (page) => {
+      await newGame(page);
+      await button(page, "Jump to").click();
+      await dialog("Jump to")(page).getByRole("combobox").fill("export");
+    },
+    shows: (page) => page.getByRole("option", { name: /Export › Package/u }),
+  },
+  {
+    name: "run-history",
+    as: "member",
+    path: "/",
+    open: async (page) => {
+      await withResult("Analyze")(page);
+      await saveDraft(page);
+      await openSavedHistory(page, "Runs");
+    },
+    shows: (page) => page.getByRole("tabpanel", { name: "Runs", exact: true }),
+  },
+  {
+    name: "share-game",
+    as: "member",
+    path: "/",
+    open: async (page) => {
+      await newGame(page);
+      await saveDraft(page);
+      await openShareDialog(page);
+    },
+    shows: (page) => page.locator(".studio-share-dialog"),
+  },
+  {
+    name: "preferences",
+    as: "member",
+    path: "/",
+    open: async (page) => {
+      await newGame(page);
+      const menu = await openDraftMenu(page);
+      await menu
+        .getByRole("button", { name: "Preferences", exact: true })
+        .click();
+    },
+    shows: dialog("Studio preferences"),
+  },
+  {
+    name: "workflow-help",
+    as: "member",
+    path: "/",
+    open: async (page) => {
+      await newGame(page);
+      if (isPhoneViewport(page)) await openDraftMenu(page);
+      await button(page, "Tour").click();
+    },
+    shows: dialog("Tour"),
+  },
+  {
+    name: "connection-lost",
+    as: "member",
+    path: "/",
+    open: async (page) => {
+      await newGame(page);
+      await page.evaluate(() => window.dispatchEvent(new Event("offline")));
+    },
+    shows: (page) => page.getByRole("region", { name: "Connection status" }),
+  },
+  {
+    name: "targets-contributions",
+    as: "member",
+    path: "/",
+    open: async (page) => {
+      await stage("Targets")(page);
+      await page.locator('[data-tour="targets-feature-tab"]').click();
+    },
+    shows: (page) => page.getByRole("region", { name: "Round check" }),
+  },
+  {
+    name: "targets-shape",
+    as: "member",
+    path: "/",
+    open: async (page) => {
+      await stage("Targets")(page);
+      await openTargetShape(page);
+    },
+    shows: (page) =>
+      page.getByRole(isPhoneViewport(page) ? "dialog" : "region", {
+        name: "Volatility & Target RTP",
+      }),
+  },
+  ...(
+    [
+      ["synthesis", "Synthesize matching game", "Synthesize matching game"],
+      ["maximum-return", "Maximum return policy", "Maximum return"],
+      ["example", "Free Spins example", "Free Spins example"],
+    ] as const
+  ).map(([slug, tool, title]): Screen => ({
+    name: `targets-${slug}`,
+    as: "member",
+    path: "/",
+    open: async (page) => {
+      await stage("Targets")(page);
+      await openTargetTool(page, tool);
+    },
+    shows: dialog(title),
+  })),
+  {
+    name: "generate-complete",
+    as: "member",
+    path: "/",
+    open: async (page) => {
+      await stage("Generate")(page);
+      await startSearch(page);
+    },
+    shows: (page) => page.getByText("Search complete", { exact: true }).first(),
+  },
+  {
+    name: "generate-running",
+    as: "member",
+    path: "/",
+    prepare: (page) =>
+      page.route("**/api/generation/jobs/*/progress*", () => {
+        // Leave the poll pending while capturing the accepted search.
+      }),
+    open: async (page) => {
+      await stage("Generate")(page);
+      await startSearch(page);
+    },
+    shows: (page) => page.getByRole("progressbar", { name: "Search progress" }),
+  },
+  {
+    name: "generate-kept-seeds",
+    as: "member",
+    path: "/",
+    open: async (page) => {
+      await stage("Generate")(page);
+      await startSearch(page);
+      await expect(button(page, "Analyze result").first()).toBeVisible();
+      await page.locator(".generation-buckets button").first().click();
+    },
+    shows: (page) =>
+      page
+        .getByRole("group", { name: "Latest kept seeds" })
+        .getByRole("button")
+        .first(),
+  },
+  ...[false, true].map((recovery): Screen => ({
+    name: recovery ? "generate-recovery" : "generate-shortfall",
+    as: "member",
+    path: "/",
+    open: async (page) => {
+      await button(page, "Quick start").click();
+      await openStage(page, "Generate");
+      if (isPhoneViewport(page)) await button(page, "Budget").click();
+      await page
+        .getByRole("group", { name: "Budget preset" })
+        .getByRole("button", { name: "Preview", exact: true })
+        .click();
+      await startSearch(page);
+      await expect(button(page, "Extend budget")).toBeVisible();
+      if (recovery) await button(page, "Extend budget").click();
+    },
+    shows: (page) =>
+      recovery
+        ? button(page, "Extend search")
+        : page.getByRole("button", { name: /shortfall$/u }),
+  })),
+  {
+    name: "chat-docked",
+    as: "root",
+    path: "/",
+    open: openChat,
+    shows: chatField,
+  },
+  {
+    name: "chat-sheet",
+    as: "root",
+    path: "/",
+    widths: [390],
+    open: async (page) => {
+      await openChat(page);
+      await button(page, "Open the conversation").click();
+    },
+    shows: dialog("Ask Studio"),
+  },
+  {
+    name: "chat-connect",
+    as: "root",
+    path: "/",
+    prepare: openRouter(false),
+    open: openChat,
+    shows: heading("Connect OpenRouter"),
+  },
+  {
+    name: "chat-model-list",
+    as: "root",
+    path: "/",
+    prepare: openRouter(true),
+    open: async (page) => {
+      await openChat(page);
+      await page.getByRole("button", { name: /^Model source:/u }).click();
+      await page.getByRole("menuitemradio", { name: /^Paid model/u }).click();
+    },
+    shows: (page) => page.getByRole("list", { name: "Models" }),
+  },
+  ...(
+    [
+      ["edit", "make 5 cherries pay 10x", /Changed 5 × Cherry/u],
+      ["choice", "make cherries pay more", /awards, and by how much/u],
+      ["answer", "why is my hit rate so low?", /win most often/u],
+      ["handoff", "generate 10,000 rounds", /10,000 rounds/u],
+      ["refused", "add sticky wilds", /Studio has no sticky wilds/u],
+      ["failure", "reply with nonsense", /Nothing changed/u],
+      ["proposal", "target 94% RTP with medium volatility", /94%/u],
+    ] as const
+  ).map(([slug, message, ready]): Screen => ({
+    name: `chat-${slug}`,
+    as: "root",
+    path: "/",
+    open: async (page) => {
+      await openChat(page);
+      await sendChat(page, message);
+    },
+    shows: (page) =>
+      page.locator(".studio-chat-reply").getByText(ready).first(),
+  })),
+];
+
 export const screens: readonly Screen[] = [
   { name: "home", as: "member", path: "/", shows: emptyHome },
+  ...mainScreens,
   {
     name: "new-game",
     as: "member",
