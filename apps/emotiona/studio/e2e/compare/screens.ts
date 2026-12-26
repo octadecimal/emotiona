@@ -291,14 +291,14 @@ export const screens: readonly Screen[] = [
       const sweep = page.getByRole("region", { name: "Parameter Sweep" });
       await sweep
         .getByLabel("Parameter", { exact: true })
-        .selectOption({ label: "Cherry · 3 matches" });
+        .selectOption({ label: "Reel 1 · Cherry stops" });
       await selectSweepSetting(page, sweep, "Seeds per point", "64");
       await sweep
         .getByRole("group", { name: "Points" })
         .getByRole("button", { name: "3", exact: true })
         .click();
-      await sweep.getByLabel(/Lower bound/u).fill("0.5");
-      await sweep.getByLabel(/Upper bound/u).fill("1.5");
+      await sweep.getByLabel(/Lower bound/u).fill("1");
+      await sweep.getByLabel(/Upper bound/u).fill("3");
       await button(page, "Run sweep").click();
       await expect(
         sweep.getByText("Sweep finished.", { exact: true }),
