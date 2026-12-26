@@ -1,0 +1,23 @@
+{
+  "fails": {
+    "rule": 14,
+    "at": "children/operator/settings/session.startBalance"
+  },
+  "why": "The operator shows this setting under two names, and it can hold one value.",
+  "document": {
+    "name": "mechanaria-probe-backend",
+    "version": "0.1.0",
+    "title": "Probe",
+    "about": "A sample.",
+    "children": {
+      "operator": {
+        "library": "mechanaria-play-money-operator-backend",
+        "version": "0.1.0",
+        "settings": {
+          "startBalance": "100",
+          "session.startBalance": "200"
+        }
+      }
+    }
+  }
+}

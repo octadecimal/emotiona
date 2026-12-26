@@ -5,16 +5,17 @@ import {
   type Child,
   type Fields,
   type Group,
+  sameJson,
   type LibraryGroup,
   type Link,
   type ModuleDescriptor,
-  type Orchestration,
   type Problem,
   type Setting,
 } from "../contract/index.ts";
 import {
   circularRuns,
   orchestrationProblems,
+  type Orchestrations,
   type Scope,
 } from "./check-orchestration.ts";
 import {
@@ -24,12 +25,11 @@ import {
   linkedLibrary,
   nameOutside,
   own,
+  settingBehind,
   type World,
 } from "./face.ts";
 import type { Game } from "./game.ts";
 import { missingProblems } from "./missing.ts";
-
-type Orchestrations = Readonly<Record<string, Orchestration>>;
 
 /** Checks a module's default orchestrations, and the fields its settings follow. */
 export function moduleProblems(
@@ -86,7 +86,26 @@ export function groupProblems(
     world,
     game,
   );
-  return [...problems, ...problemsInside(group, at, world, fields, game)];
+  return [
+    ...problems,
+    ...problemsInside(group, group.orchestrations, at, world, fields, game),
+  ].map(atLink);
+}
+
+/**
+ * The place of what a link brings in. The document holds no more of it than the link,
+ * so an empty step marks where the library begins.
+ */
+function insideLink(at: string): string {
+  return `${at}/`;
+}
+
+/** Moves a problem inside a library to the document's own link, and says where it was. */
+function atLink(problem: Problem): Problem {
+  const [link = "", ...inside] = problem.at.split("//");
+  if (inside.length === 0) return problem;
+  const message = `Inside it, at ${inside.join("/")}: ${problem.message}`;
+  return { rule: problem.rule, at: `${link}/library`, message };
 }
 
 function keyOf({ name, version }: { name: string; version: string }): string {
@@ -117,8 +136,13 @@ export function circularLinks(
   });
 }
 
+/**
+ * What is wrong in a group and in what it links to. The document answers for the
+ * orchestrations in `checked`, and the group may have others.
+ */
 function problemsInside(
   group: Group,
+  checked: Orchestrations,
   at: string,
   world: World,
   fields: Fields,
@@ -131,13 +155,20 @@ function problemsInside(
       return [
         ...childNameProblems(name, where, world),
         ...("group" in child
-          ? problemsInside(child.group, `${where}/group`, world, fields, game)
+          ? problemsInside(
+              child.group,
+              child.group.orchestrations,
+              `${where}/group`,
+              world,
+              fields,
+              game,
+            )
           : linkProblems(child, where, world, fields, game)),
       ];
     }),
     ...exposureProblems(group, at, scope),
     ...answerProblems(group, at),
-    ...orchestrationsProblems(group.orchestrations, at, scope),
+    ...orchestrationsProblems(checked, at, scope),
   ];
 }
 
@@ -237,10 +268,18 @@ function linkProblems(
   }
 
   const problems: Problem[] = [];
+  const group = groupOf(link, world);
+  const set = new Set<string>();
   for (const [key, value] of Object.entries(link.settings)) {
     const where = `${at}/settings/${key}`;
     const setting = own(face.settings, key);
     const message = setting && misfit(setting, value);
+    const behind = settingBehind(group, key, world);
+    if (set.has(behind)) {
+      const twice = `The link already sets "${behind}" by another name.`;
+      problems.push({ rule: 14, at: where, message: twice });
+    }
+    set.add(behind);
     if (!setting) {
       problems.push({
         rule: 14,
@@ -269,53 +308,32 @@ function linkProblems(
   return [
     ...problems,
     ...replacementProblems(link, at, world, fields, game),
-    ...(game ? missingInLibrary(link, at, world, fields, game) : []),
+    ...libraryProblems(link, at, world, fields, game),
   ];
 }
 
-/**
- * The scenes and sounds that a library group names itself, and the game lacks. The
- * rest of a library is checked where it is made, without a game.
- */
-function missingInLibrary(
+/** Checks what a link leaves as the library group has it. */
+function libraryProblems(
   link: Link,
   at: string,
   world: World,
   fields: Fields,
-  game: Game,
+  game: Game | undefined,
 ): Problem[] {
   const library = linkedLibrary(link, world);
-  if (!library || !("group" in library)) return [];
+  const group = groupOf(link, world);
+  if (!group || !library || !("group" in library)) return [];
   const kept = Object.entries(library.group.orchestrations).filter(
     ([name]) => !own(link.orchestrations, name),
   );
-  const group = { ...library.group, orchestrations: Object.fromEntries(kept) };
-  return [
-    ...targetProblems(game, group, at),
-    ...problemsInside(group, at, world, fields, game).filter(
-      ({ rule }) => rule === 18,
-    ),
-  ];
-}
-
-/** Checks the scenes and sounds that references point at. */
-export function targetProblems(
-  game: Game,
-  group: Group,
-  at: string,
-): Problem[] {
-  return Object.entries(group.children).flatMap(([name, child]) => {
-    const where = `${at}/children/${name}`;
-    if ("group" in child) {
-      return targetProblems(game, child.group, `${where}/group`);
-    }
-    return Object.entries(child.references).flatMap(([reference, target]) => {
-      const path = `${where}/references/${reference}`;
-      return "sound" in target
-        ? missingProblems(game, "sound", target.sound, `${path}/sound`)
-        : missingProblems(game, "scene", target.scene, `${path}/scene`);
-    });
-  });
+  return problemsInside(
+    group,
+    Object.fromEntries(kept),
+    insideLink(at),
+    world,
+    fields,
+    game,
+  );
 }
 
 /** Checks the orchestrations that a link puts in place of the library's own. */
@@ -345,14 +363,11 @@ function replacementProblems(
         ];
   });
   if (problems.length > 0 || !replaced) return problems;
-  return [
-    ...answerProblems(replaced, at),
-    ...orchestrationsProblems(
-      link.orchestrations,
-      at,
-      scopeInside(replaced, world, fields, game),
-    ),
-  ];
+  return orchestrationsProblems(
+    link.orchestrations,
+    at,
+    scopeInside(replaced, world, fields, game),
+  );
 }
 
 function exposureProblems(
@@ -383,10 +398,16 @@ function exposureProblems(
   for (const { finishes } of Object.values(group.triggers)) {
     events.set(finishes, "");
   }
+  const named = new Set<string>();
   for (const [name, { child, event }] of Object.entries(exposes.events)) {
+    const source = `${child}.${event}`;
+    if (named.has(source)) {
+      report(`events/${name}`, `"${source}" already has a name outside.`);
+    }
+    named.add(source);
     const found = own(own(inside, child)?.events, event);
     need(`events/${name}`, child, `event "${event}"`, found);
-    show(`events/${name}`, name, `${child}.${event}`);
+    show(`events/${name}`, name, source);
   }
   for (const [name, { child, trigger }] of Object.entries(exposes.triggers)) {
     const path = `triggers/${name}`;
@@ -431,12 +452,10 @@ function fieldsOfChild(child: Child, at: string, world: World): Declarations {
   if ("group" in child) return fieldsInside(child.group, `${at}/group`, world);
   const library = linkedLibrary(child, world);
   if (!library) return [];
-  if ("descriptor" in library) return [[at, library.descriptor.fields]];
-  // The document holds no more of a library than its link.
-  return fieldsInside(library.group, at, world).map(([, fields]) => [
-    at,
-    fields,
-  ]);
+  const inside = insideLink(at);
+  return "descriptor" in library
+    ? [[inside, library.descriptor.fields]]
+    : fieldsInside(library.group, inside, world);
 }
 
 /** There is one model, so a name that is declared twice is one field. */
@@ -461,7 +480,7 @@ function joinFields(
         problems.push({ rule: 11, at: where, message });
       } else if (
         first.type !== field.type ||
-        JSON.stringify(first.start) !== JSON.stringify(field.start)
+        !sameJson(first.start, field.start)
       ) {
         const message = `"${name}" is declared differently elsewhere.`;
         problems.push({ rule: 11, at: where, message });

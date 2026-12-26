@@ -59,6 +59,17 @@ describe("a running module", () => {
     expect(heard.map(([event]) => event)).toEqual(["reelStopped"]);
   });
 
+  it("never settles a trigger that fails after a snap cut it short", async () => {
+    const { running, fail } = reels();
+    let settled = false;
+    const settles = () => (settled = true);
+    running.call("spin").then(settles, settles);
+    running.snap();
+    fail(new Error("cut"));
+    await settle();
+    expect(settled).toBe(false);
+  });
+
   it("finishes a trigger that is called after a snap", async () => {
     const { running, finish } = reels();
     running.snap();

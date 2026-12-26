@@ -1,0 +1,50 @@
+{
+  "fails": {
+    "rule": 9,
+    "at": "orchestrations/caller/do/0/orchestration"
+  },
+  "why": "`run` does not pass `claimed`, even from an orchestration that claims.",
+  "document": {
+    "name": "mechanaria-probe-frontend",
+    "version": "0.1.0",
+    "title": "Probe",
+    "about": "A sample.",
+    "fields": {
+      "shown.wins": {
+        "type": "data",
+        "start": []
+      }
+    },
+    "orchestrations": {
+      "probe": {
+        "title": "Probe",
+        "on": {
+          "round": "wins-evaluated",
+          "claims": ["award-applied"]
+        },
+        "do": [
+          {
+            "block": "set",
+            "field": "shown.wins",
+            "to": {
+              "from": "claimed"
+            }
+          }
+        ]
+      },
+      "caller": {
+        "title": "Probe",
+        "on": {
+          "round": "drawn",
+          "claims": ["award-applied"]
+        },
+        "do": [
+          {
+            "block": "run",
+            "orchestration": "probe"
+          }
+        ]
+      }
+    }
+  }
+}
