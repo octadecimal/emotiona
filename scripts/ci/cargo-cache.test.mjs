@@ -319,6 +319,33 @@ test("fingerprint is deterministic on Windows GNU and fails closed to random UUI
   assert.notEqual(overrideA, overrideB);
 });
 
+test("settings in a crate's folder, or above it, make every fingerprint new", (t) => {
+  const sandbox = mkdtempSync(join(tmpdir(), "emotiona-crate-settings-"));
+  t.after(() => rmSync(sandbox, { recursive: true, force: true }));
+  const rootDir = join(sandbox, "workspace");
+  const homeDir = join(sandbox, "home");
+  for (const dir of [homeDir, join(rootDir, "apps/emotiona/api"), join(rootDir, "libs/emotiona/core")]) mkdirSync(dir, { recursive: true });
+  const manifest = join(rootDir, "Cargo.toml");
+  writeFileSync(manifest, '[workspace]\nmembers = [\n    "libs/emotiona/core",\n    "apps/emotiona/api",\n]\n');
+  const options = { rootDir, homeDir, env: {}, platform: "linux", runVersion: (program, args) => `${program} ${args.join(" ")}` };
+  const settled = () => fingerprint(options) === fingerprint(options);
+  assert.equal(settled(), true);
+  for (const path of [
+    "apps/emotiona/api/.env", "apps/emotiona/api/.env.local", "apps/emotiona/api/.lint.env", "apps/emotiona/.env",
+    "libs/emotiona/core/rustfmt.toml", "libs/emotiona/.rustfmt.toml", "libs/clippy.toml", "apps/emotiona/.clippy.toml",
+  ]) {
+    writeFileSync(join(rootDir, path), "\n");
+    assert.equal(settled(), false, path);
+    rmSync(join(rootDir, path));
+    assert.equal(settled(), true, `without ${path}`);
+  }
+  // A list of crates that it cannot read counts as settings that it cannot see.
+  for (const text of ['[workspace]\nmembers = ["libs/*"]\n', "[workspace]\n"]) {
+    writeFileSync(manifest, text);
+    assert.equal(settled(), false, text);
+  }
+});
+
 test("exported override and custom Cargo config helpers support parameterized consumers", (t) => {
   const sandbox = mkdtempSync(join(tmpdir(), "emotiona-cargo-helpers-"));
   t.after(() => rmSync(sandbox, { recursive: true, force: true }));

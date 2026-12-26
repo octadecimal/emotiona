@@ -5,7 +5,6 @@
   "namedInputs": {
     "siteWorkspace": [
       "{workspaceRoot}/package.json",
-      "{workspaceRoot}/pnpm-lock.yaml",
       "{workspaceRoot}/pnpm-workspace.yaml",
       "{workspaceRoot}/tsconfig.base.json",
       "{workspaceRoot}/.nvmrc",

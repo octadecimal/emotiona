@@ -1,12 +1,8 @@
 // Says when an app change is still waiting to deploy. A push that adds no version
 // builds no release, so it can't pick up a deploy that an earlier push missed.
-//
-//   node scripts/ci/undeployed.mjs LIVE_SHA
-//
 // Compares the live release with the newest commit up to HEAD that has a version,
-// and links that commit's CI run. Prints nothing when they are the same.
+// and links that commit's CI run. route.mjs puts it in the run summary.
 import { spawnSync } from 'node:child_process';
-import { appendFileSync } from 'node:fs';
 import { newestVersioned } from '../release/rule.ts';
 import { mainRuns } from './passing-run.mjs';
 
@@ -37,17 +33,4 @@ export async function describeUndeployed(live, { cwd = process.cwd(), env = proc
   return run.status === 'completed'
     ? { level: 'warning', message: `${waiting} Re-run its CI run to deploy it: ${url}` }
     : { level: 'notice', message: `${waiting} Its CI run has not finished: ${url}` };
-}
-
-if (import.meta.main) {
-  try {
-    const found = await describeUndeployed(process.argv[2] ?? '');
-    if (found) {
-      console.log(`::${found.level}::${found.message}`);
-      if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${found.message}\n\n`);
-    }
-  } catch (error) {
-    console.error(error.message);
-    process.exitCode = 1;
-  }
 }

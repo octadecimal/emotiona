@@ -19,18 +19,12 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
-      # changes.sh confirms that the live release passed CI.
+      # route.mjs confirms that the live release passed CI.
       actions: read
     outputs:
-      docs_only: ${{ steps.changes.outputs.docs_only }}
-      rust_changed: ${{ steps.changes.outputs.rust_changed }}
-      deploy_changed: ${{ steps.changes.outputs.deploy_changed }}
-      release_changed: ${{ steps.changes.outputs.release_changed }}
-      # The live release whose Rust checks stand in for this push's, when skipped.
-      rust_reference: ${{ steps.changes.outputs.rust_reference }}
-      # off, counted or uncounted: whether this commit gets a version and a release.
-      version_state: ${{ steps.changes.outputs.version_state }}
-      workspace-path: ${{ steps.workspace.outputs.path }}
+      # Which jobs run and what they check, as JSON. scripts/ci/route-table.mjs explains it.
+      # A re-run of failed jobs keeps this answer.
+      route: ${{ steps.route.outputs.route }}
       history-artifact-id: ${{ steps.history.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -43,15 +37,10 @@ jobs:
           node-version-file: .nvmrc
       - name: Check whitespace and conflict markers
         id: changes
-        shell: bash
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          # The check job reuses this value to confirm a Rust skip.
-          DEPLOY_ENABLED: &deploy-enabled ${{ vars.EMOTIONA_DEV_DEPLOY_ENABLED }}
-          PUBLIC_URL: https://dev.emotiona.app
-          GH_TOKEN: ${{ github.token }}
-        run: bash scripts/ci/changes.sh
+        run: node scripts/ci/route.mjs compare
       - name: Check Conventional Commit title and subjects
         if: github.event_name == 'pull_request'
         shell: bash
@@ -80,25 +69,37 @@ jobs:
             check "Commit $sha" "$subject"
           done <<< "$commits"
           exit "$status"
-      - name: Select the workspace job
-        id: workspace
+      - name: Install Corepack
+        if: steps.changes.outputs.docs_only != 'true'
+        run: npm install --global corepack@0.35.0
+      - name: Install dependencies
+        if: steps.changes.outputs.docs_only != 'true'
+        run: corepack pnpm install --frozen-lockfile
+      - name: Decide which jobs run
+        id: route
         env:
-          DOCS_ONLY: ${{ steps.changes.outputs.docs_only }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          DEPLOY_ENABLED: ${{ vars.EMOTIONA_DEV_DEPLOY_ENABLED }}
+          PUBLIC_URL: https://dev.emotiona.app
+          GH_TOKEN: ${{ github.token }}
           CACHE_CONFIGURED: >-
             ${{ vars.EMOTIONA_CACHE_ENABLED == 'true' &&
                 vars.EMOTIONA_CACHE_URL != '' &&
                 vars.EMOTIONA_CACHE_TAILNET_CLIENT_ID != '' &&
                 vars.EMOTIONA_CACHE_TAILNET_AUDIENCE != '' && 'true' || 'false' }}
-        run: node scripts/ci/check.mjs workspace "$DOCS_ONLY" >> "$GITHUB_OUTPUT"
-      - name: Test CI change detection and required check guards
-        run: node --test scripts/ci/changes.test.mjs scripts/ci/check.test.mjs scripts/ci/undeployed.test.mjs scripts/ci/watched-paths.test.mjs scripts/ci/baseline.test.mjs scripts/ci/site-packages.test.mjs
+        run: node scripts/ci/route.mjs decide
+      - name: Test the routes, the required check and the project graph
+        if: steps.changes.outputs.docs_only != 'true'
+        run: >-
+          node --test scripts/ci/route.test.mjs scripts/ci/routes-in-nx.test.mjs scripts/ci/check.test.mjs
+          scripts/ci/undeployed.test.mjs scripts/ci/watched-paths.test.mjs scripts/ci/baseline.test.mjs
+          scripts/ci/site-packages.test.mjs scripts/ci/cargo-projects.test.mjs scripts/release/runtime-packages.test.ts
       - name: Test release history and stamping offline
         run: node --test scripts/release/history.test.ts scripts/release/rule.test.ts scripts/release/stamp.test.ts
       - name: Check the runtime package list
         if: steps.changes.outputs.packages_changed == 'true'
-        run: |
-          npm install --global corepack@0.35.0
-          node scripts/release/runtime-packages.ts check
+        run: node scripts/release/runtime-packages.ts check
       - name: Generate release history
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -114,10 +115,10 @@ jobs:
       - name: Summarize release history
         env:
           BUILD_KIND: ${{ github.event_name == 'pull_request' && 'preview' || 'release' }}
-          VERSION_STATE: ${{ steps.changes.outputs.version_state }}
+          VERSION_STATE: ${{ fromJSON(steps.route.outputs.route).version }}
         run: node scripts/release/stamp.ts summary "$RUNNER_TEMP/history.json" "$GITHUB_SHA" "$BUILD_KIND" "$VERSION_STATE" >> "$GITHUB_STEP_SUMMARY"
       - name: Upload generated history for the release job
-        if: steps.changes.outputs.docs_only != 'true'
+        if: fromJSON(steps.route.outputs.route).jobs.release || fromJSON(steps.route.outputs.route).jobs.release_studio_preview
         id: history
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -129,7 +130,7 @@ jobs:
 
   deploy_checks:
     needs: hygiene
-    if: needs.hygiene.outputs.docs_only == 'false' && needs.hygiene.outputs.deploy_changed != 'false'
+    if: fromJSON(needs.hygiene.outputs.route).jobs.deploy_checks
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -156,7 +157,7 @@ jobs:
 
   workspace:
     needs: hygiene
-    if: needs.hygiene.outputs.workspace-path == 'regular'
+    if: fromJSON(needs.hygiene.outputs.route).jobs.workspace
     runs-on: ubuntu-latest
     steps: &workspace-steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -169,18 +170,18 @@ jobs:
       - name: Install Corepack
         run: npm install --global corepack@0.35.0
       - name: Select the Rust toolchain
-        if: needs.hygiene.outputs.rust_changed != 'false'
+        if: fromJSON(needs.hygiene.outputs.route).rust
         run: rustc --version
-      - if: needs.hygiene.outputs.rust_changed != 'false'
+      - if: fromJSON(needs.hygiene.outputs.route).rust
         uses: Swatinem/rust-cache@23869a5bd66c73db3c0ac40331f3206eb23791dc # v2.9.1
       - name: Install dependencies
         run: corepack pnpm install --frozen-lockfile
       - name: Test the remote cache with disposable local endpoints
-        if: needs.hygiene.outputs.rust_changed != 'false'
+        if: fromJSON(needs.hygiene.outputs.route).rust
         run: node --test scripts/ci/remote-cache.test.mjs
       - name: Test local Nx Cargo cache reuse and invalidation
-        if: needs.hygiene.outputs.rust_changed != 'false'
-        run: node --test scripts/ci/cargo-cache.test.mjs scripts/ci/cargo-projects.test.mjs
+        if: fromJSON(needs.hygiene.outputs.route).rust
+        run: node --test scripts/ci/cargo-cache.test.mjs scripts/ci/cargo-features.test.mjs
       - name: Test local Nx Studio cache reuse and invalidation
         run: node --test scripts/ci/studio-cache.test.mjs
       - name: Join the tailnet for Nx caching
@@ -196,26 +197,20 @@ jobs:
           use-cache: 'false'
           timeout: 20s
           retry: '1'
-      - name: Test the runtime package list with the pinned pnpm
-        run: node --test scripts/release/runtime-packages.test.ts
       - name: Run workspace checks
-        shell: bash
         env:
           # outcome reflects the actual join result even after continue-on-error.
           EMOTIONA_CACHE_URL: ${{ steps.cache-tailnet.outcome == 'success' && vars.EMOTIONA_CACHE_URL || '' }}
-          RUST_CHANGED: ${{ needs.hygiene.outputs.rust_changed }}
-        run: |
-          if [[ "$RUST_CHANGED" == false ]]; then
-            corepack pnpm check:studio
-          else
-            corepack pnpm check:emotiona
-          fi
+          PROJECTS: ${{ fromJSON(needs.hygiene.outputs.route).projects.workspace }}
+        run: corepack pnpm check --projects="$PROJECTS"
       - name: List unsharded Studio browser test IDs
+        if: fromJSON(needs.hygiene.outputs.route).jobs.browser
         working-directory: apps/emotiona/studio
         env:
           EMOTIONA_E2E_MANIFEST: ${{ runner.temp }}/studio-inventory.json
         run: corepack pnpm exec playwright test --list
       - name: Upload unsharded inventory
+        if: fromJSON(needs.hygiene.outputs.route).jobs.browser
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: studio-inventory
@@ -226,7 +221,7 @@ jobs:
   workspace_trusted:
     needs: hygiene
     if: >-
-      ${{ needs.hygiene.outputs.workspace-path == 'trusted' &&
+      ${{ fromJSON(needs.hygiene.outputs.route).jobs.workspace_trusted &&
           github.repository == 'octadecimal/slotbench' &&
           github.event_name == 'push' && github.ref == 'refs/heads/main' &&
           github.ref_protected }}
@@ -240,7 +235,7 @@ jobs:
   # No job deploys the site or has a Cloudflare credential.
   site:
     needs: hygiene
-    if: needs.hygiene.outputs.docs_only == 'false'
+    if: fromJSON(needs.hygiene.outputs.route).jobs.site
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
@@ -267,11 +262,35 @@ jobs:
         timeout-minutes: 5
         run: corepack pnpm exec nx run site:e2e
 
+  # Every affected project whose product has no job of its own, and shared libraries.
+  # scripts/ci/route-table.mjs says how to give a product its own job.
+  other_projects:
+    needs: hygiene
+    if: fromJSON(needs.hygiene.outputs.route).jobs.other_projects
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+      - name: Install Corepack
+        run: npm install --global corepack@0.35.0
+      - name: Install dependencies
+        run: corepack pnpm install --frozen-lockfile
+      - name: Check and build the affected projects
+        env:
+          PROJECTS: ${{ fromJSON(needs.hygiene.outputs.route).projects.other_projects }}
+        run: corepack pnpm check --projects="$PROJECTS"
+
   browser_api:
     outputs:
       artifact-id: ${{ steps.upload.outputs.artifact-id }}
     needs: hygiene
-    if: needs.hygiene.outputs.docs_only == 'false'
+    if: fromJSON(needs.hygiene.outputs.route).jobs.browser_api
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -322,7 +341,7 @@ jobs:
   browser:
     name: browser (${{ matrix.shard }}/6)
     needs: [hygiene, browser_api]
-    if: needs.hygiene.outputs.docs_only == 'false'
+    if: fromJSON(needs.hygiene.outputs.route).jobs.browser
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -376,7 +395,7 @@ jobs:
           if-no-files-found: ignore
 
   check:
-    needs: [hygiene, deploy_checks, workspace, workspace_trusted, browser_api, browser, release, release_studio_preview, site]
+    needs: [hygiene, deploy_checks, workspace, workspace_trusted, browser_api, browser, release, release_studio_preview, site, other_projects]
     if: always()
     runs-on: ubuntu-latest
     permissions:
@@ -386,7 +405,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
-          # Confirming a Rust skip compares HEAD with the live release.
+          # The version rule reads the whole history.
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -394,27 +413,10 @@ jobs:
           node-version-file: .nvmrc
       - name: Require successful jobs for the selected path
         env:
-          DEPLOY_ENABLED: *deploy-enabled
-          GH_TOKEN: ${{ github.token }}
-          RUST_REFERENCE: ${{ needs.hygiene.outputs.rust_reference }}
-          VERSION_STATE: ${{ needs.hygiene.outputs.version_state }}
-          DOCS_ONLY: ${{ needs.hygiene.outputs.docs_only }}
-          RUST_CHANGED: ${{ needs.hygiene.outputs.rust_changed }}
-          DEPLOY_CHANGED: ${{ needs.hygiene.outputs.deploy_changed }}
-          RELEASE_CHANGED: ${{ needs.hygiene.outputs.release_changed }}
-          WORKSPACE_PATH: ${{ needs.hygiene.outputs.workspace-path }}
-          HYGIENE: ${{ needs.hygiene.result }}
-          WORKSPACE: ${{ needs.workspace.result }}
-          TRUSTED_WORKSPACE: ${{ needs.workspace_trusted.result }}
-          BROWSER: ${{ needs.browser.result }}
-          DEPLOY_CHECKS: ${{ needs.deploy_checks.result }}
-          BROWSER_API: ${{ needs.browser_api.result }}
-          RELEASE: ${{ needs.release.result }}
-          RELEASE_STUDIO_PREVIEW: ${{ needs.release_studio_preview.result }}
-          SITE: ${{ needs.site.result }}
-        run: node scripts/ci/check.mjs jobs "$DOCS_ONLY" "$WORKSPACE_PATH" "$HYGIENE" "$WORKSPACE" "$TRUSTED_WORKSPACE" "$BROWSER" "$DEPLOY_CHECKS" "$BROWSER_API" "$RELEASE" "$RELEASE_STUDIO_PREVIEW" "$SITE" "$RUST_CHANGED" "$DEPLOY_CHANGED" "$RELEASE_CHANGED" "$GITHUB_EVENT_NAME" "$RUST_REFERENCE" "$VERSION_STATE"
+          NEEDS: ${{ toJSON(needs) }}
+        run: node scripts/ci/check.mjs jobs
       - name: Require all individual browser jobs
-        if: needs.hygiene.outputs.docs_only == 'false'
+        if: fromJSON(needs.hygiene.outputs.route).jobs.browser
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -422,14 +424,14 @@ jobs:
           gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=all&per_page=100" \
             | node scripts/ci/check.mjs shard-jobs
       - name: Download the browser inventory and shard manifests
-        if: needs.hygiene.outputs.docs_only == 'false'
+        if: fromJSON(needs.hygiene.outputs.route).jobs.browser
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: studio-{inventory,shard-*}
           path: ${{ runner.temp }}/studio-manifests
           merge-multiple: true
       - name: Verify every browser test ID and outcome
-        if: needs.hygiene.outputs.docs_only == 'false'
+        if: fromJSON(needs.hygiene.outputs.route).jobs.browser
         run: |
           cd "$RUNNER_TEMP/studio-manifests"
           node "$GITHUB_WORKSPACE/scripts/ci/check.mjs" browser studio-inventory.json studio-shard-1.json studio-shard-2.json studio-shard-3.json studio-shard-4.json studio-shard-5.json studio-shard-6.json
@@ -442,7 +444,7 @@ jobs:
   release:
     name: release
     needs: hygiene
-    if: ${{ !cancelled() && needs.hygiene.result == 'success' && needs.hygiene.outputs.docs_only == 'false' && (github.event_name != 'pull_request' && needs.hygiene.outputs.version_state != 'uncounted' || github.event_name == 'pull_request' && (needs.hygiene.outputs.rust_changed != 'false' || needs.hygiene.outputs.release_changed != 'false')) }}
+    if: fromJSON(needs.hygiene.outputs.route).jobs.release
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -527,7 +529,7 @@ jobs:
   release_studio_preview:
     name: release_studio_preview
     needs: [hygiene, browser_api]
-    if: ${{ !cancelled() && needs.hygiene.result == 'success' && needs.browser_api.result == 'success' && github.event_name == 'pull_request' && needs.hygiene.outputs.docs_only == 'false' && needs.hygiene.outputs.rust_changed == 'false' && needs.hygiene.outputs.release_changed == 'false' }}
+    if: fromJSON(needs.hygiene.outputs.route).jobs.release_studio_preview
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:

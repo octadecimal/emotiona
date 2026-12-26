@@ -1,0 +1,193 @@
+// Runs the real Nx over changes in a temporary copy of the workspace, and checks the
+// route of each one. route.test.mjs covers the rest of route.mjs without Nx.
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { availableParallelism, tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { after, describe, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { checkJobs } from './check.mjs';
+import { decideRoute, nxIn } from './route.mjs';
+import { jobNames } from './route-table.mjs';
+
+const root = fileURLToPath(new URL('../../', import.meta.url));
+const scratch = mkdtempSync(join(tmpdir(), 'ci-routes-in-nx-'));
+after(() => rmSync(scratch, { recursive: true, force: true }));
+const workspace = join(scratch, 'workspace');
+const gitEnv = {
+  ...process.env,
+  GIT_AUTHOR_NAME: 'Test', GIT_AUTHOR_EMAIL: 'test@example.com', GIT_COMMITTER_NAME: 'Test', GIT_COMMITTER_EMAIL: 'test@example.com',
+};
+const git = (cwd, ...args) => execFileSync('git', ['-c', 'core.autocrlf=false', '-c', 'core.longpaths=true', ...args], {
+  cwd, encoding: 'utf8', env: gitEnv, maxBuffer: 64 * 1024 * 1024,
+}).trim();
+
+// The working tree, so that a local edit is tested before it is committed.
+for (const path of git(root, 'ls-files', '-z', '--cached', '--others', '--exclude-standard').split('\0')) {
+  if (path && existsSync(join(root, path))) cpSync(join(root, path), join(workspace, path));
+}
+git(workspace, 'init', '-q', '-b', 'main');
+git(workspace, 'add', '-A');
+git(workspace, 'commit', '-qm', 'base');
+const base = git(workspace, 'rev-parse', 'HEAD');
+
+let projects;
+let copies = 0;
+// Decides the route for one change, in a checkout of its own.
+// changes maps a path to its new content, or to a function of the old content.
+async function routeFor({ changes, event = 'pull_request', reshapes = false, unknownBase = false }) {
+  const cwd = join(scratch, `case-${++copies}`);
+  git(workspace, 'worktree', 'add', '-q', '--detach', cwd, base);
+  symlinkSync(join(root, 'node_modules'), join(cwd, 'node_modules'), 'junction');
+  for (const [path, change] of Object.entries(changes)) {
+    const file = join(cwd, path);
+    const old = existsSync(file) ? readFileSync(file, 'utf8') : undefined;
+    if (typeof change === 'function') assert.notEqual(old, undefined, `${path} has to exist`);
+    const content = typeof change === 'function' ? change(old) : change;
+    assert.notEqual(content, old, `${path} has to change`);
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, content);
+  }
+  git(cwd, 'add', '-A', '--', ...Object.keys(changes));
+  const tree = git(cwd, 'write-tree');
+  const head = git(cwd, 'commit-tree', tree, '-p', base, '-m', 'change');
+  const sha = event === 'push' ? head : git(cwd, 'commit-tree', tree, '-p', base, '-p', head, '-m', 'merge');
+  git(cwd, 'checkout', '-q', '--detach', sha);
+
+  const nx = nxIn(cwd);
+  // Only a change to the projects themselves needs a new list of them.
+  const list = reshapes ? nx.projects : () => (projects ??= nx.projects());
+  const decision = await decideRoute(cwd, {
+    GITHUB_EVENT_NAME: event, GITHUB_SHA: sha, PR_HEAD_SHA: head, BASE_SHA: unknownBase ? 'f'.repeat(40) : base,
+  }, { ...nx, projects: list });
+  // The required check accepts the route once its jobs pass.
+  checkJobs({
+    hygiene: { result: 'success', outputs: { route: JSON.stringify(decision.route) } },
+    ...Object.fromEntries(jobNames.map((job) => [job, { result: decision.route.jobs[job] ? 'success' : 'skipped' }])),
+  }, { eventName: event, versionState: decision.change.version });
+  return decision;
+}
+
+const edit = (text) => `${text}\n`;
+// Changes the recorded content of one package, as an update of it does.
+const updatePackage = (name) => (lockfile) => {
+  const entry = new RegExp(`^(  '?${name}@[^:('\n]+'?:\r?\n    resolution: \\{integrity: sha512-)(.)`, 'gm');
+  assert.equal(lockfile.match(entry)?.length, 1, `expected one version of ${name} in pnpm-lock.yaml`);
+  return lockfile.replace(entry, (_, start, first) => start + (first === 'A' ? 'B' : 'A'));
+};
+const project = (name, ...tags) => ({ [`apps/${name}/project.json`]: JSON.stringify({ name, tags }) });
+
+const site = ['site'];
+const studio = ['workspace', 'browser_api', 'browser', 'release_studio_preview'];
+const rust = ['workspace', 'browser_api', 'browser', 'release'];
+const everything = ['site', ...rust, 'deploy_checks'];
+const studioSource = 'apps/emotiona/studio/src/main.tsx';
+const consumerSource = 'libs/emotiona/consumer/src/index.ts';
+
+// runs lists the jobs, and checks the projects of a job. Every case here runs in parallel.
+const cases = {
+  // One or more for each row of the table in docs/plans/slotbench-monorepo.md.
+  documents: { changes: { 'README.md': edit, 'apps/emotiona/studio/README.md': '# Studio\n', 'docs/plans.md': edit }, runs: [] },
+  'the site': { changes: { 'apps/site/src/index.ts': edit }, runs: site },
+  'a package only the site uses': {
+    changes: { 'apps/site/package.json': edit, 'pnpm-lock.yaml': updatePackage('@cloudflare/vite-plugin') }, runs: site,
+  },
+  Studio: { changes: { [studioSource]: edit }, runs: studio, checks: { workspace: 'emotiona-studio' }, rust: false },
+  'a Studio image': { changes: { 'apps/emotiona/studio/public/new.png': 'png' }, runs: studio, rust: false },
+  'a package only Studio uses': {
+    changes: { 'pnpm-lock.yaml': updatePackage('react') }, runs: studio, checks: { workspace: 'emotiona-studio' }, rust: false,
+  },
+  'the consumer SDK': {
+    changes: { [consumerSource]: edit }, runs: studio, checks: { workspace: 'emotiona-consumer,emotiona-studio' }, rust: false,
+  },
+  'a crate': {
+    changes: { 'libs/emotiona/core/src/lib.rs': edit },
+    runs: rust, checks: { workspace: 'emotiona-api,emotiona-core,emotiona-studio' }, rust: true,
+  },
+  'the API': { changes: { 'apps/emotiona/api/src/lib.rs': edit }, runs: rust, rust: true },
+  'a Cargo file': { changes: { 'Cargo.lock': edit }, runs: rust, rust: true },
+  'the Rust version': { changes: { 'rust-toolchain.toml': edit }, runs: rust, rust: true },
+  'a shared fixture': {
+    changes: { 'docs/emotiona/reel-strips/v3/examples.json': edit },
+    runs: rust, checks: { workspace: 'emotiona-api,emotiona-core,emotiona-studio' }, rust: true,
+  },
+  'the chat scripts': { changes: { 'scripts/chat/send.ts': edit }, runs: ['workspace'], checks: { workspace: 'chat-scripts' }, rust: false },
+  'deploy scripts': { changes: { 'deploy/ci/deploy.sh': edit }, runs: ['deploy_checks'] },
+  'release scripts': { changes: { 'scripts/release/build.sh': edit }, runs: ['release'] },
+  'a workflow': { changes: { '.github/workflows/promote.yml': edit }, runs: everything },
+  'a CI script': { changes: { 'scripts/ci/check.mjs': edit }, runs: everything },
+  'nx.json': { changes: { 'nx.json': edit }, runs: everything },
+  'the root package.json': { changes: { 'package.json': edit }, runs: everything },
+  'pnpm-workspace.yaml': { changes: { 'pnpm-workspace.yaml': edit }, runs: everything },
+  '.nvmrc': { changes: { '.nvmrc': edit }, runs: everything },
+  'a path no row covers': { changes: { 'new-area/file.txt': 'new\n', [studioSource]: edit }, runs: everything },
+  'a lockfile change that affects no project': { changes: { 'pnpm-lock.yaml': updatePackage('nx') }, runs: everything },
+
+  // Several rows run all of their jobs.
+  'the site and a document of Studio': { changes: { 'apps/site/src/index.ts': edit, 'apps/emotiona/studio/README.md': '# Studio\n' }, runs: site },
+  'the site, Studio and deploy scripts': {
+    changes: { 'apps/site/src/index.ts': edit, [studioSource]: edit, 'deploy/ci/deploy.sh': edit }, runs: ['site', ...studio, 'deploy_checks'],
+  },
+  'Studio and release scripts': { changes: { [studioSource]: edit, 'scripts/release/build.sh': edit }, runs: rust, rust: false },
+  'a package both products use': { changes: { 'pnpm-lock.yaml': updatePackage('typescript') }, runs: ['site', ...studio] },
+
+  // A tag without a job of its own never leaves a project unchecked.
+  'projects without a job of their own': {
+    changes: {
+      ...project('new-game', 'product:new-game'), ...project('shared', 'product:shared'),
+      ...project('untagged'), ...project('two-products', 'product:emotiona', 'product:site'),
+    },
+    reshapes: true, runs: ['other_projects'], checks: { other_projects: 'new-game,shared,two-products,untagged' },
+  },
+  'a shared library that the site uses': {
+    changes: {
+      ...project('shared', 'product:shared'),
+      'apps/site/project.json': (text) => JSON.stringify({ ...JSON.parse(text), implicitDependencies: ['shared'] }),
+    },
+    reshapes: true, runs: ['site', 'other_projects'], checks: { other_projects: 'shared' },
+  },
+  // Nx cannot read the projects, so the jobs select theirs by tag.
+  'a broken project': {
+    changes: { 'apps/site/project.json': '{' },
+    reshapes: true, runs: [...everything, 'other_projects'],
+    checks: { workspace: 'tag:product:emotiona', site: 'tag:product:site', other_projects: '*,!tag:product:emotiona,!tag:product:site' },
+  },
+
+  // A push that counts runs all of Emotiona and builds the release, whatever Nx says.
+  'a push of Studio': {
+    event: 'push', changes: { [studioSource]: edit }, version: 'counted', runs: [...rust, 'deploy_checks'], rust: true,
+  },
+  'a push of Studio and the site': {
+    event: 'push', changes: { [studioSource]: edit, 'apps/site/src/index.ts': edit }, version: 'counted', runs: everything, rust: true,
+  },
+  // Any other push runs what changed, and builds no release.
+  'a push of the site': { event: 'push', changes: { 'apps/site/src/index.ts': edit }, version: 'uncounted', runs: site },
+  'a push of Studio tests': {
+    event: 'push', changes: { 'apps/emotiona/studio/src/new.test.ts': 'test\n' }, version: 'uncounted', runs: ['workspace', 'browser_api', 'browser'],
+  },
+  'a push of release scripts': { event: 'push', changes: { 'scripts/release/build.sh': edit }, version: 'uncounted', runs: [] },
+  'a push of a CI script': {
+    event: 'push', changes: { 'scripts/ci/check.mjs': edit }, version: 'uncounted', runs: everything.filter((job) => job !== 'release'), rust: true,
+  },
+  'a push with an unknown base': {
+    event: 'push', unknownBase: true, changes: { 'README.md': edit }, version: 'uncounted', runs: everything.filter((job) => job !== 'release'), rust: true,
+  },
+};
+
+const sorted = (list) => list.split(',').sort().join();
+describe('the route of a change to', { concurrency: Math.min(8, availableParallelism()) }, () => {
+  for (const [name, { runs, checks = {}, version, rust: checksRust, ...change }] of Object.entries(cases)) {
+    test(name, async () => {
+      const { change: { version: state }, route } = await routeFor(change);
+      assert.deepEqual(jobNames.filter((job) => route.jobs[job]).sort(), [...runs].sort());
+      for (const [job, names] of Object.entries(checks)) assert.equal(sorted(route.projects[job]), sorted(names), job);
+      if (checksRust !== undefined) assert.equal(route.rust, checksRust, 'Rust checks');
+      if (version) assert.equal(state, version);
+      if (state === 'counted') {
+        for (const job of ['workspace', 'browser_api', 'browser']) assert.ok(route.jobs[job], `a change with a version runs ${job}`);
+        assert.ok(route.jobs.release || route.jobs.release_studio_preview, 'a change with a version builds or rehearses a release');
+      }
+    });
+  }
+});

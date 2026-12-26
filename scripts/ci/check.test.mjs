@@ -1,263 +1,200 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { browserShards, checkBrowser, checkJobs as checkEveryJob, checkShardJobs, selectWorkspace, skipExceptions } from './check.mjs';
+import { browserShards, checkBrowser, checkJobs, checkShardJobs, readRoute, skipExceptions } from './check.mjs';
+import { jobNames, jobPurposes, otherProjectsJob, productJobs } from './route-table.mjs';
 
-const siteIndex = 10;
-// Gives the site job the result its path needs, so that only the other jobs decide.
-// The site tests below pass their own.
-function checkJobs(...results) {
-  return checkEveryJob(...results.toSpliced(siteIndex, 0, results[0] === 'true' ? 'skipped' : 'success'));
+const workflow = readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+const jobBlock = (name) => {
+  const match = workflow.match(new RegExp(`^  ${name}:\\n([\\s\\S]*?)(?=^  [A-Za-z0-9_-]+:\\n|(?![\\s\\S]))`, 'm'));
+  assert.ok(match, `expected job ${name} in .github/workflows/ci.yml`);
+  return match[1].replace(/^[ \t]*#.*\n/gm, '');
+};
+
+const studio = ['workspace', 'browser_api', 'browser', 'release_studio_preview'];
+const rust = ['workspace', 'browser_api', 'browser', 'release'];
+const everything = [...rust, 'deploy_checks', 'site'];
+const live = 'a'.repeat(40);
+
+// A valid route that runs these jobs.
+function routeOf(jobs, { version = 'counted', documentsOnly = false, checksRust = true, rustReference = '' } = {}) {
+  const works = jobs.includes('workspace') || jobs.includes('workspace_trusted');
+  return {
+    base: 'b'.repeat(40), version, documentsOnly, rust: works && checksRust, rustReference,
+    jobs: Object.fromEntries(jobNames.map((job) => [job, jobs.includes(job)])),
+    projects: {
+      workspace: works ? 'emotiona-studio' : '', site: jobs.includes('site') ? 'site' : '',
+      other_projects: jobs.includes('other_projects') ? 'new-game' : '',
+    },
+  };
 }
-
-test('only configured protected main pushes in Emotiona select the trusted workspace', () => {
-  const trusted = {
-    CACHE_CONFIGURED: 'true',
-    GITHUB_EVENT_NAME: 'push',
-    GITHUB_REPOSITORY: 'octadecimal/slotbench',
-    GITHUB_REF: 'refs/heads/main',
-    GITHUB_REF_PROTECTED: 'true',
-  };
-  assert.equal(selectWorkspace('false', trusted), 'trusted');
-  assert.equal(selectWorkspace('true', trusted), 'none');
-  for (const overrides of [
-    { CACHE_CONFIGURED: 'false' },
-    { CACHE_CONFIGURED: undefined },
-    { GITHUB_EVENT_NAME: 'pull_request', GITHUB_REF: 'refs/pull/42/merge' },
-    { GITHUB_EVENT_NAME: 'pull_request_target' },
-    { GITHUB_REPOSITORY: 'fork/emotiona' },
-    { GITHUB_REF: 'refs/heads/feature' },
-    { GITHUB_REF_PROTECTED: 'false' },
-  ]) {
-    assert.equal(selectWorkspace('false', { ...trusted, ...overrides }), 'regular');
-  }
-  assert.throws(() => selectWorkspace('', trusted), /docs_only/);
+const passing = (route) => Object.fromEntries(jobNames.map((job) => [job, { result: route.jobs[job] ? 'success' : 'skipped' }]));
+const needsOf = (route, results = {}) => ({
+  hygiene: { result: 'success', outputs: { route: JSON.stringify(route) } }, ...passing(route), ...results,
 });
+const contextOf = (route, eventName) => ({ eventName, versionState: route.version });
 
-test('required check accepts successful code jobs, scoped PR paths, and the docs-only skip path', () => {
-  checkJobs('false', 'regular', 'success', 'success', 'skipped', 'success', 'success', 'success', 'success', 'skipped', 'true', 'true', 'true', 'push');
-  checkJobs('false', 'trusted', 'success', 'skipped', 'success', 'success', 'success', 'success', 'success', 'skipped', 'true', 'true', 'true', 'push');
-  checkJobs('false', 'regular', 'success', 'success', 'skipped', 'success', 'skipped', 'success', 'skipped', 'success', 'false', 'false', 'false', 'pull_request');
-  checkJobs('false', 'regular', 'success', 'success', 'skipped', 'success', 'success', 'success', 'skipped', 'success', 'false', 'true', 'false', 'pull_request');
-  checkJobs('false', 'regular', 'success', 'success', 'skipped', 'success', 'skipped', 'success', 'success', 'skipped', 'true', 'false', 'true', 'pull_request');
-  checkJobs('false', 'regular', 'success', 'success', 'skipped', 'success', 'skipped', 'success', 'success', 'skipped', 'true', 'false', 'false', 'pull_request');
-  checkJobs('false', 'regular', 'success', 'success', 'skipped', 'success', 'skipped', 'success', 'success', 'skipped', 'false', 'false', 'true', 'pull_request');
-  checkJobs('false', 'regular', 'success', 'success', 'skipped', 'success', 'success', 'success', 'success', 'skipped', 'true', 'true', 'true', 'pull_request');
-  checkJobs('true', 'none', 'success', 'skipped', 'skipped', 'skipped', 'skipped', 'skipped', 'skipped', 'skipped', 'false', 'false', 'false', 'pull_request');
-  checkJobs('true', 'none', 'success', 'skipped', 'skipped', 'skipped', 'skipped', 'skipped', 'skipped', 'skipped', 'false', 'false', 'false', 'push');
-});
+const valid = {
+  'documents in a pull request': [routeOf([], { version: 'uncounted', documentsOnly: true }), 'pull_request'],
+  'documents without the version rule': [routeOf([], { version: 'off', documentsOnly: true }), 'push'],
+  'the site': [routeOf(['site'], { version: 'uncounted' }), 'pull_request'],
+  Studio: [routeOf(studio, { checksRust: false }), 'pull_request'],
+  'a crate': [routeOf(rust), 'pull_request'],
+  'chat scripts': [routeOf(['workspace'], { version: 'uncounted', checksRust: false }), 'pull_request'],
+  'deploy scripts': [routeOf(['deploy_checks'], { version: 'uncounted' }), 'pull_request'],
+  'release scripts': [routeOf(['release'], { version: 'uncounted' }), 'pull_request'],
+  'a new product': [routeOf(['other_projects'], { version: 'uncounted' }), 'pull_request'],
+  'everything in a pull request': [routeOf(everything, { version: 'uncounted' }), 'pull_request'],
+  'a counted push': [routeOf([...rust, 'deploy_checks']), 'push'],
+  'a counted push with the site': [routeOf(everything), 'push'],
+  'a counted push with the shared cache': [routeOf(['workspace_trusted', ...everything.slice(1)]), 'push'],
+  'a counted push without Rust': [routeOf([...rust, 'deploy_checks'], { checksRust: false, rustReference: live }), 'push'],
+  'a push without the version rule': [routeOf(everything, { version: 'off' }), 'push'],
+  'an uncounted push of the site': [routeOf(['site'], { version: 'uncounted' }), 'push'],
+  'an uncounted push that needs no job': [routeOf([], { version: 'uncounted' }), 'push'],
+  'an uncounted push of CI': [routeOf(everything.filter((job) => job !== 'release'), { version: 'uncounted' }), 'push'],
+};
 
-test('required check rejects missing or non-successful code jobs and invalid docs-only results', () => {
-  for (const args of [
-    ['false', 'regular', 'success', 'success', 'skipped', 'failure'],
-    ['false', 'trusted', 'success', 'skipped', 'success', 'cancelled'],
-    ['false', 'regular', 'success', 'success', 'skipped', 'skipped'],
-    ['false', 'trusted', 'success', 'skipped', 'success', undefined],
-    ['false', 'regular', 'success', 'skipped', 'success', 'success'],
-    ['false', 'trusted', 'success', 'skipped', 'failure', 'success'],
-    ['false', 'trusted', 'success', 'skipped', 'skipped', 'success'],
-    ['false', 'trusted', 'success', 'success', 'success', 'success'],
-    ['false', 'none', 'success', 'skipped', 'skipped', 'success'],
-    ['false', '', 'success', 'success', 'skipped', 'success'],
-    ['true', 'none', 'success', 'failure', 'skipped', 'skipped'],
-    ['true', 'none', 'success', 'skipped', 'success', 'skipped'],
-    ['true', 'none', 'failure', 'skipped', 'skipped', 'skipped'],
-    ['true', 'trusted', 'success', 'skipped', 'success', 'skipped'],
-    ['', 'regular', 'success', 'success', 'skipped', 'success'],
-  ]) {
-    const expected = args[0] === 'true' ? 'skipped' : 'success';
-    const flag = args[0] === 'true' ? 'false' : 'true';
-    assert.throws(
-      () => checkJobs(...args, expected, expected, expected, 'skipped', flag, flag, flag, 'push'),
-      /Required CI jobs/,
-      args.join(', '),
-    );
+test('required check passes when every job of the route succeeded and every other one was skipped', () => {
+  for (const [name, [route, event]] of Object.entries(valid)) {
+    assert.doesNotThrow(() => checkJobs(needsOf(route), contextOf(route, event)), name);
   }
 });
 
-test('required check rejects failures in each parallel prerequisite', () => {
-  for (const index of [6, 7, 8]) {
-    const results = ['false', 'regular', 'success', 'success', 'skipped', 'success', 'success', 'success', 'success', 'skipped', 'true', 'true', 'true', 'push'];
-    results[index] = 'failure';
-    assert.throws(() => checkJobs(...results), /Required CI jobs/);
-  }
-});
-
-test('required check enforces explicit change flags, deploy_checks gating, and non-PR defense-in-depth', () => {
-  for (const args of [
-    // Missing or non-boolean flags
-    ['false', 'regular', 'success', 'success', 'skipped', 'success', 'success', 'success', 'success', 'skipped', '', 'true', 'true', 'pull_request'],
-    ['false', 'regular', 'success', 'success', 'skipped', 'success', 'success', 'success', 'success', 'skipped', 'true', undefined, 'true', 'pull_request'],
-    ['false', 'regular', 'success', 'success', 'skipped', 'success', 'success', 'success', 'success', 'skipped', 'true', 'true', 'yes', 'pull_request'],
-    ['false', 'regular', 'success', 'success', 'skipped', 'success', 'success', 'success', 'success', 'skipped', 'true', 'true', 'true', ''],
-    ['false', 'regular', 'success', 'success', 'skipped', 'success', 'success', 'success', 'success', 'skipped', 'true', 'true', 'true', undefined],
-    // deploy_checks mismatches deploy_changed
-    ['false', 'regular', 'success', 'success', 'skipped', 'success', 'skipped', 'success', 'skipped', 'success', 'false', 'true', 'false', 'pull_request'],
-    ['false', 'regular', 'success', 'success', 'skipped', 'success', 'success', 'success', 'skipped', 'success', 'false', 'false', 'false', 'pull_request'],
-    ['false', 'regular', 'success', 'success', 'skipped', 'success', 'failure', 'success', 'skipped', 'success', 'false', 'false', 'false', 'pull_request'],
-    // Non-PR non-docs runs must not have any false change flags
-    ['false', 'regular', 'success', 'success', 'skipped', 'success', 'success', 'success', 'success', 'skipped', 'false', 'true', 'true', 'push'],
-    ['false', 'regular', 'success', 'success', 'skipped', 'success', 'skipped', 'success', 'success', 'skipped', 'true', 'false', 'true', 'push'],
-    ['false', 'regular', 'success', 'success', 'skipped', 'success', 'success', 'success', 'success', 'skipped', 'true', 'true', 'false', 'push'],
-    ['false', 'trusted', 'success', 'skipped', 'success', 'success', 'skipped', 'success', 'skipped', 'success', 'false', 'false', 'false', 'push'],
-    ['false', 'regular', 'success', 'success', 'skipped', 'success', 'skipped', 'success', 'skipped', 'success', 'false', 'false', 'false', 'workflow_dispatch'],
-    // docs_only=true must not have true flags
-    ['true', 'none', 'success', 'skipped', 'skipped', 'skipped', 'skipped', 'skipped', 'skipped', 'skipped', 'true', 'false', 'false', 'pull_request'],
-    ['true', 'none', 'success', 'skipped', 'skipped', 'skipped', 'skipped', 'skipped', 'skipped', 'skipped', 'false', 'true', 'false', 'pull_request'],
-    ['true', 'none', 'success', 'skipped', 'skipped', 'skipped', 'skipped', 'skipped', 'skipped', 'skipped', 'false', 'false', 'true', 'push'],
-  ]) {
-    assert.throws(() => checkJobs(...args), /Required CI jobs/, args.join(', '));
-  }
-});
-
-test('required check accepts skipped Rust on a push only when it confirmed the skip itself', () => {
-  const args = ['false', 'trusted', 'success', 'skipped', 'success', 'success', 'success', 'success', 'success', 'skipped'];
-  checkJobs(...args, 'false', 'true', 'true', 'push', true);
-  for (const [flags, event, confirmed] of [
-    [['false', 'true', 'true'], 'push', false],
-    [['false', 'true', 'true'], 'push', undefined],
-    [['false', 'true', 'true'], 'push', 'true'],
-    [['false', 'true', 'true'], 'workflow_dispatch', true],
-    [['false', 'false', 'true'], 'push', true],
-    [['false', 'true', 'false'], 'push', true],
-    [['true', 'false', 'true'], 'push', true],
-    [['true', 'true', 'false'], 'push', true],
-  ]) {
-    assert.throws(() => checkJobs(...args, ...flags, event, confirmed), /Required CI jobs/, `${flags} ${event} ${confirmed}`);
-  }
-  // deploy_checks and release still have to pass.
-  for (const index of [6, 8]) {
-    const results = [...args];
-    results[index] = 'skipped';
-    assert.throws(() => checkJobs(...results, 'false', 'true', 'true', 'push', true), /Required CI jobs/);
-  }
-});
-
-test('required check wants a release from a counted push and none from an uncounted one', () => {
-  const push = (release, state, rustConfirmed = false) => checkJobs(
-    'false', 'regular', 'success', 'success', 'skipped', 'success', 'success', 'success', release, 'skipped',
-    rustConfirmed ? 'false' : 'true', 'true', 'true', 'push', rustConfirmed, state,
-  );
-  for (const state of ['off', 'counted']) {
-    push('success', state);
-    for (const release of ['skipped', 'failure', 'cancelled', undefined]) {
-      assert.throws(() => push(release, state), /Required CI jobs/, `${state} ${release}`);
+test('required check rejects any other result of any job', () => {
+  for (const [name, [route, event]] of Object.entries(valid)) {
+    for (const job of jobNames) {
+      const expected = route.jobs[job] ? 'success' : 'skipped';
+      for (const result of ['success', 'failure', 'cancelled', 'skipped', '', undefined].filter((value) => value !== expected)) {
+        assert.throws(() => checkJobs(needsOf(route, { [job]: { result } }), contextOf(route, event)), new RegExp(`${job} must be ${expected}`), `${name}: ${job} ${result}`);
+      }
+      const { [job]: _, ...missing } = needsOf(route);
+      assert.throws(() => checkJobs(missing, contextOf(route, event)), new RegExp(`${job} must be ${expected} \\(got missing\\)`), `${name}: no ${job}`);
     }
   }
-  push('skipped', 'uncounted');
-  push('skipped', 'uncounted', true);
-  for (const release of ['success', 'failure', 'cancelled', undefined]) {
-    assert.throws(() => push(release, 'uncounted'), /Required CI jobs/, `uncounted ${release}`);
+  const [route, event] = valid.Studio;
+  assert.throws(() => checkJobs(needsOf(route, { new_job: { result: 'success' } }), contextOf(route, event)), /new_job is not in the route/);
+  for (const hygiene of [undefined, { result: 'failure' }, { result: 'cancelled' }, { result: 'skipped' }]) {
+    const needs = needsOf(route);
+    assert.throws(() => checkJobs({ ...needs, hygiene: hygiene && { ...needs.hygiene, ...hygiene } }, contextOf(route, event)), /hygiene job must succeed/);
   }
-  for (const state of ['', 'on', null]) assert.throws(() => push('success', state), /Required CI jobs/, `state ${state}`);
+  assert.throws(() => checkJobs({ ...needsOf(route), hygiene: { result: 'success' } }, contextOf(route, event)), /not JSON/);
+});
 
-  // A counted push never takes the short path. Without the rule, documents still do.
-  const documents = (event, state) => checkJobs(
-    'true', 'none', 'success', 'skipped', 'skipped', 'skipped', 'skipped', 'skipped', 'skipped', 'skipped', 'false', 'false', 'false', event, false, state,
-  );
-  documents('push', 'off');
-  documents('push', 'uncounted');
-  documents('pull_request', 'uncounted');
-  assert.throws(() => documents('push', 'counted'), /Required CI jobs/);
-
-  // A pull request rehearses the release whether or not it will count.
-  const pull = (release, preview, releaseChanged, state) => checkJobs(
-    'false', 'regular', 'success', 'success', 'skipped', 'success', 'skipped', 'success', release, preview, 'false', 'false', releaseChanged, 'pull_request', false, state,
-  );
-  for (const state of ['off', 'counted', 'uncounted']) {
-    pull('success', 'skipped', 'true', state);
-    pull('skipped', 'success', 'false', state);
-    assert.throws(() => pull('skipped', 'skipped', 'true', state), /Required CI jobs/, state);
+test('required check rejects a missing, invalid or contradictory route', () => {
+  const [push] = valid['a counted push'];
+  const [pull] = valid.Studio;
+  const [documents] = valid['documents in a pull request'];
+  const [uncounted] = valid['an uncounted push of CI'];
+  const change = (route, edits, jobs = {}, projects = {}) => ({
+    ...route, ...edits, jobs: { ...route.jobs, ...jobs }, projects: { ...route.projects, ...projects },
+  });
+  const { site: _, ...jobsWithoutSite } = pull.jobs;
+  for (const [name, event, route] of [
+    ['no route', 'pull_request', ''],
+    ['no JSON', 'pull_request', '{'],
+    ['nothing', 'pull_request', 'null'],
+    ['no answers', 'pull_request', '{}'],
+    ['a job without an answer', 'pull_request', { ...pull, jobs: jobsWithoutSite }],
+    ['an unknown job', 'pull_request', change(pull, {}, { new_job: false })],
+    ['an answer in words', 'pull_request', change(pull, {}, { site: 'false' })],
+    ['no documents answer', 'pull_request', change(pull, { documentsOnly: undefined })],
+    ['no Rust answer', 'pull_request', change(pull, { rust: undefined })],
+    ['no version state', 'pull_request', change(pull, { version: '' })],
+    ['no projects', 'pull_request', { ...pull, projects: undefined }],
+    ['a workspace job without projects', 'pull_request', change(pull, {}, {}, { workspace: '' })],
+    ['projects without their job', 'pull_request', change(pull, {}, {}, { other_projects: 'new-game' })],
+    ['another event', 'workflow_dispatch', push],
+    ['no event', undefined, push],
+    // Jobs that cannot run together, or not without each other.
+    ['two workspace jobs', 'push', change(push, {}, { workspace_trusted: true })],
+    ['the shared cache in a pull request', 'pull_request', change(pull, {}, { workspace: false, workspace_trusted: true })],
+    ['browser tests without their API', 'pull_request', change(pull, {}, { browser_api: false })],
+    ['browser tests without their list', 'pull_request', change(uncounted, {}, { workspace: false, release: true }, { workspace: '' })],
+    ['two release jobs', 'pull_request', change(pull, {}, { release: true })],
+    ['a rehearsal on main', 'push', change(uncounted, {}, { release_studio_preview: true })],
+    // Documents, and changes beyond them.
+    ['a job for documents', 'pull_request', change(documents, {}, { deploy_checks: true })],
+    ['documents with a version', 'push', change(documents, { version: 'counted' })],
+    ['a pull request without any job', 'pull_request', change(documents, { documentsOnly: false })],
+    // A version needs all of Emotiona and a release, and no version means no release.
+    ['a version without the browser tests', 'pull_request', change(pull, {}, { browser: false, browser_api: false, release: true, release_studio_preview: false })],
+    ['a version without the workspace', 'push', change(push, {}, { workspace: false }, { workspace: '' })],
+    ['a version without a rehearsal', 'pull_request', change(pull, {}, { release_studio_preview: false })],
+    ['a counted push without a release', 'push', change(push, {}, { release: false })],
+    ['a counted push without the deploy tests', 'push', change(push, {}, { deploy_checks: false })],
+    ['a push without the rule and without a release', 'push', change(push, { version: 'off' }, { release: false })],
+    ['an uncounted push with a release', 'push', change(uncounted, {}, { release: true })],
+    // Rust is skipped only on a push that names the release that passed.
+    ['a release without Rust checks', 'push', change(push, { rust: false })],
+    ['a Rust skip that names no commit', 'push', change(push, { rust: false, rustReference: 'main' })],
+    ['a Rust skip that runs Rust', 'push', change(push, { rustReference: live })],
+    ['a Rust skip in a pull request', 'pull_request', change(pull, { rustReference: live })],
+    ['a Rust skip without a version', 'push', change(uncounted, { rust: false, rustReference: live })],
+  ]) {
+    const text = typeof route === 'string' ? route : JSON.stringify(route);
+    assert.throws(() => readRoute(text, { eventName: event, versionState: route.version ?? 'counted' }), /route from the hygiene job is not valid/, name);
+  }
+  // check judges the version for itself.
+  for (const [route, event] of Object.values(valid)) {
+    for (const versionState of ['off', 'counted', 'uncounted', '', undefined].filter((state) => state !== route.version)) {
+      assert.throws(() => readRoute(JSON.stringify(route), { eventName: event, versionState }), /but this commit is/);
+    }
   }
 });
 
-test('required check wants the site job on every path except documents', () => {
-  const paths = {
-    'pull request': ['false', 'regular', 'success', 'success', 'skipped', 'success', 'success', 'success', 'success', 'skipped', 'true', 'true', 'true', 'pull_request', false, 'uncounted'],
-    'Studio-only pull request': ['false', 'regular', 'success', 'success', 'skipped', 'success', 'skipped', 'success', 'skipped', 'success', 'false', 'false', 'false', 'pull_request', false, 'counted'],
-    'counted push': ['false', 'regular', 'success', 'success', 'skipped', 'success', 'success', 'success', 'success', 'skipped', 'true', 'true', 'true', 'push', false, 'counted'],
-    'uncounted push': ['false', 'regular', 'success', 'success', 'skipped', 'success', 'success', 'success', 'skipped', 'skipped', 'true', 'true', 'true', 'push', false, 'uncounted'],
-    'documents': ['true', 'none', 'success', 'skipped', 'skipped', 'skipped', 'skipped', 'skipped', 'skipped', 'skipped', 'false', 'false', 'false', 'push', false, 'uncounted'],
-  };
-  for (const [name, results] of Object.entries(paths)) {
-    const check = (site) => checkEveryJob(...results.toSpliced(siteIndex, 0, site));
-    const expected = name === 'documents' ? 'skipped' : 'success';
-    check(expected);
-    for (const site of ['success', 'failure', 'cancelled', 'skipped', '', undefined].filter((result) => result !== expected)) {
-      assert.throws(() => check(site), /Required CI jobs/, `${name}: site ${site}`);
+test('ci.yml runs each job of the route when the route says so, and check waits for all of them', () => {
+  const inWorkflow = [...workflow.slice(workflow.indexOf('\njobs:\n')).matchAll(/^  ([A-Za-z0-9_-]+):\n/gm)].map(([, name]) => name);
+  assert.deepEqual(inWorkflow.filter((name) => !['hygiene', 'check', 'deploy_dev'].includes(name)).sort(), [...jobNames].sort());
+  for (const name of jobNames) {
+    const job = jobBlock(name);
+    assert.match(job, /^    needs: (?:hygiene|\[hygiene, browser_api\])$/m, name);
+    if (name === 'workspace_trusted') {
+      assert.match(job, /^    if: >-\n      \$\{\{ fromJSON\(needs\.hygiene\.outputs\.route\)\.jobs\.workspace_trusted &&\n/m);
+      for (const condition of ["github.repository == 'octadecimal/slotbench'", "github.event_name == 'push'", "github.ref == 'refs/heads/main'", 'github.ref_protected']) {
+        assert.ok(job.split('    runs-on:')[0].includes(condition), condition);
+      }
+    } else {
+      assert.match(job, new RegExp(`^    if: fromJSON\\(needs\\.hygiene\\.outputs\\.route\\)\\.jobs\\.${name}$`, 'm'));
     }
   }
+  const check = jobBlock('check');
+  assert.deepEqual(check.match(/^    needs: \[(.*)\]$/m)[1].split(', ').sort(), ['hygiene', ...jobNames].sort());
+  assert.match(check, /^    if: always\(\)$/m);
+  assert.match(check, /^          NEEDS: \$\{\{ toJSON\(needs\) \}\}\n        run: node scripts\/ci\/check\.mjs jobs$/m);
+  // One answer for every job, which a re-run of the failed ones keeps.
+  assert.match(jobBlock('hygiene'), /^      route: \$\{\{ steps\.route\.outputs\.route \}\}$/m);
+  assert.equal(workflow.match(/route\.mjs decide/g).length, 1);
+
+  // Every job for projects checks the ones that the route names for it.
+  for (const job of [...Object.values(productJobs), otherProjectsJob]) {
+    assert.ok(Object.hasOwn(jobPurposes, job), job);
+    if (job === 'site') continue; // Its product is a single project.
+    assert.match(jobBlock(job), new RegExp(
+      `^          PROJECTS: \\$\\{\\{ fromJSON\\(needs\\.hygiene\\.outputs\\.route\\)\\.projects\\.${job} \\}\\}\\n        run: corepack pnpm check --projects="\\$PROJECTS"$`, 'm',
+    ));
+  }
+  const { scripts } = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8'));
+  for (const script of ['check', 'check:site']) assert.match(scripts[script], / --targets=format,lint,typecheck,test,build /, script);
 });
 
 test('ci.yml runs the site apart from Emotiona, without a deploy or a Cloudflare credential', () => {
-  const workflow = readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
-  const job = (name) => {
-    const block = workflow.split(new RegExp(`^  ${name}:\\n`, 'm'))[1]?.split(/^  [A-Za-z0-9_-]+:\n/m)[0];
-    assert.ok(block, `expected job ${name} in .github/workflows/ci.yml`);
-    return block.replace(/^ *#.*\n/gm, '');
-  };
-  const site = job('site');
+  const site = jobBlock('site');
   assert.match(site, /^    needs: hygiene$/m);
-  assert.match(site, /^    if: needs\.hygiene\.outputs\.docs_only == 'false'$/m);
   assert.match(site, /corepack pnpm check:site$/m);
   assert.match(site, /nx run site:e2e$/m);
   assert.doesNotMatch(site, /secrets\.|vars\.|environment:|id-token|continue-on-error/);
-  assert.match(job('check'), /^    needs: \[[^\]]*\bsite\]$/m);
-  assert.match(job('check'), /^          SITE: \$\{\{ needs\.site\.result \}\}$/m);
-  assert.match(job('check'), /"\$RELEASE_STUDIO_PREVIEW" "\$SITE" "\$RUST_CHANGED"/);
   // Emotiona's jobs neither wait for the site nor repeat its checks.
   assert.equal(workflow.match(/^    needs:.*\bsite\b.*$/gm).length, 1);
-  assert.doesNotMatch(job('workspace'), /pnpm check$|site/m);
+  assert.doesNotMatch(jobBlock('workspace'), /pnpm check$|site/m);
   assert.doesNotMatch(workflow, /\bcf (?:deploy|auth)\b|wrangler|CLOUDFLARE_/i);
 });
 
-test('required check enforces release and release_studio_preview mutual exclusivity', () => {
-  for (const args of [
-    // docs_only=true requires both release jobs to be skipped
-    ['true', 'none', 'success', 'skipped', 'skipped', 'skipped', 'skipped', 'skipped', 'success', 'skipped', 'false', 'false', 'false', 'pull_request'],
-    ['true', 'none', 'success', 'skipped', 'skipped', 'skipped', 'skipped', 'skipped', 'skipped', 'success', 'false', 'false', 'false', 'pull_request'],
-    ['true', 'none', 'success', 'skipped', 'skipped', 'skipped', 'skipped', 'skipped', 'skipped', 'failure', 'false', 'false', 'false', 'push'],
-    // Studio-only PR requires release=skipped and release_studio_preview=success
-    ['false', 'regular', 'success', 'success', 'skipped', 'success', 'skipped', 'success', 'success', 'skipped', 'false', 'false', 'false', 'pull_request'],
-    ['false', 'regular', 'success', 'success', 'skipped', 'success', 'skipped', 'success', 'success', 'success', 'false', 'false', 'false', 'pull_request'],
-    ['false', 'regular', 'success', 'success', 'skipped', 'success', 'skipped', 'success', 'skipped', 'skipped', 'false', 'false', 'false', 'pull_request'],
-    ['false', 'regular', 'success', 'success', 'skipped', 'success', 'skipped', 'success', 'skipped', 'failure', 'false', 'false', 'false', 'pull_request'],
-    ['false', 'regular', 'success', 'success', 'skipped', 'success', 'skipped', 'success', 'skipped', 'cancelled', 'false', 'false', 'false', 'pull_request'],
-    ['false', 'regular', 'success', 'success', 'skipped', 'success', 'skipped', 'success', 'skipped', undefined, 'false', 'false', 'false', 'pull_request'],
-    // Deploy-only PR also uses release_studio_preview
-    ['false', 'regular', 'success', 'success', 'skipped', 'success', 'success', 'success', 'success', 'skipped', 'false', 'true', 'false', 'pull_request'],
-    ['false', 'regular', 'success', 'success', 'skipped', 'success', 'success', 'success', 'skipped', 'skipped', 'false', 'true', 'false', 'pull_request'],
-    // Rust or release-input PRs require release=success and release_studio_preview=skipped
-    ['false', 'regular', 'success', 'success', 'skipped', 'success', 'skipped', 'success', 'skipped', 'success', 'true', 'false', 'true', 'pull_request'],
-    ['false', 'regular', 'success', 'success', 'skipped', 'success', 'skipped', 'success', 'success', 'success', 'true', 'false', 'true', 'pull_request'],
-    ['false', 'regular', 'success', 'success', 'skipped', 'success', 'skipped', 'success', 'skipped', 'success', 'false', 'false', 'true', 'pull_request'],
-    ['false', 'regular', 'success', 'success', 'skipped', 'success', 'skipped', 'success', 'success', 'failure', 'false', 'false', 'true', 'pull_request'],
-    // Push to main always requires release=success and release_studio_preview=skipped
-    ['false', 'regular', 'success', 'success', 'skipped', 'success', 'success', 'success', 'skipped', 'success', 'true', 'true', 'true', 'push'],
-    ['false', 'regular', 'success', 'success', 'skipped', 'success', 'success', 'success', 'success', 'success', 'true', 'true', 'true', 'push'],
-    ['false', 'trusted', 'success', 'skipped', 'success', 'success', 'success', 'success', 'skipped', 'success', 'true', 'true', 'true', 'push'],
-    ['false', 'trusted', 'success', 'skipped', 'success', 'success', 'success', 'success', 'success', 'failure', 'true', 'true', 'true', 'push'],
-  ]) {
-    assert.throws(() => checkJobs(...args), /Required CI jobs/, args.join(', '));
-  }
-});
-
 test('ci.yml workflow contract keeps release clean from source and isolates release_studio_preview to Studio-only PRs', () => {
-  const workflow = readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
-  const jobBlock = (name) => {
-    const match = workflow.match(new RegExp(`^  ${name}:\\n([\\s\\S]*?)(?=^  [A-Za-z0-9_-]+:\\n|(?![\\s\\S]))`, 'm'));
-    assert.ok(match, `expected job ${name} in .github/workflows/ci.yml`);
-    return match[1].replace(/^[ \t]*#.*$/gm, '');
-  };
-
   const release = jobBlock('release');
   assert.match(release, /^    needs:\s*hygiene$/m);
   assert.doesNotMatch(release, /\bbrowser_api\b/);
   assert.doesNotMatch(release, /--studio-only/);
-  assert.match(
-    release,
-    /if:\s*\$\{\{\s*!cancelled\(\)\s*&&\s*needs\.hygiene\.result == 'success'\s*&&\s*needs\.hygiene\.outputs\.docs_only == 'false'\s*&&\s*\(github\.event_name != 'pull_request'\s*&&\s*needs\.hygiene\.outputs\.version_state != 'uncounted'\s*\|\|\s*github\.event_name == 'pull_request'\s*&&\s*\(needs\.hygiene\.outputs\.rust_changed != 'false'\s*\|\|\s*needs\.hygiene\.outputs\.release_changed != 'false'\)\)\s*\}\}/,
-  );
   assert.match(release, /uses:\s*actions\/upload-artifact@/);
 
   const preview = jobBlock('release_studio_preview');
@@ -265,10 +202,6 @@ test('ci.yml workflow contract keeps release clean from source and isolates rele
   assert.match(preview, /^    timeout-minutes:\s*15$/m);
   assert.match(preview, /^    needs:\s*\[hygiene,\s*browser_api\]$/m);
   assert.match(preview, /^      BUILD_KIND:\s*preview$/m);
-  assert.match(
-    preview,
-    /if:\s*\$\{\{\s*!cancelled\(\)\s*&&\s*needs\.hygiene\.result == 'success'\s*&&\s*needs\.browser_api\.result == 'success'\s*&&\s*github\.event_name == 'pull_request'\s*&&\s*needs\.hygiene\.outputs\.docs_only == 'false'\s*&&\s*needs\.hygiene\.outputs\.rust_changed == 'false'\s*&&\s*needs\.hygiene\.outputs\.release_changed == 'false'\s*\}\}/,
-  );
   assert.doesNotMatch(preview, /actions\/upload-artifact/);
   assert.doesNotMatch(preview, /^    outputs:/m);
   assert.doesNotMatch(preview, /\brustc\b|\bgcc-13\b/);
@@ -281,11 +214,6 @@ test('ci.yml workflow contract keeps release clean from source and isolates rele
   assert.match(preview, /node scripts\/release\/stamp\.ts verify/);
   assert.match(preview, /bash scripts\/release\/smoke\.sh/);
 
-  const check = jobBlock('check');
-  assert.match(check, /^    needs:\s*\[[^\]]*\brelease\b[^\]]*\brelease_studio_preview\b[^\]]*\]$/m);
-  assert.match(check, /RELEASE_STUDIO_PREVIEW:\s*\$\{\{\s*needs\.release_studio_preview\.result\s*\}\}/);
-  assert.match(check, /"\$RELEASE"\s+"\$RELEASE_STUDIO_PREVIEW"/);
-
   const deploy = jobBlock('deploy_dev');
   assert.doesNotMatch(workflow, /^  deploy:$/m);
   assert.deepEqual(workflow.match(/^    environment:.*$/gm), ['    environment: dev']);
@@ -295,31 +223,24 @@ test('ci.yml workflow contract keeps release clean from source and isolates rele
   assert.match(deploy, /needs\.release\.result == 'success'/);
 });
 
-test('ci.yml gives hygiene and check the same deployment switch and the read access to confirm a Rust skip', () => {
-  const workflow = readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
-  const [hygiene, check] = ['hygiene', 'check'].map((name) => {
-    const block = workflow.split(new RegExp(`^  ${name}:\\n`, 'm'))[1]?.split(/^  [A-Za-z0-9_-]+:\n/m)[0];
-    assert.ok(block, `expected job ${name} in .github/workflows/ci.yml`);
-    return block;
-  });
+test('ci.yml gives hygiene the live release and the read access to confirm a Rust skip, and both jobs the whole history', () => {
+  const hygiene = jobBlock('hygiene');
+  const check = jobBlock('check');
   for (const job of [hygiene, check]) {
     assert.match(job, /^      actions: read$/m);
     assert.match(job, /^          fetch-depth: 0$/m);
-    assert.match(job, /^          GH_TOKEN: \$\{\{ github\.token \}\}$/m);
   }
-  // One value for both jobs, so pointing hygiene at another instance moves check too.
-  assert.match(hygiene, /^          DEPLOY_ENABLED: &deploy-enabled \$\{\{ vars\.EMOTIONA_DEV_DEPLOY_ENABLED \}\}$/m);
-  assert.match(hygiene, /^          PUBLIC_URL: https:\/\/dev\.emotiona\.app$/m);
-  assert.match(check, /^          DEPLOY_ENABLED: \*deploy-enabled$/m);
-  assert.match(hygiene, /^      rust_reference: \$\{\{ steps\.changes\.outputs\.rust_reference \}\}$/m);
-  assert.match(check, /^          RUST_REFERENCE: \$\{\{ needs\.hygiene\.outputs\.rust_reference \}\}$/m);
-  assert.match(hygiene, /^      version_state: \$\{\{ steps\.changes\.outputs\.version_state \}\}$/m);
-  assert.match(check, /^          VERSION_STATE: \$\{\{ needs\.hygiene\.outputs\.version_state \}\}$/m);
-  assert.match(check, /"\$GITHUB_EVENT_NAME" "\$RUST_REFERENCE" "\$VERSION_STATE"$/m);
+  const decide = hygiene.split('      - name: Decide which jobs run\n')[1].split('      - name: ')[0];
+  assert.match(decide, /^          DEPLOY_ENABLED: \$\{\{ vars\.EMOTIONA_DEV_DEPLOY_ENABLED \}\}$/m);
+  assert.match(decide, /^          PUBLIC_URL: https:\/\/dev\.emotiona\.app$/m);
+  assert.match(decide, /^          GH_TOKEN: \$\{\{ github\.token \}\}$/m);
+  // It always runs. Only changes beyond documents install the packages that it needs then.
+  assert.doesNotMatch(decide, /^        if:/m);
+  const install = hygiene.split('      - name: Install dependencies\n')[1].split('      - name: ')[0];
+  assert.match(install, /^        if: steps\.changes\.outputs\.docs_only != 'true'$/m);
 });
 
 test('ci.yml runs, names and verifies exactly the browser shards that the guard expects', () => {
-  const workflow = readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
   const only = (pattern) => {
     const matches = [...workflow.matchAll(pattern)];
     assert.equal(matches.length, 1, `expected one match for ${pattern} in .github/workflows/ci.yml`);
