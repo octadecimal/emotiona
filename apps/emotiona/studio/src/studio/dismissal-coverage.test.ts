@@ -27,7 +27,7 @@ it("closes every dialog and popover over a draft on Back or Forward", () => {
     .map((file) => file.replaceAll("\\", "/"))
     .filter((file) => file.endsWith(".tsx") && !file.endsWith(".test.tsx"));
   const open = files.filter((file) =>
-    /<(?:Dialog|AlertDialog|Popover)\.Root\b/u.test(
+    /<(?:(?:Dialog|AlertDialog|Popover)\.Root|SharedDialog)\b/u.test(
       readFileSync(join(source, file), "utf8"),
     ),
   );
