@@ -37,10 +37,10 @@ it("has a file of the right size for each image of the scene, and no other", () 
   expect(Object.keys(images).sort()).toEqual(
     [...new Set(shown.map(({ id }) => id))].sort(),
   );
-  expect(
-    readdirSync(new URL("assets/images/", game)).map(
-      (name) => `images/${name}`,
-  ).toEqual([...used].sort());
+  const files = readdirSync(new URL("assets/images/", game));
+  expect(files.map((name) => `images/${name}`).sort()).toEqual(
+    [...used].sort(),
+  );
 });
 
 it("has every element that the draft game and its three groups name", () => {
