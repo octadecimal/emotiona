@@ -25,7 +25,11 @@ test('return to a waiting build, ignore late events and recover a blocked assemb
     current.job = job;
     const project = row.project;
     const posts: string[] = [];
-    page.on('request', r => { if (r.method() === 'POST') posts.push(z.object({ kind: z.string() }).parse(r.postDataJSON()).kind); });
+    page.on('request', r => {
+      if (r.method() !== 'POST') return;
+      const action = z.object({ kind: z.string() }).safeParse(r.postDataJSON()).data;
+      if (action) posts.push(action.kind);
+    });
     const projectStatus = page.getByRole('complementary', { name: 'Project tools' }).getByRole('status');
     async function expectWaiting() {
       await expect(page.getByRole('heading', { name: 'Waiting for ComfyUI', exact: true })).toBeVisible();

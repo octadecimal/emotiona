@@ -147,7 +147,7 @@ test('empty Desktop trial builds independent artwork and keeps one material resu
     const receipt = page.waitForResponse(response => response.url().endsWith('/scene/commands') && response.ok())
       .then(async response => SceneBody.parse(await response.json()).scene.revisionId);
     const reread = page.waitForResponse(async response => response.url().endsWith('/scene') && response.ok() &&
-      SceneBody.parse(await response.json()).scene.revisionId === await receipt);
+      SceneBody.safeParse(await response.json()).data?.scene.revisionId === await receipt);
     await button('Undo').click();
     await reread;
     await saved();

@@ -98,21 +98,26 @@ test('packaged private dev serves Scenaria icons under its content security poli
 
     const manifest = await page.locator('link[rel="manifest"]').evaluate(async (link: HTMLLinkElement) => {
       const response = await fetch(link.href);
+      const data: unknown = await response.json();
       return {
         type: response.headers.get('content-type'),
         url: response.url,
-        data: z.object({ icons: z.array(z.object({ src: z.string() })) }).parse(await response.json()),
+        data,
       };
     });
+    const data = z.object({
+      name: z.string(), short_name: z.string(), start_url: z.string(), display: z.string(),
+      icons: z.array(z.object({ src: z.string() })),
+    }).parse(manifest.data);
     expect(manifest.type).toContain('application/manifest+json');
-    expect(manifest.data).toMatchObject({
+    expect(data).toMatchObject({
       name: 'Scenaria', short_name: 'Scenaria', start_url: '/', display: 'standalone',
     });
     const iconLinks = await page.locator('link[rel="icon"], link[rel="apple-touch-icon"]')
       .evaluateAll(links => links.map(link => { if (!(link instanceof HTMLLinkElement)) throw new Error('Expected a link'); return link.href; }));
     expect(iconLinks).toHaveLength(3);
-    expect(manifest.data.icons).toHaveLength(3);
-    const iconUrls = [...iconLinks, ...manifest.data.icons.map(icon => new URL(icon.src, manifest.url).href)];
+    expect(data.icons).toHaveLength(3);
+    const iconUrls = [...iconLinks, ...data.icons.map(icon => new URL(icon.src, manifest.url).href)];
     for (const url of iconUrls) {
       expect(new URL(url).origin).toBe(fixture.origin);
       const response = await page.request.get(url);

@@ -5,6 +5,7 @@ import '../live/live.css';
 import type { Sample } from './sample.ts';
 
 const settled = async () => {};
+const ignore = () => {};
 
 /** The real editor on a sample. Whoever created the sample closes it. */
 export function SampleScene({ sample, status }: { sample: Sample; status: ReactNode }) {
@@ -21,5 +22,5 @@ export function SampleScene({ sample, status }: { sample: Sample; status: ReactN
   return <LiveScene {...{ client, project, snapshot, status, info }} account={sample.account} controller={sample.controller}
     document={sample.document} signal={sample.signal} conceptId={sample.conceptId} offline={false}
     // Access to a sample can't be lost, and every change arrives by subscription.
-    expire={() => { void settled(); }} refresh={settled} />;
+    expire={ignore} refresh={settled} />;
 }

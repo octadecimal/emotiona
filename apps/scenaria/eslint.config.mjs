@@ -9,12 +9,12 @@ export default defineConfig(
   productBoundaries('scenaria'),
   { linterOptions: { noInlineConfig: true } },
   {
-    files: ['**/*.mjs'],
+    files: ['**/*.{js,mjs,cjs,jsx}'],
     extends: [eslint.configs.recommended, tseslint.configs.recommended],
-    languageOptions: { globals: globals.node },
+    languageOptions: { globals: globals.node, parserOptions: { ecmaFeatures: { jsx: true } } },
   },
   {
-    files: ['**/*.{ts,tsx}'],
+    files: ['**/*.{ts,tsx,mts,cts}'],
     extends: [eslint.configs.recommended, tseslint.configs.recommendedTypeChecked],
     languageOptions: {
       parserOptions: {

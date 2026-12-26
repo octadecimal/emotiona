@@ -8,7 +8,7 @@ export async function saveAndReread(page: Page, save: () => Promise<unknown>) {
   const revision = async (response: Response) => SceneBody.parse(await response.json()).scene.revisionId;
   const write = page.waitForResponse(r => r.request().method() === 'POST' && r.ok()
     && /\/(scene\/commands|candidates\/apply)$/.test(r.url()));
-  const read = page.waitForResponse(async r => r.request().method() === 'GET' && r.url().endsWith('/scene')
-    && await revision(r) === await revision(await write));
+  const read = page.waitForResponse(async r => r.request().method() === 'GET' && r.ok() && r.url().endsWith('/scene')
+    && SceneBody.safeParse(await r.json()).data?.scene.revisionId === await revision(await write));
   await Promise.all([write, read, save()]);
 }

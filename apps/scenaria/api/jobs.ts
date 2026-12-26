@@ -105,8 +105,8 @@ export function jobController(
         }
         const job = changeJob(tx, project, id, action);
         if (action.kind === 'retryElement') {
-          const { kind, issueId, elementId, upgradeOf, strategy, workflow } = action;
-          const retry = { kind, issueId, elementId, upgradeOf, strategy, workflow };
+          const retry = { ...action };
+          Reflect.deleteProperty(retry, 'requestId');
           freezeRetry(tx, { ownerId, projectId: project }, job.id, { ...retry, jobId: id }, local, defaultMaterialRouting);
         }
         return job;

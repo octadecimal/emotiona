@@ -778,8 +778,8 @@ test('a lost upgrade receipt for a cancelled job requires a fresh confirmation',
     await blocked;
     const ids: string[] = [];
     await page.route('**/control', async route => {
-      const body = z.looseObject({ requestId: z.string(), upgradeOf: z.string().optional() }).parse(route.request().postDataJSON());
-      if (body.upgradeOf !== original) return route.continue();
+      const body = z.object({ requestId: z.string(), upgradeOf: z.string() }).safeParse(route.request().postDataJSON()).data;
+      if (body?.upgradeOf !== original) return route.continue();
       ids.push(body.requestId);
       if (ids.length > 1) return route.continue();
       await route.fetch();
@@ -1101,7 +1101,8 @@ test('a lost Apply reply replays exactly once and the retained candidate can be 
         return SceneBody.parse(await response.json()).scene.revisionId;
       });
       await Promise.all([revision, page.waitForResponse(async response =>
-        response.url().endsWith('/scene') && SceneBody.parse(await response.json()).scene.revisionId === await revision), edit()]);
+        response.url().endsWith('/scene') && response.ok() &&
+        SceneBody.safeParse(await response.json()).data?.scene.revisionId === await revision), edit()]);
       await expect(page.getByText('Saved', { exact: true })).toBeVisible();
     }
     await editAndSync(() => button(page, 'Undo').click());
