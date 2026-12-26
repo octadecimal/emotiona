@@ -138,6 +138,25 @@ describe("does not start", () => {
       "The game is made for the math 000",
     ],
     [
+      "with rounds of other math",
+      { math: { ...math, facts: { ...math.facts, identity: "0".repeat(64) } } },
+      "The game cannot run.\n- math/identity: The game is made for the math",
+    ],
+    [
+      "with a group that nobody has",
+      {
+        game: {
+          ...game,
+          backend: {
+            children: {
+              operator: { library: "another-one", version: "1.0.0" },
+            },
+          },
+        },
+      },
+      "The game cannot run.\n- backend/children/operator",
+    ],
+    [
       "with a bet that leaves a fraction",
       { math: { ...math, rounds: [{ ...rounds.win, wager: "7000000" }] } },
       "The bet level 100 cannot be offered. In round 0",
@@ -162,7 +181,7 @@ describe("does not start", () => {
           },
         },
       },
-      "",
+      "The levels go from the lowest to the highest.",
     ],
     [
       "with a pause, when others can reach it",

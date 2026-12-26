@@ -13,8 +13,14 @@ import {
   type RunningSystem,
 } from "mechanaria-engine-core/contract";
 import { checkGame } from "mechanaria-engine-core/document";
-import type { Random } from "mechanaria-engine-core/systems/backend/random";
-import type { Clock } from "mechanaria-engine-core/systems/clock";
+import { gameCheck } from "mechanaria-engine-core/game-check";
+import { http } from "mechanaria-engine-core/systems/backend/http";
+import {
+  random,
+  type Random,
+} from "mechanaria-engine-core/systems/backend/random";
+import { storage } from "mechanaria-engine-core/systems/backend/storage";
+import { clock, type Clock } from "mechanaria-engine-core/systems/clock";
 import {
   mustPayWholeUnits,
   readMathPackage,
@@ -83,8 +89,23 @@ export async function startServer(
     options.math instanceof Uint8Array
       ? readMathPackage(options.math, game.math.identity)
       : options.math;
-  if (math.facts.identity !== game.math.identity) {
-    throw new Error("The game is made for another math than these rounds.");
+  const libraries = registryFor(math, options.wallet);
+  const { errors, warnings } = gameCheck({
+    game,
+    side: "backend",
+    world: {
+      libraries,
+      systems: [storage, clock, random, http].map(
+        ({ descriptor }) => descriptor,
+      ),
+      engineFields: {},
+    },
+    math: math.facts,
+  });
+  for (const { at, message } of warnings) log(`Warning, at ${at}: ${message}`);
+  if (errors.length > 0) {
+    const lines = errors.map(({ at, message }) => `- ${at}: ${message}`);
+    throw new Error(["The game cannot run.", ...lines].join("\n"));
   }
 
   await mkdir(options.data, { recursive: true });
@@ -107,7 +128,7 @@ export async function startServer(
       );
     });
     const paused = later<undefined>();
-    const storage = options.pauseAfter
+    const held = options.pauseAfter
       ? pauseAfter(options.pauseAfter, journal, () => {
           log(
             `Paused after "${options.pauseAfter}". Stop the server now, with Ctrl+C.`,
@@ -118,9 +139,9 @@ export async function startServer(
 
     const running = createOperator({
       game,
-      libraries: registryFor(math, options.wallet),
+      libraries,
       systems: [
-        storage,
+        held,
         options.clock ?? createClock(),
         options.random ?? createRandom(),
       ],
