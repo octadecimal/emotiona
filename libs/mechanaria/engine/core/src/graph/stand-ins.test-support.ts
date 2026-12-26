@@ -4,19 +4,15 @@ import {
   defineModule,
   mustPass,
   type Data,
-  type Fields,
   type Json,
   type ModuleContext,
   type Registry,
   type RunningSystem,
 } from "../contract/index.ts";
 import { checkGame } from "../document/index.ts";
+import { engineFields } from "../engine/index.ts";
 import { createStandInClock } from "../systems/clock/index.ts";
 import { buildGraph, type SceneTrees } from "./index.ts";
-
-export const engineFields: Fields = {
-  lifecycle: { type: "text", start: "idle" },
-};
 
 const data = { type: "data" } as const;
 

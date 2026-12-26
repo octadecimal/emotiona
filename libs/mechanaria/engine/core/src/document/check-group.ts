@@ -94,11 +94,11 @@ function keyOf({ name, version }: { name: string; version: string }): string {
 }
 
 /** The links that lead back to a library group that holds them. */
-function circularLinks(
+export function circularLinks(
   { children }: Group,
   at: string,
   world: World,
-  above: readonly string[],
+  above: readonly string[] = [],
 ): Problem[] {
   return Object.entries(children).flatMap(([name, child]) => {
     const where = join(at, `children/${name}`);
@@ -408,6 +408,11 @@ function exposureProblems(
     need(`children/${name}`, child, "face", true);
   }
   return problems;
+}
+
+/** Every model field that a group and everything inside it declare. */
+export function fieldsDeclaredIn(group: Group, world: World): Fields {
+  return joinFields(fieldsInside(group, "", world), world).fields;
 }
 
 type Declarations = readonly (readonly [at: string, fields: Fields])[];

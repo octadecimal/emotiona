@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Registry } from "../contract/index.ts";
+import { engineFields } from "../engine/index.ts";
 import {
   resolveGraph,
   type ResolvedGroup,
@@ -8,7 +9,6 @@ import {
 } from "./index.ts";
 import {
   createLamps,
-  engineFields,
   gameOf,
   lamp,
   library,
@@ -320,29 +320,26 @@ it("reports a library that a group of a library links to and that is not registe
   ]);
 });
 
-it("reports a sound that a library group sets and the sound bank lacks", () => {
-  const rings = library("test-rings-frontend", {
-    children: {
-      it: link("test-lamp-frontend", {
-        references: { click: { sound: "gong" } },
-      }),
-    },
-  });
-  const problemsWith = (more: object) =>
-    resolve({ children: { rings: link("test-rings-frontend", more) } }, [rings])
-      .problems;
-  expect(problemsWith({})).toEqual([
-    {
-      rule: 18,
-      at: "frontend/children/rings/references/it.click/sound",
-      message: 'The sound bank has no "gong".',
-    },
-  ]);
-  // Only the sound that the module is given counts.
-  expect(
-    problemsWith({ references: { "it.click": { sound: "chime" } } }),
-  ).toEqual([]);
-});
+it.each([
+  ["sound", { click: { sound: "gong" } }, "click/sound"],
+  ["scene", { root: { scene: "unlisted", element: "one-lamp" } }, "root/scene"],
+])(
+  "reports once a %s that a library group names and the game lacks",
+  (_, references, end) => {
+    const box = library("test-named-frontend", {
+      children: { it: link("test-lamp-frontend", { references }) },
+    });
+    // The scene has a tree, so only the document says that it is not in the game.
+    const { problems } = resolve(
+      { children: { box: link("test-named-frontend") } },
+      [box],
+      { ...scenes, unlisted: { elements: [node("one-lamp")] } },
+    );
+    expect(problems.map(({ rule }) => rule)).toEqual([18]);
+    expect(problems[0]?.at).toMatch(/^frontend\/children\/box\//);
+    expect(problems[0]?.at.endsWith(end)).toBe(true);
+  },
+);
 
 it("reports every problem of the document and of its references together", () => {
   const { problems } = resolve(

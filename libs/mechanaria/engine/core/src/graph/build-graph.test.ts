@@ -7,13 +7,13 @@ import {
 } from "../contract/index.ts";
 import { checkGame } from "../document/index.ts";
 import { sampleWorld, samplesIn } from "../document/samples.test-support.ts";
+import { engineFields } from "../engine/index.ts";
 import { createStandInClock } from "../systems/clock/index.ts";
 import { buildGraph } from "./index.ts";
 import {
   call,
   createLamps,
   event,
-  engineFields,
   gameOf,
   hear,
   keep,
@@ -121,6 +121,48 @@ it("is refused, and does not throw, when a library group exposes a child that is
   });
 });
 
+it.each([
+  [
+    "links to itself",
+    [
+      library("test-start-frontend", {
+        children: { again: link("test-start-frontend") },
+      }),
+    ],
+  ],
+  [
+    "links to itself through another",
+    [
+      library("test-start-frontend", {
+        children: { next: link("test-next-frontend") },
+      }),
+      library("test-next-frontend", {
+        children: {
+          mine: own({ children: { back: link("test-start-frontend") } }),
+        },
+      }),
+    ],
+  ],
+])("is refused, with one problem, when a library group %s", (_, groups) => {
+  const built = buildGraph({
+    game: gameOf({
+      children: {
+        box: link("test-start-frontend"),
+        lamp: lampOf("lamp"),
+      },
+    }),
+    side: "frontend",
+    libraries: [createLamps().library, ...groups],
+    systems: [createStandInClock()],
+    engineFields,
+    report: () => {},
+  });
+  expect(built).toMatchObject({
+    ok: false,
+    problems: [{ rule: 12, at: "frontend/children/box/library" }],
+  });
+});
+
 it("gives a module its settings, references, words, systems and the model", () => {
   const glass = { id: "glass", name: "face", children: [] };
   const stage = run(
@@ -158,7 +200,7 @@ it("gives a module its settings, references, words, systems and the model", () =
   expect(context.system(contract)).toBe(system);
   const other = { descriptor: { ...contract.descriptor, name: "other" } };
   expect(() => context.system(other)).toThrow('"other"');
-  expect(context.model.read("lifecycle")).toBe("idle");
+  expect(context.model.read("lifecycle")).toBe("loading");
   expect(() => Object.assign(context.model, { read: () => 1 })).toThrow();
 });
 

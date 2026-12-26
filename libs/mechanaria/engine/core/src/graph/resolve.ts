@@ -10,6 +10,7 @@ import type {
 } from "../contract/index.ts";
 import {
   checkGraph,
+  circularLinks,
   fieldsDeclaredIn,
   groupOf,
   linkedLibrary,
@@ -82,6 +83,11 @@ export function resolveGraph(
 ): ResolvedGraph {
   const problems = checkGraph(game, side, world);
   const warnings: Problem[] = [];
+  // The check has reported each circle. Following one would never end.
+  if (circularLinks(game[side], side, world).length > 0) {
+    const top = { group: game[side], children: {} };
+    return { top, fields: {}, problems, warnings };
+  }
 
   const resolveGroup = (
     group: Group,
@@ -192,13 +198,8 @@ export function resolveGraph(
     target: ReferenceTarget,
     at: string,
   ): Problem | undefined => {
-    if ("sound" in target) {
-      const message = `The sound bank has no "${target.sound}".`;
-      return own(game.sounds, target.sound)
-        ? undefined
-        : { rule: isThere, at: `${at}/sound`, message };
-    }
-    if (find(target)) return undefined;
+    // The check of the document knows every sound and scene that the game has.
+    if ("sound" in target || find(target)) return undefined;
     const { scene, element } = target;
     return own(scenes, scene)
       ? {
