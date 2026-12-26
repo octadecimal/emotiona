@@ -1,21 +1,19 @@
 {
   "name": "storage",
-  "about": "Keeps records. A record is never changed.",
-  "triggers": {
-    "append": {
-      "with": {
-        "record": {
-          "type": "data"
-        }
-      },
-      "finishes": "appended"
-    }
-  },
+  "about": "Keeps records. A record is never changed, and only the module it belongs to adds it.",
   "events": {
-    "appended": {}
+    "failed": {
+      "about": "A record could not be written. Nothing more is added until the next start.",
+      "with": {
+        "reason": {
+          "type": "text"
+        }
+      }
+    }
   },
   "reads": {
     "records": {
+      "about": "Every record, oldest first.",
       "gives": "data"
     }
   }
