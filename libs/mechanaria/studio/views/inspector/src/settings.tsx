@@ -1,0 +1,316 @@
+import { formatMoney } from "mechanaria-studio-editing/core";
+import { Chip } from "@slotbench/ui/chip";
+import { Field, SelectField } from "@slotbench/ui/field";
+import { Toggle } from "@slotbench/ui/toggle";
+import type {
+  ModuleNode,
+  SettingRow,
+} from "mechanaria-studio-editing/document";
+import type { Studio } from "mechanaria-studio-editing/studio";
+import { PropertyRow, Section } from "mechanaria-studio-parts/inspector";
+import { useReadable } from "mechanaria-studio-parts/use-readable";
+import { useId, useRef, useState } from "react";
+
+export function moneyLabel(studio: Studio, value: string): string {
+  const session = studio.rounds[0]?.session;
+  return (
+    (session &&
+      /^(0|[1-9][0-9]*)$/.test(value) &&
+      formatMoney(value, session)) ||
+    "minor units"
+  );
+}
+
+function decimalPlaces(value: number): number {
+  const [coefficient = "", exponent = "0"] = String(value).split("e");
+  return Math.max(
+    0,
+    (coefficient.split(".")[1]?.length ?? 0) - Number(exponent),
+  );
+}
+
+export function Settings({
+  studio,
+  node,
+  title,
+}: {
+  readonly studio: Studio;
+  readonly node: ModuleNode;
+  readonly title: string;
+}) {
+  if (!node.settings.length) return null;
+  return (
+    <Section
+      title={title}
+      aside={node.inside && <Chip>read-only, linked</Chip>}
+    >
+      {node.settings.map((row) => (
+        <SettingField key={row.name} studio={studio} row={row} />
+      ))}
+    </Section>
+  );
+}
+
+function SettingField({
+  studio,
+  row,
+}: {
+  readonly studio: Studio;
+  readonly row: SettingRow;
+}) {
+  const { at, setting, value, changed, standard } = row;
+  const { game, reading } = useReadable(studio.document);
+  const field = useRef<
+    HTMLInputElement | HTMLSelectElement | HTMLButtonElement
+  >(null);
+  const id = useId();
+  const [draft, setDraft] = useState<string>();
+  const [error, setError] = useState<string>();
+  const [editing, setEditing] = useState(false);
+  const [previous, setPrevious] = useState(value);
+  const [externalEdit, setExternalEdit] = useState(false);
+  if (previous !== value) {
+    setPrevious(value);
+    if (editing) {
+      setExternalEdit(true);
+    } else {
+      setDraft(undefined);
+      setError(undefined);
+    }
+  }
+  const gesture = useRef<string>(null);
+  const sequence = useRef(0);
+  const shown = draft ?? String(value);
+  const number = setting.type === "number";
+  const money =
+    setting.type === "money" ? moneyLabel(studio, shown) : undefined;
+  const unit = number ? setting.unit : undefined;
+  const startGesture = () => `${id}-${++sequence.current}`;
+  const commit = (next: SettingRow["value"] | undefined, group?: string) => {
+    if (!at) return false;
+    const problems = studio.document.run(
+      next === undefined
+        ? { command: "clear-setting", at }
+        : { command: "set-setting", at, value: next },
+      group,
+    );
+    if (!problems.length) {
+      setPrevious(next ?? standard);
+      setExternalEdit(false);
+    }
+    setError(
+      problems.length
+        ? problems.map(({ message }) => message).join(" ")
+        : undefined,
+    );
+    if (!problems.length) setDraft(undefined);
+    else if (next !== undefined && typeof next !== "boolean")
+      setDraft(String(next));
+    return problems.length === 0;
+  };
+  const apply = (text: string, badInput: boolean) => {
+    if (
+      number &&
+      (badInput || !text.trim() || !Number.isFinite(Number(text)))
+    ) {
+      setError("Enter a number.");
+      return false;
+    }
+    return commit(number ? Number(text) : text);
+  };
+  const props = {
+    id,
+    "aria-label": setting.title,
+    "aria-invalid": error ? true : undefined,
+    "aria-describedby":
+      [
+        error && id + "-error",
+        money && id + "-money",
+        (changed ||
+          setting.about ||
+          (number &&
+            (setting.min !== undefined || setting.max !== undefined))) &&
+          id + "-details",
+      ]
+        .filter(Boolean)
+        .join(" ") || undefined,
+    disabled: !at,
+  };
+  const options =
+    setting.type === "choice"
+      ? setting.options
+      : setting.type === "word"
+        ? [...new Set(Object.values(game.text).flatMap(Object.keys))]
+        : setting.type === "field"
+          ? Object.entries(reading.fields)
+              .filter(
+                ([, field]) =>
+                  setting.of === "data" || setting.of === field.type,
+              )
+              .map(([name]) => name)
+          : undefined;
+  return (
+    <>
+      <PropertyRow
+        label={setting.title}
+        data-money={money ? "" : undefined}
+        htmlFor={id}
+        changed={changed}
+        {...(unit && { unit })}
+        {...(error && { error })}
+        {...(at && {
+          onRevert: () => {
+            if (commit(undefined)) field.current?.focus();
+          },
+        })}
+      >
+        {setting.type === "boolean" ? (
+          <Toggle
+            {...props}
+            ref={(element) => {
+              field.current = element;
+            }}
+            checked={value === true}
+            onCheckedChange={commit}
+          />
+        ) : options ? (
+          <SelectField
+            {...props}
+            ref={(element) => {
+              field.current = element;
+            }}
+            value={shown}
+            onChange={(event) => commit(event.currentTarget.value)}
+          >
+            {!options.includes(shown) && <option value={shown}>{shown}</option>}
+            {options.map((option) => (
+              <option key={option} value={option}>
+                {option}
+              </option>
+            ))}
+          </SelectField>
+        ) : (
+          <Field
+            {...props}
+            ref={(element) => {
+              field.current = element;
+            }}
+            type={number ? "number" : "text"}
+            inputMode={setting.type === "money" ? "numeric" : undefined}
+            min={number ? setting.min : undefined}
+            max={number ? setting.max : undefined}
+            step={number ? "any" : undefined}
+            value={shown}
+            data-studio-draft={draft === undefined ? undefined : ""}
+            onChange={(event) => {
+              const { value: entered, validity } = event.currentTarget;
+              if (
+                number &&
+                event.nativeEvent.type === "input" &&
+                (!("inputType" in event.nativeEvent) ||
+                  !event.nativeEvent.inputType) &&
+                entered &&
+                !validity.badInput
+              ) {
+                gesture.current ??= startGesture();
+                commit(Number(entered), gesture.current);
+                return;
+              }
+              setDraft(
+                entered === String(value) && !validity.badInput
+                  ? undefined
+                  : entered,
+              );
+              setError(undefined);
+            }}
+            onFocus={() => setEditing(true)}
+            onPointerDown={(event) => {
+              if (number && event.button === 0)
+                gesture.current = startGesture();
+            }}
+            onBlur={(event) => {
+              setEditing(false);
+              gesture.current = null;
+              const accepted =
+                draft !== undefined &&
+                !error &&
+                apply(
+                  event.currentTarget.value,
+                  event.currentTarget.validity.badInput,
+                );
+              if (externalEdit && !accepted) {
+                setDraft(undefined);
+                setError(undefined);
+              }
+              setExternalEdit(false);
+            }}
+            onWheel={number ? (event) => event.currentTarget.blur() : undefined}
+            onKeyDown={(event) => {
+              if (
+                draft !== undefined &&
+                (event.ctrlKey || event.metaKey) &&
+                event.key.toLowerCase() === "z"
+              ) {
+                event.stopPropagation();
+              }
+              if (event.nativeEvent.isComposing) return;
+              if (event.key === "Escape" && draft !== undefined) {
+                event.preventDefault();
+                setDraft(undefined);
+                setError(undefined);
+              } else if (event.key === "Enter" && draft !== undefined) {
+                event.preventDefault();
+                apply(
+                  event.currentTarget.value,
+                  event.currentTarget.validity.badInput,
+                );
+              } else if (
+                number &&
+                (event.key === "ArrowUp" || event.key === "ArrowDown")
+              ) {
+                event.preventDefault();
+                if (!gesture.current || !event.repeat)
+                  gesture.current = startGesture();
+                const from =
+                  shown.trim() && Number.isFinite(Number(shown))
+                    ? Number(shown)
+                    : Number(value);
+                const step = event.key === "ArrowUp" ? 1 : -1;
+                const limited = Math.min(
+                  setting.max ?? Infinity,
+                  Math.max(
+                    setting.min ?? -Infinity,
+                    Number(
+                      (from + step).toFixed(
+                        Math.min(
+                          100,
+                          Math.max(decimalPlaces(from), decimalPlaces(step)),
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+                if (limited !== from || draft !== undefined)
+                  commit(limited, gesture.current);
+              }
+            }}
+          />
+        )}
+        {money && (
+          <span className="ui-property-unit" id={id + "-money"} title={money}>
+            {money}
+          </span>
+        )}
+      </PropertyRow>
+      {props["aria-describedby"]?.includes(id + "-details") && (
+        <span id={id + "-details"} hidden>
+          {changed &&
+            `Changed. Default is ${String(standard)}${number && setting.unit ? ` ${setting.unit}` : ""}. `}
+          {setting.about}
+          {number && setting.min !== undefined && ` Minimum ${setting.min}.`}
+          {number && setting.max !== undefined && ` Maximum ${setting.max}.`}
+        </span>
+      )}
+    </>
+  );
+}

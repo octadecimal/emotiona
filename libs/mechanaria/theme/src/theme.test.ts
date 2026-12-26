@@ -32,6 +32,7 @@ it("keeps the colors only Mechanaria uses out of the theme's names", () => {
   const own = [...colorsIn("product-colors.css").keys()];
   expect(own).toEqual([
     "--color-scenaria",
+    "--color-scenaria-label",
     "--color-scenaria-soft",
     "--color-emotiona",
     "--color-emotiona-soft",
