@@ -198,6 +198,15 @@ test("Mechanaria is shown as in development, not as something to open", async ({
   await expect(lastStep.getByText("Mechanaria plays it for real. In development.")).toBeVisible();
 });
 
+test("the steps promise a game people love, online or land-based", async ({ page }) => {
+  await page.goto("/");
+  const how = page.locator("#how");
+  await expect(how.getByRole("heading", { level: 2 })).toHaveText("From an idea to a game people love to play.");
+  await expect(how.locator(".sub")).toHaveText(
+    "Fine-tuned math, striking visuals and smooth mechanics. Each step hands its work to the next, so nothing gets rebuilt along the way.",
+  );
+});
+
 test("the cards sit three across, two and one, or stacked", async ({ page }) => {
   await page.goto("/");
   for (const [width, rows] of [
