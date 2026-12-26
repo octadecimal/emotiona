@@ -31,6 +31,49 @@ void test('the frame removal edits only its own area and leaves an earlier objec
   assert.equal(result.frame.coverage.pixels[42 * size.width + 13], 0);
 });
 
+void test('a disconnected repaint stays out of the frame and preserves its earlier fill', () => {
+  const size = { width: 400, height: 300 };
+  const count = size.width * size.height;
+  const bare = new Uint8Array(count * 4);
+  const edited = bare.slice();
+  const reel = new Uint8Array(count);
+  for (let p = 0; p < count; p++) {
+    const x = p % size.width, y = Math.floor(p / size.width);
+    const corner = x < 120 && y < 120;
+    const opening = x >= 170 && x < 320 && y >= 95 && y < 225;
+    const frame = x >= 150 && x < 340 && y >= 75 && y < 245 && !opening;
+    const before = frame ? 210 : corner ? 80 : 50;
+    const after = corner ? 160 : 50;
+    bare.set([before, before, before, 255], p * 4);
+    edited.set([after, after, after, 255], p * 4);
+    reel[p] = opening ? 255 : 0;
+  }
+  const result = frameFromEdit(bare, edited, size, reel);
+  assert.ok(result.frame && result.background);
+  assert.equal(result.frame.coverage.pixels[40 * size.width + 40], 0);
+  assert.deepEqual(pixel(result.background.pixels, size.width, 40, 40), [80, 80, 80, 255]);
+  assert.equal(result.frame.coverage.pixels[120 * size.width + 158], 255);
+});
+
+void test('object removal takes a faint connected edge and leaves detached scenery alone', () => {
+  const size = { width: 240, height: 180 };
+  const count = size.width * size.height;
+  const concept = new Uint8Array(count * 4);
+  const edit = concept.slice();
+  for (let p = 0; p < count; p++) {
+    const x = p % size.width, y = Math.floor(p / size.width);
+    const body = x >= 80 && x < 160 && y >= 40 && y < 140;
+    const faintEdge = x >= 72 && x < 80 && y >= 55 && y < 85;
+    const detached = x >= 167 && x < 175 && y >= 55 && y < 125;
+    const before = body ? 210 : faintEdge || detached ? 61 : 50;
+    concept.set([before, before, before, 255], p * 4);
+    edit.set([50, 50, 50, 255], p * 4);
+  }
+  const result = applyRemoval(concept, size, { bare: concept, foreground: new Uint8Array(count) }, edit);
+  assert.equal(result.foreground[68 * size.width + 74], 1);
+  assert.equal(result.foreground[95 * size.width + 169], 0);
+});
+
 void test('the strip added to the frame takes color from behind the foreground', () => {
   const size = { width: 32, height: 24 };
   const count = size.width * size.height;
@@ -72,28 +115,6 @@ void test('matching the fill works when a reduced plane is one block wide or hig
   const matched = matchColors(fill, truth, hidden, size);
   assert.deepEqual([...matched.subarray(14 * 4, 14 * 4 + 4)], [98, 98, 98, 90]);
   assert.deepEqual([...fill.subarray(14 * 4, 14 * 4 + 4)], [90, 90, 90, 90]);
-});
-
-void test('an edit can remove the frame, but removing objects across two rails does not count', () => {
-  const size = { width: 144, height: 112 };
-  const count = size.width * size.height;
-  const frame = new Uint8Array(count * 4);
-  const noFrame = frame.slice();
-  const twoRails = frame.slice();
-  for (let p = 0; p < count; p++) {
-    const x = p % size.width, y = Math.floor(p / size.width);
-    const top = x >= 24 && x < 120 && y >= 13 && y < 30;
-    const left = x >= 24 && x < 44 && y >= 30 && y < 84;
-    const right = x >= 100 && x < 120 && y >= 30 && y < 84;
-    const before = top || left || right ? 230 : 45;
-    const remaining = right ? 230 : 45;
-    frame.set([before, before, before, 255], p * 4);
-    noFrame.set([45, 45, 45, 255], p * 4);
-    twoRails.set([remaining, remaining, remaining, 255], p * 4);
-  }
-  const before = { bare: frame, foreground: new Uint8Array(count) };
-  assert.equal(applyRemoval(frame, size, before, noFrame).lostFrame, true);
-  assert.equal(applyRemoval(frame, size, before, twoRails).lostFrame, false);
 });
 
 void test('matching a separated frame uses the visible rail to color the fill behind an object', () => {

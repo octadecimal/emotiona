@@ -14,10 +14,8 @@ method that separates no Frame or Panel leaves it out.
 [assembly.ts](assembly.ts) contains the steps the trial runner and build can
 share. The app parses the concept direction before calling `removalWords`.
 For staged removal, `applyRemoval` accumulates foreground coverage and keeps
-each edit's fill where it removed an object. It reports a lost frame when the
-same edit changes at least three quarters of the top band and both side bands
-around the middle of the picture. An edit across only two bands leaves the
-stage eligible for the reel-area check.
+each edit's fill where it removed an object. The reel-area check handles edits
+that leave no usable frame.
 
 For a model split, `assignLayers` chooses the Frame and Foreground from the
 returned pictures. `withoutForeground` draws the picture for the reel-area

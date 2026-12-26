@@ -1419,8 +1419,8 @@ Widening the outline reduced some of the largest rail scraps but changed
 assembled pixels at rest. Growing only outside the reel mask preserved the
 picture at rest, but could move scenery with the frame. Bridging short gaps
 also preserved the picture at rest and still introduced visible seams when
-layers moved. The assembly kept the existing outlines. This audit used only
-the saved jobs and precedes the blind matched check.
+layers moved. The audit added no further widening to the edit outlines. It
+used only the saved jobs and precedes the blind matched check.
 
 ### Engineering delivery and remaining acceptance
 

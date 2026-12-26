@@ -227,10 +227,12 @@ export function matchColors(fill: Rgba, truth: Rgba, hidden: Mask, { width, heig
   return out;
 }
 
+// A picture repainted a little all over needs a higher floor.
+const editNoise = (difference: Float32Array) => 3.5 * middle(difference.slice(), .2);
+
 /** What an edit changed: strong changes with the weaker ones around them, without specks. */
-export function changed(difference: Float32Array, size: Dimensions, holes: 'fill' | 'keep'): Mask {
-  // A picture repainted a little all over needs a higher floor.
-  const low = Math.max(13, 3.5 * middle(difference.slice(), .2)), high = Math.max(28, low + 12);
+function changed(difference: Float32Array, size: Dimensions, holes: 'fill' | 'keep', noise: number): Mask {
+  const low = Math.max(13, noise), high = Math.max(28, low + 12);
   const weak = Uint8Array.from(difference, value => value > low ? 1 : 0);
   const { labels, sizes } = parts(weak, size);
   const strong = new Set<number>();
@@ -246,10 +248,23 @@ export function changed(difference: Float32Array, size: Dimensions, holes: 'fill
   return holes === 'fill' ? fillHoles(whole, size) : whole;
 }
 
-/** Take weaker changes immediately beside a known outline, where a cut leaves scraps. */
-function followEdge(outline: Mask, difference: Float32Array, size: Dimensions) {
+/** Keep only components that touch at least one anchor pixel. */
+function connectedTo(mask: Mask, anchors: Mask, size: Dimensions): Mask {
+  const { labels, sizes } = parts(mask, size);
+  const keep = new Uint8Array(sizes.length);
+  anchors.forEach((value, i) => {
+    if (value && labels[i]) keep[labels[i]] = 1;
+  });
+  return Uint8Array.from(labels, label => keep[label]!);
+}
+
+/** Take weaker changes connected to a known outline, where a cut leaves scraps. */
+function followEdge(outline: Mask, difference: Float32Array, size: Dimensions, noise: number) {
   const nearby = grow(outline, size, 5);
-  return nearby.map((value, i) => outline[i] || (value && difference[i]! > 8) ? 1 : 0);
+  // The edge can use weaker evidence than the initial outline.
+  const low = Math.max(8, noise * (8 / 13));
+  const eligible = nearby.map((value, i) => outline[i] || (value && difference[i]! > low) ? 1 : 0);
+  return connectedTo(eligible, outline, size);
 }
 
 // ---------------------------------------------------------------- layers
@@ -334,14 +349,17 @@ export function assemblyInput(concept: Rgba, size: Dimensions, split: Split, bar
 /** What removing the frame from `bare` gave. The frame stays in the background when the change doesn't run round the reel area. */
 export function frameFromEdit(bare: Rgba, edited: Rgba, size: Dimensions, reel: Uint8Array): Partial<Split> {
   const difference = change(bare, edited, size);
-  // A rail can cross scenery of its own color. A wide closing bridges the slit that leaves.
-  const frame = closed(changed(difference, size, 'keep'), size, 8);
-  if (!surrounds(frame, reel, size)) return {};
+  const noise = editNoise(difference);
   const inside = reel.map(value => value >= 128 ? 1 : 0);
+  // A rail can cross scenery of its own color. Allow the same narrow gap
+  // between a rail and the opening that closing can bridge along the rail.
+  const changes = closed(changed(difference, size, 'keep', noise), size, 8);
+  const frame = connectedTo(changes, grow(inside, size, 8), size);
+  if (!surrounds(frame, reel, size)) return {};
   let count = 0, gone = 0;
   inside.forEach((value, i) => { if (value) { count++; if (difference[i]! > 13) gone++; } });
   const outline = fillHoles(frame.map((value, i) => value || inside[i] ? 1 : 0), size);
-  const whole = grow(followEdge(outline, difference, size), size, 1);
+  const whole = grow(followEdge(outline, difference, size, noise), size, 1);
   const coverage = soften(whole, size);
   const matched = matchColors(edited, bare, grow(whole, size, rim), size);
   const background = bare.slice();
@@ -354,42 +372,19 @@ export function frameFromEdit(bare: Rgba, edited: Rgba, size: Dimensions, reel: 
 
 const rim = 3;
 
-/** A lost frame changes most of the top and both sides of the middle of the picture. */
-function frameRemoved(mask: Mask, { width, height }: Dimensions) {
-  const bands = [
-    { along: [.28, .72], across: [.06, .30], vertical: false },
-    { along: [.28, .68], across: [.12, .36], vertical: true },
-    { along: [.28, .68], across: [.64, .88], vertical: true },
-  ] as const;
-  return bands.every(({ along, across, vertical }) => {
-    const length = vertical ? height : width, depth = vertical ? width : height;
-    const start = Math.floor(along[0] * length), end = Math.ceil(along[1] * length);
-    const near = Math.floor(across[0] * depth), far = Math.ceil(across[1] * depth);
-    let changed = 0;
-    for (let p = start; p < end; p++) {
-      for (let q = near; q < far; q++) {
-        if (mask[vertical ? p * width + q : q * width + p]) {
-          changed++;
-          break;
-        }
-      }
-    }
-    return changed >= .75 * (end - start);
-  });
-}
-
 /** Add what one removal changed to the foreground, and take the edit's pixels only there. */
 export function applyRemoval(concept: Rgba, size: Dimensions, before: { bare: Rgba; foreground: Mask }, edited: Rgba) {
   // The rim takes the object's own soft edge along, which would stay behind as an outline.
   const difference = change(before.bare, edited, size);
-  const changedArea = changed(difference, size, 'fill');
-  const gone = grow(followEdge(changedArea, difference, size), size, rim);
+  const noise = editNoise(difference);
+  const changedArea = changed(difference, size, 'fill', noise);
+  const gone = grow(followEdge(changedArea, difference, size, noise), size, rim);
   const foreground = before.foreground.map((value, i) => value || gone[i] ? 1 : 0);
   const fill = before.bare.slice();
   const matched = matchColors(edited, before.bare, grow(gone, size, rim), size);
   soften(gone, size).forEach((value, i) => { if (value) fill.set(matched.subarray(i * 4, i * 4 + 4), i * 4); });
   const coverage = picture(size, soften(foreground, size));
-  return { foreground, coverage, lostFrame: frameRemoved(changedArea, size),
+  return { foreground, coverage,
     bare: withoutForeground({ concept: picture(size, concept), foreground: coverage, background: picture(size, fill) }) };
 }
 
