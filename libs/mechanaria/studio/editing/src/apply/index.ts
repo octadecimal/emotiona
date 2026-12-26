@@ -1,5 +1,9 @@
 // Changes to the file's own JSON. Everything it does not touch keeps its place.
-import type { Json, ReferenceTarget } from "mechanaria-engine-core/contract";
+import {
+  sameJson,
+  type Json,
+  type ReferenceTarget,
+} from "mechanaria-engine-core/contract";
 import type { Address, Command, Position } from "../commands/index.ts";
 
 type Entries = Readonly<Record<string, Json>>;
@@ -14,6 +18,11 @@ export interface Change {
   readonly position?: Position;
   /** A list that was empty in the file stays when its last entry goes again. */
   readonly keepList?: boolean;
+  /**
+   * Asked for by a command, and not to undo one. What holds the same already stays as
+   * the file has it, with its order and its note.
+   */
+  readonly asked?: boolean;
 }
 
 export interface Applied {
@@ -30,6 +39,7 @@ export function changeOf(command: Command): Change {
       return {
         list: "settings",
         at,
+        asked: true,
         value,
         ...(position && { position }),
       };
@@ -39,6 +49,7 @@ export function changeOf(command: Command): Change {
       return {
         list: "references",
         at,
+        asked: true,
         value: targetJson(command.target),
         ...(position && { position }),
       };
@@ -123,9 +134,17 @@ function after(entries: Entries, name: string): string | undefined {
   return names[names.indexOf(name) + 1];
 }
 
+function holdsAlready(old: Json, value: Json): boolean {
+  // A note says why, and a pick of the same target has none to give.
+  return (
+    sameJson(old, value) ||
+    (isEntries(old) && sameJson(without(old, "note"), value))
+  );
+}
+
 function editLink(
   link: Entries,
-  { list, at, value, position = {}, keepList }: Change,
+  { list, at, value, position = {}, keepList, asked }: Change,
 ): { link: Entries; opposite: Change } | undefined {
   const { name } = at;
   const current = entry(link, list);
@@ -153,7 +172,7 @@ function editLink(
   }
 
   if (old !== undefined) {
-    if (JSON.stringify(old) === JSON.stringify(value)) return undefined;
+    if (asked && holdsAlready(old, value)) return undefined;
     return {
       link: { ...link, [list]: { ...entries, [name]: value } },
       opposite: { list, at, value: old },

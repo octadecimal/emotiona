@@ -82,7 +82,7 @@ export function createDocument({
     file: saving
       ? "saving"
       : (failure?.file ?? (current.text === savedText ? "saved" : "unsaved")),
-    ...(failure && { message: failure.message }),
+    ...(failure && !saving && { message: failure.message }),
     canUndo: done.length > 0,
     canRedo: undone.length > 0,
   });

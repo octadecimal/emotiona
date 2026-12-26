@@ -239,3 +239,17 @@ describe("references", () => {
     });
   });
 });
+
+describe("picking what is set already", () => {
+  it("leaves the file's own order and note", async () => {
+    const document = structuredClone(standInGame);
+    Object.assign(document.frontend.children.button.references, {
+      root: { note: "Why.", element: "button", scene: "main" },
+    });
+    const { studio } = await open(document);
+
+    expect(studio.document.run(point(button, "root", "button"))).toEqual([]);
+
+    expect(studio.document.read().canUndo).toBe(false);
+  });
+});
