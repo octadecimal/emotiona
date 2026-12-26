@@ -35,10 +35,31 @@ const sample = (path: string): unknown =>
   );
 const round = (name: string) =>
   mustPass(name, checkRecordedRound(sample(`wire/recorded-round/${name}`)));
+const win = round("win");
+const loss = round("loss");
+
+/** The sample win with other events, numbered as the wire wants them. */
+const madeUp = (events: RecordedRound["events"]) =>
+  mustPass(
+    "The made-up round",
+    checkRecordedRound({
+      ...win,
+      total: events.at(-1)?.runningTotal,
+      events: events.map((event, sequence) => ({ ...event, sequence })),
+    }),
+  );
 const rounds = {
-  win: round("win"),
-  loss: round("loss"),
+  win,
+  loss,
   capped: round("capped"),
+  /** A spin that wins, and then one that wins nothing. */
+  twoSpins: madeUp([
+    ...win.events.slice(0, -1),
+    ...[...loss.events.slice(1, -1), ...win.events.slice(-1)].map((event) => ({
+      ...event,
+      runningTotal: win.total,
+    })),
+  ]),
 };
 
 const libraries = [winPresentation, winHighlight, counter];
@@ -271,11 +292,8 @@ describe("a round", () => {
     );
     if (!started || !evaluated || !award || !completed) throw new Error("win");
     if (evaluated.payload.kind !== "win-rules-evaluated") throw new Error();
-    const total = award.runningTotal;
-    present({
-      ...rounds.win,
-      total,
-      events: [
+    present(
+      madeUp([
         started,
         {
           ...evaluated,
@@ -285,9 +303,9 @@ describe("a round", () => {
           },
         },
         award,
-        { ...completed, runningTotal: total },
-      ],
-    });
+        { ...completed, runningTotal: award.runningTotal },
+      ]),
+    );
     await pass();
     expect(seen.marked).toEqual(["", "0,0 1,0 2,0 3,0", ""]);
     expect(seen.amount.at(-1)).toBe("$4.00");
@@ -305,6 +323,17 @@ describe("a round", () => {
     present(rounds.loss);
     await pass();
     expect(screen()).toEqual(nothing);
+  });
+
+  it("keeps what an earlier spin won when a later one wins nothing", async () => {
+    const { present, pass, seen, screen, read, clock } = open();
+    present(rounds.twoSpins);
+    await pass();
+    clock.advance(1000);
+    expect(read("shown.win")).toBe("600");
+    expect(screen()).toEqual({ ...nothing, amount: "$6.00" });
+    // It was never taken away in between.
+    expect(seen.amount.lastIndexOf("")).toBe(0);
   });
 
   it("counts to what was paid when the cap paid less than the wins", async () => {
@@ -344,7 +373,7 @@ describe("a round", () => {
 });
 
 describe("the end of a round comes at once", () => {
-  it.each(["win", "loss"] as const)(
+  it.each(["win", "loss", "twoSpins"] as const)(
     "with a skip at any moment of the %s",
     async (name) => {
       const whole = open();
@@ -370,7 +399,7 @@ describe("the end of a round comes at once", () => {
     },
   );
 
-  it.each(["win", "loss"] as const)(
+  it.each(["win", "loss", "twoSpins"] as const)(
     "with a jump to each step of the %s, and a walk from there",
     async (name) => {
       const recorded = rounds[name];

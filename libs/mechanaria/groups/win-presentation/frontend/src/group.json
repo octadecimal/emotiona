@@ -89,16 +89,31 @@
         }
       ]
     },
+    "resetFirst": {
+      "title": "Start the amount again",
+      "on": {
+        "round": "round-started"
+      },
+      "phase": "before",
+      "do": [
+        {
+          "block": "call",
+          "target": "counter",
+          "trigger": "reset"
+        }
+      ]
+    },
     "clearFirst": {
-      "title": "Clear the last round",
+      "title": "Clear the last marks",
       "on": {
         "round": "spin-started"
       },
       "phase": "before",
       "do": [
         {
-          "block": "run",
-          "orchestration": "clearAll"
+          "block": "call",
+          "target": "highlight",
+          "trigger": "clear"
         }
       ]
     },
