@@ -26,7 +26,8 @@
   color: var(--color-foreground);
   font-weight: 700;
 }
-.ui-tabs > button:hover:not(:disabled) {
+/* Outweigh the page's general button hover, as segmented choices do. */
+.ui-tabs.ui-tabs > button:hover:not(:disabled) {
   background: var(--color-raised);
   color: var(--color-foreground);
 }
