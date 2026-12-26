@@ -156,6 +156,32 @@ describe("the saved state", () => {
 });
 
 describe("reloading", () => {
+  it.each(["edit", "undo"])(
+    "keeps history after an %s during a reload",
+    async (change) => {
+      const standIn = await open();
+      const { document } = standIn.studio;
+      document.run(setting(meter, "time", 100));
+      standIn.storage.file = { ...standInGame, title: "Theirs" };
+      const loading = document.reload();
+      if (change === "edit") document.run(setting(meter, "time", 200));
+      else document.undo();
+      await loading;
+      expect(document.read()).toMatchObject({
+        file: "failed",
+        game: { title: "Stand-in" },
+        canUndo: change === "edit",
+        canRedo: change === "undo",
+      });
+      expect(document.read().message).toContain(
+        "changed while the file was loading",
+      );
+      if (change === "edit")
+        expect(row(standIn.studio, "Meter", "time")?.value).toBe(200);
+      await document.reload();
+      expect(document.read().game.title).toBe("Theirs");
+    },
+  );
   it("takes the file and drops the changes and the undo list", async () => {
     const standIn = await open();
     const { document } = standIn.studio;

@@ -238,7 +238,9 @@ function GameBar({
   return (
     <>
       <span className="studio-muted">/</span>
-      <h1 className="studio-title">{game.title}</h1>
+      <h1 className="studio-title" title={game.title}>
+        {game.title}
+      </h1>
       <FileStatus file={studio.document} />
       <div className="studio-sources">
         <span className="ui-eyebrow">This game links to</span>

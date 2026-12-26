@@ -22,4 +22,19 @@
   display: flex;
   align-items: center;
   gap: 12px;
+  min-width: 0;
+}
+
+.studio-file-message {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.studio-file-message > span + span {
+  margin-inline-start: 12px;
+}
+
+.studio-file-notice svg,
+.studio-file-notice button {
+  flex: none;
 }

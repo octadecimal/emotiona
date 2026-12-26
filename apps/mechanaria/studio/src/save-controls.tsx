@@ -5,6 +5,7 @@ import { Icon } from "mechanaria-studio-parts/icon";
 import { useReadable } from "mechanaria-studio-parts/use-readable";
 import { useEffect } from "react";
 import type { Ref } from "react";
+import { flushSync } from "react-dom";
 
 const textInputTypes = new Set([
   "email",
@@ -30,9 +31,42 @@ function hasTextDraft(target: EventTarget | null) {
   );
 }
 
+function canSave({ file, reloading }: ReturnType<StudioDocument["read"]>) {
+  return !reloading && (file === "unsaved" || file === "failed");
+}
+
 function saveFile(file: StudioDocument) {
-  const { file: state } = file.read();
-  if (state === "unsaved" || state === "failed") void file.save();
+  if (canSave(file.read())) void file.save();
+}
+
+function applyFocusedEdit() {
+  const field = document.activeElement;
+  if (
+    !(field instanceof HTMLElement) ||
+    !(field.matches("input, textarea, select") || field.isContentEditable)
+  )
+    return;
+  const selection =
+    field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement
+      ? {
+          start: field.selectionStart,
+          end: field.selectionEnd,
+          direction: field.selectionDirection,
+        }
+      : undefined;
+  flushSync(() => field.blur());
+  field.focus({ preventScroll: true });
+  if (
+    selection?.start != null &&
+    selection.end != null &&
+    (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement)
+  ) {
+    field.setSelectionRange(
+      selection.start,
+      selection.end,
+      selection.direction ?? undefined,
+    );
+  }
 }
 
 export function useFileShortcuts(file: StudioDocument | undefined) {
@@ -47,7 +81,10 @@ export function useFileShortcuts(file: StudioDocument | undefined) {
       )
         return;
       event.preventDefault();
-      if (file && !event.repeat) saveFile(file);
+      if (file && !event.repeat && !event.isComposing) {
+        applyFocusedEdit();
+        saveFile(file);
+      }
     };
     const undo = (event: KeyboardEvent) => {
       if (
@@ -106,7 +143,8 @@ export function SaveControls({
   readonly file: StudioDocument;
   readonly saveButton: Ref<HTMLButtonElement>;
 }) {
-  const { canUndo, canRedo, file: state } = useReadable(file);
+  const state = useReadable(file);
+  const { canUndo, canRedo } = state;
   return (
     <div className="studio-save-controls">
       <IconButton
@@ -142,8 +180,8 @@ export function SaveControls({
         ref={saveButton}
         title="Save (Ctrl+S or ⌘S)"
         aria-keyshortcuts="Control+S Meta+S"
-        aria-busy={state === "saving"}
-        aria-disabled={state !== "unsaved" && state !== "failed"}
+        aria-busy={state.file === "saving"}
+        aria-disabled={!canSave(state)}
         onClick={() => saveFile(file)}
       >
         Save

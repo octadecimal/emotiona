@@ -53,6 +53,10 @@ body {
 
 .studio-title {
   font-weight: 550;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .studio-muted,
@@ -66,6 +70,7 @@ body {
   justify-content: center;
   align-items: center;
   gap: 12px;
+  white-space: nowrap;
 }
 
 .studio-source {

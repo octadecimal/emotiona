@@ -84,6 +84,7 @@ export function createDocument({
       ? "saving"
       : (failure?.file ?? (current.text === savedText ? "saved" : "unsaved")),
     ...(failure && !saving && { message: failure.message }),
+    ...(running?.reloads && { reloading: true as const }),
     canUndo: done.length > 0,
     canRedo: undone.length > 0,
   });
@@ -303,7 +304,22 @@ export function createDocument({
       if (running?.reloads) return running.done;
       // A save that runs goes first, so that its answer is not taken for the new file's.
       const before = running?.done ?? Promise.resolve();
-      return start(true, before.then(load));
+      const requested = current.game;
+      const finished = start(
+        true,
+        before.then(load).then((settle) => () => {
+          if (current.game !== requested) {
+            fail(
+              "The document changed while the file was loading. You can load it again.",
+              "reload",
+            );
+          } else {
+            settle();
+          }
+        }),
+      );
+      publish();
+      return finished;
     },
   };
 }

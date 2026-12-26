@@ -1,5 +1,7 @@
 import { execFile } from "node:child_process";
 import { readFile } from "node:fs/promises";
+import { once } from "node:events";
+import { createServer as createPortProbe } from "node:net";
 import { join, relative } from "node:path";
 import process from "node:process";
 import { promisify } from "node:util";
@@ -168,26 +170,29 @@ it("serves what the page needs, and no other file of the repository", async () =
 });
 
 it.each([
-  ["edit", "EDIT", 5296],
-  ["try-save", "TRY", 5297],
-] as const)(
-  "refuses the Vite editor route in %s",
-  async (mode, setting, port) => {
-    vi.stubEnv(`MECHANARIA_STUDIO_${setting}_PORT`, String(port));
-    const server = await createServer({
-      root,
-      mode,
-      logLevel: "silent",
-      optimizeDeps: { noDiscovery: true },
-      server: { watch: null },
-    });
-    onTestFinished(() => server.close());
-    await server.listen();
-    for (const path of ["/__open-in-editor", "/__OPEN-IN-EDITOR/extra?probe"]) {
-      expect((await ask(port, { path })).status, path).toBe(404);
-    }
-  },
-);
+  ["edit", "EDIT"],
+  ["try-save", "TRY"],
+] as const)("refuses the Vite editor route in %s", async (mode, setting) => {
+  const probe = createPortProbe().listen(0, "127.0.0.1");
+  await once(probe, "listening");
+  const address = probe.address();
+  await promisify(probe.close.bind(probe))();
+  if (!address || typeof address === "string") throw new Error("No test port.");
+  const { port } = address;
+  vi.stubEnv(`MECHANARIA_STUDIO_${setting}_PORT`, String(port));
+  const server = await createServer({
+    root,
+    mode,
+    logLevel: "silent",
+    optimizeDeps: { noDiscovery: true },
+    server: { watch: null },
+  });
+  onTestFinished(() => server.close());
+  await server.listen();
+  for (const path of ["/__open-in-editor", "/__OPEN-IN-EDITOR/extra?probe"]) {
+    expect((await ask(port, { path })).status, path).toBe(404);
+  }
+});
 
 it("opens the file itself with edit, and says not to share it", async () => {
   const printed = await printedBy("edit");
