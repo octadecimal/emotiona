@@ -9,6 +9,14 @@ export default defineConfig({
   fullyParallel: true,
   forbidOnly: Boolean(process.env.CI),
   use: { ...devices["Desktop Chrome"], baseURL: url },
+  projects: [
+    { name: "studio", testIgnore: "**/storage.test.ts" },
+    {
+      name: "storage",
+      testMatch: "**/storage.test.ts",
+      dependencies: ["studio"],
+    },
+  ],
   webServer: {
     // The preview can stay open while tests use a separate copy and cache.
     command: "vite --mode e2e",

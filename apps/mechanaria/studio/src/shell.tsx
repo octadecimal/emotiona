@@ -7,9 +7,15 @@ import { Dock } from "mechanaria-studio-parts/dock";
 import type { DockMode } from "mechanaria-studio-parts/dock";
 import { CheckMark } from "mechanaria-studio-parts/inspector";
 import { useReadable } from "mechanaria-studio-parts/use-readable";
-import { useEffect, useId, useState } from "react";
-import type { ReactNode } from "react";
+import { useEffect, useId, useRef, useState } from "react";
+import type { ReactNode, Ref } from "react";
+import { FileNotice } from "./file-notice.tsx";
 import { PlayRound } from "./play-round.tsx";
+import {
+  FileStatus,
+  SaveControls,
+  useFileShortcuts,
+} from "./save-controls.tsx";
 import type { View } from "./view.ts";
 
 const mark = new URL("./mark.svg", import.meta.url).href;
@@ -27,6 +33,8 @@ export function Shell({
 }) {
   const centreId = useId();
   const inspectorId = useId();
+  const saveButton = useRef<HTMLButtonElement>(null);
+  useFileShortcuts(studio?.document);
   const [dockMode, setDockMode] = useState<DockMode>("normal");
   const [active, setActive] = useState<Partial<Record<View["place"], string>>>(
     {},
@@ -82,12 +90,20 @@ export function Shell({
       aria-label="Mechanaria studio"
       data-dock={dockMode}
     >
-      <header className="studio-top">
-        <div className="studio-brand">
-          <img src={mark} alt="" />
-          Mechanaria
+      <header className="studio-header">
+        <div className="studio-top">
+          <div className="studio-brand">
+            <img src={mark} alt="" />
+            Mechanaria
+          </div>
+          {studio && <GameBar studio={studio} saveButton={saveButton} />}
         </div>
-        {studio && <GameBar studio={studio} />}
+        {studio && (
+          <FileNotice
+            file={studio.document}
+            onLoaded={() => saveButton.current?.focus()}
+          />
+        )}
       </header>
       <aside className="studio-rail" aria-label="Game structure">
         {rail.length ? (
@@ -197,7 +213,13 @@ function RailPanel({
   );
 }
 
-function GameBar({ studio }: { readonly studio: Studio }) {
+function GameBar({
+  studio,
+  saveButton,
+}: {
+  readonly studio: Studio;
+  readonly saveButton: Ref<HTMLButtonElement>;
+}) {
   const {
     game,
     reading: { errors },
@@ -215,7 +237,10 @@ function GameBar({ studio }: { readonly studio: Studio }) {
   return (
     <>
       <span className="studio-muted">/</span>
-      <h1 className="studio-title">{game.title}</h1>
+      <h1 className="studio-title" title={game.title}>
+        {game.title}
+      </h1>
+      <FileStatus file={studio.document} />
       <div className="studio-sources">
         <span className="ui-eyebrow">This game links to</span>
         <SourceLink studio={studio} kind="math">
@@ -231,6 +256,7 @@ function GameBar({ studio }: { readonly studio: Studio }) {
           )}
         </SourceLink>
       </div>
+      <SaveControls file={studio.document} saveButton={saveButton} />
       {studio.selection.canOpen(problemTarget) ? (
         <Button
           className="studio-issues"
