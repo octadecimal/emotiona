@@ -36,6 +36,8 @@ export interface BuildVolatilityMixOptions {
   readonly roundTargets?: readonly TargetRequest[];
   readonly wager?: bigint;
   readonly naturalLimit?: boolean;
+  /** The payouts Low planned before 0.7×, to recognize games saved with them. */
+  readonly earlier?: boolean;
 }
 
 export const TARGET_RTP_PRESETS = [92, 94, 96, 98] as const;
@@ -203,8 +205,8 @@ const STANDARD_TEMPLATES: Readonly<
         lower: 1n,
         upperUnits: wagerUnits,
         pays: [
-          [500_000n, 800n],
-          [750_000n, 800n],
+          [500_000n, 600n],
+          [700_000n, 1000n],
         ],
         distinctSeeds: 110,
       },
@@ -407,14 +409,30 @@ function specMean(spec: StandardRangeSpec): AllocationFraction {
   return fraction(weightedSum, mass * wagerUnits);
 }
 
+/** Low when it planned 0.75×, which awards in tenths can't pay. */
+const EARLIER_LOW_TEMPLATE: StandardProfileTemplate = {
+  ...STANDARD_TEMPLATES.low,
+  ranges: STANDARD_TEMPLATES.low.ranges.map((spec, index) =>
+    index === 0
+      ? {
+          ...spec,
+          pays: [
+            [500_000n, 800n],
+            [750_000n, 800n],
+          ],
+        }
+      : spec,
+  ),
+};
+
 function buildStandardProfileMix(
   profileId: VolatilityProfileId,
   targetRtp: AllocationFraction,
   cap: bigint,
   roundTargets: readonly TargetRequest[] | undefined,
+  template: StandardProfileTemplate,
 ): LinesAllocationInput {
   const profile = getVolatilityProfile(profileId);
-  const template = STANDARD_TEMPLATES[profileId];
   const zeroProbability = difference(one, profile.hitRate);
 
   const rangeMasses: AllocationFraction[] = template.ranges.map((spec) => {
@@ -810,7 +828,15 @@ export function buildVolatilityMix(
   );
 
   if (wager === wagerUnits && cap >= STANDARD_TEMPLATE_MIN_CAP) {
-    return buildStandardProfileMix(profileId, targetRtp, cap, roundTargets);
+    return buildStandardProfileMix(
+      profileId,
+      targetRtp,
+      cap,
+      roundTargets,
+      options?.earlier && profileId === "low"
+        ? EARLIER_LOW_TEMPLATE
+        : STANDARD_TEMPLATES[profileId],
+    );
   }
   return buildCapAdaptiveProfileMix(
     profileId,
@@ -995,16 +1021,16 @@ export function detectVolatilityProfile(
   );
   if (!match) return null;
   try {
-    const canonical = buildVolatilityMix(match.id, ledger.contribution, {
-      cap: input.cap,
-      wager,
+    const { contribution } = ledger;
+    const matches = [false, true].some((earlier) => {
+      const options = { cap: input.cap, wager, earlier };
+      const canonical = buildVolatilityMix(match.id, contribution, options);
+      return sameLedgerDistribution(
+        ledger,
+        buildAllocationLedger(canonical, wager),
+      );
     });
-    return sameLedgerDistribution(
-      ledger,
-      buildAllocationLedger(canonical, wager),
-    )
-      ? match.id
-      : null;
+    return matches ? match.id : null;
   } catch {
     return null;
   }

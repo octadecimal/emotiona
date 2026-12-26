@@ -241,9 +241,12 @@ describe("targets", () => {
   });
 
   it("gives no candidate for targets the game can't reach", async () => {
-    blockers = [{ code: "impossible-payout", payout: "1000000" }];
+    blockers = [
+      { code: "invalid-cap" },
+      { code: "impossible-payout", payout: "1000000" },
+    ];
     expect(refusal(await propose([rtp("94")]))).toBe(
-      "These targets can't be reached. 1× is impossible with the current game. Change its target or the game pays.",
+      "These targets can't be reached. Set a positive maximum win.",
     );
   });
 
@@ -599,7 +602,7 @@ describe("payout warnings", () => {
       ),
     );
     const found = await proposal([rtp("94")]);
-    expect(found.warnings).toContain(
+    expect(found.payoutWarnings).toContain(
       "Base · No win (0×) is impossible with this game.",
     );
   });
@@ -1063,8 +1066,8 @@ describe("an award that a reply sets", () => {
   });
 
   it("is refused when the target can't be reached with it", async () => {
-    const message = refusal(await propose([setTo("5000"), rtp("96")]));
-    expect(message).toMatch(/5 × Cherry paying 5000×/u);
+    const message = refusal(await propose([setTo("100000"), rtp("96")]));
+    expect(message).toMatch(/5 × Cherry paying 100000×/u);
     expect(message).toMatch(/96%/u);
   });
 });

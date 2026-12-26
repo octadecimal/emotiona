@@ -149,6 +149,36 @@
     "problem": null
   },
   {
+    "name": "goals from the study's vague request",
+    "request": "orchard",
+    "reply": {
+      "reply": {
+        "kind": "goals",
+        "say": [],
+        "goals": [
+          { "goal": "rtp", "rtp": "96" },
+          { "goal": "volatility", "volatility": "more" }
+        ]
+      }
+    },
+    "problem": null
+  },
+  {
+    "name": "goals that set new targets",
+    "request": "orchard",
+    "reply": {
+      "reply": {
+        "kind": "goals",
+        "say": [],
+        "goals": [
+          { "goal": "volatility", "volatility": "medium" },
+          { "goal": "rtp", "rtp": "94" }
+        ]
+      }
+    },
+    "problem": null
+  },
+  {
     "name": "a new game",
     "request": "welcome",
     "reply": {
@@ -185,9 +215,7 @@
           "trigger": 6,
           "spins": 3
         },
-        "features": [
-          "cascades"
-        ],
+        "features": ["cascades"],
         "lines": null,
         "rtp": "96",
         "volatility": "high"
@@ -506,14 +534,7 @@
     "reply": {
       "reply": {
         "kind": "edit",
-        "edits": [
-          [
-            "s1",
-            5,
-            "10",
-            null
-          ]
-        ]
+        "edits": [["s1", 5, "10", null]]
       }
     },
     "problem": "wrong-shape"
@@ -862,9 +883,7 @@
           "trigger": 6,
           "spins": 3
         },
-        "features": [
-          "cascades"
-        ],
+        "features": ["cascades"],
         "lines": null,
         "rtp": "96",
         "volatility": "high"
@@ -905,9 +924,7 @@
           "trigger": 6,
           "spins": 3
         },
-        "features": [
-          "cascades"
-        ],
+        "features": ["cascades"],
         "lines": null,
         "rtp": "96",
         "volatility": "high"
@@ -1024,9 +1041,7 @@
           "trigger": 6,
           "spins": 3
         },
-        "features": [
-          "free-spins"
-        ],
+        "features": ["free-spins"],
         "lines": null,
         "rtp": "96",
         "volatility": "high"
@@ -1132,9 +1147,7 @@
           "trigger": 0,
           "spins": 3
         },
-        "features": [
-          "cascades"
-        ],
+        "features": ["cascades"],
         "lines": null,
         "rtp": "96",
         "volatility": "high"

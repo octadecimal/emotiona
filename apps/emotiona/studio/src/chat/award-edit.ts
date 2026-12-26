@@ -8,6 +8,7 @@ import {
   editModeSection,
   linesMode,
   modeEditLabel,
+  modeLabel,
   resolveModeDraft,
 } from "../model/mode-overrides";
 import {
@@ -92,6 +93,15 @@ const featureNames: Readonly<Record<ModeRef, string>> = {
 
 export const awardName = (count: number, symbol: LinesSymbol) =>
   `${count} × ${symbol.name}`;
+
+/** An award with its mode, unless that is the base game. */
+export const modeAwardName = (
+  draft: LinesDraft,
+  modeId: string,
+  count: number,
+  symbol: string,
+) =>
+  `${modeId === linesMode.id ? "" : `${modeLabel(draft, modeId)}: `}${count} × ${symbol}`;
 
 /** Finds each edit's symbol and mode, refusing what the game doesn't have. */
 function target(

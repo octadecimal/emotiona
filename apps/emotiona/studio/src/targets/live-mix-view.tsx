@@ -10,6 +10,7 @@ import {
   resolveActiveTargets,
   withActiveTargets,
 } from "../model/active-targets";
+import { highlightOf, previewOf } from "../model/proposal-preview";
 import {
   sum,
   quotient,
@@ -171,6 +172,7 @@ function MetricValues({
   range,
   peak,
   locked,
+  proposed,
 }: {
   probability: AllocationFraction;
   contribution: AllocationFraction | null;
@@ -180,6 +182,8 @@ function MetricValues({
   range: number;
   peak?: AllocationFraction;
   locked: boolean;
+  /** The chance a chat proposal would set, while it is previewed. */
+  proposed?: string | undefined;
 }) {
   const { percent } = useMixDisplay();
   const average = averagePay({ probability, contribution });
@@ -188,7 +192,13 @@ function MetricValues({
       <span
         className={`studio-payout-chance${chanceMoved ? " studio-mix-moved" : ""}`}
       >
-        {percent(probability)}
+        {proposed ? (
+          <span className="studio-payout-offer">
+            <s>{percent(probability)}</s> <u>{proposed}</u>
+          </span>
+        ) : (
+          percent(probability)
+        )}
       </span>
       <span className="studio-payout-mini" aria-hidden="true">
         {peak && (
@@ -263,6 +273,35 @@ export function LiveMix({
     () => buildAllocationLedger(beforeTarget.mix, beforeTarget.wager),
     [beforeTarget],
   );
+  // A waiting chat proposal's targets, drawn beside the current ones.
+  const proposal = useStudioValue(previewOf(draft));
+  const pointed = useStudioValue(highlightOf(draft));
+  const offered = proposal && !proposal.stale ? proposal.targets : null;
+  const offer = useMemo(() => {
+    if (!offered) return null;
+    const { mix, wager } = resolveActiveTargets(offered);
+    const next = buildAllocationLedger(mix, wager);
+    const profile = detectVolatilityProfile(mix, wager);
+    return {
+      ledger: next,
+      profileLabel: profile ? getVolatilityProfile(profile).label : "Custom",
+      sigma: mixVolatilitySigma(next, wager),
+      chances: new Map(
+        [next.zero, ...next.ranges].map((bucket, position) => [
+          displayRangeLabel(next, position - 1, multiplier),
+          bucket.probability,
+        ]),
+      ),
+    };
+  }, [offered, multiplier]);
+  const proposedValue = (now: string, next: string | undefined) =>
+    next === undefined || next === now ? (
+      now
+    ) : (
+      <span className="studio-payout-offer">
+        <s>{now}</s> <u>{next}</u>
+      </span>
+    );
   const [open, setOpen] = useState<number | null>(1);
   const authoring = useMemo(
     () => linesAuthoringJson(revision.value),
@@ -419,7 +458,12 @@ export function LiveMix({
           >
             <div>
               <dt className="ui-label">Planned RTP</dt>
-              <dd className="ui-figure">{percent(ledger.contribution)}</dd>
+              <dd className="ui-figure">
+                {proposedValue(
+                  percent(ledger.contribution),
+                  offer ? percent(offer.ledger.contribution) : undefined,
+                )}
+              </dd>
               {ledger.contribution && (
                 <span className="ui-label">
                   target {percent(ledger.contribution)}
@@ -428,7 +472,12 @@ export function LiveMix({
             </div>
             <div>
               <dt className="ui-label">Hit rate</dt>
-              <dd className="ui-figure">{percent(hitRate)}</dd>
+              <dd className="ui-figure">
+                {proposedValue(
+                  percent(hitRate),
+                  offer ? percent(mixHitRate(offer.ledger)) : undefined,
+                )}
+              </dd>
               {hitRate.numerator > 0n && (
                 <span className="ui-label">
                   1 in {decimalText(quotient(one, hitRate), 1n, 2)} rounds
@@ -438,9 +487,16 @@ export function LiveMix({
             <div>
               <dt className="ui-label">Volatility σ</dt>
               <dd className="ui-figure">
-                {sigma === null ? "—" : `${sigma.toFixed(2)}×`}
+                {proposedValue(
+                  sigma === null ? "—" : `${sigma.toFixed(2)}×`,
+                  offer && offer.sigma !== null
+                    ? `${offer.sigma.toFixed(2)}×`
+                    : undefined,
+                )}
               </dd>
-              <span className="ui-label">{profileLabel} shape</span>
+              <span className="ui-label">
+                {proposedValue(profileLabel, offer?.profileLabel)} shape
+              </span>
             </div>
             <div>
               <dt className="ui-label">Minimum seeds</dt>
@@ -550,18 +606,33 @@ export function LiveMix({
                 const locked = definition?.share.kind === "locked";
                 const children = "exacts" in bucket ? bucket.exacts : [];
                 const expanded = open === range;
+                const next = offer?.chances.get(label);
+                const nextChance =
+                  next && !sameValue(next, bucket.probability)
+                    ? percent(next)
+                    : undefined;
                 return (
                   <div className="studio-mix-group" key={label}>
                     <button
                       type="button"
                       className={`studio-payout-row${bucket.probability.numerator === 0n ? " studio-payout-zero" : ""}`}
                       data-tour={`targets-row-${range}`}
+                      data-preview={nextChance ? true : undefined}
+                      data-peek-to={
+                        pointed?.kind === "range" && pointed.range === range
+                          ? pointed.to
+                          : undefined
+                      }
                       aria-label={label}
                       aria-description={describe(
                         percent,
                         bucket,
                         locked,
                         moved || seedsChanged,
+                      ).concat(
+                        nextChance
+                          ? `. Proposed ${nextChance} chance, not applied`
+                          : "",
                       )}
                       aria-expanded={children.length ? expanded : undefined}
                       aria-current={
@@ -597,6 +668,7 @@ export function LiveMix({
                         {...bucket}
                         seeds={bucket.minima.distinctSeeds}
                         chanceMoved={chanceMoved}
+                        proposed={nextChance}
                         seedsChanged={seedsChanged}
                         range={range}
                         peak={peak}

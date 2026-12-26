@@ -173,7 +173,7 @@ const cases = {
     changes: { [consumerSource]: edit }, runs: [...studio, 'mechanaria', 'other_projects'],
     checks: {
       workspace: 'emotiona-studio',
-      mechanaria: 'mechanaria-play-money-operator-backend,mechanaria-round-picker-backend,mechanaria-server',
+      mechanaria: 'mechanaria-client,mechanaria-play-money-operator-backend,mechanaria-round-picker-backend,mechanaria-server',
       other_projects: 'emotiona-consumer',
     },
     parts: { web: 'emotiona-studio' }, rust: false,

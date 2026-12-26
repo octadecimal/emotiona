@@ -698,3 +698,25 @@
     padding: 10px;
   }
 }
+
+/* A chat proposal's preview, and the range a change in the chat points at. */
+.studio-preview .studio-payout-row[data-preview="true"] {
+  outline: 1px dashed var(--color-line-strong);
+  outline-offset: -1px;
+}
+
+.studio-preview .studio-payout-row[data-peek-to] {
+  background: var(--color-raised);
+  outline: 1px dashed var(--color-secondary);
+  outline-offset: -1px;
+}
+
+.studio-payout-offer s {
+  color: var(--color-muted);
+  font-weight: var(--font-weight-normal);
+}
+
+.studio-payout-offer u {
+  text-decoration: underline dashed;
+  text-underline-offset: 4px;
+}

@@ -90,7 +90,7 @@ describe.concurrent("a process that is killed", () => {
 
 it.each([
   [[], "Name the folder for the journal"],
-  [["--data", "x", "--port", "many"], "--port is a number"],
+  [["--data", "x", "--port", "many"], "The port is a number"],
   [["--data", "x", "--pause-after", "lunch"], "--pause-after is one of"],
 ])("says how it is used, given %j", limit, async (given, reason) => {
   const { closed, said } = run(...given);

@@ -9,9 +9,11 @@ import { useDismissable } from "../../stage-kit/dismissal";
 import type { StudioDraft } from "../../model/draft";
 import type { LinesDraft } from "../../model/lines-draft";
 import type { ChatState } from "../contract";
-import { CompactEntry, ThreadEntry, WaitingLine } from "./cards";
+import { WaitingLine } from "./cards";
 import type { CardActions } from "./cards";
 import { sourceNames } from "./copy";
+import { setUntilTarget } from "./optimize";
+import { InBar, InThread } from "./entries";
 import {
   ChatIcon,
   CloseIcon,
@@ -34,6 +36,7 @@ export interface ChatDockProps {
   readonly sources: ChatState["sources"];
   readonly showAward?: CardActions["showAward"];
   readonly openOptimize?: CardActions["openOptimize"];
+  readonly showPreview?: CardActions["showPreview"];
 }
 
 const chatParts = ".studio-chat-bar, .studio-chat-phone, .studio-chat-sheet";
@@ -64,7 +67,11 @@ function sessionFor(surface: ChatSurface, draft: StudioDraft<LinesDraft>) {
   // A card that waits for Apply opens the conversation, so it can be read.
   session.entries.subscribe(() => {
     const last = session.entries.get().at(-1);
-    if (last?.kind === "proposal" && last.id > seen) {
+    if (
+      last?.kind === "proposal" &&
+      last.status === "waiting" &&
+      last.id > seen
+    ) {
       seen = last.id;
       openForCard(
         surface,
@@ -309,7 +316,7 @@ function Thread({
         </div>
       )}
       {entries.map((entry) => (
-        <ThreadEntry
+        <InThread
           key={entry.id}
           entry={entry}
           session={session}
@@ -355,7 +362,7 @@ function Latest({
         </button>
       </div>
       {entries.slice(start + 1).map((entry) => (
-        <CompactEntry
+        <InBar
           key={entry.id}
           entry={entry}
           session={session}
@@ -374,6 +381,7 @@ export default function ChatDock({
   sources,
   showAward,
   openOptimize,
+  showPreview,
 }: ChatDockProps) {
   const [session] = useState(() => sessionFor(surface, draft));
   const open = useStudioValue(surface.open);
@@ -392,7 +400,26 @@ export default function ChatDock({
 
   const actions: CardActions = {
     review: () => surface.expand(),
-    ...(openOptimize && { openOptimize }),
+    // The bar comes back, so the change can be seen.
+    settled: () => {
+      if (surface.expanded.get()) surface.collapse();
+      else surface.focusOn("input");
+    },
+    ...(openOptimize && {
+      openOptimize,
+      optimizeUntilTarget: () => {
+        if (phone) surface.expanded.set(false);
+        setUntilTarget(draft);
+        openOptimize();
+      },
+    }),
+    ...(showPreview && {
+      showPreview: (place) => {
+        // The sheet covers the stage, so it steps aside.
+        if (phone) surface.expanded.set(false);
+        showPreview(place);
+      },
+    }),
     ...(showAward && {
       showAward: (cell) => {
         // The sheet covers the paytable, so it steps aside.

@@ -8,7 +8,7 @@ import {
   withActiveTargets,
 } from "../model/active-targets";
 import { buildAllocationLedger } from "../model/lines-allocation";
-import { decodeLinesDraft } from "../model/lines-draft";
+import { decodeLinesDraft, linesAuthoringJson } from "../model/lines-draft";
 import type { LinesDraft } from "../model/lines-draft";
 import { mixHitRate, sameValue } from "../model/live-mix";
 import {
@@ -17,6 +17,7 @@ import {
   overrideSection,
   resolveModeDraft,
 } from "../model/mode-overrides";
+import { readPayCell } from "../model/paytable-model";
 import {
   VOLATILITY_PROFILES,
   detectVolatilityProfile,
@@ -24,12 +25,17 @@ import {
 } from "../model/volatility-profiles";
 import type { VolatilityProfileId } from "../model/volatility-profiles";
 import { lessThan } from "../round-contract/allocation-fraction";
-import { checkFeasibility } from "../runs/feasibility-client";
+import {
+  checkExactPayoutEvidence,
+  checkFeasibility,
+  feasibilityPlan,
+} from "../runs/feasibility-client";
 import type { FeasibilityReport } from "../runs/feasibility-client";
 import { feasibilityRequest } from "../targets/feasibility-state";
 import { synthesizeMatchingGame } from "../targets/game-synthesizer";
 import { profileMix, rtpMix } from "../targets/target-changes";
 import type { CurrentTargets } from "../targets/target-changes";
+import { payoutNames } from "../targets/unpaid-payouts";
 import { awardName, planAwards } from "./award-edit";
 import type { AwardEdit, GameDescription, Goal } from "./contract";
 import { describeGame } from "./describe-game";
@@ -50,7 +56,10 @@ export interface AwardDifference {
   readonly symbol: string;
   readonly count: number;
   readonly modeId: string;
-  /** Null when there is no award. */
+  /**
+   * Null when there is no award. Equal to after when the change only locks the
+   * award.
+   */
   readonly before: string | null;
   readonly after: string | null;
 }
@@ -61,6 +70,8 @@ export interface Proposal {
   readonly goals: readonly Goal[];
   /** Whether the last goal is a rebalance Studio added, not one asked for. */
   readonly impliedRebalance: boolean;
+  /** Why Studio added it, in one sentence to show. Null when it didn't. */
+  readonly rebalanceReason: string | null;
   readonly symbolIds: ReadonlyMap<string, string>;
   /** The undo step's name. */
   readonly label: string;
@@ -80,7 +91,10 @@ export interface Proposal {
   readonly targetsChanged: boolean;
   /** For new targets only. */
   readonly feasibility: FeasibilityReport | null;
+  /** Why a rebalance may fall short. */
   readonly warnings: readonly string[];
+  /** What the panels ask about before they apply such a change. */
+  readonly payoutWarnings: readonly string[];
 }
 
 export type ProposalOutcome =
@@ -195,6 +209,12 @@ function namedAwards(
   });
 }
 
+const alreadyMetReason =
+  "Studio also rebalances, because you asked for a target the game already has.";
+
+const cannotPayReason = (payouts: readonly bigint[]) =>
+  `Studio also rebalances, because the game can't pay ${payoutNames(payouts)} as it is now.`;
+
 const percentage = (part: number) => `${Number((part * 100).toFixed(2))}%`;
 
 /** How far from the target the synthesizer lets a game be without saying. */
@@ -213,11 +233,11 @@ function rebalance(
 ) {
   if (describeGame(draft, null).game.figures === null) {
     if (asked) throw new Refused(cannotRebalance);
-    return { draft, warnings: [cannotRebalance] };
+    return { draft, warnings: [cannotRebalance], unpaid: null };
   }
   // What the reply's goals set stays, locked only while the game is matched.
   const { locked, release } = withHeld(draft, held);
-  const { candidate, warnings, targetMetrics, afterMetrics } =
+  const { candidate, warnings, unpaid, targetMetrics, afterMetrics } =
     synthesizeMatchingGame(locked);
   const target = targetMetrics.rtp;
   if (
@@ -228,12 +248,14 @@ function rebalance(
     throw new Refused(
       `Studio can't keep ${awards.join(" and ")} and reach ${percentage(target)} RTP. Rebalancing only gets to ${percentage(afterMetrics.rtp)}. Ask for a different award or RTP.`,
     );
+  const rebalanced = candidate === locked ? draft : release(candidate);
+  if (draft.activeWagerModeId === undefined)
+    return { draft: rebalanced, warnings, unpaid };
   return {
-    draft: candidate === locked ? draft : release(candidate),
-    warnings:
-      draft.activeWagerModeId === undefined
-        ? warnings
-        : [...warnings, "Rebalance follows the base game's targets."],
+    draft: rebalanced,
+    warnings: [...warnings, "Rebalance follows the base game's targets."],
+    // It names the base game's payouts, and the check is of the mode's.
+    unpaid: null,
   };
 }
 
@@ -251,20 +273,26 @@ function awardDifferences(
       .filter((id) => after.modeOverrides?.[id]?.paytable !== undefined),
   ];
   return modes.flatMap((modeId) => {
+    const wasIn = resolveModeDraft(before, modeId).draft;
+    const isIn = resolveModeDraft(after, modeId).draft;
     const pays = (draft: LinesDraft) =>
       new Map(
-        resolveModeDraft(draft, modeId).draft.awards.map((award) => [
+        draft.awards.map((award) => [
           JSON.stringify([award.symbolId, award.count]),
           award,
         ]),
       );
-    const was = pays(before);
-    const is = pays(after);
+    const was = pays(wasIn);
+    const is = pays(isIn);
     return [...new Set([...was.keys(), ...is.keys()])].flatMap((key) => {
       const old = was.get(key);
       const made = is.get(key);
       const cell = made ?? old;
-      if (!cell || old?.multiplier === made?.multiplier) return [];
+      if (!cell) return [];
+      const locks =
+        readPayCell(isIn, cell).policy === "Locked" &&
+        readPayCell(wasIn, cell).policy !== "Locked";
+      if (old?.multiplier === made?.multiplier && !locks) return [];
       return [
         {
           symbolId: cell.symbolId,
@@ -337,53 +365,57 @@ function title(
     .join(", ");
 }
 
-/** Why the new targets can't be reached, or the report that says they can. */
+/** The report on new targets, and the planned payouts the game can't pay. */
 export async function feasibility(
   draft: LinesDraft,
   signal: AbortSignal | undefined,
 ) {
   const limit = AbortSignal.timeout(15_000);
-  let report: FeasibilityReport;
+  const either = signal ? AbortSignal.any([signal, limit]) : limit;
   try {
-    report = await checkFeasibility(
-      feasibilityRequest(draft),
-      signal ? AbortSignal.any([signal, limit]) : limit,
+    const report = await checkFeasibility(feasibilityRequest(draft), either);
+    const conflict = report.blockers.find((entry) => !entry.needsEvidence);
+    if (!conflict) return { report, conflict, impossible: [] };
+    const { mix, wager } = resolveActiveTargets(draft);
+    const evidence = await checkExactPayoutEvidence(
+      linesAuthoringJson(draft),
+      feasibilityPlan(buildAllocationLedger(mix, wager)),
+      either,
     );
+    return {
+      report,
+      conflict,
+      impossible: evidence
+        .filter(({ method }) => method === "impossible")
+        .map(({ amount }) => amount),
+    };
   } catch {
     throw new Refused("Studio could not check feasibility. Try again.");
   }
-  const conflicts = report.blockers.filter((entry) => !entry.needsEvidence);
-  if (conflicts.length > 0)
-    throw new Refused(
-      `These targets can't be reached. ${conflicts.map(({ text }) => text).join(" ")}`,
-    );
-  return report;
 }
 
 async function plan(
   draft: LinesDraft,
   asked: readonly Goal[],
   symbolIds: ReadonlyMap<string, string>,
-  { signal }: ProposalOptions,
-  decided?: boolean,
+  options: ProposalOptions,
+  decided?: string | null,
 ): Promise<ProposalOutcome> {
+  const { signal } = options;
   const targetGoals = asked.filter(
     (goal) => goal.goal === "rtp" || goal.goal === "volatility",
   );
   // Asking again for a target the game has means bringing the game to it.
   // Recalculate keeps what the first run decided.
-  let implied = decided ?? false;
-  if (
-    decided === undefined &&
-    targetGoals.length > 0 &&
-    !asked.some(({ goal }) => goal === "rebalance")
-  ) {
+  const askedToRebalance = asked.some(({ goal }) => goal === "rebalance");
+  let reason = decided ?? null;
+  if (decided === undefined && targetGoals.length > 0 && !askedToRebalance) {
     const current = currentTargets(draft);
-    implied = targetGoals.some((goal) => alreadyMet(current, goal));
+    if (targetGoals.some((goal) => alreadyMet(current, goal)))
+      reason = alreadyMetReason;
   }
-  const goals: readonly Goal[] = implied
-    ? [...asked, { goal: "rebalance" }]
-    : asked;
+  const goals: readonly Goal[] =
+    reason === null ? asked : [...asked, { goal: "rebalance" }];
 
   const made = applyChanges(
     draft,
@@ -402,15 +434,16 @@ async function plan(
     for (const goal of targetGoals)
       if (goal.goal === kind) next = applyTarget(next, goal);
   let warnings: readonly string[] = [];
-  if (goals.some(({ goal }) => goal === "rebalance")) {
+  let unpaid: string | null = null;
+  if (askedToRebalance || reason !== null) {
     const balanced = rebalance(
       next,
-      !implied,
+      askedToRebalance,
       made.held,
       namedAwards(draft, edits, symbolIds),
     );
     next = balanced.draft;
-    warnings = balanced.warnings;
+    ({ warnings, unpaid } = balanced);
   }
 
   const base = draftFingerprint(draft);
@@ -433,17 +466,41 @@ async function plan(
     } as LinesDraft);
   const targetsChanged = retarget(draft, next) !== base;
   const gameChanged = retarget(next, draft) !== base;
-  const report = targetsChanged ? await feasibility(candidate, signal) : null;
+  const after = figures(candidate);
+  const check = targetsChanged ? await feasibility(candidate, signal) : null;
+  if (check?.conflict) {
+    const { conflict, impossible } = check;
+    if (impossible.length === 0)
+      throw new Refused(`These targets can't be reached. ${conflict.text}`);
+    if (after.natural === null)
+      throw new Refused(
+        `This game can't pay ${payoutNames(impossible)}, which these targets plan, so change its awards or targets, or use Optimize.`,
+      );
+    // New awards can pay what the game's own can't.
+    if (!askedToRebalance && reason === null)
+      return plan(
+        draft,
+        asked,
+        symbolIds,
+        options,
+        cannotPayReason(impossible),
+      );
+    throw new Refused(
+      unpaid ??
+        `Even rebalanced, this game can't pay ${payoutNames(impossible)}, which these targets plan, so change its awards or targets.`,
+    );
+  }
   return {
     kind: "proposal",
     goals,
-    impliedRebalance: implied,
+    impliedRebalance: reason !== null,
+    rebalanceReason: reason,
     symbolIds,
     label: `Chat: ${title(draft, asked, symbolIds)}`,
     base,
     candidate,
     before: figures(draft),
-    after: figures(candidate),
+    after,
     awards: awardDifferences(draft, candidate),
     reels: candidate.strips.flatMap((strip, reel) =>
       strip.join() === draft.strips[reel]?.join() ? [] : [reel],
@@ -451,8 +508,9 @@ async function plan(
     notes,
     gameChanged,
     targetsChanged,
-    feasibility: report,
-    warnings: [...warnings, ...(await applyPayoutWarnings(candidate, signal))],
+    feasibility: check?.report ?? null,
+    warnings,
+    payoutWarnings: await applyPayoutWarnings(candidate, signal),
   };
 }
 
@@ -461,13 +519,13 @@ async function outcomeOf(
   goals: readonly Goal[],
   symbolIds: ReadonlyMap<string, string>,
   options: ProposalOptions,
-  implied?: boolean,
+  reason?: string | null,
 ): Promise<ProposalOutcome> {
   const cancelled = () => options.signal?.aborted === true;
   const stopped = { kind: "cancelled", message: "Cancelled." } as const;
   if (cancelled()) return stopped;
   try {
-    const outcome = await plan(draft, goals, symbolIds, options, implied);
+    const outcome = await plan(draft, goals, symbolIds, options, reason);
     return cancelled() ? stopped : outcome;
   } catch (error) {
     if (cancelled()) return stopped;
@@ -500,12 +558,13 @@ export function recalculate(
   draft: LinesDraft,
   options: ProposalOptions = {},
 ): Promise<ProposalOutcome> {
-  const { goals, impliedRebalance, symbolIds } = proposal;
+  const { goals, impliedRebalance, rebalanceReason, symbolIds } = proposal;
   return outcomeOf(
     draft,
     impliedRebalance ? goals.slice(0, -1) : goals,
     symbolIds,
     options,
-    impliedRebalance,
+    // What the game can't pay may have changed since, so that is checked again.
+    rebalanceReason === alreadyMetReason ? rebalanceReason : null,
   );
 }

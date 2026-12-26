@@ -1,3 +1,5 @@
+//! A program of its own, not a module of `suite`: these tests measure in real time how long the
+//! service takes to stop, and other tests could slow it down.
 mod common;
 
 use emotiona_api::{Config, RunGate, app, serve};

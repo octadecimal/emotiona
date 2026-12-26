@@ -276,7 +276,7 @@ The function `openStudio` in `editing` takes the storage, the scenes, the rounds
 - **Pressing the preview** selects the element in front under the pointer. The artwork, glow and shadow inside a prop count as the prop. Pressing the same place again selects the next element behind it. This matters for Pocket Lines, where a clear element lies over the reels.
 - **A change while a round plays** stops it at that step.
 
-Two small additions to `libs/mechanaria/engine/frontend` are part of Slices 3a and 3b. Neither changes what the client gets:
+Two small additions to `libs/mechanaria/engine/frontend` are part of Slices 3a and 3b. Neither changes what the client gets. Slice 3 adds the stage's `draw()`, which draws at once and says why when that fails, so the preview can check a new picture in the same step that shows it.
 
 | Addition | Why |
 | --- | --- |
@@ -378,12 +378,12 @@ The [differences from the study](#differences-from-the-approved-study), the [bac
 | The same app: the shell, the wiring and the list of views | Slice 6, and Slice 6a for the top bar. A later slice adds one line for its view, one for its CSS and one browser test |
 | The inspector's panels, one file for each kind of target | Slice 8. Slices 8a, 10, 13 and 14 add theirs |
 | `libs/mechanaria/studio/parts` | Slice 4. Slice 13 adds the block rows in files of their own |
-| `libs/mechanaria/engine/frontend` | Slice 3a the stage, Slice 3b the audio |
+| `libs/mechanaria/engine/frontend` | Slices 3 and 3a the stage, Slice 3b the audio |
 | `pnpm-lock.yaml` and the app's `package.json` | Every slice that adds a library. The later one rebases |
 
 Slices without a `Risk` line were judged to carry none of the named risks. Slice 1 changes the settings of every Mechanaria library, and its tests cover each rule it adds. Slices 3a and 3b add to two engine systems, and a caller that does not use the additions sees no change. The view slices add screens that write only through commands. Slice 5 writes to the repository's files, so it carries `data` and `security`.
 
-A change under `apps/mechanaria` or `libs/mechanaria` runs only the `mechanaria` job, which already runs the browser tests of every affected app there. No slice here edits a CI route or adds an Emotiona version. Slice 1 edits one of CI's routing tests, so its pull request runs every job.
+A change under `apps/mechanaria` or `libs/mechanaria` runs only the `mechanaria` job, which already runs the browser tests of every affected app there. No slice here edits a CI route or adds an Emotiona version. Slice 1 edits one of CI's routing tests, and Slice 3 the `mechanaria` job itself, so their pull requests run every job.
 
 ## Slices
 
@@ -432,7 +432,7 @@ The slice covers:
 - **Status:** authorized on Dec 25, 2026
 - **Merge:** on green
 - **Depends on:** Slice 1, mechanaria-engine/9, mechanaria-engine/10, mechanaria-engine/11
-- **Touches:** `libs/mechanaria/studio/preview/**`, `apps/mechanaria/studio/**`, `pnpm-lock.yaml`
+- **Touches:** `libs/mechanaria/studio/preview/**`, `libs/mechanaria/engine/frontend/src/systems/stage/**`, `apps/mechanaria/client/e2e/**`, `apps/mechanaria/studio/**`, `.github/workflows/ci.yml`, `pnpm-lock.yaml`
 
 **Outcome** The real engine runs a game inside a page area, shows a change within a moment, and can be stopped at any step.
 

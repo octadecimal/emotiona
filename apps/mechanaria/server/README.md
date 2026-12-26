@@ -1,6 +1,6 @@
 # Mechanaria's server
 
-It plays the game's rounds with play money. It listens on this machine only, and keeps everything in one journal file. Run the commands from the repository root, with Node 24:
+It plays the game's rounds with play money. To play in a browser, see [the guide](../README.md). It listens on this machine only, and keeps everything in one journal file. Run the commands from the repository root, with Node 24:
 
 ```sh
 corepack pnpm install
@@ -14,7 +14,7 @@ The first `node` command starts the server, and the second spins once from anoth
 | Option of the server   | Meaning                                                                                                                                                                                            |
 | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `--data <folder>`      | Where `journal.ndjson` is. `MECHANARIA_DATA` names it too. The folder belongs to one server. Keep it out of Git, for example in `.preview`                                                         |
-| `--port <number>`      | 8180 unless given. 0 takes any free one                                                                                                                                                            |
+| `--port <number>`      | `MECHANARIA_SERVER_PORT` names it too, for the client as well. 8180 unless given. 0 takes any free one                                                                                             |
 | `--host <address>`     | `127.0.0.1` unless given                                                                                                                                                                           |
 | `--pause-after <step>` | For trying out a stop. It holds a round after `opened`, `debited`, `picked`, `credited` or `pick-failed` until the server is stopped. Refused on another host than this machine, and in production |
 
