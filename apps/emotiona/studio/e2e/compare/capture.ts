@@ -182,6 +182,7 @@ export async function capture(
       });
       if (!reply.ok()) throw new Error(`sign-in answered ${reply.status()}`);
     }
+    await screen.prepare?.(page);
     await page.goto(screen.path);
     await screen.open?.(page);
     const shown = screen.shows(page);
@@ -190,6 +191,23 @@ export async function capture(
     await expect(shown).toBeVisible();
     if (broken.length) throw new Error(broken.join("; "));
     await writeFile(file, shot);
+    if (process.env["EMOTIONA_COMPARE_HTML"] === "1") {
+      const html = await page.evaluate(() => {
+        const root = document.documentElement.cloneNode(true);
+        if (!(root instanceof HTMLElement))
+          throw new Error("Expected page HTML");
+        for (const element of root.querySelectorAll("[class]")) {
+          element.setAttribute(
+            "class",
+            [...element.classList].sort().join(" "),
+          );
+        }
+        return root.outerHTML
+          .replace(/\b(?:radix-)?_[rR]_[a-z0-9]+_/gu, "generated-id")
+          .replace(/(\/assets\/[^"\s]+)-[\w-]{8}(\.\w+)/gu, "$1-hash$2");
+      });
+      await writeFile(file.replace(/\.png$/u, ".html"), html);
+    }
     return clipped;
   } finally {
     await context.close();

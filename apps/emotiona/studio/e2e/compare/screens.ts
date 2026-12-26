@@ -1,6 +1,7 @@
 import { expect } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
 import {
+  isPhoneViewport,
   openAccountMenu,
   openDraftMenu,
   openSavedHistory,
@@ -20,6 +21,7 @@ export interface Screen {
   readonly path: string;
   /** Both widths unless it says otherwise. */
   readonly widths?: readonly Width[];
+  readonly prepare?: (page: Page) => Promise<void>;
   /** The steps from `path` to the screen. */
   readonly open?: (page: Page) => Promise<void>;
   /** What must be visible before the picture is taken. */
@@ -82,6 +84,34 @@ const overviewInspector = (name: string) => async (page: Page) => {
 };
 
 const accounts = (page: Page) => button(page, "Accounts").click();
+
+async function sampleInspector(
+  page: Page,
+  view: "Sessions" | "Convergence",
+  tab: string,
+) {
+  await section("Analysis", view)(page);
+  const region = page.getByRole("region", { name: view, exact: true });
+  await region.getByLabel("Sample seed").fill("1".repeat(64));
+  if (view === "Sessions") {
+    await region.getByLabel("Rounds per session").selectOption("10");
+  } else {
+    await region.getByLabel("Maximum sample size").selectOption("1000");
+  }
+  await button(page, "Run sample").click();
+  await region
+    .getByRole("button", {
+      name: view === "Sessions" ? /^Lowest/u : /^100 rounds/u,
+    })
+    .click();
+  await openUtilityPanel(page, "Inspector");
+  await utilityPanel(
+    page,
+    view === "Sessions" ? "Session replay" : "Convergence",
+  )
+    .getByRole("tab", { name: tab, exact: true })
+    .click();
+}
 
 /**
  * A stage as it opens, which on a wide screen includes its inspector, and the
@@ -173,7 +203,7 @@ export const screens: readonly Screen[] = [
       ],
       ["pool-diversity", "Pool diversity", heading("Variety within payouts")],
       ["convergence", "Convergence", heading("No sample yet")],
-      ["compare-runs", "Compare runs", heading("No comparison yet")],
+      ["compare-runs", "Compare runs", heading("Nothing to compare yet")],
       [
         "parameter-sweep",
         "Parameter sweep",
@@ -194,6 +224,20 @@ export const screens: readonly Screen[] = [
     open: overviewInspector("Run details"),
     shows: (page) => page.getByRole("tabpanel", { name: "Run details" }),
   },
+  ...(
+    [
+      ["session", "Sessions", "Session"],
+      ["session-run", "Sessions", "Run details"],
+      ["checkpoint", "Convergence", "Checkpoint"],
+      ["checkpoint-run", "Convergence", "Run details"],
+    ] as const
+  ).map(([slug, view, tab]): Screen => ({
+    name: `analyze-inspector-${slug}`,
+    as: "member",
+    path: "/",
+    open: (page) => sampleInspector(page, view, tab),
+    shows: (page) => page.getByRole("tabpanel", { name: tab, exact: true }),
+  })),
   ...stageScreens(
     "Export",
     withResult("Export"),
@@ -230,6 +274,19 @@ export const screens: readonly Screen[] = [
     },
     shows: (page) =>
       page.locator('[data-tour="optimize-apply"]:visible').first(),
+  },
+  {
+    name: "optimize-settings",
+    as: "member",
+    path: "/",
+    open: async (page) => {
+      await stage("Optimize")(page);
+      if (isPhoneViewport(page)) {
+        await page.locator('[data-tour="optimize-priorities-trigger"]').click();
+      }
+    },
+    shows: (page) =>
+      page.getByRole("radio", { name: "Step search", exact: true }),
   },
   {
     name: "playtest",
@@ -317,6 +374,33 @@ export const screens: readonly Screen[] = [
     name: "release-history",
     as: "member",
     path: "/",
+    prepare: async (page) => {
+      await page.route(
+        (url) => url.pathname === "/",
+        async (route) => {
+          const response = await route.fetch();
+          const summary = "Keep the Studio layout consistent";
+          const release = JSON.stringify({
+            runtimeDigest: "a".repeat(64),
+            entries: [
+              {
+                sha: "1".repeat(40),
+                version: "0.18.1",
+                date: "2026-12-14",
+                summary,
+                subjects: [summary],
+              },
+            ],
+          });
+          const stamp = `<script id="emotiona-release-history" type="application/json" data-build-kind="preview">${release}</script>`;
+          const body = (await response.text()).replace(
+            "</head>",
+            `${stamp}</head>`,
+          );
+          await route.fulfill({ response, body });
+        },
+      );
+    },
     open: async (page) => {
       await expect(emptyHome(page)).toBeVisible();
       await page
