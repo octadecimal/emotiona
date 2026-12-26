@@ -32,4 +32,5 @@ What an orchestration may read is in the [rules for documents](../../schemas/RUL
 - A cancelled run snaps every module and system that it called, also those whose trigger had finished. A branch that loses in `first-of` does the same for what that branch called.
 - Another run, or another branch, may still have a trigger going on the same module. A snap would cut that short, and it would wait for ever. The module then snaps as soon as no such trigger is left. This also holds for a branch that waits for the end of a call which a cancelled branch made. A run that only waits for an event of the module does not hold up the snap.
 - A failure that comes from a trigger after its cancel is ignored.
+- A snap that comes from anywhere else also cuts a trigger short, and a run that waits for it then waits until it is cancelled. So cancel the runs before snapping their modules.
 - A snap can come at any moment, also while the module announces an event. A trigger written as an async function must check for it after each wait and each announcement, before it moves anything.

@@ -1,11 +1,12 @@
 import {
   fitsType,
+  sameJson,
   type Condition,
   type Json,
   type Value,
 } from "../contract/index.ts";
 import { own } from "../document/index.ts";
-import { sameJson, type Model } from "../model/index.ts";
+import type { Model } from "../model/index.ts";
 
 /** What a path may start with. */
 export interface Sources {

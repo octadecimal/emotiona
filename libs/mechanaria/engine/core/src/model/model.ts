@@ -1,10 +1,11 @@
 import {
   fitsType,
+  sameJson,
   type Fields,
   type Json,
   type ModelReader,
 } from "../contract/index.ts";
-import { frozenCopy, sameJson } from "./json.ts";
+import { frozenCopy } from "./json.ts";
 
 /**
  * The game model: what is happening now. The engine and the runner hold this. A module
