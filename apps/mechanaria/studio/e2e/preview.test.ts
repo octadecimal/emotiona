@@ -1,0 +1,361 @@
+import { expect, test, type Page } from "@playwright/test";
+import type { Picture } from "./pages/preview.ts";
+
+/** What goes wrong in the page. A test that expects something says so. */
+let problems: string[];
+
+test.use({ viewport: { width: 800, height: 450 } });
+
+test.beforeEach(async ({ page }) => {
+  problems = [];
+  page.on("pageerror", (error) => problems.push(error.message));
+  page.on("console", (message) => {
+    // The test itself reads the pictures back, and the browser calls that slow.
+    if (message.text().includes("GPU stall due to ReadPixels")) return;
+    if (["error", "warning"].includes(message.type())) {
+      problems.push(message.text());
+    }
+  });
+  await page.addInitScript(() => {
+    // Every context that is made, to see that it is let go of.
+    const made: WebGL2RenderingContext[] = [];
+    Reflect.set(window, "contexts", made);
+    const real = Reflect.get(HTMLCanvasElement.prototype, "getContext") as (
+      ...given: unknown[]
+    ) => unknown;
+    Reflect.set(
+      HTMLCanvasElement.prototype,
+      "getContext",
+      function (this: HTMLCanvasElement, ...given: unknown[]) {
+        const context = Reflect.apply(real, this, given);
+        if (
+          context instanceof WebGL2RenderingContext &&
+          !made.includes(context)
+        ) {
+          made.push(context);
+        }
+        return context;
+      },
+    );
+  });
+  await page.goto("/e2e/pages/preview.html");
+  await expect(page).toHaveTitle("Ready");
+});
+
+/** How many graphics contexts were made, and which of them still work. */
+const contexts = (page: Page) =>
+  page.evaluate(() => {
+    const made = Reflect.get(window, "contexts") as WebGL2RenderingContext[];
+    const alive = made.filter((context) => !context.isContextLost());
+    return {
+      made: made.length,
+      alive: alive.length,
+      shown: alive.filter(({ canvas }) =>
+        window.canvases().some((one) => one === canvas),
+      ).length,
+    };
+  });
+
+const openAt = (page: Page, round: string, step: number) =>
+  page.evaluate(
+    async ([round, step]) => {
+      const { preview, game, rounds, until } = window;
+      const wanted = rounds[round];
+      if (!wanted) throw new Error(`There is no round ${round}.`);
+      preview.show(game);
+      preview.showRound(wanted, step);
+      await until(() => preview.read().picture === "current");
+      return preview.read();
+    },
+    [round, step] as const,
+  );
+
+for (const [round, steps] of [
+  ["win", 12],
+  ["loss", 10],
+] as const) {
+  test(`the ${round} is shown at each step, forwards and backwards`, async ({
+    page,
+  }) => {
+    const first = await openAt(page, round, 0);
+    expect(first).toMatchObject({ round, step: 0, steps, playing: false });
+    const seen = await page.evaluate(async (steps) => {
+      const { preview, pictureNow } = window;
+      const look = async (step: number) => {
+        preview.jumpTo(step);
+        const picture = await pictureNow();
+        return { asked: step, ...preview.read(), picture };
+      };
+      const all = Array.from({ length: steps + 1 }, (_, step) => step);
+      const forwards = [];
+      for (const step of all) forwards.push(await look(step));
+      const backwards = [];
+      for (const step of all.toReversed()) backwards.push(await look(step));
+      return { forwards, backwards: backwards.toReversed() };
+    }, steps);
+
+    expect(seen.backwards).toEqual(seen.forwards);
+    for (const { asked, step, picture } of seen.forwards) {
+      expect(step).toBe(asked);
+      expect(picture.covered).toBeGreaterThan(0.9);
+    }
+    const end = seen.forwards.at(-1);
+    expect(end).toMatchObject({ lifecycle: "idle", onStage: ["pocket-table"] });
+    expect(Object.keys(end?.values ?? {}).sort()).toEqual([
+      "balance",
+      "bet",
+      "win",
+    ]);
+    for (const { settled, shown } of Object.values(end?.values ?? {})) {
+      expect(shown).toBe(settled);
+    }
+    // The grid is drawn on the way, so the pictures are not all one.
+    expect(end?.picture.hash).not.toBe(seen.forwards[0]?.picture.hash);
+    expect(problems).toEqual([]);
+  });
+}
+
+test("a round looks the same whatever was shown before it", async ({
+  page,
+}) => {
+  await openAt(page, "loss", 0);
+  const seen = await page.evaluate(async () => {
+    const { preview, rounds, until, appeared } = window;
+    const { win, loss } = rounds;
+    if (!win || !loss) throw new Error("A round is missing.");
+    preview.jumpTo(10);
+    for (const round of [win, loss]) {
+      preview.showRound(round, round === win ? 12 : 0);
+      await until(() => preview.read().picture === "current");
+    }
+    return appeared.map(({ hash }) => hash);
+  });
+  expect(seen).toHaveLength(3);
+  expect(seen[2]).toBe(seen[0]);
+  expect(seen[1]).not.toBe(seen[0]);
+});
+
+test("a step inside claimed events goes on to the end of them", async ({
+  page,
+}) => {
+  const steps = await page.evaluate(async () => {
+    const { preview, game, rounds, until } = window;
+    const { win } = rounds;
+    if (!win) throw new Error("The round is missing.");
+    const { frontend } = game;
+    preview.show({
+      ...game,
+      frontend: {
+        ...frontend,
+        orchestrations: {
+          ...frontend.orchestrations,
+          takeAwards: {
+            title: "Take the awards with the wins",
+            on: {
+              round: "win-rules-evaluated",
+              claims: ["award-applied"],
+            },
+            phase: "main",
+            nothing: true,
+          },
+        },
+      },
+    });
+    preview.showRound(win, 9);
+    await until(() => preview.read().picture !== "building");
+    const { failure } = preview.read();
+    if (failure !== undefined) throw new Error(failure);
+    return [8, 9, 10, 11, 12].map((step) => {
+      preview.jumpTo(step);
+      return preview.read().step;
+    });
+  });
+  expect(steps).toEqual([8, 11, 11, 11, 12]);
+});
+
+test("a round plays to its end, and pauses at a step", async ({ page }) => {
+  await openAt(page, "win", 0);
+  const paused = await page.evaluate(async () => {
+    const { preview, until } = window;
+    preview.play();
+    const { playing } = preview.read();
+    await until(() => preview.read().step >= 1);
+    preview.pause();
+    return { playing, state: preview.read() };
+  });
+  expect(paused.playing).toBe(true);
+  expect(paused.state).toMatchObject({
+    playing: false,
+    lifecycle: "presenting",
+  });
+  const end = await page.evaluate(async () => {
+    const { preview, until, pictureNow } = window;
+    preview.play();
+    await until(() => !preview.read().playing);
+    const played = preview.read();
+    preview.jumpTo(12);
+    const jumped = await pictureNow();
+    preview.jumpTo(12);
+    return { played, jumped: preview.read(), picture: jumped };
+  });
+  expect(end.played).toMatchObject({ step: 12, lifecycle: "idle" });
+  expect(end.jumped).toEqual(end.played);
+  expect(problems).toEqual([]);
+});
+
+test("ten changes at once cause two builds at most, and the last is on the page", async ({
+  page,
+}) => {
+  await openAt(page, "win", 8);
+  const before = await contexts(page);
+  const seen = await page.evaluate(async () => {
+    const { preview, gameWith, until, appeared, pictureNow } = window;
+    const isCurrent = () => preview.read().picture === "current";
+    for (let i = 1; i <= 10; i += 1) preview.show(gameWith(`Bet ${i}`));
+    await until(isCurrent);
+    const all = appeared.length;
+    const redrawn: Picture[] = [];
+    for (const word of ["Bet 10", "Bet 9"]) {
+      preview.show(gameWith(word));
+      await until(isCurrent);
+      preview.jumpTo(3);
+      preview.jumpTo(8);
+      redrawn.push(await pictureNow());
+    }
+    return { all, appeared, redrawn };
+  });
+  // The first one of the test, and one for the ten.
+  expect(seen.all).toBe(2);
+  const [first, ten, again, nine] = seen.appeared.map(({ hash }) => hash);
+  expect(ten).toBe(again);
+  // Each had the step in it at the moment it was shown.
+  expect(seen.appeared.slice(2)).toEqual(seen.redrawn);
+  expect(new Set([first, ten, nine]).size).toBe(3);
+  // Two for the ten, and one each for the two after them.
+  expect((await contexts(page)).made - before.made).toBe(4);
+  expect(problems).toEqual([]);
+});
+
+test("after 40 changes the picture is the same and only one context is left", async ({
+  page,
+}) => {
+  test.slow();
+  await openAt(page, "win", 9);
+  const before = await page.screenshot();
+  const appeared = await page.evaluate(async () => {
+    const { preview, game, gameWith, until, appeared } = window;
+    for (let i = 1; i <= 40; i += 1) {
+      preview.show(i === 40 ? game : gameWith(`Bet ${i}`));
+      await until(() => preview.read().picture !== "building");
+    }
+    return appeared;
+  });
+  expect(appeared).toHaveLength(41);
+  for (const { covered } of appeared) expect(covered).toBeGreaterThan(0.9);
+  expect(appeared.at(-1)).toEqual(appeared[0]);
+  expect((await page.screenshot()).equals(before)).toBe(true);
+  expect(await contexts(page)).toEqual({ made: 41, alive: 1, shown: 1 });
+  expect(await page.evaluate(() => window.canvases().length)).toBe(1);
+  // The browser warns when it takes a context away because there are too many.
+  expect(problems).toEqual([]);
+});
+
+test("a game that cannot be built leaves the old picture and gives the reason", async ({
+  page,
+}) => {
+  await openAt(page, "win", 8);
+  const before = await page.screenshot();
+  const state = await page.evaluate(async () => {
+    const { preview, game, until } = window;
+    preview.show({ ...game, stage: ["moon"] });
+    await until(() => preview.read().picture !== "building");
+    return preview.read();
+  });
+  expect(state).toMatchObject({ picture: "old", round: "win", step: 8 });
+  expect(state.failure).toContain('no scene "moon"');
+  expect((await page.screenshot()).equals(before)).toBe(true);
+  expect(await contexts(page)).toMatchObject({ alive: 1, shown: 1 });
+
+  await page.evaluate(async () => {
+    const { preview, game, until } = window;
+    preview.show(game);
+    await until(() => preview.read().picture === "current");
+  });
+  expect((await page.screenshot()).equals(before)).toBe(true);
+  expect(await contexts(page)).toMatchObject({ alive: 1, shown: 1 });
+});
+
+test("a first game that cannot be built leaves no picture and gives the reason", async ({
+  page,
+}) => {
+  const state = await page.evaluate(async () => {
+    const { preview, game, rounds, until } = window;
+    const { win } = rounds;
+    if (!win) throw new Error("The round is missing.");
+    const { reelSet, ...children } = game.frontend.children;
+    if (!reelSet || !("library" in reelSet)) throw new Error("No reel set.");
+    preview.show({
+      ...game,
+      frontend: {
+        ...game.frontend,
+        children: { ...children, reelSet: { ...reelSet, version: "9.0.0" } },
+      },
+    });
+    preview.showRound(win);
+    await until(() => preview.read().picture !== "building");
+    return preview.read();
+  });
+  expect(state).toMatchObject({ picture: "none", steps: 0 });
+  expect(state.failure).toContain("frontend/children/reelSet");
+  expect(await page.evaluate(() => window.canvases().length)).toBe(0);
+  expect((await contexts(page)).alive).toBe(0);
+
+  expect(await openAt(page, "win", 3)).toMatchObject({ step: 3 });
+});
+
+test("an image that does not load is the reason, and the next build tries again", async ({
+  page,
+}) => {
+  await page.route("**/images/table.png", (route) => route.abort());
+  const state = await page.evaluate(async () => {
+    const { preview, game, rounds, until } = window;
+    const { win } = rounds;
+    if (!win) throw new Error("The round is missing.");
+    preview.show(game);
+    preview.showRound(win);
+    await until(() => preview.read().picture !== "building");
+    return preview.read();
+  });
+  expect(state).toMatchObject({ picture: "none" });
+  expect(state.failure).toContain("images/table.png");
+  await page.unroute("**/images/table.png");
+  expect(await openAt(page, "win", 0)).toMatchObject({ picture: "current" });
+});
+
+test("the files are loaded once, however many builds follow", async ({
+  page,
+}) => {
+  const asked: string[] = [];
+  page.on("request", (request) => {
+    if (/\/(images|sounds)\//.test(request.url())) asked.push(request.url());
+  });
+  await openAt(page, "win", 0);
+  const once = asked.length;
+  expect(once).toBeGreaterThan(0);
+  await openAt(page, "loss", 0);
+  expect(asked).toHaveLength(once);
+});
+
+test("Space reaches the page and not the game", async ({ page }) => {
+  await openAt(page, "win", 12);
+  const before = await page.evaluate(() => {
+    window.addEventListener("keydown", ({ code, defaultPrevented }) => {
+      document.title = `${code} ${defaultPrevented ? "taken" : "free"}`;
+    });
+    return window.preview.read();
+  });
+  await page.locator("canvas").click({ position: { x: 665, y: 379 } });
+  await page.keyboard.press("Space");
+  await expect(page).toHaveTitle("Space free");
+  expect(await page.evaluate(() => window.preview.read())).toEqual(before);
+});

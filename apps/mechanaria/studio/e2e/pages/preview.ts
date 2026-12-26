@@ -1,0 +1,106 @@
+// The preview by itself, with the sample game. The test drives it from outside.
+import { mustPass } from "mechanaria-engine-core/contract";
+import { checkGame, type Game } from "mechanaria-engine-core/document";
+import type { Preview } from "mechanaria-studio-editing/preview";
+import type { SampleRound } from "mechanaria-studio-editing/rounds";
+import { createPreview } from "mechanaria-studio-preview";
+import sample from "../../sample/pocket-lines.json" with { type: "json" };
+import { manifest, rounds, scenes } from "../../src/pocket-lines.ts";
+import { registry } from "../../src/registry.ts";
+
+/** A picture of the canvas, small enough to compare and to tell from an empty one. */
+export interface Picture {
+  readonly hash: number;
+  /** How many of its pixels are not see-through, from 0 to 1. */
+  readonly covered: number;
+}
+
+declare global {
+  interface Window {
+    preview: Preview;
+    game: Game;
+    rounds: Record<string, SampleRound>;
+    /** The sample game with another word for the bet, which is drawn. */
+    gameWith: (word: string) => Game;
+    /** The canvas as it was at each moment that one was shown. */
+    appeared: Picture[];
+    /** The canvas as it is drawn after what was just asked for. */
+    pictureNow: () => Promise<Picture>;
+    canvases: () => HTMLCanvasElement[];
+    until: (isSo: () => boolean) => Promise<void>;
+  }
+}
+
+const place = document.querySelector<HTMLElement>("#place");
+if (!place) throw new Error("The page has no place for a preview.");
+
+window.preview = createPreview({
+  place,
+  libraries: registry,
+  scenes,
+  manifest,
+  // Vite serves the game's assets folder at the root.
+  assetsAt: new URL("/", location.href).href,
+});
+window.game = mustPass("The sample game", checkGame(sample));
+window.rounds = Object.fromEntries(rounds.map((round) => [round.id, round]));
+window.gameWith = (word) => {
+  const { text } = window.game;
+  return { ...window.game, text: { en: { ...text["en"], bet: word } } };
+};
+window.canvases = () => [...place.querySelectorAll("canvas")];
+
+const isShown = (canvas: HTMLCanvasElement) =>
+  getComputedStyle(canvas).visibility === "visible";
+
+/** Only before the browser has shown the canvas, because it empties it then. */
+function pictureOf(canvas: HTMLCanvasElement): Picture {
+  const { width, height } = canvas;
+  const copy = new OffscreenCanvas(width, height).getContext("2d", {
+    willReadFrequently: true,
+  });
+  if (!copy) throw new Error("There is no 2D canvas.");
+  copy.drawImage(canvas, 0, 0);
+  const pixels = new Uint32Array(
+    copy.getImageData(0, 0, width, height).data.buffer,
+  );
+  let hash = 0;
+  let covered = 0;
+  for (const pixel of pixels) {
+    hash = (Math.imul(hash, 31) + pixel) | 0;
+    if (pixel >>> 24 > 0) covered += 1;
+  }
+  return { hash, covered: covered / pixels.length };
+}
+
+window.pictureNow = async () => {
+  // The stage draws in a microtask that it has asked for by now.
+  await Promise.resolve();
+  const shown = window.canvases().filter(isShown);
+  const [canvas] = shown;
+  if (!canvas || shown.length > 1) throw new Error("There is not one picture.");
+  return pictureOf(canvas);
+};
+
+window.appeared = [];
+new MutationObserver((changes) => {
+  for (const { target } of changes) {
+    if (target instanceof HTMLCanvasElement && isShown(target)) {
+      window.appeared.push(pictureOf(target));
+    }
+  }
+}).observe(place, { attributes: true, subtree: true });
+
+window.until = (isSo) =>
+  new Promise((resolve) => {
+    if (isSo()) {
+      resolve();
+      return;
+    }
+    const stop = window.preview.subscribe(() => {
+      if (!isSo()) return;
+      stop();
+      resolve();
+    });
+  });
+document.title = "Ready";
