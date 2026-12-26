@@ -106,7 +106,7 @@ test("the shell opens a game with one bad link and reports the error", async ({
   );
   await page.goto("/");
   await expect(
-    page.getByRole("heading", { name: "Pocket Lines" }),
+    page.getByRole("heading", { name: "Pocket Lines", level: 1 }),
   ).toBeVisible();
   await expect(
     page.getByRole("status").filter({ hasText: "1 error" }),
