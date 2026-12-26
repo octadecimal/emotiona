@@ -34,6 +34,47 @@ if STATUS=already-active REPLY_DIGEST="$old_digest" bash deploy.sh; then exit 1;
 if STATUS=already-active REPLY_ID=bad bash deploy.sh; then exit 1; fi
 if ARTIFACT='' bash deploy.sh; then exit 1; fi
 if DEPLOY_KNOWN_HOSTS='* ssh-ed25519 fixture' bash deploy.sh; then exit 1; fi
+
+# The live release decides whether a commit is superseded.
+(
+  mkdir "$tmp/repo"
+  release=$PWD
+  cd "$tmp/repo"
+  git init -q -b main
+  for subject in one two; do
+    git -c user.name=test -c user.email=test@invalid commit -q --allow-empty -m "$subject"
+  done
+  one=$(git rev-parse HEAD^)
+  two=$(git rev-parse HEAD)
+  cat > "$tmp/curl" <<'STUB'
+#!/usr/bin/env bash
+[[ $* == *' https://dev.example/healthz' ]] || exit 2
+[[ -n $LIVE ]] || exit 22
+printf '%s' "$LIVE"
+STUB
+  chmod 755 "$tmp/curl"
+  export PUBLIC_URL=https://dev.example GITHUB_OUTPUT="$tmp/output"
+  decide() {
+    : > "$GITHUB_OUTPUT"
+    GITHUB_SHA=$1 LIVE=$2 bash "$release/superseded.sh" > "$tmp/log"
+    [[ $(<"$GITHUB_OUTPUT") == "$3" ]]
+  }
+  decide "$two" "{\"sha\":\"$one\"}" deploy=true
+  decide "$two" "{\"sha\":\"$two\"}" deploy=true
+  decide "$one" "{\"sha\":\"$two\"}" ''
+  grep -Fq "the live commit $two is later" "$tmp/log"
+  # A commit of the old repository, an answer without a commit, and no answer.
+  decide "$one" '{"sha":"0123456789abcdef0123456789abcdef01234567"}' deploy=true
+  for answer in '{}' '{"sha":"--help"}' '<html>' ''; do
+    decide "$one" "$answer" deploy=true
+    grep -Fq '::warning::Cannot read the live commit' "$tmp/log"
+  done
+  # A shallow checkout could not tell, so it fails instead.
+  git clone -q --depth 1 "file://$PWD" "$tmp/shallow"
+  cd "$tmp/shallow"
+  if GITHUB_SHA=$two LIVE='{}' bash "$release/superseded.sh" > /dev/null; then exit 1; fi
+)
+
 status=0
 SSH_ORIGINAL_COMMAND='activate force' sh forced-command.sh || status=$?
 [[ $status == 126 ]]

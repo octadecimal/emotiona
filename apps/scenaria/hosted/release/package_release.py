@@ -3,13 +3,20 @@ import hashlib
 import json
 import os
 from pathlib import Path
-import shutil
 import subprocess
 import tempfile
 import zipfile
 
 import activate
+from production_install import install
 
+
+# The live service files and the receiver name these two paths, which every release from the old
+# repository has. So a rollback to one of those starts with the same service files.
+ENTRIES = {
+    "dist/node/apps/hosted/dev/server.js": "import '../../../apps/scenaria/hosted/dev/server.js';\n",
+    "dist/node/apps/worker/server.js": "import '../../apps/scenaria/worker/server.js';\n",
+}
 
 # Use SQLite's actual ordered history, including data-only migrations, plus
 # bootstrap DDL from persistence. Recheck inside the extracted production app.
@@ -39,16 +46,16 @@ def package(archive, provenance, work):
         db.close();
     """, work / "contract.sqlite")
     deps = work / "dependencies"
-    deps.mkdir()
-    for name in ("package.json", "package-lock.json"):
-        shutil.copyfile(name, deps / name)
-    subprocess.run(["npm", "ci", "--omit=dev", "--include=optional", "--ignore-scripts",
-                    "--no-bin-links", "--no-audit", "--no-fund"], cwd=deps, check=True)
+    install(deps)
     with zipfile.ZipFile(archive, "x", zipfile.ZIP_DEFLATED, compresslevel=3) as z:
         z.writestr("REVISION", provenance["sha"] + "\n")
         z.writestr("PROVENANCE.json", json.dumps(provenance))
         z.writestr("MIGRATIONS.sha256", contract)
         z.write("package.json")
+        for name, content in ENTRIES.items():
+            if Path(name).exists():
+                raise ValueError(f"the build already has {name}")
+            z.writestr(name, content)
         for parent, directory in ((Path("."), "dist"), (deps, "node_modules")):
             for path in sorted((parent / directory).rglob("*")):
                 if path.is_symlink():
@@ -86,6 +93,13 @@ def package(archive, provenance, work):
           db.close();
         }
     """, text=True)
+    # Each entry has to reach its server, which refuses to start without settings.
+    for name, message in (("hosted/dev", "Set SCENARIA_ORIGIN (HTTPS)"),
+                          ("worker", "Set SCENARIA_DATABASE and SCENARIA_COMFY_ORIGIN")):
+        started = subprocess.run(["node", f"dist/node/apps/{name}/server.js"], cwd=smoke, text=True,
+                                 env={"PATH": os.environ["PATH"]}, capture_output=True, timeout=60)
+        if started.returncode != 1 or message not in started.stderr:
+            raise ValueError(f"the {name} entry did not reach its server: {started.stderr[-2000:]}")
 
 
 if __name__ == "__main__":

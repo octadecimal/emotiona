@@ -39,7 +39,7 @@ class ReleaseTests(unittest.TestCase):
         return p.start()
 
     def release(self, sha="a"*40, order=1, artifact=12, extra=None, revision=None,
-                contract="d"*64, repository="octadecimal/scenaria"):
+                contract="d"*64, repository="octadecimal/slotbench"):
         data = io.BytesIO()
         with zipfile.ZipFile(data, "w") as z:
             z.writestr("REVISION", revision or sha)
@@ -61,7 +61,7 @@ class ReleaseTests(unittest.TestCase):
         return activate.deploy(self.root, self.release(**kwargs))
 
     def test_repository_provenance_requires_new_repository_on_fresh_activations(self):
-        rejected = ("octadecimal/scenerra", "other/scenaria", "octadecimal/other")
+        rejected = ("octadecimal/scenaria", "octadecimal/scenerra", "other/slotbench")
         for repository in rejected:
             with self.subTest(phase="initial", repository=repository), \
                     self.assertRaisesRegex(ValueError, "provenance"):
@@ -70,7 +70,7 @@ class ReleaseTests(unittest.TestCase):
             self.assertEqual(list((self.root / "releases").iterdir()), [])
         self.service.assert_not_called()
 
-        self.assertEqual(self.run_release(repository="octadecimal/scenaria"), "activated")
+        self.assertEqual(self.run_release(repository="octadecimal/slotbench"), "activated")
         previous = activate.current(self.root)
         self.assertIsNotNone(previous)
         self.assertEqual(self.service.call_count, 1)
@@ -87,7 +87,7 @@ class ReleaseTests(unittest.TestCase):
             self.assertEqual(self.service.call_count, 1)
 
         self.assertEqual(
-            self.run_release(sha="b"*40, order=2, artifact=13, repository="octadecimal/scenaria"),
+            self.run_release(sha="b"*40, order=2, artifact=13, repository="octadecimal/slotbench"),
             "activated",
         )
         self.assertNotEqual(activate.current(self.root), previous)
@@ -121,7 +121,7 @@ class ReleaseTests(unittest.TestCase):
             const before = await fingerprint('before.sqlite');
             revisionMigrations[0].sql += ' ';
             assert.notEqual(await fingerprint('after.sqlite'), before);
-        """, self.root], check=True, cwd=Path(__file__).resolve().parents[3])
+        """, self.root], check=True, cwd=Path(__file__).resolve().parents[2])
 
     def test_changed_missing_or_malformed_migrations_never_restart(self):
         self.run_release()

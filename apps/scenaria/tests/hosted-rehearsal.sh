@@ -60,7 +60,8 @@ if [[ ! "$node" -ef /usr/bin/node ]]; then
   sudo install -m 0755 "$node" /usr/bin/node
 fi
 sudo install -d -m 0755 /opt/scenaria /opt/scenaria/current
-sudo cp -R package.json dist node_modules /opt/scenaria/current/
+python3 -B hosted/release/production_install.py "$work/production"
+sudo cp -R package.json dist "$work/production/node_modules" /opt/scenaria/current/
 sudo chmod -R go-w /opt/scenaria/current
 sudo install -d -m 0700 /etc/scenaria
 key=$(openssl rand -hex 32)

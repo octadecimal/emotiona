@@ -1,7 +1,8 @@
 # Scenaria release and activation
 
-One instance uses the GitHub environment `dev` and the VPS prefix
-`scenaria-dev`. SSH goes to the existing host's Tailscale IP. Browser DNS,
+One instance uses the GitHub environment `scenaria-dev` and the VPS prefix
+`scenaria-dev`. The [switch runbook](switch-to-slotbench.md) moves its deployments
+here from the old repository. SSH goes to the existing host's Tailscale IP. Browser DNS,
 the edge redirect to the canonical origin and tunnel configuration are
 separate. There is no promotion job or public deploy port. The archive
 includes the worker. Its [private activation](../dev/README.md#opt-in-one-private-development-account)
@@ -10,23 +11,37 @@ disabled during migrations and coordinated worker changes.
 
 ## What ships
 
-The Plans workflow runs the full check and packaged recovery rehearsal on
-**every push to master**, including docs changes. The docs shortcut remains
-PR-only. After the browser suite, the same runner packages its existing
-`dist`, `package.json` and an isolated Linux x64 production install from
-`package-lock.json`. It includes optional native packages, disables install
-scripts and creates no executable links. It runs the receiver's extraction
-code, exercises Argon2 and sharp, opens a synthetic database and verifies
-the packaged editor and health response. Non-doc PRs rehearse this too.
-They never upload a release or enter the deploy job.
+The `scenaria` job of the [CI workflow](../../../../.github/workflows/ci.yml) runs
+the full check, and `scenaria_recovery` the packaged recovery rehearsal. Both run
+when a change affects Scenaria or can change any check. After the browser suite,
+the same runner packages its existing `dist`, `package.json` and an isolated Linux
+x64 production install from `pnpm-lock.yaml`. [production_install.py](production_install.py)
+makes it without links, install scripts or executables. Packaging then runs the
+receiver's extraction code, exercises Argon2 and sharp, opens a synthetic database
+and verifies the packaged editor and health response. Pull requests rehearse this
+too. They never upload a release or enter the deploy job.
+
+**Only a change to Scenaria ships.** On `main`, the job packages and stores a
+release only if the push changes a file in `apps/scenaria` or `libs/scenaria` that
+is not a document, or if CI cannot tell what the push changed. A CI edit runs the
+checks and ships nothing, and a package change that touches only the lockfile ships
+with the next change to Scenaria.
+
+The compiled code is below `dist/node/apps/scenaria` and `dist/node/libs/scenaria`.
+The service files start `dist/node/apps/hosted/dev/server.js` and
+`dist/node/apps/worker/server.js`, as they did for releases from the old repository.
+Packaging adds a small file at each of these paths that only imports the new one, so
+one service file starts both kinds of release. The smoke test starts both.
 
 The ZIP contains `REVISION` and `PROVENANCE.json` with the commit, repository,
 full-history reachable commit count, workflow run and packaging attempt, and
-Node version. Only a successful master check can provide its numeric artifact
-ID, archive SHA-256, attempt and order. Deployment also requires successful
-recovery, the repository enable switch and the protected environment. A
-superseded run skips before joining the network. The job downloads that
-one artifact by ID, verifies its digest and streams it over pinned OpenSSH.
+Node version. Only a successful `scenaria` job on `main` can provide its numeric artifact
+ID, archive SHA-256, attempt and order. `deploy_scenaria` also requires the
+workflow's `check`, a successful recovery, the repository enable switch and the
+protected environment. [superseded.sh](superseded.sh) then reads the live commit
+from `/healthz` and skips a commit that is older, before the job joins the network.
+The newest commit on `main` may belong to another product, so it does not decide.
+The job downloads that one artifact by ID, verifies its digest and streams it over pinned OpenSSH.
 The host verifies the digest again and checks provenance before switching.
 The authenticated deploy identity is trusted to submit the checked build
 and its migration fingerprint. The digest detects corruption.
@@ -80,31 +95,31 @@ that fingerprint through API startup before upload.
    key over a trusted admin connection, independently of CI. Inspect and
    update root helpers and systemd units separately whenever their contract
    changes. They never update themselves from the archive.
-4. Keep GitHub's `dev` environment restricted to the `master` branch,
-   with no tag or PR deployment rule. Protect master against history
+4. Keep GitHub's `scenaria-dev` environment restricted to the `main` branch,
+   with no tag or PR deployment rule. Protect `main` against history
    rewrites. Configure a dedicated Tailscale workload identity for GitHub's
    OIDC issuer. The repository uses
    [immutable subject claims](https://docs.github.com/en/actions/reference/security/oidc#immutable-subject-claims),
    so the subject has this form, with the numeric owner and repository IDs:
-   `repo:octadecimal@<owner-id>/scenaria@<repo-id>:environment:dev`.
+   `repo:octadecimal@<owner-id>/slotbench@<repo-id>:environment:scenaria-dev`.
    Read the current prefix with
-   `gh api repos/octadecimal/scenaria/actions/oidc/customization/sub`
+   `gh api repos/octadecimal/slotbench/actions/oidc/customization/sub`
    and compare it with the issued subject and the Tailscale binding. Limit
    access to `tag:scenaria-dev-deploy`. Grant that ephemeral tag
    only TCP 22 to the existing VPS. Verify that broader grants do not
    include the tag. No reusable tailnet key or OAuth secret is needed.
-   Keep the identity's `ref` claim at `refs/heads/master`. In December 2026
+   Keep the identity's `ref` claim at `refs/heads/main`. In December 2026
    the Tailscale console discarded edits to the Subject of an identity with
    custom claims. Check the field before saving, then reopen the identity and
    compare the saved subject and claim before you enable deployment.
 
 | GitHub scope | Field | Value |
 | --- | --- | --- |
-| dev variable | `TS_OIDC_CLIENT_ID` | Dedicated federated identity client ID |
-| dev variable | `TS_OIDC_AUDIENCE` | Its exact audience |
-| dev variable | `SCENARIA_DEV_DEPLOY_HOST` | VPS Tailscale IPv4 address |
-| dev variable | `SCENARIA_DEV_DEPLOY_KNOWN_HOSTS` | One line `<same IP> ssh-ed25519 <verified base64 public key>` |
-| dev secret | `SCENARIA_DEV_DEPLOY_SSH_KEY` | Distinct dedicated OpenSSH private key with LF line breaks (never reuse or read back an old secret) |
+| `scenaria-dev` variable | `TS_OIDC_CLIENT_ID` | Dedicated federated identity client ID |
+| `scenaria-dev` variable | `TS_OIDC_AUDIENCE` | Its exact audience |
+| `scenaria-dev` variable | `SCENARIA_DEV_DEPLOY_HOST` | VPS Tailscale IPv4 address |
+| `scenaria-dev` variable | `SCENARIA_DEV_DEPLOY_KNOWN_HOSTS` | One line `<same IP> ssh-ed25519 <verified base64 public key>` |
+| `scenaria-dev` secret | `SCENARIA_DEV_DEPLOY_SSH_KEY` | Distinct dedicated OpenSSH private key with LF line breaks (never reuse or read back an old secret) |
 | repository variable | `SCENARIA_DEV_DEPLOY_ENABLED` | Set to `true` last, after the above checks |
 
 Leave the repository variable unset to build without deployment. To stop
@@ -154,7 +169,7 @@ as Switch 2), place the first release by hand before starting services: the
 receiver refuses existing SQLite files or sidecars when no `current` release
 baseline exists.
 
-1. Obtain the exact green master artifact (`scenaria-dev.zip`) and its
+1. Obtain the exact green `main` artifact (`scenaria-dev.zip`) and its
    recorded SHA, order, artifact ID, run ID, attempt, SHA-256 digest and
    provenance. Verify the archive digest and confirm its migration
    fingerprint matches the target database before continuing.
@@ -173,7 +188,7 @@ baseline exists.
 
 ## Changing the database contract
 
-An intentional code revert goes through master as a new commit. Keep all
+An intentional code revert goes through `main` as a new commit. Keep all
 applied migrations and their SQL intact. A revert that drops an applied
 migration also trips the gate. Prefer a forward correction. The deploy
 receiver trusts the authenticated publisher to submit the fingerprint from
@@ -193,7 +208,7 @@ maintenance window with a host administrator.
    reopening projects and artwork with the matching old build. Keep this
    verified pre-change point untouched. Rehearse the new build's migration
    on another copy under the API identity and verify the same checks.
-3. Obtain the exact green master artifact by ID and verify its archive digest,
+3. Obtain the exact green `main` artifact by ID and verify its archive digest,
    revision, provenance and increasing order. With the deployment lock held,
    stage it under a fresh root-owned `releases/<order>-<sha>-<id>-<digest>`
    using the reviewed receiver's `unpack` function with the expected
@@ -210,10 +225,12 @@ maintenance window with a host administrator.
 
 ## Checks
 
-After `npm run build`, run `npm test`, `python3 -B hosted/release/test_release.py` and
+In `apps/scenaria`, after `npm run build`, run `npm test`,
+`python3 -B hosted/release/test_release.py`,
+`python3 -B hosted/release/test_switch.py` and
 `bash hosted/release/test-deploy.sh` without credentials. `npm test`
 includes `apps/scenaria/tests/release-workflow.test.ts`, which evaluates the checked-in
-`deploy_dev` workflow guard. CI also runs ShellCheck, the archive smoke test
+`deploy_scenaria` workflow guard. CI also runs ShellCheck, the archive smoke test
 and `bash hosted/release/test-install.sh`, which runs only on the
 disposable GitHub-hosted runner and refuses to run elsewhere. After
 deployment, compare the workflow summary's artifact ID, SHA and digest with

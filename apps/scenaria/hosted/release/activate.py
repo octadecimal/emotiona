@@ -159,7 +159,7 @@ def deploy(root, stream):
     request = re.fullmatch(rf"({SHA}) ({NUMBER}) ({NUMBER}) ({NUMBER}) ({NUMBER}) ({DIGEST})\n", header)
     require(request, "invalid activation request")
     sha, order, artifact, run, attempt, digest = request.groups()
-    provenance = dict(repository="octadecimal/scenaria", sha=sha, order=int(order),
+    provenance = dict(repository="octadecimal/slotbench", sha=sha, order=int(order),
                       run=int(run), attempt=int(attempt), node=NODE)
     target = f"releases/{order}-{sha}-{artifact}-{digest}"
     previous = current(root)
