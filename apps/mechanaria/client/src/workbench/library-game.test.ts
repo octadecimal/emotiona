@@ -119,6 +119,35 @@ it("makes a game of one library, where what a person chose wins", () => {
   expect(gameOf(readout, world(), scenes, chosen).choices).toEqual(chosen);
 });
 
+it("has a word for each key that a module names, also inside a group", () => {
+  const sign = defineModule(
+    {
+      name: "test-sign-frontend",
+      version,
+      title: "Sign",
+      about,
+      settings: { word: { type: "word", title: "Word", default: "openNow" } },
+    },
+    () => {
+      throw new Error("Nothing runs here.");
+    },
+  );
+  const signs = group("test-signs-frontend", {
+    children: {
+      one: { library: "test-sign-frontend", version },
+      other: {
+        library: "test-sign-frontend",
+        version,
+        settings: { word: "bye" },
+      },
+    },
+  });
+  const libraries = [sign, signs];
+  const nothing = { settings: {}, references: {} };
+  const { game } = gameOf(signs, { ...world(), libraries }, scenes, nothing);
+  expect(game.text).toEqual({ en: { openNow: "Open now", bye: "Bye" } });
+});
+
 it("leaves a group that links to itself to the check of the graph", () => {
   const circle = group("test-circle-frontend", {
     children: { again: { library: "test-circle-frontend", version } },

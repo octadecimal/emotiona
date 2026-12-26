@@ -53,7 +53,7 @@ test("every trigger of every system has a button, and a mistake is logged", asyn
     "hide",
     "Snap",
   ]);
-  await expect(page.getByRole("article")).toHaveCount(3);
+  await expect(cardOf(page, "assets")).toBeVisible();
   await stage.getByRole("button", { name: "bringOn" }).click();
   await expect(page.getByRole("log")).toContainText(
     'bringOn failed: The scene "pocket-table" is already on stage.',
@@ -181,8 +181,9 @@ test("a group runs with its own triggers, on an element for each module", async 
 }) => {
   await ready(page, libraries);
   await cardOf(page, "Both").getByRole("link", { name: "alone" }).click();
-  await expect(page.getByRole("article")).toHaveCount(4);
   const both = cardOf(page, "Both");
+  await expect(both).toBeVisible();
+  await expect(cardOf(page, "Readout")).toHaveCount(0);
   const form = both.getByRole("form", { name: "Start again" });
   const rootOf = (name: string) =>
     form.getByLabel(name, { exact: true }).locator("option:checked");

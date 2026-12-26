@@ -3,6 +3,7 @@ import { assetManifestSchema } from "mechanaria-engine-core/systems/frontend/ass
 import { readScene } from "mechanaria-engine-frontend/scene";
 import { createAssets } from "mechanaria-engine-frontend/systems/assets";
 import { createClock } from "mechanaria-engine-frontend/systems/clock";
+import { createInput } from "mechanaria-engine-frontend/systems/input";
 import { createStage } from "mechanaria-engine-frontend/systems/stage";
 import manifest from "mechanaria-pocket-lines/assets/manifest.json" with { type: "json" };
 import pocketTable from "mechanaria-pocket-lines/scene/pocket-table.json" with { type: "json" };
@@ -33,7 +34,8 @@ export async function startSystems(page: Document) {
       scenes,
       onStage: Object.keys(scenes),
     });
-    return { stage, assets, clock };
+    const input = createInput({ canvas, stage });
+    return { stage, assets, clock, input };
   } catch (error) {
     const message = page.createElement("p");
     message.role = "alert";

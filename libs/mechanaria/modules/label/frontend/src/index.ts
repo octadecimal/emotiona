@@ -10,6 +10,8 @@ import descriptor from "./descriptor.json" with { type: "json" };
 // The height of the letters, in scene pixels. The stage makes long text smaller.
 const wordLook = { size: 24, color: "#a9c6c0" };
 const valueLook = { size: 34, color: "#ffffff" };
+/** What a long value leaves free at each side of its element. */
+const margin = 12;
 
 export const label = defineModule(descriptor, (context, descriptor) => {
   const { model, references, settings } = context;
@@ -18,10 +20,15 @@ export const label = defineModule(descriptor, (context, descriptor) => {
   const format = settings["format"];
 
   const word = element(references["word"])?.attachText(wordLook);
-  const value =
-    format === "none"
-      ? undefined
-      : element(references["value"])?.attachText(valueLook);
+  const plate = format === "none" ? undefined : element(references["value"]);
+  const value = plate?.attachText({
+    ...valueLook,
+    within: {
+      ...plate.rest,
+      x: plate.rest.x + margin,
+      width: plate.rest.width - 2 * margin,
+    },
+  });
 
   const written = (shown: Json, language: string): string => {
     if (format === "number") {

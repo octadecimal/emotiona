@@ -16,6 +16,11 @@ import {
   type Game,
   type World,
 } from "mechanaria-engine-core/document";
+import {
+  resolveGraph,
+  type ResolvedGroup,
+  type ResolvedModule,
+} from "mechanaria-engine-core/graph";
 import type { Scene, SceneElement } from "mechanaria-engine-frontend/scene";
 
 export type Scenes = Readonly<
@@ -28,6 +33,9 @@ export const choicesSchema = linkSchema.pick({
   references: true,
 });
 export type Choices = Pick<Link, "settings" | "references">;
+
+/** The language of the words that the workbench makes up. */
+export const workbenchLanguage = "en";
 
 /** The one child of the game. */
 export const child = "library";
@@ -72,7 +80,29 @@ export function gameOf(
       backend: {},
     }),
   );
-  return { game, face, choices };
+  const { top } = resolveGraph(game, "frontend", world, scenes);
+  const words = Object.fromEntries(
+    wordKeysIn(top).map((key) => [key, asWords(key)]),
+  );
+  const text = { [workbenchLanguage]: words };
+  return { game: { ...game, text }, face, choices };
+}
+
+/** The keys of the text table that the modules of a graph name in their settings. */
+function wordKeysIn(resolved: ResolvedModule | ResolvedGroup): string[] {
+  if ("children" in resolved) {
+    return Object.values(resolved.children).flatMap(wordKeysIn);
+  }
+  const { library, settings } = resolved;
+  return Object.entries(library.descriptor.settings).flatMap(
+    ([name, { type }]) => (type === "word" ? [String(settings[name])] : []),
+  );
+}
+
+/** `lessBet` as `Less bet`. */
+function asWords(key: string) {
+  const words = key.replaceAll(/[A-Z]/g, (one) => ` ${one.toLowerCase()}`);
+  return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
 function isCircular(link: Choices & { library: string }, world: World) {
