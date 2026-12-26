@@ -1,20 +1,39 @@
 // One draft's conversation: it sends a message, judges the reply and turns an
-// award edit into an undo step or a card. It holds no React, so typing and
+// award edit into an undo step, and goals into a proposal. It holds no React, so typing and
 // waiting re-render only what shows them.
 
 import { signal } from "../../model/draft";
 import type { StudioDraft } from "../../model/draft";
 import type { LinesDraft } from "../../model/lines-draft";
 import { linesMode, modeLabel } from "../../model/mode-overrides";
-import { awardEdits, planAwards } from "../award-edit";
+import {
+  changedKey,
+  changedOf,
+  highlightOf,
+  previewOf,
+} from "../../model/proposal-preview";
+import { awardEdits } from "../award-edit";
 import type { AwardChange, PlannedChange } from "../award-edit";
-import type { AwardEdit, Exchange, Reply, RetryReason } from "../contract";
-import { buildRequest, describeGame } from "../describe-game";
+import type {
+  AwardEdit,
+  Exchange,
+  Goal,
+  Reply,
+  RetryReason,
+} from "../contract";
+import { buildRequest, describeGame, targets } from "../describe-game";
 import { checkEdit } from "../exact-check";
-import type { EditOutcome } from "../exact-check";
+import {
+  isOutOfDate,
+  proposeGoals,
+  recalculate as recalculateProposal,
+} from "../proposal";
+import type { Proposal, ProposalOutcome } from "../proposal";
 import { readReply } from "../validate";
 import { postChat } from "./client";
 import * as copy from "./copy";
+import { describeProposal, proposalName, rtpTarget } from "./proposal-view";
+import type { ProposalDetails } from "./proposal-view";
 
 /** A little over the service's 75 seconds, in case no answer ever comes. */
 const giveUpAfter = 80_000;
@@ -33,7 +52,16 @@ export interface Figure {
   readonly after: string;
 }
 
-export interface NoteEntry {
+/** Where an applied change sits in the undo history. */
+export interface UndoPoint {
+  readonly before: Revision;
+  readonly applied: Revision;
+  readonly index: number;
+  /** Another change has taken its place in that history. */
+  readonly replaced: boolean;
+}
+
+export interface NoteEntry extends UndoPoint {
   readonly kind: "note";
   readonly id: number;
   readonly title: string;
@@ -42,26 +70,26 @@ export interface NoteEntry {
   readonly figures: readonly Figure[];
   readonly estimate: boolean;
   readonly rtp: string | null;
+  /** The instant RTP, in percent, when it is off the target. */
+  readonly natural: number | null;
   readonly lock: string;
   /** The first award, for Show in paytable. */
   readonly cell: AwardChange;
-  readonly before: Revision;
-  readonly applied: Revision;
-  /** Where the edit sits in the undo history. */
-  readonly index: number;
-  /** Another change has taken its place in that history. */
-  readonly replaced: boolean;
   readonly summary: string;
 }
 
+/** A complete candidate that waits for Apply, and what became of it. */
 export interface ProposalEntry {
   readonly kind: "proposal";
   readonly id: number;
-  readonly message: string;
-  readonly edits: readonly AwardEdit[];
-  readonly symbolIds: ReadonlyMap<string, string>;
-  /** The draft the model saw. */
-  readonly sent: LinesDraft;
+  readonly title: string;
+  readonly proposal: Proposal;
+  readonly details: ProposalDetails;
+  /** Why an edit the person asked for was not applied at once. */
+  readonly reasons: readonly string[];
+  readonly status: "waiting" | "applied" | "discarded" | "replaced";
+  readonly applied?: UndoPoint;
+  readonly recalculating?: boolean;
   readonly summary: string;
 }
 
@@ -92,7 +120,7 @@ export type UndoState = "undo" | "redo" | "buried" | "undone";
 
 /** What the note's undo button can still do. */
 export function undoState(
-  note: NoteEntry,
+  note: UndoPoint,
   revision: Revision,
   position: number,
 ): UndoState {
@@ -100,22 +128,6 @@ export function undoState(
   if (note.replaced) return "undone";
   if (position === note.index - 1 && revision === note.before) return "redo";
   return position >= note.index ? "buried" : "undone";
-}
-
-/** A waiting card as it stands now: the game may have changed under it. */
-export function reviewProposal(
-  card: ProposalEntry,
-  draft: LinesDraft,
-  pendingEdit: boolean,
-): EditOutcome {
-  return checkEdit({
-    message: card.message,
-    edits: card.edits,
-    draft,
-    symbolIds: card.symbolIds,
-    pendingEdit,
-    changed: draft !== card.sent,
-  });
 }
 
 const awardText = (award: string | null) =>
@@ -187,22 +199,37 @@ export function createChatSession(
   let nextId = 1;
   let running: AbortController | undefined;
 
+  const preview = previewOf(draft);
+  const highlight = highlightOf(draft);
+  const changed = changedOf(draft);
+  /** Recalculations on their way, given up with the conversation. */
+  let recalculating = new AbortController();
+
   draft.history.subscribe(() => {
     const revision = draft.revision.get();
     const { position } = draft.history.get();
-    const replaced = (entry: Entry) =>
-      entry.kind === "note" &&
-      !entry.replaced &&
-      revision.id > entry.applied.id &&
-      position <= entry.index;
-    if (entries.get().some(replaced))
-      entries.set(
-        entries
-          .get()
-          .map((entry) =>
-            replaced(entry) ? { ...entry, replaced: true } : entry,
-          ),
-      );
+    const gone = (point: UndoPoint) =>
+      !point.replaced &&
+      revision.id > point.applied.id &&
+      position <= point.index;
+    const mark = (entry: Entry): Entry => {
+      if (entry.kind === "note" && gone(entry))
+        return { ...entry, replaced: true };
+      if (entry.kind === "proposal" && entry.applied && gone(entry.applied))
+        return { ...entry, applied: { ...entry.applied, replaced: true } };
+      return entry;
+    };
+    const next = entries.get().map(mark);
+    if (next.some((entry, index) => entry !== entries.get()[index]))
+      entries.set(next);
+  });
+
+  // A preview of a proposal the game has moved past shows nothing until it is
+  // recalculated.
+  draft.revision.subscribe(() => {
+    highlight.set(null);
+    const shown = preview.get();
+    if (shown) show(shown.id);
   });
 
   const add = (entry: Entry) => entries.set([...entries.get(), entry]);
@@ -213,6 +240,147 @@ export function createChatSession(
     more: Omit<InfoEntry, "kind" | "id" | "text"> = {},
   ): InfoEntry => ({ kind: "info", id: nextId++, text, ...more });
 
+  const waiting = (id: number) => {
+    const entry = entries.get().find((item) => item.id === id);
+    return entry?.kind === "proposal" && entry.status === "waiting"
+      ? entry
+      : undefined;
+  };
+
+  function endPreview(id?: number) {
+    if (id === undefined || preview.get()?.id === id) preview.set(null);
+  }
+
+  /** Publishes the preview of a waiting proposal, as the game now stands. */
+  function show(id: number) {
+    const card = waiting(id);
+    if (!card) return endPreview(id);
+    const { proposal } = card;
+    // Changes to the reels alone have nothing to draw.
+    if (proposal.awards.length === 0 && !proposal.targetsChanged)
+      return endPreview(id);
+    const stale = isOutOfDate(proposal, draft.revision.get().value);
+    const shown = preview.get();
+    if (shown?.id === id && shown.stale === stale) return;
+    preview.set({
+      id,
+      title: card.title,
+      stale,
+      awards: proposal.awards,
+      targets: proposal.targetsChanged ? proposal.candidate : null,
+      payoutWarnings: proposal.payoutWarnings,
+      apply: () => apply(id),
+      end: () => endPreview(id),
+      recalculate: () => recalculate(id),
+    });
+  }
+
+  /** Where an edit just made sits in the undo history. */
+  function step(label: string, next: LinesDraft): UndoPoint {
+    draft.finishEdit();
+    const before = draft.revision.get();
+    draft.edit(label, () => next);
+    return {
+      before,
+      applied: draft.revision.get(),
+      index: draft.history.get().position,
+      replaced: false,
+    };
+  }
+
+  function apply(id: number) {
+    const card = waiting(id);
+    // Applying over an unapplied inspector edit would lose it.
+    if (!card || draft.pending.get()) return;
+    draft.finishEdit();
+    const { proposal } = card;
+    if (isOutOfDate(proposal, draft.revision.get().value)) return;
+    const applied = step(proposal.label, proposal.candidate);
+    changed.set({
+      revision: applied.applied.id,
+      awards: new Set(
+        proposal.awards.map(({ modeId, symbolId, count }) =>
+          changedKey(modeId, symbolId, count),
+        ),
+      ),
+    });
+    endPreview(id);
+    swap(id, {
+      ...card,
+      status: "applied",
+      applied,
+      summary: card.summary.replace("Proposed, not applied:", "Applied:"),
+    });
+  }
+
+  /**
+   * A proposal from the game as it is now, or the words for why there is none.
+   * Nothing when it was given up.
+   */
+  async function propose(
+    make: (value: LinesDraft) => Promise<ProposalOutcome>,
+    { summary, reasons = [] }: { summary: string; reasons?: string[] },
+  ): Promise<Entry | undefined> {
+    const value = draft.revision.get().value;
+    const outcome = await make(value);
+    if (outcome.kind === "cancelled") return undefined;
+    if (outcome.kind !== "proposal")
+      return info(outcome.message, {
+        note: copy.nothingChanged,
+        summary: outcome.message,
+      });
+    const { title, label } = proposalName(value, outcome);
+    return {
+      kind: "proposal",
+      id: nextId++,
+      title,
+      proposal: { ...outcome, label },
+      details: describeProposal(value, outcome, reasons),
+      reasons,
+      status: "waiting",
+      summary,
+    };
+  }
+
+  const fromGoals = (
+    goals: readonly Goal[],
+    symbolIds: ReadonlyMap<string, string>,
+    signalled: AbortSignal,
+    more: { summary: string; reasons?: string[] },
+  ) =>
+    propose(
+      (value) => proposeGoals(value, goals, symbolIds, { signal: signalled }),
+      more,
+    );
+
+  async function recalculate(id: number) {
+    const card = waiting(id);
+    if (!card || card.recalculating) return;
+    swap(id, { ...card, recalculating: true });
+    const { signal: signalled } = recalculating;
+    const next = await propose(
+      (value) =>
+        recalculateProposal(card.proposal, value, { signal: signalled }),
+      { summary: card.summary },
+    );
+    const still = waiting(id);
+    if (signalled.aborted || !still) return;
+    // Only a new proposal takes the card's place: without one it stays, to be
+    // discarded or tried again.
+    if (next?.kind !== "proposal") {
+      swap(id, { ...still, recalculating: false });
+      if (next) add(next);
+      return;
+    }
+    // Asked now: the preview may have ended or moved while Studio worked.
+    const previewed = preview.get()?.id === id;
+    swap(id, { ...still, status: "replaced", recalculating: false });
+    add(next);
+    if (!previewed) return;
+    endPreview(id);
+    show(next.id);
+  }
+
   /** Commits a planned change and returns the note that reports it. */
   function commit(
     id: number,
@@ -221,12 +389,14 @@ export function createChatSession(
   ): Entry {
     const [cell] = plan.changes;
     if (!cell) return info(copy.nothingChanged);
-    draft.finishEdit();
-    const before = draft.revision.get();
-    draft.edit(plan.label, () => plan.draft);
-    const applied = draft.revision.get();
+    const point = step(plan.label, plan.draft);
+    const { applied } = point;
     const figures = plan.figures;
-    const target = describeGame(applied.value, null).game.targets?.rtp;
+    const target = targets(applied.value)?.rtp;
+    const rtp =
+      figures.after && target
+        ? copy.rtpNote(figures.after.rtp * 100, Number.parseFloat(target))
+        : null;
     return {
       kind: "note",
       id,
@@ -234,18 +404,13 @@ export function createChatSession(
       rows: rowsOf(applied.value, plan.changes),
       figures: figuresOf(figures),
       estimate: figures.after?.estimate ?? false,
-      rtp:
-        figures.after && target
-          ? copy.rtpNote(figures.after.rtp * 100, Number.parseFloat(target))
-          : null,
+      rtp,
+      natural: rtp && figures.after ? figures.after.rtp * 100 : null,
       lock: copy.lockNote(
         rowsOf(applied.value, plan.changes).map(({ name }) => name),
       ),
       cell,
-      before,
-      applied,
-      index: draft.history.get().position,
-      replaced: false,
+      ...point,
       summary: editsSummary("Changed", edits),
     };
   }
@@ -293,7 +458,16 @@ export function createChatSession(
       }
       const edits = awardEdits(read.reply);
       if (!edits) {
-        const reply = read.reply as Exclude<Reply, { readonly kind: "edit" }>;
+        if (read.reply.kind === "goals") {
+          const { goals } = read.reply;
+          return fromGoals(goals, built.symbolIds, signalled, {
+            summary: `Proposed, not applied: ${goals.map((goal) => JSON.stringify(goal)).join(" ")}`,
+          });
+        }
+        const reply = read.reply as Exclude<
+          Reply,
+          { readonly kind: "edit" | "goals" }
+        >;
         const words = wordsOf(reply);
         const note = reply.kind === "cant" ? copy.nothingChanged : copy.later;
         return words
@@ -312,28 +486,29 @@ export function createChatSession(
         case "apply":
           return commit(nextId++, outcome, edits);
         case "proposal":
-          return {
-            kind: "proposal",
-            id: nextId++,
-            message,
-            edits,
-            symbolIds: built.symbolIds,
-            sent,
-            summary: editsSummary("Proposed, not applied:", edits),
-          };
+          return fromGoals(
+            [{ goal: "awards", edits }],
+            built.symbolIds,
+            signalled,
+            {
+              summary: editsSummary("Proposed, not applied:", edits),
+              reasons: outcome.reasons.map(({ text }) => text),
+            },
+          );
         default:
           return info(outcome.message, { summary: outcome.message });
       }
     }
   }
 
-  /** False when the message wasn't taken: empty, or one is still running. */
-  async function send(text: string): Promise<boolean> {
-    const message = text.trim();
+  /** Takes one message and answers it. False while another is running. */
+  async function run(
+    message: string,
+    answer: (signalled: AbortSignal) => Promise<Entry | undefined>,
+  ): Promise<boolean> {
     if (!message || running) return false;
     const abort = new AbortController();
     running = abort;
-    const past = history();
     add({ kind: "user", id: nextId++, text: message });
     busy.set({ message, since: Date.now() });
     let late = false;
@@ -342,8 +517,8 @@ export function createChatSession(
       abort.abort();
     }, giveUpAfter);
     try {
-      const entry = await ask(message, past, abort.signal);
-      if (entry) add(entry);
+      const entry = await answer(abort.signal);
+      if (entry && !abort.signal.aborted) add(entry);
       else if (late) add(info(copy.failures["timed-out"], { again: message }));
     } catch {
       add(info(copy.nothingChanged));
@@ -357,10 +532,26 @@ export function createChatSession(
     return true;
   }
 
+  /** False when the message wasn't taken: empty, or one is still running. */
+  function send(text: string): Promise<boolean> {
+    const message = text.trim();
+    const past = history();
+    return run(message, (signalled) => ask(message, past, signalled));
+  }
+
   function stop() {
     running?.abort();
     running = undefined;
     busy.set(null);
+  }
+
+  /** The conversation ends, and with it everything that waits on it. */
+  function end() {
+    stop();
+    recalculating.abort();
+    recalculating = new AbortController();
+    endPreview();
+    highlight.set(null);
   }
 
   return {
@@ -374,29 +565,34 @@ export function createChatSession(
       add(info(copy.cancelled));
     },
     /** The game closed: whatever is still on its way is ignored. */
-    dispose: stop,
+    dispose: end,
     newChat() {
-      stop();
+      end();
       entries.set([]);
     },
-    apply(id: number) {
-      const card = entries.get().find((entry) => entry.id === id);
-      // Applying over an unapplied inspector edit would lose it.
-      if (card?.kind !== "proposal" || draft.pending.get()) return;
-      const plan = planAwards(
-        draft.revision.get().value,
-        card.edits,
-        card.symbolIds,
-      );
-      swap(
-        id,
-        plan.kind === "change"
-          ? commit(id, plan, card.edits)
-          : { ...info(plan.message), id },
+    apply,
+    recalculate,
+    /** The Targets panel's Rebalance, as a proposal. The model isn't asked. */
+    rebalance() {
+      const value = draft.revision.get().value;
+      const { game, symbolIds } = describeGame(value, null);
+      const target = game.targets ? rtpTarget(game.targets.rtp) : "target";
+      return run(`Rebalance to ${target}`, (signalled) =>
+        fromGoals([{ goal: "rebalance" }], symbolIds, signalled, {
+          summary: "Proposed, not applied: a rebalance.",
+        }),
       );
     },
+    togglePreview(id: number) {
+      if (preview.get()?.id === id) endPreview(id);
+      else show(id);
+    },
     discard(id: number) {
-      swap(id, { ...info(copy.discarded), id });
+      const card = waiting(id);
+      if (!card) return;
+      endPreview(id);
+      highlight.set(null);
+      swap(id, { ...card, status: "discarded" });
     },
   };
 }

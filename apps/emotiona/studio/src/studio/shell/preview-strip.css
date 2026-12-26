@@ -1,0 +1,60 @@
+.studio-peekbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 8px 8px 8px 12px;
+  margin-bottom: 12px;
+  border: 1px dashed var(--color-line-strong);
+  border-radius: var(--radius-overlay);
+  background: var(--color-card);
+}
+
+.studio-peekbar.is-paused {
+  border-style: solid;
+  border-color: var(--color-warning-line);
+}
+
+.studio-peekbar p {
+  flex: 1 1 260px;
+  min-width: 0;
+  color: var(--color-secondary);
+  font-size: var(--text-label);
+  line-height: 17px;
+}
+
+.studio-peekbar p b {
+  color: var(--color-foreground);
+  font-weight: var(--font-weight-medium);
+}
+
+.studio-peekbar > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.studio-peekbar .button {
+  --control-height: 28px;
+  padding: 0 10px;
+  font-size: var(--text-label);
+}
+
+.studio-peekbar-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 7px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-chip);
+  color: var(--color-muted);
+  font-size: var(--text-eyebrow);
+  line-height: 16px;
+}
+
+@media (max-width: 640px) {
+  .studio-peekbar .button {
+    --control-height: var(--control-height-phone);
+    font-size: var(--text-body);
+  }
+}

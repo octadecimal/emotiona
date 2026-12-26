@@ -12,10 +12,17 @@ import {
   resolveModeDraft,
 } from "../model/mode-overrides";
 import { multiplier, readPayCell } from "../model/paytable-model";
-import { awardName, changesOnly, findTargets, planAwards } from "./award-edit";
+import {
+  awardName,
+  changesOnly,
+  findTargets,
+  modeAwardName,
+  planAwards,
+} from "./award-edit";
 import type { AwardTarget, PlannedChange } from "./award-edit";
 import type { AwardEdit } from "./contract";
 import { mentions, namedSymbol, readExactMessage } from "./exact-message";
+import { ruleNote } from "./panel/copy";
 
 export type ReasonCode =
   | "pending-edit"
@@ -194,18 +201,11 @@ function gameReasons(
   for (const { symbol, count, modeId } of targets) {
     const cell = { symbolId: symbol.id, count };
     const { policy } = readPayCell(resolveModeDraft(draft, modeId).draft, cell);
-    if (policy === "Disabled")
+    if (policy === "Disabled" || policy === "Bounded" || policy === "Preferred")
       found.push(
         reason(
           "rule",
-          `${awardName(count, symbol)} pays nothing now. This turns the award on.`,
-        ),
-      );
-    else if (policy === "Bounded" || policy === "Preferred")
-      found.push(
-        reason(
-          "rule",
-          `This replaces the ${policy} rule on ${awardName(count, symbol)}.`,
+          ruleNote(policy, modeAwardName(draft, modeId, count, symbol.name)),
         ),
       );
   }

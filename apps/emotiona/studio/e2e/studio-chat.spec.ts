@@ -230,6 +230,8 @@ test.describe("on a desktop", { tag: "@desktop" }, () => {
       .getByRole("button", { name: "Discard" })
       .click();
     await proposal.getByRole("button", { name: "Apply" }).click();
+    // Apply asks first, as the panels do, when planned payouts are at risk.
+    await page.getByRole("button", { name: "Apply anyway" }).click();
     await expect(cherryFive(page, "10")).toBeVisible();
   });
 

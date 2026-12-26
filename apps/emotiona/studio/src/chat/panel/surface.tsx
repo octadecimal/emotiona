@@ -36,7 +36,9 @@ export function createChatSurface() {
     show() {
       const waiting = this.session?.entries
         .get()
-        .some(({ kind }) => kind === "proposal");
+        .some(
+          (entry) => entry.kind === "proposal" && entry.status === "waiting",
+        );
       if (waiting) expanded.set(true);
       open.set(true);
       this.focusOn("input");

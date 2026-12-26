@@ -17,9 +17,16 @@ import { ModeInheritanceBar } from "../stage-kit/mode-inheritance-bar";
 import {
   editModeSection,
   effectiveModeId,
+  linesMode,
   modeEditLabel,
   resolveModeDraft,
 } from "../model/mode-overrides";
+import {
+  changedKey,
+  changedOf,
+  highlightOf,
+  previewOf,
+} from "../model/proposal-preview";
 import { PaytableStageInspector } from "./paytable-inspector";
 import {
   applyPayRow,
@@ -215,6 +222,21 @@ export function Paytable({
   const readOnly = resolved.isChild && resolved.inherited.paytable;
   const selected = useStudioValue(draft.selection);
   const pending = useStudioValue(draft.pending);
+  // A waiting chat proposal is only drawn here; nothing is edited or locked.
+  const proposal = useStudioValue(previewOf(draft));
+  const pointed = useStudioValue(highlightOf(draft));
+  const changes = useStudioValue(changedOf(draft));
+  const paid = readOnly ? linesMode.id : resolved.modeId;
+  const offered = new Map(
+    proposal && !proposal.stale
+      ? proposal.awards
+          .filter(({ modeId }) => modeId === paid)
+          .map((award) => [
+            changedKey(paid, award.symbolId, award.count),
+            award,
+          ])
+      : [],
+  );
   const [preview, setPreview] = useState<{
     revision: number;
     modeId: string;
@@ -498,16 +520,38 @@ export function Paytable({
                             : undefined;
                         const next =
                           row === symbol ? proposed?.get(count) : undefined;
+                        const key = changedKey(paid, row.id, count);
+                        const offer = offered.get(key);
+                        const offerText =
+                          offer && (offer.after ? `${offer.after}×` : "Off");
+                        const locksOnly =
+                          offer !== undefined && offer.before === offer.after;
+                        const peek =
+                          pointed?.kind === "award" &&
+                          changedKey(
+                            pointed.modeId,
+                            pointed.symbolId,
+                            pointed.count,
+                          ) === key
+                            ? pointed.to
+                            : undefined;
                         return (
                           <td key={count}>
                             <button
                               type="button"
                               data-tour="paytable-cell"
-                              aria-label={`${row.name}, ${count} matches, ${display(amount)}, ${policy}${next ? `, proposed ${next}×` : ""}`}
+                              aria-label={`${row.name}, ${count} matches, ${display(amount)}, ${policy}${next ? `, proposed ${next}×` : ""}${offerText ? `, proposed ${offerText}${locksOnly ? " · locked" : ""}, not applied` : ""}`}
                               aria-pressed={
                                 row === symbol && count === activeCount
                               }
                               data-proposed={next !== undefined}
+                              data-preview={offer ? true : undefined}
+                              data-peek-to={peek}
+                              data-changed={
+                                (changes?.revision === id &&
+                                  changes.awards.has(key)) ||
+                                undefined
+                              }
                               disabled={pending}
                               title={bounds ? `Bounded ${bounds}` : undefined}
                               onClick={(event) => {
@@ -527,7 +571,18 @@ export function Paytable({
                                   {bounds}
                                 </span>
                               )}
-                              {display(next ?? amount)}
+                              {offer ? (
+                                <span className="studio-pay-offer">
+                                  {locksOnly ? (
+                                    <LockIcon />
+                                  ) : (
+                                    <s>{display(amount)}</s>
+                                  )}{" "}
+                                  <u>{offerText}</u>
+                                </span>
+                              ) : (
+                                display(next ?? amount)
+                              )}
                             </button>
                           </td>
                         );
