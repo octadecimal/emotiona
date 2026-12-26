@@ -1,3 +1,12 @@
+import {
+  Panel,
+  PanelBody,
+  PanelFooter,
+  PanelHeader,
+  panelClassName,
+} from "@slotbench/ui/panel";
+import { Button, buttonClassName } from "@slotbench/ui/button";
+import { Field, SelectField } from "@slotbench/ui/field";
 import * as Dialog from "@radix-ui/react-dialog";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAnalyzeViewActions } from "../model/analyze-actions";
@@ -494,18 +503,15 @@ function SessionResultsBody({
   });
   return (
     <>
-      <section
-        className="ui-panel sample-chart"
-        data-tour="analyze-sessions-controls"
-      >
-        <div className="ui-panel-header">
+      <Panel className="sample-chart" data-tour="analyze-sessions-controls">
+        <PanelHeader>
           <h3 className="ui-heading">Net return by round</h3>
           <div className="sample-legend sample-desktop">
             <span data-key="line">Session #{selected.id}</span>
             <span data-key="faded-line">Other ranks</span>
           </div>
-        </div>
-        <div className="ui-panel-body">
+        </PanelHeader>
+        <PanelBody>
           <SessionPlot
             path={selected.path}
             round={round}
@@ -538,13 +544,13 @@ function SessionResultsBody({
               <strong>{units(net)}</strong>
             </span>
           </div>
-        </div>
-      </section>
-      <div className="ui-panel sample-rows">
-        <div className="ui-panel-header sample-phone">
+        </PanelBody>
+      </Panel>
+      <div className={panelClassName({ className: "sample-rows" })}>
+        <PanelHeader className="sample-phone">
           <h3 className="ui-heading">Sessions</h3>
           <span className="ui-label">by ending balance</span>
-        </div>
+        </PanelHeader>
         <table aria-label="Sessions by ending balance">
           <thead>
             <tr>
@@ -642,8 +648,8 @@ function SessionAggregateCard({
     ],
   ] as const;
   return (
-    <section
-      className="ui-panel session-vitals"
+    <Panel
+      className="session-vitals"
       aria-label={`Across ${ranked.length} simulated sessions`}
     >
       <div className="analysis-kv-list">
@@ -655,7 +661,7 @@ function SessionAggregateCard({
           </div>
         ))}
       </div>
-    </section>
+    </Panel>
   );
 }
 
@@ -757,13 +763,15 @@ export function ConvergenceInspector({
         Known natural RTP comes from exact enumeration when available. The final
         weighted pool has its own distribution.
       </p>
-      <button
+      <Button
         type="button"
-        className="studio-preview-outline studio-preview-full"
+        variant="secondary"
+        wrap
+        className="studio-preview-full"
         onClick={onOpenOverview}
       >
         Compare distributions
-      </button>
+      </Button>
     </div>
   );
 }
@@ -784,14 +792,11 @@ function ConvergenceResults({
       className="sample-convergence-results"
       data-tour="analyze-convergence-panels"
     >
-      <section
-        className="ui-panel sample-chart"
-        data-tour="analyze-convergence"
-      >
-        <div className="ui-panel-header">
+      <Panel className="sample-chart" data-tour="analyze-convergence">
+        <PanelHeader>
           <h3 className="ui-heading">RTP estimate by rounds played</h3>
-        </div>
-        <div className="ui-panel-body">
+        </PanelHeader>
+        <PanelBody>
           <CheckpointLinePlot
             label="Cumulative RTP estimate and pointwise uncertainty by paid rounds"
             points={values.map(({ rounds, mean, halfWidth }) => ({
@@ -816,9 +821,9 @@ function ConvergenceResults({
               <span data-key="dashed-line">Known {percent(exact)}</span>
             )}
           </div>
-        </div>
-      </section>
-      <div className="ui-panel sample-rows">
+        </PanelBody>
+      </Panel>
+      <div className={panelClassName({ className: "sample-rows" })}>
         <table aria-label="Convergence checkpoints">
           <thead>
             <tr>
@@ -867,12 +872,12 @@ function ConvergenceResults({
           </tbody>
         </table>
         {errorUnknown && naturalReason(natural) && (
-          <div className="ui-panel-footer">
+          <PanelFooter>
             <NaturalReason
               natural={natural}
               lead="No error column, because natural RTP is unknown."
             />
-          </div>
+          </PanelFooter>
         )}
       </div>
     </div>
@@ -1124,8 +1129,7 @@ export function SamplingView({
             {sessions ? "Rounds per session" : "Largest sample"}
           </span>
         )}
-        <select
-          className="ui-field"
+        <SelectField
           aria-label={sessions ? "Rounds per session" : "Maximum sample size"}
           value={size}
           disabled={pending}
@@ -1137,12 +1141,11 @@ export function SamplingView({
               {format.format(rounds)} rounds
             </option>
           ))}
-        </select>
+        </SelectField>
       </label>
       <label className="sample-seed">
         <span className="ui-label">{phone ? "Sample seed" : "Seed"}</span>
-        <input
-          className="ui-field"
+        <Field
           value={seed}
           aria-label="Sample seed"
           aria-invalid={!validSeed}
@@ -1164,14 +1167,14 @@ export function SamplingView({
     </p>
   );
   const sampleButton = (
-    <button
+    <Button
       type="submit"
-      className="button button-secondary"
+      variant="secondary"
       disabled={!ready || !validSeed}
       data-tour={sample || !studioDraft ? tourId : undefined}
     >
       {repeatSetup ? "Run again" : "Run sample"}
-    </button>
+    </Button>
   );
   const submit = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -1188,7 +1191,7 @@ export function SamplingView({
     >
       {phone && sample ? (
         <Dialog.Root open={editorShown} onOpenChange={setEditing}>
-          <div className="ui-panel sample-setup">
+          <div className={panelClassName({ className: "sample-setup" })}>
             <div className="sample-setup-summary">
               <span className="ui-label">
                 {sessions
@@ -1199,7 +1202,9 @@ export function SamplingView({
                 {sourceLabel(sample.source)} · seed {sample.seed.slice(0, 8)}
               </strong>
             </div>
-            <Dialog.Trigger className="button button-secondary">
+            <Dialog.Trigger
+              className={buttonClassName({ variant: "secondary" })}
+            >
               Edit
             </Dialog.Trigger>
           </div>
@@ -1211,7 +1216,9 @@ export function SamplingView({
             >
               <div className="sample-sheet-header">
                 <Dialog.Title className="ui-heading">Sample setup</Dialog.Title>
-                <Dialog.Close className="button button-secondary">
+                <Dialog.Close
+                  className={buttonClassName({ variant: "secondary" })}
+                >
                   Close
                 </Dialog.Close>
               </div>
@@ -1224,7 +1231,7 @@ export function SamplingView({
           </Dialog.Portal>
         </Dialog.Root>
       ) : (
-        <div className="ui-panel sample-setup">
+        <div className={panelClassName({ className: "sample-setup" })}>
           <form className="sample-form" onSubmit={submit}>
             {fields}
             {sample || !studioDraft ? (
@@ -1233,13 +1240,9 @@ export function SamplingView({
               <span className="ui-label sample-cost">{roundCost}</span>
             )}
             {sample && (
-              <button
-                type="button"
-                className="button button-secondary"
-                onClick={newSample}
-              >
+              <Button type="button" variant="secondary" onClick={newSample}>
                 New sample
-              </button>
+              </Button>
             )}
           </form>
           {!studioDraft && <p className="ui-label">{roundCost}</p>}
@@ -1253,38 +1256,44 @@ export function SamplingView({
         </div>
       )}
       {pending && (
-        <div className="ui-panel sample-loading" role="status">
+        <div
+          className={panelClassName({ className: "sample-loading" })}
+          role="status"
+        >
           Drawing independent rounds…
           <Skeleton showIcon={false} rows={3} />
         </div>
       )}
       {error && (
-        <div className="ui-panel sample-empty" role="alert">
+        <div
+          className={panelClassName({ className: "sample-empty" })}
+          role="alert"
+        >
           <h3 className="ui-heading">Could not draw the sample</h3>
           <p>{error}</p>
           <div className="sample-legend">
-            <button
+            <Button
               type="button"
-              className="button button-secondary"
+              variant="secondary"
               onClick={runAgain}
               disabled={!ready || !validSeed}
             >
               Try again
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
-              className="button button-secondary"
+              variant="secondary"
               onClick={() =>
                 void navigator.clipboard.writeText(error).catch(() => undefined)
               }
             >
               Copy details
-            </button>
+            </Button>
           </div>
         </div>
       )}
       {!sample && !pending && !error && (
-        <div className="ui-panel sample-empty">
+        <div className={panelClassName({ className: "sample-empty" })}>
           <h3 className="ui-heading">No sample yet</h3>
           <p>
             {sessions

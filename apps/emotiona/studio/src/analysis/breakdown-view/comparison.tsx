@@ -1,3 +1,4 @@
+import { Button } from "@slotbench/ui/button";
 import { Skeleton } from "@slotbench/ui/skeleton";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { LinesDraft } from "../../model/lines-draft";
@@ -279,13 +280,13 @@ function NaturalView({
         showIcon
         title={"Compare " + label + " with natural play"}
         action={
-          <button
+          <Button
             type="button"
-            className="button button-secondary"
+            variant="secondary"
             onClick={() => setCompare(true)}
           >
             Compare natural draws
-          </button>
+          </Button>
         }
       >
         Studio draws 1,024 independent natural rounds, keeps the ones that pay{" "}
@@ -540,13 +541,13 @@ function Experiences({
       )}
       {experiences.length > limit && (
         <div className="breakdown-more">
-          <button
+          <Button
             type="button"
-            className="button"
+
             onClick={() => setLimit((n) => n + 8)}
           >
             Show more experiences
-          </button>
+          </Button>
         </div>
       )}
       {footer}

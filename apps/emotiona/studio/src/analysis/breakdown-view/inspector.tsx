@@ -1,3 +1,4 @@
+import { Button } from "@slotbench/ui/button";
 import { InspectorTabs } from "../../stage-kit/inspector-tabs";
 import { TabPanel as SegmentedPanel } from "@slotbench/ui/tabs";
 import { Skeleton } from "@slotbench/ui/skeleton";
@@ -201,13 +202,13 @@ export function BreakdownInspector({
       </SegmentedPanel>
       <SegmentedPanel tabsId={tabsId} name="event" active={tab === "event"}>
         <>
-          <button
-            className="button breakdown-event-back"
+          <Button
+            className="breakdown-event-back"
             type="button"
             onClick={() => onSelectTab("details")}
           >
             ‹ Back to {detailLabel.toLowerCase()}
-          </button>
+          </Button>
           {tab === "event" && reference && report ? (
             <EventInspector
               key={reference.ordinal + "/" + reference.sequence}
@@ -532,13 +533,14 @@ function AttributionDetails({
           byLine
           inspect={inspect}
         />
-        <button
+        <Button
           type="button"
-          className="button button-secondary breakdown-inspector-action"
+          variant="secondary"
+          className="breakdown-inspector-action"
           onClick={() => onDimensionChange("symbols")}
         >
           View symbols
-        </button>
+        </Button>
       </>
     );
   }
@@ -576,13 +578,14 @@ function AttributionDetails({
         byLine={false}
         inspect={inspect}
       />
-      <button
+      <Button
         type="button"
-        className="button button-secondary breakdown-inspector-action"
+        variant="secondary"
+        className="breakdown-inspector-action"
         onClick={() => onDimensionChange("paylines")}
       >
         Explore line returns
-      </button>
+      </Button>
     </>
   );
 }
@@ -678,13 +681,14 @@ function FeatureDetails({
           </p>
         </>
       )}
-      <button
+      <Button
         type="button"
-        className="button button-secondary breakdown-inspector-action"
+        variant="secondary"
+        className="breakdown-inspector-action"
         onClick={onOpenCompare}
       >
         Compare runs
-      </button>
+      </Button>
     </>
   );
 }
@@ -756,13 +760,13 @@ function ExperienceSeeds({
           ),
         )}
         {item.events.length > limit && (
-          <button
+          <Button
             type="button"
-            className="button"
+
             onClick={() => setLimit((n) => n + 8)}
           >
             Show more seeds
-          </button>
+          </Button>
         )}
       </section>
       <p className="breakdown-footnote">
@@ -840,13 +844,14 @@ function RangeDetails({
         Look at both duplication and concentration. Different seeds can carry
         very different probabilities.
       </p>
-      <button
+      <Button
         type="button"
-        className="button button-secondary breakdown-inspector-action"
+        variant="secondary"
+        className="breakdown-inspector-action"
         onClick={() => onInspectPayouts(index)}
       >
         Inspect payouts
-      </button>
+      </Button>
     </>
   );
 }

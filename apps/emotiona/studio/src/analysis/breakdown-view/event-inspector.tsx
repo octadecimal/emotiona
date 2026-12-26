@@ -1,3 +1,4 @@
+import { Button } from "@slotbench/ui/button";
 import { Skeleton } from "@slotbench/ui/skeleton";
 import { readRecordedRound } from "../breakdown";
 import type { RecordedEvent } from "../breakdown";
@@ -123,52 +124,48 @@ export function EventInspector({
     breakdown ? (matchSymbol(id, draft)?.name ?? id) : id;
   const controls = (
     <div className="analysis-event-actions">
-      <button
+      <Button
         type="button"
-        className={
-          breakdown
-            ? "button button-secondary"
-            : "studio-preview-outline analysis-small-btn"
-        }
+        variant="secondary"
+        wrap={!breakdown}
+        className={breakdown ? undefined : "analysis-small-btn"}
         aria-label="Previous event"
         disabled={index === 0}
         onClick={() => setIndex(index - 1)}
       >
         {breakdown ? "‹ Previous" : "Previous event"}
-      </button>
+      </Button>
       {breakdown && (
         <small aria-live="polite">
           {index + 1} of {data.length}
         </small>
       )}
-      <button
+      <Button
         type="button"
-        className={
-          breakdown
-            ? "button button-secondary"
-            : "studio-preview-outline analysis-small-btn"
-        }
+        variant="secondary"
+        wrap={!breakdown}
+        className={breakdown ? undefined : "analysis-small-btn"}
         aria-label="Next event"
         disabled={index === data.length - 1}
         onClick={() => setIndex(index + 1)}
       >
         {breakdown ? "Next ›" : "Next event"}
-      </button>
+      </Button>
     </div>
   );
   return (
     <div className="analysis-event-inspector">
       <div className="analysis-kv-row">
         <h3>{breakdown ? name : "Recorded event"}</h3>
-        <button
+        <Button
           type="button"
-          className={
-            breakdown ? "button" : "studio-preview-outline analysis-small-btn"
-          }
+          variant={breakdown ? "quiet" : "secondary"}
+          wrap={!breakdown}
+          className={breakdown ? undefined : "analysis-small-btn"}
           onClick={onClose}
         >
           Clear
-        </button>
+        </Button>
       </div>
       {breakdown ? (
         <>

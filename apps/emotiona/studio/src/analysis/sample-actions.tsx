@@ -1,3 +1,4 @@
+import { IconButton } from "@slotbench/ui/button";
 import type { StageAction, StageActions } from "../model/registry";
 import { StrokeIcon } from "../stage-kit/icons";
 
@@ -10,10 +11,11 @@ export function analyzeSecondaryAction(
     secondary: [{ ...action, desktopOnly: true }],
     accessory: ({ phone, disabled }) =>
       phone ? (
-        <button
+        <IconButton
           type="button"
-          className="button button-secondary button-icon"
-          aria-label={action.label}
+          variant="secondary"
+          label={action.label}
+
           disabled={disabled || action.disabled}
           onClick={action.onClick}
         >
@@ -24,7 +26,7 @@ export function analyzeSecondaryAction(
               <path d="M3 11a9 9 0 0 1 15-6l3 3m0-5v5h-5m5 5a9 9 0 0 1-15 6l-3-3m0 5v-5h5" />
             )}
           </StrokeIcon>
-        </button>
+        </IconButton>
       ) : null,
   };
 }

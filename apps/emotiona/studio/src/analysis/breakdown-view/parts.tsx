@@ -1,3 +1,4 @@
+import { panelClassName } from "@slotbench/ui/panel";
 import type { AllocationFraction } from "../../round-contract/allocation-fraction";
 import { scientific } from "../report";
 import { compact, precise, shareFraction } from "./grouping";
@@ -145,7 +146,7 @@ export function BreakdownTabs<T extends string>({
 
 /** A panel's notes, as its last part. */
 export function PanelFooter({ children }: { children: ReactNode }) {
-  return <div className="ui-panel-footer">{children}</div>;
+  return <div className={panelClassName({ part: "footer" })}>{children}</div>;
 }
 
 export function InfoButton({
