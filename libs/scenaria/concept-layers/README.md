@@ -9,6 +9,24 @@ calls it. Callers never copy it.
 The front to back order is Foreground, Frame, symbols, Panel, Background. A
 method that separates no Frame or Panel leaves it out.
 
+## Assembly between stages
+
+[assembly.ts](assembly.ts) contains the steps the trial runner and build can
+share. The app parses the concept direction before calling `removalWords`.
+For staged removal, `applyRemoval` accumulates foreground coverage and keeps
+each edit's fill where it removed an object. The reel-area check handles edits
+that leave no usable frame.
+
+For a model split, `assignLayers` chooses the Frame and Foreground from the
+returned pictures. `withoutForeground` draws the picture for the reel-area
+check. `frameFromEdit` reports a separated frame only where the edit removed
+material around the opening. It uses that edit's fill under the removed frame
+and retains the earlier object fills everywhere else.
+
+Use `assemblyInput` after finding the reel area. It colors any added Frame
+coverage from the picture without the Foreground and prepares the panel fill.
+Pass the resulting input to `splitLayers` and retain it for any later repair.
+
 ## Compositing rules
 
 - **Values.** Stored 8-bit sRGB values are blended with straight alpha, with no

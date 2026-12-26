@@ -1404,6 +1404,69 @@ letters shuffled for each concept, with both seeds, spinning and with layers
 hidden. Refused and stopped runs are shown as such, and so is every scene that
 kept its frame in the background.
 
+#### Assembly follow-up · 26 December 2026
+
+A visual audit with the reels hidden found frame remnants or a frame-shaped
+replacement on 11 of 18 Combined screens and 6 of 8 One pass screens with a
+separated frame, both before and after the assembly fixes. In Combined, five
+screens had missing coverage or remnants at the reel mask edge. On the other
+six, the main defect was already in the raw fill, split evenly between the
+frame-removal edit and the layer-splitting model. One pass had three of each:
+coverage or mask-edge faults and faults in the raw model fill. Every counted
+fault was visible in the saved baseline.
+
+Widening the outline reduced some of the largest rail scraps but changed
+assembled pixels at rest. Growing only outside the reel mask preserved the
+picture at rest, but could move scenery with the frame. Bridging short gaps
+also preserved the picture at rest and still introduced visible seams when
+layers moved. The audit added no further widening to the edit outlines. It
+used only the saved jobs and precedes the blind matched check.
+
+#### Blind matched assembly check · 26 December 2026
+
+The extraction-only assembly and the frozen Slice 7a assembly drew the same
+saved jobs with the same grids and reel masks. The 62 Slice 5 screens produced
+434 baseline view PNGs identical to the saved pictures. The 18 new Slice 7
+screens used the masks saved during the 30% width trial. Of the 80 pairs, 29
+were byte-identical across all views and were marked once per reviewer.
+Each of the two independently shuffled sets contained 131 screens.
+
+Counts are screens marked with a fault by either reviewer, shown as old →
+frozen. In the hidden reels column, the denominator is separated frames.
+
+| Saved set and method | Screens | Reels | Frame behind foreground | Foreground hidden | Reels hidden | Layers | Drift |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Slice 5, Step by step | 20 | 12 → 5 | 12 → 11 | 19 → 14 | 15 → 15 of 17 | 11 → 13 | 20 → 20 |
+| Slice 5, One pass | 21 | 10 → 8 | 12 → 12 | 21 → 21 | 8 → 8 of 8 | 15 → 14 | 21 → 20 |
+| Slice 5, Combined | 21 | 11 → 11 | 13 → 12 | 21 → 21 | 18 → 17 of 18 | 14 → 14 | 20 → 20 |
+| Slice 7, Step by step | 8 | 4 → 6 | 2 → 2 | 5 → 5 | 6 → 6 of 7 | 4 → 5 | 8 → 8 |
+| Slice 7, One pass | 5 | 2 → 2 | 0 → 1 | 5 → 5 | 4 → 4 of 4 | 5 → 5 | 5 → 5 |
+| Slice 7, Combined | 5 | 3 → 3 | 0 → 1 | 5 → 5 | 4 → 4 of 5 | 5 → 5 | 4 → 4 |
+
+The visual gate failed. After excluding 52 rectangles whose pixels were
+identical, reviewers had 42 unmatched marks in changed regions of 19 screens
+in the reels, frame behind foreground, or foreground-hidden rows. Thirteen of
+those screens were from Slice 5 and six were from Slice 7. The changed regions
+include rail and tabletop seams, rough joins behind removed objects, and
+visible borders at the reel opening. Some crops already show imperfections
+in the baseline. The unchanged-pixel exclusion was applied only to marks
+whose entire marked region matched exactly.
+
+Halos stayed at 55 screens overall (44 → 42 on Slice 5, 11 → 13 on Slice 7).
+Frame remnants fell from 50 to 49 (40 → 40 on Slice 5, 10 → 9 on Slice 7).
+All 80 screens passed measured reel coverage at rest and half-cell spin with
+zero at-rest compositor faults. All 65 frame separations were retained and
+every paired run yielded a screen. The per-screen marks, crop comparisons and
+excluded regions are retained with the private evidence.
+
+After marking, a reviewer who knew which side was which compared all 42
+marked regions as old and new crops. Each old crop showed the same fault or a
+larger one. This comparison does not replace the blind result. Counting the
+other way with the same row, view, kind, overlap and changed-pixel rules left
+96 unmatched old marks on 30 screens. The gate also required fewer halos,
+and halos stayed at 55 screens. After seeing the comparison, the owner chose
+to keep the fixes on 26 December 2026.
+
 ### Engineering delivery and remaining acceptance
 
 The engineering delivery covers the packaged worker, deterministic browser
