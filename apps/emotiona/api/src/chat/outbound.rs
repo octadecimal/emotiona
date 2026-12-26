@@ -39,7 +39,8 @@ fn provider() -> Arc<CryptoProvider> {
 
 /// Plain `http` is for the owner's worker on the tailnet; everything else is
 /// `https`, checked against the system's certificates. It follows no redirect,
-/// uses no proxy and stops reading a reply over [`REPLY_BYTES`].
+/// uses no proxy and stops reading a reply over [`REPLY_BYTES`], or over the
+/// limit its caller gives.
 #[derive(Debug)]
 pub(crate) struct Outbound {
     client: Client<HttpsConnector<HttpConnector>, Full<Bytes>>,
@@ -88,6 +89,15 @@ impl Outbound {
         &self,
         request: http::Request<Full<Bytes>>,
     ) -> Result<http::Response<Bytes>, OutboundError> {
+        self.send_within(request, REPLY_BYTES).await
+    }
+
+    /// As [`Self::send`], for a reply of at most `limit` bytes.
+    pub(crate) async fn send_within(
+        &self,
+        request: http::Request<Full<Bytes>>,
+        limit: usize,
+    ) -> Result<http::Response<Bytes>, OutboundError> {
         let _connection = self
             .connections
             .acquire()
@@ -101,16 +111,13 @@ impl Outbound {
             }
         })?;
         let (head, body) = response.into_parts();
-        let body = Limited::new(body, REPLY_BYTES)
-            .collect()
-            .await
-            .map_err(|error| {
-                if error.is::<LengthLimitError>() {
-                    OutboundError::ReplyTooLarge
-                } else {
-                    OutboundError::Broken
-                }
-            })?;
+        let body = Limited::new(body, limit).collect().await.map_err(|error| {
+            if error.is::<LengthLimitError>() {
+                OutboundError::ReplyTooLarge
+            } else {
+                OutboundError::Broken
+            }
+        })?;
         Ok(http::Response::from_parts(head, body.to_bytes()))
     }
 }

@@ -6,12 +6,15 @@
 //! Studio reads the body. The status is for logs and proxies, and is never 502
 //! or 504, whose bodies a proxy may replace.
 
+mod choice;
 mod connect;
 mod keys;
 mod limits;
+mod models;
 mod openrouter;
 mod outbound;
 mod recorded;
+mod replies;
 mod source;
 mod worker;
 
@@ -19,7 +22,7 @@ mod worker;
 mod tests;
 
 use crate::{
-    Auth, Role,
+    Auth, AuthError, Role,
     auth::{CurrentAccount, admin},
 };
 use axum::{
@@ -39,7 +42,7 @@ use emotiona_contract::chat::{
     Source as Kind, Version, read_request,
 };
 pub use keys::KeySecret;
-pub(crate) use keys::{delete as delete_key, migrate as migrate_keys};
+pub(crate) use keys::delete as delete_key;
 use limits::{Limits, MESSAGE_TIME};
 use openrouter::OpenRouter;
 use source::{Failure, Source};
@@ -54,6 +57,13 @@ const PATH: &str = "/api/studio/chat";
 /// How long anything the service sends to has to accept the connection.
 const CONNECT_TIME: Duration = Duration::from_millis(2500);
 
+/// Creates the chat's tables: the members' keys, and what they chose to use them
+/// with.
+pub(crate) fn migrate_keys(connection: &mut rusqlite::Connection) -> Result<(), AuthError> {
+    keys::migrate(connection)?;
+    choice::migrate(connection)
+}
+
 /// How the chat is assembled.
 #[derive(Clone, Debug, Default)]
 pub struct ChatConfig {
@@ -63,7 +73,8 @@ pub struct ChatConfig {
     /// Answers from recorded replies. For tests and local previews.
     pub recorded: bool,
     /// What members' OpenRouter keys are encrypted with. Without it no account
-    /// can be connected, and everything else works.
+    /// can be connected or answered through OpenRouter, and everything else
+    /// works. Recorded replies leave OpenRouter's out.
     pub key_secret: Option<KeySecret>,
     /// The origin to use in place of OpenRouter's, for tests and local previews.
     pub openrouter_stand_in: Option<String>,
@@ -121,10 +132,15 @@ impl Chat {
         sources.extend(config.sources);
         if config.recorded {
             sources.push(Arc::new(recorded::RecordedSource::new()));
-        } else if let Some(access) = config.worker {
-            match worker::WorkerSource::new(access) {
-                Ok(source) => sources.push(Arc::new(source)),
-                Err(error) => eprintln!("chat: the subscription worker is off: {error}"),
+        } else {
+            if let Some(access) = config.worker {
+                match worker::WorkerSource::new(access) {
+                    Ok(source) => sources.push(Arc::new(source)),
+                    Err(error) => eprintln!("chat: the subscription worker is off: {error}"),
+                }
+            }
+            if let Some(openrouter) = &openrouter {
+                sources.push(Arc::new(replies::OpenRouterSource(openrouter.clone())));
             }
         }
         Self {
@@ -273,6 +289,7 @@ pub(crate) fn routes<S: Clone + Send + Sync + 'static>(
             get(state).post(send).fallback(admin::get_or_post_only),
         )
         .merge(connect::routes())
+        .merge(choice::routes())
         .route_layer(Extension(Arc::new(Chat::new(config, auth))))
 }
 
