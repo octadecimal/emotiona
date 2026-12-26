@@ -245,7 +245,7 @@ test('an abort saves what was added after the stop', t => {
   for (const [path, content] of [['fix.txt', 'committed'], ['ci.yml', 'changed'], ['new.txt', 'untracked'], ['README.md', 'two\nScenaria']]) {
     assert.equal(move.git('show', `${saved}:${path}`), content, path);
   }
-  assert.equal(move.git('log', '-1', '--format=%s', `${saved}~`), 'fix: committed');
+  assert.equal(move.git('log', '-1', '--format=%s', `${saved}~2`), 'fix: committed');
 });
 
 test('a reference that leads nowhere stops it before the lockfile, and a fix goes on', t => {
@@ -273,4 +273,34 @@ test('the final import takes only the newest commit, in full, while the old site
   assert.equal(move.git('rev-parse', 'HEAD'), before);
   passes(source.cwd, older, '--trial');
   passes(...final(newest));
+});
+
+test('an abort keeps the staged and the unstaged version of a file, also during a conflict', t => {
+  const { newest, move, stops, printed } = conflicting(t);
+  const output = stops(/stopped halfway/, ...newest());
+  for (const [content, add] of [['staged\n', true], ['later\n', false]]) {
+    writeFileSync(join(move.cwd, 'ci.yml'), content);
+    if (add) move.git('add', 'ci.yml');
+  }
+  writeFileSync(join(move.cwd, 'README.md'), 'half resolved\n');
+  const aborted = printed(output, '--abort');
+  assert.equal(aborted.status, 0, aborted.output);
+  const [, saved] = /is on (move-aborted-[\d-]+)\./.exec(aborted.output);
+  assert.equal(move.git('show', `${saved}~:ci.yml`), 'staged');
+  assert.equal(move.git('show', `${saved}:ci.yml`), 'later');
+  assert.equal(move.git('show', `${saved}:README.md`), 'half resolved');
+  assert.equal(move.read('ci.yml'), 'timeout: 20\n');
+});
+
+test('another commit with the subject of a hand edit does not pass as it', t => {
+  const { newest, move, stops, subjects, printed, resolve } = conflicting(t);
+  const output = stops(/stopped halfway/, ...newest());
+  move.git('reset', '--quiet', '--hard');
+  move.git('-c', 'user.name=test', 'commit', '--quiet', '--allow-empty', '--date=2020-01-01T00:00:00Z', '-m', 'docs(scenaria): name it');
+  assert.match(printed(output, '--continue').output, /could not apply [^]*name it/);
+  resolve();
+  const resumed = printed(output, '--continue');
+  assert.equal(resumed.status, 0, resumed.output);
+  assert.deepEqual(subjects(), [SUBJECTS[0], ...ALL.slice(1, 2), ...ALL.slice(1)]);
+  assert.equal(move.read('README.md'), 'two\nScenaria\n');
 });

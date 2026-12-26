@@ -17,12 +17,14 @@ state=$(git rev-parse --git-path scenaria-refresh)
 fail() { printf '%s\n' "$@" >&2; exit 1; }
 clean() { [[ -z $(git status --porcelain) ]]; }
 subject() { git show -s --format=%s "$1"; }
-# The commit on top of the new import that has this subject.
+# The commit on top of the new import that is this hand edit. Git keeps the time of the author when it
+# picks a commit, also when a conflict is committed by hand. Another commit with the same subject differs.
 applied() {
-  local id name
+  local id name edit
+  edit=$(git show -s --format='%at %s' "$1")
   while read -r id name; do
-    if [[ $name == "$1" ]]; then echo "$id"; return; fi
-  done < <(git log --first-parent --format='%H %s' "$new..HEAD")
+    if [[ $name == "$edit" ]]; then echo "$id"; return; fi
+  done < <(git log --first-parent --format='%H %at %s' "$new..HEAD")
 }
 
 # From the moment the branch changes, every failure names both ways on.
@@ -55,7 +57,7 @@ replay() {
   local edit name head
   for edit in "${edits[@]}"; do
     name=$(subject "$edit")
-    if [[ -n $(applied "$name") || " ${present[*]} " == *" $edit "* ]]; then continue; fi
+    if [[ -n $(applied "$edit") || " ${present[*]} " == *" $edit "* ]]; then continue; fi
     head=$(git rev-parse HEAD)
     git cherry-pick --empty=drop "$edit" > /dev/null
     if [[ $(git rev-parse HEAD) == "$head" ]]; then
@@ -70,7 +72,7 @@ finish() {
   git merge-base --is-ancestor "$new" HEAD || fail "$branch no longer holds the new import $new."
   replay
   for edit in "${edits[@]}"; do
-    if [[ -z $(applied "$(subject "$edit")") && " ${present[*]} " != *" $edit "* ]]; then missing+=("$(subject "$edit")"); fi
+    if [[ -z $(applied "$edit") && " ${present[*]} " != *" $edit "* ]]; then missing+=("$(subject "$edit")"); fi
   done
   ((${#missing[@]} == 0)) || fail 'These hand edits are missing:' "${missing[@]}"
   # Before the lockfile, so that a fix still goes below it.
@@ -91,14 +93,19 @@ finish() {
 case ${1-} in
   --abort)
     load
-    # Everything that is there now, committed or not, as a commit on a branch of its own.
+    # Everything that is there now on a branch of its own: what is staged as one commit, and what
+    # differs from that in the files as another. A file with a conflict has only the second.
     saved="$branch-aborted-$(date +%Y%m%d-%H%M%S)"
     index=$(mktemp -u)
     cp "$(git rev-parse --git-path index)" "$index"
+    if [[ -n $(git diff --name-only --diff-filter=U) ]]; then
+      git diff --name-only -z --diff-filter=U | GIT_INDEX_FILE=$index git add --all --pathspec-from-file=- --pathspec-file-nul
+    fi
+    staged=$(git commit-tree "$(GIT_INDEX_FILE=$index git write-tree)" -p HEAD -m 'wip: what an aborted refresh had staged')
     GIT_INDEX_FILE=$index git add --all
-    tree=$(GIT_INDEX_FILE=$index git write-tree)
+    files=$(git commit-tree "$(GIT_INDEX_FILE=$index git write-tree)" -p "$staged" -m 'wip: what an aborted refresh had in its files')
     rm "$index"
-    git branch "$saved" "$(git commit-tree "$tree" -p HEAD -m "wip: what an aborted refresh left")"
+    git branch "$saved" "$files"
     git cherry-pick --quit 2> /dev/null || true
     git reset --quiet --hard "$before"
     rm "$state"

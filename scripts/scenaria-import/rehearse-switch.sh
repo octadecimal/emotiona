@@ -30,7 +30,7 @@ stops() { # <reason> <name> [commit]
   local before
   before=$(things)
   if runbook "${@:2}" > "$work/stopped" 2>&1; then cat "$work/stopped"; echo "$2 went ahead" >&2; exit 1; fi
-  grep '^Stopped: ' "$work/stopped"
+  grep -E '^(Stopped: |Changed: |Nothing changed\.$)' "$work/stopped"
   grep -qF -- "$1" "$work/stopped" || { cat "$work/stopped"; echo "expected: $1" >&2; exit 1; }
   [[ $(things) == "$before" ]] || { echo "$2 stopped, but changed something" >&2; exit 1; }
 }
@@ -142,11 +142,24 @@ runbook add-key > /dev/null
 step 'B.2 stops before it replaces the receiver, and the way out works'
 stops "the live release is $old_sha, not $(sha 9)" install "$(sha 9)"
 receiver=/usr/local/lib/scenaria-dev/activate
-sudo cp -p "$receiver" "$work/receiver"
+sudo systemctl stop scenaria-dev-api.service
+stops 'does not answer' add-key
+sudo systemctl start scenaria-dev-api.service
+runbook check > /dev/null
 echo '# changed' | sudo tee -a "$receiver" > /dev/null
 for name in check add-key undo point-back; do stops 'neither of the two reviewed ones' "$name"; done
 stops 'neither of the two reviewed ones' install "$old_sha"
-sudo cp -p "$work/receiver" "$receiver"
+
+step 'The receiver is not a known one: back to normal with nothing but the runbook'
+printf 'half a file' | sudo tee /root/scenaria-switch/activate.py > /dev/null
+stops 'neither of the two reviewed receivers' repair
+# What the runbook downloads is this file at the old commit.
+sudo install -m 0600 "$old/release/activate.py" /root/scenaria-switch/activate.py
+runbook repair
+runbook repair > /dev/null
+installed old
+sudo sh -c 'tail -n 1 /root/scenaria-switch/unknown-receiver-*' | grep -x '# changed'
+healthy "$old_sha"
 runbook undo
 installed old
 keys old
@@ -190,16 +203,23 @@ for ((attempt = 0; attempt < 200; attempt++)); do
 done
 ((attempt < 200)) || { echo 'the deploy never held the lock' >&2; exit 1; }
 kill -0 "$race"
+runbook check > "$work/check" 2>&1 &
+check=$!
 if runbook undo > "$work/undo" 2>&1; then echo 'the undo went ahead' >&2; exit 1; fi
 grep -F 'An activation is running. Waiting for it.' "$work/undo"
 grep -F 'Run point-back first' "$work/undo"
 wait "$race"
+wait "$check"
+# Never one release's link with another one's answer.
+grep -F 'Waiting for it' "$work/check"
+grep -F "Linked release: $(sha f)" "$work/check"
+grep -F "The site answers as: $(sha f)" "$work/check"
 cat "$work/race"
 installed new
 healthy "$(sha f)"
 
 step 'That release crashes until systemd gives up, and strange entries lie in releases/'
-sudo -u scenaria-dev-api touch /var/lib/scenaria-dev/crash
+sudo -u scenaria-dev-api touch /var/lib/scenaria-dev/crash-f
 sudo systemctl kill --signal=KILL scenaria-dev-api.service
 # systemd tries again after 100 ms, so three looks in a row without a start mean that it gave up.
 for ((attempt = 0, still = 0; attempt < 60 && still < 3; attempt++)); do
@@ -223,14 +243,14 @@ runbook point-back
 healthy "$old_sha"
 runbook point-back > /dev/null
 healthy "$old_sha"
-sudo rm /var/lib/scenaria-dev/crash
+sudo rm /var/lib/scenaria-dev/crash-f
 
 step 'From there, the undo works and the old repository deploys its next release'
 runbook undo
 installed old
 keys old
 next=$(sha 2)
-copy "$old_archive" "$work/next.zip" "$next" 1
+copy "$old_archive" "$work/next.zip" "$next" 1 fragile
 deploy "$old/release" "$work/next.zip" "$work/old" 12
 healthy "$next"
 switch_again "$next"
@@ -254,6 +274,27 @@ healthy "$(sha 5)"
 sudo ls "$root/releases"
 [[ $(sudo grep -l '"octadecimal/scenaria"' "$root"/releases/*/PROVENANCE.json | wc -l) == 2 ]]
 stops 'Run point-back first' undo
+
+step 'point-back is cut off after it changed the link, and the old release cannot start'
+sudo -u scenaria-dev-api touch /var/lib/scenaria-dev/crash-2
+runbook point-back > "$work/cut" 2>&1 &
+cut=$!
+for ((attempt = 0; attempt < 1200; attempt++)); do
+  if [[ $(readlink "$root/current") == *"-$next-"* ]]; then break; fi
+  sleep 0.05
+done
+sudo pkill --signal KILL --full '^python3 -I -B /root/scenaria-switch/switch.py'
+if wait "$cut"; then echo 'point-back survived' >&2; exit 1; fi
+[[ $(readlink "$root/current") == *"-$next-"* ]]
+if runbook check > "$work/check" 2>&1; then echo 'the old release answers' >&2; exit 1; fi
+cat "$work/check"
+grep -F 'A point-back did not finish. Run it again.' "$work/check"
+stops 'Run it again first' undo
+if runbook point-back > "$work/cut" 2>&1; then echo 'the old release answers' >&2; exit 1; fi
+tail -n 2 "$work/cut"
+grep -F 'is linked again. It answers' "$work/cut" > /dev/null
+healthy "$(sha 5)"
+sudo rm /var/lib/scenaria-dev/crash-2
 
 step 'Neither release can start: point-back says so, and links the same one as before'
 sudo mv /etc/scenaria-dev/api.env /etc/scenaria-dev/api.env.away

@@ -5,7 +5,8 @@
   change <archive> <new archive> <sha> <orders to add> [broken | fragile | slow]
                                           Copies a release under another commit and a higher order.
                                           A broken one stops while it starts. A fragile one starts,
-                                          until the file /var/lib/scenaria-dev/crash exists. A slow one
+                                          until the file /var/lib/scenaria-dev/crash-<first digit of its
+                                          commit> exists. It works for both layouts. A slow one
                                           answers after some seconds.
 """
 import hashlib
@@ -38,10 +39,15 @@ elif command == "change":
         if rest == ["broken"]:
             changed[server] = "throw new Error('Broken on purpose');\n"
         if rest == ["fragile"]:
-            changed["dist/node/apps/hosted/dev/server.js"] = (
+            entry = "dist/node/apps/hosted/dev/server.js"
+            real = "../../../apps/scenaria/hosted/dev/server.js"
+            if server not in old.namelist():
+                real = "./real.js"
+                new.writestr("dist/node/apps/hosted/dev/real.js", old.read(entry))
+            changed[entry] = (
                 "import { existsSync } from 'node:fs';\n"
-                "if (existsSync('/var/lib/scenaria-dev/crash')) throw new Error('Crashed on purpose');\n"
-                "await import('../../../apps/scenaria/hosted/dev/server.js');\n")
+                f"if (existsSync('/var/lib/scenaria-dev/crash-{sha[0]}')) throw new Error('Crashed on purpose');\n"
+                f"await import('{real}');\n")
         if rest == ["slow"]:
             changed["dist/node/apps/hosted/dev/server.js"] = (
                 "await new Promise(done => setTimeout(done, 6000));\n"
