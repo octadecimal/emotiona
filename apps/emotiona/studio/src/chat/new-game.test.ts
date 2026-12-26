@@ -11,6 +11,8 @@ import {
   draftDimensions,
   linesAuthoringJson,
 } from "../model/lines-draft";
+import type { LinesDraft } from "../model/lines-draft";
+import { orchardLines } from "../model/lines-starter";
 import { percent } from "../model/live-mix-display";
 import { payRowIssues } from "../model/paytable-model";
 import { countStops } from "../model/reel-constraints";
@@ -18,6 +20,7 @@ import { detectVolatilityProfile } from "../model/volatility-profiles";
 import { resolveLines } from "../round-contract/resolution";
 import { feasibilityPlan } from "../runs/feasibility-client";
 import { studioRegistry } from "../studio/production";
+import { payoutsNotFound } from "../targets/test-rounds";
 import { newGameFixtures, replySamples } from "./contract-files";
 import type { Reply } from "./contract";
 import evaluation from "./evaluation/new-games.json";
@@ -27,17 +30,21 @@ import { readReply } from "./validate";
 
 /** What the feasibility service would say. Tests replace it as they need. */
 let blockers: unknown[] = [];
+let evidence: unknown[] = [];
 
 const bodyOf = (init?: RequestInit) =>
   typeof init?.body === "string" ? init.body : "";
 
 beforeEach(() => {
   blockers = [];
+  evidence = [];
   vi.stubGlobal(
     "fetch",
     vi.fn((_path: string, init?: RequestInit) => {
       if (bodyOf(init).includes('"checkExactPayouts":true'))
-        return Promise.resolve(Response.json({ exactPayoutEvidence: [] }));
+        return Promise.resolve(
+          Response.json({ exactPayoutEvidence: evidence }),
+        );
       return Promise.resolve(
         Response.json({
           support: { method: "enumerated" },
@@ -90,6 +97,22 @@ const recorded = (name: string) => {
 };
 
 const plain = recorded("plain low volatility game");
+
+/** The symbols of Orchard Lines at 96%. */
+const orchard: NewGameReply = {
+  ...plain,
+  symbols: orchardLines.symbols.map(({ name, tier }) => ({ name, tier })),
+  rtp: "96",
+};
+
+/** The planned payouts no round of a draft turns up for. */
+function notFound(draft: LinesDraft) {
+  const planned = buildAllocationLedger(draft.targets).ranges.flatMap(
+    ({ exacts }) => exacts.map(({ payout }) => Number(payout)),
+  );
+  expect(planned).not.toEqual([]);
+  return payoutsNotFound({ ...draft, cap: Number(draft.targets.cap) }, planned);
+}
 
 describe("a new game from a reply", () => {
   it.each(samples)(
@@ -181,20 +204,46 @@ describe("a new game from a reply", () => {
     expect(figures.targets).toMatchObject({ rtp: "94%", volatility: "low" });
   });
 
-  // A target no win adds up to is one the feasibility check refuses.
-  it("holds an award that lets wins add up to a target between tenths", async () => {
-    const low = await built({ ...plain, volatility: "low" });
-    expect(low.draft.awards.map(({ multiplier }) => multiplier)).toContain(
-      "0.05",
+  it.each(samples)("can pay every payout $name plans", async ({ reply }) => {
+    const { draft } = await built(newGame(reply));
+    expect(notFound(draft)).toEqual([]);
+  });
+
+  it.each([
+    { lines: 100, volatility: "medium" },
+    { lines: 100, volatility: "high" },
+    { lines: 243, volatility: "low" },
+    { lines: 243, volatility: "medium" },
+  ] as const)(
+    "makes no game of $lines lines and $volatility volatility that can't pay",
+    async (asked) => {
+      const outcome = await buildNewGame({ ...orchard, ...asked });
+      if (outcome.kind === "refused") {
+        expect(outcome.reason).toMatch(/^Studio couldn't find awards/);
+        return;
+      }
+      if (outcome.kind !== "draft") throw new Error(JSON.stringify(outcome));
+      expect(notFound(outcome.draft)).toEqual([]);
+    },
+  );
+
+  it("refuses a game that no awards let pay its plan", async () => {
+    const { reason } = await refused({
+      ...plain,
+      symbols: plain.symbols.slice(1, 3),
+      volatility: "high",
+      lines: 1,
+    });
+    expect(reason).toMatch(
+      /^Studio couldn't find awards for this game that pay .*×, which its volatility plans\. Try more symbols/,
     );
-    expect([...payRowIssues(low.draft)]).toEqual([]);
   });
 
   it("refuses paylines it can't bring to the target", async () => {
     const outcome = await refused({
       ...plain,
       symbols: plain.symbols.slice(0, 2),
-      lines: 100,
+      lines: 5,
     });
     expect(outcome.reason).toMatch(/bring the base game close to 94%/);
   });
@@ -299,6 +348,14 @@ describe("a new game from a reply", () => {
     expect(outcome.reason).toContain("can't be reached");
   });
 
+  it("names the payouts the service finds impossible", async () => {
+    blockers = [{ code: "impossible-payout", payout: "100000000" }];
+    evidence = [{ payout: "100000000", method: "impossible" }];
+    expect((await refused(plain)).reason).toBe(
+      "Studio couldn't find awards for this game that pay 100×, which its volatility plans. Try more symbols, a different number of paylines or another volatility.",
+    );
+  });
+
   it("names every feature it leaves out", async () => {
     const { leftOut } = await built({
       ...plain,
@@ -394,6 +451,7 @@ const spinning = (settings: {
 
 const named = (...names: string[]): NewGameReply => ({
   ...plain,
+  lines: 5,
   symbols: names.map((name) => ({ name, tier: "Low" })),
 });
 

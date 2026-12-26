@@ -20,6 +20,7 @@ import {
   decodePaytable,
   multiplier,
   payKey,
+  payRowIssues,
   readPayCell,
 } from "../model/paytable-model";
 import {
@@ -44,6 +45,16 @@ import {
   mixVolatilitySigma,
 } from "../model/volatility-profiles";
 import type { VolatilityProfileId } from "../model/volatility-profiles";
+import { chooseAwards, missingWeight, rarestFirst } from "./award-search";
+import type {
+  AwardChoice,
+  AwardGoal,
+  AwardGroup,
+  PlannedPayout,
+  RoundPattern,
+} from "./award-search";
+import { unpaidSentence } from "./unpaid-payouts";
+import type { UnpaidCause } from "./unpaid-payouts";
 
 export type SynthesisEstimateKind = "exact-base-lines" | "base-lines-estimate";
 
@@ -119,6 +130,13 @@ export interface SynthesisProposal {
   readonly reelDiffs: readonly ReelDiff[];
   readonly preservedConstraints: readonly string[];
   readonly warnings: readonly string[];
+  /** The warning about planned payouts that no round can pay, if any. */
+  readonly unpaid: string | null;
+  /**
+   * Planned payouts that no base-game round was found to pay. Only a sample may
+   * have been played, so `unpaid` tells whether that is certain.
+   */
+  readonly missing: readonly bigint[];
   readonly estimateKind: SynthesisEstimateKind;
 }
 
@@ -126,8 +144,33 @@ const UNITS_PER_WAGER_NUM = 1_000_000;
 const MAX_U64 = (1n << 64n) - 1n;
 const DEFAULT_SEED = 0x51a7_9c3d;
 const DEFAULT_SAMPLE_SPINS = 8_192;
+/** Enough to find a payout that comes once in ten thousand rounds. */
+const LONG_SAMPLE_SPINS = 65_536;
 const SEARCH_SAMPLE_SPINS = 2_048;
 const MAX_EXACT_COMBINATIONS = 4_096;
+/** What the service's feasibility check counts at most. */
+const MAX_COUNTED_STOPS = 100_000;
+/** The commonest sampled wins to fit awards to. Rarer ones only cost time. */
+const MAX_SAMPLED_PATTERNS = 150;
+/** How many rounds to play with one award in place, to see how it can win. */
+const RUN_SPINS = 512;
+/** Reels tried again, with new awards, when the best can't pay the mix. */
+const MAX_ALTERNATIVE_REELS = 4;
+/** An RTP error that other reels may mend, where awards alone can't. */
+const COARSE_RTP_ERROR = 0.01;
+/** Ten points of hit rate weigh less than one planned payout. */
+const HIT_RATE_WEIGHT = 30;
+/** An award shape to try beside the one the profile suggests. */
+const MIDDLE_STEEPNESS = 1.35;
+/** How many random starts to try for a planned payout that is still missing. */
+const RANDOM_STARTS = 5;
+/** The same for the reels the game came with, which are the last hope. */
+const LAST_RANDOM_STARTS = 40;
+/**
+ * Awards times paylines. A game with more has so many sums to pay a payout with
+ * that random starts don't help, and they would take long.
+ */
+const MAX_TIGHT_GAME = 50;
 const REEL_COUNT = 5;
 const VISIBLE_ROWS = 3;
 
@@ -444,6 +487,133 @@ function evaluateGridLines(
   return { total, sumLineSq };
 }
 
+/** How many stop combinations the reel strips have, or null without strips. */
+function stopCombinations(model: CompiledLinesModel): number | null {
+  if (model.independent || model.strips.length !== REEL_COUNT) return null;
+  const combinations = model.strips.reduce(
+    (product, strip) => product * strip.length,
+    1,
+  );
+  return combinations > 0 ? combinations : null;
+}
+
+/** Shows the grid of every stop combination once. */
+function visitStops(
+  model: CompiledLinesModel,
+  combinations: number,
+  visit: (grid: Int32Array) => void,
+): void {
+  const grid = new Int32Array(REEL_COUNT * VISIBLE_ROWS);
+  const stops = new Int32Array(REEL_COUNT);
+  for (let combo = 0; combo < combinations; combo++) {
+    for (let r = 0; r < REEL_COUNT; r++) {
+      const strip = model.strips[r]!;
+      const len = strip.length;
+      const stop = stops[r] ?? 0;
+      const base = r * VISIBLE_ROWS;
+      grid[base] = strip[stop % len] ?? -1;
+      grid[base + 1] = strip[(stop + 1) % len] ?? -1;
+      grid[base + 2] = strip[(stop + 2) % len] ?? -1;
+    }
+    visit(grid);
+    for (let r = REEL_COUNT - 1; r >= 0; r--) {
+      const next = (stops[r] ?? 0) + 1;
+      if (next < (model.strips[r]?.length ?? 0)) {
+        stops[r] = next;
+        break;
+      }
+      stops[r] = 0;
+    }
+  }
+}
+
+/** Shows the grids of a deterministic sample and returns how many there were. */
+function visitSpins(
+  model: CompiledLinesModel,
+  sampleSpins: number,
+  seed: number,
+  visit: (grid: Int32Array) => void,
+): number {
+  const grid = new Int32Array(REEL_COUNT * VISIBLE_ROWS);
+  const spins = Math.max(64, Math.floor(sampleSpins));
+  const rng = createMulberry32(seed);
+
+  if (model.independent) {
+    const syms = model.independentSymbols;
+    const cum = model.independentCumulative;
+    const totalW = model.independentTotalWeight;
+    const symLen = syms.length;
+    if (totalW <= 0 || symLen === 0) return 0;
+    for (let spin = 0; spin < spins; spin++) {
+      for (let cell = 0; cell < REEL_COUNT * VISIBLE_ROWS; cell++) {
+        const u = rng() * totalW;
+        let chosen = syms[symLen - 1] ?? 0;
+        for (let i = 0; i < symLen; i++) {
+          if (u < (cum[i] ?? totalW)) {
+            chosen = syms[i] ?? 0;
+            break;
+          }
+        }
+        grid[cell] = chosen;
+      }
+      visit(grid);
+    }
+    return spins;
+  }
+
+  for (let spin = 0; spin < spins; spin++) {
+    for (let r = 0; r < REEL_COUNT; r++) {
+      const strip = model.strips[r];
+      if (!strip || strip.length === 0) continue;
+      const len = strip.length;
+      const stop = Math.floor(rng() * len);
+      const base = r * VISIBLE_ROWS;
+      grid[base] = strip[stop] ?? -1;
+      grid[base + 1] = strip[(stop + 1) % len] ?? -1;
+      grid[base + 2] = strip[(stop + 2) % len] ?? -1;
+    }
+    visit(grid);
+  }
+  return spins;
+}
+
+/**
+ * Shows random grids that all have a symbol's run of this length on a line, for
+ * wins too rare for a sample to hold. It shows none if there can't be one.
+ */
+function visitRuns(
+  model: CompiledLinesModel,
+  symbol: number,
+  length: number,
+  seed: number,
+  visit: (grid: Int32Array) => void,
+): void {
+  const reels = model.reelProb.slice(0, length);
+  if (reels.some((shares) => !shares[symbol])) return;
+  const places = model.strips.map((strip) =>
+    [...strip.keys()].filter((stop) => strip[stop] === symbol),
+  );
+  const random = createMulberry32(seed);
+  const pick = <T>(from: readonly T[]) =>
+    from[Math.floor(random() * from.length)];
+  visitSpins(model, RUN_SPINS, seed, (grid) => {
+    const rows = pick(model.lineRows) ?? [];
+    for (let reel = 0; reel < length; reel++) {
+      const row = rows[reel] ?? 0;
+      const strip = model.strips[reel];
+      if (!strip) {
+        grid[reel * VISIBLE_ROWS + row] = symbol;
+        continue;
+      }
+      const first = (pick(places[reel] ?? []) ?? 0) - row + strip.length * 2;
+      for (let shown = 0; shown < VISIBLE_ROWS; shown++)
+        grid[reel * VISIBLE_ROWS + shown] =
+          strip[(first + shown) % strip.length] ?? -1;
+    }
+    visit(grid);
+  });
+}
+
 function evaluateCompiledModel(
   model: CompiledLinesModel,
   sampleSpins: number,
@@ -460,139 +630,57 @@ function evaluateCompiledModel(
     };
   }
 
-  const grid = new Int32Array(REEL_COUNT * VISIBLE_ROWS);
-
+  let hits = 0;
   // Use exact full enumeration for small cyclic spaces (e.g. pocketLines: 4^5 = 1,024).
-  if (!model.independent && model.strips.length === REEL_COUNT) {
-    let combinations = 1;
-    let canEnumerate = true;
-    for (let r = 0; r < REEL_COUNT; r++) {
-      const len = model.strips[r]?.length ?? 0;
-      if (len === 0) {
-        canEnumerate = false;
-        break;
+  const combinations = stopCombinations(model);
+  if (combinations !== null && combinations <= MAX_EXACT_COMBINATIONS) {
+    let sumX = 0;
+    let sumX2 = 0;
+    visitStops(model, combinations, (grid) => {
+      const { total } = evaluateGridLines(
+        grid,
+        model.lineRows,
+        model.prefixAward,
+      );
+      if (total > 0) {
+        hits++;
+        sumX += total;
+        sumX2 += total * total;
       }
-      combinations *= len;
-      if (combinations > MAX_EXACT_COMBINATIONS) {
-        canEnumerate = false;
-        break;
-      }
-    }
-
-    if (canEnumerate) {
-      const stops = new Int32Array(REEL_COUNT);
-      let hits = 0;
-      let sumX = 0;
-      let sumX2 = 0;
-
-      for (let combo = 0; combo < combinations; combo++) {
-        for (let r = 0; r < REEL_COUNT; r++) {
-          const strip = model.strips[r]!;
-          const len = strip.length;
-          const stop = stops[r] ?? 0;
-          const base = r * VISIBLE_ROWS;
-          grid[base] = strip[stop % len] ?? -1;
-          grid[base + 1] = strip[(stop + 1) % len] ?? -1;
-          grid[base + 2] = strip[(stop + 2) % len] ?? -1;
-        }
-        const { total } = evaluateGridLines(
-          grid,
-          model.lineRows,
-          model.prefixAward,
-        );
-        if (total > 0) {
-          hits++;
-          sumX += total;
-          sumX2 += total * total;
-        }
-        for (let r = REEL_COUNT - 1; r >= 0; r--) {
-          const next = (stops[r] ?? 0) + 1;
-          if (next < (model.strips[r]?.length ?? 0)) {
-            stops[r] = next;
-            break;
-          }
-          stops[r] = 0;
-        }
-      }
-
-      const mean = sumX / combinations;
-      const variance = Math.max(0, sumX2 / combinations - mean * mean);
-      return {
-        rtp: exactRtp,
-        hitRate: hits / combinations,
-        sigma: Math.sqrt(variance),
-        evaluationMode: "exact",
-        sampleCount: combinations,
-      };
-    }
+    });
+    const mean = sumX / combinations;
+    const variance = Math.max(0, sumX2 / combinations - mean * mean);
+    return {
+      rtp: exactRtp,
+      hitRate: hits / combinations,
+      sigma: Math.sqrt(variance),
+      evaluationMode: "exact",
+      sampleCount: combinations,
+    };
   }
 
   // Fast deterministic Monte Carlo simulation with exact diagonal second-moment
   // control variate so rare 5-of-a-kind tail variance is captured accurately.
-  const spins = Math.max(64, Math.floor(sampleSpins));
-  const rng = createMulberry32(seed);
-  let hits = 0;
   let sumCross = 0;
-
-  if (model.independent) {
-    const syms = model.independentSymbols;
-    const cum = model.independentCumulative;
-    const totalW = model.independentTotalWeight;
-    const symLen = syms.length;
-    if (totalW <= 0 || symLen === 0) {
-      return {
-        rtp: 0,
-        hitRate: 0,
-        sigma: 0,
-        evaluationMode: "sampled",
-        sampleCount: 0,
-      };
+  const spins = visitSpins(model, sampleSpins, seed, (grid) => {
+    const { total, sumLineSq } = evaluateGridLines(
+      grid,
+      model.lineRows,
+      model.prefixAward,
+    );
+    if (total > 0) {
+      hits++;
+      sumCross += total * total - sumLineSq;
     }
-
-    for (let spin = 0; spin < spins; spin++) {
-      for (let cell = 0; cell < REEL_COUNT * VISIBLE_ROWS; cell++) {
-        const u = rng() * totalW;
-        let chosen = syms[symLen - 1] ?? 0;
-        for (let i = 0; i < symLen; i++) {
-          if (u < (cum[i] ?? totalW)) {
-            chosen = syms[i] ?? 0;
-            break;
-          }
-        }
-        grid[cell] = chosen;
-      }
-      const { total, sumLineSq } = evaluateGridLines(
-        grid,
-        model.lineRows,
-        model.prefixAward,
-      );
-      if (total > 0) {
-        hits++;
-        sumCross += total * total - sumLineSq;
-      }
-    }
-  } else {
-    for (let spin = 0; spin < spins; spin++) {
-      for (let r = 0; r < REEL_COUNT; r++) {
-        const strip = model.strips[r];
-        if (!strip || strip.length === 0) continue;
-        const len = strip.length;
-        const stop = Math.floor(rng() * len);
-        const base = r * VISIBLE_ROWS;
-        grid[base] = strip[stop] ?? -1;
-        grid[base + 1] = strip[(stop + 1) % len] ?? -1;
-        grid[base + 2] = strip[(stop + 2) % len] ?? -1;
-      }
-      const { total, sumLineSq } = evaluateGridLines(
-        grid,
-        model.lineRows,
-        model.prefixAward,
-      );
-      if (total > 0) {
-        hits++;
-        sumCross += total * total - sumLineSq;
-      }
-    }
+  });
+  if (spins === 0) {
+    return {
+      rtp: 0,
+      hitRate: 0,
+      sigma: 0,
+      evaluationMode: "sampled",
+      sampleCount: 0,
+    };
   }
 
   const meanCross = sumCross / spins;
@@ -816,7 +904,6 @@ function synthesizeWeightVector(
 ): Map<string, number> {
   const count = rankedSymbols.length;
   const raw = new Map<string, number>();
-  let maxRaw = 0;
 
   for (let i = 0; i < count; i++) {
     const sym = rankedSymbols[i]!;
@@ -835,9 +922,17 @@ function synthesizeWeightVector(
       w = Math.min(w, Math.max(0.15, currShare * 2.5));
     }
     raw.set(sym.id, w);
-    if (w > maxRaw) maxRaw = w;
   }
+  return withWeightPolicies(rankedSymbols, raw, currentWeights);
+}
 
+/** Scales a weight for each symbol to the allowed range, within its policy. */
+function withWeightPolicies(
+  rankedSymbols: readonly LinesSymbol[],
+  raw: ReadonlyMap<string, number>,
+  currentWeights: ReadonlyMap<string, number>,
+): Map<string, number> {
+  const maxRaw = Math.max(0, ...raw.values());
   const result = new Map<string, number>();
   const scale = maxRaw > 0 ? maxCellWeight / maxRaw : 1;
 
@@ -858,6 +953,41 @@ function synthesizeWeightVector(
     result.set(sym.id, candidate);
   }
   return result;
+}
+
+/**
+ * Weights that give the first symbol a part of the reel and share the rest
+ * among the next few. One payline needs one common symbol to hit often enough
+ * and several more to pay many different amounts.
+ */
+function concentratedWeightVectors(
+  rankedSymbols: readonly LinesSymbol[],
+  currentWeights: ReadonlyMap<string, number>,
+  triggerIds: ReadonlySet<string>,
+): Map<string, number>[] {
+  const total = [...currentWeights.values()].reduce((sum, v) => sum + v, 0);
+  const vectors: Map<string, number>[] = [];
+  for (let kept = 2; kept <= rankedSymbols.length; kept++)
+    for (let tenths = 2; tenths <= 11 - kept; tenths++)
+      vectors.push(
+        withWeightPolicies(
+          rankedSymbols,
+          new Map(
+            rankedSymbols.map(({ id }, index) => [
+              id,
+              triggerIds.has(id)
+                ? ((currentWeights.get(id) ?? 0) / Math.max(1, total)) * 10
+                : index === 0
+                  ? tenths
+                  : index < kept
+                    ? (10 - tenths) / (kept - 1)
+                    : 0,
+            ]),
+          ),
+          currentWeights,
+        ),
+      );
+  return vectors;
 }
 
 function buildTempConstraintsWithLockedSymbols(
@@ -1014,6 +1144,46 @@ function scoreReelCandidate(
   };
 }
 
+interface ReelSynthesis {
+  /** The reels whose hit rate fits the target best. */
+  readonly draft: LinesDraft;
+  /** Other reels to try when those can't pay the mix, nearest fit first. */
+  readonly alternatives: () => readonly LinesDraft[];
+}
+
+/** How many awards the reels can win, which bounds what a round can pay. */
+function winnableAwards(draft: LinesDraft): number {
+  const model = compileLinesModel(draft);
+  return draft.awards.filter(({ symbolId, count }) => {
+    const symbol = model.symbolIndex.get(symbolId);
+    return (
+      symbol !== undefined &&
+      model.reelProb.slice(0, count).every((reel) => (reel[symbol] ?? 0) > 0)
+    );
+  }).length;
+}
+
+/** The other reels, by how far they are from paying the planned payouts. */
+function orderAlternatives(
+  candidates: readonly { readonly draft: LinesDraft; readonly score: number }[],
+  best: LinesDraft,
+): readonly LinesDraft[] {
+  const planned = plannedPayouts(best).length;
+  const same = new Set([JSON.stringify([best.strips, best.cellWeights])]);
+  return candidates
+    .filter(({ draft }) => {
+      const key = JSON.stringify([draft.strips, draft.cellWeights]);
+      return !same.has(key) && same.add(key);
+    })
+    .map(({ draft, score }) => ({
+      draft,
+      cost: score + Math.max(0, planned - winnableAwards(draft)),
+    }))
+    .sort((a, b) => a.cost - b.cost)
+    .slice(0, MAX_ALTERNATIVE_REELS)
+    .map(({ draft }) => draft);
+}
+
 function synthesizeReelsOrWeights(
   draft: LinesDraft,
   target: TargetMetrics,
@@ -1021,7 +1191,7 @@ function synthesizeReelsOrWeights(
   seed: number,
   preservedConstraints: string[],
   warnings: string[],
-): LinesDraft {
+): ReelSynthesis {
   const rankedSymbols = rankEnabledSymbols(draft);
   const triggerIds = new Set<string>();
   if (draft.freeSpins) triggerIds.add(draft.freeSpins.symbolId);
@@ -1063,7 +1233,7 @@ function synthesizeReelsOrWeights(
       warnings.push(
         "All enabled symbols have locked weights; independent cell weights were left unchanged.",
       );
-      return draft;
+      return { draft, alternatives: () => [] };
     }
 
     let bestDraft = draft;
@@ -1075,35 +1245,51 @@ function synthesizeReelsOrWeights(
       seed,
     ).score;
 
-    for (const spec of WEIGHT_SHAPE_GRID) {
-      const weights = synthesizeWeightVector(
-        rankedSymbols,
-        spec,
-        currentMap,
-        triggerIds,
-      );
+    const evaluate = (weights: ReadonlyMap<string, number>) => {
       const nextCellWeights: CellWeights = draft.symbols
         .filter((s) => s.enabled)
         .map((s) => [s.id, weights.get(s.id) ?? currentMap.get(s.id) ?? 1]);
-      if (!nextCellWeights.some(([, w]) => w > 0)) continue;
+      if (!nextCellWeights.some(([, w]) => w > 0)) return [];
 
       const candidate: LinesDraft = {
         ...draft,
         cellWeights: nextCellWeights,
       };
-      const evaluated = scoreReelCandidate(
+      const { score } = scoreReelCandidate(
         candidate,
         target,
         volatilityIndex,
         rankedSymbols,
         seed,
       );
-      if (evaluated.score + 1e-6 < bestScore) {
-        bestScore = evaluated.score;
-        bestDraft = candidate;
+      return [{ draft: candidate, score }];
+    };
+    const evaluated = WEIGHT_SHAPE_GRID.flatMap((spec) =>
+      evaluate(
+        synthesizeWeightVector(rankedSymbols, spec, currentMap, triggerIds),
+      ),
+    );
+    for (const candidate of evaluated) {
+      if (candidate.score + 1e-6 < bestScore) {
+        bestScore = candidate.score;
+        bestDraft = candidate.draft;
       }
     }
-    return bestDraft;
+    return {
+      draft: bestDraft,
+      alternatives: () =>
+        orderAlternatives(
+          [
+            ...evaluated,
+            ...concentratedWeightVectors(
+              rankedSymbols,
+              currentMap,
+              triggerIds,
+            ).flatMap(evaluate),
+          ],
+          bestDraft,
+        ),
+    };
   }
 
   // Cyclic strips synthesis
@@ -1178,13 +1364,9 @@ function synthesizeReelsOrWeights(
 
   const allEvaluated: EvaluatedCyclicCandidate[] = [best];
 
-  for (const spec of WEIGHT_SHAPE_GRID) {
-    const weights = synthesizeWeightVector(
-      rankedSymbols,
-      spec,
-      currentAverageWeights,
-      triggerIds,
-    );
+  const evaluate = (
+    weights: ReadonlyMap<string, number>,
+  ): EvaluatedCyclicCandidate => {
     const applied = tryApplyWeightsToCyclicDraft(
       draft,
       Array.from({ length: REEL_COUNT }, () => weights),
@@ -1197,7 +1379,7 @@ function synthesizeReelsOrWeights(
       rankedSymbols,
       seed,
     );
-    const entry: EvaluatedCyclicCandidate = {
+    return {
       draft: applied.draft,
       weights,
       hitRate: evaluated.hitRate,
@@ -1205,6 +1387,17 @@ function synthesizeReelsOrWeights(
       failedReels: applied.failedReels,
       untouchedReels: applied.untouchedReels,
     };
+  };
+
+  for (const spec of WEIGHT_SHAPE_GRID) {
+    const entry = evaluate(
+      synthesizeWeightVector(
+        rankedSymbols,
+        spec,
+        currentAverageWeights,
+        triggerIds,
+      ),
+    );
     allEvaluated.push(entry);
     if (entry.score + 1e-6 < best.score) {
       best = entry;
@@ -1280,7 +1473,24 @@ function synthesizeReelsOrWeights(
     );
   }
 
-  return best.draft;
+  const { draft: bestDraft } = best;
+  return {
+    draft: bestDraft,
+    alternatives: () =>
+      allReelsLocked
+        ? []
+        : orderAlternatives(
+            [
+              ...allEvaluated,
+              ...concentratedWeightVectors(
+                rankedSymbols,
+                currentAverageWeights,
+                triggerIds,
+              ).map(evaluate),
+            ],
+            bestDraft,
+          ),
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -1298,21 +1508,19 @@ interface AwardCellInfo {
   readonly min: bigint;
   readonly max: bigint;
   readonly locked: boolean;
+  /** Whether the designer locked or bounded it. */
+  readonly limited: boolean;
   readonly independent: boolean;
   readonly preferredTarget: bigint | undefined;
   readonly preferredRatio: bigint | undefined;
 }
 
-interface PayGroup {
+interface PayGroup extends AwardGroup {
   readonly id: number;
   readonly cells: AwardCellInfo[];
-  readonly initial: bigint;
-  readonly step: bigint;
   min: bigint;
   max: bigint;
   locked: boolean;
-  readonly hasPreferred: boolean;
-  readonly coeff: number;
 }
 
 function buildAwardCells(
@@ -1387,6 +1595,7 @@ function buildAwardCells(
       min,
       max,
       locked,
+      limited: locked || cellInfo.policy === "Bounded",
       independent: cellInfo.rule?.independent === true,
       preferredTarget: cellInfo.rule?.target
         ? parseUnits(cellInfo.rule.target)
@@ -1444,6 +1653,62 @@ function computeAwardRtpCoefficients(
   return coeffs;
 }
 
+type Edge = readonly [number, number];
+
+/** The value that awards must share, and where it may move. */
+interface AwardLimits {
+  readonly initial: bigint;
+  readonly step: bigint;
+  readonly min: bigint;
+  readonly max: bigint;
+  readonly locked: boolean;
+}
+
+/** The limits of awards that must stay equal. */
+function joinLimits(parts: readonly AwardLimits[]): AwardLimits {
+  const initial = (parts.find(({ locked }) => locked) ?? parts[0]!).initial;
+  const step = parts.map((part) => part.step).reduce(lcmBig);
+  const min = ceilStep(parts.map((part) => part.min).reduce(maxBig), step);
+  const max = floorStep(parts.map((part) => part.max).reduce(minBig), step);
+  // Conflicting bounds or increments freeze the awards where they are.
+  return parts.some(({ locked }) => locked) || min > max
+    ? { initial, step, min: initial, max: initial, locked: true }
+    : { initial, step, min, max, locked: false };
+}
+
+/** How many awards can't be as high as the ones ordered below them. */
+function countUnmet(limits: readonly AwardLimits[], edges: readonly Edge[]) {
+  // The lowest value each may take, given the lowest of those below it.
+  const lowest = limits.map(({ min }) => min);
+  for (let pass = 0; pass <= limits.length; pass++) {
+    let changed = false;
+    for (const [low, high] of edges) {
+      const { step, max } = limits[high]!;
+      const need = lowest[low]!;
+      if (need <= lowest[high]! || lowest[high]! > max) continue;
+      lowest[high] = need > max ? need : ceilStep(need, step);
+      changed = true;
+    }
+    if (!changed) break;
+  }
+  return limits.filter(({ max }, index) => lowest[index]! > max).length;
+}
+
+/** Adds the edges that the awards can still meet together. */
+function keepMeetable(
+  limits: readonly AwardLimits[],
+  edges: readonly Edge[],
+  more: readonly Edge[],
+) {
+  const unmet = countUnmet(limits, edges);
+  const all = [...edges, ...more];
+  if (countUnmet(limits, all) <= unmet) return { kept: all, dropped: 0 };
+  const kept = [...edges];
+  for (const edge of more)
+    if (countUnmet(limits, [...kept, edge]) <= unmet) kept.push(edge);
+  return { kept, dropped: all.length - kept.length };
+}
+
 /**
  * Partitions award cells into non-independent equal-award tie groups (matching
  * fit-settings.ts `awardSettings`), then builds and contracts SCCs of ordering
@@ -1454,6 +1719,7 @@ function buildPaytableConstraintGraph(
   cells: readonly AwardCellInfo[],
   coeffs: ReadonlyMap<string, number>,
   warnings: string[],
+  keepSymbolOrder: boolean,
 ): {
   readonly groups: PayGroup[];
   readonly edges: readonly (readonly [number, number])[];
@@ -1509,27 +1775,29 @@ function buildPaytableConstraintGraph(
       cellToRawGroup.set(cell.index, gid);
     }
   }
+  const rawLimits = rawGroups.map(joinLimits);
 
-  // 2. Collect raw ordering edges (within-row match order + non-exempt cross-row tier order).
-  const exemptScatterId = draft.freeSpins?.symbolId;
-  const satisfiedEdges: [number, number][] = [];
-  const violatedEdges: [number, number][] = [];
+  // 2. Collect the order the editor asks of a paytable: match order in a row and
+  //    tier order across rows. Within a tier, keep the draft's own order.
+  const inOrder: Edge[] = [];
+  const broken: Edge[] = [];
+  const ownOrder: Edge[] = [];
   const edgeSeen = new Set<string>();
-
-  const pushRawEdge = (lowCell: AwardCellInfo, highCell: AwardCellInfo) => {
+  const pushRawEdge = (
+    lowCell: AwardCellInfo,
+    highCell: AwardCellInfo,
+    into?: Edge[],
+  ) => {
     const u = cellToRawGroup.get(lowCell.index)!;
     const v = cellToRawGroup.get(highCell.index)!;
     if (u === v) return;
     const key = `${u}->${v}`;
     if (edgeSeen.has(key)) return;
     edgeSeen.add(key);
-    const lowInit = rawGroups[u]![0]!.initial;
-    const highInit = rawGroups[v]![0]!.initial;
-    if (lowInit <= highInit) {
-      satisfiedEdges.push([u, v]);
-    } else {
-      violatedEdges.push([u, v]);
-    }
+    (into ?? (lowCell.initial <= highCell.initial ? inOrder : broken)).push([
+      u,
+      v,
+    ]);
   };
 
   for (let i = 0; i < cells.length; i++) {
@@ -1539,22 +1807,26 @@ function buildPaytableConstraintGraph(
       if (a.symbolId === b.symbolId) {
         if (a.count < b.count) pushRawEdge(a, b);
         else if (b.count < a.count) pushRawEdge(b, a);
-      } else if (
-        a.count === b.count &&
-        a.symbolId !== exemptScatterId &&
-        b.symbolId !== exemptScatterId
-      ) {
+      } else if (a.count === b.count) {
         if (a.tierIndex < b.tierIndex) pushRawEdge(a, b);
         else if (b.tierIndex < a.tierIndex) pushRawEdge(b, a);
+        else if (keepSymbolOrder && a.initial !== b.initial)
+          pushRawEdge(
+            ...(a.initial < b.initial ? ([a, b] as const) : ([b, a] as const)),
+            ownOrder,
+          );
       }
     }
   }
 
-  if (violatedEdges.length > 0) {
+  // A broken order is restored unless the locks, limits and steps forbid it.
+  const { kept, dropped } = keepMeetable(rawLimits, inOrder, broken);
+  if (dropped > 0) {
     warnings.push(
-      "Pre-existing paytable ordering violation detected; synthesis preserves locked values and introduces no new violations.",
+      "The paytable's locks and limits keep some awards out of order. The rebalance put no others out of order.",
     );
   }
+  const satisfiedEdges = keepMeetable(rawLimits, kept, ownOrder).kept;
 
   // 3. Contract strongly connected components of `satisfiedEdges` (Kosaraju) so
   //    any <= cycle of equal-initial groups becomes a single super-group in a strict DAG.
@@ -1602,19 +1874,11 @@ function buildPaytableConstraintGraph(
         memberCells.push(...rawGroups[u]!);
       }
     }
-    const initial = memberCells[0]!.initial;
-    let step = memberCells[0]!.step;
-    let min = memberCells[0]!.min;
-    let max = memberCells[0]!.max;
-    let locked = false;
+    const limits = joinLimits(rawLimits.filter((_, u) => compOf[u] === cid));
     let hasPreferred = false;
     let coeff = 0;
 
     for (const cell of memberCells) {
-      step = lcmBig(step, cell.step);
-      min = maxBig(min, cell.min);
-      max = minBig(max, cell.max);
-      if (cell.locked) locked = true;
       if (
         cell.preferredTarget !== undefined ||
         cell.preferredRatio !== undefined
@@ -1625,28 +1889,10 @@ function buildPaytableConstraintGraph(
       cellToGroup.set(cell.index, cid);
     }
 
-    if (locked) {
-      min = initial;
-      max = initial;
-    } else {
-      min = ceilStep(min, step);
-      max = floorStep(max, step);
-      if (min > max) {
-        // Conflicting bounds/increments on a tie group: freeze at initial value.
-        locked = true;
-        min = initial;
-        max = initial;
-      }
-    }
-
     groups.push({
       id: cid,
       cells: memberCells,
-      initial,
-      step,
-      min,
-      max,
-      locked,
+      ...limits,
       hasPreferred,
       coeff,
     });
@@ -2040,6 +2286,184 @@ function applyPayGroupValues(
   };
 }
 
+interface PaytableSynthesis {
+  readonly draft: LinesDraft;
+  /** Planned payouts that no round of the draft is found to pay. */
+  readonly missing: readonly bigint[];
+  readonly rtp: number;
+  /** Lower is better, across reels too. */
+  readonly score: number;
+}
+
+/** The exact payouts the base mix gives a chance, with that chance. */
+function plannedPayouts(draft: LinesDraft): readonly PlannedPayout[] {
+  return buildAllocationLedger(draft.targets).ranges.flatMap(({ exacts }) =>
+    exacts
+      .filter(({ probability }) => probability.numerator > 0n)
+      .map(({ payout, probability }) => ({
+        payout,
+        chance: fractionToNumber(probability),
+      })),
+  );
+}
+
+/** Where the service cuts a round's payout off, if this game's policy does. */
+function payoutClip(draft: LinesDraft): bigint | null {
+  const policy = draft.maximumReturnPolicy?.kind;
+  return policy === undefined || policy === "capped-continuation"
+    ? draft.targets.cap
+    : null;
+}
+
+/** How many stop combinations to play, or null for too many to play them all. */
+function countedStops(model: CompiledLinesModel): number | null {
+  const combinations = stopCombinations(model);
+  return combinations !== null && combinations <= MAX_COUNTED_STOPS
+    ? combinations
+    : null;
+}
+
+/**
+ * The planned payouts that no base-game round of the draft pays. Past the stops
+ * that can be counted it plays each award in place and then a long sample, so
+ * there a miss is likely but not certain.
+ */
+function unpaidPayouts(draft: LinesDraft, seed: number) {
+  const model = compileLinesModel(draft);
+  const planned = plannedPayouts(draft).map(({ payout }) => payout);
+  const limit = Number(payoutClip(draft) ?? Infinity);
+  const left = new Set(planned.map(Number));
+  const visit = (grid: Int32Array) => {
+    const { total } = evaluateGridLines(
+      grid,
+      model.lineRows,
+      model.prefixAward,
+    );
+    left.delete(Math.min(Math.round(total * UNITS_PER_WAGER_NUM), limit));
+  };
+  const stops = countedStops(model);
+  if (stops !== null) visitStops(model, stops, visit);
+  else {
+    for (const { symbolId, count } of draft.awards)
+      visitRuns(
+        model,
+        model.symbolIndex.get(symbolId) ?? -1,
+        count,
+        seed,
+        visit,
+      );
+    if (left.size > 0) visitSpins(model, LONG_SAMPLE_SPINS, seed, visit);
+  }
+  return {
+    missing: planned.filter((payout) => left.has(Number(payout))),
+    /** Whether every stop combination was played, so that a miss is certain. */
+    counted: stops !== null,
+  };
+}
+
+/** What most likely keeps payouts out of a rebalanced game's reach. */
+function unpaidCause(
+  missing: readonly bigint[],
+  cells: readonly AwardCellInfo[],
+): UnpaidCause {
+  if (
+    missing.every((payout) => cells.every(({ step }) => payout % step !== 0n))
+  )
+    return "steps";
+  return cells.some(({ limited }) => limited) ? "locks" : "room";
+}
+
+/**
+ * Which awards win together in one round and how often, from every stop
+ * combination or else from a sample, and how often any round wins.
+ */
+function playRounds(
+  draft: LinesDraft,
+  cells: readonly AwardCellInfo[],
+  groups: readonly PayGroup[],
+  cellToGroup: ReadonlyMap<number, number>,
+  seed: number,
+): { readonly patterns: readonly RoundPattern[]; readonly hitRate: number } {
+  const model = compileLinesModel(draft);
+  const groupOf = new Int32Array(model.symbolCount * 6).fill(-1);
+  for (const cell of [...cells].sort((a, b) => a.count - b.count)) {
+    const symbol = model.symbolIndex.get(cell.symbolId);
+    const group = cellToGroup.get(cell.index);
+    if (symbol === undefined || group === undefined) continue;
+    for (let prefix = cell.count; prefix <= REEL_COUNT; prefix++)
+      groupOf[symbol * 6 + prefix] = group;
+  }
+  /** Plays rounds and returns what won in them. */
+  const winsOf = (play: (visit: (grid: Int32Array) => void) => void) => {
+    const seen = new Map<string, { groups: number[]; rounds: number }>();
+    let rounds = 0;
+    play((grid) => {
+      rounds++;
+      const won: number[] = [];
+      for (const rows of model.lineRows) {
+        const symbol = grid[rows[0] ?? 0] ?? -1;
+        if (symbol < 0) continue;
+        let prefix = 1;
+        while (
+          prefix < REEL_COUNT &&
+          grid[prefix * VISIBLE_ROWS + (rows[prefix] ?? 0)] === symbol
+        )
+          prefix++;
+        const group = groupOf[symbol * 6 + prefix] ?? -1;
+        if (group >= 0) won.push(group);
+      }
+      if (won.length === 0) return;
+      const key = won.sort((a, b) => a - b).join();
+      const pattern = seen.get(key);
+      if (pattern) pattern.rounds++;
+      else seen.set(key, { groups: won, rounds: 1 });
+    });
+    return [...seen.values()].map(({ groups: won, rounds: count }) => ({
+      groups: won,
+      chance: count / rounds,
+    }));
+  };
+  const commonest = (wins: readonly RoundPattern[], most: number) =>
+    [...wins].sort((a, b) => b.chance - a.chance).slice(0, most);
+
+  const stops = countedStops(model);
+  const wins = winsOf((visit) => {
+    if (stops !== null) visitStops(model, stops, visit);
+    else visitSpins(model, DEFAULT_SAMPLE_SPINS, seed, visit);
+  });
+  const hitRate = wins.reduce((sum, { chance }) => sum + chance, 0);
+  if (stops !== null) return { patterns: wins, hitRate };
+
+  // A sample misses the rare wins, so play each award in place and fit to the
+  // way it mostly wins: on many paylines, five of a kind never wins alone.
+  const patterns = commonest(wins, MAX_SAMPLED_PATTERNS);
+  const known = new Set(patterns.map(({ groups: won }) => won.join()));
+  const rare = groups.flatMap(({ coeff, cells: tied }, group) => {
+    if (coeff <= 0 || known.has(String(group))) return [];
+    const ways = winsOf((visit) => {
+      for (const { symbolId, count } of tied)
+        visitRuns(
+          model,
+          model.symbolIndex.get(symbolId) ?? -1,
+          count,
+          seed,
+          visit,
+        );
+    }).filter(({ groups: won }) => won.includes(group));
+    if (ways.some(({ groups: won }) => won.length === 1))
+      return [{ groups: [group], chance: coeff }];
+    return commonest(
+      ways.filter(({ groups: won }) => !known.has(won.join())),
+      1,
+    ).map(({ groups: won, chance }) => ({
+      groups: won,
+      // The more lines a round has the award on, the more often runs find it.
+      chance: (coeff * chance) / won.filter((each) => each === group).length,
+    }));
+  });
+  return { patterns: [...patterns, ...rare], hitRate };
+}
+
 function synthesizePaytable(
   draftAfterReels: LinesDraft,
   target: TargetMetrics,
@@ -2047,67 +2471,111 @@ function synthesizePaytable(
   seed: number,
   preservedConstraints: string[],
   warnings: string[],
-): LinesDraft {
+  { keepSymbolOrder = false, randomStarts = 0 } = {},
+): PaytableSynthesis | null {
   const targetRtp = target.rtp;
-  if (targetRtp === null || targetRtp <= 0) return draftAfterReels;
+  if (targetRtp === null || targetRtp <= 0) return null;
 
   const cells = buildAwardCells(draftAfterReels, preservedConstraints);
-  if (cells.length === 0) return draftAfterReels;
+  if (cells.length === 0) return null;
 
   const coeffs = computeAwardRtpCoefficients(draftAfterReels, cells);
   const { groups, edges, topoOrder, cellToGroup } =
-    buildPaytableConstraintGraph(draftAfterReels, cells, coeffs, warnings);
+    buildPaytableConstraintGraph(
+      draftAfterReels,
+      cells,
+      coeffs,
+      warnings,
+      keepSymbolOrder,
+    );
 
   if (groups.every((g) => g.locked)) {
     warnings.push(
       "All paytable awards are locked or fully constrained; paytable multipliers were left unchanged.",
     );
-    return draftAfterReels;
   }
 
-  const steepnessGrid = [0.15, 0.45, 0.85, 1.35, 2.0, 2.8, 3.8];
   const nominalSteepness = 0.25 + 3.1 * volatilityIndex;
-  const candidatesToTry = [nominalSteepness, ...steepnessGrid];
+  const { patterns, hitRate } = playRounds(
+    draftAfterReels,
+    cells,
+    groups,
+    cellToGroup,
+    seed,
+  );
+  const goal: AwardGoal = {
+    groups,
+    edges,
+    rows: edges.filter(([low, high]) =>
+      groups[low]?.cells.some(({ symbolId }) =>
+        groups[high]?.cells.some((cell) => cell.symbolId === symbolId),
+      ),
+    ),
+    patterns,
+    planned: plannedPayouts(draftAfterReels),
+    clip: payoutClip(draftAfterReels),
+    rtp: targetRtp,
+    sigma: target.sigma,
+  };
 
-  let bestDraft = draftAfterReels;
-  let bestScore = Infinity;
-
-  for (const steepness of candidatesToTry) {
-    const raw = buildRawShapeForSteepness(groups, cells, steepness);
-    const values = polishValuesTowardTargetRtp(
-      groups,
-      edges,
-      topoOrder,
-      raw,
-      targetRtp,
+  let best: AwardChoice | undefined;
+  const shapes = [nominalSteepness, MIDDLE_STEEPNESS];
+  // Less room makes a good start matter more.
+  if (keepSymbolOrder) shapes.push((nominalSteepness + MIDDLE_STEEPNESS) / 2);
+  for (const steepness of shapes) {
+    const choice = chooseAwards(
+      goal,
+      polishValuesTowardTargetRtp(
+        groups,
+        edges,
+        topoOrder,
+        buildRawShapeForSteepness(groups, cells, steepness),
+        targetRtp,
+      ),
     );
-    const candidate = applyPayGroupValues(
-      draftAfterReels,
-      cells,
-      cellToGroup,
-      values,
-    );
-    const metrics = evaluateCompiledModel(
-      compileLinesModel(candidate),
-      SEARCH_SAMPLE_SPINS,
-      seed,
-    );
-
-    const rtpError = Math.abs(metrics.rtp - targetRtp);
-    const sigmaError =
-      target.sigma !== null
-        ? Math.abs(metrics.sigma - target.sigma) / Math.max(1, target.sigma)
-        : Math.abs(steepness - nominalSteepness) * 0.15;
-
-    // Prioritize matching Target RTP closely, then matching target volatility σ.
-    const score = rtpError * 12 + sigmaError;
-    if (score + 1e-9 < bestScore) {
-      bestScore = score;
-      bestDraft = candidate;
-    }
+    // Without a volatility target, stay near the shape the profile suggests.
+    const score =
+      choice.score +
+      (target.sigma === null
+        ? Math.abs(steepness - nominalSteepness) * 0.15
+        : 0);
+    if (!best || score + 1e-9 < best.score) best = { ...choice, score };
   }
-
-  return bestDraft;
+  // For a mix those shapes can't pay, start from its own payouts instead, and
+  // then from the same moved up or down at random.
+  const random = createMulberry32(seed);
+  const planned = rarestFirst(goal);
+  for (let start = 0; start <= randomStarts && best?.missing.length; start++) {
+    const choice = chooseAwards(
+      goal,
+      start === 0
+        ? planned
+        : planned.map((value) =>
+            BigInt(Math.ceil(Number(value) * Math.exp(4 * random() - 2))),
+          ),
+    );
+    if (choice.score + 1e-9 < best.score) best = choice;
+  }
+  if (!best) return null;
+  const { values } = best;
+  const paytable = applyPayGroupValues(
+    draftAfterReels,
+    cells,
+    cellToGroup,
+    values,
+  );
+  // The fitted wins leave out rare ones, and take the longest match of a run to
+  // be the one that pays. The finished game says what it really pays.
+  const { missing } = unpaidPayouts(paytable, seed);
+  return {
+    draft: paytable,
+    missing,
+    rtp: linearRtpFromValues(groups, values),
+    score:
+      best.score +
+      (missing.length - best.missing.length) * missingWeight +
+      Math.abs(hitRate - target.hitRate) * HIT_RATE_WEIGHT,
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -2117,8 +2585,7 @@ function synthesizePaytable(
 /**
  * Validates that `candidate` introduces zero new paytable ordering, bound,
  * increment, disabled-membership, lock, or tie violations compared to
- * `baselineDraft`, respecting `freeSpins?.symbolId` tier-order exemption
- * (matching `awardSettings` in fit-settings.ts).
+ * `baselineDraft`, and no row the editor would newly ask to look at.
  */
 export function collectNewPaytableViolations(
   candidate: LinesDraft,
@@ -2146,7 +2613,6 @@ export function collectNewPaytableViolations(
   const tierMap = new Map(
     baselineDraft.symbols.map((s) => [s.id, tiers.indexOf(s.tier)]),
   );
-  const exemptScatterId = baselineDraft.freeSpins?.symbolId;
 
   const baseInfo = baselineDraft.awards.map((award) => {
     const key = payKey(award);
@@ -2218,14 +2684,8 @@ export function collectNewPaytableViolations(
         }
       }
 
-      // Cross-row tier order with freeSpins?.symbolId exemption.
-      if (
-        !sameRow &&
-        sameCol &&
-        a.symbolId !== exemptScatterId &&
-        b.symbolId !== exemptScatterId &&
-        a.tierIndex !== b.tierIndex
-      ) {
+      // Cross-row tier order.
+      if (!sameRow && sameCol && a.tierIndex !== b.tierIndex) {
         const [lo, hi] = a.tierIndex < b.tierIndex ? [a, b] : [b, a];
         if (lo.baseAmount <= hi.baseAmount && lo.candAmount > hi.candAmount) {
           violations.push(
@@ -2235,6 +2695,10 @@ export function collectNewPaytableViolations(
       }
     }
   }
+
+  const attention = payRowIssues(baselineDraft);
+  for (const [symbolId, { message }] of payRowIssues(candidate))
+    if (!attention.has(symbolId)) violations.push(message);
 
   return violations;
 }
@@ -2421,6 +2885,8 @@ export function synthesizeMatchingGame(
       reelDiffs: [],
       preservedConstraints,
       warnings,
+      unpaid: null,
+      missing: [],
       estimateKind: "base-lines-estimate",
     };
   }
@@ -2439,6 +2905,8 @@ export function synthesizeMatchingGame(
       reelDiffs: [],
       preservedConstraints,
       warnings,
+      unpaid: null,
+      missing: [],
       estimateKind: "base-lines-estimate",
     };
   }
@@ -2457,6 +2925,8 @@ export function synthesizeMatchingGame(
       reelDiffs: [],
       preservedConstraints,
       warnings,
+      unpaid: null,
+      missing: [],
       estimateKind: "base-lines-estimate",
     };
   }
@@ -2479,6 +2949,8 @@ export function synthesizeMatchingGame(
       reelDiffs: [],
       preservedConstraints,
       warnings,
+      unpaid: null,
+      missing: [],
       estimateKind: "base-lines-estimate",
     };
   }
@@ -2504,7 +2976,7 @@ export function synthesizeMatchingGame(
   // Safety-guarded synthesis pipeline: track the last known schema-valid candidate.
   let lastValidCandidate: LinesDraft = draft;
 
-  const afterReels = synthesizeReelsOrWeights(
+  const reels = synthesizeReelsOrWeights(
     draft,
     targetMetrics,
     volatilityIndex,
@@ -2512,33 +2984,89 @@ export function synthesizeMatchingGame(
     preservedConstraints,
     warnings,
   );
-  const reelValidationError = validateCandidateDraft(afterReels, draft);
+  const reelValidationError = validateCandidateDraft(reels.draft, draft);
   if (reelValidationError === null) {
-    lastValidCandidate = afterReels;
+    lastValidCandidate = reels.draft;
   } else {
     warnings.push(
       `Reel synthesis candidate was rejected by validation (${reelValidationError}); preserved original reels.`,
     );
   }
 
-  const afterPaytable = synthesizePaytable(
-    lastValidCandidate,
-    targetMetrics,
-    volatilityIndex,
-    seed,
-    preservedConstraints,
-    warnings,
-  );
-  const fullValidationError = validateCandidateDraft(afterPaytable, draft);
-  if (fullValidationError === null) {
-    lastValidCandidate = afterPaytable;
-  } else {
-    warnings.push(
-      `Paytable synthesis candidate was rejected by validation (${fullValidationError}); fell back to the last valid candidate.`,
+  const attempt = (
+    from: LinesDraft,
+    options: { keepSymbolOrder?: boolean; randomStarts?: number },
+    notes: string[] = [],
+    constraints: string[] = [],
+  ) => {
+    const made = synthesizePaytable(
+      from,
+      targetMetrics,
+      volatilityIndex,
+      seed,
+      constraints,
+      notes,
+      options,
     );
+    return (
+      made && { ...made, rejected: validateCandidateDraft(made.draft, draft) }
+    );
+  };
+  type Attempt = NonNullable<ReturnType<typeof attempt>>;
+  const matched = lastValidCandidate;
+  let paid = attempt(
+    matched,
+    { keepSymbolOrder: true },
+    warnings,
+    preservedConstraints,
+  );
+  const wanted = targetMetrics.rtp;
+  const settled = ({ missing, rtp, rejected }: Attempt) =>
+    rejected === null &&
+    missing.length === 0 &&
+    Math.abs(rtp - wanted) <= COARSE_RTP_ERROR;
+  const better = (a: Attempt, b: Attempt) =>
+    (a.rejected === null) === (b.rejected === null)
+      ? a.score + 1e-9 < b.score
+      : a.rejected === null;
+  if (paid && !settled(paid)) {
+    // Without the symbols' own order within a tier, awards have more room. And
+    // the reels it came with may pay what better matched ones can't.
+    const others = [matched, ...reels.alternatives(), draft];
+    const tries = others.map((from) => ({ from, randomStarts: 0 }));
+    if (
+      paid.missing.length > 0 &&
+      draft.awards.length * draft.lines.length <= MAX_TIGHT_GAME
+    )
+      tries.push(
+        ...others.map((from) => ({ from, randomStarts: RANDOM_STARTS })),
+        { from: draft, randomStarts: LAST_RANDOM_STARTS },
+      );
+    for (const { from, randomStarts } of tries) {
+      if (validateCandidateDraft(from, draft) !== null) continue;
+      const next = attempt(from, { randomStarts });
+      if (next && better(next, paid)) paid = next;
+      if (settled(paid)) break;
+    }
   }
+  if (paid?.rejected === null) lastValidCandidate = paid.draft;
+  else if (paid)
+    warnings.push(
+      `Paytable synthesis candidate was rejected by validation (${paid.rejected}); fell back to the last valid candidate.`,
+    );
 
   const candidate = lastValidCandidate;
+  const { missing, counted } = unpaidPayouts(candidate, seed);
+  // Features may pay what the base game can't, and a sample proves nothing.
+  const unpaid =
+    counted && missing.length > 0 && estimateKind === "exact-base-lines"
+      ? unpaidSentence(
+          missing,
+          unpaidCause(missing, buildAwardCells(candidate, [])),
+        )
+      : null;
+  if (unpaid !== null) warnings.push(unpaid);
+
   const afterMetrics =
     candidate === draft
       ? beforeMetrics
@@ -2566,6 +3094,8 @@ export function synthesizeMatchingGame(
     reelDiffs,
     preservedConstraints: [...new Set(preservedConstraints)],
     warnings,
+    unpaid,
+    missing,
     estimateKind,
   };
 }

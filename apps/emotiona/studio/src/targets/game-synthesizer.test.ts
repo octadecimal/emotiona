@@ -291,11 +291,9 @@ describe("game-synthesizer", () => {
     );
     expect(byKey.get("cherry:3")).toBe("10");
     expect(byKey.get("bell:3")).toBe("0.5");
-    expect(
-      proposal.warnings.some((w) =>
-        w.toLowerCase().includes("pre-existing paytable ordering violation"),
-      ),
-    ).toBe(true);
+    expect(proposal.warnings).toContain(
+      "The paytable's locks and limits keep some awards out of order. The rebalance put no others out of order.",
+    );
   });
 
   it("enforces lockedStops, reelConstraints, and symbol.weight policies without leaking synthetic locks or mutating symbols", () => {

@@ -20,7 +20,6 @@ import {
   multiplier,
   payRowIssues,
 } from "../model/paytable-model";
-import type { PaytableSettings } from "../model/paytable-model";
 import {
   cascadeTemple,
   prismClusters,
@@ -41,6 +40,7 @@ import {
 } from "../round-contract/composed";
 import type { FeasibilityReport } from "../runs/feasibility-client";
 import { synthesizeMatchingGame } from "../targets/game-synthesizer";
+import { payoutNames } from "../targets/unpaid-payouts";
 import type { GameDescription, Reply } from "./contract";
 import { describeGame } from "./describe-game";
 import {
@@ -207,80 +207,27 @@ function withFillers(reply: NewGameReply) {
   };
 }
 
-/** The largest payout the targets ask for, in base wager units. */
-function largestPayout({ ranges }: LinesDraft["targets"]) {
-  return ranges
-    .flatMap(({ exacts }) => exacts.map(({ payout }) => payout))
-    .reduce((most, next) => (next > most ? next : most), 0n);
-}
-
-/** Whether all paylines paying the top award reach the largest target. */
-function reaches({ awards, lines, targets }: LinesDraft) {
-  const top = Math.max(...awards.map((award) => Number(award.multiplier)));
-  return top * lines.length * Number(baseWager) >= largestPayout(targets);
-}
-
 /**
- * Starting awards, their step and the rules to keep while the synthesizer works.
- * The awards rise with the tier and the match count, with no two the same, so
- * the synthesizer keeps that order and ties nothing together. More paylines need
- * a finer step.
- *
- * The feasibility check refuses a target that no win can add up to:
- * - A target below the wager that is no multiple of a tenth needs an award that
- *   isn't one either. The smallest award is held at half a tenth for that.
- * - With `raised`, the top symbol's longest match pays enough for all paylines
- *   together to reach the largest target.
+ * Starting awards and their step. The awards rise with the tier and the match
+ * count, with no two the same, so the synthesizer keeps that order and ties
+ * nothing together. More paylines need a finer step.
  */
-function awardsFor(
-  symbols: readonly LinesSymbol[],
-  targets: LinesDraft["targets"],
-  lines: number,
-  raised: boolean,
-) {
-  const tenth = baseWager / 10n;
-  const between = targets.ranges.some(({ exacts }) =>
-    exacts.some(({ payout }) => payout < baseWager && payout % tenth !== 0n),
-  );
-  const step =
-    lines > 25 ? "0.01" : lines > 5 || between ? "0.05" : defaultIncrement;
+function awardsFor(symbols: readonly LinesSymbol[], lines: number) {
   const ranked = [...symbols].sort(
     (left, right) => tiers.indexOf(left.tier) - tiers.indexOf(right.tier),
   );
-  const top = ranked.at(-1)?.id ?? "";
-  // Rounded up to a whole wager, which every step divides.
-  const all = BigInt(lines) * baseWager;
-  const least = ((largestPayout(targets) + all - 1n) / all) * baseWager;
-  const awards = symbols.flatMap(({ id }) => {
-    const rank = ranked.findIndex((symbol) => symbol.id === id);
-    const first = between && rank === 0 ? tenth / 2n : tenth * BigInt(rank + 1);
-    return [1n, 4n, 16n].map((times, index) => {
-      const amount = first * times;
-      const short = raised && id === top && index === 2 && amount < least;
-      return {
+  return {
+    step: lines > 25 ? "0.01" : lines > 5 ? "0.05" : defaultIncrement,
+    awards: symbols.flatMap(({ id }) => {
+      const rank = ranked.findIndex((symbol) => symbol.id === id);
+      const first = (baseWager / 10n) * BigInt(rank + 1);
+      return [1n, 4n, 16n].map((times, index) => ({
         symbolId: id,
         count: index + 3,
-        multiplier: multiplier(short ? least : amount),
-      };
-    });
-  });
-  const rules: PaytableSettings["rules"] = [
-    ...(between
-      ? [{ symbolId: ranked[0]?.id ?? "", count: 3, policy: "Locked" as const }]
-      : []),
-    ...(raised
-      ? [
-          {
-            symbolId: top,
-            count: reels,
-            policy: "Bounded" as const,
-            min: multiplier(least),
-            max: multiplier(targets.cap),
-          },
-        ]
-      : []),
-  ];
-  return { awards, step, rules };
+        multiplier: multiplier(first * times),
+      }));
+    }),
+  };
 }
 
 /**
@@ -372,40 +319,24 @@ function triggerStacks({ freeSpins, holdSpin }: LinesDraft) {
 }
 
 /**
- * The draft with its feature symbols held where they are and its award rules
- * set, for the synthesizer to work round. `release` takes them off again. With
- * `keepTriggerAwards`, the feature symbols' awards stay as they start.
+ * The draft for the synthesizer to work on, with each trigger symbol's stops
+ * held. It matches the base game only, so the features are left out. With them
+ * in, it would let a trigger symbol pay less than a lesser tier.
  */
-function hold(
-  draft: LinesDraft,
-  increment: string,
-  rules: PaytableSettings["rules"],
-  keepTriggerAwards: boolean,
-) {
-  const triggers = triggerStacks(draft);
+function baseGame(featured: LinesDraft, increment: string): LinesDraft {
+  const draft = { ...featured };
+  delete draft.freeSpins;
+  delete draft.holdSpin;
+  const triggers = triggerStacks(featured);
   const strips = Array.from({ length: reels }, (_, reel) =>
     spread(draft.symbols, triggers, reel),
   );
   const lockedStops: ReelStop[] = strips.flatMap((strip, reel) =>
     strip.flatMap((id, stop) => (triggers.has(id) ? [{ reel, stop }] : [])),
   );
-  const held: LinesDraft = {
+  return {
     ...draft,
-    paytable: {
-      increment,
-      rules: keepTriggerAwards
-        ? [
-            ...rules.filter(({ symbolId }) => !triggers.has(symbolId)),
-            ...draft.awards
-              .filter(({ symbolId }) => triggers.has(symbolId))
-              .map(({ symbolId, count }) => ({
-                symbolId,
-                count,
-                policy: "Locked" as const,
-              })),
-          ]
-        : rules,
-    },
+    paytable: { increment, rules: [] },
     strips,
     ...(triggers.size > 0 && { lockedStops }),
     symbols: draft.symbols.map((symbol) =>
@@ -414,15 +345,6 @@ function hold(
         : symbol,
     ),
   };
-  const release = (candidate: LinesDraft): LinesDraft => {
-    const made = { ...candidate, symbols: draft.symbols };
-    delete made.lockedStops;
-    delete made.paytable;
-    return increment === defaultIncrement
-      ? made
-      : { ...made, paytable: { increment, rules: [] } };
-  };
-  return { held, release };
 }
 
 /** The chance that one spin of the base reels shows at least so many. */
@@ -585,14 +507,9 @@ async function build(
   const { symbols, added } = withFillers(reply);
   const targets = targetsFor(reply);
   const lines = paylines(reply.lines);
-  const synthesize = (raised: boolean, keepTriggerAwards: boolean) => {
-    const { awards, step, rules } = awardsFor(
-      symbols,
-      targets,
-      lines.length,
-      raised,
-    );
-    const plain: LinesDraft = {
+  const { awards, step } = awardsFor(symbols, lines.length);
+  const featured = withFeatures(
+    {
       targets,
       symbols,
       strips: Array.from({ length: reels }, (_, reel) =>
@@ -600,38 +517,35 @@ async function build(
       ),
       lines,
       awards,
-    };
-    const { held, release } = hold(
-      withFeatures(plain, reply),
-      step,
-      rules,
-      keepTriggerAwards,
-    );
-    const { candidate, warnings } = synthesizeMatchingGame(held);
-    return { draft: decodeLinesDraft(release(candidate)), warnings };
-  };
-  const ordered = ({ draft }: { draft: LinesDraft }) =>
-    payRowIssues(draft).size === 0;
-  // The top award is raised only for a game that could not reach its largest
-  // target, because it leaves less of the return for every other award.
-  let raised = false;
-  let made = synthesize(raised, false);
-  if (!reaches(made.draft)) {
-    const next = synthesize(true, false);
-    if (ordered(next)) [made, raised] = [next, true];
-  }
-  // A feature symbol seldom lands on a line, so the synthesizer can cut its
-  // awards below a lesser tier's. Then they are held as they start.
-  if (!ordered(made)) made = synthesize(raised, true);
-  if (!ordered(made))
+    },
+    reply,
+  );
+  const { candidate, missing, warnings } = synthesizeMatchingGame(
+    baseGame(featured, step),
+  );
+  const draft = decodeLinesDraft({
+    ...featured,
+    strips: candidate.strips,
+    awards: candidate.awards,
+    ...(step !== defaultIncrement && {
+      paytable: { increment: step, rules: [] },
+    }),
+  });
+  if (payRowIssues(draft).size > 0)
     throw new Refused(
       "Studio couldn't make a paytable that follows these symbols' tiers. Try fewer symbols or fewer paylines.",
     );
-  const { draft, warnings } = made;
   checkTriggers(draft);
   const { game } = describeGame(draft, null);
   checkReturn(game);
-  const report = await feasibility(draft, signal);
+  const { report, conflict, impossible } = await feasibility(draft, signal);
+  const unpaid = impossible.length > 0 ? impossible : missing;
+  if (unpaid.length > 0)
+    throw new Refused(
+      `Studio couldn't find awards for this game that pay ${payoutNames(unpaid)}, which its volatility plans. Try more symbols, a different number of paylines or another volatility.`,
+    );
+  if (conflict)
+    throw new Refused(`These targets can't be reached. ${conflict.text}`);
   return {
     kind: "draft",
     draft,
@@ -646,8 +560,7 @@ async function build(
             `Added ${added.join(" and ")}, so each feature has a symbol of its own and two are left to pay.`,
           ]
         : []),
-      // The figure notes say this in the chat's own words.
-      ...warnings.filter((text) => !text.startsWith("Base-lines estimate")),
+      ...warnings,
       ...(await applyPayoutWarnings(draft, signal)),
     ],
   };
