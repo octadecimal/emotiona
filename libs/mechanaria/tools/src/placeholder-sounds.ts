@@ -61,6 +61,15 @@ const sounds: readonly PlaceholderSound[] = [
     seconds: 0.08,
     notes: [{ pitch: 1319, from: 0, rings: 0.012, loud: 0.5 }],
   },
+  {
+    module: "button",
+    file: "button-click.wav",
+    seconds: 0.05,
+    notes: [
+      { pitch: 520, from: 0, rings: 0.01, loud: 0.5 },
+      { pitch: 1040, from: 0, rings: 0.005, loud: 0.2 },
+    ],
+  },
 ];
 
 const rate = 11025;

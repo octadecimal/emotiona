@@ -76,6 +76,11 @@
       "cache": false,
       "options": { "cwd": "apps/emotiona/studio" }
     },
+    "compare": {
+      "command": "node e2e/compare/run.ts",
+      "cache": false,
+      "options": { "cwd": "apps/emotiona/studio" }
+    },
     "e2e": {
       "command": "node e2e/run.ts",
       "cache": false,

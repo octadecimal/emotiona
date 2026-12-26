@@ -1,0 +1,30 @@
+/* Emotiona's colors. Its names are listed in color-names.ts. */
+[data-theme="emotiona"] {
+  --color-canvas: #0b0f16;
+  --color-chrome: #0e131b;
+  --color-card: #131923;
+  --color-input: #0c111a;
+  --color-raised: #1a2230;
+  --color-raised-hover: #232d3d;
+  --color-row-hover: #161d29;
+  --color-line: #252d39;
+  --color-line-strong: #364557;
+  --color-foreground: #f1f5fc;
+  --color-secondary: #bcc7d8;
+  --color-muted: #a5b6cc;
+  --color-locked: #7d8aa0;
+  --color-action: #68e5ca;
+  --color-action-ink: #092622;
+  --color-action-hover: #86ecd6;
+  --color-action-soft: #203b3d;
+  --color-warning: #ffc384;
+  --color-warning-soft: #382925;
+  --color-warning-line: #5a4030;
+  --color-danger: #ff8f9c;
+  --color-danger-soft: #3a2228;
+  --color-scrim: rgba(5, 8, 13, 0.62);
+  --color-shadow: rgba(4, 8, 14, 0.6);
+  --color-skeleton-sheen: #263143;
+  --color-tile-top: #1a2332;
+  --color-tile-bottom: #141b27;
+}

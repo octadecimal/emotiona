@@ -149,7 +149,8 @@ test("the stage finds what is under the pointer, at any window size", async ({
   const at = (x: number, y: number, element: string, scene = "first") =>
     page.evaluate(
       ([clientX, clientY, scene, element]) =>
-        window.stage.isAt({ scene, element }, { clientX, clientY }),
+        window.stage.frontAt([{ scene, element }], { clientX, clientY }) !==
+        undefined,
       [x, y, scene, element] as const,
     );
   expect(await at(1330, 758, "spin-button")).toBe(true);
@@ -168,6 +169,49 @@ test("the stage finds what is under the pointer, at any window size", async ({
     window.stage.running.call("takeOff", { scene: "second" }),
   );
   expect(await at(665, 454, "spin-button", "second")).toBe(false);
+});
+
+test("the stage finds the element in front, across scenes and within one", async ({
+  page,
+}) => {
+  const front = (...elements: readonly (readonly [string, string])[]) =>
+    page.evaluate(
+      (elements) =>
+        window.stage.frontAt(
+          elements.map(([scene, element]) => ({ scene, element })),
+          { clientX: 1330, clientY: 758 },
+        ),
+      elements,
+    );
+  const call = (trigger: string, scene: string, position?: number) =>
+    page.evaluate(
+      ([trigger, data]) => window.stage.running.call(trigger, data),
+      [
+        trigger,
+        { scene, ...(position !== undefined && { position }) },
+      ] as const,
+    );
+  const spins = [
+    ["second", "spin-button"],
+    ["first", "spin-button"],
+  ] as const;
+  expect(await front(...spins)).toEqual({
+    scene: "first",
+    element: "spin-button",
+  });
+  await call("reorder", "first", 1);
+  expect(await front(...spins)).toMatchObject({ scene: "second" });
+  await call("takeOff", "second");
+  expect(await front(...spins)).toMatchObject({ scene: "first" });
+  expect(await front(["first", "bet-minus"])).toBeUndefined();
+
+  // A group draws nothing itself, so what is in it is in front of it.
+  expect(
+    await front(["first", "table"], ["first", "hud"], ["first", "spin-button"]),
+  ).toMatchObject({ element: "spin-button" });
+  expect(await front(["first", "table"], ["first", "hud"])).toMatchObject({
+    element: "hud",
+  });
 });
 
 test("reels and the grid follow a reel area that is moved and scaled", async ({

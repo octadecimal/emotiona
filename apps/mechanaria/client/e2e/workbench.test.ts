@@ -54,7 +54,7 @@ test("every trigger of every system has a button, and a mistake is logged", asyn
     "hide",
     "Snap",
   ]);
-  await expect(page.getByRole("article")).toHaveCount(4);
+  await expect(page.getByRole("article")).toHaveCount(6);
   await stage.getByRole("button", { name: "bringOn" }).click();
   await expect(page.getByRole("log")).toContainText(
     'bringOn failed: The scene "pocket-table" is already on stage.',
@@ -107,7 +107,7 @@ test("a registered library shows up and runs, from its descriptor alone", async 
   await ready(page, libraries);
   const readout = cardOf(page, "Readout");
   await readout.getByRole("link", { name: "Run it" }).click();
-  await expect(page.getByRole("article")).toHaveCount(5);
+  await expect(page.getByRole("article")).toHaveCount(6);
   const changed = async (from: Buffer) =>
     (await compare(page, await picture(page), from, nothing)).largest;
   const rest = await picture(page);
@@ -213,7 +213,7 @@ test("a group runs with its own triggers, on an element for each module", async 
 }) => {
   await ready(page, libraries);
   await cardOf(page, "Both").getByRole("link", { name: "Run it" }).click();
-  await expect(page.getByRole("article")).toHaveCount(5);
+  await expect(page.getByRole("article")).toHaveCount(6);
   const both = cardOf(page, "Both");
   const form = both.getByRole("form", { name: "Start again" });
   const rootOf = (name: string) =>

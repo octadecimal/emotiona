@@ -1,0 +1,38 @@
+/* The shared styles, in order. A product imports this once, before its own
+   styles and beside its theme: a later rule of equal weight wins, so a part
+   never imports its own CSS. */
+@import "./tokens.css";
+@import "./text.css";
+
+/* Parts, in cascade order. Each part's line goes under its own name. */
+
+/* button */
+@import "./button/button.css";
+
+/* field */
+
+/* toggle */
+
+/* segmented */
+
+/* tabs */
+
+/* chip */
+
+/* panel */
+
+/* menu */
+
+/* dialog */
+
+/* status */
+
+/* empty-state */
+
+/* skeleton */
+
+/* error-state */
+
+/* field-error */
+
+/* toast */

@@ -55,6 +55,7 @@ function open({
       const [first] = stage.attached(stage.system.element(value));
       return first && "text" in first ? first.text : undefined;
     },
+    drawn: () => stage.attached(stage.system.element(value)),
     count: (amount: string) => void running.call("countTo", { amount }),
   };
 }
@@ -77,6 +78,18 @@ describe("at rest", () => {
     model.write("session.language", "de");
     model.write("session.currency", "EUR");
     expect(text()?.replaceAll(/\s/g, " ")).toBe("1.234,56 €");
+  });
+
+  it("looks like the value of a label, and leaves the sides free", () => {
+    expect(open().drawn()).toMatchObject([
+      {
+        look: {
+          size: 34,
+          color: "#ffffff",
+          within: { x: -88, y: -25, width: 176, height: 50 },
+        },
+      },
+    ]);
   });
 
   it("shows nothing for zero, and nothing before the session", () => {

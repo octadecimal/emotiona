@@ -159,7 +159,14 @@ const cases = {
     changes: { [studioSource]: edit }, runs: studio, checks: { workspace: 'emotiona-studio' }, parts: { web: 'emotiona-studio' }, rust: false,
   },
   'a package only Studio uses': {
-    changes: { 'pnpm-lock.yaml': updatePackage('react') }, runs: studio, checks: { workspace: 'emotiona-studio' }, rust: false,
+    changes: { 'pnpm-lock.yaml': updatePackage('react-joyride') }, runs: studio, checks: { workspace: 'emotiona-studio' }, rust: false,
+  },
+  'a package that Studio and the shared interface library use': {
+    changes: { 'pnpm-lock.yaml': updatePackage('react') },
+    runs: [...studio, 'other_projects'], checks: { workspace: 'emotiona-studio', other_projects: 'shared-ui' }, rust: false,
+  },
+  'the shared interface library': {
+    changes: { 'libs/shared/ui/src/button/button.tsx': edit }, runs: ['other_projects'], checks: { other_projects: 'shared-ui' },
   },
   'the consumer SDK': {
     changes: { [consumerSource]: edit }, runs: [...studio, 'other_projects'],
@@ -182,7 +189,7 @@ const cases = {
   },
   'the shared lint rule': {
     changes: { 'libs/shared/lint/src/product-boundaries.ts': edit }, runs: ['site', ...studio, 'other_projects'],
-    checks: { site: 'site', workspace: 'emotiona-studio', other_projects: 'emotiona-consumer,shared-lint' }, rust: false,
+    checks: { site: 'site', workspace: 'emotiona-studio', other_projects: 'emotiona-consumer,shared-lint,shared-ui' }, rust: false,
   },
   'a crate': {
     changes: { 'libs/emotiona/core/src/lib.rs': edit },
@@ -190,7 +197,7 @@ const cases = {
     parts: { 'rust-apps': 'emotiona-api', 'rust-libs': 'emotiona-core', web: 'emotiona-studio' },
   },
   'a Studio package with the runtime package list': {
-    changes: { 'pnpm-lock.yaml': updatePackage('react'), 'apps/emotiona/runtime-packages.json': edit },
+    changes: { 'pnpm-lock.yaml': updatePackage('react-joyride'), 'apps/emotiona/runtime-packages.json': edit },
     runs: [...studio, 'other_projects'],
     checks: { workspace: 'emotiona-studio', other_projects: 'emotiona-consumer' }, parts: { web: 'emotiona-studio' }, rust: false,
   },
@@ -251,7 +258,10 @@ const cases = {
     changes: { 'apps/site/src/index.ts': edit, [studioSource]: edit, 'deploy/ci/deploy.sh': edit }, runs: ['site', ...studio, 'deploy_checks'],
   },
   'Studio and release scripts': { changes: { [studioSource]: edit, 'scripts/release/build.sh': edit }, runs: rust, rust: false },
-  'a package every product uses': { changes: { 'pnpm-lock.yaml': updatePackage('typescript') }, runs: ['site', 'mechanaria', ...studio, 'other_projects'] },
+  'a package every product and the shared libraries use': {
+    changes: { 'pnpm-lock.yaml': updatePackage('typescript') },
+    runs: ['site', 'mechanaria', ...studio, 'other_projects'], checks: { other_projects: 'emotiona-consumer,shared-lint,shared-ui' },
+  },
 
   // A tag without a job of its own never leaves a project unchecked.
   'projects without a job of their own': {

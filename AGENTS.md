@@ -16,6 +16,7 @@ These rules apply to every product. Before changing a product, also read its ins
 | Emotiona | `apps/emotiona`, `deploy`, `scripts/release`, `scripts/chat` | [Studio, deployment and promotion](apps/emotiona/AGENTS.md) |
 | Emotiona | `libs/emotiona` and the Rust service in `apps/emotiona/api` | [Rust and math](libs/emotiona/AGENTS.md) |
 | Mechanaria | `apps/mechanaria`, `libs/mechanaria` | [Engine, modules and games](libs/mechanaria/AGENTS.md) |
+| Shared interface library | `libs/shared/ui` | [Parts and themes](libs/shared/ui/AGENTS.md) |
 | Slotbench landing page | `apps/site` | [Landing page](apps/site/AGENTS.md) |
 | Every product | `libs/shared/emotiona-consumer` | [Package reader](libs/shared/emotiona-consumer/README.md). It ships in Studio, so a change to it is an Emotiona version |
 | Every product | `libs/shared/lint` | The lint rule for product boundaries |

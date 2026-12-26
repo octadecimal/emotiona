@@ -29,6 +29,10 @@
     "count-up-tick": {
       "levels": [{ "file": "sounds/count-up-tick.wav" }],
       "seconds": 0.08
+    },
+    "button-click": {
+      "levels": [{ "file": "sounds/button-click.wav" }],
+      "seconds": 0.05
     }
   }
 }

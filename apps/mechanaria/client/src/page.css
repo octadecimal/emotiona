@@ -13,6 +13,33 @@ canvas {
   display: block;
   width: 100%;
   height: 100%;
+  /* A second tap is a second press, and not a zoom. */
+  touch-action: manipulation;
+  user-select: none;
+}
+/* The buttons for the keyboard and for screen readers. One shows while it has the focus. */
+.page-buttons button {
+  position: absolute;
+  top: 0.5rem;
+  left: 0.5rem;
+  padding: 0.5rem 1rem;
+  border: 0;
+  border-radius: 6px;
+  background: #245b52;
+  color: #fff;
+  font: inherit;
+  outline: 2px solid #f0cf8a;
+}
+.page-buttons button[aria-disabled="true"] {
+  background: #3a4a48;
+}
+.page-buttons button:not(:focus) {
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  outline: 0;
+  clip-path: inset(50%);
 }
 progress {
   position: absolute;
@@ -69,6 +96,7 @@ progress {
 .workbench p {
   margin: 0 0 0.5rem;
   color: #a5b8b5;
+  overflow-wrap: anywhere;
 }
 .workbench [role="log"] {
   font:
