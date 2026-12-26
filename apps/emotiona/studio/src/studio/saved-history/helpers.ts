@@ -44,6 +44,9 @@ export function revisionPreference(owner: string, game: string) {
 }
 
 export function clearSavedDraftStorage(owner: string, gameId: string) {
+  void import("../../chat/panel/conversation-storage").then(
+    ({ deleteConversation }) => deleteConversation(owner, gameId),
+  );
   const previewKey = `emotiona:studio-preview:${owner}`;
   try {
     localStorage.removeItem(revisionPreference(owner, gameId));

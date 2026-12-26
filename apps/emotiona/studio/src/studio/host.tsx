@@ -9,6 +9,7 @@ import {
 } from "react";
 import type { ComponentProps, ComponentType, ReactNode } from "react";
 import { Brand } from "../brand";
+import { browserStorage } from "../chat/panel/browser-storage";
 import { GameOpenerContext } from "../chat/panel/open-game";
 import type { GameOpener } from "../chat/panel/open-game";
 import { clearMemoryGenerationState } from "../runs/live-state";
@@ -202,32 +203,10 @@ function openDraft<Draft>(
   };
 }
 
-function preference(key: string): string | null {
-  try {
-    return sessionStorage.getItem(key);
-  } catch {
-    return null;
-  }
-}
-
-function remember(key: string, value: string | null) {
-  try {
-    if (value === null) sessionStorage.removeItem(key);
-    else sessionStorage.setItem(key, value);
-  } catch {
-    // Blocked browser storage leaves the preview usable in the current page.
-  }
-}
-
-function savedPosition(key: string, value?: string | null) {
-  try {
-    if (value === null) localStorage.removeItem(key);
-    else if (value !== undefined) localStorage.setItem(key, value);
-    return localStorage.getItem(key);
-  } catch {
-    return null;
-  }
-}
+const preference = (key: string) => browserStorage(key, undefined, true);
+const remember = (key: string, value: string | null) =>
+  browserStorage(key, value, true);
+const savedPosition = browserStorage;
 
 function focusedElement(): HTMLElement | null {
   return document.activeElement instanceof HTMLElement
@@ -295,6 +274,12 @@ export function StudioHost<Draft>({
   const [ownPaths] = useState(() => ["/", entryPath, directPath]);
   const sourceKey = `${key}:source`;
   const nameKey = `${key}:name`;
+  const conversationKey = `${key}:conversation`;
+  useEffect(() => {
+    void import("../chat/panel/conversation-storage").then(
+      ({ pruneConversations }) => pruneConversations(viewer),
+    );
+  }, [viewer]);
   const available = availableStages(registry);
   const canEnter = available.length > 0 && registry.sources.length > 0;
   const stageKey = (source: StudioSource) => `${key}:stage:${source.id}`;
@@ -328,7 +313,8 @@ export function StudioHost<Draft>({
     try {
       const next = openDraft(registry, source, requested);
       showSection(registry, next.draft, requested, entry.section);
-      return next;
+      const id = preference(conversationKey);
+      return id ? { ...next, id } : next;
     } catch {
       // A retired or invalid starter cannot resume.
       return null;
@@ -1037,13 +1023,16 @@ export function StudioHost<Draft>({
     if (!requested) return;
     choose();
     try {
-      const next = openDraft(registry, source, requested, unsaved);
+      const fresh = openDraft(registry, source, requested, unsaved);
+      const rememberedId = reopen ? preference(conversationKey) : null;
+      const next = rememberedId ? { ...fresh, id: rememberedId } : fresh;
       replaceTrigger.current = trigger;
       replaceDraft(() => {
         onOpened?.();
         focusOpened.current = view.current.surface === "draft";
         remember(sourceKey, source.id);
         remember(nameKey, source.name);
+        remember(conversationKey, next.id);
         writeRoute(routeOf(next, requested), "pushState", directPath);
         setSourceError("");
         setArchivedLink(null);
@@ -1058,6 +1047,9 @@ export function StudioHost<Draft>({
   /** The chat opens a starter, or a game it described, which only it holds. */
   const gameOpener: GameOpener = {
     starters: registry.sources,
+    ...(opened && {
+      conversation: { owner: viewer, draft: opened.id, game: savedId },
+    }),
     open: (source, trigger, onOpened) =>
       start(source, trigger, {
         unsaved: !registry.sources.includes(source),

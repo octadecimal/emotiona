@@ -4,6 +4,7 @@ import "../stage-kit/mode-inheritance-bar.css";
 import "../editor/paytable.css";
 import {
   Activity,
+  use,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -72,6 +73,7 @@ import {
   useWindowMatches,
   PIN_QUERY,
 } from "../chat/panel/surface";
+import { GameOpenerContext } from "../chat/panel/open-game";
 import { ChatSlot } from "./shell/ask-studio";
 import { PreviewSlot } from "./shell/preview-slot";
 import type { PreviewPlace } from "./shell/preview-strip";
@@ -369,6 +371,17 @@ export function StudioShell<Draft>({
 
   // The chat is offered to a signed-in account, outside the live tour's sandbox.
   const [chat] = useState(createChatSurface);
+  const conversationScope = use(GameOpenerContext)?.conversation ?? null;
+  useLayoutEffect(() => {
+    const before = chat.conversationScope.get();
+    chat.conversationScope.set(conversationScope);
+    // A first save also moves the conversation of a reopened draft whose chat
+    // hasn't been opened yet, so no session is there to do it.
+    if (before && !before.game && conversationScope?.game && !chat.session)
+      void import("../chat/panel/conversation-store").then(
+        ({ loadConversation }) => loadConversation(conversationScope),
+      );
+  }, [chat, conversationScope]);
   const [chatEligible] = useState(
     () =>
       account !== undefined &&

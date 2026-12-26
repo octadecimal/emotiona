@@ -330,12 +330,12 @@ function NoteNotes({
 }: CardProps & { note: NoteEntry }) {
   return (
     <>
-      {note.natural !== null && (
+      {note.point && note.natural !== null && (
         <FollowUps
           session={session}
           actions={actions}
           natural={note.natural}
-          point={note}
+          point={note.point}
         />
       )}
       <p className="studio-chat-note">{note.lock}</p>
@@ -358,7 +358,7 @@ function NoteCard({ session, note, actions }: CardProps & { note: NoteEntry }) {
         <Unmeasured actions={actions} />
       )}
       <div className="studio-chat-actions">
-        <UndoControl session={session} note={note} />
+        {note.point && <UndoControl session={session} note={note.point} />}
         {actions.showAward && (
           <button
             type="button"
@@ -400,7 +400,7 @@ function CompactNote({
         <Unmeasured actions={actions} />
       )}
       <div className="studio-chat-actions">
-        <UndoControl session={session} note={note} />
+        {note.point && <UndoControl session={session} note={note.point} />}
       </div>
       <NoteNotes session={session} note={note} actions={actions} />
     </>

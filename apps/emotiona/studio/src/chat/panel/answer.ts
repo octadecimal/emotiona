@@ -338,14 +338,23 @@ export function answerQuestion(
   { say, table: wanted }: Extract<Reply, { readonly kind: "answer" }>,
   subject: Subject,
   changedSince: boolean,
+  message = "",
 ): Answer {
   const { game, before, text } = reader(subject);
   const asked = say.flatMap((segment) =>
     segment.kind === "figure" ? [segment] : [],
   );
   const first = asked.find(({ when }) => when === "now")?.figure;
+  const speaksOfRtp = /\b(?:rtp|payback|return to (?:the )?player)\b/iu;
+  const implicitRtp =
+    first === undefined &&
+    (speaksOfRtp.test(message) ||
+      say.some(
+        (segment) =>
+          segment.kind === "words" && speaksOfRtp.test(segment.words),
+      ));
   const lead: FigureName | undefined = wanted
-    ? first === "rtp"
+    ? first === "rtp" || implicitRtp
       ? "rtp"
       : "hit-rate"
     : first;

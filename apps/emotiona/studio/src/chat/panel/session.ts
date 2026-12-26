@@ -42,8 +42,13 @@ import { postChat } from "./client";
 import * as copy from "./copy";
 import type { Failure } from "./failure";
 import { newGameName, newGameSummary, replacedLines } from "./new-game-view";
-import { describeProposal, proposalName, rtpTarget } from "./proposal-view";
-import type { ProposalDetails } from "./proposal-view";
+import {
+  describeProposal,
+  proposalDisplay,
+  proposalName,
+  rtpTarget,
+} from "./proposal-view";
+import type { ProposalDetails, ProposalDisplay } from "./proposal-view";
 
 /** A little over the service's 75 seconds, in case no answer ever comes. */
 const giveUpAfter = 80_000;
@@ -73,7 +78,8 @@ export interface UndoPoint {
   readonly replaced: boolean;
 }
 
-export interface NoteEntry extends UndoPoint {
+export interface NoteEntry {
+  readonly point?: UndoPoint;
   readonly kind: "note";
   readonly id: number;
   readonly title: string;
@@ -86,7 +92,7 @@ export interface NoteEntry extends UndoPoint {
   readonly natural: number | null;
   readonly lock: string;
   /** The first award, for Show in paytable. */
-  readonly cell: AwardChange;
+  readonly cell: Pick<AwardChange, "symbolId" | "count" | "modeId">;
   readonly summary: string;
 }
 
@@ -116,12 +122,17 @@ export type NewGameEntry = {
   readonly name: string;
   readonly summary: string;
 } & (
-  | { readonly status: "waiting"; readonly game: BuiltGame }
+  | {
+      readonly status: "waiting";
+      readonly game: BuiltGame;
+      readonly recipe?: NewGameReply;
+    }
   | { readonly status: "created" | "replaced" | "discarded" }
 );
 
 /** The open game was replaced by a described one, as one undo step. */
-export interface ReplacedEntry extends UndoPoint {
+export interface ReplacedEntry {
+  readonly point?: UndoPoint;
   readonly kind: "replaced";
   readonly id: number;
   /** The open game's name, which stays. */
@@ -166,6 +177,7 @@ export interface ChoiceEntry {
   readonly symbolIds: ReadonlyMap<string, string>;
   /** The fingerprint of the draft they were offered for. */
   readonly base: string;
+  readonly restored?: true;
   readonly picked: number | "none" | null;
   readonly summary: string;
 }
@@ -191,6 +203,31 @@ export interface UserEntry {
   readonly told?: string;
 }
 
+/** A waiting card whose executable contents must be built again in Studio. */
+export interface SavedCard {
+  readonly kind: "saved-card";
+  readonly id: number;
+  readonly title: string;
+  readonly base?: string;
+  readonly display?: ProposalDisplay;
+  readonly reply: Extract<Reply, { kind: "goals" | "choice" | "new-game" }>;
+  readonly refs: readonly (readonly [string, string])[];
+  readonly reasons: readonly string[];
+  readonly summary: string;
+  readonly rebuilding?: boolean;
+}
+
+export interface PastProposal {
+  readonly kind: "past-proposal";
+  readonly id: number;
+  readonly title: string;
+  readonly what: string;
+  readonly status: Exclude<ProposalEntry["status"], "waiting">;
+  readonly figures: readonly Figure[];
+  readonly estimate: boolean;
+  readonly summary: string;
+}
+
 export type Entry = (
   | UserEntry
   | NoteEntry
@@ -201,6 +238,8 @@ export type Entry = (
   | AnswerEntry
   | ChoiceEntry
   | HandoffEntry
+  | SavedCard
+  | PastProposal
 ) & {
   /** What the source says it charged for this reply, in US dollars. */
   readonly cost?: number;
@@ -298,6 +337,26 @@ const wordsOf = (reply: Exclude<Reply, { readonly kind: "edit" }>) =>
     .map((segment) => (segment.kind === "words" ? segment.words : "…"))
     .join(" ");
 
+function buildChoices(
+  options: readonly { readonly edits: readonly AwardEdit[] }[],
+  value: LinesDraft,
+  symbolIds: ReadonlyMap<string, string>,
+) {
+  const found = new Map<string, readonly AwardEdit[]>();
+  for (const { edits } of options) {
+    const { kind } = checkChoice({
+      edits,
+      draft: value,
+      symbolIds,
+      pendingEdit: false,
+      changed: false,
+    });
+    const label = choiceLabel(edits, value, symbolIds);
+    if (label !== null && (kind === "apply" || kind === "proposal"))
+      found.set(label, edits);
+  }
+  return [...found].map(([label, edits]) => ({ label, edits }));
+}
 /** Whether the game is no longer the one the choices were offered for. */
 export const choiceStale = (card: ChoiceEntry, draft: LinesDraft) =>
   draftFingerprint(draft) !== card.base;
@@ -312,7 +371,13 @@ export function createChatSession(
 ) {
   const entries = signal<readonly Entry[]>([]);
   const busy = signal<Waiting | null>(null);
+  const changes = signal(0);
+  function publish(next: readonly Entry[], durable = true) {
+    entries.set(next);
+    if (durable) changes.set(changes.get() + 1);
+  }
   let nextId = 1;
+  let priorCost = 0;
   let running: Running | undefined;
 
   const preview = previewOf(draft);
@@ -329,15 +394,19 @@ export function createChatSession(
       revision.id > point.applied.id &&
       position <= point.index;
     const mark = (entry: Entry): Entry => {
-      if ((entry.kind === "note" || entry.kind === "replaced") && gone(entry))
-        return { ...entry, replaced: true };
+      if (
+        (entry.kind === "note" || entry.kind === "replaced") &&
+        entry.point &&
+        gone(entry.point)
+      )
+        return { ...entry, point: { ...entry.point, replaced: true } };
       if (entry.kind === "proposal" && entry.applied && gone(entry.applied))
         return { ...entry, applied: { ...entry.applied, replaced: true } };
       return entry;
     };
     const next = entries.get().map(mark);
     if (next.some((entry, index) => entry !== entries.get()[index]))
-      entries.set(next);
+      publish(next);
   });
 
   // A preview of a proposal the game has moved past shows nothing until it is
@@ -348,9 +417,12 @@ export function createChatSession(
     if (shown) show(shown.id);
   });
 
-  const add = (entry: Entry) => entries.set([...entries.get(), entry]);
-  const swap = (id: number, entry: Entry) =>
-    entries.set(entries.get().map((item) => (item.id === id ? entry : item)));
+  const add = (entry: Entry) => publish([...entries.get(), entry]);
+  const swap = (id: number, entry: Entry, durable = true) =>
+    publish(
+      entries.get().map((item) => (item.id === id ? entry : item)),
+      durable,
+    );
   const info = (
     text: string,
     more: Omit<InfoEntry, "kind" | "id" | "text"> = {},
@@ -489,7 +561,7 @@ export function createChatSession(
       }),
       estimate: natural?.estimate ?? false,
       natural: off ? natural.rtp * 100 : null,
-      ...point,
+      point,
     });
   }
 
@@ -512,6 +584,7 @@ export function createChatSession(
       name: newGameName(outcome),
       status: "waiting",
       game: outcome,
+      recipe: { ...reply, say: [] },
       summary: `${copy.notCreated} ${newGameSummary(reply)}`,
     };
   }
@@ -613,7 +686,7 @@ export function createChatSession(
         rowsOf(applied.value, plan.changes).map(({ name }) => name),
       ),
       cell,
-      ...point,
+      point,
       summary: editsSummary("Changed", edits),
     };
   }
@@ -650,7 +723,7 @@ export function createChatSession(
         entry.kind === "proposal"
           ? [entry.title, entry.applied]
           : entry.kind === "replaced"
-            ? [copy.replacedGame, entry]
+            ? [copy.replacedGame, entry.point]
             : [];
       if (!title || !point) continue;
       const state = undoState(point, revision, position);
@@ -666,22 +739,9 @@ export function createChatSession(
     subject: Subject,
   ): Entry {
     const { draft: value, symbolIds } = subject;
-    const found = new Map<string, readonly AwardEdit[]>();
-    for (const { edits } of reply.choices) {
-      const { kind } = checkChoice({
-        edits,
-        draft: value,
-        symbolIds,
-        pendingEdit: false,
-        changed: false,
-      });
-      const label = choiceLabel(edits, value, symbolIds);
-      if (label !== null && (kind === "apply" || kind === "proposal"))
-        found.set(label, edits);
-    }
-    if (found.size === 0)
+    const choices = buildChoices(reply.choices, value, symbolIds);
+    if (choices.length === 0)
       return info(copy.noChoice, { summary: copy.noChoice });
-    const choices = [...found].map(([label, edits]) => ({ label, edits }));
     return {
       kind: "choice",
       id: nextId++,
@@ -698,6 +758,7 @@ export function createChatSession(
   function respond(
     reply: Exclude<Reply, { readonly kind: "edit" | "goals" | "new-game" }>,
     subject: Subject,
+    message: string,
   ): Entry {
     const words = wordsOf(reply);
     switch (reply.kind) {
@@ -709,6 +770,7 @@ export function createChatSession(
             reply,
             subject,
             draft.revision.get().value !== subject.draft,
+            message,
           ),
           summary: words,
         };
@@ -804,11 +866,15 @@ export function createChatSession(
           Reply,
           { readonly kind: "edit" | "goals" | "new-game" }
         >;
-        return respond(reply, {
-          draft: sent,
-          symbolIds: built.symbolIds,
-          earlier,
-        });
+        return respond(
+          reply,
+          {
+            draft: sent,
+            symbolIds: built.symbolIds,
+            earlier,
+          },
+          message,
+        );
       }
       const outcome = checkEdit({
         message,
@@ -851,12 +917,12 @@ export function createChatSession(
     try {
       const entry = await answer(abort);
       if (entry && !abort.signal.aborted) add(charged(entry, abort));
-      else if (late)
+      else if (late && running === abort)
         add(
           charged(info(copy.failures["timed-out"], { again: message }), abort),
         );
     } catch {
-      add(info(copy.nothingChanged));
+      if (running === abort) add(info(copy.nothingChanged));
     } finally {
       clearTimeout(timer);
       if (running === abort) {
@@ -885,6 +951,19 @@ export function createChatSession(
     add(charged(info(text), turn));
   }
 
+  function decline(card: ChoiceEntry & Pick<Entry, "cost">) {
+    if (card.picked !== null || running) return;
+    publish([
+      ...entries
+        .get()
+        .map((entry): Entry =>
+          entry.id === card.id ? { ...card, picked: "none" } : entry,
+        ),
+      { kind: "user", id: nextId++, text: copy.declined },
+      info(copy.nothingChanged, { summary: copy.nothingChanged }),
+    ]);
+  }
+
   /**
    * Takes one of a card's choices, once, and only for the game it was offered
    * for. It then goes the way of a typed edit.
@@ -892,15 +971,7 @@ export function createChatSession(
   async function choose(id: number, pick: number | "none") {
     const card = entries.get().find((entry) => entry.id === id);
     if (card?.kind !== "choice" || card.picked !== null || running) return;
-    if (pick === "none") {
-      swap(id, { ...card, picked: pick });
-      await run(copy.declined, () =>
-        Promise.resolve(
-          info(copy.nothingChanged, { summary: copy.nothingChanged }),
-        ),
-      );
-      return;
-    }
+    if (pick === "none") return decline(card);
     const chosen = card.choices[pick];
     if (!chosen || choiceStale(card, draft.revision.get().value)) return;
     const { label, edits } = chosen;
@@ -940,9 +1011,91 @@ export function createChatSession(
     highlight.set(null);
   }
 
+  /** Rebuild a saved card. Loading never applies an edit. */
+  async function rebuild(id: number, automatic = false) {
+    const card = entries.get().find((entry) => entry.id === id);
+    if (!card) return;
+    const saved = recoveryRecipe(card);
+    if (!saved || saved.rebuilding) return;
+    const value = draft.revision.get().value;
+    const fingerprint = draftFingerprint(value);
+    const { reply } = saved;
+    const usesOpenGame = reply.kind !== "new-game";
+    if (automatic && usesOpenGame && saved.base !== fingerprint) return;
+    const symbolIds = new Map(saved.refs);
+    const { signal } = recalculating;
+    swap(id, { ...saved, rebuilding: true }, false);
+    let next: Entry | undefined;
+    if (reply.kind === "goals") {
+      next = await fromGoals(reply.goals, symbolIds, signal, {
+        summary: saved.summary,
+        reasons: [...saved.reasons],
+      });
+    } else if (reply.kind === "new-game") {
+      next = await describe(reply, signal);
+    } else {
+      const choices = buildChoices(reply.choices, value, symbolIds);
+      if (choices.length > 0) {
+        next = {
+          kind: "choice",
+          id,
+          title: saved.title,
+          choices,
+          symbolIds,
+          base: fingerprint,
+          picked: null,
+          restored: true,
+          summary: saved.summary,
+        };
+      }
+    }
+    if (
+      signal.aborted ||
+      !entries
+        .get()
+        .some(
+          (entry) =>
+            entry.id === id && entry.kind === "saved-card" && entry.rebuilding,
+        )
+    )
+      return;
+    if (
+      (usesOpenGame &&
+        draftFingerprint(draft.revision.get().value) !== fingerprint) ||
+      !next ||
+      next.kind === "info"
+    ) {
+      swap(id, card, false);
+      if (!automatic)
+        add(
+          next?.kind === "info"
+            ? next
+            : info("Studio could not recalculate this card."),
+        );
+      return;
+    }
+    swap(
+      id,
+      { ...next, id, ...(card.cost !== undefined && { cost: card.cost }) },
+      !automatic,
+    );
+  }
+
+  function acceptConversation(
+    incoming: readonly Entry[],
+    spentBefore = 0,
+    durable = true,
+  ) {
+    end();
+    priorCost = spentBefore;
+    nextId = incoming.reduce((max, { id }) => Math.max(max, id), 0) + 1;
+    publish(incoming, durable);
+  }
+
   return {
     draft,
     entries,
+    changes,
     busy,
     send,
     cancel() {
@@ -958,7 +1111,9 @@ export function createChatSession(
       add(info(text));
     },
     /** What the source says this conversation cost so far, in US dollars. */
-    spent: () => entries.get().reduce((sum, { cost = 0 }) => sum + cost, 0),
+    spent: () =>
+      entries.get().reduce((sum, { cost = 0 }) => sum + cost, priorCost),
+    spentBefore: () => priorCost,
     /** How long the next message is, all told. Null when it can't be sent. */
     characters(): number | null {
       const built = buildRequest({
@@ -972,9 +1127,12 @@ export function createChatSession(
     },
     /** The game closed: whatever is still on its way is ignored. */
     dispose: end,
+    acceptConversation,
+    rebuild,
     newChat() {
       end();
-      entries.set([]);
+      priorCost = 0;
+      publish([]);
     },
     apply,
     choose,
@@ -1008,6 +1166,34 @@ export function createChatSession(
       );
     },
     discard(id: number) {
+      const saved = entries.get().find((entry) => entry.id === id);
+      if (saved?.kind === "choice") return decline(saved);
+      if (saved?.kind === "saved-card") {
+        const next: Entry =
+          saved.reply.kind === "new-game"
+            ? {
+                kind: "new-game",
+                id,
+                name: saved.title,
+                status: "discarded",
+                summary: saved.summary,
+              }
+            : {
+                kind: "past-proposal",
+                id,
+                title: saved.title,
+                what: saved.title,
+                status: "discarded",
+                figures: [],
+                estimate: false,
+                summary: saved.summary,
+              };
+        swap(id, {
+          ...next,
+          ...(saved.cost !== undefined && { cost: saved.cost }),
+        });
+        return;
+      }
       const described = waitingGame(id);
       if (described) settleGame(described, "discarded");
       const card = waiting(id);
@@ -1020,3 +1206,64 @@ export function createChatSession(
 }
 
 export type ChatSession = ReturnType<typeof createChatSession>;
+
+/** Executable cards keep only the inputs Studio needs to compute them again. */
+export function recoveryRecipe(
+  entry: Entry,
+): (SavedCard & Pick<Entry, "cost">) | undefined {
+  const { id, cost } = entry;
+  const common = {
+    kind: "saved-card" as const,
+    id,
+    ...(cost !== undefined && { cost }),
+  };
+  if (entry.kind === "saved-card") return entry;
+  if (entry.kind === "choice" && entry.picked === null)
+    return {
+      ...common,
+      title: entry.title,
+      base: entry.base,
+      refs: [...entry.symbolIds],
+      reasons: [],
+      summary: entry.summary,
+      reply: {
+        kind: "choice",
+        say: [],
+        choices: entry.choices.map(({ edits }) => ({ edits })),
+      },
+    };
+  if (entry.kind === "new-game" && entry.status === "waiting" && entry.recipe)
+    return {
+      ...common,
+      title: entry.name,
+      refs: [],
+      reasons: [],
+      summary: entry.summary,
+      reply: entry.recipe,
+    };
+  if (entry.kind === "proposal" && entry.status === "waiting") {
+    const { base, symbolIds, goals, impliedRebalance } = entry.proposal;
+    return {
+      ...common,
+      title: entry.title,
+      base,
+      display: proposalDisplay(entry.proposal, entry.details),
+      refs: [...symbolIds],
+      reasons: entry.reasons,
+      summary: entry.summary,
+      reply: {
+        kind: "goals",
+        say: [],
+        goals: impliedRebalance ? goals.slice(0, -1) : goals,
+      },
+    };
+  }
+}
+
+/** Move a completed transcript to the session for the game created from Home. */
+export function handOverConversation(from: ChatSession, to: ChatSession) {
+  const entries = from.entries.get();
+  const spentBefore = from.spentBefore();
+  from.newChat();
+  to.acceptConversation(entries, spentBefore);
+}
