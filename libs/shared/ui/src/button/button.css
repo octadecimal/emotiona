@@ -17,10 +17,6 @@
   height: var(--control-height);
   white-space: nowrap;
 }
-.button-wrap {
-  height: auto;
-  white-space: normal;
-}
 .button:where(:not(.button-wrap)) svg {
   flex: none;
 }
@@ -73,6 +69,10 @@
 .button-small.button-icon {
   width: var(--control-height-small);
   padding: 0;
+}
+.button-wrap {
+  height: auto;
+  white-space: normal;
 }
 .button:is(:disabled, [aria-disabled="true"]) {
   opacity: 0.42;
