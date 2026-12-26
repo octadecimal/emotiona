@@ -32,7 +32,7 @@ it("describes an orchestration", async () => {
   show("orchestration", everything);
   expect(heading("Everything at once")).toBeVisible();
   expect(screen.getByText(/Runs on/).closest("p")).toHaveTextContent(
-    "Runs on round-started in Base game. 11 actions.",
+    "Runs on round started in Base game. 11 actions.",
   );
 });
 

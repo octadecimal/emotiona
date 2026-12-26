@@ -38,10 +38,10 @@ it("shows every kind of block, nested by branch, with what starts it", async () 
   expect(
     screen.getByRole("heading", { name: "Everything at once" }),
   ).toBeVisible();
-  for (const text of ["Base game", "before phase", "claims round-completed"]) {
+  for (const text of ["Base game", "before phase", "claims round completed"]) {
     expect(screen.getByText(text)).toBeVisible();
   }
-  expect(screen.getAllByText("on round-started")).toHaveLength(2);
+  expect(screen.getAllByText("on round started")).toHaveLength(2);
   for (const name of [
     "if shown.count > 0",
     "first of, the first to finish wins, the rest are cancelled",

@@ -75,7 +75,7 @@ it("says what starts each, its phase, claims, modes and group", async () => {
         "at": "frontend/orchestrations/everything",
         "blocks": 1,
         "claims": [
-          "round-completed",
+          "round completed",
         ],
         "count": 11,
         "modes": [
@@ -85,7 +85,7 @@ it("says what starts each, its phase, claims, modes and group", async () => {
         "overridden": false,
         "phase": "before",
         "start": {
-          "on": "round-started",
+          "on": "round started",
           "round": true,
         },
         "title": "Everything at once",
@@ -111,7 +111,7 @@ it("says what starts each, its phase, claims, modes and group", async () => {
         "nothing": true,
         "overridden": false,
         "start": {
-          "on": "round-completed",
+          "on": "round completed",
           "round": true,
         },
         "title": "Round completed",
@@ -125,7 +125,7 @@ it("says what starts each, its phase, claims, modes and group", async () => {
         "nothing": true,
         "overridden": false,
         "start": {
-          "on": "drawn",
+          "on": "stop drawn",
           "round": true,
         },
         "title": "Stops drawn",

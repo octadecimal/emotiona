@@ -16,6 +16,7 @@ import { formatMoney } from "mechanaria-engine-core/money";
 import { orchestrationOverrides } from "../controls/index.ts";
 import type { DocumentState, ModuleNode } from "../document/index.ts";
 import { nodeAt } from "../reading/index.ts";
+import { eventWords } from "../round/index.ts";
 import type { SampleRound } from "../rounds/index.ts";
 
 export type BlockKind = Block["block"];
@@ -186,7 +187,7 @@ export function readOrchestrations(
       title: orchestration.title,
       ...(on && { start: startOf(on, one) }),
       ...(phase !== "main" && { phase }),
-      claims: claimsOf(orchestration),
+      claims: claimsOf(orchestration).map((kind) => eventWords(kind).name),
       modes:
         on && "round" in on && math.events.some((kind) => kind === on.round)
           ? math.modes.map(modeName)
@@ -211,7 +212,7 @@ export function readOrchestrations(
     on: NonNullable<Orchestration["on"]>,
     { group }: Written,
   ): Start {
-    if ("round" in on) return { on: on.round, round: true };
+    if ("round" in on) return { on: eventWords(on.round).name, round: true };
     if ("target" in on) {
       return { on: `${on.target}.${on.event}`, round: false };
     }

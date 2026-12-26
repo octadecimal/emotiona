@@ -83,3 +83,24 @@ test("a block is selected by keyboard and a run block opens what it names", asyn
     }),
   ).toBeFocused();
 });
+
+test("the round opens what runs on a step, and the focus follows it", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const dock = page.getByRole("region", { name: "Dock" });
+  await dock
+    .getByRole("button", { name: /wins evaluated/ })
+    .first()
+    .click();
+  const runs = dock.getByRole("button", { name: "Mark the wins" });
+  await runs.focus();
+  await page.keyboard.press("Enter");
+  await expect(
+    dock.getByRole("tab", { name: "Orchestration" }),
+  ).toHaveAttribute("aria-selected", "true");
+  await expect(
+    dock.getByRole("heading", { name: "Mark the wins" }),
+  ).toBeFocused();
+  await expect(dock.getByText("on wins evaluated")).toHaveCount(2);
+});
