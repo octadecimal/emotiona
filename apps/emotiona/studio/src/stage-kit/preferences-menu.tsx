@@ -1,5 +1,5 @@
-import { SegmentedRadioGroup } from "./segmented";
-import type { SegmentOption } from "./segmented";
+import { Segmented as SegmentedRadioGroup } from "@slotbench/ui/segmented";
+import type { Choice as SegmentOption } from "@slotbench/ui/segmented";
 import * as Dialog from "@radix-ui/react-dialog";
 import * as Popover from "@radix-ui/react-popover";
 import { useCallback, useEffect, useId, useRef, useState } from "react";

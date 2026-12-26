@@ -1,4 +1,4 @@
-import { SegmentedRadioGroup } from "../stage-kit/segmented";
+import { Segmented as SegmentedRadioGroup } from "@slotbench/ui/segmented";
 import { useState, type CSSProperties } from "react";
 import { isActive } from "../round-contract/topology";
 import { signal, useStudioValue } from "../model/draft";
@@ -34,7 +34,7 @@ import {
 import { reelViewing, wrap } from "../model/reel-viewing";
 import type { EditorProps } from "../model/registry";
 import { emitTourEvent } from "../stage-kit/signals";
-import { showDraftEditToast } from "../stage-kit/toast";
+import { showDraftEditToast } from "../stage-kit/draft-edit-toast";
 import { SymbolGlyph } from "../stage-kit/symbol-glyph";
 
 type Draft = EditorProps<LinesDraft>["draft"];
@@ -549,17 +549,19 @@ export function Paylines({
               <SegmentedRadioGroup
                 className="studio-paylines-overlay"
                 ariaLabel="Path overlay"
-                tourTarget="paylines-overlay-controls"
+                data-tour="paylines-overlay-controls"
                 value={lens}
                 options={lenses.map((name) => ({
                   value: name,
                   label: name,
-                  tourTarget:
-                    name === "All"
-                      ? "paylines-overlay-toggle"
-                      : name === "Coverage"
-                        ? "paylines-coverage-toggle"
-                        : undefined,
+                  attributes: {
+                    "data-tour":
+                      name === "All"
+                        ? "paylines-overlay-toggle"
+                        : name === "Coverage"
+                          ? "paylines-coverage-toggle"
+                          : undefined,
+                  },
                 }))}
                 onChange={(name) => {
                   view.lens.set(name);

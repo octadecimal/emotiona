@@ -9,7 +9,7 @@ import { multiplier, percent } from "../model/live-mix-display";
 import { effectiveModeId, resolveModeDraft } from "../model/mode-overrides";
 import { payRowIssues } from "../model/paytable-model";
 import type { EditorProps } from "../model/registry";
-import { StatusRow } from "../stage-kit/status-row";
+import { StatusRow } from "@slotbench/ui/status";
 import { usePhoneLayout } from "../stage-kit/sticky-chrome";
 import { selectGameView } from "./select-game-view";
 import "../stage-kit/attention-row.css";

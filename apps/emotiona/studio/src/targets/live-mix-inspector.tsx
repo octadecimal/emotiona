@@ -1,4 +1,4 @@
-import { SegmentedRadioGroup } from "../stage-kit/segmented";
+import { Segmented as SegmentedRadioGroup } from "@slotbench/ui/segmented";
 import { useId, useRef, useState } from "react";
 import { signal, useStudioValue } from "../model/draft";
 import type { StudioDraft } from "../model/draft";

@@ -7,7 +7,7 @@ import {
   checkExactPayoutEvidence,
   feasibilityPlan,
 } from "../runs/feasibility-client";
-import { ConfirmDialog } from "../stage-kit/confirm-dialog";
+import { ConfirmDialog } from "../stage-kit/draft-confirm-dialog";
 
 const previewSeedBudget = 512;
 

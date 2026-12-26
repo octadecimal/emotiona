@@ -1,7 +1,7 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { useEffect, useState } from "react";
-import { ConfirmDialog } from "../../stage-kit/confirm-dialog";
-import { FieldError } from "../../stage-kit/field-error";
+import { ConfirmDialog } from "../../stage-kit/draft-confirm-dialog";
+import { FieldError } from "@slotbench/ui/field-error";
 import { useDismissable } from "../../stage-kit/dismissal";
 
 export function RenameDialog({

@@ -17,7 +17,7 @@ import { stageOrder, stages } from "../model/registry";
 import type { EditorProps, Stage, StudioRegistry } from "../model/registry";
 import { selectGameView } from "../editor/select-game-view";
 import { targetView } from "../model/live-mix-display";
-import { resetToasts } from "../stage-kit/toast";
+import { resetToasts } from "@slotbench/ui/toast";
 import { launchLiveTourFromTour, loadOnDemandCode } from "../tour/test-helpers";
 import { StudioHost } from "./host";
 import type { PreviewHistoryProps, PreviewPersistence } from "./host";

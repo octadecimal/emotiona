@@ -1,7 +1,7 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { useRef, useState } from "react";
 import type { StudioSource } from "../model/registry";
-import { FieldError } from "../stage-kit/field-error";
+import { FieldError } from "@slotbench/ui/field-error";
 import { startingPointCopy } from "./starting-point-copy";
 import "./saved-history.css";
 import "./new-game.css";

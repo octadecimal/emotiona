@@ -1,12 +1,12 @@
-import { SegmentedRadioGroup } from "../stage-kit/segmented";
+import { Segmented as SegmentedRadioGroup } from "@slotbench/ui/segmented";
 import { useEffect, useId, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import { StageInspector, useStageInspector } from "../stage-kit/inspector-slot";
 import { usePhoneLayout } from "../stage-kit/sticky-chrome";
 import { useStudioSavedGameId } from "../stage-kit/saved-game-id";
-import { FieldError } from "../stage-kit/field-error";
+import { FieldError } from "@slotbench/ui/field-error";
 import { AssetStorage } from "./theme-kit-inspector";
-import { showDraftEditToast } from "../stage-kit/toast";
+import { showDraftEditToast } from "../stage-kit/draft-edit-toast";
 import { AssetUpload } from "./asset-upload";
 import { useStudioSelector, useStudioValue } from "../model/draft";
 import type { StudioDraft } from "../model/draft";

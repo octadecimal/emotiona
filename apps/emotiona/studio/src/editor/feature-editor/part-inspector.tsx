@@ -1,4 +1,4 @@
-import { SegmentedRadioGroup } from "../../stage-kit/segmented";
+import { Segmented as SegmentedRadioGroup } from "@slotbench/ui/segmented";
 import { useMemo } from "react";
 import type { StepOn, TriggerTiming } from "../../round-contract/composed";
 import { canGridRemoveTriggerSymbol } from "../../round-contract/grid-effects";

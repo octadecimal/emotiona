@@ -58,7 +58,7 @@ import {
   dedupeOwnedGames,
 } from "./saved-history";
 import { shareDialog } from "./saved-history/share-on-demand";
-import { resetToasts } from "../stage-kit/toast";
+import { resetToasts } from "@slotbench/ui/toast";
 import { DraftHistorySlot, StudioShell } from "./shell";
 import { extractDraftAssetIds, themePresets } from "../model/theme-kit";
 

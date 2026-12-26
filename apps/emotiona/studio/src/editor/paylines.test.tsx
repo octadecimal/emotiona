@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createStudioDraft } from "../model/draft";
 import { decodeLinesDraft, resizeDraftDimensions } from "../model/lines-draft";
-import { resetToasts } from "../stage-kit/toast";
+import { resetToasts } from "@slotbench/ui/toast";
 import { phoneMediaQuery } from "../stage-kit/sticky-chrome";
 import { solarWays, prismClusters } from "../model/showcase-starters";
 import { orchardLines } from "../model/lines-starter";

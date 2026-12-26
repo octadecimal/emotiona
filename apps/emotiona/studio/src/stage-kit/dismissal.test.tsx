@@ -3,7 +3,7 @@ import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Activity, useState } from "react";
 import { expect, it, vi } from "vitest";
-import { ConfirmDialog } from "./confirm-dialog";
+import { ConfirmDialog } from "./draft-confirm-dialog";
 import { DraftLayers, DraftPopover, useDismissable } from "./dismissal";
 
 const closed = vi.fn();

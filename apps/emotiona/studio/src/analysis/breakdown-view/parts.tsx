@@ -12,11 +12,11 @@ import { isActive } from "../../round-contract/topology";
 import type { CSSProperties, ReactNode } from "react";
 import { approximate } from "../report";
 import { createContext, useContext, useState } from "react";
-import { ErrorState } from "../../stage-kit/error-state";
-import { EmptyState } from "../../stage-kit/empty-state";
+import { ErrorState } from "@slotbench/ui/error-state";
+import { EmptyState } from "@slotbench/ui/empty-state";
 import { StrokeIcon } from "../../stage-kit/icons";
-import { StatusIcon } from "../../stage-kit/status-row";
-import type { StatusValue } from "../../stage-kit/status-row";
+import { StatusIcon } from "@slotbench/ui/status";
+import type { StatusValue } from "@slotbench/ui/status";
 
 const RevealExact = createContext(false);
 

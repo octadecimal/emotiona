@@ -22,12 +22,12 @@ import { GenerationSelectionProvider } from "../runs/selection";
 import { useSyncMotionAttribute } from "../preferences";
 import type { TourController } from "../tour/controller";
 import { cancelAllTourEphemeralJobs } from "../runs/ephemeral-jobs";
-import { ConfirmDialog } from "../stage-kit/confirm-dialog";
+import { ConfirmDialog } from "../stage-kit/draft-confirm-dialog";
 import { ConnectionStrip } from "../stage-kit/connection-strip";
-import { ErrorState } from "../stage-kit/error-state";
+import { ErrorState } from "@slotbench/ui/error-state";
 import { TourHostContext } from "../stage-kit/signals";
 import type { TourHostContextValue, TourLaunchId } from "../stage-kit/signals";
-import { showToast, ToastHost } from "../stage-kit/toast";
+import { showToast, ToastHost } from "@slotbench/ui/toast";
 import {
   sectionChangeIsAutomatic,
   selectAutomatically,

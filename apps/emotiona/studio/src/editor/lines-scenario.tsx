@@ -1,4 +1,5 @@
-import { InspectorTabs, SegmentedPanel } from "../stage-kit/segmented";
+import { InspectorTabs } from "../stage-kit/inspector-tabs";
+import { TabPanel as SegmentedPanel } from "@slotbench/ui/tabs";
 import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import type { GridDimensions } from "../round-contract/composed";
 import { isActive } from "../round-contract/topology";

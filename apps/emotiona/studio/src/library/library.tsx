@@ -6,7 +6,7 @@ import type { LinesDraft } from "../model/lines-draft";
 import { orchardLines } from "../model/lines-starter";
 import { untilTurnEnds } from "../model/opening-turn";
 import { useClosed } from "../stage-kit/dismissal";
-import { showUnfinished } from "../stage-kit/toast";
+import { showUnfinished } from "@slotbench/ui/toast";
 import { encodeEditor, operationId } from "../games/revision-client";
 import { maxImportBytes, tableHeaders } from "./input";
 import {

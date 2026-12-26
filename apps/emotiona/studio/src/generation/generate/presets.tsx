@@ -1,4 +1,4 @@
-import { InspectorTabs } from "../../stage-kit/segmented";
+import { InspectorTabs } from "../../stage-kit/inspector-tabs";
 import { useEffect, useState } from "react";
 import type { BudgetLimits, ExtensionSource } from "../recovery";
 
@@ -132,12 +132,12 @@ export function GenerateInspectorTabs({
               )}
             </>
           ),
-          tourTarget: "generate-run-tab",
+          attributes: { "data-tour": "generate-run-tab" },
         },
         {
           value: "weights",
           label: "Weights",
-          tourTarget: "generate-weights-toggle",
+          attributes: { "data-tour": "generate-weights-toggle" },
         },
       ]}
     />

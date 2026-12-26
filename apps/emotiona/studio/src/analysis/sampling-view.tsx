@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAnalyzeViewActions } from "../model/analyze-actions";
 import type { StudioDraft } from "../model/draft";
 import type { StageAction, StageActions } from "../model/registry";
-import { Skeleton } from "../stage-kit/skeleton";
+import { Skeleton } from "@slotbench/ui/skeleton";
 import { ChevronDownIcon } from "../stage-kit/icons";
 import { usePhoneLayout } from "../stage-kit/sticky-chrome";
 import { useStageInspector } from "../stage-kit/inspector-slot";

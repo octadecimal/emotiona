@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { useId, useState } from "react";
-import { FieldError } from "../stage-kit/field-error";
+import { FieldError } from "@slotbench/ui/field-error";
 import {
   maxComposedCells,
   maxComposedReels,

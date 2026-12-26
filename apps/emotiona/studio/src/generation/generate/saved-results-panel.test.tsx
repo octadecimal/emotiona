@@ -3,7 +3,7 @@ import { Activity } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { HistoryRun } from "../../runs/history";
 import type { RunMatch } from "../../runs/draft-notice";
-import { resetToasts, ToastHost } from "../../stage-kit/toast";
+import { resetToasts, ToastHost } from "@slotbench/ui/toast";
 import { SavedResultsPanel } from "./saved-results-panel";
 
 const state = vi.hoisted(() => ({

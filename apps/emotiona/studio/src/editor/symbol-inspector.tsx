@@ -24,7 +24,7 @@ import { effectiveModeId, resolveModeDraft } from "../model/mode-overrides";
 import { payKey } from "../model/paytable-model";
 import { findOnReel, reelViewing } from "../model/reel-viewing";
 import type { EditorProps } from "../model/registry";
-import { StatusRow } from "../stage-kit/status-row";
+import { StatusRow } from "@slotbench/ui/status";
 import { SymbolGlyph } from "../stage-kit/symbol-glyph";
 import { selectGameView } from "./select-game-view";
 import { useSelectedSymbol } from "./symbols-library";

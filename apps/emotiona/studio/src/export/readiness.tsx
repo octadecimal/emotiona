@@ -6,11 +6,7 @@ import { maximumReturnLabels } from "../round-contract/maximum-return";
 import { payoutRange } from "../runs/report";
 import { StrokeIcon } from "../stage-kit/icons";
 import { emitTourEvent, useTourHost } from "../stage-kit/signals";
-import {
-  StatusIcon,
-  StatusRow,
-  type StatusValue,
-} from "../stage-kit/status-row";
+import { StatusIcon, StatusRow, type StatusValue } from "@slotbench/ui/status";
 import { usePhoneLayout } from "../stage-kit/sticky-chrome";
 import { percentage, type Readiness } from "./client";
 import type { ExportVerdict, RunChecks } from "./verdict";

@@ -5,13 +5,25 @@ import {
   render,
   screen,
 } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { ToastHost, dismissToast, showToast } from "./index.ts";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ToastHost, dismissToast, resetToasts, showToast } from "./index.ts";
 
 afterEach(() => {
   cleanup();
   dismissToast();
   vi.useRealTimers();
+});
+
+describe("resetToasts", () => {
+  beforeEach(() => {
+    showToast({ message: "Previous test", durationMs: 0 });
+  });
+  beforeEach(resetToasts);
+
+  it("clears the active toast when used directly as a test hook", () => {
+    render(<ToastHost />);
+    expect(screen.queryByText("Previous test")).toBeNull();
+  });
 });
 
 function advance(ms: number) {

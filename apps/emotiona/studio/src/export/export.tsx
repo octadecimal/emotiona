@@ -1,5 +1,6 @@
-import { InspectorTabs, SegmentedPanel } from "../stage-kit/segmented";
-import { Skeleton } from "../stage-kit/skeleton";
+import { InspectorTabs } from "../stage-kit/inspector-tabs";
+import { TabPanel as SegmentedPanel } from "@slotbench/ui/tabs";
+import { Skeleton } from "@slotbench/ui/skeleton";
 import {
   useCallback,
   useEffect,

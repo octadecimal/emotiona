@@ -1,4 +1,7 @@
-import { SegmentedPanel, SegmentedTabs } from "../stage-kit/segmented";
+import {
+  TabPanel as SegmentedPanel,
+  Tabs as SegmentedTabs,
+} from "@slotbench/ui/tabs";
 import { pluralizeSymbol } from "../model/symbol-label";
 import { useId, useEffect, useMemo, useRef, useState } from "react";
 import { classicWinRules } from "../round-contract/win-rules";
@@ -489,7 +492,7 @@ export function FeatureEditor({ draft }: { draft: StudioDraft<LinesDraft> }) {
             options={views.map((name) => ({
               value: name,
               label: name,
-              tourTarget: `features-${name.toLowerCase()}-tab`,
+              attributes: { "data-tour": `features-${name.toLowerCase()}-tab` },
             }))}
             onChange={switchView}
           />

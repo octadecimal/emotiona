@@ -4,7 +4,7 @@ import {
   useRef,
   useSyncExternalStore,
 } from "react";
-import { StatusIcon } from "./status-row";
+import { StatusIcon } from "@slotbench/ui/status";
 
 export interface ConnectionSnapshot {
   readonly lost: boolean;

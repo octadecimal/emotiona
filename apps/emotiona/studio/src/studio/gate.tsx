@@ -21,7 +21,7 @@ import {
   ConnectionStrip,
   useConnectionObserver,
 } from "../stage-kit/connection-strip";
-import { ErrorState } from "../stage-kit/error-state";
+import { ErrorState } from "@slotbench/ui/error-state";
 import { StudioHost } from "./host";
 import { linesStudioPath, linkedGame } from "./entry";
 import { LazyBoundary, ViewFailure, ViewLoading } from "./lazy-boundary";

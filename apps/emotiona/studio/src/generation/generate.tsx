@@ -1,5 +1,5 @@
 import { createPortal } from "react-dom";
-import { SegmentedPanel } from "../stage-kit/segmented";
+import { TabPanel as SegmentedPanel } from "@slotbench/ui/tabs";
 import { GenerateHeader } from "./actions";
 import {
   useCallback,

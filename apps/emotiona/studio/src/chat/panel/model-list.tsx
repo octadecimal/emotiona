@@ -3,7 +3,7 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import { useStudioValue } from "../../model/draft";
-import { SegmentedRadioGroup } from "../../stage-kit/segmented";
+import { Segmented as SegmentedRadioGroup } from "@slotbench/ui/segmented";
 import type { ChatAccount } from "./account";
 import * as copy from "./copy";
 import { moveFocus } from "./focus";

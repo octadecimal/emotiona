@@ -1,8 +1,8 @@
 import { Component, Suspense, lazy, useState } from "react";
 import type { ComponentType, ReactNode } from "react";
 import type { OnDemand } from "../model/registry";
-import { ErrorState } from "../stage-kit/error-state";
-import { Skeleton } from "../stage-kit/skeleton";
+import { ErrorState } from "@slotbench/ui/error-state";
+import { Skeleton } from "@slotbench/ui/skeleton";
 
 class ErrorBoundary extends Component<
   { readonly failure: ReactNode; readonly children: ReactNode },

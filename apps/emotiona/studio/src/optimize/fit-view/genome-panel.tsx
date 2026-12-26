@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import type { GeneticCandidateEdits } from "../../fit/fit-candidate";
 import type { GeneticScope } from "../../fit/fit-settings";
 import type { LinesDraft } from "../../model/lines-draft";
-import { SegmentedRadioGroup } from "../../stage-kit/segmented";
+import { Segmented as SegmentedRadioGroup } from "@slotbench/ui/segmented";
 import {
   buildGenomeTiles,
   formatGeneValue,
@@ -71,7 +71,9 @@ export function GenomePanel({
               value: "wt",
               label: model.weightLabel,
               ...(model.hasFeatureWeights && {
-                title: "Free Spins independent cell weights (FS Wt)",
+                attributes: {
+                  title: "Free Spins independent cell weights (FS Wt)",
+                },
               }),
             },
           ]}

@@ -1,4 +1,4 @@
-import { Skeleton } from "../../stage-kit/skeleton";
+import { Skeleton } from "@slotbench/ui/skeleton";
 import { readRecordedRound } from "../breakdown";
 import type { RecordedEvent } from "../breakdown";
 import type { SampleSelection } from "../sampling";

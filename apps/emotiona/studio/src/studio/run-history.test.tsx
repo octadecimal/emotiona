@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 import { orchardLines } from "../model/lines-starter";
 import { createDraftRuns, DraftRunsProvider } from "../runs/draft-runs";
-import { resetToasts, ToastHost } from "../stage-kit/toast";
+import { resetToasts, ToastHost } from "@slotbench/ui/toast";
 import { RunHistory } from "./run-history";
 
 const id = "a".repeat(32);
