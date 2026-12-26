@@ -36,17 +36,17 @@ web/...
 
 The `hygiene` job generates history at the full event SHA and summarizes the
 predicted or final version, or says "No new version" when the
-[version rule](#version-rule) leaves the change out. Docs-only pull requests and
-pushes to `main` skip the artifact upload and release verification jobs. A push
-to `main` that adds no version skips the release verification jobs. Other changes run
-exactly one of two mutually exclusive release verification jobs, each of which
-downloads the exact history artifact from `hygiene` in the same workflow run
-and validates the history against the checkout before building. On a
-release-only rerun that ID still identifies the original successful upload.
+[version rule](#version-rule) leaves the change out. It also decides which jobs the
+change needs, from `scripts/ci/route-table.mjs` and Nx. A push to `main` runs
+`release` when it gets a version, and no release job otherwise. A pull request runs at
+most one of the two release verification jobs, and none when it affects neither
+Emotiona's release nor its scripts. Each job downloads the exact history artifact from
+`hygiene` in the same workflow run and validates the history against the checkout before
+building. On a release-only rerun that ID still identifies the original successful upload.
 If it has expired, rerun the full workflow to regenerate it.
 
-- **`release`** (non-docs pushes to `main` that get a version, plus pull requests that touch
-  Rust, release scripts, CI workflows, or other non-Studio-only paths): builds
+- **`release`** (pushes to `main` that get a version, plus pull requests that affect the
+  API, the release scripts, CI or a path that nothing covers): builds
   both `emotiona-api` and Studio clean from source every time on Ubuntu 24.04
   with Node, Rust and pnpm pinned by the repository, frozen dependency
   lockfiles, GCC 13, and remapped compiler paths. It compares the unstamped
@@ -56,9 +56,8 @@ If it has expired, rerun the full workflow to regenerate it.
   smoke-tests it. Only pushes to `main` upload the archive, as the artifact
   `emotiona-release-<run attempt>`, kept for 7 days. The job outputs
   `artifact-name` and `artifact-id`; both are empty on pull requests.
-- **`release_studio_preview`** (pull requests where `docs_only`, `rust_changed`,
-  and `release_changed` are all `false`): skips Rust compilation by downloading
-  the current run's `browser_api` binary on Ubuntu 24.04, runs
+- **`release_studio_preview`** (other pull requests that affect Studio): skips Rust
+  compilation by downloading the current run's `browser_api` binary on Ubuntu 24.04, runs
   `build.sh --studio-only .` and `reproducibility.sh --studio-only .` to verify
   Studio reproducibility and Tailwind non-runtime isolation across two
   independent checkouts, packages the preview archive with `BUILD_KIND=preview`,
