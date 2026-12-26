@@ -19,7 +19,8 @@ These are the rules that the plan leaves open. The tests beside this file cover 
 
 - A model field, `lifecycle`, says where it is. `lifecycleMap` in `game-check` lists where it can go from there.
 - Each call is done at once. One that comes from inside another, such as from a module that hears of a change, is done right after it.
-- A call that ends a round first goes to its end, so that its answers have set all they set.
+- A call that interrupts a round, such as another round or a spin, first sets every field as it is at the round's end, so that its answers have set all they set. The lifecycle goes straight to the state of the new call. A round that interrupts another goes on `presenting`, and is not `idle` in between.
+- The engine enters `idle` when everything that belongs to it is in the model. So whatever hears of `idle` can read the balance and the rules, and send the next spin.
 - The engine keeps the shortest spin time of the rules, because it alone knows when a round ends. The time runs from `wait()`. A round that ends or is skipped before it is over shows its end and goes on presenting until then. The time belongs to the round of that `wait()`, also while its answer is pending. A round that no `wait()` came before, as after a reload, has none.
 
 ## Shown values
@@ -33,7 +34,7 @@ These are the rules that the plan leaves open. The tests beside this file cover 
 ## Jumps
 
 - A jump and a walk take the same steps in the same order. In a jump no trigger is called, a wait is over at once, and an event that a block waits for is taken as come. Fields are set and conditions decide as always. A group's own trigger is gone through, because its answers may set fields.
-- A jump puts the fields that the answers to the round may set back to what they were when the round came. It leaves every other field alone, such as one that a press sets. Then it goes from the first event to the step, and draws every system and module once, after all fields are set.
+- A jump puts the fields that the answers to the round may set back to what they were when the round came. It leaves every other field alone, such as one that a press sets. Then it goes from the first event to the step, and draws every system and module once, after all fields are set. A jump to the end is `idle` before it draws. While spin time is left, it draws in `presenting`, and `idle` comes later.
 - A jump holds at its step. A step inside claimed events goes on to the end of them. A jump to the last step ends the round.
 - `into` keeps nothing in a jump, because no event carries anything. The field stays as it was before the round.
 - `first-of` takes its first branch. When nothing takes time, that one ends before the others start. The other branches set nothing.

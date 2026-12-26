@@ -142,8 +142,8 @@ export function createEngine({
     const next = nextAnswers();
     if (!next) {
       walking = undefined;
-      if (!agree()) graph.snap();
-      end();
+      if (agree()) end();
+      else graph.snap(end);
       return;
     }
     const run = graph.start(next.phases);
@@ -163,28 +163,32 @@ export function createEngine({
     );
   };
 
-  const goTo = (step: number) => {
-    graph.snap(() => {
-      halt();
-      enter("presenting");
-      for (const [field, value] of round?.before ?? []) write(field, value);
-      pass(0);
-      for (
-        let next = nextAnswers();
-        next && cursor < step;
-        next = nextAnswers()
-      ) {
-        try {
-          goThrough(stepsOfAnswers(next.phases, model), write);
-        } catch (failure) {
-          report(failure);
-        }
-        pass(next.to);
+  /** Sets every field as it is at a step. Whoever does this has everything drawn. */
+  const setTo = (step: number) => {
+    halt();
+    for (const [field, value] of round?.before ?? []) write(field, value);
+    pass(0);
+    for (
+      let next = nextAnswers();
+      next && cursor < step;
+      next = nextAnswers()
+    ) {
+      try {
+        goThrough(stepsOfAnswers(next.phases, model), write);
+      } catch (failure) {
+        report(failure);
       }
-      if (isOver()) agree();
-    });
-    if (isOver()) end();
+      pass(next.to);
+    }
+    if (isOver()) agree();
   };
+
+  const goTo = (step: number) =>
+    graph.snap(() => {
+      enter("presenting");
+      setTo(step);
+      if (isOver()) end();
+    });
 
   /** At the end of a round, what is shown is what is settled. */
   const agree = (): boolean => {
@@ -213,18 +217,24 @@ export function createEngine({
   };
 
   /**
-   * Ends the round on screen, so that its answers have set all they set. Does not hold
-   * it for the shortest spin time, and does nothing to a spin that waits.
+   * Leaves the round on screen for what comes instead, which says what the lifecycle is.
+   * A round that is not over has its end set first, so that its answers have set all they
+   * set, and is drawn together with what comes instead.
    */
-  const leave = () => {
-    if (!isOver()) goTo(Infinity);
-    halt();
-    if (isIn("presenting")) beIdle();
+  const leaveFor = (instead: () => void) => {
+    const leave = () => {
+      if (!isOver()) setTo(Infinity);
+      halt();
+      // The time of a spin that waits is that of the round to come.
+      if (!isIn("waiting")) spunAt = undefined;
+      instead();
+    };
+    if (isOver()) leave();
+    else graph.snap(leave);
   };
 
   /** Is idle with a balance and no round. */
   const forgetRound = (balance: string) => {
-    leave();
     round = undefined;
     cursor = 0;
     write("round.events", []);
@@ -249,7 +259,6 @@ export function createEngine({
         `A bet of ${bet} leaves a fraction of ${recorded.total}.`,
       );
     }
-    leave();
     const rest = BigInt(balance) - BigInt(win);
     if (rest < 0n) {
       const message = `The balance of ${balance} is less than the win of ${win}.`;
@@ -270,51 +279,61 @@ export function createEngine({
     enter("presenting");
   };
 
-  const take = (answer: RoundAnswer, show: () => void) => {
-    if (answer.outcome === "pending") {
-      leave();
-      enter("waiting");
-    } else if (answer.outcome === "settled") {
-      try {
-        hold(answer);
-      } catch (failure) {
-        report(failure);
-        forgetRound(answer.balance);
+  /** Shows what an answer says, or gets a settled round ready and says that it did. */
+  const take = (answer: RoundAnswer): boolean => {
+    let ready = false;
+    leaveFor(() => {
+      if (answer.outcome === "pending") {
+        enter("waiting");
         return;
       }
-      show();
-    } else {
+      if (answer.outcome === "settled") {
+        try {
+          hold(answer);
+          ready = true;
+          return;
+        } catch (failure) {
+          report(failure);
+        }
+      }
       forgetRound(answer.balance);
-    }
+    });
+    return ready;
   };
 
   return {
     start: ({ balance, currency, language, rules }) =>
-      act(() => {
-        leave();
-        write("session.currency", currency);
-        write("session.language", language);
-        for (const [name, value] of Object.entries(rules)) {
-          write(`rules.${name}`, value);
-        }
-        forgetRound(balance);
-        // Words and money are written in the session's language and currency.
-        graph.snap();
-      }),
+      act(() =>
+        // Everything, because words and money are in the session's language and currency.
+        graph.snap(() =>
+          leaveFor(() => {
+            write("session.currency", currency);
+            write("session.language", language);
+            for (const [name, value] of Object.entries(rules)) {
+              write(`rules.${name}`, value);
+            }
+            forgetRound(balance);
+          }),
+        ),
+      ),
     wait: () =>
+      act(() =>
+        leaveFor(() => {
+          spunAt = clock.now();
+          enter("waiting");
+        }),
+      ),
+    giveUp: () => act(() => leaveFor(beIdle)),
+    present: (answer) =>
       act(() => {
-        leave();
-        spunAt = clock.now();
-        enter("waiting");
+        if (take(answer)) goOn();
       }),
-    giveUp: () =>
-      act(() => {
-        leave();
-        beIdle();
-      }),
-    present: (answer) => act(() => take(answer, goOn)),
     resumeAt: (answer, step = Infinity) =>
-      act(() => take(answer, () => goTo(step))),
+      act(() =>
+        graph.snap(() => {
+          if (take(answer)) goTo(step);
+        }),
+      ),
     skip: () =>
       act(() => {
         if (isIn("presenting") && !isOver()) goTo(Infinity);

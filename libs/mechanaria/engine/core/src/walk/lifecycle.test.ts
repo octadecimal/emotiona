@@ -9,6 +9,7 @@ import {
   shown,
   wait,
 } from "../graph/stand-ins.test-support.ts";
+import type { Engine } from "./index.ts";
 import { answer, play, rounds, session } from "./stage.test-support.ts";
 
 /** A game with one answer that takes 10 milliseconds. */
@@ -220,7 +221,7 @@ describe("the shortest spin time", () => {
     const states = follow(stage);
     stage.engine.present(answer(rounds.loss));
     await stage.advance(60);
-    expect(states).toEqual(["3 idle", "3 presenting", "13 idle"]);
+    expect(states).toEqual(["13 idle"]);
   });
 
   it("goes on while the answer is pending", async () => {
@@ -251,7 +252,7 @@ describe("the shortest spin time", () => {
       bet: "200",
     });
     stage.engine.resumeAt(answer(rounds.loss));
-    expect(states).toEqual(["0 idle", "0 waiting", "0 presenting", "0 idle"]);
+    expect(states).toEqual(["0 waiting", "0 presenting", "0 idle"]);
   });
 
   it("is called off by a jump back", async () => {
@@ -286,6 +287,190 @@ it("a round that comes during another ends that one first", async () => {
     count: "ended",
     "shown.balance": "4800",
     "shown.win": "0",
+  });
+});
+
+describe("a round that is interrupted", () => {
+  const { requestId, bet } = answer(rounds.win);
+  const refused = {
+    outcome: "refused",
+    requestId,
+    bet,
+    balance: "90",
+  } as const;
+  const pending = { outcome: "pending", requestId, bet } as const;
+
+  /** Walks into a round, and then notes the model at each change of the lifecycle. */
+  const interrupted = async (minimumSpinMs = 0) => {
+    const stage = play(slow, { minimumSpinMs });
+    stage.engine.wait();
+    stage.engine.present(answer(rounds.win));
+    await stage.advance(3);
+    const seen: Record<string, unknown>[] = [];
+    stage.graph.model.reader.subscribe(["lifecycle"], () =>
+      seen.push(stage.all()),
+    );
+    const snaps = stage.lamp("one").snaps();
+    return { ...stage, seen, drawn: () => stage.lamp("one").snaps() - snaps };
+  };
+
+  it("by a session is idle once, with all that belongs to the session, and draws once", async () => {
+    const stage = await interrupted();
+    const rules = { ...session.rules, betLevels: ["7"], turbo: false };
+    stage.engine.start({
+      balance: "70",
+      currency: "JPY",
+      language: "ja",
+      rules,
+    });
+    expect(stage.seen).toEqual([stage.all()]);
+    expect(stage.all()).toMatchObject({
+      lifecycle: "idle",
+      "shown.one": "over",
+      "session.currency": "JPY",
+      "session.language": "ja",
+      "rules.betLevels": ["7"],
+      "rules.turbo": false,
+      "round.events": [],
+      "round.cursor": 0,
+      "shown.balance": "70",
+      "settled.balance": "70",
+      "shown.win": "0",
+    });
+    expect(stage.drawn()).toBe(1);
+  });
+
+  it("by an answer without a round is idle once, with the balance of the answer", async () => {
+    const stage = await interrupted();
+    stage.engine.present(refused);
+    expect(stage.seen).toEqual([stage.all()]);
+    expect(stage.all()).toMatchObject({
+      lifecycle: "idle",
+      "round.events": [],
+      "shown.balance": "90",
+      "settled.balance": "90",
+    });
+    expect(stage.drawn()).toBe(1);
+  });
+
+  it("by a round that cannot be shown is idle once, with the balance of the answer", async () => {
+    const stage = await interrupted();
+    const { round, balance } = answer(rounds.win, { balance: "90" });
+    stage.engine.present(answer({ ...round, wager: "7000001" }, { balance }));
+    expect(stage.seen).toEqual([stage.all()]);
+    expect(stage.all()).toMatchObject({
+      lifecycle: "idle",
+      "round.events": [],
+      "shown.balance": "90",
+    });
+    expect(stage.reported).toHaveLength(1);
+  });
+
+  it("by a round goes on presenting, so that an autoplay does not skip that one", async () => {
+    const stage = await interrupted(40);
+    stage.graph.model.reader.subscribe(["lifecycle"], () => {
+      if (stage.read("lifecycle") === "idle") stage.engine.wait();
+    });
+    stage.engine.present(answer(rounds.loss));
+    expect(stage.seen).toEqual([]);
+    expect(stage.drawn()).toBe(1);
+    expect(stage.all()).toMatchObject({
+      lifecycle: "presenting",
+      "round.cursor": 0,
+      "settled.win": "0",
+    });
+    await stage.until(() => stage.read("lifecycle") === "waiting");
+    expect(stage.read("round.cursor")).toBe(rounds.loss.events.length);
+    // The time of the first spin is not that of this round, which takes 10.
+    expect(stage.clock.system.now()).toBe(13);
+  });
+
+  it("by a round at its end is idle once, and draws once", async () => {
+    const stage = await interrupted(40);
+    stage.engine.resumeAt(answer(rounds.loss));
+    expect(stage.seen).toEqual([stage.all()]);
+    expect(stage.read("lifecycle")).toBe("idle");
+    expect(stage.drawn()).toBe(1);
+  });
+
+  it.each([
+    ["a spin", "waiting", (engine: Engine) => engine.wait()],
+    [
+      "a pending answer",
+      "waiting",
+      (engine: Engine) => engine.present(pending),
+    ],
+    ["giving up", "idle", (engine: Engine) => engine.giveUp()],
+  ] as const)(
+    "by %s goes straight to %s, with its end on screen",
+    async (_, state, interrupt) => {
+      const stage = await interrupted(40);
+      interrupt(stage.engine);
+      expect(stage.seen.map(({ lifecycle }) => lifecycle)).toEqual([state]);
+      expect(stage.all()).toMatchObject({
+        "shown.one": "over",
+        "round.cursor": 12,
+        "shown.balance": "5000",
+      });
+      expect(stage.drawn()).toBe(1);
+      expect(stage.clock.waiting()).toBe(0);
+    },
+  );
+});
+
+describe("a module that reads the lifecycle while it is drawn", () => {
+  const speaking = {
+    ...slow,
+    children: { one: lamp("one", { settings: { speaks: true } }) },
+  };
+  const watch = (minimumSpinMs: number, frontend: object = speaking) => {
+    const stage = play(frontend, { minimumSpinMs });
+    const drawnIn: unknown[] = [];
+    stage
+      .child("one")
+      .listen(
+        (_, { by }) => by === "snap" && drawnIn.push(stage.read("lifecycle")),
+      );
+    return { ...stage, drawnIn };
+  };
+
+  it("at the end of a round finds it idle", async () => {
+    const stage = watch(0);
+    stage.engine.present(answer(rounds.win));
+    await stage.advance(3);
+    stage.engine.skip();
+    stage.engine.resumeAt(answer(rounds.win));
+    stage.engine.jumpTo(2);
+    stage.engine.jumpTo(12);
+    expect(stage.drawnIn).toEqual(["idle", "idle", "presenting", "idle"]);
+  });
+
+  it("after a round that a spin interrupts finds it waiting", async () => {
+    const stage = watch(0);
+    stage.engine.present(answer(rounds.win));
+    await stage.advance(3);
+    stage.engine.wait();
+    expect(stage.drawnIn).toEqual(["waiting"]);
+  });
+
+  it("finds it presenting while spin time is left, and idle comes later", async () => {
+    const stage = watch(40);
+    const states = follow(stage);
+    stage.engine.wait();
+    stage.engine.present(answer(rounds.win));
+    await stage.advance(3);
+    stage.engine.skip();
+    await stage.advance(50);
+    expect(stage.drawnIn).toEqual(["presenting"]);
+    expect(states).toEqual(["0 waiting", "0 presenting", "40 idle"]);
+  });
+
+  it("finds it idle after a walk that did not end with what is settled", async () => {
+    const stage = watch(0);
+    stage.engine.present(answer({ ...rounds.win, total: "4000000" }));
+    await stage.untilIdle();
+    expect(stage.reported).toHaveLength(2);
+    expect(stage.drawnIn).toEqual(["idle"]);
   });
 });
 
@@ -388,6 +573,10 @@ it("goes only where the mode map says", async () => {
   await stage.untilIdle();
   engine.wait();
   engine.present({ outcome: "refused", requestId, bet, balance: "1" });
+  engine.present(answer(rounds.win));
+  engine.wait();
+  engine.present(answer(rounds.win));
+  engine.present({ outcome: "voided", requestId, bet, balance: "1" });
   const mapped = lifecycleMap.flatMap(({ state, next }) =>
     next.map((to) => `${state} to ${to}`),
   );
