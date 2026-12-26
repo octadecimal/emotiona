@@ -105,7 +105,8 @@ artist inspects the result and observes the current locks at Apply.
 
 ## Synthetic verification
 
-Run `node --test tests/build.test.ts tests/layer-publication.test.ts`
+In `apps/scenaria`, run `npm run build:scene` and
+`node --test tests/build.test.ts tests/layer-publication.test.ts`
 with Node 24. To save the concept, registered composition, edited
 composition and review JSON, set `SCENARIA_BUILD_PROOF` to an existing
 empty test directory. The fixture uses the actual layer processor and

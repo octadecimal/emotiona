@@ -325,11 +325,11 @@ test('ci.yml packages the Scenaria that it tested, and stores a release only for
   const build = jobBlock('scenaria_build');
   assert.match(build, /run: corepack pnpm exec nx run scenaria:build/);
   assert.match(build, /artifact: \$\{\{ steps\.build\.outputs\.artifact-id \}\}/);
-  assert.match(build, /id: build\n        uses: actions\/upload-artifact@[^\n]*\n        with:[\s\S]*?path: apps\/scenaria\/dist\n/);
+  assert.match(build, /id: build\n        uses: actions\/upload-artifact@[^\n]*\n        with:[\s\S]*?path: \|\n            apps\/scenaria\/dist\n            libs\/shared\/scene\/dist\n/);
   for (const job of ['scenaria_browser', 'scenaria_release', 'scenaria_recovery']) {
     const consumer = jobBlock(job);
     assert.match(consumer, /BUILD_ARTIFACT_ID: \$\{\{ needs\.scenaria_build\.outputs\.artifact \}\}\n        run: '\[\[ "\$BUILD_ARTIFACT_ID" =~ \^\[1-9\]\[0-9\]\*\$ \]\]'\n      - name: Download the shared Scenaria build/);
-    assert.match(consumer, /artifact-ids: \$\{\{ needs\.scenaria_build\.outputs\.artifact \}\}\n          path: apps\/scenaria\/dist/);
+    assert.match(consumer, /artifact-ids: \$\{\{ needs\.scenaria_build\.outputs\.artifact \}\}\n          path: \./);
     assert.doesNotMatch(consumer, /pnpm (?:run )?build|scenaria:build|pnpm check/);
   }
   assert.match(jobBlock('scenaria'), /run: corepack pnpm exec nx run-many --targets=format,lint,typecheck,test --parallel=1 --nxBail --projects="\$PROJECTS"/);

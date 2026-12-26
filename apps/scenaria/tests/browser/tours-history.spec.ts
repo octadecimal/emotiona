@@ -76,7 +76,9 @@ async function start(page: Page) {
     return page.evaluate(() => window.scenariaTestClicks);
   };
 }
-const at = (page: Page, number: number) => expect(card(page)).toContainText(number + ' of ' + last);
+// Next opens the snapshot and drags the divider, redrawing the comparison before the final step appears.
+const at = (page: Page, number: number) => expect(card(page)).toContainText(number + ' of ' + last,
+  number === last ? { timeout: 20_000 } : undefined);
 async function next(page: Page, from: number) {
   await button(page, from === last ? 'Finish' : 'Next').click();
   if (from < last) await at(page, from + 1);
