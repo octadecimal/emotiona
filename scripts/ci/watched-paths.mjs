@@ -1,7 +1,7 @@
 // Fails when a cache or check watches a path that no tracked file matches.
 //
 // After a folder moves, hashFiles('old/**') hashes nothing, an Nx input selects
-// nothing and changes.sh routes nothing, all without an error. CI would then
+// nothing and the route table names nothing, all without an error. CI would then
 // reuse an old result. This reads every such pattern and requires a match.
 //
 // Usage: node scripts/ci/watched-paths.mjs [repository]
@@ -9,6 +9,7 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join, matchesGlob, posix, resolve } from 'node:path';
+import { deployPaths, documentPaths, releasePaths, sharedPaths } from './route-table.mjs';
 
 // Folders that are empty between uses. Plan mockups are removed once delivered.
 const transientFolders = new Set(['docs/plans/mockups']);
@@ -31,7 +32,7 @@ export function findStalePaths(root) {
 
   checkNxInputs(files, read, require, problems);
   checkHashFiles(files, read, require, problems);
-  checkChangeRoutes(tracked, read, hasFolder, problems);
+  checkRouteTable(tracked, hasFolder, problems);
   checkBinaryCache(files, read, require, hasFolder, problems);
   return problems;
 }
@@ -98,30 +99,19 @@ function checkHashFiles(files, read, require, problems) {
   }
 }
 
-// The folders changes.sh routes on: case arms, excluded pathspecs and regexes.
-function checkChangeRoutes(tracked, read, hasFolder, problems) {
-  const file = 'scripts/ci/changes.sh';
-  if (!tracked.has(file)) {
-    problems.push(`${file} was not found`);
-    return;
+// The folders and files that route-table.mjs names.
+function checkRouteTable(tracked, hasFolder, problems) {
+  const folders = documentPaths.map((glob) => {
+    const segments = glob.split('/');
+    return segments.slice(0, segments.findIndex((segment) => segment.includes('*'))).join('/');
+  });
+  for (const path of [...deployPaths, ...releasePaths, ...sharedPaths]) {
+    if (path.endsWith('/')) folders.push(path.slice(0, -1));
+    else if (!tracked.has(path)) problems.push(`route-table.mjs: '${path}' is not a tracked file`);
   }
-  const script = read(file);
-  const patterns = [
-    ...[...script.matchAll(/^[ \t]*([\w.*/-]+(?: *\| *[\w.*/-]+)*)\)\r?$/gm)].flatMap((arm) => arm[1].split('|')),
-    ...[...script.matchAll(/:\((?:exclude,glob|glob,exclude)\)([^'"]+)/g)].map((match) => match[1]),
-    ...[...script.matchAll(/=~ \^([\w./-]+\/)/g)].map((match) => match[1]),
-  ];
-  const folders = new Set();
-  for (const pattern of patterns) {
-    const segments = pattern.trim().split('/');
-    const wildcard = segments.findIndex((segment) => segment.includes('*'));
-    const folder = segments.slice(0, wildcard === -1 ? -1 : wildcard).join('/');
-    if (folder) folders.add(folder);
-  }
-  if (!folders.size) problems.push(`${file}: found no watched folders`);
-  for (const folder of folders) {
+  for (const folder of new Set(folders.filter(Boolean))) {
     if (!transientFolders.has(folder) && !hasFolder(folder)) {
-      problems.push(`${file}: watched folder '${folder}' holds no tracked file`);
+      problems.push(`route-table.mjs: watched folder '${folder}' holds no tracked file`);
     }
   }
 }
