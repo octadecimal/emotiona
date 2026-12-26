@@ -8,7 +8,7 @@ import { dirname, join, resolve } from 'node:path';
 import { rulePath } from '../release/rule.ts';
 import { findPassingRun } from './passing-run.mjs';
 import { chooseRoute, decideRoute, describeRoute, readChange, usesTrustedWorkspace } from './route.mjs';
-import { emotiona, jobNames, otherProjectsJob, productJobs } from './route-table.mjs';
+import { emotiona, jobNames, otherProjectsJob, productJobs, scenariaCompanionJobs } from './route-table.mjs';
 
 const bash = process.env.CI_TEST_BASH ?? (process.platform === 'win32'
   ? resolve(execFileSync('git', ['--exec-path'], { encoding: 'utf8' }).trim(), '../../../bin/bash.exe')
@@ -81,7 +81,7 @@ const manifest = { 'apps/emotiona/api/Cargo.toml': '[package]\n' };
 const jobsOf = ({ route }) => jobNames.filter((job) => route.jobs[job]).sort();
 const studioJobs = ['workspace', 'browser_api', 'browser', 'release_studio_preview'];
 const rustJobs = ['workspace', 'browser_api', 'browser', 'release'];
-const scenariaJobs = ['scenaria', 'scenaria_recovery'];
+const scenariaJobs = ['scenaria', ...scenariaCompanionJobs];
 const everything = ['site', 'mechanaria', ...scenariaJobs, ...rustJobs, 'deploy_checks', 'other_projects'];
 // The parts of the workspace job, as `part: projects | tasks`.
 const partsOf = ({ parts }) => parts.map(({ name, projects, tasks }) => `${name}: ${projects} | ${tasks.join()}`);
@@ -399,7 +399,7 @@ test('the run summary says what changed, which jobs run and why, and whether a v
     ].join('\n'),
     '**Emotiona checks in parallel:** `web` (`emotiona-studio`)',
     // Emotiona's job runs here, so none of the other jobs for projects is needed.
-    `**Not needed:** ${jobNames.filter((job) => job !== productJobs[emotiona] && [...Object.values(productJobs), 'scenaria_recovery', otherProjectsJob].includes(job))
+    `**Not needed:** ${jobNames.filter((job) => job !== productJobs[emotiona] && [...Object.values(productJobs), ...scenariaCompanionJobs, otherProjectsJob].includes(job))
       .map((job) => `\`${job}\``).join(', ')}`,
     "**Emotiona's version and release:** Merging this gives it a new version and builds a release for dev. This run only rehearses a release.",
     '**Scenaria:** Nothing here ships it.',

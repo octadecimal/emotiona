@@ -16,7 +16,7 @@ import { findPassingRun } from './passing-run.mjs';
 import { describeUndeployed } from './undeployed.mjs';
 import {
   apiProject, deployPaths, documentPaths, emotiona, jobNames, jobPurposes, otherProjectsJob, productJobs, releasePaths,
-  scenariaRecoveryJob, scenariaReleasePaths, sharedPaths, studioProject, undividedPart, workspaceParts, workspaceTasks,
+  scenariaCompanionJobs, scenariaReleasePaths, sharedPaths, studioProject, undividedPart, workspaceParts, workspaceTasks,
 } from './route-table.mjs';
 
 const shaPattern = /^[0-9a-f]{40}$/;
@@ -228,7 +228,7 @@ export function chooseRoute({ change, answer, rustReference = '', trusted = fals
   Object.assign(reasons, {
     browser_api: studio,
     browser: studio,
-    [scenariaRecoveryJob]: reasons[productJobs['product:scenaria']],
+    ...Object.fromEntries(scenariaCompanionJobs.map((job) => [job, reasons[productJobs['product:scenaria']]])),
     release,
     release_studio_preview: !push && !release && studio,
     deploy_checks: all || (released && whole) || (deploy && `\`${deploy}\` changed`),

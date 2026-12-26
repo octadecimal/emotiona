@@ -53,8 +53,8 @@ export const productJobs = {
   'product:scenaria': 'scenaria',
 };
 export const otherProjectsJob = 'other_projects';
-// Runs with the scenaria job, always.
-export const scenariaRecoveryJob = 'scenaria_recovery';
+// Run with the Scenaria project checks.
+export const scenariaCompanionJobs = ['scenaria_build', 'scenaria_browser', 'scenaria_release', 'scenaria_recovery'];
 // On main, only a change here beyond documents builds and deploys a release of Scenaria.
 // A CI edit runs its checks, but ships nothing. A push whose range is unknown ships it, to be safe.
 export const scenariaReleasePaths = ['apps/scenaria/', 'libs/scenaria/'];
@@ -84,7 +84,10 @@ export const workspaceTasks = {
 export const jobPurposes = {
   site: 'Landing page checks and signup journey',
   mechanaria: 'Mechanaria layout, format, lint, types, unit tests, build and browser tests',
-  scenaria: 'Scenaria lint, types, unit tests, build, browser tests and release package',
+  scenaria: 'Scenaria lint, types and unit tests',
+  scenaria_build: 'The Scenaria build and browser test inventory',
+  scenaria_browser: 'Scenaria browser tests, in three parts',
+  scenaria_release: 'Scenaria release checks and package',
   scenaria_recovery: 'Scenaria restore of a packaged installation',
   workspace: 'Emotiona format, lint, types, unit tests and build',
   workspace_trusted: 'Emotiona format, lint, types, unit tests and build, with the shared cache',

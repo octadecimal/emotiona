@@ -65,7 +65,8 @@ async function start(page: Page) {
     return page.evaluate(() => (window as unknown as { clicks: string[][] }).clicks);
   };
 }
-const at = (page: Page, number: number) => expect(card(page)).toContainText(number + ' of 8');
+const at = (page: Page, number: number, timeout?: number) =>
+  expect(card(page)).toContainText(number + ' of 8', timeout === undefined ? undefined : { timeout });
 async function next(page: Page, from: number) {
   await button(page, from === 8 ? 'Finish' : 'Next').click();
   if (from < 8) await at(page, from + 1);
@@ -341,6 +342,7 @@ for (const [name, step, act, ready] of own) {
 }
 
 test('a slow frame can’t move focus from the card into the editor', async ({ page }) => {
+  test.setTimeout(180_000);
   await page.addInitScript(() => {
     const now = requestAnimationFrame.bind(window);
     window.requestAnimationFrame = callback => now(() => { setTimeout(() => callback(performance.now()), 60); });
@@ -350,7 +352,7 @@ test('a slow frame can’t move focus from the card into the editor', async ({ p
   await button(page, 'Next').focus();
   for (let step = 1; step <= 8; step++) {
     await page.keyboard.press('Enter');
-    if (step < 8) await at(page, step + 1);
+    if (step < 8) await at(page, step + 1, 20_000);
     // Longer than any frame the step was still waiting for.
     await page.waitForTimeout(250);
     if (step < 8) {
@@ -358,7 +360,7 @@ test('a slow frame can’t move focus from the card into the editor', async ({ p
       await expect(status(page)).toHaveText('Paused');
     }
   }
-  await expect(variant(page)).toHaveValue('sample-job-1-result');
+  await expect(variant(page)).toHaveValue('sample-job-1-result', { timeout: 20_000 });
 });
 
 test('while the tour acts, only a person moves focus into the editor', async ({ page }) => {

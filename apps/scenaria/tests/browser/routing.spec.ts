@@ -58,6 +58,7 @@ test('default local routing shows what will run, uses Structure Control for mate
     await compare1.click();
     await expect(page.getByRole('region', { name: 'Inspector' }).getByText('Structure Control', { exact: true })).toBeVisible();
     await button(page, 'Apply candidate').click();
+    await expect.poll(() => leftVariant(scene(stack))).not.toBe(originalId);
     await saved(page);
     const applied = scene(stack);
     const materialId = leftVariant(applied);
@@ -65,10 +66,12 @@ test('default local routing shows what will run, uses Structure Control for mate
 
     // Undo restores Original; reapply and reload persists the Structure Control choice.
     await button(page, 'Undo').click();
+    await expect.poll(() => leftVariant(scene(stack))).toBe(originalId);
     await saved(page);
     expect(leftVariant(scene(stack))).toBe(originalId);
     await compare1.click();
     await button(page, 'Apply candidate').click();
+    await expect.poll(() => leftVariant(scene(stack))).toBe(materialId);
     await saved(page);
     await page.reload();
     await button(page, 'Left lantern').click();
