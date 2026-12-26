@@ -1,5 +1,7 @@
 import type * as Graph from "mechanaria-engine-core/graph";
 import { createStandInAssets } from "mechanaria-engine-core/systems/frontend/assets";
+import { createStandInAudio } from "mechanaria-engine-core/systems/frontend/audio";
+import { createStandInClock } from "mechanaria-engine-core/systems/clock";
 import { createStandInStage } from "mechanaria-engine-core/systems/frontend/stage";
 import type * as PageClock from "mechanaria-engine-frontend/systems/clock";
 import type { StageOptions } from "mechanaria-engine-frontend/systems/stage";
@@ -91,6 +93,17 @@ const openIt = () =>
     libraries: [],
     scenes: {},
     load: () => Promise.resolve(createStandInAssets({}).system),
+    audio: (game, stage) =>
+      Promise.resolve({
+        ...createStandInAudio(createStandInClock().system, game.sounds, {
+          scenes: game.scenes,
+          stage,
+        }),
+        cut() {},
+        startRound() {},
+        finishRound() {},
+        cutRound() {},
+      }),
   })(gameNamed("game"), win, () => {});
 
 it("lets go of all that it took", async () => {

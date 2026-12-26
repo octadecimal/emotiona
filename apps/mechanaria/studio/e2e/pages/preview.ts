@@ -7,6 +7,7 @@ import sample from "../../sample/pocket-lines.json" with { type: "json" };
 import { manifest, rounds, scenes } from "../../src/pocket-lines.ts";
 import { registry } from "../../src/registry.ts";
 import { tryOutlines } from "./try-outlines.ts";
+import { trySound } from "./try-sound.ts";
 
 /** A picture of the canvas, small enough to compare and to tell from an empty one. */
 export interface Picture {
@@ -168,8 +169,11 @@ window.until = (isSo) =>
     });
   });
 document.title = "Ready";
-if (new URLSearchParams(location.search).has("outlines")) {
+const demo = new URLSearchParams(location.search);
+if (demo.has("outlines") || demo.has("sound")) {
   const round = window.rounds["win"];
   if (!round) throw new Error("The win round is missing.");
-  tryOutlines(window.preview, window.game, round, window.gameWith);
+  if (demo.has("sound"))
+    trySound(window.preview, window.game, round, window.gameWith);
+  else tryOutlines(window.preview, window.game, round, window.gameWith);
 }

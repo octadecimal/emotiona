@@ -17,9 +17,16 @@ export interface AudioOptions {
   readonly stage: AudioParts["stage"];
   /** Hears of a sound that cannot be played. The game goes on without it. */
   readonly report: (failure: unknown) => void;
+  /** A caller-owned output. Returning no node drops this sound. */
+  readonly output?: {
+    readonly node: () => AudioNode | undefined;
+    readonly sounds: ReadonlyMap<string, AudioBuffer>;
+  };
 }
 
 export interface PageAudio extends RunningSystem<Audio> {
+  /** Cuts voices immediately, including those fading out. */
+  readonly cut: (which?: "sustained") => void;
   /** Ends every sound, and lets go of the page and the speakers, for good. */
   readonly stop: () => void;
 }
@@ -41,19 +48,48 @@ export async function createAudio({
   scenes,
   stage,
   report,
+  output,
 }: AudioOptions): Promise<PageAudio> {
   // Before the first press, so that a sound which is damaged is known at the start.
-  const sounds = await decodeAll(Object.keys(bank), assets, report);
+  const sounds =
+    output?.sounds ?? (await decodeAll(Object.keys(bank), assets, report));
   let context: AudioContext | undefined;
+  const voices = new Map<() => void, boolean>();
   const { allow, stop, contract, system, running } = runAudio({
     bank,
     scenes,
     stage,
     play(id, how, ended) {
       const sound = sounds.get(id);
-      return context && sound && playIn(context, sound, how, ended);
+      const node = output ? output.node() : context?.destination;
+      if (!node || !sound) return undefined;
+      const voice = playIn(node, sound, how, () => {
+        voices.delete(voice.cut);
+        ended();
+      });
+      voices.set(voice.cut, how.loops || bank[id]?.kind === "music");
+      return voice;
     },
   });
+  const cut: PageAudio["cut"] = (which) => {
+    for (const [end, sustained] of [...voices]) {
+      if (which === undefined || sustained) end();
+    }
+  };
+
+  if (output) {
+    allow(true);
+    return {
+      contract,
+      system,
+      running,
+      cut,
+      stop() {
+        cut();
+        stop();
+      },
+    };
+  }
 
   const listening = new AbortController();
   const waiting = new AbortController();
@@ -89,9 +125,11 @@ export async function createAudio({
     contract,
     system,
     running,
+    cut,
     stop() {
       waiting.abort();
       listening.abort();
+      cut();
       stop();
       context?.close().catch(report);
       context = undefined;
@@ -107,38 +145,56 @@ async function decodeAll(
   const sounds = new Map<string, AudioBuffer>();
   await Promise.all(
     ids.map(async (id) => {
-      try {
-        // This one needs no press. Its rate does not matter, as each buffer has its own.
-        const decoder = new OfflineAudioContext(1, 1, 44_100);
-        // Decoding takes the bytes away, so it is given a copy.
-        const bytes = assets.sound(id).slice();
-        sounds.set(id, await decoder.decodeAudioData(bytes.buffer));
-      } catch (cause) {
-        report(new Error(`The sound "${id}" cannot be played.`, { cause }));
-      }
+      const sound = await decodeSound(id, assets, report);
+      if (sound) sounds.set(id, sound);
     }),
   );
   return sounds;
 }
 
+/** Decodes a sound without a user press or consuming the asset's bytes. */
+export async function decodeSound(
+  id: string,
+  assets: Assets,
+  report: AudioOptions["report"],
+): Promise<AudioBuffer | undefined> {
+  try {
+    const bytes = assets.sound(id).slice();
+    return await new OfflineAudioContext(1, 1, 44_100).decodeAudioData(
+      bytes.buffer,
+    );
+  } catch (cause) {
+    report(new Error(`The sound "${id}" cannot be played.`, { cause }));
+    return undefined;
+  }
+}
+
 const playIn = (
-  context: AudioContext,
+  output: AudioNode,
   sound: AudioBuffer,
   { loops, volume }: Parameters<AudioParts["play"]>[1],
   ended: () => void,
 ) => {
+  const { context } = output;
   const source = new AudioBufferSourceNode(context, {
     buffer: sound,
     loop: loops,
   });
   const loudness = new GainNode(context, { gain: volume });
-  source.connect(loudness).connect(context.destination);
-  source.addEventListener("ended", () => {
+  source.connect(loudness).connect(output);
+  const finish = () => {
+    source.removeEventListener("ended", finish);
+    source.disconnect();
     loudness.disconnect();
     ended();
-  });
+  };
+  source.addEventListener("ended", finish);
   source.start();
   return {
+    cut: () => {
+      source.stop();
+      finish();
+    },
     stop(ms: number) {
       const { currentTime: now, state } = context;
       // A page that is hidden would finish the fade when it is shown again.

@@ -20,6 +20,32 @@ const play = (page: Page, sound: string) =>
   );
 const heard = 0.05;
 
+test("client shutdown disconnects active voices before their ended event", async ({
+  page,
+}) => {
+  await open(page);
+  await press(page);
+  await expect.poll(() => loudness(page)).toBeGreaterThan(heard);
+  const disconnected = await page.evaluate(() => {
+    const disconnect = Reflect.get<AudioBufferSourceNode, "disconnect">(
+      AudioBufferSourceNode.prototype,
+      "disconnect",
+    );
+    let calls = 0;
+    AudioBufferSourceNode.prototype.disconnect = function (...args: unknown[]) {
+      calls += 1;
+      Reflect.apply(disconnect, this, args);
+    };
+    try {
+      window.systems.audio.stop();
+      return calls;
+    } finally {
+      AudioBufferSourceNode.prototype.disconnect = disconnect;
+    }
+  });
+  expect(disconnected).toBeGreaterThan(0);
+});
+
 test("nothing sounds before the first press, and then the scene and what the press starts do", async ({
   page,
 }) => {

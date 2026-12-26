@@ -14,13 +14,20 @@ import {
 } from "mechanaria-engine-frontend/scene";
 import { createAssets } from "mechanaria-engine-frontend/systems/assets";
 import type { StudioElement } from "mechanaria-studio-editing/scenes";
+import type { SoundFiles } from "mechanaria-studio-editing/sounds";
 import type { Studio } from "mechanaria-studio-editing/studio";
 import { marksIn } from "./marks.ts";
 import { buildsIn } from "./open-build.ts";
 import { pointingIn } from "./pointing.ts";
-import { runPreview, type PagePreview } from "./run-preview.ts";
+import {
+  runPreview,
+  type PagePreview as RunningPreview,
+} from "./run-preview.ts";
+import { previewSound } from "./sound.ts";
 
-export type { PagePreview };
+export interface PagePreview extends RunningPreview {
+  readonly sounds: SoundFiles;
+}
 
 /** Scene documents as Scenaria writes them, by the id that the game uses. */
 export type SceneDocuments = Readonly<Record<string, unknown>>;
@@ -48,19 +55,30 @@ export function createPreview(options: PreviewOptions): PagePreview {
     check(assetManifestSchema, options.manifest),
   );
   let files: Promise<Assets> | undefined;
-  const load = async () => {
+  const fetchAssets = async () => {
     const assets = createAssets(manifest, assetsAt);
     await assets.load();
     return assets.system;
   };
+  const load = () => {
+    files ??= fetchAssets().catch((error: unknown) => {
+      // So that the next build tries again.
+      files = undefined;
+      throw error;
+    });
+    return files;
+  };
   const scenes = read(options.scenes);
   const marks = marksIn(place);
   const pointing = pointingIn(scenes);
+  const sound = previewSound(place.ownerDocument, manifest.sounds, load);
   const preview = runPreview(
     buildsIn({
       place,
       libraries,
       scenes,
+      load,
+      audio: sound.build,
       onAppear(canvas, stage) {
         const unmark = marks.show(stage);
         const pointer = pointing.show(canvas, stage);
@@ -75,24 +93,26 @@ export function createPreview(options: PreviewOptions): PagePreview {
           },
         };
       },
-      load: () => {
-        files ??= load().catch((error: unknown) => {
-          // So that the next build tries again.
-          files = undefined;
-          throw error;
-        });
-        return files;
-      },
     }),
   );
   return {
     ...preview,
+    sounds: sound.bank,
+    show(game) {
+      sound.show(game);
+      preview.show(game);
+    },
+    play() {
+      sound.unlock();
+      preview.play();
+    },
     mark: marks.mark,
     onElement: pointing.onElement,
     stop() {
       pointing.stop();
       marks.stop();
       preview.stop();
+      sound.stop();
     },
   };
 }
