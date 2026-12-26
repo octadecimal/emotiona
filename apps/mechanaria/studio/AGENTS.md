@@ -4,13 +4,13 @@ The [Mechanaria instructions](../../../libs/mechanaria/AGENTS.md) apply here too
 
 ## Opening a game
 
-Run these from the repository root:
+Run these from the repository root. Without `--output-style=static`, Nx can hide what they print, which includes the file they opened:
 
-| Command                                                | Opens                                                                            | Port |
-| ------------------------------------------------------ | -------------------------------------------------------------------------------- | ---- |
-| `corepack pnpm exec nx run mechanaria-studio:dev`      | A fresh copy in `.copy`, which Git ignores. The next start deletes it            | 5283 |
-| `corepack pnpm exec nx run mechanaria-studio:edit`     | The game's own file. A save shows in `git diff`                                  | 5284 |
-| `corepack pnpm exec nx run mechanaria-studio:try-save` | A copy of its own. It saves one changed setting, prints the difference and stops | 5285 |
+| Command                                                                      | Opens                                                                            | Port |
+| ---------------------------------------------------------------------------- | -------------------------------------------------------------------------------- | ---- |
+| `corepack pnpm exec nx run mechanaria-studio:dev --output-style=static`      | A fresh copy in `.copy`, which Git ignores. The next start deletes it            | 5283 |
+| `corepack pnpm exec nx run mechanaria-studio:edit --output-style=static`     | The game's own file. A save shows in `git diff`                                  | 5284 |
+| `corepack pnpm exec nx run mechanaria-studio:try-save --output-style=static` | A copy of its own. It saves one changed setting, prints the difference and stops | 5285 |
 
 - **Share only `dev`.** A relay makes each request look as if it came from this machine, so the server cannot tell who sent it. Never share the port of `edit`, and stop `edit` when you are done.
 - Share `dev` through a relay that gives the server its own local address as the host and the origin. The server refuses every other name.
