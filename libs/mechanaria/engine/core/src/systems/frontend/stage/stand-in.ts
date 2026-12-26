@@ -13,7 +13,7 @@ import type {
   TextNode,
 } from "./contract.ts";
 import { reelBoxes, reelGrid } from "./grid.ts";
-import { elementFinder, reelOf } from "./find.ts";
+import { elementFinder, reelOf, removed } from "./find.ts";
 import { runStage } from "./run-stage.ts";
 
 /** An element as a box in its scene. The middle of the box is its own 0, 0. */
@@ -60,16 +60,11 @@ export function createStandInStage(
   );
   return {
     ...runStage({
-      system: { element: elementFinder(built) },
+      element: elementFinder(built),
       clock,
       scenes: Object.keys(scenes),
       onStage,
       arrange() {},
-      rest() {
-        for (const elements of built.values()) {
-          for (const element of elements.values()) element.toRest();
-        }
-      },
     }),
     attached(part) {
       if (!(part instanceof RecordedPart)) {
@@ -83,12 +78,13 @@ export function createStandInStage(
 class RecordedPart implements StagePart {
   readonly rest: Box;
   readonly attached = new Map<object, Attached>();
+  readonly visibleAtRest: boolean;
   pose: Pose;
-  readonly #atRest: Pose;
 
   constructor(rest: Box, visible = true) {
     this.rest = rest;
-    this.pose = this.#atRest = { x: 0, y: 0, opacity: 1, visible };
+    this.visibleAtRest = visible;
+    this.pose = { x: 0, y: 0, opacity: 1, visible };
   }
   move(x: number, y: number) {
     this.pose = { ...this.pose, x, y };
@@ -99,25 +95,24 @@ class RecordedPart implements StagePart {
   show(visible: boolean) {
     this.pose = { ...this.pose, visible };
   }
-  toRest() {
-    this.pose = this.#atRest;
-  }
   attachText(look: TextLook): TextNode {
-    const node = {
-      write: (text: string) => void this.attached.set(node, { look, text }),
-      remove: () => void this.attached.delete(node),
-    };
-    node.write("");
-    return node;
+    const { set, remove } = this.#attach("text", { look, text: "" });
+    return { write: (text) => set({ look, text }), remove };
   }
   attachDrawing(): DrawingNode {
-    const node = {
-      draw: (shapes: readonly Shape[]) =>
-        void this.attached.set(node, { shapes }),
+    const { set, remove } = this.#attach("drawing", { shapes: [] });
+    return { draw: (shapes) => set({ shapes }), remove };
+  }
+  #attach(what: "text" | "drawing", start: Attached) {
+    const node = {};
+    this.attached.set(node, start);
+    return {
+      set: (now: Attached) => {
+        if (!this.attached.has(node)) throw removed(what);
+        this.attached.set(node, now);
+      },
       remove: () => void this.attached.delete(node),
     };
-    node.draw([]);
-    return node;
   }
 }
 
@@ -154,9 +149,5 @@ class RecordedElement extends RecordedPart implements StageElement {
   }
   reel(column: number) {
     return reelOf(this.#name, this.#reels, column);
-  }
-  override toRest() {
-    super.toRest();
-    for (const reel of this.#reels) reel.toRest();
   }
 }

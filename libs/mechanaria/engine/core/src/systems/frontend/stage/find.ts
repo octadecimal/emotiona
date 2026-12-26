@@ -30,3 +30,8 @@ export function reelOf<Reel extends StagePart>(
   if (reel) return reel;
   throw new Error(`The element "${element}" has no reel ${column}.`);
 }
+
+/** What writing to a node throws after it was removed. */
+export function removed(what: "text" | "drawing") {
+  return new Error(`The ${what} was removed.`);
+}

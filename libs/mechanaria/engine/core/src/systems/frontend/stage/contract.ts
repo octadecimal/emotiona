@@ -69,11 +69,13 @@ export interface TextLook {
   readonly within?: Box;
 }
 
+/** Once it is removed, writing to it throws, and removing it again does nothing. */
 export interface TextNode {
   write(text: string): void;
   remove(): void;
 }
 
+/** Once it is removed, drawing on it throws, and removing it again does nothing. */
 export interface DrawingNode {
   /** Replaces what it showed. The first shape is at the back. */
   draw(shapes: readonly Shape[]): void;
@@ -117,6 +119,10 @@ const ms = {
   about: "How long it takes. At once when there is none.",
 } as const;
 
+/**
+ * A snap returns to rest only what the triggers moved, faded, showed or hid. What a
+ * module placed or attached stays, and so do the scenes on stage.
+ */
 export const stage: SystemContract<Stage> = {
   descriptor: systemDescriptorSchema.parse({
     name: "stage",

@@ -91,24 +91,42 @@ it("ends a motion when another takes its place", async () => {
   expect(pose()).toMatchObject({ x: 0 });
 });
 
-it("returns everything to rest on a snap, and cuts motions short", async () => {
-  const { clock, running, system, heard, pose } = setUp();
-  const note = system.element({ scene: "table", element: "note" });
-  note.show(true);
-  system.element(cells).reel(1).move(0, 30);
+it("returns what its triggers changed to rest on a snap, and cuts motions short", async () => {
+  const { clock, running, heard, pose } = setUp();
   void running.call("move", { element: button, x: 100, y: 0, ms: 160 });
+  await running.call("fade", { element: button, to: 0.5 });
   await running.call("hide", { element: button });
   clock.advance(80);
   running.snap();
   const rest = { x: 0, y: 0, opacity: 1, visible: true };
   expect(pose()).toEqual(rest);
-  expect(note.pose).toEqual({ ...rest, visible: false });
-  expect(system.element(cells).reel(1).pose).toEqual(rest);
   clock.advance(1000);
   await settle();
   expect(pose()).toEqual(rest);
-  expect(heard.map(([event]) => event)).toEqual(["elementHidden"]);
+  expect(heard.map(([event]) => event)).toEqual(["faded", "elementHidden"]);
   expect(clock.waiting()).toBe(0);
+});
+
+it("leaves what a module placed where it is on a snap", async () => {
+  const { running, system, pose } = setUp();
+  const note = { scene: "table", element: "note" };
+  const area = system.element(cells);
+  area.move(7, 0);
+  area.reel(1).move(0, 30);
+  await running.call("move", { element: button, x: 100, y: 0 });
+  // A module and a trigger may each change something else about one element.
+  system.element(button).fade(0.5);
+  await running.call("show", { element: note });
+  expect(system.element(note).pose.visible).toBe(true);
+  running.snap();
+  expect(area.pose.x).toBe(7);
+  expect(area.reel(1).pose.y).toBe(30);
+  expect(pose()).toMatchObject({ x: 0, opacity: 0.5 });
+  expect(system.element(note).pose.visible).toBe(false);
+  // The trigger's move was undone, so this one is the module's.
+  system.element(button).move(3, 0);
+  running.snap();
+  expect(pose()).toMatchObject({ x: 3 });
 });
 
 it("keeps the scenes in order, front first", async () => {
@@ -189,4 +207,18 @@ it("keeps what is attached to an element or a reel", () => {
   system.element(cells).reel(0).attachDrawing();
   expect(standIn.attached(system.element(cells).reel(0))).toHaveLength(1);
   expect(standIn.attached(system.element(cells))).toEqual([]);
+});
+
+it("refuses to write to a node that was removed", () => {
+  const { system, standIn } = setUp();
+  const element = system.element(button);
+  const text = element.attachText({ size: 20, color: "#ffffff" });
+  const drawing = element.attachDrawing();
+  text.remove();
+  drawing.remove();
+  expect(() => text.write("Spin")).toThrow("The text was removed.");
+  expect(() => drawing.draw([])).toThrow("The drawing was removed.");
+  expect(standIn.attached(element)).toEqual([]);
+  text.remove();
+  drawing.remove();
 });

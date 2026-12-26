@@ -30,18 +30,21 @@ test("scenes are drawn in stage order, either way round", async ({ page }) => {
   expect(await colorsAt(page, [spin])).toEqual([orange]);
 });
 
-test("moving, fading and hiding start from rest, and a snap ends them", async ({
+test("moving and fading start from rest, and a snap undoes only what triggers did", async ({
   page,
 }) => {
-  await page.evaluate(() => {
-    const button = window.stage.system.element({
-      scene: "first",
-      element: "spin-button",
-    });
-    button.move(-170, 0);
-    button.fade(0.5);
+  const minus = [459, 770] as const;
+  const [button] = await colorsAt(page, [minus]);
+  await page.evaluate(async () => {
+    const { system, running } = window.stage;
+    // As a module places something.
+    system.element({ scene: "first", element: "bet-minus" }).move(0, -200);
+    const element = { scene: "first", element: "spin-button" };
+    await running.call("move", { element, x: -170, y: 0 });
+    await running.call("fade", { element, to: 0.5 });
   });
   const moved = [spin[0] - 170, spin[1]] as const;
+  const placed = [minus[0], minus[1] - 200] as const;
   const [before, after] = await colorsAt(page, [spin, moved]);
   expect(before).toEqual(panel);
   // About half of the button's orange. Its glow and its art fade each by itself, as in
@@ -49,7 +52,12 @@ test("moving, fading and hiding start from rest, and a snap ends them", async ({
   expect(after?.[0]).toBeGreaterThan(110);
   expect(after?.[0]).toBeLessThan(170);
   await page.evaluate(() => window.stage.running.snap());
-  expect(await colorsAt(page, [spin, moved])).toEqual([orange, panel]);
+  expect(await colorsAt(page, [spin, moved, minus, placed])).toEqual([
+    orange,
+    panel,
+    panel,
+    button,
+  ]);
 });
 
 test("text and drawings go in front of an element, and move with it", async ({
@@ -160,4 +168,82 @@ test("the stage finds what is under the pointer, at any window size", async ({
     window.stage.running.call("takeOff", { scene: "second" }),
   );
   expect(await at(665, 454, "spin-button", "second")).toBe(false);
+});
+
+test("reels and the grid follow a reel area that is moved and scaled", async ({
+  page,
+}) => {
+  await page.evaluate(async () => {
+    const { system, running } = window.stage;
+    await running.call("bringOn", { scene: "moved" });
+    const cells = system.element({ scene: "moved", element: "reel-cells" });
+    const reel = cells.reel(0);
+    reel
+      .attachDrawing()
+      .draw([{ shape: "rectangle", ...reel.rest, fill: "#00ff00" }]);
+    const button = system.element({ scene: "moved", element: "spin-button" });
+    const last = button.grid.cells[4]?.[2];
+    if (!last) throw new Error("There is no last cell.");
+    button
+      .attachDrawing()
+      .draw([{ shape: "rectangle", ...last, fill: "#0000ff" }]);
+  });
+  // The opening is 400 by 240 now. Scenaria draws its corner at 290, 107.5: the safe
+  // area starts at 80, 45, the group is 50, 20 from there, and half of 320, 85 is left.
+  const green = [0, 255, 0];
+  const colors = await colorsAt(page, [
+    [292, 110],
+    [300, 345],
+    [286, 200],
+    [374, 200],
+    [330, 351],
+    [613, 270],
+    [687, 345],
+    [606, 300],
+    [650, 264],
+  ]);
+  expect(colors.slice(0, 2)).toEqual([green, green]);
+  for (const color of colors.slice(2, 5)) expect(color).not.toEqual(green);
+  const blue = [0, 0, 255];
+  expect(colors.slice(5, 7)).toEqual([blue, blue]);
+  for (const color of colors.slice(7)) expect(color).not.toEqual(blue);
+});
+
+test("a node that was removed is gone, and refuses to be written to", async ({
+  page,
+}) => {
+  const problems = await page.evaluate(() => {
+    const element = window.stage.system.element({
+      scene: "first",
+      element: "spin-button",
+    });
+    const text = element.attachText({ size: 20, color: "#ffffff" });
+    const drawing = element.attachDrawing();
+    drawing.draw([
+      { shape: "rectangle", x: -90, y: -90, width: 180, height: 180 },
+    ]);
+    text.remove();
+    drawing.remove();
+    const problemOf = (run: () => void) => {
+      try {
+        run();
+        return "none";
+      } catch (error) {
+        return String(error);
+      }
+    };
+    return [
+      () => text.write("Spin"),
+      () => drawing.draw([]),
+      () => text.remove(),
+      () => drawing.remove(),
+    ].map(problemOf);
+  });
+  expect(problems).toEqual([
+    "Error: The text was removed.",
+    "Error: The drawing was removed.",
+    "none",
+    "none",
+  ]);
+  expect(await colorsAt(page, [spin])).toEqual([orange]);
 });

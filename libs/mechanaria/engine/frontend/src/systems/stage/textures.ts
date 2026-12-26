@@ -2,7 +2,7 @@ import type { Assets } from "mechanaria-engine-core/systems/frontend/assets";
 import { ImageSource, Texture } from "pixi.js";
 import type { Scene, SceneElement, SceneImage } from "../../scene/index.ts";
 
-/** Decodes every image of the scenes. Gives the texture for an image. */
+/** Decodes every image of the scenes. Gives the texture of each image, by its id. */
 export async function loadTextures(scenes: readonly Scene[], assets: Assets) {
   const images = scenes.flatMap(({ elements }) => elements.flatMap(imagesIn));
   // Several images may be one file.
@@ -25,6 +25,17 @@ export async function loadTextures(scenes: readonly Scene[], assets: Assets) {
 
 function imagesIn({ image, children }: SceneElement): SceneImage[] {
   return [...(image ? [image] : []), ...children.flatMap(imagesIn)];
+}
+
+/** Lets go of textures from `loadTextures`, and of the images in them. */
+export function closeTextures(textures: ReadonlyMap<string, Texture>) {
+  // Several images may have one texture.
+  for (const texture of new Set(textures.values())) {
+    const image = texture.source.resource as ImageBitmap;
+    texture.destroy(true);
+    // Pixi does not close it.
+    image.close();
+  }
 }
 
 async function decode(bytes: Uint8Array<ArrayBuffer>) {

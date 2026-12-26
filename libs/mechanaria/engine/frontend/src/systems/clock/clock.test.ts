@@ -9,6 +9,7 @@ beforeEach(() => {
   vi.stubGlobal("requestAnimationFrame", (run: () => void) =>
     setTimeout(run, frameTime),
   );
+  vi.stubGlobal("cancelAnimationFrame", clearTimeout);
 });
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -53,4 +54,35 @@ it("asks for one frame at a time when a listener stops and another starts", () =
   system.eachFrame(() => frames++);
   nextFrame();
   expect(frames).toBe(1);
+});
+
+it("runs nothing after it was stopped", () => {
+  const { system, stop } = createClock();
+  const ran: string[] = [];
+  const start = () => {
+    system.after(50, () => ran.push("wait"));
+    system.eachFrame(() => ran.push("frame"));
+  };
+  start();
+  stop();
+  expect(vi.getTimerCount()).toBe(0);
+  start();
+  expect(vi.getTimerCount()).toBe(0);
+  vi.advanceTimersByTime(300);
+  expect(ran).toEqual([]);
+  stop();
+});
+
+it("can be stopped by a listener, in the middle of a frame", () => {
+  const { system, stop } = createClock();
+  const ran: string[] = [];
+  system.eachFrame(() => {
+    ran.push("first");
+    stop();
+  });
+  system.eachFrame(() => ran.push("second"));
+  nextFrame();
+  nextFrame();
+  expect(ran).toEqual(["first"]);
+  expect(vi.getTimerCount()).toBe(0);
 });

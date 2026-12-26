@@ -5,11 +5,21 @@ import {
   type RunningSystem,
 } from "../../../contract/index.ts";
 import type { Clock } from "../../clock/index.ts";
-import { stage, type Stage, type StagePart } from "./contract.ts";
+import {
+  stage,
+  type Stage,
+  type StageElement,
+  type StagePart,
+} from "./contract.ts";
+import type { elementFinder } from "./find.ts";
+
+export interface RestingElement extends StageElement {
+  readonly visibleAtRest: boolean;
+}
 
 /** What differs between the real stage and its stand-in. */
 export interface StageParts {
-  readonly system: Stage;
+  readonly element: ReturnType<typeof elementFinder<RestingElement>>;
   readonly clock: Clock;
   /** The ids of every scene that can be brought on. */
   readonly scenes: readonly string[];
@@ -17,8 +27,6 @@ export interface StageParts {
   readonly onStage: readonly string[];
   /** Shows these scenes and no others, front first. */
   arrange(onStage: readonly string[]): void;
-  /** Returns every element to rest. What is attached stays. */
-  rest(): void;
 }
 
 interface Motion {
@@ -27,13 +35,26 @@ interface Motion {
   readonly end: () => void;
 }
 
-/** Gives a stage its triggers. A snap returns all elements to rest. */
+/** Gives a stage its triggers. */
 export function runStage(parts: StageParts): RunningSystem<Stage> {
-  const { system, clock } = parts;
+  const { element: find, clock } = parts;
   let onStage: readonly string[] = [];
   const motions = {
     move: new Map<StagePart, Motion>(),
     fade: new Map<StagePart, Motion>(),
+  };
+  // What a snap returns to rest. The rest is as a module placed it.
+  const changed = {
+    move: new Set<RestingElement>(),
+    fade: new Set<RestingElement>(),
+    show: new Set<RestingElement>(),
+  };
+
+  /** The element of a trigger, and what its event carries. */
+  const change = (kind: keyof typeof changed, { element }: Data) => {
+    const part = find(element as unknown as ReferenceTarget);
+    changed[kind].add(part);
+    return [part, { element: element as Data }] as const;
   };
 
   const place = (scene: string, position: number) => {
@@ -79,7 +100,7 @@ export function runStage(parts: StageParts): RunningSystem<Stage> {
 
   return {
     contract: stage,
-    system,
+    system: { element: find },
     running: createRunning(stage.descriptor, () => ({
       triggers: {
         bringOn({ scene, position }) {
@@ -103,7 +124,7 @@ export function runStage(parts: StageParts): RunningSystem<Stage> {
           return { scene: scene as string };
         },
         async move(data) {
-          const [part, element] = elementOf(system, data);
+          const [part, element] = change("move", data);
           const { x, y } = part.pose;
           await animate("move", part, data["ms"] as number, (share) =>
             part.move(
@@ -114,7 +135,7 @@ export function runStage(parts: StageParts): RunningSystem<Stage> {
           return element;
         },
         async fade(data) {
-          const [part, element] = elementOf(system, data);
+          const [part, element] = change("fade", data);
           const { opacity } = part.pose;
           await animate("fade", part, data["ms"] as number, (share) =>
             part.fade(opacity + ((data["to"] as number) - opacity) * share),
@@ -122,12 +143,12 @@ export function runStage(parts: StageParts): RunningSystem<Stage> {
           return element;
         },
         show(data) {
-          const [part, element] = elementOf(system, data);
+          const [part, element] = change("show", data);
           part.show(true);
           return element;
         },
         hide(data) {
-          const [part, element] = elementOf(system, data);
+          const [part, element] = change("show", data);
           part.show(false);
           return element;
         },
@@ -138,13 +159,11 @@ export function runStage(parts: StageParts): RunningSystem<Stage> {
           for (const { cancel } of running.values()) cancel();
           running.clear();
         }
-        parts.rest();
+        for (const part of changed.move) part.move(0, 0);
+        for (const part of changed.fade) part.fade(1);
+        for (const part of changed.show) part.show(part.visibleAtRest);
+        for (const parts of Object.values(changed)) parts.clear();
       },
     })),
   };
-}
-
-function elementOf(system: Stage, { element }: Data) {
-  const part = system.element(element as unknown as ReferenceTarget);
-  return [part, { element: element as Data }] as const;
 }

@@ -1,5 +1,6 @@
 import {
   reelOf,
+  removed,
   type Box,
   type DrawingNode,
   type Pose,
@@ -21,6 +22,7 @@ export interface AtRest extends Pose {
 export class DrawnPart implements StagePart {
   readonly container: Container;
   readonly rest: Box;
+  readonly visibleAtRest: boolean;
   pose: Pose;
   readonly #atRest: AtRest;
   readonly #attached = new Container();
@@ -28,6 +30,7 @@ export class DrawnPart implements StagePart {
   constructor(container: Container, rest: Box, atRest: AtRest) {
     this.container = container;
     this.rest = rest;
+    this.visibleAtRest = atRest.visible;
     this.#atRest = atRest;
     this.pose = { x: 0, y: 0, opacity: 1, visible: atRest.visible };
     container.addChild(this.#attached);
@@ -44,10 +47,6 @@ export class DrawnPart implements StagePart {
   }
   show(visible: boolean) {
     this.pose = { ...this.pose, visible };
-    this.#apply();
-  }
-  toRest() {
-    this.pose = { x: 0, y: 0, opacity: 1, visible: this.#atRest.visible };
     this.#apply();
   }
   #apply() {
@@ -81,6 +80,7 @@ export class DrawnPart implements StagePart {
     });
     return {
       write: (words) => {
+        if (text.destroyed) throw removed("text");
         text.text = words;
         text.scale.set(1);
         text.scale.set(Math.min(1, width / text.width, height / text.height));
@@ -94,6 +94,7 @@ export class DrawnPart implements StagePart {
     const graphics = new Graphics();
     return {
       draw: (shapes) => {
+        if (graphics.destroyed) throw removed("drawing");
         graphics.clear();
         for (const shape of shapes) drawShape(graphics, shape);
         this.#atRest.changed();
@@ -149,10 +150,6 @@ export class DrawnElement extends DrawnPart implements StageElement {
   }
   reel(column: number) {
     return reelOf(this.#id, this.#reels, column);
-  }
-  override toRest() {
-    super.toRest();
-    for (const reel of this.#reels) reel.toRest();
   }
 }
 
