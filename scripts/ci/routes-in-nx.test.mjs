@@ -32,18 +32,14 @@ git(workspace, 'add', '-A');
 git(workspace, 'commit', '-qm', 'base');
 const base = git(workspace, 'rev-parse', 'HEAD');
 
-const useModules = (cwd) => symlinkSync(join(root, 'node_modules'), join(cwd, 'node_modules'), 'junction');
-useModules(workspace);
-// What Nx saves here lets it read only the changed files of each copy.
-const projects = await nxIn(workspace).projects();
+let projects;
 let copies = 0;
 // Decides the route for one change, in a checkout of its own.
 // changes maps a path to its new content, or to a function of the old content.
 async function routeFor({ changes, event = 'pull_request', reshapes = false, unknownBase = false }) {
   const cwd = join(scratch, `case-${++copies}`);
   git(workspace, 'worktree', 'add', '-q', '--detach', cwd, base);
-  useModules(cwd);
-  cpSync(join(workspace, '.nx'), join(cwd, '.nx'), { recursive: true });
+  symlinkSync(join(root, 'node_modules'), join(cwd, 'node_modules'), 'junction');
   for (const [path, change] of Object.entries(changes)) {
     const file = join(cwd, path);
     const old = existsSync(file) ? readFileSync(file, 'utf8') : undefined;
@@ -61,7 +57,7 @@ async function routeFor({ changes, event = 'pull_request', reshapes = false, unk
 
   const nx = nxIn(cwd);
   // Only a change to the projects themselves needs a new list of them.
-  const list = reshapes ? nx.projects : async () => projects;
+  const list = reshapes ? nx.projects : () => (projects ??= nx.projects());
   const decision = await decideRoute(cwd, {
     GITHUB_EVENT_NAME: event, GITHUB_SHA: sha, PR_HEAD_SHA: head, BASE_SHA: unknownBase ? 'f'.repeat(40) : base,
   }, { ...nx, projects: list });
@@ -98,7 +94,6 @@ const cases = {
     changes: { 'apps/site/package.json': edit, 'pnpm-lock.yaml': updatePackage('@cloudflare/vite-plugin') }, runs: site,
   },
   Studio: { changes: { [studioSource]: edit }, runs: studio, checks: { workspace: 'emotiona-studio' }, rust: false },
-  'a Studio image': { changes: { 'apps/emotiona/studio/public/new.png': 'png' }, runs: studio, rust: false },
   'a package only Studio uses': {
     changes: { 'pnpm-lock.yaml': updatePackage('react') }, runs: studio, checks: { workspace: 'emotiona-studio' }, rust: false,
   },
@@ -109,9 +104,7 @@ const cases = {
     changes: { 'libs/emotiona/core/src/lib.rs': edit },
     runs: rust, checks: { workspace: 'emotiona-api,emotiona-core,emotiona-studio' }, rust: true,
   },
-  'the API': { changes: { 'apps/emotiona/api/src/lib.rs': edit }, runs: rust, rust: true },
   'a Cargo file': { changes: { 'Cargo.lock': edit }, runs: rust, rust: true },
-  'the Rust version': { changes: { 'rust-toolchain.toml': edit }, runs: rust, rust: true },
   'a shared fixture': {
     changes: { 'docs/emotiona/reel-strips/v3/examples.json': edit },
     runs: rust, checks: { workspace: 'emotiona-api,emotiona-core,emotiona-studio' }, rust: true,

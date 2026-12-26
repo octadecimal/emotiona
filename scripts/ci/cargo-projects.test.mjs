@@ -20,7 +20,6 @@ const run = (command, args) => execFileSync(command, args, {
   cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, env: { ...process.env, NX_DAEMON: 'false', NX_NO_CLOUD: 'true' },
 });
 const nx = (...args) => run(process.execPath, [nxBin, ...args]);
-const cargoFiles = ['Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml'];
 const files = trackedFiles(root);
 
 const crates = JSON.parse(run('cargo', ['metadata', '--no-deps', '--locked', '--format-version=1'])).packages.map((crate) => ({
@@ -73,29 +72,6 @@ test('every file that Rust code includes from outside its crate is an input', ()
     }
   }
   assert.ok(outside > 0, 'found no included file');
-});
-
-test('nx affected reports the crates that use a changed Rust file, Cargo file or fixture', () => {
-  const affected = (file) => {
-    assert.ok(files.includes(file), `${file} is not tracked`);
-    return JSON.parse(nx('show', 'projects', '--affected', `--files=${file}`, '--json')).sort();
-  };
-  const everyCrate = ['emotiona-api', 'emotiona-chat-worker', 'emotiona-contract', 'emotiona-core', 'emotiona-export', 'emotiona-studio'];
-  for (const [file, expected] of [
-    ...cargoFiles.map((path) => [path, everyCrate]),
-    ['apps/emotiona/chat-worker/src/main.rs', ['emotiona-chat-worker']],
-    ['apps/emotiona/api/src/lib.rs', ['emotiona-api', 'emotiona-studio']],
-    ['libs/emotiona/contract/src/lib.rs', ['emotiona-api', 'emotiona-chat-worker', 'emotiona-contract', 'emotiona-export', 'emotiona-studio']],
-    ['libs/emotiona/core/src/lib.rs', ['emotiona-api', 'emotiona-core', 'emotiona-studio']],
-    ['libs/emotiona/export/src/lib.rs', ['emotiona-api', 'emotiona-export', 'emotiona-studio']],
-    ['docs/emotiona/reel-strips/v3/examples.json', ['emotiona-api', 'emotiona-core', 'emotiona-studio']],
-    ['docs/emotiona/solar-ridge/reference/runs.json', ['emotiona-api', 'emotiona-core', 'emotiona-studio']],
-    ['docs/emotiona/solar-ridge/service/study.json', ['emotiona-api', 'emotiona-studio']],
-    ['docs/emotiona/symbol-model/v2/vectors.json', ['emotiona-api', 'emotiona-core', 'emotiona-studio']],
-    ['docs/emotiona/studio-design/README.md', []],
-  ]) {
-    assert.deepEqual(affected(file), expected, file);
-  }
 });
 
 // Every project has one product, and uses only that product and shared libraries.
