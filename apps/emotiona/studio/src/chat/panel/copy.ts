@@ -75,3 +75,12 @@ export const sourceNames: Readonly<
   openrouter: "OpenRouter",
   recorded: "Recorded replies",
 };
+
+/** What a change does to an award that has a rule of its own. */
+export const ruleNote = (
+  policy: "Bounded" | "Preferred" | "Disabled",
+  award: string,
+) =>
+  policy === "Disabled"
+    ? `${award} pays nothing now. This turns the award on.`
+    : `This replaces the ${policy} rule on ${award}.`;

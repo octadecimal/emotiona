@@ -602,7 +602,7 @@ describe("payout warnings", () => {
       ),
     );
     const found = await proposal([rtp("94")]);
-    expect(found.warnings).toContain(
+    expect(found.payoutWarnings).toContain(
       "Base · No win (0×) is impossible with this game.",
     );
   });

@@ -182,3 +182,45 @@ describe("chat messages", () => {
     expect(limits.requestBytes).toBe(64 * 1024);
   });
 });
+
+describe("a target payback", () => {
+  const goals = (rtp: string) =>
+    JSON.stringify({
+      reply: { kind: "goals", say: [], goals: [{ goal: "rtp", rtp }] },
+    });
+  const game = (rtp: string) => {
+    const sample = replies.find(({ reply }) =>
+      JSON.stringify(reply).includes('"kind":"new-game"'),
+    );
+    const { reply } = sample?.reply as { reply: object };
+    return JSON.stringify({ reply: { ...reply, rtp } });
+  };
+
+  it.each([
+    ["94", "94"],
+    ["94%", "94"],
+    ["94.5 %", "94.5"],
+    ["0.94", "94"],
+    ["0.945", "94.5"],
+    ["0.57", "57"],
+    ["1", "100"],
+    // A sign says it is a percentage already.
+    ["0.5%", "0.5"],
+  ])("reads %s as %s, in goals and in a new game", (written, plain) => {
+    expect(readReply(goals(written), games.orchard!.game)).toMatchObject({
+      ok: true,
+      reply: { goals: [{ goal: "rtp", rtp: plain }] },
+    });
+    expect(readReply(game(written), null)).toMatchObject({
+      ok: true,
+      reply: { rtp: plain },
+    });
+  });
+
+  it.each(["94%%", "%", "nearly all"])("still refuses %s", (written) => {
+    expect(readReply(goals(written), games.orchard!.game)).toMatchObject({
+      ok: false,
+      problem: "out-of-range",
+    });
+  });
+});

@@ -7,8 +7,8 @@ import { orchardQuick } from "../model/lines-starter";
 import { pocketLines } from "../model/pocket-lines";
 import { evaluateNaturalBaseLines } from "./game-synthesizer";
 
-// `libs/emotiona/contract/tests/natural_base_lines.rs` checks these counts by
-// resolving `game` and enumerating every stop combination in Rust.
+// `libs/emotiona/contract/tests/suite/natural_base_lines.rs` checks these counts
+// by resolving `game` and enumerating every stop combination in Rust.
 const fixturePath = resolve(
   import.meta.dirname,
   "../../../../../libs/emotiona/contract/tests/fixtures/natural-base-lines.json",

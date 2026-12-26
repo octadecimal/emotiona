@@ -1,17 +1,21 @@
 // How each reply looks, in the thread and in the compact bar. Every word from a
 // model or a game is plain text.
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import { useStudioValue } from "../../model/draft";
+import { targets } from "../describe-game";
+import * as copy from "./copy";
 import {
+  ArrowIcon,
   AttentionIcon,
   CheckIcon,
   DashIcon,
   RedoIcon,
   UndoIcon,
 } from "./icons";
-import { changeTitle, reviewProposal, rowsOf, undoState } from "./session";
+import { rtpTarget } from "./proposal-view";
+import { undoState } from "./session";
 import type {
   AwardRow,
   ChatSession,
@@ -20,6 +24,7 @@ import type {
   InfoEntry,
   NoteEntry,
   ProposalEntry,
+  UndoPoint,
 } from "./session";
 
 export interface CardActions {
@@ -27,21 +32,27 @@ export interface CardActions {
   readonly showAward?: (cell: NoteEntry["cell"]) => void;
   /** Absent when Optimize can't be opened. */
   readonly openOptimize?: () => void;
+  /** Opens Optimize set to run until the target. It starts nothing. */
+  readonly optimizeUntilTarget?: () => void;
+  /** Brings the stage a preview shows on into view. */
+  readonly showPreview?: (place: "paytable" | "targets") => void;
+  /** A proposal was applied or discarded. */
+  readonly settled: () => void;
   readonly review: () => void;
 }
 
-interface CardProps {
+export interface CardProps {
   readonly session: ChatSession;
   readonly actions: CardActions;
 }
 
-const Arrow = ({ before, after }: { before: string; after: string }) => (
+export const Arrow = ({ before, after }: { before: string; after: string }) => (
   <>
     {before} → <span className="studio-chat-new">{after}</span>
   </>
 );
 
-function Status({ tone }: { tone: "passed" | "attention" | "skipped" }) {
+export function Status({ tone }: { tone: "passed" | "attention" | "skipped" }) {
   const Glyph =
     tone === "passed"
       ? CheckIcon
@@ -55,7 +66,7 @@ function Status({ tone }: { tone: "passed" | "attention" | "skipped" }) {
   );
 }
 
-function Head({
+export function Head({
   tone,
   title,
   small,
@@ -90,7 +101,9 @@ function Diffs({ rows }: { rows: readonly AwardRow[] }) {
   );
 }
 
-const estimateTag = <span className="studio-chat-tag">Base-game estimate</span>;
+export const estimateTag = (
+  <span className="studio-chat-tag">Base-game estimate</span>
+);
 
 function Figures({
   figures,
@@ -168,12 +181,12 @@ function Unmeasured({ actions }: { actions: CardActions }) {
   );
 }
 
-function UndoControl({
+export function UndoControl({
   session,
   note,
 }: {
   session: ChatSession;
-  note: NoteEntry;
+  note: UndoPoint;
 }) {
   const { draft } = session;
   const revision = useStudioValue(draft.revision);
@@ -220,10 +233,97 @@ function UndoControl({
   );
 }
 
-function NoteNotes({ note }: { note: NoteEntry }) {
+/**
+ * What can be done after an applied change, while it is in effect: Undo takes
+ * these away and Redo brings them back. They name the game's target as it is
+ * now, which is what their buttons act on.
+ */
+export function FollowUps({
+  session,
+  actions,
+  point,
+  natural,
+  optimize = false,
+}: CardProps & {
+  point: UndoPoint;
+  /** The instant RTP, in percent, when it was off the target. */
+  natural: number | null;
+  optimize?: boolean;
+}) {
+  const { draft } = session;
+  const revision = useStudioValue(draft.revision);
+  const { position } = useStudioValue(draft.history);
+  const pending = useStudioValue(draft.pending);
+  const waiting = useStudioValue(session.busy) !== null;
+  const rtp = useMemo(() => targets(revision.value)?.rtp, [revision]);
+  const state = undoState(point, revision, position);
+  if ((state !== "undo" && state !== "buried") || !rtp) return null;
+  const target = rtpTarget(rtp);
+  const optimizeButton = optimize && actions.optimizeUntilTarget && (
+    <OptimizeButton actions={actions} target={target} />
+  );
+  if (natural === null)
+    return (
+      optimizeButton && (
+        <div className="studio-chat-follow">{optimizeButton}</div>
+      )
+    );
+  const note = copy.rtpNote(natural, Number.parseFloat(rtp));
   return (
     <>
-      {note.rtp && <p className="studio-chat-note">{note.rtp}</p>}
+      {note && <p className="studio-chat-note">{note}</p>}
+      <div className="studio-chat-follow">
+        <button
+          type="button"
+          className="studio-chat-chip"
+          disabled={pending || waiting}
+          onClick={() => void session.rebalance()}
+        >
+          Rebalance to {target}
+        </button>
+        {optimizeButton || (
+          <span className="studio-chat-note">
+            Studio proposes; nothing changes until you apply.
+          </span>
+        )}
+      </div>
+    </>
+  );
+}
+
+export function OptimizeButton({
+  actions,
+  target,
+}: {
+  actions: CardActions;
+  target: string;
+}) {
+  return (
+    <button
+      type="button"
+      className="button button-secondary studio-chat-sm"
+      onClick={actions.optimizeUntilTarget}
+    >
+      Run Optimize until {target} <ArrowIcon />
+    </button>
+  );
+}
+
+function NoteNotes({
+  session,
+  note,
+  actions,
+}: CardProps & { note: NoteEntry }) {
+  return (
+    <>
+      {note.natural !== null && (
+        <FollowUps
+          session={session}
+          actions={actions}
+          natural={note.natural}
+          point={note}
+        />
+      )}
       <p className="studio-chat-note">{note.lock}</p>
     </>
   );
@@ -255,7 +355,7 @@ function NoteCard({ session, note, actions }: CardProps & { note: NoteEntry }) {
           </button>
         )}
       </div>
-      <NoteNotes note={note} />
+      <NoteNotes session={session} note={note} actions={actions} />
     </article>
   );
 }
@@ -288,101 +388,8 @@ function CompactNote({
       <div className="studio-chat-actions">
         <UndoControl session={session} note={note} />
       </div>
-      <NoteNotes note={note} />
+      <NoteNotes session={session} note={note} actions={actions} />
     </>
-  );
-}
-
-/** A waiting edit, worked out again from the game as it is now. */
-function useReview(session: ChatSession, card: ProposalEntry) {
-  const { value } = useStudioValue(session.draft.revision);
-  const pending = useStudioValue(session.draft.pending);
-  const outcome = reviewProposal(card, value, pending);
-  const change =
-    outcome.kind === "apply" || outcome.kind === "proposal"
-      ? outcome
-      : undefined;
-  return {
-    pending,
-    title: change
-      ? changeTitle("Change", value, change.changes)
-      : "Proposed change",
-    rows: change ? rowsOf(value, change.changes) : [],
-    reasons: outcome.kind === "proposal" ? outcome.reasons : [],
-    message: change ? undefined : "message" in outcome ? outcome.message : "",
-  };
-}
-
-function ProposalCard({
-  session,
-  card,
-}: {
-  session: ChatSession;
-  card: ProposalEntry;
-}) {
-  const { pending, title, rows, reasons, message } = useReview(session, card);
-  return (
-    <article className="studio-chat-reply is-waiting" aria-label="Proposal">
-      <Head
-        tone="skipped"
-        title={title}
-        small="Nothing changes until you apply."
-      />
-      {message ? (
-        <p className="studio-chat-note">{message}</p>
-      ) : (
-        <Diffs rows={rows} />
-      )}
-      {reasons.length > 0 && (
-        <ul className="studio-chat-reasons">
-          {reasons.map(({ code, text }) => (
-            <li key={text} data-code={code}>
-              {text}
-            </li>
-          ))}
-        </ul>
-      )}
-      <div className="studio-chat-actions">
-        {!message && (
-          <button
-            type="button"
-            className="button button-secondary studio-chat-sm"
-            disabled={pending}
-            onClick={() => session.apply(card.id)}
-          >
-            Apply
-          </button>
-        )}
-        <button
-          type="button"
-          className="button studio-chat-sm"
-          onClick={() => session.discard(card.id)}
-        >
-          Discard
-        </button>
-      </div>
-    </article>
-  );
-}
-
-function CompactProposal({
-  session,
-  card,
-  actions,
-}: CardProps & { card: ProposalEntry }) {
-  const { title } = useReview(session, card);
-  return (
-    <div className="studio-chat-line">
-      <Status tone="skipped" />
-      <span className="studio-chat-changed">Waiting: {title}</span>
-      <button
-        type="button"
-        className="button button-secondary studio-chat-sm"
-        onClick={actions.review}
-      >
-        Review
-      </button>
-    </div>
   );
 }
 
@@ -437,14 +444,12 @@ function InfoCard({
 export function ThreadEntry({
   entry,
   ...props
-}: CardProps & { entry: Entry }): ReactNode {
+}: CardProps & { entry: Exclude<Entry, ProposalEntry> }): ReactNode {
   switch (entry.kind) {
     case "user":
       return <p className="studio-chat-user">{entry.text}</p>;
     case "note":
       return <NoteCard {...props} note={entry} />;
-    case "proposal":
-      return <ProposalCard session={props.session} card={entry} />;
     default:
       return <InfoCard session={props.session} entry={entry} />;
   }
@@ -453,14 +458,12 @@ export function ThreadEntry({
 export function CompactEntry({
   entry,
   ...props
-}: CardProps & { entry: Entry }): ReactNode {
+}: CardProps & { entry: Exclude<Entry, ProposalEntry> }): ReactNode {
   switch (entry.kind) {
     case "user":
       return null;
     case "note":
       return <CompactNote {...props} note={entry} />;
-    case "proposal":
-      return <CompactProposal {...props} card={entry} />;
     default:
       return <InfoCard session={props.session} entry={entry} />;
   }

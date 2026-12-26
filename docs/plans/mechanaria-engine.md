@@ -1,6 +1,6 @@
 # Mechanaria engine
 
-**Status:** active
+**Status:** complete
 
 Proposed on Dec 25, 2026 from a design discussion with the owner. Merging this plan authorizes Slices 1 to 14, with the merge policies below. Slice 15 is replaced by the [Mechanaria studio](mechanaria-studio.md) plan. None merges before Slice 6 of the [Slotbench monorepo](slotbench-monorepo.md) plan merges, so paths below are the ones after that move. Some may be built ahead of it, as [What can start together](#what-can-start-together) says. No slice authorizes a deployment, a server or repository setting, or a change in Scenaria's repository. Revised on Dec 25, 2026, before any slice started: Decisions 34 and 35, and the library [layout](#layout) that follows from them. Merging the revision approves that layout.
 
@@ -188,7 +188,7 @@ Decision 26 makes Scenaria's scene document the one home of how the game looks a
 - **Sessions.** The session id is a long random value, sent in each message and kept by the client in the tab's session storage. No cookie is used, so the client can later sit inside the studio's preview or an operator's page.
 - **Resuming.** The client keeps a spin's request id until the round's answer arrives. After a reload or a lost connection it always begins with a session start. If the last round carries the kept request id, the spin reached the server, and the client snaps to that round's end. If it does not, the spin never happened, and the client returns to idle. A round the server has not closed yet is answered as pending, and the client asks again. The server settles alone: a round closes after its credit, whether or not the client showed it.
 - **Amounts.** Events cross the wire exactly as recorded, in millionths of the wager. One function in the core turns a recorded amount into minor units: the amount times the bet, divided by the wager. Both apps use it, and the model holds minor units only. The server refuses, at start, any bet level that leaves a fraction for any amount in any event of any round.
-- **Round steps.** A round goes opened, debited, picked, credited, closed. It closes in one of three ways. *Settled* is the full path, and a win of zero is still credited, so every settled round has the same steps. *Refused* means the wallet refused the debit: the round closes with no pick. *Voided* means the pick failed after a debit: the debit is rolled back and the round closes with no credit. The opened record holds the session, the request id, the bet and a round id. The ids of the debit, the credit and the rollback are derived from the round id, so a repeat always reuses them.
+- **Round steps.** A round goes opened, debited, picked, credited, closed. It closes in one of three ways. *Settled* is the full path, and a win of zero is still credited, so every settled round has the same steps. *Refused* means the wallet refused the debit: the round closes with no pick. *Voided* means the pick failed after a debit: the server records the step `pick-failed`, rolls the debit back, and closes the round with no credit. The step comes before the rollback, so that a restart between the two never picks again for a bet that was given back ([Slice 12](#slice-12-backend-systems-wallet-and-round-store)). The opened record holds the session, the request id, the bet and a round id. The ids of the debit, the credit and the rollback are derived from the round id, so a repeat always reuses them.
 - **Timeouts and recovery.** A debit whose result is unknown is sent again with the same id. So is a credit, until it succeeds. A credit is never rolled back, because the round is already picked. At start the server finds every round that is not closed and continues it from its last recorded step. If the wallet cannot be reached, the server still starts, keeps trying, and refuses that session's spins until its round closes.
 - **Storage** is one append-only journal file: a JSON record on each line, written to disk before the server answers. Sessions and balances are rebuilt from it at start. This matches Decision 25j and makes recovery testable: stop the process at any step, restart, and compare. A memory store serves tests. The journal suits one local process only. A database behind the same storage system comes with the first operator plan.
 
@@ -260,299 +260,275 @@ Slices without a `Risk` line were judged to carry none of the named risks. Slice
 
 ### Slice 1: Share the package reader
 
-- **Status:** authorized on Dec 25, 2026
-- **Merge:** after testing
+- **Status:** merged in #647
+- **Merge:** on green
 - **Depends on:** slotbench-monorepo/6
 - **Risk:** shared protocol
 - **Touches:** `libs/emotiona/consumer/**`, `libs/shared/emotiona-consumer/**`, `apps/emotiona/release-rule.json`, `apps/emotiona/runtime-packages.json`, `apps/emotiona/studio/package.json`, `apps/emotiona/studio/project.json`, `apps/emotiona/studio/vite.config.ts`, `apps/emotiona/studio/e2e/**`, `**/eslint.config.mjs`, `scripts/ci/**`, `scripts/release/**`, `.github/workflows/ci.yml`, `pnpm-workspace.yaml`, `pnpm-lock.yaml`, `package.json`
 
-**Outcome** The package reader is a shared library that Emotiona and Mechanaria may both use. Emotiona works as before.
+The package reader is a shared library that Emotiona and Mechanaria may both use, and Emotiona's built files are unchanged. One lint rule now reports an import from another product where it is written, in every project outside Mechanaria.
 
-**Changes for members** One Emotiona changelog entry for the move. Screens and results stay the same.
+Rules:
 
-The slice covers:
-
-- The move as [designed](#the-reader-and-the-product-boundary), in two commits: renames only, then edits.
-- The version rule, the runtime package list, the input guard and the CI routes, all following the new folder.
-- The lint rule for product tags, which the monorepo plan left for the first shared library. It goes into the lint settings of every project the workspace then has: Emotiona's, the site and the reader. It needs the `@nx/eslint-plugin` development package, which this slice adds unless Slice 2 already has. If the rule cannot follow this workspace's imports, the slice adds no rule, leaves the product boundary to the monorepo's graph test, and says so.
-- The workspace entry for `libs/shared/*`.
-- No change to the reader's behavior or to its npm and project names. Only folder paths change: in the reader's tests and project file, in Studio's project file, and in the two Studio browser specs that import the reader by path.
-
-One detail needs care. The reader's tests read the archives that the Rust export tests write. Those are files, not imports, and they stay in Emotiona's export library as declared test inputs. If the boundary test counts that as a shared library using a product, the slice stops and this plan is revised. It does not move the archives itself, because that would rewrite tests in both products.
-
-**Verify** Built Studio files match the parent commit byte for byte before stamping. The input guard passes. The reader's tests, Studio's verifier tests and the two browser specs pass with only paths changed. A temporary project in a second product that imports the reader passes the boundary test, and one that imports `emotiona-export` fails it. With two temporary libraries in different products, an import from one into the other fails lint, and an import of the reader passes. A routing test with that temporary project shows a reader change running its checks and Emotiona's. A later change to the reader alone still counts as an Emotiona version, and a change under `libs/mechanaria` does not. The owner opens the offline verifier in a preview and verifies one archive. To undo, revert the pull request.
+- The reader is in `libs/shared/emotiona-consumer`. Import it as `@emotiona/consumer`.
+- A change to the reader that can ship is an Emotiona version. Another shared library that ships in Studio adds its folder to `apps/emotiona/release-rule.json`.
+- A new project outside Mechanaria that uses ESLint adds `productBoundaries("<product>")` from `@slotbench/lint/product-boundaries` to its settings, `@slotbench/lint` to its development packages, and `{workspaceRoot}/libs/shared/lint/**/*` to its lint inputs. A shared library passes `"shared"`.
+- The `other_projects` job checks shared libraries. It is part of every run that runs everything.
 
 ### Slice 2: Workspace, module contract and game document
 
-- **Status:** authorized on Dec 25, 2026
+- **Status:** merged in #615
 - **Merge:** after testing
 - **Depends on:** slotbench-monorepo/6
 - **Risk:** shared protocol
 - **Touches:** `libs/mechanaria/engine/core/**`, `libs/mechanaria/games/pocket-lines/**`, `libs/mechanaria/tools/**`, `libs/mechanaria/AGENTS.md`, `libs/mechanaria/CLAUDE.md`, `.github/workflows/ci.yml`, `scripts/ci/**`, `package.json`, `pnpm-workspace.yaml`, `pnpm-lock.yaml`
 
-**Outcome** The frontend, the backend and the runtime can be built separately against one agreed description of a module and of a game. Nothing runs yet.
+Mechanaria has its workspace, its module contract and its game document. Modules, systems and groups are described as data and offer one running interface. Each library's place, name, tags and imports come from one table that lint and CI enforce.
 
-The slice covers:
+Rules:
 
-- The `mechanaria-engine-core` library, the `mechanaria` CI job and its route. Its package file gives each system's contract its own import path. Also the `mechanaria-pocket-lines` library, made with the command below and holding no content yet, which Slices 4, 8, 13 and 14 fill. The workspace entries of the [layout](#layout) come here, so later slices need not edit that file.
-- The `mechanaria-tools` package and the boundaries of the [layout](#layout): the tags, the lint rule's table, the bans on `pixi.js` and on the reader, the layout test, and the command that makes a library. `@nx/eslint-plugin` comes here unless Slice 1 already added it.
-- The descriptor: settings with defaults, triggers with the event that finishes each (Decision 25d), events, reads, references with their default part names (Decision 13), model fields, default orchestrations (Decision 25f), placeholder sounds (Decisions 11 and 23), and looks drawn by code. A place for placeholder scene pieces is reserved and unused, because creating them needs Scenaria's commands.
-- The TypeScript interface a running module or system offers: call a trigger, listen for an event, read, and snap (Decision 25c). A group offers the same one (Decision 7). The clock's contract and stand-in come here too, because both sides and the runtime use them. So does the shape of an app's registry.
-- The game document as [designed](#documents-and-schemas), with groups, exposure, library links and overrides (Decisions 7 and 18), orchestrations and blocks (Decisions 3 and 20), the sound bank, per-scene attachments and the text table (Decisions 23 and 30).
-- Schemas, samples and numbered rules. The samples include draft descriptors for the first library (Decision 31) and a draft Pocket Lines game document that uses them. Each module slice replaces its drafts with real descriptors, and Slice 14 writes the real game document.
-- `libs/mechanaria/AGENTS.md` with the rules code must follow, from Decisions 5, 25 and 35 and the layout.
-
-The descriptor and the document are what the approved editor study must be fed from. Check each against the approved study, [`docs/plans/mockups/mechanaria-engine/15.html`](mockups/mechanaria-engine/15.html), which [Slice 15](#slice-15-studio-shell) owns and describes: every field in its inspector, group face, mode map and orchestration views needs a home in this data.
-
-**Verify** Each valid sample passes and each invalid one fails with its reason. The committed JSON Schema files match the TypeScript. A document that uses a trigger, event or reference that no descriptor publishes is refused. The pull request lists each part of the mockup's inspector and dock with the field that feeds it, or says what is missing. With temporary libraries, an allowed import passes lint and a forbidden one fails, for each row of the boundary table, for a frontend library that imports a backend one, for `pixi.js` outside the engine frontend library, and for the reader in a frontend file. The same reader import passes in a test file. An import through a system's own path resolves in types, tests and lint. The layout test fails a library with a missing or wrong tag, a wrong name, a version that differs from its descriptor or group data, or settings of its own. The command makes a library that passes lint, types and the layout test. A change to the tools re-runs the Mechanaria libraries and starts no Emotiona job. This slice changes what `check` requires, so its routing tests cover a Mechanaria change that starts only the `mechanaria` job, a new library with its lockfile entry that does the same, an Emotiona change that does not start it, and a failed or missing `mechanaria` job that fails `check`. The owner reviews the route table in the run summary.
+- Make every library with `node libs/mechanaria/tools/src/new-library.ts`, then install and commit its lockfile entry. Never edit the settings files it writes. Change them in `libs/mechanaria/tools`.
+- A library's Nx project, npm package and descriptor or group share one name. Its version is the same in `package.json` and in its data.
+- A system's contract and stand-in go in `engine/core/src/systems/<side>/<name>/index.ts`, and the system itself in `engine/<side>/src/systems/<name>/index.ts`. That folder is its import path. There is no shared entry file.
+- Samples go in `engine/core/schemas/samples`, under `valid/<side>` or `invalid/<schema>`. An invalid one names its rule, its place and why. A new numbered rule needs a sample.
+- Write the JSON Schemas again with `corepack pnpm exec vitest run --update` in `libs/mechanaria/engine/core`, and commit them.
+- Build a running module with `createRunning`. It announces the finishing events, and a snap cuts them short.
+- Wait with the clock system, so that tests control time.
+- Trying again belongs in the module that calls out. The wallet's `debit` and `credit` both try again until the wallet answers, so a debit is `done` or `refused`, and no orchestration needs a loop for it (Slice 12). Finishing what a restart interrupted is an orchestration at start, which Slice 13 adds.
+- A condition reads the model and what started the orchestration, and never asks a module. `run` passes `event` on, but not `claimed` or items, and the check holds the caller to what the other one reads.
+- `into` keeps an event in a `data` field. No field is named `event` or `claimed`, or starts with either.
+- Check a game before resolving its links. Only the check stops a library group that links to itself. It also reports what is wrong inside a linked library, but leaves the references that the library sets to the graph.
+- A setting that holds money has the type `money`, and its value is a string of digits.
+- Compare JSON values with `sameJson` from the contract.
+- `import()` takes a plain string. Shipped files never import a `.test` or `.test-support` file.
+- When Studio's Vite version changes, change it in the root `package.json` and `pnpm-workspace.yaml` too.
+- Tests may use Node in every library. The core's shipped code may use neither Node nor the browser.
 
 ### Slice 3: Wire contract
 
-- **Status:** authorized on Dec 25, 2026
+- **Status:** merged in #624
 - **Merge:** on green
 - **Depends on:** Slice 2, Slice 4
 - **Touches:** `libs/mechanaria/engine/core/**`
 
-**Outcome** The client and the server can be built separately against one agreed set of messages, with real rounds as samples.
+The messages, the recorded round, money conversion, the engine's model fields and the math facts are defined in the core.
 
-The slice covers:
+Rules:
 
-- Schemas and samples for the session start, the spin request, the round answer and errors, as [designed](#one-round-money-and-storage) (Decisions 14 and 25h).
-- The recorded round: the seven event kinds of the [demo package](#the-demo-package) (`round-started`, `spin-started`, `drawn`, `grid-revealed`, `win-rules-evaluated`, `award-applied` and `round-completed`), kept exactly as the package records them. Copies of the two rounds from Slice 4 are the valid samples. A round with any other kind is refused with a clear reason.
-- Money, the one function that turns a recorded amount into minor units, the rules sent at session start, the session id, and the request id that makes a spin safe to repeat and to resume.
-- The model fields the engine declares: the lifecycle, the rules, the bet, the balance and the win as settled and shown values, and the round with its cursor.
-- The math facts the core takes in place of a package.
-
-**Verify** Each valid sample passes and each invalid one fails with its reason: a missing field, money with a fraction, an unknown event kind, a running total that does not add up, an award that names no recorded win. The amount function is tested on a bet that leaves a fraction. No message needs a TypeScript-only type.
+- Convert a recorded amount only with `toMinorUnits` or `eventsInMinorUnits`, and convert a round's events before they enter the model.
+- Check what arrives with the `check…` functions, which also apply rules 19 to 23.
+- Read the engine's fields from `mechanaria-engine-core/engine`. Do not declare them again.
+- A refused or voided round is a round answer, not an error.
+- Count only candidates whose `disposition` is `accepted`.
 
 ### Slice 4: Pocket Lines package
 
-- **Status:** authorized on Dec 25, 2026
+- **Status:** merged in #621
 - **Merge:** on green
 - **Depends on:** Slice 2
 - **Touches:** `libs/emotiona/export/tests/**`, `libs/mechanaria/games/pocket-lines/**`
 
-**Outcome** The demo game has a real, verified math package that anyone can rebuild. No Pocket Lines archive is committed today, so this slice makes one.
+The Pocket Lines math package is committed and pinned, with one losing and one two-line winning round as samples.
 
-The slice covers:
+Rules:
 
-- A Rust test in Emotiona's export library that builds the [demo package](#the-demo-package): the committed Pocket Lines game JSON with one line win rule added, and its starting payout plan (no win 65%, 1× 7%, 2× 7%, 3× 9%, 4× 12%, cap 8×), with a fixed seed prefix and budget. It is a seeded archive of kind `verified` with both optional reports, so version 3. It has no features, no required capability and no visual kit.
-- A test that, for every stop combination, the game with the win rule pays what plain Pocket Lines pays.
-- A small pool, under 256 KiB, so the file is cheap to keep in Git.
-- The archive committed in `libs/mechanaria/games/pocket-lines`, with its SHA-256 and its `mathHash` written beside it. Neither value exists until this slice builds the file. From then on the game document pins the `mathHash`. The Rust test pins the same SHA-256 and reads no Mechanaria file, so neither product depends on the other's folder.
-- Two recorded rounds, one loss and one win, copied out as sample JSON for the slices that have no reader. The win is on two lines if the pool holds such a round.
-- The command that rebuilds the archive.
-- No Emotiona version: a Rust test file adds none, and neither does a file under `libs/mechanaria`.
-
-**Verify** The Rust reader verifies the archive and replays every round. Building twice gives the same bytes. The pinned SHA-256 matches the committed file on both sides. The odds in the manifest match the payout plan. The event kinds that occur in the package are exactly the seven listed under Slice 3, no more and no fewer. Every `award-applied` names a win in the `win-rules-evaluated` before it, and that win lists its cells. If any of this fails, or the two games pay differently, the slice stops and Decision 34 goes back to the owner.
+- Rebuild the package only with the command in `libs/mechanaria/games/pocket-lines/math/README.md`, and update the Rust SHA-256 pin and every `mathHash` pin together.
+- Mark and count only wins with `disposition` `accepted`. An `award-applied` names its win by `id`.
 
 ### Slice 5: Model store and action blocks
 
-- **Status:** authorized on Dec 25, 2026
+- **Status:** merged in #623
 - **Merge:** on green
 - **Depends on:** Slice 2
 - **Touches:** `libs/mechanaria/engine/core/**`
 
-**Outcome** An orchestration written as data runs against stand-in modules, and can be cancelled at any point.
+The model store holds typed fields that only the engine and orchestrations can write. The runner carries out every block of the game document, and a cancel at any moment leaves the modules drawing what the model holds.
 
-The slice covers:
+Rules:
 
-- The model store: typed fields, settled and shown values kept apart, subscriptions, and writes allowed only to actions and the engine (Decisions 4, 25a and 25b).
-- The interpreter for every block in the [design](#documents-and-schemas). Conditions read only the model.
-- Calling a trigger and waiting for its finishing event, or calling and going on (Decision 25d).
-- Cancelling: a running orchestration stops, its modules snap to the model, and first-of cancels the branches that lose (Decision 25c).
-- Every wait in the tests driven by the clock's stand-in from Slice 2.
-
-**Verify** Tests run each block alone and nested. A module that tries to write to the model fails. Cancelling at every step of a sample orchestration leaves the stand-in modules in the state the model describes. A waiting orchestration never outlives its cancel.
+- Give a module `model.reader`, never the model. The engine writes with `model.write`, which tells subscribers before it returns, unless another change is still being told.
+- Make one runner for each model with `createRunner`, and start orchestrations by name with `runner.start(name, scope, { event, claimed })`. Handle its `done`, which rejects on a failure.
+- A scope lists what one group's orchestrations can reach: each target with its offer and its `Running`, and the group's orchestrations with overrides in place.
+- To go through blocks in another way, go through `stepsOf` and do each step differently. Do not write a second interpreter.
+- An async trigger must check for a snap after each wait and each announcement, before it moves anything.
+- The other rules for values, waits, failures and cancels are in `engine/core/src/orchestration/README.md`.
 
 ### Slice 6: Groups, library links and event answers
 
-- **Status:** authorized on Dec 25, 2026
+- **Status:** merged in #626
 - **Merge:** on green
 - **Depends on:** Slice 5
 - **Touches:** `libs/mechanaria/engine/core/**`
 
-**Outcome** A game document with nested groups and library links becomes one running graph.
+A game document becomes one running graph. Groups are sealed, links and references are followed, and every event starts what answers it, phase by phase. One `stop` ends everything.
 
-The slice covers:
+Rules:
 
-- Sealed groups: only what a group exposes can be reached. Exposing a child's trigger also exposes its finishing event. A group runs behind the same interface as a module (Decision 7).
-- Library links, with overrides of settings, references and single orchestrations (Decision 18). A link names a library and one exact version, and both are checked against a registry that the app passes in. Detaching is the studio's.
-- References: an explicit element or sound wins, and an empty one is filled by the named part under the module's root (Decisions 12 and 13). The scene tree comes in as plain data.
-- Answers to one event: every orchestration that answers it, owned by the game or a group, runs in its phase. Those in one phase run together, and the next event waits for all of them (Decision 32).
-- Orchestrations started from outside the round: a module's or system's event, or a group's trigger (Decision 8).
-
-**Verify** Reaching into a sealed group fails when the document loads. So does a link to a library the registry lacks, or holds at another version. An override changes one setting, one reference and one orchestration, and nothing else. Two groups that answer the same event both finish before the next event starts, in phase order. A reference with no match stays unset and is reported.
+- Build a graph with `buildGraph` from `mechanaria-engine-core/graph`, and handle both results. Give it systems that no other graph uses. The rules for links, groups, answers and stopping are in `engine/core/src/graph/README.md`.
+- Answer a recorded event with `graph.start(graph.answersTo(event, following).phases)`, and handle its `done`. Go on after `claimed` more events.
+- To jump, go through `stepsOfAnswers(phases, graph.model)`. For a call that has `inside`, go through `inside.steps()` too, because a group's own trigger may set fields. Then call `graph.snap()`.
+- For a check that runs nothing, use `resolveGraph`. It has the problems, the warnings and every module with its descriptor.
+- Never snap a module directly. `graph.snap()` waits for a module that a run still uses.
+- A module treats a missing reference as a part to skip. The builder has already reported it.
 
 ### Slice 7: Round walk, game check and mode map
 
-- **Status:** authorized on Dec 25, 2026
+- **Status:** merged in #629
 - **Merge:** on green
 - **Depends on:** Slice 3, Slice 6
 - **Touches:** `libs/mechanaria/engine/core/**`
 
-**Outcome** The engine walks a real recorded round from start to end with stand-in modules, and says what is wrong with a game document before it runs.
+A recorded round now walks to its end, can be shown at any step, and always ends with the settled values on screen. A game is checked against its math and scenes before it runs, and its behavior is available as a mode map.
 
-The slice covers:
+Rules:
 
-- The lifecycle: loading, idle, waiting and presenting, visible in the model (Decision 20).
-- The walk: the whole round is in the model as settled values from the start, and a cursor marks what has been shown. Each event runs its answers. An orchestration may read ahead and may claim the events that follow (Decision 8).
-- The end of a round: shown must equal settled, or the engine reports an error (Decision 25b).
-- Shown values. As the cursor passes an event, the engine sets the shown values of the fields it declares. Fields the game declares are set by blocks.
-- Jumping to any step, by one path: the engine walks from the round's start to that step in no time. Waits return at once, triggers are not called, and blocks that set the model or branch still run. Then every module snaps once. Skipping to the end and resuming after a reload use this path, and the editor's round scrubber will too.
-- The game check, which takes one graph of the document, its descriptors, the math facts and the scene as plain data. It runs for one graph at a time, because no library sees the descriptors of both sides. For either graph, a math identity that differs from the pinned one is an error (Decision 21). The rest applies to the frontend graph only, because only it presents the recorded round and uses a scene. Errors: an event kind in the math facts with no orchestration and no "answer with nothing", a symbol the document names that the math lacks, and a referenced scene whose grid differs from the math's. Warnings: an unset reference and a look drawn by code.
-- The mode map as data, derived from the lifecycle and the math's modes (Decision 20).
-
-**Verify** Both sample rounds walk to the end with shown equal to settled. Jumping to each step and walking on gives the same final model as walking straight through, for engine fields and for a field a block sets. A stand-in orchestration claims the awards after a win, and they do not run their own answers. A document with one missing orchestration fails the check and names the event. Marking it "answer with nothing" passes. A backend graph that answers no round event passes. A wrong symbol, a wrong grid size and a wrong math identity each fail with their reason, and an unset reference and a look drawn by code each warn. The mode map for the demo has one mode with every event kind listed.
+- Only the engine writes `lifecycle`, `round.*`, `settled.*`, `shown.*`, `session.*` and `rules.*`. An app calls the engine, and a module reads the model.
+- The bet leaves `shown.balance` when the round starts. Each win arrives once its event has been shown. It is never more than the settled balance.
+- The engine keeps the shortest spin time, counted from `wait()`, and only for the round of that spin.
+- `lifecycle` goes from `presenting` to `idle` or `waiting`. A round that interrupts another stays in `presenting`. When it is `idle`, everything that belongs to it is in the model.
+- A jump calls no trigger. So a field that must be right after a jump is set by a `set` block, and not by `into`.
+- A jump snaps the systems too. A system's snap undoes only what its own triggers did.
+- A claim is not an answer. A kind that is claimed only sometimes also needs an answer, or "answer with nothing".
+- Whoever loads a game runs `gameCheck` for its own side, and does not run a game that has errors.
 
 ### Slice 8: Stage, scene and client shell
 
-- **Status:** authorized on Dec 25, 2026
+- **Status:** merged in #617
 - **Merge:** on green
 - **Depends on:** Slice 2
 - **Touches:** `libs/mechanaria/engine/frontend/**`, `libs/mechanaria/engine/core/src/systems/frontend/**`, `libs/mechanaria/games/pocket-lines/**`, `apps/mechanaria/client/**`, `.github/workflows/ci.yml`, `pnpm-lock.yaml`
 
-**Outcome** The client shows the demo's scene at rest, exactly as Scenaria would draw it, and its elements can be moved by name.
+Mechanaria has a stage that draws Scenaria scenes and lets named elements move, fade and hide from rest. Modules use it, and the assets, through contracts with stand-ins in the core. The client shows the demo's scene, and its workbench is made from descriptors alone.
 
-The slice covers:
+Rules:
 
-- The fixture scene, its placeholder art and the asset manifest, as [designed](#scenes-and-rendering). It has the elements the three groups need: a reel area, a spin button, bet buttons, and places for the balance, bet and win readouts.
-- The `mechanaria-engine-frontend` library, with the narrow scene reader and the stage system: scenes on stage as an ordered list, bring on, take off and reorder (Decisions 16 and 17). Each element can be moved, faded and shown relative to rest. Nothing can change depth (Decisions 10 and 25e).
-- A text node and a drawing node that code can attach to an element. They are the flagged exceptions of the design.
-- The assets and clock systems. Each system publishes a descriptor like a module (Decision 22). The contracts and stand-ins of the stage and the assets go in the core, and each system gets its own import path, as the [layout](#layout) says.
-- Scaling the one layout to fit the window.
-- The client app with two pages. The game page shows the scene at rest. The workbench page lists every library in the client's registry, and every system, from its descriptor, with a button for each trigger, a log of events and a Snap button. It is for local use and is the first thing generated from descriptors.
-- The client's registry file, which holds no module yet.
-- The client's browser tests in CI, as steps inside the `mechanaria` job. No route and no rule of `check` changes.
-
-**Verify** At rest, outside the reel opening, the client's picture matches the reference picture from Scenaria's renderer, with any tolerance stated. A scene with another schema version is refused. Two copies of the scene on stage draw in stage order, either way round. A deliberate import of the engine frontend library into the core fails lint, and so does `pixi.js` in any other library. In a local preview, a reviewer opens the workbench, moves and hides an element through the stage's triggers, and presses Snap to return it to rest.
+- A module gets an element with `context.system(stage).element(context.references["root"])`. It is undefined when the reference is not set.
+- `move(x, y)`, `fade(opacity)` and `show(visible)` act at once, from rest. For a motion, call them from `clock.eachFrame`.
+- Boxes are in the element's own coordinates. `rest` is its size at rest, and `grid.cells[reel][row]` is a cell of the reel area as seen from any element.
+- Symbols attach to `element.reel(column)`, and Reels moves the same part. What an element itself holds is in front of its reels.
+- `attachText` fits text into the rest box and makes it smaller when needed. `attachDrawing().draw(shapes)` replaces the whole drawing. Nothing sets depth.
+- Test with `createStandInStage(clock, scenes)`. Poses are in `part.pose`, and `attached(part)` lists text and drawings.
+- A snap of a system undoes only what its own triggers changed. Snaps may come in any order.
+- After `remove()`, `write` and `draw` throw. Another `remove()` does nothing. The stand-in does the same.
+- `grid` follows the reel area when a scene moves, turns or scales it.
+- When `createStage` rejects, it has let go of everything it took.
+- The clock waits as long as it is asked to, also longer than one timer of a browser can.
+- The page stops its systems with `stop()` on the stage and on the clock. Modules do not see it. A new frontend system that holds something gets one too.
+- Every image and sound file is listed in the game's `assets/manifest.json`. A sound also has its length in seconds.
+- A new frontend system is added in `apps/mechanaria/client/src/start-systems.ts`, and a new library in `registry.ts`. The workbench then runs it. A group also needs each system it names on the page.
+- To look at one library, add `?only=` and its name to the workbench's address.
+- Browser tests go in `apps/mechanaria/client/e2e`, and run with `corepack pnpm exec nx run mechanaria-client:e2e`.
 
 ### Slice 9: Reel set
 
-- **Status:** authorized on Dec 25, 2026
+- **Status:** merged in #633
 - **Merge:** on green
 - **Depends on:** Slice 3, Slice 6, Slice 8
 - **Touches:** `libs/mechanaria/modules/reels/**`, `libs/mechanaria/modules/symbols/**`, `libs/mechanaria/groups/reel-set/**`, `apps/mechanaria/client/**`, `pnpm-lock.yaml`
 
-**Outcome** The reels spin and stop on a recorded grid.
+The first library group runs: the reels spin, stop in turn on the recorded grid, and can be cut short at any moment. Symbols and Reels meet only on the stage's reels and in the model.
 
-The slice covers:
+Rules:
 
-- The Reels module (strip motion: spin, stop each reel, stop all at once) and the Symbols module (which symbol is in each cell), each its own library with its descriptor and settings.
-- The Reel set group, a library of its own, which exposes spin and stop and answers `spin-started` and `grid-revealed` (Decisions 31 and 32).
-- Cells laid out from the scene's grid opening, columns and rows. Which symbols show comes from the round, never from the scene (Decision 21). The provisional symbols a Scenaria scene lists are ignored.
-- Placeholder symbols drawn by code and flagged.
-
-**Verify** Tests with a stand-in stage cover a spin, a stop on a given grid, a stop during the spin, and a snap at every point, which always shows the grid in the model. The tests send the events of Slice 3's sample rounds one at a time. An import of Symbols into Reels fails lint. In the workbench, a reviewer spins, stops on the sample win, and snaps in the middle of a spin.
+- Set `shown.grid` before `stop` is called. It is a list for each reel, from the top, and an empty list means that no grid is known yet.
+- `shown.grid` must have the size of the scene's reel area, or the write fails and the round is shown at its end.
+- Symbols draws once more above the grid, by the height of the opening. Whatever moves a reel keeps it between 0 and that height below rest.
+- To look at a library in the workbench, follow **Run it** in the list, or add `?only=` and its name to the address. A browser test does the same.
+- `reelStopped` comes after the bounce, when that reel is at rest. `isSpinning` is false only when all reels are.
+- A library's descriptor and its sample in the core stay equal, by a test in the library.
 
 ### Slice 10: Win presentation and sound
 
-- **Status:** authorized on Dec 25, 2026
+- **Status:** merged in #635
 - **Merge:** on green
 - **Depends on:** Slice 3, Slice 6, Slice 8
 - **Touches:** `libs/mechanaria/modules/win-highlight/**`, `libs/mechanaria/modules/counter/**`, `libs/mechanaria/groups/win-presentation/**`, `libs/mechanaria/engine/frontend/src/systems/audio/**`, `libs/mechanaria/engine/core/src/systems/frontend/**`, `apps/mechanaria/client/**`, `pnpm-lock.yaml`
 
-**Outcome** A win is shown and heard: the winning cells are marked and the amount counts up.
+The Win presentation group marks the accepted wins of a round and counts up to what it paid. The audio system plays the sound bank for modules, orchestrations and scenes, and the core writes money for the player.
 
-The slice covers:
+Rules:
 
-- The Win highlight module and the Counter module, each its own library with its descriptor.
-- The Win presentation group, a library of its own. It answers `win-rules-evaluated` by marking the cells of each accepted win, and each `award-applied` by counting up to the new total. Both come from what the round records (Decision 25i). It claims no events.
-- The audio system, with its contract and stand-in in the core, and the sound bank: a sound is played by a module reference, by an orchestration action, or because its scene is on stage (Decision 23).
-- Placeholder sounds as small committed files, kept in the module libraries as their template content. A game's sound bank holds copies (Decision 23).
-- Sound that starts only after the player's first press, as browsers require.
-
-**Verify** Tests cover one win, two wins on two lines, a loss (nothing shown), and a snap during the count, which shows the final amount. The shown win equals the settled win at the end. An import of the engine frontend library into a module fails lint. In the workbench, a reviewer plays the sample win with sound and snaps halfway.
+- Write money for the player with `formatMoney(amount, { currency, language })`. It gives an empty text until the session has both.
+- Give `Intl` a session's language as `languagesForIntl(language)`, also for plain numbers. The wire accepts tags that `Intl` throws for.
+- A module gets a sound with `context.system(audio).sound(context.references["name"])`, which is undefined when the reference is not set. It has `play()` and `stop()`, and `stop()` ends only what that one started. Call it in `snap()`.
+- A sound that loops plays until `stop()`. Playing it again meanwhile changes nothing.
+- Test with `createStandInAudio(clock, bank)`. `playing()` lists what can be heard, `started()` all that has started, and `allow(false)` acts as a page before its first press.
+- A page gives `createAudio` the bank, what each scene plays, the assets and the stage, and calls its `stop()`.
+- Add a placeholder sound to `tools/src/placeholder-sounds.ts`, run it, and list the sound in the demo's manifest. Its id is the name of its file.
 
 ### Slice 11: HUD
 
-- **Status:** authorized on Dec 25, 2026
+- **Status:** merged in #636
 - **Merge:** on green
 - **Depends on:** Slice 3, Slice 6, Slice 8
 - **Touches:** `libs/mechanaria/modules/button/**`, `libs/mechanaria/modules/label/**`, `libs/mechanaria/groups/hud/**`, `libs/mechanaria/engine/frontend/src/systems/input/**`, `libs/mechanaria/engine/core/src/systems/frontend/**`, `apps/mechanaria/client/**`, `pnpm-lock.yaml`
 
-**Outcome** The player has a spin button, bet controls, and readouts for balance, bet and win.
+The HUD works from the model alone: buttons announce presses, orchestrations change the chosen bet or ask for a round, and labels write what the model shows. The spin button and Space run the same orchestration, which asks for a round or skips the one that is shown.
 
-The slice covers:
+Rules:
 
-- The Button and Label modules and the HUD group, each its own library.
-- The input system, with its contract and stand-in in the core: pointer and keyboard, with Space for spin.
-- Words from the game document's text table. Numbers and money formatted from the session's language and currency (Decision 30).
-- Bet steps from the rules in the model. Buttons are off while the lifecycle field says waiting or presenting, except where a press means skip. Tests set these fields by hand.
-
-**Verify** Tests cover each button state, the bet at its lowest and highest level, money in two currencies and two languages, and a label with a missing word, which shows its key and is reported. An import of the engine frontend library into the HUD group fails lint. In the workbench, a reviewer steps the bet up and down and presses spin with the pointer and with Space.
+- A module hears presses with `input.watch(element, …)`, and says with `set` whether it is on and what it is called. It never listens to the page.
+- Whether a press counts is decided when a key goes down, and when a pointer is let go. A module asks the model again when it is pressed.
+- The chosen bet is the field `chosen.bet`. Only the HUD's `takeBet` writes it.
+- A press while the lifecycle is `presenting` means skip. The input system announces `skipPressed`, and the app passes it to `engine.skip()`.
+- `network.requestRound` has to call `engine.wait()` before it returns, so that a quick second press asks for nothing.
+- The app calls `stop()` on the page's input system when it closes a game.
+- A missing word shows its key and is reported once. A game's text table needs `spin`, `lessBet` and `moreBet`.
 
 ### Slice 12: Backend systems, wallet and round store
 
-- **Status:** authorized on Dec 25, 2026
+- **Status:** merged in #627
 - **Merge:** after testing
 - **Depends on:** Slice 3
 - **Risk:** data
 - **Touches:** `libs/mechanaria/engine/backend/**`, `libs/mechanaria/engine/core/src/systems/backend/**`, `libs/mechanaria/modules/wallet/**`, `libs/mechanaria/modules/round-store/**`, `apps/mechanaria/server/**`, `pnpm-lock.yaml`
 
-**Outcome** The backend can keep money and rounds in records that survive a stop at any moment.
+The backend has storage, random and a clock, a play-money wallet and a round store, all rebuilt from one append-only journal that survives a kill at any record.
 
-The slice covers:
+Rules:
 
-- The `mechanaria-engine-backend` library with the storage, random and clock systems, each with a descriptor (Decision 22). The contracts and stand-ins of storage and random go in the core, and each system gets its own import path. Storage is the journal of the [design](#one-round-money-and-storage), with a memory version for tests.
-- The Wallet module, its own library: debit, credit and rollback, each with a transaction id. Repeating a call with the same id changes nothing and returns the first result. A debit is refused when the balance is too low (Decisions 19 and 25j).
-- A wallet stand-in for tests that can refuse or time out, as an operator's wallet may.
-- The Round store module, its own library: a round as a stored sequence of steps, with the three ways to close and the ids of the [design](#one-round-money-and-storage). It refuses any other order, such as a pick before a debit or a credit after a rollback.
-- The server app's project, which for now holds only its registry, the command below and the tests on the real journal. Modules and real systems can meet only in an app.
-- Records that are only ever added. A correction is a new record.
-
-**Verify** Tests store a settled round with a win, a settled round with a win of zero, a refused round and a voided round, and refuse every other order. They stop the store after every record of a round, restart it and find the same balance and steps. A half-written last line is ignored and reported. The same transaction id sent ten times moves money once. An import of Round store, or of the engine backend library, into Wallet fails lint. The owner runs one command that plays a scripted round against a journal file, stops halfway, restarts and prints the balance and the journal, and compares it with the expected output in the pull request.
+- Name a session in a record, and to the wallet and the round store, by `sha256:` and the SHA-256 of its id. Never pass the id itself.
+- Take a transaction id only from what the round store answers. It gives the credit's id once the pick is recorded, and the rollback's once the failed pick is.
+- Record `pick-failed` before the rollback.
+- A module reads its records with `recordsOf` and its own schema, which holds its name and `version`. It adds a record first and changes its state after.
+- Keep what a module makes of its records in `onePerStorage`, so that every graph over one storage shares it.
+- Decide and append in one turn of a `createQueue`, whenever a decision depends on earlier records.
+- After storage fails, nothing can be recorded until a restart. Answer `unavailable`.
+- A stand-in that could cost money or secrecy has an import path that ends in `/stand-in`. Only tests import it.
 
 ### Slice 13: Play money operator and server
 
-- **Status:** authorized on Dec 25, 2026
-- **Merge:** after testing
+- **Status:** merged in #655
+- **Merge:** on green
 - **Depends on:** Slice 1, Slice 4, Slice 6, Slice 12
 - **Risk:** concurrency
 - **Touches:** `libs/mechanaria/modules/session/**`, `libs/mechanaria/modules/round-picker/**`, `libs/mechanaria/groups/play-money-operator/**`, `libs/mechanaria/engine/backend/src/systems/http/**`, `libs/mechanaria/engine/core/src/systems/backend/**`, `libs/mechanaria/games/pocket-lines/**`, `apps/mechanaria/server/**`, `scripts/ci/**`, `pnpm-lock.yaml`
 
-**Outcome** A local server starts a play-money session, and picks and settles a real Pocket Lines round on request.
+Mechanaria has a local server that plays real Pocket Lines rounds with play money, and closes every round that a stop interrupted with the right balance.
 
-The slice covers:
+Rules:
 
-- The Session and Round picker modules, each its own library. The picker verifies the package with the shared reader at start and samples with the reader's exact sampler from the random system.
-- What the picker accepts: only a seeded package of kind `verified`, with no seed shortfall, no required capability and no event kind outside Slice 3, whose math identity is the one the game document pins. Anything else stops the server with the reason.
-- The math facts, derived by the picker. A test in the server app, the one project that may import both the picker and the game's library, keeps the committed copy equal to them.
-- The Play money operator group, a library of its own: one sealed group behind the wallet, session and rules faces (Decision 19).
-- The spin flow and the recovery flow as locked orchestrations on the shared core (Decisions 14 and 25g), with the round steps, timeouts and recovery of the [design](#one-round-money-and-storage). The pick happens only after a successful debit.
-- The HTTP system, and the server app grown into a server for the wire contract. Every request is checked against its schema.
-- One spin at a time for each session, the repeat-safe request id, resuming a session by its id, and the bet level check of the design.
-- The routing test for the reader, now that a Mechanaria project imports it.
-- A command that sends a session start and a spin to a local server.
-
-**Verify** Tests cover a refused debit, a debit that times out and is retried, a pick that fails after a debit and is rolled back, a credit that times out and is retried and never rolled back, a win of zero, a repeated spin request, two spins sent at once for one session, a stop after each step of the round followed by a restart, and a restart while the wallet cannot be reached. In every case the balance equals the start, minus the bets of settled rounds, plus the recorded wins. The server refuses a damaged archive, a wrong math identity and a bet level that leaves a fraction. The acceptance rule also refuses hand-made cases of an illustrative archive, a `development` package and a package that requires a capability. Sampling with a fixed seed gives the same rounds as the reader's own test. A change to the reader runs Emotiona's checks and the `mechanaria` job. Changing the committed math facts makes its test fail. An import of Session into Round picker fails lint. The owner starts the server, spins with the command, stops the server in the middle of a round, restarts it, and sees the round closed and the balance right.
+- Each request has a graph of its own. What requests share is kept once for each storage.
+- A library that uses the package reader builds it first, with `dependsOn: ["^build"]` on lint, types and tests.
+- Only the player gets the session id. Everything else gets its hash.
 
 ### Slice 14: One round, end to end
 
-- **Status:** authorized on Dec 25, 2026
-- **Merge:** after testing
+- **Status:** merged in #660
+- **Merge:** on green
 - **Depends on:** Slice 7, Slice 9, Slice 10, Slice 11, Slice 13
 - **Touches:** `apps/mechanaria/client/**`, `apps/mechanaria/server/**`, `apps/mechanaria/README.md`, `libs/mechanaria/engine/frontend/src/systems/network/**`, `libs/mechanaria/engine/core/src/systems/frontend/**`, `libs/mechanaria/games/pocket-lines/**`, `pnpm-lock.yaml`, `docs/plans/evidence/mechanaria-engine/**`
 
-**Outcome** Someone opens the client, presses spin, and sees a real Pocket Lines round play out with the balance right. This is the first milestone (Decision 24).
+Pocket Lines can be played in a browser against the local server, one round after the other, with the balance as the server has it. Reloads, lost connections and restarts end at the same round and the same money.
 
-The slice covers:
+Rules:
 
-- The network system, and the client's lifecycle against the server: session start, spin, waiting, presenting, idle.
-- The finished Pocket Lines game document: three linked frontend groups and the operator group, each at its library's version, the sound bank, the text table and the link to the scene. Every event kind that no group answers, such as `drawn`, is marked "answer with nothing" and listed in the pull request. If the document needs an orchestration of its own, the pull request says why.
-- Skip: a press during the presentation jumps to the end of the round. Reload and a lost connection: the client says so when the server is away, and resumes as the [design](#one-round-money-and-storage) says.
-- The game check, one graph at a time. The server checks the backend graph at start. A client test checks the frontend graph against the committed math facts. The demo passes with only the three known warnings.
-- A headless test that walks every round in the package with the real modules. It is a test file in the client app, so it may read the package, and the client gains the reader as a development dependency.
-- The first-spin measurement, recorded as evidence.
-- A short guide to running the demo.
-
-**Verify** The browser test starts a session, spins until it has seen a win and a loss, and checks the readouts against the server's journal after each round. It also covers skip, reload during a round, the server stopping mid-spin, a spin that never reached the server, a round still pending at session start, and a balance too low to bet. The owner tests a local preview:
-
-1. Open the client. The scene, the balance and the bet show.
-2. Press spin. The reels spin and stop, and the balance drops by the bet.
-3. Spin until a win. The winning cells are marked, the win counts up with sound, and the balance ends right.
-4. Press spin during a round. It jumps to the end with the same result.
-5. Reload during a round. The page comes back at the end of that round with the same balance.
+- The game document is `libs/mechanaria/games/pocket-lines/game.json`, for both sides.
+- `openGame(page, document)` in `apps/mechanaria/client/src/open-game.ts` starts a game, and its `stop()` ends everything.
+- Send a spin again only with its own request id. Only the network does that.
+- What the player must be told and the canvas cannot show goes on the page's status line, with words from the document's text table, and only while it is true.
+- A browser test of the client that depends on time uses `page.clock` and `holdTime` from `e2e/time.ts`. It never checks a count that goes on growing.
+- A browser test that needs the server uses `e2e/server.ts`, and stays in `round.test.ts`, because they share a port.
 
 ### Slice 15: Studio shell
 

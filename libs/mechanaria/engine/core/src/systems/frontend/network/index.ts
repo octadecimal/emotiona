@@ -8,19 +8,41 @@ import {
 /** Only orchestrations use the network, so a module gets nothing from it. */
 export type Network = Readonly<Record<string, never>>;
 
-/** A draft. The slice that builds the network owns it. */
 export const network: SystemContract<Network> = {
   descriptor: systemDescriptorSchema.parse({
     name: "network",
-    about: "Talks to the backend.",
+    about: "Talks to the server, and tells the engine what it says.",
     triggers: {
       requestRound: {
-        about: "Sends the bet with a new request id.",
+        about:
+          "Asks for a round with a new request id. While something is asked already, it asks for nothing more, and finishes with that.",
         with: { bet: { type: "money" } },
         finishes: "roundReceived",
       },
     },
-    events: { roundReceived: {}, disconnected: {}, reconnected: {} },
+    events: {
+      roundReceived: {
+        about: "The server answered, and the engine has the answer.",
+      },
+      resumed: {
+        about: "A session goes on, and its last round is shown at its end.",
+        with: { bet: { type: "money", about: "The bet of that round." } },
+      },
+      refused: {
+        about: "The balance did not cover the bet. Nothing was taken.",
+      },
+      voided: { about: "The round did not count, and its bet was given back." },
+      disconnected: {
+        about: "The server does not answer. It is asked again until it does.",
+      },
+      delayed: {
+        about:
+          "The server answers, but a round of the session is not closed yet. It is asked again until it is.",
+      },
+      reconnected: {
+        about: "After `disconnected` or `delayed`, the answer came.",
+      },
+    },
   }),
 };
 

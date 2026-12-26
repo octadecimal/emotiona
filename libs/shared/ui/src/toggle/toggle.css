@@ -1,0 +1,38 @@
+.ui-toggle {
+  min-height: 0;
+  padding: 0;
+  display: inline-block;
+  position: relative;
+  flex: none;
+  width: 36px;
+  height: 20px;
+  border-radius: var(--radius-pill);
+  background: var(--color-line-strong);
+  cursor: pointer;
+}
+.ui-toggle::before {
+  content: "";
+  position: absolute;
+  inset: 2px auto 2px 2px;
+  aspect-ratio: 1;
+  border-radius: var(--radius-circle);
+  background: var(--color-muted);
+}
+.ui-toggle[aria-checked="true"] {
+  background: var(--color-secondary);
+}
+.ui-toggle[aria-checked="true"]::before {
+  right: 2px;
+  left: auto;
+  background: var(--color-canvas);
+}
+.ui-toggle:is(:disabled, [aria-disabled="true"]) {
+  opacity: 0.42;
+  pointer-events: none;
+}
+@media (max-width: 640px) {
+  .ui-toggle {
+    width: 44px;
+    height: 26px;
+  }
+}

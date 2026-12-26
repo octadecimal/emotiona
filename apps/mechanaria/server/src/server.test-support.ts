@@ -12,7 +12,7 @@ import {
   readMathPackage,
   type MathPackage,
 } from "mechanaria-round-picker-backend";
-import game from "./game.json" with { type: "json" };
+import game from "mechanaria-pocket-lines/game.json" with { type: "json" };
 
 export { game };
 export const archive = new Uint8Array(

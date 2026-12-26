@@ -1,0 +1,29 @@
+.ui-field {
+  min-height: var(--control-height);
+  border: 1px solid var(--color-line-strong);
+  border-radius: var(--radius-control);
+  background: var(--color-input);
+  padding: 0 10px;
+  color: var(--color-foreground);
+  font: var(--font-weight-medium) var(--text-body)/20px var(--font-sans);
+}
+.ui-field {
+  height: var(--control-height);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+/* A text area grows with its rows and wraps its lines. */
+textarea.ui-field {
+  height: auto;
+  padding-block: 6px;
+  white-space: pre-wrap;
+}
+.ui-field[aria-invalid="true"] {
+  border-color: var(--color-danger);
+}
+.ui-field:is(:disabled, [aria-disabled="true"]) {
+  opacity: 0.42;
+  pointer-events: none;
+}

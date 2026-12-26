@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { compare } from "./pictures.ts";
-import { listenToSpeakers, startedSounds } from "./speakers.ts";
+import { listenToSpeakers, soundsInOrder } from "./speakers.ts";
 
 const nothing = { x: 0, y: 0, width: 0, height: 0 };
 /** A difference in a color that anyone sees, of 255. */
@@ -97,12 +97,13 @@ test("a press is heard once, and only on a button that is on", async ({
   // The very first press lets the page make a sound.
   await canvas.click({ position: at(791, 770) });
   await expect(field("chosen.bet")).toHaveValue("200");
-  expect(await startedSounds(page)).toBe(1);
+  await expect.poll(() => soundsInOrder(page)).toEqual(["button-click"]);
   await canvas.click({ position: at(459, 770) });
   await expect(field("chosen.bet")).toHaveValue("100");
-  expect(await startedSounds(page)).toBe(2);
+  const both = ["button-click", "button-click"];
+  await expect.poll(() => soundsInOrder(page)).toEqual(both);
   await canvas.click({ position: at(459, 770) });
-  expect(await startedSounds(page)).toBe(2);
+  expect(await soundsInOrder(page)).toEqual(both);
 });
 
 test("a language without the words shows their keys, and says so", async ({
