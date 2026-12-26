@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Disposable Linux checks for apps/hosted/dev:
+# Disposable Linux checks for hosted/dev:
 # 1. systemd-analyze verify for all rendered dev units (paused and generation drop-in)
 # 2. Disposable mount + network namespace rehearsal for provider.nft,
 #    provider-switch.nft, and provider-rollback.nft (including failed-load preservation)

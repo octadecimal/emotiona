@@ -222,7 +222,8 @@ test('a prop at a larger size keeps its region, with either workflow', async () 
 
 test('the app never imports the trial runner', () => {
   const root = resolve(import.meta.dirname, '..');
-  const files = globSync(['**/*.{ts,tsx}', '../../libs/scenaria/**/*.{ts,tsx}'], { cwd: root });
+  const files = globSync(['{api,hosted,studio,worker}/**/*.{ts,tsx}', '../../libs/scenaria/**/*.{ts,tsx}'], { cwd: root })
+    .filter(file => !file.split(/[\\/]/).includes('node_modules'));
   assert.ok(files.length > 20 && files.some(file => file.endsWith('directions.ts')));
   const importers = files.filter(file => /trial-requests/.test(readFileSync(join(root, file), 'utf8')));
   assert.deepEqual(importers, []);

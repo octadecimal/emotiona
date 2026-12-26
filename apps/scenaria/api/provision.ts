@@ -8,7 +8,7 @@ async function provision() {
   const [, , path, name] = process.argv;
   const username = Username.safeParse(name);
   if (!path || !username.success || process.argv.length !== 4 || process.stdin.isTTY) {
-    throw new UsageError('Usage: node apps/api/provision.ts DATABASE USERNAME with one password line piped on stdin');
+    throw new UsageError('Usage: node api/provision.ts DATABASE USERNAME with one password line piped on stdin');
   }
   let input = '';
   for await (const chunk of process.stdin.setEncoding('utf8')) {

@@ -457,7 +457,8 @@ test('the card\'s turn waits for its owner and is never taken from them', async 
 
 test('the app never imports the trial runner', () => {
   const root = resolve(import.meta.dirname, '..');
-  const files = globSync(['**/*.{ts,tsx}', '../../libs/scenaria/**/*.{ts,tsx}'], { cwd: root });
+  const files = globSync(['{api,hosted,studio,worker}/**/*.{ts,tsx}', '../../libs/scenaria/**/*.{ts,tsx}'], { cwd: root })
+    .filter(file => !file.split(/[\\/]/).includes('node_modules'));
   assert.ok(files.length > 20 && files.some(file => file.endsWith('directions.ts')));
   assert.deepEqual(files.filter(file => /trial-layers/.test(readFileSync(join(root, file), 'utf8'))), []);
 });

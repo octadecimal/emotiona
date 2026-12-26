@@ -1,14 +1,14 @@
 {
   "name": "scenaria",
   "private": true,
+  "license": "PolyForm-Noncommercial-1.0.0",
   "scripts": {
-    "upshot": "npx --yes github:octadecimal/upshot#8a3fc337e9b732535398e85c3270202042f63ea5",
-    "lint": "oxlint --deny-warnings apps libs tests tools playwright.config.ts",
+    "lint": "cd ../.. && oxlint --deny-warnings apps/scenaria libs/scenaria",
     "typecheck": "tsc --noEmit",
-    "test": "node --test",
+    "test": "node --test \"{api,hosted,studio,worker,tests,tools}/**/*.test.{ts,mjs}\" \"../../libs/scenaria/**/*.test.{ts,mjs}\"",
     "prebuild": "node -e \"require('node:fs').rmSync('dist/node', { recursive: true, force: true })\"",
-    "build": "tsc -p tsconfig.build.json && vite build apps/editor --outDir ../../dist/harness --emptyOutDir",
-    "preview": "vite preview apps/editor --outDir ../../dist/harness --host 127.0.0.1 --strictPort",
+    "build": "tsc -p tsconfig.build.json && vite build studio --outDir ../dist/harness --emptyOutDir",
+    "preview": "vite preview studio --outDir ../dist/harness --host 127.0.0.1 --strictPort",
     "trial:redesign": "node --import tsx tools/trial-redesign.mjs",
     "test:browser": "playwright test"
   },

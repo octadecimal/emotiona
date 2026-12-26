@@ -2,7 +2,7 @@
   "compilerOptions": {
     "target": "ES2024",
     "module": "NodeNext",
-    "rootDir": ".",
+    "rootDir": "../..",
     "outDir": "dist/node",
     "strict": true,
     "noUncheckedIndexedAccess": true,
@@ -19,5 +19,5 @@
     "jsx": "react-jsx",
     "types": ["node", "vite/client"]
   },
-  "include": ["apps", "libs", "tests", "playwright.config.ts"]
+  "include": ["api", "hosted", "studio", "worker", "tests", "playwright.config.ts", "../../libs/scenaria"]
 }
