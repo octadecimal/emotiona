@@ -228,6 +228,8 @@ Each page sets `data-theme="emotiona"` on `<html>`. Studio imports the shared st
 
 Import shared components from their own `@slotbench/ui/<part>` entry points. For existing link, trigger, or custom element markup, use the part's class function. Studio's React lint rule catches hand-written shared part classes. Studio can use those classes in CSS to place the parts and can use shared text classes such as `ui-heading` in JSX.
 
+The offline verifier imports `@slotbench/ui/dialog/classes` and `@slotbench/ui/menu/classes` to style its backdrop and keycap without loading Radix.
+
 | Part | Component and state |
 | --- | --- |
 | Button | `Button` defaults to quiet. Set `variant` to primary, secondary or danger, or use `IconButton` with a label. `wrap` lets the label wrap while retaining the control's minimum height. Use `buttonClassName` on links and Radix triggers. |
