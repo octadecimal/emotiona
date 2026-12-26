@@ -198,8 +198,74 @@ test('disconnects OpenRouter', async () => {
   assert.match(result.out, /^OpenRouter is disconnected$/m);
 });
 
+test('prints the default model and the ones to choose from', async () => {
+  const model = { id: 'maker/paid', name: 'Paid', free: false, requestPrice: '0' };
+  const models = [
+    { ...model, promptPrice: '0.0000003', completionPrice: '0.0000012' },
+    { ...model, id: 'maker/free:free', free: true, promptPrice: '0', completionPrice: '0' },
+    { ...model, promptPrice: '0', completionPrice: '0', requestPrice: '0.01' },
+  ];
+  const { url, seen } = await service(reply, signedIn, [
+    { status: 200, body: { defaultModel: 'maker/free:free', addedCharacters: 9, models } },
+    { status: 200, body: { model: null, privateOnly: true } },
+  ]);
+  const result = await run(['--url', url, '--models']);
+  assert.equal(result.code, 0, result.err);
+  assert.deepEqual(result.out.trimEnd().split('\n'), [
+    'maker/paid: 0.3 USD in and 1.2 USD out for a million tokens',
+    'maker/free:free: free',
+    'maker/paid: 0 USD in and 0 USD out for a million tokens, and 0.01 USD for each message',
+    'default: maker/free:free',
+    'chosen: the default',
+    'private models only: on',
+  ]);
+  assert.deepEqual(
+    seen.slice(1, 3).map(({ method, path }) => `${method} ${path}`),
+    ['GET /api/studio/chat/openrouter/models', 'GET /api/studio/chat/openrouter/settings'],
+  );
+});
+
+test('changes one setting and keeps the other', async () => {
+  const before = { model: 'maker/old', privateOnly: true };
+  for (const [args, after] of [
+    [['--model', 'maker/new'], { model: 'maker/new', privateOnly: true }],
+    [['--model', 'default'], { model: null, privateOnly: true }],
+    [['--private', 'off'], { model: 'maker/old', privateOnly: false }],
+    [
+      ['--model', 'default', '--private', 'off'],
+      { model: null, privateOnly: false },
+    ],
+  ] as const) {
+    const answers = [before, after].map((body) => ({ status: 200, body }));
+    const { url, seen } = await service(reply, signedIn, answers);
+    const result = await run(['--url', url, ...args]);
+    assert.equal(result.code, 0, result.err);
+    assert.equal(seen[2]?.path, '/api/studio/chat/openrouter/settings');
+    assert.deepEqual(JSON.parse(seen[2]?.body ?? ''), after);
+    assert.match(result.out, new RegExp(`^chosen: ${after.model ?? 'the default'}$`, 'm'));
+    assert.match(result.out, new RegExp(`only: ${after.privateOnly ? 'on' : 'off'}$`, 'm'));
+  }
+});
+
+test('changes nothing when the settings cannot be read', async () => {
+  const { url, seen } = await service(reply, signedIn, [{ status: 409, body: {} }]);
+  const result = await run(['--url', url, '--model', 'default']);
+  assert.equal(result.code, 1);
+  assert.match(result.err, /409/);
+  assert.equal(seen.at(-1)?.path, '/api/auth/logout');
+  assert.equal(seen.length, 3);
+});
+
 test('takes one action at a time', async () => {
-  for (const args of [['--connect', 'hello'], ['--connect', '--disconnect'], []]) {
+  for (const args of [
+    ['--connect', 'hello'],
+    ['--connect', '--disconnect'],
+    ['--model', 'default', 'hello'],
+    ['--models', '--private', 'on'],
+    ['--private', 'maybe'],
+    ['--model', ''],
+    [],
+  ]) {
     const result = await run(args);
     assert.equal(result.code, 2, args.join(' '));
     assert.match(result.err, /usage/);

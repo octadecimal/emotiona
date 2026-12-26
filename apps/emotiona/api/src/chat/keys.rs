@@ -2,6 +2,7 @@
 //! database never holds, and tied to its account.
 
 use crate::{Auth, AuthError};
+use axum::http::HeaderValue;
 use chacha20poly1305::{
     KeyInit as _, XChaCha20Poly1305,
     aead::{Aead as _, Payload},
@@ -66,6 +67,15 @@ impl ApiKey {
         let fits = (1..=MAX_KEY_BYTES).contains(&text.len());
         (fits && text.bytes().all(|byte| byte.is_ascii_graphic())).then_some(Self(text))
     }
+
+    /// The key as OpenRouter takes it, marked so that it is never printed. There
+    /// is no other way to its text.
+    pub(super) fn authorization(&self) -> HeaderValue {
+        let mut value = HeaderValue::from_str(&format!("Bearer {}", self.0))
+            .expect("a key can be sent in a header");
+        value.set_sensitive(true);
+        value
+    }
 }
 
 impl fmt::Debug for ApiKey {
@@ -127,6 +137,11 @@ fn context(account_id: i64) -> String {
 impl Keys {
     pub(super) fn new(auth: Auth, secret: KeySecret) -> Self {
         Self { auth, secret }
+    }
+
+    /// The accounts that the keys belong to.
+    pub(super) fn auth(&self) -> &Auth {
+        &self.auth
     }
 
     fn cipher(&self) -> XChaCha20Poly1305 {
@@ -228,6 +243,8 @@ mod tests {
         assert_eq!(secret.0, std::array::from_fn(|byte| byte as u8));
         assert_eq!(format!("{secret:?}"), "KeySecret(..)");
         assert_eq!(format!("{:?}", key("sk-1")), "ApiKey(..)");
+        assert_eq!(key("sk-1").authorization(), "Bearer sk-1");
+        assert_eq!(format!("{:?}", key("sk-1").authorization()), "Sensitive");
         for text in [
             "",
             &SECRET[2..],
