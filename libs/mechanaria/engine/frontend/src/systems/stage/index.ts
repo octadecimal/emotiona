@@ -12,7 +12,7 @@ import {
 import { Container, WebGLRenderer } from "pixi.js";
 import type { Scene } from "../../scene/index.ts";
 import { buildScene } from "./build-scene.ts";
-import { closeTextures, loadTextures } from "./textures.ts";
+import { loadTextures } from "./textures.ts";
 
 export interface StageOptions {
   /** The stage fills it, at the size that the page gives it. */
@@ -42,30 +42,52 @@ export interface PageStage extends RunningSystem<Stage> {
   readonly stop: () => void;
 }
 
-/** Every canvas that has had a stage. */
+/**
+ * Every canvas that a stage has tried to draw on. None of them can have another stage,
+ * also when the first one failed after it took the canvas. A stage that fails earlier,
+ * because of its images, leaves the canvas as it was.
+ */
 const used = new WeakSet<HTMLCanvasElement>();
 
-/** Draws scenes on a canvas, and keeps what it draws so that parts can move. */
+/**
+ * Draws scenes on a canvas, and keeps what it draws so that parts can move. When it
+ * rejects, it has let go of everything.
+ */
 export async function createStage(options: StageOptions): Promise<PageStage> {
-  const { canvas, clock, assets, scenes, onStage } = options;
-  const textures = await loadTextures(Object.values(scenes), assets);
+  const taken: (() => void)[] = [];
+  // The last first, as each may need those before it.
+  const stop = () => {
+    for (const letGo of taken.splice(0).toReversed()) letGo();
+  };
+  try {
+    return { ...(await openStage(options, taken)), stop };
+  } catch (error) {
+    stop();
+    throw error;
+  }
+}
+
+/** Adds how to let go of each thing to `taken`, as soon as it has the thing. */
+async function openStage(
+  { canvas, clock, assets, scenes, onStage }: StageOptions,
+  taken: (() => void)[],
+): Promise<Omit<PageStage, "stop">> {
+  const { textures, close } = await loadTextures(Object.values(scenes), assets);
+  taken.push(close);
   if (used.has(canvas)) {
-    closeTextures(textures);
     throw new Error(
       "The canvas has had a stage, and the browser draws for one only. Give the next stage a new canvas.",
     );
   }
   used.add(canvas);
-  const renderer = new WebGLRenderer();
-  await renderer.init({
-    canvas,
-    backgroundAlpha: 0,
-    antialias: true,
-    resolution: devicePixelRatio,
+  const renderer = await createRenderer(canvas);
+  let stopped = false;
+  taken.push(() => {
+    stopped = true;
+    renderer.destroy();
   });
   const root = new Container();
 
-  let stopped = false;
   let waiting = false;
   // Draws once for everything that changes together, before the page is shown.
   const changed = () => {
@@ -103,6 +125,7 @@ export async function createStage(options: StageOptions): Promise<PageStage> {
   };
   fit();
   const resizes = new ResizeObserver(fit);
+  taken.push(() => resizes.disconnect());
   resizes.observe(canvas);
 
   const stage = runStage({
@@ -120,20 +143,38 @@ export async function createStage(options: StageOptions): Promise<PageStage> {
     },
   });
 
+  // Ends its motions, so that the clock can rest.
+  taken.push(() => stage.running.snap());
+
   return {
     ...stage,
     isAt(reference, { clientX, clientY }) {
       const { left, top } = canvas.getBoundingClientRect();
       return element(reference).isAt(root, clientX - left, clientY - top);
     },
-    stop() {
-      if (stopped) return;
-      stopped = true;
-      // Ends its motions, so that the clock can rest.
-      stage.running.snap();
-      resizes.disconnect();
-      renderer.destroy();
-      closeTextures(textures);
-    },
   };
+}
+
+async function createRenderer(canvas: HTMLCanvasElement) {
+  const renderer = new WebGLRenderer();
+  try {
+    await renderer.init({
+      canvas,
+      backgroundAlpha: 0,
+      antialias: true,
+      resolution: devicePixelRatio,
+    });
+    return renderer;
+  } catch (error) {
+    // `renderer.destroy` gives up at the first system that never started, such as the
+    // one for WebGL. Those that did start would go on, and ask for every frame.
+    for (const system of renderer.runners.destroy.items.toReversed()) {
+      try {
+        (system as { destroy(): void }).destroy();
+      } catch {
+        // It never started.
+      }
+    }
+    throw error;
+  }
 }

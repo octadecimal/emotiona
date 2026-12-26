@@ -1,11 +1,13 @@
 // The demo scene twice, under two ids, and once with its reel area moved and at half
 // its size. The test drives the stage from outside.
 import { readScene } from "mechanaria-engine-frontend/scene";
+import type { Assets } from "mechanaria-engine-core/systems/frontend/assets";
 import { createAssets } from "mechanaria-engine-frontend/systems/assets";
 import { createClock } from "mechanaria-engine-frontend/systems/clock";
 import {
   createStage,
   type PageStage,
+  type StageOptions,
 } from "mechanaria-engine-frontend/systems/stage";
 import manifest from "mechanaria-pocket-lines/assets/manifest.json" with { type: "json" };
 import pocketTable from "mechanaria-pocket-lines/scene/pocket-table.json" with { type: "json" };
@@ -14,7 +16,11 @@ import { scenes } from "../../src/start-systems.ts";
 declare global {
   interface Window {
     stage: PageStage;
-    openStage: (canvas: HTMLCanvasElement) => Promise<PageStage>;
+    openStage: (
+      canvas: HTMLCanvasElement,
+      change?: Partial<StageOptions>,
+    ) => Promise<PageStage>;
+    images: Assets;
   }
 }
 
@@ -29,13 +35,15 @@ const { placements } = moved.layouts.landscape;
 placements["reel-area"].position = { x: 50, y: 20 };
 Object.assign(placements["reel-cells"], { scaleX: 0.5, scaleY: 0.5 });
 
-window.openStage = (canvas) =>
+window.images = assets.system;
+window.openStage = (canvas, change) =>
   createStage({
     canvas,
     clock,
     assets: assets.system,
     scenes: { first: scene, second: scene, moved: readScene(moved) },
     onStage: ["first", "second"],
+    ...change,
   });
 window.stage = await window.openStage(canvas);
 document.title = "Ready";

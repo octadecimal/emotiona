@@ -86,3 +86,22 @@ it("can be stopped by a listener, in the middle of a frame", () => {
   expect(ran).toEqual(["first"]);
   expect(vi.getTimerCount()).toBe(0);
 });
+
+it("waits longer than a timer of the page can", () => {
+  const { system } = createClock();
+  const month = 30 * 24 * 60 * 60 * 1000;
+  const start = system.now();
+  const ran: number[] = [];
+  system.after(month, () => ran.push(system.now() - start));
+  const callOff = system.after(month, () => ran.push(-1));
+  vi.advanceTimersByTime(month - 1);
+  expect(ran).toEqual([]);
+  // It is called off after its first timer ran out.
+  callOff();
+  vi.advanceTimersByTime(1);
+  expect(ran).toEqual([month]);
+  expect(vi.getTimerCount()).toBe(0);
+  system.after(month, () => ran.push(-2));
+  vi.advanceTimersByTime(month - 1);
+  expect(vi.getTimerCount()).toBe(1);
+});

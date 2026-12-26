@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import type {} from "./pages/stage.ts";
 import { colorsAt } from "./pictures.ts";
 
@@ -29,12 +29,27 @@ test.beforeEach(async ({ page }) => {
     watch(WebGL2RenderingContext.prototype, "clear", () => seen.drawn++);
     watch(window, "requestAnimationFrame", () => seen.frames++);
     watch(window, "createImageBitmap", (image) => {
-      void (image as Promise<ImageBitmap>).then((one) => seen.images.push(one));
+      void (image as Promise<ImageBitmap>).then(
+        (one) => seen.images.push(one),
+        () => {},
+      );
     });
   });
   await page.goto("/e2e/pages/stage.html");
   await expect(page).toHaveTitle("Ready");
 });
+
+/** Longer than a resize or a frame takes to arrive. */
+const afterResize = async (page: Page) => {
+  await page.setViewportSize({ width: 800, height: 450 });
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        const wait = new ResizeObserver(() => setTimeout(resolve, 100));
+        wait.observe(document.body);
+      }),
+  );
+};
 
 test("a stage that was stopped draws nothing, watches nothing and holds no images", async ({
   page,
@@ -65,15 +80,7 @@ test("a stage that was stopped draws nothing, watches nothing and holds no image
   expect(before.drawn).toBeGreaterThan(0);
   expect(before.images).toBeGreaterThan(0);
 
-  await page.setViewportSize({ width: 800, height: 450 });
-  // Longer than a resize or a frame takes to arrive.
-  await page.evaluate(
-    () =>
-      new Promise<void>((resolve) => {
-        const wait = new ResizeObserver(() => setTimeout(resolve, 100));
-        wait.observe(document.body);
-      }),
-  );
+  await afterResize(page);
   expect(await size()).toBe(1600);
   const after = await page.evaluate(() => {
     const { drawn, frames, images } = window.seen;
@@ -110,3 +117,99 @@ test("a second stage needs a new canvas, and says so", async ({ page }) => {
     .poll(() => colorsAt(page, [[665, 399]]))
     .toEqual([[226, 100, 63]]);
 });
+
+for (const [what, wrong] of [
+  ["cannot be read", "bytes"],
+  ["has another size", "size"],
+] as const) {
+  test(`a stage closes its images when one ${what}, and the canvas can be used again`, async ({
+    page,
+  }) => {
+    const result = await page.evaluate(async (wrong) => {
+      window.stage.stop();
+      const canvas = document.createElement("canvas");
+      document.querySelector("canvas")?.replaceWith(canvas);
+      const { images, seen } = window;
+      const before = seen.images.length;
+      let asked = 0;
+      const problem = await window
+        .openStage(canvas, {
+          assets: {
+            ...images,
+            image(id) {
+              asked += 1;
+              if (asked < 8) return images.image(id);
+              return wrong === "bytes"
+                ? new Uint8Array([1, 2, 3])
+                : images.image("table-1");
+            },
+          },
+        })
+        .then(
+          () => "none",
+          (error: unknown) => String(error),
+        );
+      const decoded = seen.images.slice(before);
+      const open = decoded.filter(({ width }) => width > 0).length;
+      window.stage = await window.openStage(canvas);
+      return { problem, decoded: decoded.length, open };
+    }, wrong);
+    expect(result.problem).not.toBe("none");
+    expect(result.decoded).toBeGreaterThan(1);
+    expect(result.open).toBe(0);
+    expect(await colorsAt(page, [[1330, 798]])).toEqual([[226, 100, 63]]);
+  });
+}
+
+for (const [what, wrong, reason] of [
+  ["a scene is unknown", "scene", 'no scene "moon"'],
+  ["the browser has no WebGL", "browser", "WebGL"],
+] as const) {
+  test(`a stage lets go of everything when ${what}`, async ({ page }) => {
+    const problems: Error[] = [];
+    page.on("pageerror", (error) => problems.push(error));
+    const result = await page.evaluate(async (wrong) => {
+      window.stage.stop();
+      const canvas = document.createElement("canvas");
+      document.querySelector("canvas")?.replaceWith(canvas);
+      if (wrong === "browser") canvas.getContext = () => null;
+      const problemOf = (stage: Promise<unknown>) =>
+        stage.then(
+          () => "none",
+          (error: unknown) => String(error),
+        );
+      const problem = await problemOf(
+        window.openStage(
+          canvas,
+          wrong === "scene" ? { onStage: ["moon"] } : {},
+        ),
+      );
+      const { images } = window.seen;
+      const open = images.filter(({ width }) => width > 0).length;
+      return {
+        problem,
+        open,
+        again: await problemOf(window.openStage(canvas)),
+        width: canvas.width,
+        drawn: window.seen.drawn,
+      };
+    }, wrong);
+    expect(result.problem).toContain(reason);
+    expect(result.open).toBe(0);
+    expect(result.again).toContain("Give the next stage a new canvas.");
+
+    await afterResize(page);
+    const seen = () =>
+      page.evaluate(() => ({
+        width: document.querySelector("canvas")?.width,
+        drawn: window.seen.drawn,
+        frames: window.seen.frames,
+      }));
+    const { frames, ...after } = await seen();
+    expect(after).toEqual({ width: result.width, drawn: result.drawn });
+    // Nothing asks for frames any more.
+    await page.waitForTimeout(100);
+    expect((await seen()).frames).toBe(frames);
+    expect(problems).toEqual([]);
+  });
+}
