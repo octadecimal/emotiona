@@ -1,0 +1,80 @@
+{
+  "fails": {
+    "rule": 54,
+    "at": "frontend/children/win"
+  },
+  "why": "The label draws its text by code.",
+  "math": {
+    "identity": "0000000000000000000000000000000000000000000000000000000000000000",
+    "symbols": ["cherry", "lemon"],
+    "grid": {
+      "reels": 5,
+      "rows": 3
+    },
+    "modes": ["base"],
+    "events": ["round-started"]
+  },
+  "scenes": {
+    "table": {
+      "grid": {
+        "columns": 5,
+        "rows": 3
+      },
+      "elements": [
+        {
+          "id": "readout",
+          "name": "readout",
+          "children": [
+            {
+              "id": "word",
+              "name": "label",
+              "children": []
+            },
+            {
+              "id": "value",
+              "name": "value",
+              "children": []
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "document": {
+    "schemaVersion": 1,
+    "title": "Probe",
+    "math": {
+      "identity": "0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    "scenes": {
+      "table": {
+        "revision": "1"
+      }
+    },
+    "stage": ["table"],
+    "frontend": {
+      "children": {
+        "win": {
+          "library": "mechanaria-label-frontend",
+          "version": "0.1.0",
+          "references": {
+            "root": {
+              "scene": "table",
+              "element": "readout"
+            }
+          }
+        }
+      },
+      "orchestrations": {
+        "quiet": {
+          "title": "Quiet",
+          "on": {
+            "round": "round-started"
+          },
+          "nothing": true
+        }
+      }
+    },
+    "backend": {}
+  }
+}
