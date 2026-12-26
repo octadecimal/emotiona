@@ -67,12 +67,16 @@ export function createModel(
   };
 }
 
-/** What a module gets when it runs alone, with every setting at its default. */
+/**
+ * What a module gets when it runs alone, with every setting at its default. The root is
+ * the innermost element that has every part the module names, unless a person chose one.
+ */
 export function moduleContext(
   { settings, references }: ModuleDescriptor,
   model: ModelReader,
   systems: readonly RunningSystem<unknown>[],
   scenes: Scenes,
+  root?: ReferenceTarget,
 ): ModuleContext {
   return {
     settings: Object.fromEntries(
@@ -81,7 +85,7 @@ export function moduleContext(
         setting.default,
       ]),
     ),
-    references: fillReferences(references, scenes),
+    references: fillReferences(references, scenes, root),
     model,
     word: (key) => key,
     system<System>(contract: { descriptor: { name: string } }) {
@@ -92,31 +96,51 @@ export function moduleContext(
   };
 }
 
-/** Takes the first element that has every part the module names by default. */
 function fillReferences(
   references: ModuleDescriptor["references"],
   scenes: Scenes,
+  chosen?: ReferenceTarget,
 ): Record<string, ReferenceTarget> {
+  if (!references["root"]) return {};
   const parts = Object.entries(references).flatMap(([name, reference]) =>
     reference.kind === "element" && reference.part !== undefined
       ? [{ name, part: reference.part }]
       : [],
   );
-  if (!references["root"]) return {};
+  /** The parts that are in an element, by the names of their references. */
+  const partsIn = ({ children }: SceneElement) => {
+    const below = children.flatMap(withChildren);
+    return parts.flatMap(({ name, part }) => {
+      const found = below.find((one) => one.name === part);
+      return found ? [[name, found.id] as const] : [];
+    });
+  };
+  const hasAll = (element: SceneElement) =>
+    partsIn(element).length === parts.length;
+  // Without parts every element would do, and the first one is as good as any.
+  const isInnermost = ({ children }: SceneElement) =>
+    parts.length === 0 || !children.some(hasAll);
+
   for (const [scene, { elements }] of Object.entries(scenes)) {
-    for (const root of elements.flatMap(withChildren)) {
-      const below = root.children.flatMap(withChildren);
-      const found = parts.flatMap(({ name, part }) => {
-        const element = below.find((one) => one.name === part);
-        return element ? [[name, { scene, element: element.id }] as const] : [];
-      });
-      if (found.length === parts.length) {
-        return Object.fromEntries([
-          ["root", { scene, element: root.id }],
-          ...found,
-        ]);
-      }
-    }
+    const root = elements
+      .flatMap(withChildren)
+      .find((element) =>
+        chosen
+          ? "element" in chosen &&
+            chosen.scene === scene &&
+            chosen.element === element.id
+          : hasAll(element) && isInnermost(element),
+      );
+    if (!root) continue;
+    return Object.fromEntries(
+      [["root", root.id] as const, ...partsIn(root)].map(([name, element]) => [
+        name,
+        { scene, element },
+      ]),
+    );
+  }
+  if (chosen) {
+    throw new Error(`There is no element ${JSON.stringify(chosen)}.`);
   }
   return {};
 }

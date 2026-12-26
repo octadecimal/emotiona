@@ -2,6 +2,7 @@ import {
   checkModuleDescriptor,
   mustPass,
   type ModuleDescriptor,
+  type ReferenceTarget,
 } from "mechanaria-engine-core/contract";
 import {
   clock,
@@ -61,6 +62,48 @@ const amount = {
   of: "money",
   default: "shown.win",
 };
+
+it("points a module at the innermost element that has all its parts", () => {
+  // As in a scene where one group holds everything that a player reads or presses.
+  const [lamp, win, bet] = scenes.table.elements;
+  if (!lamp || !win || !bet) throw new Error("The table is not whole.");
+  const panel = {
+    table: { elements: [lamp, element("hud", "hud", [win, bet])] },
+  };
+  const descriptor = describeModule({
+    references: { root, label: part("label") },
+  });
+  const referencesFor = (chosen?: object) =>
+    moduleContext(
+      descriptor,
+      createModel([descriptor]),
+      [],
+      panel,
+      chosen as ReferenceTarget | undefined,
+    ).references;
+  expect(referencesFor()).toEqual({
+    root: { scene: "table", element: "win" },
+    label: { scene: "table", element: "win-label" },
+  });
+  // A person may choose another root, also one without the parts.
+  expect(referencesFor({ scene: "table", element: "bet" })).toEqual({
+    root: { scene: "table", element: "bet" },
+    label: { scene: "table", element: "bet-label" },
+  });
+  expect(referencesFor({ scene: "table", element: "lamp" })).toEqual({
+    root: { scene: "table", element: "lamp" },
+  });
+  expect(() => referencesFor({ scene: "table", element: "moon" })).toThrow(
+    "moon",
+  );
+});
+
+it("points a module without parts at the first element", () => {
+  const descriptor = describeModule({ references: { root } });
+  expect(
+    moduleContext(descriptor, createModel([descriptor]), [], scenes).references,
+  ).toEqual({ root: { scene: "table", element: "lamp" } });
+});
 
 it("points a module at the first element that has all its parts", () => {
   const descriptor = describeModule({

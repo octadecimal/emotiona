@@ -1,5 +1,8 @@
 import {
+  check,
+  mustPass,
   published,
+  referenceTargetSchema,
   type Data,
   type Json,
   type ModuleLibrary,
@@ -97,19 +100,51 @@ export function showWorkbench(options: WorkbenchOptions) {
       continue;
     }
     const { descriptor } = library;
-    try {
-      const running = library.create(
-        moduleContext(descriptor, model, systems, scenes),
-      );
-      main.append(card(title, about, controls(title, descriptor, running)));
-    } catch (error) {
-      main.append(
-        card(title, about, [
-          element("p", { role: "alert" }, `It cannot run. ${messageOf(error)}`),
-        ]),
+    const rootField = createField("root", "element", false, scenes);
+    rootField.set(null);
+    const content: Node[] = [];
+    if (descriptor.references["root"]) {
+      content.push(
+        form("Change root", "Starts again with this root.", [rootField], () => {
+          changeRoot(page, title, rootField.get());
+        }),
       );
     }
+    try {
+      const context = moduleContext(
+        descriptor,
+        model,
+        systems,
+        scenes,
+        chosenRoot(page, title),
+      );
+      const { root } = context.references;
+      if (root) rootField.set(root as Json);
+      content.push(...controls(title, descriptor, library.create(context)));
+    } catch (error) {
+      content.push(
+        element("p", { role: "alert" }, `It cannot run. ${messageOf(error)}`),
+      );
+    }
+    main.append(card(title, about, content));
   }
+}
+
+// A module cannot be taken down, so its root is in the address, and a new one loads the
+// page again.
+function chosenRoot({ location }: Document, title: string) {
+  const root = new URL(location.href).searchParams.get(title);
+  if (root === null) return undefined;
+  return mustPass(
+    "The root in the address",
+    check(referenceTargetSchema, JSON.parse(root)),
+  );
+}
+
+function changeRoot({ location }: Document, title: string, root?: Json) {
+  const address = new URL(location.href);
+  address.searchParams.set(title, JSON.stringify(root));
+  location.assign(address);
 }
 
 function card(title: string, about: string, content: readonly Node[]) {

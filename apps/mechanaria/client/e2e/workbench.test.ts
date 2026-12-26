@@ -98,6 +98,52 @@ test("a registered library shows up and runs, from its descriptor alone", async 
   await expect(card("Both")).toContainText("A group of left, right.");
 });
 
+test("a person points a module at another element", async ({ page }) => {
+  await ready(page, "/e2e/pages/workbench.html");
+  const readout = page.getByRole("article", { name: "Readout" });
+  const root = readout.getByRole("form", { name: "Change root" });
+  const chosen = root.getByLabel("root").locator("option:checked");
+  await expect(chosen).toHaveText("balance-readout");
+  await root.getByLabel("root").selectOption("win-readout");
+  await root.getByRole("button").click();
+  await expect(chosen).toHaveText("win-readout");
+
+  const rest = await picture(page);
+  await readout.getByLabel("color").fill("#ff0000");
+  await readout.getByLabel("wide").check();
+  await readout.getByRole("button", { name: "tint" }).click();
+  await expect(page.getByRole("log")).toContainText("Readout tinted");
+  const tinted = await picture(page);
+  // Only the plate of the win is red. It is 890 to 1130 across, in a scene of 1600.
+  const { width = 0 } = (await page.locator("canvas").boundingBox()) ?? {};
+  const scale = width / 1600;
+  const plate = {
+    x: 880 * scale,
+    y: 720 * scale,
+    width: 260 * scale,
+    height: 110 * scale,
+  };
+  const all = await compare(page, tinted, rest, nothing);
+  expect(all.largest).toBeGreaterThan(100);
+  expect((await compare(page, tinted, rest, plate)).largest).toBe(0);
+});
+
+test("a root that the address has wrong is refused, and can be changed", async ({
+  page,
+}) => {
+  await ready(
+    page,
+    '/e2e/pages/workbench.html?Readout={"scene":"pocket-table","element":"moon"}',
+  );
+  const readout = page.getByRole("article", { name: "Readout" });
+  await expect(readout.getByRole("alert")).toContainText("moon");
+  const root = readout.getByRole("form", { name: "Change root" });
+  await root.getByLabel("root").selectOption("win-readout");
+  await root.getByRole("button").click();
+  await expect(readout.getByRole("button", { name: "tint" })).toBeVisible();
+  await expect(readout.getByRole("alert")).toHaveCount(0);
+});
+
 test("the workbench fits a phone", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await ready(page, "/workbench.html");

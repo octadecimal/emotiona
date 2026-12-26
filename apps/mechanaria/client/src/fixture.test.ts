@@ -7,7 +7,11 @@ import {
 import { assetManifestSchema } from "mechanaria-engine-core/systems/frontend/assets";
 import { readScene } from "mechanaria-engine-frontend/scene";
 import { expect, it } from "vitest";
-import { withChildren } from "./workbench/context.ts";
+import {
+  createModel,
+  moduleContext,
+  withChildren,
+} from "./workbench/context.ts";
 
 const libraries = new URL("../../../../libs/mechanaria/", import.meta.url);
 const game = new URL("games/pocket-lines/", libraries);
@@ -87,4 +91,22 @@ it("has every element that the draft game and its three groups name", () => {
     }
   }
   expect(missing).toEqual([]);
+});
+
+it.each([
+  ["button", "spin-button"],
+  ["counter", "balance-readout"],
+  ["label", "balance-readout"],
+  ["reels", "reel-area"],
+])("lets the workbench start the draft %s on %s", (module, element) => {
+  const descriptor = moduleDescriptorSchema.parse(
+    json(new URL(`frontend/modules/${module}.json`, drafts)),
+  );
+  const { references } = moduleContext(
+    descriptor,
+    createModel([descriptor]),
+    [],
+    { table: scene },
+  );
+  expect(references["root"]).toEqual({ scene: "table", element });
 });
