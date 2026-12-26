@@ -9,7 +9,7 @@ use emotiona_contract::{
 use serde::Deserialize;
 use serde_json::value::RawValue;
 
-const GAMES: &str = include_str!("fixtures/rebalanced-games.jsonl");
+const GAMES: &str = include_str!("../fixtures/rebalanced-games.jsonl");
 
 #[derive(Deserialize)]
 struct Game<'a> {

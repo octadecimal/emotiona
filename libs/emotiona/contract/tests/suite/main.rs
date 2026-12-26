@@ -22,6 +22,7 @@ mod modes;
 mod natural_base_lines;
 mod parallel_discovery;
 mod parallel_optimizer;
+mod rebalanced_games;
 mod resolution;
 mod seeded_round;
 mod showcase_starters;
