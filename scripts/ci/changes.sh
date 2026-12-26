@@ -106,17 +106,19 @@ classify_changes() {
 
 # Prints whether the paths that differ between a commit and HEAD can affect Mechanaria.
 # It leaves out only what Mechanaria never reads, so an unknown path counts.
+# Glob comes before exclude here because deploy/ci/test-deploy.sh reads every pattern that
+# is written the other way around as the docs-only list, which must match deploy.sh.
 mechanaria_changes() {
   local diff_status=0
   git diff --quiet --no-renames "$1" HEAD -- . \
-    ':(exclude,glob)*.md' \
-    ':(exclude,glob)docs/**' \
-    ':(exclude,glob)apps/emotiona/**' \
-    ':(exclude,glob)libs/emotiona/**' \
-    ':(exclude,glob)deploy/**' \
-    ':(exclude,glob)scripts/release/**' \
-    ':(exclude,glob)Cargo.*' \
-    ':(exclude,glob)rust-toolchain.toml' || diff_status=$?
+    ':(glob,exclude)*.md' \
+    ':(glob,exclude)docs/**' \
+    ':(glob,exclude)apps/emotiona/**' \
+    ':(glob,exclude)libs/emotiona/**' \
+    ':(glob,exclude)deploy/**' \
+    ':(glob,exclude)scripts/release/**' \
+    ':(glob,exclude)Cargo.*' \
+    ':(glob,exclude)rust-toolchain.toml' || diff_status=$?
   case "$diff_status" in
     0) echo false ;;
     1) echo true ;;
