@@ -1015,6 +1015,30 @@ const mainScreens: Screen[] = [
     as: "member",
     path: "/",
     prepare: async (page) => {
+      // The real job can finish before the next paint. Keep its identity
+      // and budget while holding its live status at the start.
+      await page.route(
+        /\/api\/generation\/jobs\/[a-f0-9]{32}$/u,
+        async (route) => {
+          const response = await route.fetch();
+          const job: unknown = await response.json();
+          if (!response.ok() || !job || typeof job !== "object") {
+            await route.fulfill({ response });
+            return;
+          }
+          await route.fulfill({
+            response,
+            json: {
+              ...job,
+              state: "running",
+              cursor: 0,
+              expiresAt: null,
+              failure: null,
+              roundsPerSecond: 0,
+            },
+          });
+        },
+      );
       await page.route("**/api/generation/jobs/*/progress*", () => {
         // Leave the poll pending while capturing the accepted search.
       });
@@ -1023,7 +1047,10 @@ const mainScreens: Screen[] = [
       await stage("Generate")(page);
       await startSearch(page);
     },
-    shows: (page) => page.getByRole("progressbar", { name: "Search progress" }),
+    shows: (page) =>
+      page
+        .getByRole("status")
+        .getByText("Discovering outcomes", { exact: true }),
   },
   {
     name: "generate-kept-seeds",
