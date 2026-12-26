@@ -114,7 +114,7 @@ const studio = ['workspace', 'browser_api', 'browser', 'release_studio_preview']
 const rust = ['workspace', 'browser_api', 'browser', 'release'];
 const everything = ['site', 'mechanaria', ...rust, 'deploy_checks'];
 const studioSource = 'apps/emotiona/studio/src/main.tsx';
-const consumerSource = 'libs/emotiona/consumer/src/index.ts';
+const consumerSource = 'libs/shared/emotiona-consumer/src/index.ts';
 
 // Every Mechanaria project uses the core, except the tools.
 const mechanariaProjects = git(root, 'ls-files', 'apps/mechanaria/**/project.json', 'libs/mechanaria/**/project.json').trim().split('\n')
@@ -133,8 +133,15 @@ const cases = {
   'a package only Studio uses': {
     changes: { 'pnpm-lock.yaml': updatePackage('react') }, runs: studio, checks: { workspace: 'emotiona-studio' }, rust: false,
   },
+  // Two products read math packages with it.
   'the consumer SDK': {
-    changes: { [consumerSource]: edit }, runs: studio, checks: { workspace: 'emotiona-consumer,emotiona-studio' }, rust: false,
+    changes: { [consumerSource]: edit }, runs: [...studio, 'mechanaria', 'other_projects'],
+    checks: {
+      workspace: 'emotiona-studio',
+      mechanaria: 'mechanaria-play-money-operator-backend,mechanaria-round-picker-backend,mechanaria-server',
+      other_projects: 'emotiona-consumer',
+    },
+    rust: false,
   },
   'a crate': {
     changes: { 'libs/emotiona/core/src/lib.rs': edit },
