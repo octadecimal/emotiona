@@ -24,10 +24,11 @@ Measured on Dec 25, 2026, at Scenaria commit `79fe4c0`:
 
 1. Merge the move after Slice 5 of Scenaria's concept-layers plan merges, while the owner picks a splitting method (user, Dec 25, 2026).
 2. Scenaria comes in as files only, in one commit that names the exact source commit, without its Git history (user, Dec 25, 2026).
+3. Each machine keeps one clone of this repository for all products, and each product is worked on from its own folder in it, such as `apps/scenaria` (user, Dec 25, 2026). This replaces Decision 7 of the monorepo plan, one clone per product.
 
 These earlier decisions also bind this plan:
 
-- [Slotbench monorepo](slotbench-monorepo.md#decisions): 1 (apps and libraries under Nx), 3 (move the whole app first, split later), 5 (public), 6 (no product runs another's tests), 7 (one clone per product), 8 (strict types), 10 (license and notice) and 12 (Emotiona's versions count only Emotiona's changes).
+- [Slotbench monorepo](slotbench-monorepo.md#decisions): 1 (apps and libraries under Nx), 3 (move the whole app first, split later), 5 (public), 6 (no product runs another's tests), 8 (strict types), 10 (license and notice) and 12 (Emotiona's versions count only Emotiona's changes).
 - [Mechanaria engine](mechanaria-engine.md#decisions): 15, 26, 27 and 28, on who owns scenes.
 
 ## Design
@@ -161,7 +162,7 @@ Scenaria's colors and its use of the shared parts get a follow-up plan, `scenari
 
 Those plans stay as they are until someone next edits them.
 
-- [Slotbench monorepo](slotbench-monorepo.md#layout): `deploy/` does not move with the second product.
+- [Slotbench monorepo](slotbench-monorepo.md#layout): `deploy/` does not move with the second product, and Decision 3 here replaces its Decision 7.
 - [Mechanaria studio](mechanaria-studio.md) replaced the engine plan's Slice 15 and does not wait for this move. It leaves open how the studio reaches Scenaria's editing commands. Once Slice 2 here merges, its next plan can answer that.
 
 ## Owner checklist
@@ -241,7 +242,7 @@ It starts when the first deploy from here has succeeded. The slice covers:
 - The inventory, with every entry settled.
 - A last pull request in the old repository: a notice at the top of its README that links here, and its workflows removed.
 - Links here that still point to the old repository, except history.
-- A separate clone of this repository for Scenaria, and removal of the old worktrees once the inventory shows nothing left in them.
+- Local work on Scenaria moves to the shared clone (Decision 3). The old clone and its worktrees are removed once the inventory shows nothing left in them.
 
 **Verify** No pull request is open in the old repository, unless the list names it as waiting. A Scenaria slice merges here and deploys. A documentation change here runs no Scenaria job.
 
