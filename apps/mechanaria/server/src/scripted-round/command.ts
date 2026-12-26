@@ -28,7 +28,7 @@ async function run(path: string) {
   );
   await playUntilStopped(path, "win", stopAfter);
 
-  say("", "2. A new process reads the journal.");
+  say("", "2. Another process opens the journal.");
   const backend = await startBackend(path);
   try {
     await show(backend, 0);
@@ -42,7 +42,7 @@ async function run(path: string) {
     await backend.journal.close();
   }
 
-  say("", "4. A third process reads the journal once more.");
+  say("", "4. It closes the journal and opens it once more.");
   const last = await startBackend(path);
   try {
     await show(last);

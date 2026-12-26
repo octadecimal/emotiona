@@ -3,7 +3,7 @@ The session starts with 1000, bets 250 and wins 750, so it must end with 1500.
 
 1. A process plays the round. It is killed right after the win is paid.
 
-2. A new process reads the journal.
+2. Another process opens the journal.
    1  wallet       credit    amount 1000
    2  round-store  opened    bet 250
    3  wallet       debit     amount 250 outcome done
@@ -17,5 +17,5 @@ The session starts with 1000, bets 250 and wins 750, so it must end with 1500.
    8  round-store  closed    as settled balance 1500
    Records: 8. Balance: 1500. No round is open.
 
-4. A third process reads the journal once more.
+4. It closes the journal and opens it once more.
    Records: 8. Balance: 1500. No round is open.
