@@ -82,7 +82,7 @@ export async function journeyPreview(port = 0, comfyOrigin?: string, { split, fo
     const models = split && splitModel(workerDb, worker.resolve, split);
     const fixture = comfyOrigin || split ? undefined : journeyProvider(workerDb, worker.resolve);
     const provider = (models ?? fixture)?.provider ?? worker.provider(comfyOrigin!);
-    checkModels = provider.dependencies;
+    checkModels = (workflow, signal) => provider.dependencies!(workflow, signal);
     ui = await preview({
       configFile: false, build: { outDir: 'dist/harness' },
       preview: { host: '127.0.0.1', port: Number(new URL(origin).port), strictPort: true, cors: false,

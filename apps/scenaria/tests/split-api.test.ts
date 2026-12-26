@@ -18,8 +18,8 @@ import { splitSetup } from './split-setup.ts';
 const size = { width: 576, height: 336 };
 const layered = 'qwen_image_layered_fp8mixed.safetensors', kontext = 'flux1-dev-kontext_fp8_scaled.safetensors';
 
-/** The app with a concept to confirm. `check` answers for each workflow, and `local` proposes three layers. */
-async function setup(t: TestContext, { local = true, build = true }: { local?: boolean; build?: boolean } = {}) {
+/** The local or hosted app with a concept to confirm. `proposed` is whether its plan has the three layers. */
+async function setup(t: TestContext, { local = true, build = true, proposed = local }: { local?: boolean; build?: boolean; proposed?: boolean } = {}) {
   const missing = new Map<string, string[]>();
   let online = true;
   const check = ({ id }: { id: string }): Promise<WorkflowDependencies> => Promise.resolve({ missingFiles: missing.get(id) ?? [],
@@ -27,17 +27,18 @@ async function setup(t: TestContext, { local = true, build = true }: { local?: b
   const f = await conceptFixture(build, local ? check : undefined);
   t.after(() => f.close());
   const worker = creativeWorker(f.worker, f.artworkRoot, { localMaterialRouting: local });
-  const { provider } = splitModel(f.worker, worker.resolve);
+  const { provider, calls } = splitModel(f.worker, worker.resolve);
+  const turn = (active = worker) => runTurn(f.worker, provider, active.handler);
   const { project } = bodyOf(await f.request('/concepts', { requestId: 'new',
     payload: { kind: 'concept', prompt: 'A harbor', dimensions: size, references: [] } }), StartedConcept);
-  await runTurn(f.worker, provider, worker.handler);
+  await turn(creativeWorker(f.worker, f.artworkRoot, { localMaterialRouting: proposed }));
   const path = '/projects/' + project.projectId + '/concepts';
   const draft = async () => bodyOf(await f.request(path), ConceptState).directions[0]!;
   const { plan } = await draft();
   const confirm = (method?: string, requestId = 'build') => f.request(path + '/confirm',
     { requestId, conceptId: plan.conceptId, planRevision: plan.planRevision, source: plan.source, ...(method && { method }) });
   const methods = async () => bodyOf(await f.request('/concepts/methods'), MethodStatuses).methods;
-  return { ...f, project, plan, path, draft, confirm, methods, missing, setOnline: (value: boolean) => { online = value; } };
+  return { ...f, project, plan, path, draft, confirm, methods, missing, turn, calls, setOnline: (value: boolean) => { online = value; } };
 }
 const refusal = z.object({ message: z.string() });
 
@@ -113,6 +114,16 @@ void test('an approval saved while builds are off keeps its method until the pla
   await restart(true);
   assert.equal((await f.confirm('combined')).statusCode, 409);
   assert.ok(bodyOf(await f.confirm('one-pass'), ConceptApproval).job);
+});
+
+void test('in the local app, a plan with props from before the split still builds from words', async t => {
+  const f = await setup(t, { proposed: false });
+  assert.ok(f.plan.elements.some(e => e.kind === 'prop'));
+  assert.match(bodyOf(await f.confirm('combined'), refusal).message, /separate props/);
+  const { frozen } = bodyOf(await f.confirm(), ConceptApproval);
+  assert.equal(frozen.method, undefined);
+  while (f.calls.length < 2) assert.ok(await f.turn());
+  assert.deepEqual(f.calls.at(-1)?.workflow, { id: 'flux-scenery', version: 'v1' });
 });
 
 void test('an approval written before methods existed still parses and names none', () => {
