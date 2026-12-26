@@ -1,3 +1,4 @@
+import { Status } from "@slotbench/ui/status";
 import { panelClassName } from "@slotbench/ui/panel";
 import { buttonClassName } from "@slotbench/ui/button";
 // The public page that OpenRouter returns to. It hands the sign-in code to the
@@ -103,13 +104,7 @@ function ReturnPage({ view }: { readonly view: View }) {
         <div className={panelClassName({ className: "sign-in sign-in-panel" })}>
           <h1 className="ui-title sign-in-heading">{view.heading}</h1>
           <p className="sign-in-error" role="status">
-            {view.status && (
-              <span
-                className="ui-status"
-                data-status={view.status}
-                aria-hidden="true"
-              />
-            )}
+            {view.status && <Status status={view.status} />}
             <span>{view.text}</span>
           </p>
           {view.signIn && (

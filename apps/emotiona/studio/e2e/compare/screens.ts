@@ -56,7 +56,11 @@ const stage = (name: string) => async (page: Page) => {
   if (name !== "Game") await openStage(page, name);
 };
 
-async function search(page: Page, repeat = false) {
+async function search(
+  page: Page,
+  repeat = false,
+  ready = heading("Payout ranges"),
+) {
   let start = button(page, "Start search");
   if (repeat) {
     const again = button(page, "Search again");
@@ -82,7 +86,7 @@ async function search(page: Page, repeat = false) {
     timeout: 120_000,
   });
   await button(page, "Analyze result").first().click();
-  await expect(heading("Payout ranges")(page)).toBeVisible();
+  await expect(ready(page)).toBeVisible();
 }
 
 /** Searches for a result and selects it, which Analyze and Export need. */
@@ -116,7 +120,58 @@ const overviewInspector = (name: string) => async (page: Page) => {
     .click();
 };
 
+async function openSweepResult(page: Page) {
+  await section("Analysis", "Parameter sweep")(page);
+  const sweep = page.getByRole("region", { name: "Parameter Sweep" });
+  await sweep
+    .getByLabel("Parameter", { exact: true })
+    .selectOption({ label: "Reel 1 · Cherry stops" });
+  await selectSweepSetting(page, sweep, "Seeds per point", "64");
+  await sweep
+    .getByRole("group", { name: "Points" })
+    .getByRole("button", { name: "3", exact: true })
+    .click();
+  await sweep.getByLabel(/Lower bound/u).fill("1");
+  await sweep.getByLabel(/Upper bound/u).fill("3");
+  await button(page, "Run sweep").click();
+  await expect(sweep.getByText("Sweep finished.", { exact: true })).toBeVisible(
+    {
+      timeout: 30_000,
+    },
+  );
+  await sweep.getByText("Sweep evidence", { exact: true }).click();
+}
+
 const accounts = (page: Page) => button(page, "Accounts").click();
+
+const verifierSample = (page: Page) =>
+  page.getByRole("button", { name: /Composed Features/u }).click();
+
+async function openPlaytest(page: Page) {
+  await newGame(page);
+  await button(page, "Playtest").and(page.locator(":visible")).first().click();
+}
+
+async function openWagerSettings(page: Page) {
+  await button(page, "Start 5×3 Lines").click();
+  await page.locator('[data-tour="game-tab-features"]').click();
+  await button(page, "Enable Free Spins").click();
+  const inspector = await openUtilityPanel(page, "Inspector");
+  await inspector
+    .getByRole("radiogroup", { name: "Free spins awarded presets" })
+    .getByRole("radio", { name: "10", exact: true })
+    .click();
+  await closePhonePanelSheet(page);
+  await page
+    .getByRole("region", { name: "Wager modes" })
+    .getByRole("switch", { name: "Buy Free Spins", exact: true })
+    .check();
+  await openStage(page, "Optimize");
+  if (isPhoneViewport(page)) {
+    await page.locator('[data-tour="optimize-priorities-trigger"]').click();
+  }
+  await button(page, "Price discovery only").click();
+}
 
 async function compareRuns(page: Page, tab: "Differences" | "Provenance") {
   await withResult("Analyze")(page);
@@ -286,28 +341,31 @@ export const screens: readonly Screen[] = [
     name: "analyze-sweep-result",
     as: "member",
     path: "/",
+    open: openSweepResult,
+    shows: (page) => button(page, "Inspecting"),
+  },
+  {
+    name: "analyze-sweep-inspector",
+    as: "member",
+    path: "/",
     open: async (page) => {
       await section("Analysis", "Parameter sweep")(page);
-      const sweep = page.getByRole("region", { name: "Parameter Sweep" });
-      await sweep
-        .getByLabel("Parameter", { exact: true })
-        .selectOption({ label: "Reel 1 · Cherry stops" });
-      await selectSweepSetting(page, sweep, "Seeds per point", "64");
-      await sweep
-        .getByRole("group", { name: "Points" })
-        .getByRole("button", { name: "3", exact: true })
-        .click();
-      await sweep.getByLabel(/Lower bound/u).fill("1");
-      await sweep.getByLabel(/Upper bound/u).fill("3");
-      await button(page, "Run sweep").click();
-      await expect(
-        sweep.getByText("Sweep finished.", { exact: true }),
-      ).toBeVisible({
-        timeout: 30_000,
-      });
+      await openUtilityPanel(page, "Inspector");
     },
-    shows: (page) =>
-      page.getByRole("table", { name: "Sensitivity comparison" }),
+    shows: (page) => button(page, "Back to comparison"),
+  },
+  {
+    name: "analyze-sweep-result-inspector",
+    as: "member",
+    path: "/",
+    open: async (page) => {
+      await openSweepResult(page);
+      await openUtilityPanel(page, "Inspector");
+      await utilityPanel(page, "Parameter Sweep")
+        .getByRole("button", { name: "Sweep", exact: true })
+        .click();
+    },
+    shows: (page) => button(page, "Back to comparison"),
   },
   ...(["Differences", "Provenance"] as const).map((tab): Screen => ({
     name: `analyze-compare-${tab.toLowerCase()}`,
@@ -322,14 +380,70 @@ export const screens: readonly Screen[] = [
     path: "/",
     open: async (page) => {
       await section("Analysis", "Symbols & lines")(page);
+      if (tab === "Event") {
+        const payout = page.getByLabel("Breakdown payout");
+        await expect(payout.locator("option").nth(1)).toBeAttached();
+        await payout.selectOption({ index: 1 });
+        const events = page.getByRole("button", {
+          name: /Inspect award event/u,
+        });
+        await page
+          .locator(".breakdown-stack")
+          .getByRole("button", { name: /^Cherry\b/u })
+          .first()
+          .click();
+        await events.first().click();
+      }
       await openUtilityPanel(page, "Inspector");
       await page
         .getByRole("tablist", { name: "Breakdown inspector views" })
         .getByRole("tab", { name: tab, exact: true })
         .click();
     },
-    shows: (page) => page.getByRole("tabpanel", { name: tab, exact: true }),
+    shows: (page) =>
+      tab === "Event"
+        ? page.locator(".analysis-event-inspector")
+        : page.getByRole("tabpanel", { name: tab, exact: true }),
   })),
+  {
+    name: "analyze-recorded-event",
+    as: "member",
+    path: "/",
+    open: async (page) => {
+      await section("Analysis", "Distribution")(page);
+      await page
+        .getByRole("group", { name: "Exact payouts chart" })
+        .getByRole("button", { name: /^[1-9].* payout/u })
+        .first()
+        .click();
+      await openUtilityPanel(page, "Inspector");
+      await page.getByRole("button", { name: /^Replay a .* round$/u }).click();
+    },
+    shows: heading("Recorded event"),
+  },
+  {
+    name: "analyze-no-result",
+    as: "member",
+    path: "/",
+    open: async (page) => {
+      await stage("Analyze")(page);
+      await openAnalysisView(page, "Compare runs");
+    },
+    shows: (page) => button(page, "Open Generate").first(),
+  },
+  {
+    name: "analyze-evidence-unavailable",
+    as: "member",
+    path: "/",
+    open: async (page) => {
+      await stage("Generate")(page);
+      await page.route("**/api/generation/jobs/*/analysis", (route) =>
+        route.fulfill({ status: 503, json: { error: "Analysis unavailable" } }),
+      );
+      await search(page, false, (shot) => button(shot, "Retry analysis"));
+    },
+    shows: (page) => button(page, "Retry analysis"),
+  },
   {
     name: "analyze-run-details",
     as: "member",
@@ -357,6 +471,28 @@ export const screens: readonly Screen[] = [
     (page) => page.getByText("Mandatory checks passed"),
     "Export settings",
   ),
+  {
+    name: "export-draft",
+    as: "member",
+    path: "/",
+    open: stage("Export"),
+    shows: (page) => button(page, "Go to Generate"),
+  },
+  {
+    name: "export-review-blocked",
+    as: "member",
+    path: "/",
+    open: async (page) => {
+      await page.route("**/api/generation/jobs/*/package-readiness", (route) =>
+        route.fulfill({
+          status: 503,
+          json: { error: "Run evidence unavailable" },
+        }),
+      );
+      await withResult("Export")(page);
+    },
+    shows: (page) => button(page, "Recheck run"),
+  },
   ...(
     [
       ["package", "Package", heading("Package contents")],
@@ -392,28 +528,39 @@ export const screens: readonly Screen[] = [
     name: "optimize-settings",
     as: "member",
     path: "/",
-    open: async (page) => {
-      await stage("Optimize")(page);
-      if (isPhoneViewport(page)) {
-        await page.locator('[data-tour="optimize-priorities-trigger"]').click();
-      }
-    },
-    shows: (page) =>
-      page.getByRole("radio", { name: "Step search", exact: true }),
+    open: openWagerSettings,
+    shows: (page) => page.getByLabel("Wager cost min"),
   },
   {
     name: "playtest",
     as: "member",
     path: "/",
-    open: async (page) => {
-      await newGame(page);
-      // The phone's button, or the one in the top bar.
-      await button(page, "Playtest")
-        .and(page.locator(":visible"))
-        .first()
-        .click();
-    },
+    open: openPlaytest,
     shows: (page) => page.getByRole("button", { name: /^Spin · 1×/u }),
+  },
+  {
+    name: "playtest-session",
+    as: "member",
+    path: "/",
+    open: async (page) => {
+      await openPlaytest(page);
+      await page.getByRole("button", { name: /^Spin · 1×/u }).click();
+      await expect(page.getByText(/Spin #1 settled/u)).toBeVisible();
+      if (isPhoneViewport(page)) await button(page, "Session").click();
+    },
+    shows: (page) =>
+      page.getByRole("button", { name: /^Inspect spin #1,/u }).first(),
+  },
+  {
+    name: "playtest-popover",
+    as: "member",
+    path: "/",
+    widths: [390],
+    open: async (page) => {
+      await openPlaytest(page);
+      await button(page, "Auto").click();
+    },
+    shows: (page) => button(page, "Auto 50"),
   },
   {
     name: "tour-step",
@@ -594,10 +741,29 @@ export const screens: readonly Screen[] = [
     name: "verifier-result",
     as: "nobody",
     path: "/verify",
-    open: (page) =>
-      page.getByRole("button", { name: /Composed Features/u }).click(),
+    open: verifierSample,
     shows: heading("Every offline check passed"),
   },
+  ...(
+    [
+      ["Pool", heading("Payout bands")],
+      [
+        "Round replay",
+        (page: Page) => page.getByLabel("Event timeline scrubber"),
+      ],
+      ["Playtest", (page: Page) => page.getByLabel("Playtest cabinet grid")],
+      ["Files", (page: Page) => page.getByLabel("Verified archive files")],
+    ] as const
+  ).map(([tab, shows]): Screen => ({
+    name: `verifier-${tab.toLowerCase().replaceAll(" ", "-")}`,
+    as: "nobody",
+    path: "/verify",
+    open: async (page) => {
+      await verifierSample(page);
+      await page.getByRole("tab", { name: tab, exact: true }).click();
+    },
+    shows,
+  })),
   {
     name: "openrouter-return",
     as: "nobody",

@@ -1,3 +1,4 @@
+import { Chip } from "@slotbench/ui/chip";
 import { Button, IconButton } from "@slotbench/ui/button";
 import { createPortal } from "react-dom";
 import type { PlaytestWorkspaceProps } from "../model/registry";
@@ -344,13 +345,11 @@ const RecentSpinsRibbon = memo(function RecentSpinsRibbon({
                 aria-label={`Inspect spin #${round.index + 1}${modeDetails}, ${payoutText}${isFeature ? ", feature" : ""}`}
                 onClick={() => onInspectSpin(absIdx)}
               >
-                <span
-                  className={
-                    isBig || isFeature ? "ui-chip ui-chip-win" : "ui-chip"
-                  }
+                <Chip
+                  className={isBig || isFeature ? "ui-chip-win" : undefined}
                 >
                   {pillLabel}
-                </span>
+                </Chip>
               </button>
             );
           })

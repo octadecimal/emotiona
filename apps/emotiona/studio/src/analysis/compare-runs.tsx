@@ -1,3 +1,4 @@
+import { Status } from "@slotbench/ui/status";
 import { Button } from "@slotbench/ui/button";
 import {
   Panel,
@@ -348,11 +349,7 @@ function ComparisonStatus({
         {match && (
           <>
             <div className="comparison-status-line">
-              <span
-                className="ui-status"
-                data-status={compatible ? "passed" : "attention"}
-                aria-hidden="true"
-              />
+              <Status status={compatible ? "passed" : "attention"} />
               <div className="comparison-status-copy">
                 {compatible ? (
                   <>

@@ -1,3 +1,5 @@
+import { DialogActions } from "@slotbench/ui/dialog";
+import { Status } from "@slotbench/ui/status";
 import { FieldError } from "@slotbench/ui/field-error";
 import { Field } from "@slotbench/ui/field";
 import { Panel, panelClassName } from "@slotbench/ui/panel";
@@ -499,11 +501,7 @@ function RootAccounts({
               }
               role={message.kind === "error" ? "alert" : "status"}
             >
-              <span
-                className="ui-status"
-                aria-hidden="true"
-                data-status={message.kind === "error" ? "failed" : "passed"}
-              />
+              <Status status={message.kind === "error" ? "failed" : "passed"} />
               {message.text}
             </p>
           )}
@@ -770,11 +768,7 @@ function formatLoginTime(unixSeconds: number): string {
 function AccountStatus({ disabled }: { disabled: boolean }) {
   return (
     <span className="account-state">
-      <span
-        className="ui-status"
-        aria-hidden="true"
-        data-status={disabled ? "skipped" : "passed"}
-      />
+      <Status status={disabled ? "skipped" : "passed"} />
       {disabled ? "Disabled" : "Active"}
     </span>
   );
@@ -964,7 +958,7 @@ function DisableDialog({
             {username} is signed out everywhere and cannot sign in until you
             enable the account.
           </AlertDialog.Description>
-          <div className="ui-dialog-actions">
+          <DialogActions>
             <AlertDialog.Cancel asChild>
               <button
                 className={buttonClassName({ variant: "secondary" })}
@@ -985,7 +979,7 @@ function DisableDialog({
                 Disable account
               </button>
             </AlertDialog.Action>
-          </div>
+          </DialogActions>
         </AlertDialog.Content>
       </AlertDialog.Portal>
     </AlertDialog.Root>
@@ -1071,7 +1065,7 @@ function ResetDialog({
                 </FieldError>
               )}
             </div>
-            <div className="ui-dialog-actions">
+            <DialogActions>
               <Dialog.Close asChild>
                 <button
                   className={buttonClassName({ variant: "secondary" })}
@@ -1084,7 +1078,7 @@ function ResetDialog({
               <Button variant="primary" type="submit" disabled={pending}>
                 {pending ? "Resetting…" : "Reset password"}
               </Button>
-            </div>
+            </DialogActions>
           </form>
         </Dialog.Content>
       </Dialog.Portal>

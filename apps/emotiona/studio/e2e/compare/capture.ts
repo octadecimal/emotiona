@@ -202,8 +202,13 @@ export async function capture(
             [...element.classList].sort().join(" "),
           );
         }
+        const ids = new Map<string, number>();
         return root.outerHTML
-          .replace(/\b(?:radix-)?_[rR]_[a-z0-9]+_/gu, "generated-id")
+          .replace(/\b(?:radix-)?_[rR]_[a-z0-9]+_/gu, (id) => {
+            const number = ids.get(id) ?? ids.size + 1;
+            ids.set(id, number);
+            return `generated-id-${number}`;
+          })
           .replace(/(\/assets\/[^"\s]+)-[\w-]{8}(\.\w+)/gu, "$1-hash$2");
       });
       await writeFile(file.replace(/\.png$/u, ".html"), html);

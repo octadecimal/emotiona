@@ -104,6 +104,29 @@ function Parts() {
           </Button>
           <IconButton label="Add">+</IconButton>
           <Button size="small">Small</Button>
+          <div style={{ width: 100 }}>
+            <Button wrap>Wrap a quiet label</Button>
+            <Button wrap variant="primary">
+              Wrap a primary label
+            </Button>
+            <Button wrap variant="secondary">
+              Wrap a secondary label
+            </Button>
+            <Button wrap size="small">
+              Wrap a small label
+            </Button>
+            <Button wrap>
+              <svg
+                width="12"
+                height="12"
+                viewBox="0 0 12 12"
+                aria-hidden="true"
+              >
+                <circle cx="6" cy="6" r="5" />
+              </svg>
+              Wrap a label with an icon
+            </Button>
+          </div>
           <Field aria-label="Name" />
           <Field aria-label="Count" type="number" aria-invalid="true" />
           <Field disabled aria-label="Locked" />

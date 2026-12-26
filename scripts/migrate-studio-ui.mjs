@@ -244,8 +244,11 @@ function migrate(file, source) {
               edit(node.tagName, component);
               if (ts.isJsxOpeningElement(node))
                 edit(node.parent.closingElement.tagName, component);
-              if (component === "IconButton") edit(label, "");
-              edit(classes, props);
+              if (component === "IconButton") {
+                edits.push([label.getFullStart(), label.end, ""]);
+              }
+              if (props) edit(classes, props);
+              else edits.push([classes.getFullStart(), classes.end, ""]);
             } else {
               edit(classes, `className={${helper}(${args})}`);
             }

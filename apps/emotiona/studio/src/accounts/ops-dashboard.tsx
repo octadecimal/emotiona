@@ -1,3 +1,4 @@
+import { Status } from "@slotbench/ui/status";
 import { Button } from "@slotbench/ui/button";
 import { Panel, panelClassName } from "@slotbench/ui/panel";
 import { Chip } from "@slotbench/ui/chip";
@@ -432,10 +433,8 @@ export function OpsDashboard({
           <div className="ops-sections">
             <Panel className="ops-verdict" aria-label="Operations status">
               <h2 className="ui-heading">
-                <span
-                  className="ui-status"
-                  aria-hidden="true"
-                  data-status={
+                <Status
+                  status={
                     issues.failedJob
                       ? "failed"
                       : hasAttention
@@ -543,7 +542,7 @@ function Issue({
 }) {
   return (
     <div className="ui-row ops-issue">
-      <span className="ui-status" aria-hidden="true" data-status={status} />
+      <Status status={status} />
       <span>{label}</span>
       <Button
         type="button"
@@ -877,10 +876,8 @@ function WorkersSection({
                       failure === latestFailure ? "" : undefined
                     }
                   >
-                    <span
-                      className="ui-status"
-                      aria-hidden="true"
-                      data-status={
+                    <Status
+                      status={
                         isSearchShortfall(failure.reason)
                           ? "attention"
                           : "failed"
@@ -1004,7 +1001,7 @@ function JobStatus({ job }: { job: OpsJobTelemetry }) {
         : "skipped";
   return (
     <span className="ops-job-status">
-      <span className="ui-status" data-status={status} aria-hidden="true" />
+      <Status status={status} />
       {shortfall
         ? job.failure === "seed_budget"
           ? "Seed limit reached"
@@ -1688,12 +1685,8 @@ function AuthSection({
                           {bucketTargetLabel(bucket)}
                         </strong>
                         <span className="ops-job-status">
-                          <span
-                            className="ui-status"
-                            aria-hidden="true"
-                            data-status={
-                              bucket.locked ? "attention" : "skipped"
-                            }
+                          <Status
+                            status={bucket.locked ? "attention" : "skipped"}
                           />
                           {bucket.locked ? "Locked" : "Active"}
                         </span>
@@ -1746,11 +1739,7 @@ function AuthSection({
                         <Chip>{failureScopeLabel(failure.scope)}</Chip>
                         <span className="ops-job-status">
                           {failure.outcome === "rate_limited" && (
-                            <span
-                              className="ui-status"
-                              aria-hidden="true"
-                              data-status="attention"
-                            />
+                            <Status status="attention" />
                           )}
                           {failureOutcomeLabel(failure.outcome)}
                         </span>

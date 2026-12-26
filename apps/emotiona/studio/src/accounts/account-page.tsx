@@ -1,3 +1,4 @@
+import { Status } from "@slotbench/ui/status";
 import { FieldError } from "@slotbench/ui/field-error";
 import { Field } from "@slotbench/ui/field";
 import { Panel } from "@slotbench/ui/panel";
@@ -160,11 +161,7 @@ export function AccountPage({
           )}
           {outcome?.kind === "changed" && (
             <p id={messageId} className="account-status" role="status">
-              <span
-                className="ui-status"
-                aria-hidden="true"
-                data-status="passed"
-              />
+              <Status status="passed" />
               Password changed. Your other sessions were signed out.
             </p>
           )}
