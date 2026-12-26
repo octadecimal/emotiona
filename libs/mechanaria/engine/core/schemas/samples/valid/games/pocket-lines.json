@@ -8,14 +8,10 @@
   "scenes": {
     "pocket-table": {
       "revision": "1",
-      "plays": [
-        "table-music"
-      ]
+      "plays": ["table-music"]
     }
   },
-  "stage": [
-    "pocket-table"
-  ],
+  "stage": ["pocket-table"],
   "sounds": {
     "table-music": {
       "title": "Table music",

@@ -47,10 +47,10 @@ const edgeOf = async (page: Page, reel: number, row: number) => {
 const isGold = ([red = 0, green = 0, blue = 0]: readonly number[]) =>
   red > 200 && green > 160 && blue < 140;
 const goldCells = async (page: Page) => {
-  const cells = Array.from({ length: 15 }, (_, at) => [
-    Math.floor(at / 3),
-    at % 3,
-  ]) as [number, number][];
+  const cells = Array.from(
+    { length: 15 },
+    (_, at) => [Math.floor(at / 3), at % 3] as const,
+  );
   const edges = await Promise.all(
     cells.map(([reel, row]) => edgeOf(page, reel, row)),
   );
