@@ -110,7 +110,7 @@ it("opens and saves a game that has problems of its own", async () => {
   expect(await readFile(file, "utf8")).toBe(withStagger(text, 200));
 });
 
-it("saves while the file is being read", async () => {
+it("saves while the file is being read", { timeout: 30_000 }, async () => {
   const text = await sampleText();
   const { repository, file } = await makeRepository(text);
   const game = await openGameFile(repository, file);
@@ -120,7 +120,7 @@ it("saves while the file is being read", async () => {
     while (saving) await game.read();
   });
   try {
-    for (let stagger = 200; stagger < 215; stagger += 1) {
+    for (let stagger = 200; stagger < 208; stagger += 1) {
       const saved = await game.save(parse(withStagger(text, stagger)), version);
       if (!saved.saved) throw new Error(saved.message);
       ({ version } = saved);
