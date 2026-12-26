@@ -6,6 +6,9 @@ const nothing = { x: 0, y: 0, width: 0, height: 0 };
 const clearly = 100;
 const picture = (page: Page) => page.locator("canvas").screenshot();
 
+// Every frame of the motion is drawn, so a small picture keeps the test quick.
+test.use({ viewport: { width: 800, height: 600 } });
+
 test("the reels spin, stop on the sample win, and a snap in the middle shows the same", async ({
   page,
 }) => {
@@ -28,12 +31,7 @@ test("the reels spin, stop on the sample win, and a snap in the middle shows the
   // A spin alone goes on until it is stopped.
   await card.getByRole("button", { name: "spin", exact: true }).click();
   await expect(log.getByText("Reel set spinning")).toHaveCount(2);
-  await expect
-    .poll(async () => {
-      const before = await picture(page);
-      return changed(before);
-    })
-    .toBeGreaterThan(clearly);
+  await expect.poll(() => changed(win)).toBeGreaterThan(clearly);
   await card.getByRole("button", { name: "Snap" }).click();
   expect(await changed(win)).toBe(0);
 
