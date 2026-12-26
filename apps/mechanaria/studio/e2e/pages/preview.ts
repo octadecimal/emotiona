@@ -14,6 +14,13 @@ export interface Picture {
   readonly covered: number;
 }
 
+/** One frame of the page. */
+export interface Frame {
+  readonly building: boolean;
+  /** How many canvases can be seen that have a picture on them. */
+  readonly pictures: number;
+}
+
 declare global {
   interface Window {
     preview: PagePreview;
@@ -29,6 +36,11 @@ declare global {
     pictureNow: () => Promise<Picture>;
     canvases: () => HTMLCanvasElement[];
     until: (isSo: () => boolean) => Promise<void>;
+    /**
+     * Looks at each frame that the browser is about to show, until the returned function
+     * is called. That one gives what it saw.
+     */
+    watchFrames: () => () => Frame[];
   }
 }
 
@@ -85,11 +97,39 @@ window.pictureNow = async () => {
   return pictureOf(canvas);
 };
 
+/** Those that had a picture when they appeared. */
+const drawn = new WeakSet<HTMLCanvasElement>();
+const hasPicture = (canvas: HTMLCanvasElement) => {
+  const { width, height } = canvas.getBoundingClientRect();
+  const isSeen = canvas.checkVisibility({
+    opacityProperty: true,
+    visibilityProperty: true,
+  });
+  const isLost = canvas.getContext("webgl2")?.isContextLost() ?? true;
+  return isSeen && width > 0 && height > 0 && drawn.has(canvas) && !isLost;
+};
+window.watchFrames = () => {
+  const frames: Frame[] = [];
+  let asked = requestAnimationFrame(function look() {
+    asked = requestAnimationFrame(look);
+    frames.push({
+      building: window.preview.read().picture === "building",
+      pictures: window.canvases().filter(hasPicture).length,
+    });
+  });
+  return () => {
+    cancelAnimationFrame(asked);
+    return frames;
+  };
+};
+
 window.appeared = [];
 new MutationObserver((changes) => {
   for (const { target } of changes) {
     if (target instanceof HTMLCanvasElement && isShown(target)) {
-      window.appeared.push(pictureOf(target));
+      const picture = pictureOf(target);
+      window.appeared.push(picture);
+      if (picture.covered > 0.9) drawn.add(target);
     }
   }
 }).observe(place, { attributes: true, subtree: true });

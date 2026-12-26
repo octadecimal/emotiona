@@ -17,7 +17,10 @@ export interface Build {
   jumpTo(step: number): void;
   /** Plays on from where a jump holds. */
   walkOn(): void;
-  /** Resolves when all that was asked for so far has been drawn. */
+  /**
+   * Resolves when all that was asked for so far has been drawn. Rejects with the reason
+   * when that failed.
+   */
   drawn(): Promise<void>;
   /** Shows its picture on the page. */
   appear(): void;
@@ -175,9 +178,11 @@ export function runPreview(open: OpenBuild): PagePreview {
 
   const jumpTo = (to: number) => {
     playing = false;
-    // A picture of another round moves alone. The round that is wanted keeps its step.
-    if (!shown || shown.round === round) step = to;
     shown?.jumpTo(to);
+    // A build of the same round starts where the picture really is. A picture of another
+    // round moves alone, and the round that is wanted keeps its step.
+    if (!shown) step = to;
+    else if (shown.round === round) step = shown.now().step;
     update();
   };
 

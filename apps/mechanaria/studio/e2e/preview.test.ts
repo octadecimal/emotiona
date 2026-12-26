@@ -109,6 +109,19 @@ for (const [round, steps] of [
     for (const { settled, shown } of Object.values(end?.values ?? {})) {
       expect(shown).toBe(settled);
     }
+    // What is settled is known from the start, and shown only as the round goes on.
+    const { balance, win } = seen.forwards[0]?.values ?? {};
+    expect({ balance, win }).toEqual(
+      round === "win"
+        ? {
+            balance: { settled: "100200", shown: "99900" },
+            win: { settled: "300", shown: "0" },
+          }
+        : {
+            balance: { settled: "99900", shown: "99900" },
+            win: { settled: "0", shown: "0" },
+          },
+    );
     // The grid is drawn on the way, so the pictures are not all one.
     expect(end?.picture.hash).not.toBe(seen.forwards[0]?.picture.hash);
     expect(problems).toEqual([]);
@@ -135,10 +148,10 @@ test("a round looks the same whatever was shown before it", async ({
   expect(seen[1]).not.toBe(seen[0]);
 });
 
-test("a step inside claimed events goes on to the end of them", async ({
+test("a step inside claimed events goes on to the end of them, also in the next build", async ({
   page,
 }) => {
-  const steps = await page.evaluate(async () => {
+  const seen = await page.evaluate(async () => {
     const { preview, game, rounds, until } = window;
     const { win } = rounds;
     if (!win) throw new Error("The round is missing.");
@@ -165,12 +178,20 @@ test("a step inside claimed events goes on to the end of them", async ({
     await until(() => preview.read().picture !== "building");
     const { failure } = preview.read();
     if (failure !== undefined) throw new Error(failure);
-    return [8, 9, 10, 11, 12].map((step) => {
+    const steps = [8, 9, 10, 11, 12].map((step) => {
       preview.jumpTo(step);
       return preview.read().step;
     });
+    // Without the claim, step 9 is a step of its own.
+    preview.show(game);
+    preview.jumpTo(9);
+    const during = preview.read().step;
+    await until(() => preview.read().picture !== "building");
+    return { steps, during, after: preview.read() };
   });
-  expect(steps).toEqual([8, 11, 11, 11, 12]);
+  expect(seen.steps).toEqual([8, 11, 11, 11, 12]);
+  expect(seen.during).toBe(11);
+  expect(seen.after).toMatchObject({ picture: "current", step: 11 });
 });
 
 test("a round plays to its end, and pauses at a step", async ({ page }) => {
@@ -259,6 +280,74 @@ test("after 40 changes the picture is the same and only one context is left", as
   // The browser warns when it takes a context away because there are too many.
   expect(problems).toEqual([]);
 });
+
+test("a change never leaves a frame without a picture", async ({ page }) => {
+  await openAt(page, "win", 9);
+  const frames = await page.evaluate(async () => {
+    const { preview, gameWith, until, watchFrames } = window;
+    const stop = watchFrames();
+    for (let i = 1; i <= 5; i += 1) {
+      preview.show(gameWith(`Bet ${i}`));
+      await until(() => preview.read().picture !== "building");
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+    }
+    return stop();
+  });
+  expect(frames.filter(({ building }) => building).length).toBeGreaterThan(0);
+  expect(frames.filter(({ building }) => !building).length).toBeGreaterThan(0);
+  expect(frames.filter(({ pictures }) => pictures !== 1)).toEqual([]);
+});
+
+for (const [what, reason] of [
+  ["loses its graphics context", "graphics context"],
+  ["throws", "The card is on fire."],
+] as const) {
+  test(`a drawing that ${what} is a failed build, and the next change works`, async ({
+    page,
+  }) => {
+    await openAt(page, "win", 9);
+    const before = await page.screenshot();
+    const state = await page.evaluate(
+      async ([what, reason]) => {
+        const { preview, gameWith, until, canvases } = window;
+        const old = canvases();
+        const all = WebGL2RenderingContext.prototype;
+        const real = Reflect.get(all, "drawElements") as () => void;
+        Reflect.set(
+          all,
+          "drawElements",
+          function (this: WebGL2RenderingContext, ...given: []) {
+            if (!old.some((canvas) => canvas === this.canvas)) {
+              if (what === "throws") throw new Error(reason);
+              this.getExtension("WEBGL_lose_context")?.loseContext();
+            }
+            Reflect.apply(real, this, given);
+          },
+        );
+        preview.show(gameWith("Lost"));
+        await until(() => preview.read().picture !== "building");
+        Reflect.set(all, "drawElements", real);
+        return preview.read();
+      },
+      [what, reason] as const,
+    );
+    expect(state).toMatchObject({ picture: "old", round: "win", step: 9 });
+    expect(state.failure).toContain(reason);
+    expect((await page.screenshot()).equals(before)).toBe(true);
+    expect(await contexts(page)).toMatchObject({ alive: 1, shown: 1 });
+
+    await page.evaluate(async () => {
+      const { preview, game, until } = window;
+      preview.show(game);
+      await until(() => preview.read().picture !== "building");
+    });
+    expect(await page.evaluate(() => window.preview.read())).toMatchObject({
+      picture: "current",
+      step: 9,
+    });
+    expect((await page.screenshot()).equals(before)).toBe(true);
+  });
+}
 
 test("a game that cannot be built leaves the old picture and gives the reason", async ({
   page,

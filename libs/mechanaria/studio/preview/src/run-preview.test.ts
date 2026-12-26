@@ -279,6 +279,8 @@ describe("a jump", () => {
     expect(build(0).step).toBe(7);
     expect(preview.read()).toMatchObject({ picture: "building", step: 7 });
     await open(1);
+    // To where the player is, and not to where was asked. Another game claims other events.
+    expect(build(1).jumps).toEqual([7]);
     expect(build(1).appearedAt).toBe(7);
   });
 

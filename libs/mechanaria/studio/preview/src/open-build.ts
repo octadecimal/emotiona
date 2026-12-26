@@ -136,8 +136,7 @@ export function buildsIn({
         }),
         jumpTo: (step) => engine.jumpTo(step),
         walkOn: () => engine.walkOn(),
-        // The stage draws in a microtask that it has asked for by now.
-        drawn: () => Promise.resolve(),
+        drawn: () => drawnOn(canvas),
         appear: () => canvas.style.removeProperty("visibility"),
         stop,
       };
@@ -146,4 +145,26 @@ export function buildsIn({
       throw error;
     }
   };
+}
+
+/** Resolves when what the stage was told to draw is on its canvas. Rejects when it failed. */
+async function drawnOn(canvas: HTMLCanvasElement) {
+  const failures: string[] = [];
+  // The stage draws in a microtask that it has asked for by now. When that fails, the
+  // browser tells the window, and nobody else, before this one goes on.
+  const hear = ({ message }: ErrorEvent) => failures.push(message);
+  window.addEventListener("error", hear);
+  await Promise.resolve();
+  window.removeEventListener("error", hear);
+  const [failure] = failures;
+  if (failure !== undefined) {
+    throw new Error(`The picture could not be drawn. ${failure}`);
+  }
+  // Gives the context that the stage draws with. A canvas has only one.
+  const context = canvas.getContext("webgl2") ?? canvas.getContext("webgl");
+  if (!context || context.isContextLost()) {
+    throw new Error(
+      "The picture could not be drawn, because the browser took its graphics context away.",
+    );
+  }
 }
