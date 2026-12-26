@@ -291,19 +291,19 @@ it.each([
     "a number that is too long",
     '"stagger": 140',
     '"stagger": 9007199254740993',
-    "Line 65 has 9007199254740993, and the studio would write 9007199254740992.",
+    "LINE has 9007199254740993, and the studio would write 9007199254740992.",
   ],
   [
     "a number with a needless zero",
     '"stagger": 140',
     '"stagger": 1.0',
-    "Line 65 has 1.0, and the studio would write 1.",
+    "LINE has 1.0, and the studio would write 1.",
   ],
   [
     "a number with a needless plus",
     '"stagger": 140',
     '"stagger": 1e+21',
-    "Line 65 has 1e+21, and the studio would write 1e21.",
+    "LINE has 1e+21, and the studio would write 1e21.",
   ],
   [
     "such a number in the backend group",
@@ -327,18 +327,23 @@ it.each([
     "a name that appears twice",
     '"title": "Pocket Lines"',
     '"title": "First", "title": "Pocket Lines"',
-    'Line 4 has "First", and the studio would write "Pocket Lines".',
+    'LINE has "First", and the studio would write "Pocket Lines".',
   ],
   [
     "the same entry twice",
     '"title": "Pocket Lines"',
     '"title": "Pocket Lines", "title": "Pocket Lines"',
-    'Line 4 has "title", and the studio would write "math".',
+    'LINE has "title", and the studio would write "math".',
   ],
 ])("refuses a file with %s", async (_name, now, then, why) => {
   const text = await sampleText();
-  expect(text).toContain(now);
-  await expectRefused(text.replace(now, then), why);
+  const place = text.indexOf(now);
+  expect(place).toBeGreaterThan(0);
+  const line = text.slice(0, place).split("\n").length;
+  await expectRefused(
+    text.replace(now, then),
+    why.replace("LINE", `Line ${line}`),
+  );
 });
 
 it("refuses a file that is not valid UTF-8", async () => {

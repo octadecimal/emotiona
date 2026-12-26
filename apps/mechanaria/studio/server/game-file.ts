@@ -67,7 +67,7 @@ export class Unavailable extends Error {}
 
 /**
  * What a file holds. Throws when a save of the same document would write another text,
- * so that a save changes nothing that nobody edited. Only at the start is the file named.
+ * so that a save changes no value that nobody edited. Only at the start is the file named.
  */
 async function contentOf(
   path: string,
