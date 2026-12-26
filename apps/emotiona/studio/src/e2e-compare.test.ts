@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { parseCompareArgs } from "../e2e/compare/options.ts";
-import { fixedTime, pinTimes } from "../e2e/compare/times.ts";
+import { fixedTime, pinDate, pinTimes } from "../e2e/compare/times.ts";
 import {
   exitCode,
   judge,
@@ -212,5 +212,24 @@ describe("server times", () => {
     const reply =
       '{"payout":20000000,"cap":"1783159230","big":18446744073709551615,"old":1600000000,"ratio":1783159230.5,"on":"2020-01-01T00:00:00Z"}';
     expect(pinTimes(reply, now)).toBe(reply);
+  });
+
+  it("pins a reply's Date header, which Studio sets its clock by", () => {
+    const headers = {
+      "content-type": "application/json",
+      date: new Date(now).toUTCString(),
+      "cache-control": "no-store",
+    };
+    expect(pinDate(headers)).toEqual({
+      "content-type": "application/json",
+      date: fixedTime.toUTCString(),
+      "cache-control": "no-store",
+    });
+  });
+
+  it("adds no Date header to a reply without one", () => {
+    expect(pinDate({ "content-type": "text/plain" })).toEqual({
+      "content-type": "text/plain",
+    });
   });
 });

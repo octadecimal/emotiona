@@ -33,6 +33,12 @@ const heading = (name: string) => (page: Page) =>
 const inSheet = (text: string) => (page: Page) =>
   page.getByRole("dialog").getByText(text).first();
 
+/**
+ * The line Home shows once it has counted the saved games. "Your games" is up
+ * before that, over a taller loading list.
+ */
+const emptyHome = (page: Page) => page.getByText(/^No saved games yet/u);
+
 async function newGame(page: Page) {
   await button(page, "Start Pocket Lines").click();
   await expect(heading("Game overview")(page)).toBeVisible();
@@ -87,12 +93,15 @@ function stageScreens(
  * name for its pictures, who sees it, the way there and what it must show.
  */
 export const screens: readonly Screen[] = [
-  { name: "home", as: "member", path: "/", shows: heading("Your games") },
+  { name: "home", as: "member", path: "/", shows: emptyHome },
   {
     name: "new-game",
     as: "member",
     path: "/",
-    open: (page) => button(page, "New game").click(),
+    open: async (page) => {
+      await expect(emptyHome(page)).toBeVisible({ timeout: 30_000 });
+      await button(page, "New game").click();
+    },
     shows: (page) => page.getByRole("dialog", { name: "New game" }),
   },
   ...stageScreens(

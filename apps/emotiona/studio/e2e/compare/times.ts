@@ -6,6 +6,18 @@ const recent = 2 * 86_400_000;
 const hour = 3_600_000;
 
 /**
+ * Studio takes the server's time from this header, to count down to an expiry.
+ * Left real, it would be years away from the page's clock.
+ */
+export function pinDate(
+  headers: Readonly<Record<string, string>>,
+): Record<string, string> {
+  return "date" in headers
+    ? { ...headers, date: fixedTime.toUTCString() }
+    : { ...headers };
+}
+
+/**
  * Replaces the times a JSON reply took from the server's clock, which differs
  * between two runs. Each keeps its distance from now in whole hours, so that
  * "expires in a day" stays a day.

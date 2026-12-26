@@ -3,7 +3,7 @@ import { expect } from "@playwright/test";
 import type { Browser, Page } from "@playwright/test";
 import { testPassword } from "../test-accounts.ts";
 import type { Screen, Width } from "./screens.ts";
-import { fixedTime, pinTimes } from "./times.ts";
+import { fixedTime, pinDate, pinTimes } from "./times.ts";
 import { pngSize } from "./verdict.ts";
 
 export const accountNames = {
@@ -140,14 +140,15 @@ export async function capture(
     await context.route(`${url}/api/**`, async (route) => {
       try {
         const response = await route.fetch();
-        const type = response.headers()["content-type"] ?? "";
+        const headers = pinDate(response.headers());
         await route.fulfill(
-          type.includes("json")
+          headers["content-type"]?.includes("json")
             ? {
                 response,
+                headers,
                 body: pinTimes(await response.text(), Date.now()),
               }
-            : { response },
+            : { response, headers },
         );
       } catch (error) {
         broken.push(`no reply for ${route.request().url()}: ${String(error)}`);
