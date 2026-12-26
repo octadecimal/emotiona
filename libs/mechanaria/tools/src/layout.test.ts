@@ -13,7 +13,8 @@ import { TemporaryWorkspace } from "./workspace.test-support.ts";
 vi.setConfig({ testTimeout: 180_000, hookTimeout: 180_000 });
 
 const core = fileURLToPath(new URL("../../engine/core", import.meta.url));
-// The studio app has React and what tests it. The tools use neither.
+// The studio app has React and what tests it, and the theme its Storybook. The tools use
+// none of them.
 const studio = fileURLToPath(
   new URL("../../../../apps/mechanaria/studio/node_modules", import.meta.url),
 );
@@ -27,6 +28,10 @@ const reactPackages = [
   // The one that was installed beside jsdom.
   "vitest",
 ];
+const themeModules = fileURLToPath(
+  new URL("../../theme/node_modules", import.meta.url),
+);
+const storybookPackages = ["@storybook/react-vite", "storybook", "vite"];
 const view = "libs/mechanaria/studio/views/rail";
 
 let workspace: TemporaryWorkspace;
@@ -38,6 +43,9 @@ beforeAll(async () => {
   workspace.copy(core, "libs/mechanaria/engine/core", "mechanaria-engine-core");
   workspace.link("zod", join(core, "node_modules/zod"));
   for (const name of reactPackages) workspace.link(name, join(studio, name));
+  for (const name of storybookPackages) {
+    workspace.link(name, join(themeModules, name));
+  }
   for (const [type, ...names] of [
     ["module", "round-picker", "backend"],
     ["module", "reels", "frontend"],
@@ -45,6 +53,7 @@ beforeAll(async () => {
     ["game", "demo"],
     ["systems", "frontend"],
     ["app", "server"],
+    ["theme"],
     ["editing"],
     ["preview"],
     ["parts"],
@@ -97,6 +106,7 @@ describe("the command", () => {
       "mechanaria-demo",
       "mechanaria-engine-frontend",
       "mechanaria-server",
+      "mechanaria-theme",
       "mechanaria-studio-editing",
       "mechanaria-studio-preview",
       "mechanaria-studio-parts",

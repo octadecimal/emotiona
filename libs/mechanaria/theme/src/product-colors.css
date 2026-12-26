@@ -1,0 +1,9 @@
+/* Colors that only Mechanaria uses, so they are not theme names. They mark what
+   comes from another product. */
+[data-theme="mechanaria"] {
+  --color-scenaria: #ff8a2b;
+  --color-scenaria-soft: #37241a;
+  --color-emotiona: #68e5ca;
+  --color-emotiona-soft: #1c3537;
+  --color-cream: #fff4e6;
+}

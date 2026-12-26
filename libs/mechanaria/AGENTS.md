@@ -12,11 +12,12 @@ Mechanaria is the slot game engine. Its design is in the [engine plan](../../doc
 | `groups/<name>/<side>` | One library group, as data | The core and modules |
 | `games/<name>` | One game, as data | The core |
 | `apps/mechanaria/<client or server>` | The apps. Each has one file that lists the libraries it registers | Everything above, and `product:shared` libraries |
+| `theme` | The theme's colors, the colors only Mechanaria uses, and a Storybook of the shared parts in them | `product:shared` libraries |
 | `studio/editing` | The studio's document, commands, undo, selection and problems | The core |
 | `studio/preview` | What runs the engine in the studio | The core, `engine/frontend` and editing |
-| `studio/parts` | The parts that only the editor has | `product:shared` libraries |
-| `studio/views/<name>` | One view of the studio | Editing, parts and `product:shared` libraries |
-| `apps/mechanaria/studio` | The studio app | What an app may import, and the four studio kinds |
+| `studio/parts` | The parts that only the editor has | The theme and `product:shared` libraries |
+| `studio/views/<name>` | One view of the studio | Editing, parts, the theme and `product:shared` libraries |
+| `apps/mechanaria/studio` | The studio app | What an app may import, the theme and the four studio kinds |
 | `tools` | The shared settings, the boundaries and the layout check | No other library |
 
 - A side is `frontend` or `backend`, and neither imports the other. Two halves of one feature are two libraries that meet only in wire messages.
@@ -27,7 +28,7 @@ Mechanaria is the slot game engine. Its design is in the [engine plan](../../doc
 - `import()` takes a plain string, so that lint can check it.
 - A view never imports another view, the core, the preview or `engine/frontend`. Views meet only through selection and commands, and editing passes on the core's types that they need.
 - In the studio app, a file in `src` does not import from `server`. The server may import from `src`.
-- Editing uses no React and no browser API. Only the studio app, its parts and its views use React, at the versions that Emotiona's Studio uses.
+- Editing uses no React and no browser API. Only the theme, the studio app, its parts and its views use React, at the versions that Emotiona's Studio uses.
 - The studio libraries' names are `mechanaria-studio-<name>`, as in `mechanaria-studio-rail`, and the app's is `mechanaria-studio`.
 - A folder's path gives the library's name and tags. [libraries.ts](tools/src/libraries.ts) is the one table of names, tags and imports.
 
@@ -42,7 +43,7 @@ corepack pnpm exec nx run-many --projects=mechanaria-reels-frontend,mechanaria-t
 corepack pnpm exec nx run mechanaria-tools:layout
 ```
 
-- The command also makes a `group`, a `game`, the `systems` of a side, an `app`, and the studio's `editing`, `preview`, `parts`, `view` and `studio`. Run it without arguments to see each form.
+- The command also makes a `group`, a `game`, the `systems` of a side, an `app`, the `theme`, and the studio's `editing`, `preview`, `parts`, `view` and `studio`. Run it without arguments to see each form.
 - Do not change the settings files it writes. The layout check compares them. Change them in `tools` for every library at once.
 - A library keeps its version in `package.json` and in its `descriptor.json` or `group.json`. Both are the same.
 - Add a library to its app's registry file. The workspace file needs no edit.
@@ -54,6 +55,10 @@ In parts, views and the studio app a file can import a style sheet, and a `.test
 `editing` has an import path for each folder of its `src`, as in `mechanaria-studio-editing/commands`. A new calculation adds a folder and edits no shared file.
 
 A system has a folder in `engine/core/src/systems` with its contract and its stand-in for tests. The clock is at `systems/clock`, and the others are at `systems/<side>/<name>`. The system itself is in `engine/<side>/src/systems/<name>`. A folder's `index.ts` is its import path, as in `mechanaria-engine-core/systems/clock`. There is no shared entry file to edit.
+
+## The theme
+
+`theme/src/mechanaria.css` sets the shared parts' colors, under the names in `@slotbench/ui/color-names`. A color that only Mechanaria uses goes in `theme/src/product-colors.css`. A product page imports `mechanaria-theme/mechanaria.css` and sets `data-theme="mechanaria"` on `<html>`. `corepack pnpm exec nx run mechanaria-theme:dev` shows the shared library's stories in these colors on port 6017.
 
 ## Rules for code
 

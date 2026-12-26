@@ -124,10 +124,10 @@ const everything = [...otherProductJobs, ...rust, 'deploy_checks', 'other_projec
 const studioSource = 'apps/emotiona/studio/src/main.tsx';
 const consumerSource = 'libs/shared/emotiona-consumer/src/index.ts';
 
-// Every Mechanaria project uses the core, except the tools.
+// Every Mechanaria project uses the core, except the tools and the theme.
 const mechanariaProjects = git(root, 'ls-files', 'apps/mechanaria/**/project.json', 'libs/mechanaria/**/project.json').trim().split('\n')
   .map((file) => JSON.parse(readFileSync(join(root, file), 'utf8')).name);
-const usingMechanariaCore = mechanariaProjects.filter((name) => name !== 'mechanaria-tools');
+const usingMechanariaCore = mechanariaProjects.filter((name) => !['mechanaria-tools', 'mechanaria-theme'].includes(name));
 
 // Every Emotiona project, by the part of the workspace job that checks it.
 const emotionaFolders = git(root, 'ls-files', '*/project.json').split('\n').map(dirname)
@@ -159,10 +159,14 @@ const cases = {
   'React, which both studios and the shared interface library use': {
     changes: { 'pnpm-lock.yaml': updatePackage('react') },
     runs: ['mechanaria', ...studio, 'other_projects'],
-    checks: { mechanaria: 'mechanaria-studio', workspace: 'emotiona-studio', other_projects: 'shared-ui' }, rust: false,
+    checks: { mechanaria: 'mechanaria-studio,mechanaria-theme', workspace: 'emotiona-studio', other_projects: 'shared-ui' }, rust: false,
   },
   'the shared interface library': {
-    changes: { 'libs/shared/ui/src/button/button.tsx': edit }, runs: ['other_projects'], checks: { other_projects: 'shared-ui' },
+    changes: { 'libs/shared/ui/src/button/button.tsx': edit }, runs: ['mechanaria', 'other_projects'],
+    checks: { mechanaria: 'mechanaria-theme', other_projects: 'shared-ui' },
+  },
+  "a color of Mechanaria's theme": {
+    changes: { 'libs/mechanaria/theme/src/mechanaria.css': edit }, runs: mechanaria, checks: { mechanaria: 'mechanaria-theme' },
   },
   // Two products read math packages with it.
   'the consumer SDK': {
