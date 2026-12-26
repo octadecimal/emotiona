@@ -17,7 +17,7 @@ Emotiona's export test [pocket_lines_demo.rs](../../../../emotiona/export/tests/
 
 ```sh
 POCKET_LINES_OUT="$PWD/libs/mechanaria/games/pocket-lines/math" cargo test --locked -p emotiona-export --test pocket_lines_demo
-corepack pnpm exec prettier --write libs/mechanaria/games/pocket-lines/math
+corepack pnpm --filter mechanaria-pocket-lines exec prettier --write math
 ```
 
 Or in PowerShell:
@@ -26,7 +26,7 @@ Or in PowerShell:
 $env:POCKET_LINES_OUT = "$PWD/libs/mechanaria/games/pocket-lines/math"
 cargo test --locked -p emotiona-export --test pocket_lines_demo
 Remove-Item Env:POCKET_LINES_OUT
-corepack pnpm exec prettier --write libs/mechanaria/games/pocket-lines/math
+corepack pnpm --filter mechanaria-pocket-lines exec prettier --write math
 ```
 
 When the bytes change on purpose, the test writes the files and then fails on the old pin. Put the new SHA-256 in the test, and the new `mathHash` wherever the game pins it.
