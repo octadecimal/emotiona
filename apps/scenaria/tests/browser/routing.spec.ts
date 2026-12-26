@@ -58,7 +58,7 @@ test('default local routing shows what will run, uses Structure Control for mate
     await prompt.fill('Give this lantern a green patinated bronze finish');
     await button(page, 'Generate variant').click();
     const compare1 = button(page, 'Compare candidate 1');
-    await expect(compare1).toBeVisible({ timeout: 15_000 });
+    await expect(compare1).toBeVisible();
     expect(stack.fake.methods.at(-1)).toBe('ControlNetApplyAdvanced');
     await compare1.click();
     await expect(page.getByRole('region', { name: 'Inspector' }).getByText('Structure Control', { exact: true })).toBeVisible();
@@ -84,12 +84,12 @@ test('default local routing shows what will run, uses Structure Control for mate
     stack.fake.unavailable.add('/models/controlnet');
     await prompt.fill('Give it a weathered copper surface');
     await button(page, 'Generate variant').click();
-    await expect(page.getByText(/required workflow dependency is missing/i)).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText(/required workflow dependency is missing/i)).toBeVisible();
     expect(leftVariant(scene(stack))).toBe(materialId);
 
     await prompt.fill(colorPrompt);
     await button(page, 'Generate variant').click();
-    await expect(button(page, 'Compare candidate 2')).toBeVisible({ timeout: 15_000 });
+    await expect(button(page, 'Compare candidate 2')).toBeVisible();
   } finally {
     await stack.close();
   }

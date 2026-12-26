@@ -136,7 +136,7 @@ test('a shape request opens the drawing step, paints from the drawing and keeps 
 
     // The drawing travels with the request and runs the redrawn outline at the brushed denoise.
     await button(page, 'Paint from drawing').click();
-    await expect(button(page, 'Side by side')).toHaveAttribute('aria-pressed', 'true', { timeout: 15_000 });
+    await expect(button(page, 'Side by side')).toHaveAttribute('aria-pressed', 'true');
     // The result takes keyboard focus to its view controls.
     await expect(button(page, 'Side by side')).toBeFocused();
     // The finished drawing now travels with the candidate. Nothing stays saved in this browser.
@@ -166,7 +166,7 @@ test('a shape request opens the drawing step, paints from the drawing and keeps 
     // Try again paints the same drawing as a new candidate.
     await button(page, 'Compare candidate 1').click();
     await button(page, 'Try again').click();
-    await expect(button(page, 'Side by side')).toHaveAttribute('aria-pressed', 'true', { timeout: 15_000 });
+    await expect(button(page, 'Side by side')).toHaveAttribute('aria-pressed', 'true');
     await button(page, 'Discard').first().click();
     await expect(button(page, 'Compare candidate 2')).toBeVisible();
 
@@ -251,7 +251,7 @@ test('a run that waits, is interrupted or finishes while the artist is elsewhere
     await button(page, 'Paint from drawing').click();
     await expect(panel.getByRole('heading', { name: 'Painting Left lantern' })).toBeVisible();
     await expect(button(page, 'Cancel')).toBeFocused();
-    await expect(panel.getByText('Waiting for the local generator. Painting starts when it can be reached.')).toBeVisible({ timeout: 15_000 });
+    await expect(panel.getByText('Waiting for the local generator. Painting starts when it can be reached.')).toBeVisible();
 
     // The worker stops mid-run, as the queue records it. The drawing comes back, ready to paint again.
     await expect.poll(() => {
@@ -283,7 +283,7 @@ test('a run that waits, is interrupted or finishes while the artist is elsewhere
     // The finished run opens nothing here and clears only its own prop's drawing.
     await expect.poll(() => page.evaluate(key => localStorage.getItem(key), savedKey(stack, 'left'))).toBeNull();
     await button(page, 'Left lantern').click();
-    await expect(button(page, 'Compare candidate 1')).toBeVisible({ timeout: 15_000 });
+    await expect(button(page, 'Compare candidate 1')).toBeVisible();
     await expect(page.getByRole('img', { name: 'Original and result, side by side' })).toHaveCount(0);
     await expect(button(page, 'Continue saved drawing')).toHaveCount(0);
     expect(await page.evaluate(([key, left]) => [localStorage.getItem(key!), localStorage.getItem(left!)],
@@ -373,7 +373,7 @@ test('an artwork change from elsewhere closes the drawing, says so and leaves th
     // A recolor waits as a candidate. It keeps the outline, so the prop keeps its room.
     await page.getByLabel('Refinement prompt').fill(colorPrompt);
     await button(page, 'Generate variant').click();
-    await expect(button(page, 'Compare candidate 1')).toBeVisible({ timeout: 15_000 });
+    await expect(button(page, 'Compare candidate 1')).toBeVisible();
 
     // A drawing is being painted when another tab applies the recolor.
     const panel = await drawOneChange(page);
@@ -392,13 +392,13 @@ test('an artwork change from elsewhere closes the drawing, says so and leaves th
 
     // The drawing no longer fits. It closes with a notice, and the old run is no longer followed here.
     await expect(page.getByText('This prop’s artwork or its room changed, so the drawing was closed. Draw the change again on the latest version.'))
-      .toBeVisible({ timeout: 15_000 });
+      .toBeVisible();
     await expect(page.locator('.shape-pad')).toHaveCount(0);
     await page.getByLabel('Refinement prompt').fill(shapePrompt);
     await expect(button(page, 'Draw the change')).toBeEnabled();
     // The old run's result stays a candidate. It never opens over the new version.
     finish();
-    await expect(button(page, 'Compare candidate 2')).toBeVisible({ timeout: 15_000 });
+    await expect(button(page, 'Compare candidate 2')).toBeVisible();
     await expect(page.getByRole('img', { name: 'Original and result, side by side' })).toHaveCount(0);
     await button(page, 'Draw the change').click();
     await expect(panel.getByRole('heading', { name: 'Draw the change' })).toBeVisible();
@@ -414,7 +414,7 @@ test('the hosted app offers no repaint for a finished or a rejected drawing', as
     await openLantern(page, stack);
     const panel = await drawOneChange(page);
     await button(page, 'Paint from drawing').click();
-    await expect(button(page, 'Try again')).toBeVisible({ timeout: 15_000 });
+    await expect(button(page, 'Try again')).toBeVisible();
     await button(page, 'Try again').click();
     await expect(panel.getByRole('status')).toHaveText('The result couldn’t be used, and nothing changed. Your drawing is kept.',
       { timeout: 15_000 });

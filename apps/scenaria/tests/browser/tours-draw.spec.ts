@@ -177,8 +177,6 @@ for (const [columns, rows] of [[1440, 900], [1100, 720]] as const) {
 }
 
 test('at normal motion the tour plays to the end by itself, and the sample can be drawn on again', async ({ page }) => {
-  // Drawing without graphics hardware takes about 20 s on two cores, and the CI runner is slower.
-  test.setTimeout(60_000);
   await page.clock.install();
   await home(page);
   const finish = await start(page);
@@ -269,7 +267,7 @@ test('a real press on the slider stops the tour’s own move, and F6 reaches it'
     await page.clock.runFor(100);
     const value = Number(await width(page).inputValue());
     expect(value > 225 && value < 290).toBe(true);
-  }).toPass({ intervals: [10] });
+  }).toPass({ intervals: [10], timeout: 30_000 });
   await width(page).press('ArrowRight');
   const value = await width(page).inputValue();
   await page.clock.runFor(8000);
@@ -377,7 +375,7 @@ test('while the tour acts, only a person moves focus into the editor', async ({ 
   await expect(async () => {
     await page.clock.runFor(100);
     await expect(painting).toBeVisible({ timeout: 1 });
-  }).toPass({ intervals: [10] });
+  }).toPass({ intervals: [10], timeout: 30_000 });
   await expect(button(page, 'Next')).toBeFocused();
   // Focus that the editor moves by itself, as it does when a control appears late.
   const late = () => page.locator('.shape-controls button').evaluate((control: HTMLElement) => { control.focus(); });
@@ -415,7 +413,7 @@ async function typing(page: Page, first: () => Promise<unknown> = async () => {}
     // This never waits. A read that times out on a slow machine lets the step end unseen.
     [typed] = await page.getByLabel('Refinement prompt').evaluateAll(fields => fields.map(field => field instanceof HTMLTextAreaElement ? field.value : ''));
     expect(typed).toMatch(/^Give/);
-  }).toPass({ intervals: [10] });
+  }).toPass({ intervals: [10], timeout: 30_000 });
   // Words are still to come, so the step is still acting.
   expect(typed!.length).toBeLessThan(wider.length);
 }

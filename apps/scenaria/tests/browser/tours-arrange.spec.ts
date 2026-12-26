@@ -112,8 +112,6 @@ for (const [width, height] of [[1440, 900], [1100, 720]] as const) {
 }
 
 test('at normal motion the tour plays to the end by itself', async ({ page }) => {
-  // Drawing without graphics hardware takes about 20 s on two cores, and the CI runner is slower.
-  test.setTimeout(60_000);
   await page.clock.install();
   await home(page);
   const finish = await start(page);
@@ -155,7 +153,7 @@ async function midDrag(page: Page, step: 3 | 4) {
     await expect(dragging(page)).toBeVisible({ timeout: 1 });
     const now = (await box.boundingBox())!;
     expect(Math.abs(now.x - before.x) + Math.abs(now.width - before.width)).toBeGreaterThan(5);
-  }).toPass({ intervals: [10] });
+  }).toPass({ intervals: [10], timeout: 30_000 });
 }
 
 /** A real press at a place in the 1600 × 900 scene, moved across it. */

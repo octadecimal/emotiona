@@ -37,8 +37,6 @@ async function signIn(page: Page, url: string) {
 }
 
 async function withLantern(page: Page, run: (stack: Stack) => Promise<void>, size = { width: 1440, height: 900 }) {
-  // Building the project takes most of this, and a busy machine takes over 30 s for the whole test.
-  test.setTimeout(60_000);
   const stack = await redesignPreview(0, undefined, 'default-routing');
   try {
     await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -587,7 +585,7 @@ test('a sign-out in another tab hides a tour and the project under it', async ({
     await covered(page);
     await tab.reload();
     await button(tab, 'Sign out').click();
-    await expect(button(page, 'Sign in')).toBeVisible({ timeout: 15_000 });
+    await expect(button(page, 'Sign in')).toBeVisible();
     await gone();
     await expect(page.getByLabel('Refinement prompt')).toHaveCount(0);
   });

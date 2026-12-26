@@ -33,7 +33,7 @@ createRoot(root).render(
         Component: Inspector,
       },
     ]}
-    tools={<button onClick={() => studio.document.undo()}>Undo</button>}
+    tools={null}
   >
     {null}
   </Shell>,
