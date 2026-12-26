@@ -195,11 +195,27 @@ The following routes start with `/projects/:projectId/concepts`.
   true })`, confirming queues one build, including on explicit reconfirmation
   of an approval saved while disabled. An opening without room for all four
   frame rails returns 400 before a build is queued. Reuse the same request ID.
+  A plan of Foreground, Reels and Background needs a `method`, the way to split
+  the concept, and any other plan refuses one. See
+  [splitting a concept](#splitting-a-concept).
 - POST `/edit` with `{ approvalId }` only when `current.canEdit` is true.
   Before initialization, reopen an approval that has no job or a blocked,
   cancelled or failed build. Correct the draft, save and confirm with a
   new request ID. Previous attempts retain their results. After initialization
   use element retries.
+
+### Splitting a concept
+
+Only the local app splits a concept. The program that starts it passes
+`checkModels`, the worker's check of a workflow's models, to `createApi`, which
+then requires a loopback origin and adds `splitMethods: true` to the session.
+Without it the app offers no methods and `/confirm` refuses one with 400.
+
+GET `/concepts/methods` answers `MethodStatuses`: each method is `ready`,
+`missing` with a `reason` to show, or `unknown` because ComfyUI doesn't answer.
+Read it each time the choice opens. `/confirm` checks the chosen method again
+and returns 409 with the reason if a model is missing. A repeated confirmation
+of a started build isn't checked, so a lost reply can be recovered.
 
 Dispatch concept jobs to [conceptHandler](../worker/concepts.ts) with the
 trusted concept provider. Use the layer provider only for layer operations.

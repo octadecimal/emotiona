@@ -10,6 +10,7 @@ import { MissingReference, publishResult, readJob, submitJob } from '../jobs/ind
 import { appendEvent, type Migration, type Snapshot, type Transaction } from '../persistence/src/index.ts';
 import { createProject, type Project } from '../projects/index.ts';
 import { selectConceptWorkflow } from '../provider/workflows.ts';
+import { isSplitPlan, startProgress } from '../splits/index.ts';
 import { currentClaim, InvalidTransition, jobByRequest, type Job } from '../queue/index.ts';
 
 export const conceptMigrations: readonly Migration[] = [{
@@ -159,9 +160,13 @@ export class NoFrameRailSpace extends Error {
   constructor() { super(frameRailClearanceMessage); }
 }
 
-export function confirm(tx: Transaction, project: Project, command: z.infer<typeof ConfirmPlan>, enabled: boolean) {
+/** The approval names a method that this app can't use, or none where the plan needs one. */
+export class SplitRefused extends Error {}
+
+/** `splits` is the local app's grant to split a concept. Without it a build paints each layer from words. */
+export function confirm(tx: Transaction, project: Project, command: z.infer<typeof ConfirmPlan>, enabled: boolean, splits = false) {
   const { projectId, sceneId } = project;
-  const { conceptId, planRevision, requestId, source } = command;
+  const { conceptId, planRevision, requestId, source, method } = command;
   const { plan, references } = direction(tx, projectId, conceptId);
   if (plan.planRevision !== planRevision || !isDeepStrictEqual(source, plan.source)) throw new InvalidTransition();
   const current = active(tx, projectId);
@@ -175,7 +180,13 @@ export function confirm(tx: Transaction, project: Project, command: z.infer<type
     if (current.jobId || !enabled) return approvalView(tx, projectId)!;
   }
   if (built(tx, sceneId)) throw new InvalidTransition();
-  const frozen = current?.frozen ?? FrozenApproval.parse({ kind: 'build', approval: plan, references });
+  // Choosing another method goes through Edit plan.
+  if (current && current.frozen.method !== method) throw new InvalidTransition();
+  if (method && !splits) throw new SplitRefused('This app can’t split a concept into layers.');
+  if (!!method !== isSplitPlan(plan)) {
+    throw new SplitRefused(method ? 'This plan has separate props, so it can’t be split.' : 'Choose how to split the picture.');
+  }
+  const frozen = current?.frozen ?? FrozenApproval.parse({ kind: 'build', approval: plan, references, ...(method && { method }) });
   if (enabled && !frameOpeningFits(frozen.approval, 1)) throw new NoFrameRailSpace();
   const request = current?.request ?? requestId;
   if (!current) {
@@ -185,7 +196,7 @@ export function confirm(tx: Transaction, project: Project, command: z.infer<type
   if (enabled) {
     // The approved concept's artwork record supplies immutable art direction.
     const { prompt: artDirection } = getArtwork(tx, projectId, frozen.approval.conceptId);
-    const job = submitJob(tx, projectId, request, frozen, { artDirection, workflows: {
+    const job = submitJob(tx, projectId, request, frozen, method ? startProgress(method, artDirection) : { artDirection, workflows: {
       inpaint: { id: 'flux-scenery', version: 'v1' }, regenerate: { id: 'flux-artwork', version: 'v2' },
     }, previews: [], issues: [] });
     tx.run('UPDATE concept_approvals SET job = ? WHERE id = ?', job.id, plan.approvalId);
