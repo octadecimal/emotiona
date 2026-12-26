@@ -23,6 +23,8 @@ export default defineConfig(({ mode }) => {
         listensOn,
       }),
     ],
+    // The game's images and sounds, by the paths in its asset manifest.
+    publicDir: "../../../libs/mechanaria/games/pocket-lines/assets",
     server: {
       host: "127.0.0.1",
       port: listensOn.port,
