@@ -2,90 +2,78 @@
   "name": "mechanaria-wallet-backend",
   "version": "0.1.0",
   "title": "Wallet",
-  "about": "Holds the balance. The same id moves money once.",
+  "about": "Holds play money for each session. The same id moves money once.",
+  "settings": {
+    "retryAfterMs": {
+      "type": "number",
+      "title": "Wait before asking again",
+      "about": "How long the wallet may take to answer before the same call is sent again.",
+      "default": 2000,
+      "unit": "ms",
+      "min": 1
+    }
+  },
   "triggers": {
     "debit": {
+      "about": "Tries again until the wallet answers.",
       "with": {
-        "id": {
-          "type": "text"
-        },
-        "session": {
-          "type": "text"
-        },
-        "amount": {
-          "type": "money"
-        }
+        "id": { "type": "text" },
+        "session": { "type": "text" },
+        "amount": { "type": "money" }
       },
       "finishes": "debited"
     },
     "credit": {
       "about": "Tries again until the wallet answers.",
       "with": {
-        "id": {
-          "type": "text"
-        },
-        "session": {
-          "type": "text"
-        },
-        "amount": {
-          "type": "money"
-        }
+        "id": { "type": "text" },
+        "session": { "type": "text" },
+        "amount": { "type": "money" }
       },
       "finishes": "credited"
     },
     "rollBack": {
+      "about": "Gives back a debit. Tries again until the wallet answers.",
       "with": {
-        "id": {
-          "type": "text"
-        },
-        "of": {
-          "type": "text",
-          "about": "The id of the debit."
-        },
-        "session": {
-          "type": "text"
-        }
+        "id": { "type": "text" },
+        "of": { "type": "text", "about": "The id of the debit." },
+        "session": { "type": "text" }
       },
       "finishes": "rolledBack"
+    },
+    "checkBalance": {
+      "about": "Tries again until the wallet answers. A session it has never seen has nothing.",
+      "with": { "session": { "type": "text" } },
+      "finishes": "balanceChecked"
     }
   },
   "events": {
     "debited": {
       "about": "It has an answer, which can be a refusal.",
       "with": {
-        "outcome": {
-          "type": "text",
-          "about": "One of done, refused and unknown."
-        },
+        "outcome": { "type": "text", "about": "One of done and refused." },
         "balance": {
           "type": "money",
-          "optional": true
+          "about": "Right after the call with this id. A repeat gives the same."
         }
       }
     },
     "credited": {
       "with": {
         "balance": {
-          "type": "money"
+          "type": "money",
+          "about": "Right after the call with this id. A repeat gives the same."
         }
       }
     },
     "rolledBack": {
       "with": {
         "balance": {
-          "type": "money"
+          "type": "money",
+          "about": "Right after the call with this id. A repeat gives the same."
         }
       }
-    }
-  },
-  "reads": {
-    "balance": {
-      "with": {
-        "session": {
-          "type": "text"
-        }
-      },
-      "gives": "money"
-    }
+    },
+    "balanceChecked": { "with": { "balance": { "type": "money" } } }
   }
 }
