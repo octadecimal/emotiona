@@ -152,7 +152,9 @@ stops 'neither of the two reviewed ones' install "$old_sha"
 
 step 'The receiver is not a known one: back to normal with nothing but the runbook'
 printf 'half a file' | sudo tee /root/scenaria-switch/activate.py > /dev/null
-stops 'neither of the two reviewed receivers' repair
+stops "the one of octadecimal/scenaria, with SHA-256 $(sha256sum "$old/release/activate.py" | cut -d' ' -f1)" repair
+sudo install -m 0600 "$new/release/activate.py" /root/scenaria-switch/activate.py
+stops 'the one of octadecimal/scenaria' repair
 # What the runbook downloads is this file at the old commit.
 sudo install -m 0600 "$old/release/activate.py" /root/scenaria-switch/activate.py
 runbook repair
@@ -305,10 +307,28 @@ step 'Then it goes back to exactly the release that was live, of the two old one
 runbook point-back
 healthy "$next"
 
-step 'The first good release from here, and the old key goes'
+step 'The first good release from here'
 deploy "$new/release" "$new_archive" "$work/new" 23
 healthy "$new_sha"
 stops "the live release is $new_sha, not $(sha 9)" finish "$(sha 9)"
+
+step 'A release from here is live: repair refuses the old receiver, and corrects a server that has it'
+echo '# changed' | sudo tee -a "$receiver" > /dev/null
+sudo install -m 0600 "$old/release/activate.py" /root/scenaria-switch/activate.py
+stops "the one of octadecimal/slotbench, with SHA-256 $(sha256sum "$new/release/activate.py" | cut -d' ' -f1)" repair
+# The state that an earlier repair would have left.
+sudo install -m 0755 "$old/release/activate.py" "$receiver"
+stops 'no old release is recorded' point-back
+stops 'Run point-back first' undo
+stops 'already from octadecimal/slotbench' install "$next"
+stops 'the one of octadecimal/slotbench' repair
+sudo install -m 0600 "$new/release/activate.py" /root/scenaria-switch/activate.py
+runbook repair
+runbook repair > /dev/null
+installed new
+healthy "$new_sha"
+
+step 'The old key goes'
 runbook finish "$new_sha"
 runbook finish "$new_sha" > /dev/null
 keys new

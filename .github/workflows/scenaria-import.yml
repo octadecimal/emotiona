@@ -257,5 +257,6 @@ jobs:
         with:
           path: ${{ runner.temp }}/records
       - run: |
+          cp tool/trial/* move/apps/scenaria/hosted/release/
           bash tool/scripts/scenaria-import/rehearse-switch.sh \
             scenaria "$RUNNER_TEMP/records/old-a/scenaria-dev.zip" move "$RUNNER_TEMP/records/new/scenaria-dev.zip"
