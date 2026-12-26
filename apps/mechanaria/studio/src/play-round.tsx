@@ -13,9 +13,11 @@ export function PlayRound({ studio }: { readonly studio: Studio }) {
   const reasonId = useId();
   const broken = errors.length > 0;
   const off = !playing && (broken || picture === "none");
-  const reason = broken
-    ? `Fix ${errors.length === 1 ? "the error" : `the ${errors.length} errors`} first. Play is off while the game has errors.`
-    : undefined;
+  const reason = !off
+    ? undefined
+    : broken
+      ? `Fix ${errors.length === 1 ? "the error" : `the ${errors.length} errors`} first. Play is off while the game has errors.`
+      : "There is no picture to play yet.";
 
   useEffect(() => {
     if (broken && playing) studio.preview.pause();

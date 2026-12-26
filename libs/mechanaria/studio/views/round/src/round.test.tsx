@@ -81,6 +81,8 @@ const scrubber = () =>
     name: "Scrub through the recorded round",
   });
 const button = (name: string | RegExp) => screen.getByRole("button", { name });
+const list = () =>
+  screen.getByRole<HTMLSelectElement>("combobox", { name: "Recorded round" });
 
 describe("the round view", () => {
   it("has a start mark and a mark for each event, with the mode of each", async () => {
@@ -102,7 +104,9 @@ describe("the round view", () => {
   it("follows the preview, not what was asked for", async () => {
     const standIn = await open();
     await userEvent.click(button(/^Step 2,/));
-    expect(scrubber().value).toBe("0");
+    // Asked, and not answered yet.
+    expect(scrubber().value).toBe("2");
+    expect(button("Step 0, start").getAttribute("aria-current")).toBe("step");
     at(standIn, 3);
     expect(scrubber().value).toBe("3");
     expect(button(/^Step 3,/).getAttribute("aria-current")).toBe("step");
@@ -115,33 +119,70 @@ describe("the round view", () => {
     const standIn = await open();
     at(standIn, 3);
     await userEvent.click(button("Previous event"));
+    at(standIn, 0);
+    at(standIn, 3);
     await userEvent.click(button("Next event"));
     expect(jumps(standIn)).toEqual([0, 4]);
+    at(standIn, 4);
     at(standIn, 0);
-    await userEvent.click(button("Next event"));
-    expect(jumps(standIn)).toEqual([0, 4, 3]);
     expect(button("Previous event").getAttribute("aria-disabled")).toBe("true");
     await userEvent.click(button("Previous event"));
-    expect(jumps(standIn)).toHaveLength(3);
+    expect(jumps(standIn)).toHaveLength(2);
+    await userEvent.click(button("Next event"));
+    expect(jumps(standIn)).toEqual([0, 4, 3]);
   });
 
-  it("moves by key over the claimed events", async () => {
+  it.each([
+    ["ArrowLeft", 0],
+    ["ArrowDown", 0],
+    ["PageDown", 0],
+    ["ArrowRight", 4],
+    ["ArrowUp", 4],
+    ["PageUp", 4],
+    ["Home", 0],
+    ["End", 4],
+  ])("moves by %s over the claimed events", async (key, step) => {
     const standIn = await open();
     at(standIn, 3);
-    for (const [key, step] of [
-      ["ArrowLeft", 0],
-      ["ArrowDown", 0],
-      ["PageDown", 0],
-      ["ArrowRight", 4],
-      ["ArrowUp", 4],
-      ["PageUp", 4],
-      ["Home", 0],
-      ["End", 4],
-    ] as const) {
-      fireEvent.keyDown(scrubber(), { key });
-      expect(jumps(standIn).at(-1), key).toBe(step);
+    fireEvent.keyDown(scrubber(), { key });
+    expect(jumps(standIn)).toEqual([step]);
+  });
+
+  it("leaves a combination with a modifier to the browser", async () => {
+    const standIn = await open();
+    at(standIn, 3);
+    for (const modifier of ["altKey", "ctrlKey", "metaKey", "shiftKey"]) {
+      const options = { key: "ArrowLeft", [modifier]: true };
+      expect(fireEvent.keyDown(scrubber(), options), modifier).toBe(true);
+      expect(fireEvent.keyDown(button(/^Step 3,/), options), modifier).toBe(
+        true,
+      );
     }
-    expect(jumps(standIn)).toHaveLength(8);
+    expect(jumps(standIn)).toEqual([]);
+  });
+
+  it("has only the current mark in the tab order, and moves from it by key", async () => {
+    const standIn = await open();
+    at(standIn, 3);
+    const marks = [
+      ...screen
+        .getByRole("group", { name: "Events of the round" })
+        .querySelectorAll("button"),
+    ];
+    expect(marks.map((mark) => mark.tabIndex)).toEqual([-1, -1, -1, 0, -1]);
+    button(/^Step 3,/).focus();
+    for (const [key, from, to] of [
+      ["ArrowLeft", 3, 0],
+      ["ArrowRight", 0, 3],
+      ["PageUp", 3, 4],
+      ["Home", 4, 0],
+      ["End", 0, 4],
+    ] as const) {
+      at(standIn, from);
+      fireEvent.keyDown(document.activeElement ?? document.body, { key });
+      expect(document.activeElement, key).toBe(marks[to]);
+      expect(jumps(standIn).at(-1), key).toBe(to);
+    }
   });
 
   it("asks once a frame for the newest step of a drag", async () => {
@@ -153,8 +194,19 @@ describe("the round view", () => {
     expect(scrubber().value).toBe("4");
     await frame();
     expect(jumps(standIn)).toEqual([4]);
-    // The preview has not moved, so the scrubber is where the preview is.
+    // The preview has not answered yet, so the asked step stays.
+    expect(scrubber().value).toBe("4");
+    at(standIn, 4);
+    at(standIn, 0);
     expect(scrubber().value).toBe("0");
+  });
+
+  it("shows where a claim lands once the preview is there", async () => {
+    const standIn = await open();
+    at(standIn, 3);
+    fireEvent.change(scrubber(), { target: { value: "1" } });
+    await frame();
+    expect(scrubber().value).toBe("3");
   });
 
   it("gives up a drag that another move overtakes", async () => {
@@ -163,6 +215,51 @@ describe("the round view", () => {
     fireEvent.click(button(/^Step 1,/));
     await frame();
     expect(jumps(standIn)).toEqual([1]);
+  });
+
+  it("does not let a frame reach another round", async () => {
+    const standIn = await open();
+    fireEvent.change(scrubber(), { target: { value: "4" } });
+    act(() => standIn.preview.set({ round: standInRound.id }));
+    await frame();
+    expect(jumps(standIn)).toEqual([]);
+
+    fireEvent.change(scrubber(), { target: { value: "2" } });
+    fireEvent.change(list(), { target: { value: claimedRound.id } });
+    await frame();
+    expect(jumps(standIn)).toEqual([]);
+  });
+
+  it("announces a step that a button asked for, and not one of a drag or key", async () => {
+    const standIn = await open();
+    const status = () => screen.getByRole("status").textContent;
+    await userEvent.click(button("Next event"));
+    expect(status()).toBe("");
+    at(standIn, 3);
+    expect(status()).toBe("Step 3 of 4, Base game, award applied");
+    fireEvent.keyDown(scrubber(), { key: "End" });
+    at(standIn, 4);
+    expect(status()).toBe("");
+    fireEvent.change(scrubber(), { target: { value: "0" } });
+    await frame();
+    at(standIn, 0);
+    expect(status()).toBe("");
+    expect(
+      document.querySelectorAll("[aria-live], [role=status]"),
+    ).toHaveLength(1);
+  });
+
+  it("stays quiet while a round plays, and says when it is over", async () => {
+    const standIn = await open();
+    const status = () => screen.getByRole("status").textContent;
+    await userEvent.click(button("Next event"));
+    at(standIn, 3);
+    act(() => standIn.preview.set({ playing: true, lifecycle: "presenting" }));
+    expect(status()).toBe("");
+    act(() =>
+      standIn.preview.set({ playing: false, step: 4, lifecycle: "idle" }),
+    );
+    expect(status()).toBe("The round is over.");
   });
 
   it("says what a step recorded, and who claims or answers it", async () => {
@@ -219,16 +316,33 @@ describe("the round view", () => {
     expect(screen.getByText(/The round is over/)).toBeTruthy();
   });
 
-  it("shows the round that is picked", async () => {
+  it("does not say that all is shown while a shown value is missing", async () => {
     const standIn = await open();
-    await userEvent.selectOptions(
-      screen.getByRole("combobox", { name: "Recorded round" }),
-      standInRound.id,
+    act(() =>
+      standIn.preview.set({
+        step: 4,
+        lifecycle: "idle",
+        values: { win: { settled: "300", shown: null } },
+      }),
     );
-    expect(standIn.preview.calls.at(-1)).toMatchObject({
-      asked: "showRound",
-      round: { id: standInRound.id },
-    });
+    expect(screen.queryByText(/every shown value equals/)).toBeNull();
+  });
+
+  it("lists the picked round while it is built, then the preview's again", async () => {
+    const standIn = await open();
+    act(() => standIn.preview.set({ picture: "current" }));
+    standIn.preview.showRound = (round) => {
+      standIn.preview.set({ picture: "building" });
+      expect(round.id).toBe(standInRound.id);
+    };
+    await userEvent.selectOptions(list(), standInRound.id);
+    expect(list().value).toBe(standInRound.id);
+    // It could not be built, so the preview still has the round before.
+    act(() => standIn.preview.set({ picture: "old" }));
+    expect(list().value).toBe(claimedRound.id);
+    // A build for something else does not bring the pick back.
+    act(() => standIn.preview.set({ picture: "building" }));
+    expect(list().value).toBe(claimedRound.id);
   });
 
   it("says that play is blocked while the game has errors", async () => {

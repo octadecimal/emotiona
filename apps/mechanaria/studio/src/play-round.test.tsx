@@ -41,4 +41,15 @@ describe("Play round", () => {
     act(() => preview.set({ playing: true }));
     expect(asked(preview.calls)).toEqual(["pause"]);
   });
+
+  it("says why while there is no picture to play", async () => {
+    const { studio, preview } = await openStandIn();
+    preview.set({ picture: "none" });
+    render(<PlayRound studio={studio} />);
+    const play = screen.getByRole("button", {
+      name: "Play round",
+      description: "There is no picture to play yet.",
+    });
+    expect(play.getAttribute("aria-disabled")).toBe("true");
+  });
 });

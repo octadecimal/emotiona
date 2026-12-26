@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { openStandIn, standInGame, standInRound } from "../stand-in/index.ts";
-import { modelValues, readRound, stepName, type PlayedRound } from "./index.ts";
+import {
+  allShown,
+  eventWords,
+  modelValues,
+  readRound,
+  stepName,
+  type PlayedRound,
+} from "./index.ts";
 
 const event = (
   kind: string,
@@ -117,7 +124,13 @@ describe("the values of the model", () => {
     expect(
       modelValues({ win: { settled: "300", shown: "100" } }, fields, session),
     ).toEqual([
-      { name: "win", settled: "$3.00", shown: "$1.00", behind: true },
+      {
+        name: "win",
+        settled: "$3.00",
+        shown: "$1.00",
+        isShown: true,
+        behind: true,
+      },
     ]);
   });
 
@@ -125,7 +138,177 @@ describe("the values of the model", () => {
     expect(
       modelValues({ win: { settled: "300", shown: null } }, fields, session),
     ).toEqual([
-      { name: "win", settled: "$3.00", shown: undefined, behind: false },
+      {
+        name: "win",
+        settled: "$3.00",
+        shown: undefined,
+        isShown: true,
+        behind: false,
+      },
     ]);
+  });
+});
+
+const winless = (lineId: string | null, amount = "1000000"): PlayedRound => ({
+  ...made,
+  answer: {
+    ...made.answer,
+    round: {
+      ...made.answer.round,
+      events: [
+        {
+          modePath: ["base"],
+          delta: "0",
+          runningTotal: "0",
+          payload: {
+            kind: "win-rules-evaluated",
+            ...{
+              candidates: [
+                {
+                  id: "a",
+                  ruleId: "pairs",
+                  lineId,
+                  symbolId: "cherry",
+                  positions: [[0, 0]],
+                  base: amount,
+                  bonuses: [],
+                  multiplier: "1",
+                  amount,
+                  disposition: "accepted",
+                },
+              ],
+            },
+          },
+        },
+      ],
+    },
+  },
+});
+
+describe("what an event recorded", () => {
+  it("names a win that has no line", async () => {
+    const read = readRound(winless(null), await graph(false));
+    expect(read.events[0]?.detail).toBe("cherry pays $1.00");
+  });
+
+  it('writes "?" for an amount that cannot be read or written', async () => {
+    const all = await graph(false);
+    const detail = (round: PlayedRound) =>
+      readRound(round, all).events[0]?.detail;
+    expect(detail({ ...winless("top"), session: made.session })).toContain(
+      "$1.00",
+    );
+    for (const session of [
+      { currency: "", language: "en" },
+      { currency: "dollars", language: "en" },
+      { currency: "USD", language: "" },
+    ]) {
+      expect(detail({ ...winless("top"), session })).toBe(
+        "cherry on line top pays ?",
+      );
+    }
+    for (const answer of [
+      { bet: "much", wager: "1000000" },
+      { bet: "100", wager: "0" },
+    ]) {
+      const round = winless("top");
+      expect(
+        detail({
+          ...round,
+          answer: {
+            bet: answer.bet,
+            round: { ...round.answer.round, wager: answer.wager },
+          },
+        }),
+      ).toBe("cherry on line top pays ?");
+    }
+  });
+
+  it("starts a new band when any part of the mode path changes", async () => {
+    const read = readRound(
+      {
+        ...made,
+        answer: {
+          ...made.answer,
+          round: {
+            ...made.answer.round,
+            events: [
+              event("round-started", {}, ["base", "spins"]),
+              event("spin-started", {}, ["bonus", "spins"]),
+              event("round-completed", { reason: "finished" }, [
+                "bonus",
+                "spins",
+              ]),
+            ],
+          },
+        },
+      },
+      await graph(false),
+    );
+    expect(read.bands).toEqual([
+      { mode: "Spins", from: 0, to: 0 },
+      { mode: "Spins", from: 1, to: 2 },
+    ]);
+  });
+
+  it("has the words for each kind of event", () => {
+    expect(eventWords("drawn")).toEqual({ name: "stop drawn", short: "draw" });
+    expect(eventWords("constructor")).toEqual({
+      name: "constructor",
+      short: "constructor",
+    });
+  });
+});
+
+describe("comparing the model", () => {
+  const data = { type: "data", start: null } as const;
+  const money = { type: "money", start: "0" } as const;
+  const session = { currency: "USD", language: "en" };
+  const of = (
+    settled: Parameters<typeof modelValues>[0][string]["settled"],
+    shown: Parameters<typeof modelValues>[0][string]["shown"],
+  ) =>
+    modelValues(
+      { grid: { settled, shown } },
+      { "settled.grid": data, "shown.grid": data },
+      session,
+    )[0];
+
+  it("compares the values, not how they are written", () => {
+    expect(of(1, "1")?.behind).toBe(true);
+    expect(of({ a: 1, b: 2 }, { b: 2, a: 1 })?.behind).toBe(false);
+  });
+
+  it('writes "?" for money that is not an amount', () => {
+    const [row] = modelValues(
+      { win: { settled: 3, shown: "much" } },
+      { "settled.win": money, "shown.win": money },
+      session,
+    );
+    expect(row).toMatchObject({ settled: "?", shown: "?" });
+  });
+
+  it("reads only fields that the model has of its own", () => {
+    const [row] = modelValues(
+      { constructor: { settled: "a", shown: "a" } },
+      {},
+      session,
+    );
+    expect(row?.isShown).toBe(false);
+  });
+
+  it("is not all shown while a value that should be shown is missing", () => {
+    const fields = { "settled.win": money, "shown.win": money };
+    const rows = (shown: string | null) =>
+      modelValues(
+        {
+          win: { settled: "1", shown },
+          seed: { settled: "a", shown: null },
+        },
+        { ...fields, "settled.seed": data },
+        session,
+      );
+    expect(allShown(rows("1"))).toBe(true);
+    expect(allShown(rows(null))).toBe(false);
   });
 });

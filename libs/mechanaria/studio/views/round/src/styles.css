@@ -63,7 +63,7 @@
 
 .round-step .round-detail {
   flex: 1 1 0;
-  min-width: 8em;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -72,32 +72,14 @@
   color: var(--color-muted);
 }
 
-.round-step .round-link {
-  display: inline-flex;
-  flex: 0 1 auto;
-  align-items: center;
-  gap: 5px;
-  min-width: 0;
-  height: 24px;
-  padding: 0 8px;
-  border: 1px solid var(--color-line-strong);
-  border-radius: 6px;
+.round-step .ui-orchestration-button:focus-visible {
+  outline-offset: -2px;
+}
+
+/* One that no view can open is not a button. */
+.round-step span.ui-orchestration-button {
   background: var(--color-raised);
-  color: var(--color-foreground);
-  font: 550 12px/16px var(--font-sans);
-}
-
-button.round-link {
-  cursor: pointer;
-}
-
-button.round-link:hover {
-  background: var(--color-raised-hover);
-}
-
-.round-link span {
-  overflow: hidden;
-  text-overflow: ellipsis;
+  cursor: default;
 }
 
 .round-step .ui-chip .ui-editor-icon,
@@ -135,6 +117,7 @@ button.round-link:hover {
 .round-band-start {
   grid-column: 1;
   background: var(--color-raised);
+  color: var(--color-muted);
 }
 
 .round-tick {
@@ -270,27 +253,7 @@ button.round-link:hover {
   text-overflow: ellipsis;
 }
 
-.round-ok {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 20px;
-  height: 20px;
-  border-radius: 50%;
-  background: var(--color-action-soft);
-  color: var(--color-action);
-}
-
-.round-ok .ui-editor-icon {
-  width: 12px;
-  height: 12px;
-}
-
 .round-foot .round-blocked {
   flex: none;
   margin-left: auto;
-}
-
-.round-step .round-link:focus-visible {
-  outline-offset: -2px;
 }

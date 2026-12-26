@@ -1,6 +1,11 @@
 // A recorded round as steps. Step 0 is before the first event, and step n is after the
 // first n events.
-import type { Fields, Json } from "mechanaria-engine-core/contract";
+import {
+  sameJson,
+  type Fields,
+  type Json,
+} from "mechanaria-engine-core/contract";
+import { own } from "mechanaria-engine-core/document";
 import {
   answersTo,
   orchestrationsIn,
@@ -8,8 +13,12 @@ import {
   type Written,
 } from "mechanaria-engine-core/graph";
 import { formatMoney } from "mechanaria-engine-core/money";
-import { toMinorUnits } from "mechanaria-engine-core/wire";
-import { z } from "zod";
+import {
+  betSchema,
+  moneySchema,
+  recordedEventSchema,
+  toMinorUnits,
+} from "mechanaria-engine-core/wire";
 
 /** What a round's session says about how money is written. */
 interface MoneyWords {
@@ -74,16 +83,35 @@ export interface RoundSteps {
   }[];
 }
 
-const words: Readonly<Record<string, readonly [name: string, short: string]>> =
-  {
-    "round-started": ["round started", "begin"],
-    "spin-started": ["spin started", "spin"],
-    drawn: ["stop drawn", "draw"],
-    "grid-revealed": ["grid revealed", "grid"],
-    "win-rules-evaluated": ["wins evaluated", "wins"],
-    "award-applied": ["award applied", "award"],
-    "round-completed": ["round completed", "end"],
-  };
+const words: Readonly<Record<string, EventWords>> = {
+  "round-started": { name: "round started", short: "begin" },
+  "spin-started": { name: "spin started", short: "spin" },
+  drawn: { name: "stop drawn", short: "draw" },
+  "grid-revealed": { name: "grid revealed", short: "grid" },
+  "win-rules-evaluated": { name: "wins evaluated", short: "wins" },
+  "award-applied": { name: "award applied", short: "award" },
+  "round-completed": { name: "round completed", short: "end" },
+};
+
+export interface EventWords {
+  /** As in "wins evaluated". */
+  readonly name: string;
+  /** For a mark, as in "wins". */
+  readonly short: string;
+}
+
+/** What a kind of event is called. A kind that is not known goes by its own name. */
+export function eventWords(kind: string): EventWords {
+  return own(words, kind) ?? { name: kind, short: kind };
+}
+
+/** An amount in minor units as the player reads it, or "?" when it cannot be written. */
+function writeMoney(amount: Json, { currency, language }: MoneyWords): string {
+  const read = moneySchema.safeParse(amount);
+  // `Intl` throws for a currency that is not three letters.
+  if (!read.success || !/^[A-Za-z]{3}$/.test(currency)) return "?";
+  return formatMoney(read.data, { currency, language }) || "?";
+}
 
 export function readRound(
   { session, answer }: PlayedRound,
@@ -91,8 +119,15 @@ export function readRound(
 ): RoundSteps {
   const { bet, round } = answer;
   const money = (recorded: string) => {
-    const minor = toMinorUnits(recorded, bet, round.wager);
-    return minor === undefined ? "?" : formatMoney(minor, session);
+    // The conversion throws for what is not a number, and divides by the wager.
+    const readable =
+      moneySchema.safeParse(recorded).success &&
+      betSchema.safeParse(bet).success &&
+      betSchema.safeParse(round.wager).success;
+    const minor = readable
+      ? toMinorUnits(recorded, bet, round.wager)
+      : undefined;
+    return minor === undefined ? "?" : writeMoney(minor, session);
   };
   const written = orchestrationsIn(graph);
   const owned = written.map(({ at, orchestration, group }) => ({
@@ -128,11 +163,9 @@ export function readRound(
 
   const steps = events.map((event, index): RoundStep => {
     const { kind } = event.payload;
-    const [name, short] = words[kind] ?? [kind, kind];
     return {
       kind,
-      name,
-      short,
+      ...eventWords(kind),
       mode: modeName(event.modePath),
       detail: detailOf(event, money),
       answers: answered[index] ?? [],
@@ -142,7 +175,9 @@ export function readRound(
   const bands: { mode: string; from: number; to: number }[] = [];
   steps.forEach(({ mode }, index) => {
     const last = bands.at(-1);
-    if (last?.mode === mode) last.to = index;
+    const before = events[index - 1]?.modePath;
+    const here = events[index]?.modePath ?? [];
+    if (last && before && sameJson([...before], [...here])) last.to = index;
     else bands.push({ mode, from: index, to: index });
   });
   return { events: steps, stops, bands };
@@ -159,72 +194,47 @@ function modeName(path: readonly string[]): string {
   return spaced.charAt(0).toUpperCase() + spaced.slice(1);
 }
 
-const drawn = z.object({
-  id: z.string(),
-  value: z.number(),
-  bound: z.number(),
-});
-const grid = z.object({ stops: z.array(z.number()) });
-const wins = z.object({
-  candidates: z.array(
-    z.object({
-      disposition: z.string(),
-      lineId: z.string().optional(),
-      symbolId: z.string(),
-      amount: z.string(),
-    }),
-  ),
-});
-const award = z.object({ requested: z.string() });
-const completed = z.object({ reason: z.string() });
+const payloadSchema = recordedEventSchema.shape.payload;
 
 function detailOf(
   { payload, delta, runningTotal }: PlayedEvent,
   money: (recorded: string) => string,
 ): string {
-  switch (payload.kind) {
+  const read = payloadSchema.safeParse(payload);
+  if (!read.success) return recordedIn(payload);
+  const event = read.data;
+  switch (event.kind) {
     case "round-started":
       return "The round begins. Nothing has been paid.";
     case "spin-started":
       return "The reels start to spin.";
-    case "drawn": {
-      const read = drawn.safeParse(payload);
-      if (!read.success) break;
-      const { id, value, bound } = read.data;
-      return `${id} drew ${value} out of 0 to ${bound - 1}`;
-    }
-    case "grid-revealed": {
-      const read = grid.safeParse(payload);
-      if (!read.success) break;
-      return `The reels stop at ${read.data.stops.join(", ")}`;
-    }
+    case "drawn":
+      return `${event.id} drew ${event.value} out of 0 to ${event.bound - 1}`;
+    case "grid-revealed":
+      return `The reels stop at ${event.stops.join(", ")}`;
     case "win-rules-evaluated": {
-      const read = wins.safeParse(payload);
-      if (!read.success) break;
-      const paid = read.data.candidates.filter(
+      const paid = event.candidates.filter(
         ({ disposition }) => disposition === "accepted",
       );
       if (!paid.length) return "No wins";
       return paid
         .map(
           ({ symbolId, lineId, amount }) =>
-            `${symbolId}${lineId ? ` on line ${lineId}` : ""} pays ${money(amount)}`,
+            `${symbolId}${lineId === null ? "" : ` on line ${lineId}`} pays ${money(amount)}`,
         )
         .join(", ");
     }
-    case "award-applied": {
-      const read = award.safeParse(payload);
-      if (!read.success) break;
+    case "award-applied":
       return `+${money(delta)}, ${money(runningTotal)} in this round`;
-    }
     case "round-completed": {
-      const read = completed.safeParse(payload);
-      if (!read.success) break;
-      const why =
-        read.data.reason === "hard-cap" ? "The round hit its cap. " : "";
+      const why = event.reason === "hard-cap" ? "The round hit its cap. " : "";
       return `${why}The round pays ${money(runningTotal)}`;
     }
   }
+}
+
+/** What an event holds, when its kind or its form is not known here. */
+function recordedIn(payload: PlayedEvent["payload"]): string {
   const rest = Object.entries(payload).filter(([name]) => name !== "kind");
   return rest.length
     ? rest
@@ -238,6 +248,8 @@ export interface ModelValue {
   readonly name: string;
   readonly settled: string | undefined;
   readonly shown: string | undefined;
+  /** The model has a shown field for it, so the player should come to see it. */
+  readonly isShown: boolean;
   /** Both are there, and the player has not seen the settled one yet. */
   readonly behind: boolean;
 }
@@ -250,24 +262,35 @@ export function modelValues(
   session: MoneyWords,
 ): ModelValue[] {
   return Object.entries(values).map(([name, { settled, shown }]) => {
-    const isMoney = fields[`shown.${name}`]?.type === "money";
+    const shownField = own(fields, `shown.${name}`);
+    const field = shownField ?? own(fields, `settled.${name}`);
+    const isThere = (value: Json | undefined): value is Json =>
+      value !== undefined && value !== null;
     const write = (value: Json | undefined) => {
-      if (value === undefined || value === null) return undefined;
-      if (isMoney && typeof value === "string") {
-        return formatMoney(value, session) || undefined;
-      }
+      if (!isThere(value)) return undefined;
+      if (field?.type === "money") return writeMoney(value, session);
       return typeof value === "string" ? value : JSON.stringify(value);
     };
-    const written = { settled: write(settled), shown: write(shown) };
     return {
       name,
-      ...written,
-      behind:
-        written.settled !== undefined &&
-        written.shown !== undefined &&
-        written.settled !== written.shown,
+      settled: write(settled),
+      shown: write(shown),
+      isShown: shownField !== undefined,
+      behind: isThere(settled) && isThere(shown) && !sameJson(settled, shown),
     };
   });
+}
+
+/** Whether the player has seen every settled value that there is to see. */
+export function allShown(values: readonly ModelValue[]): boolean {
+  const seen = values.filter(({ isShown }) => isShown);
+  return (
+    seen.length > 0 &&
+    seen.every(
+      ({ settled, shown, behind }) =>
+        settled !== undefined && shown !== undefined && !behind,
+    )
+  );
 }
 
 /** What a step shows, as in "Step 3 · Base game · wins evaluated". */
