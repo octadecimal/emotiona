@@ -19,13 +19,13 @@ const each = (...blocks: unknown[]) => ({
   in: { from: "event.items" },
   do: blocks,
 });
-const given = { event: { items } };
+const given = { event: { items, name: "a name" } };
 
 describe("a long list of blocks that take no time", () => {
   it.each([
-    ["together", all("together", set("win", "1"), set("win", "2"))],
-    ["first-of", all("first-of", set("win", "1"), wait(5))],
-    ["set", set("win", "1")],
+    ["together", all("together", set("won", "1"), set("won", "2"))],
+    ["first-of", all("first-of", set("won", "1"), wait(5))],
+    ["set", set("won", "1")],
   ])("does not grow the stack with %s", async (_, block) => {
     const stage = run([each(block), log("end")], given);
     expect(stage.log).toEqual(["0 end"]);
@@ -49,8 +49,8 @@ describe("a long list of blocks that take no time", () => {
   it("fails as usual at its end", async () => {
     const stage = run(
       [
-        each(all("together", set("win", "1"))),
-        set("win", "not money"),
+        each(all("together", set("won", "1"))),
+        { block: "set", field: "won", to: { from: "event.name" } },
         fail("reels"),
       ],
       given,

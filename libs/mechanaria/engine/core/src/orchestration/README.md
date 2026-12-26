@@ -2,17 +2,16 @@
 
 `createRunner` runs the blocks of the game document against running modules, in real time. The blocks themselves are in `stepsOf`, which works out one step at a time and does nothing. The runner does each step. Another way to go through the same blocks, such as jumping to a point of the round, goes through the same steps and does them differently.
 
-These are the rules that the documents do not say. The tests beside this file cover each one.
+What an orchestration may read is in the [rules for documents](../../schemas/RULES.md#what-an-orchestration-reads). These are the rules that the documents do not say. The tests beside this file cover each one.
 
 ## Values
 
-- A path starts with `event`, `claimed` or an item if there is one of that name. Otherwise it starts with the longest model field that fits.
+- A path that could start with two model fields, such as `shown` and `shown.win`, starts with the longer one.
 - A position in a list is `0`, or digits that do not start with a zero.
 - A path that leads nowhere fails the run. The one exception is an optional parameter of a trigger, which is then left out.
 - A value that does not fit its parameter or its field fails the run.
 - `above`, `at-least`, `below` and `at-most` compare two numbers or two amounts of money. Anything else fails the run.
 - `for-each` keeps to the list as it was when the block started.
-- An orchestration that a `run` block starts sees the same `event`. It sees no `claimed` and no items.
 
 ## Waiting
 

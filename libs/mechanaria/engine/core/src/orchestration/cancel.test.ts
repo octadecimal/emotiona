@@ -26,7 +26,7 @@ const sample = {
         "together",
         all(
           "first-of",
-          all("sequence", move("counter", "500"), set("shown.win", "500")),
+          all("sequence", move("counter", "500"), set("shown.count", "500")),
           hear("light", "pressed"),
         ),
         { block: "run", orchestration: "blink" },
@@ -34,13 +34,13 @@ const sample = {
       {
         block: "if",
         condition: {
-          left: { from: "shown.win" },
+          left: { from: "shown.count" },
           is: "equal",
           right: { value: "500" },
         },
         then: [move("counter", "900", { into: "kept" })],
       },
-      set("shown.win", "900"),
+      set("shown.count", "900"),
       move("reels", "last grid", { wait: false }),
       log("end"),
       set("shown.grid", "last grid"),
@@ -168,7 +168,7 @@ describe("a cancel", () => {
     const stage = run([
       all("together", move("counter", "5")),
       wait(100),
-      set("shown.win", "5"),
+      set("shown.count", "5"),
     ]);
     await stage.advance(50);
     expect(stage.counter.drawn()).toBe("5");

@@ -1,12 +1,11 @@
 import { describe, expect, it } from "vitest";
 import type { Fields, Json, ModelReader } from "../contract/index.ts";
+import { engineFields } from "../engine/index.ts";
 import { createModel, type Model } from "./index.ts";
 
 const fields: Fields = {
-  "settled.win": { type: "money", start: "0" },
-  "shown.win": { type: "money", start: "0" },
+  ...engineFields,
   "shown.grid": { type: "data", start: [["A"], ["B"]] },
-  lifecycle: { type: "text", start: "idle" },
 };
 
 /** Notes the values a subscriber sees, each time it is told. */
@@ -48,7 +47,7 @@ describe("fields", () => {
 
   it("exist only when declared", () => {
     const model = createModel(fields);
-    for (const name of ["shown.balance", "shown", "constructor"]) {
+    for (const name of ["shown.prize", "shown", "constructor"]) {
       expect(() => model.reader.read(name)).toThrow(name);
       expect(() => model.write(name, "1")).toThrow(name);
       expect(() => model.reader.subscribe([name], () => {})).toThrow(name);
@@ -95,7 +94,7 @@ describe("subscribers", () => {
     stop();
     model.write("shown.win", "6");
     expect(seen).toEqual([
-      ["5", "idle"],
+      ["5", "loading"],
       ["5", "presenting"],
     ]);
   });
