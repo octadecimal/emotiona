@@ -775,46 +775,52 @@ async function openChat(page: Page) {
   await button(page, "Ask Studio").click();
 }
 
-const openRouter = (connected: boolean) => async (page: Page) => {
-  const state = connected ? "ready" : "not-connected";
-  await page.route("**/api/studio/chat", (route) =>
-    route.request().method() === "GET"
-      ? route.fulfill({
-          json: {
-            version: 1,
-            offered: true,
-            sources: [{ source: "openrouter", state }],
-          },
-        })
-      : route.fulfill({ status: 503 }),
-  );
-  await page.route("**/api/studio/chat/openrouter", (route) =>
-    route.fulfill({
-      json: { available: true, connected, attempt: "none" },
-    }),
-  );
-  await page.route("**/api/studio/chat/openrouter/settings", (route) =>
-    route.fulfill({ json: { model: null, privateOnly: false } }),
-  );
-  await page.route("**/api/studio/chat/openrouter/models", (route) =>
-    route.fulfill({
-      json: {
-        defaultModel: "fixture/model",
-        addedCharacters: 400,
-        models: [
-          {
-            id: "fixture/model",
-            name: "Example paid model",
-            free: false,
-            promptPrice: "0.000001",
-            completionPrice: "0.000002",
-            requestPrice: "0",
-          },
-        ],
-      },
-    }),
-  );
-};
+const openRouter =
+  (connected: boolean, waiting = false) =>
+  async (page: Page) => {
+    const state = connected ? "ready" : "not-connected";
+    await page.route("**/api/studio/chat", (route) =>
+      route.request().method() === "GET"
+        ? route.fulfill({
+            json: {
+              version: 1,
+              offered: true,
+              sources: [{ source: "openrouter", state }],
+            },
+          })
+        : route.fulfill({ status: 503 }),
+    );
+    await page.route("**/api/studio/chat/openrouter", (route) =>
+      route.fulfill({
+        json: {
+          available: true,
+          connected,
+          attempt: waiting ? "waiting" : "none",
+        },
+      }),
+    );
+    await page.route("**/api/studio/chat/openrouter/settings", (route) =>
+      route.fulfill({ json: { model: null, privateOnly: false } }),
+    );
+    await page.route("**/api/studio/chat/openrouter/models", (route) =>
+      route.fulfill({
+        json: {
+          defaultModel: "fixture/model",
+          addedCharacters: 400,
+          models: [
+            {
+              id: "fixture/model",
+              name: "Example paid model",
+              free: false,
+              promptPrice: "0.000001",
+              completionPrice: "0.000002",
+              requestPrice: "0",
+            },
+          ],
+        },
+      }),
+    );
+  };
 
 async function sendChat(page: Page, message: string) {
   const field = chatField(page);
@@ -843,6 +849,9 @@ const mainScreens: Screen[] = [
           hasStudioDraft: true,
         },
       ]),
+    open: async (page) => {
+      await expect(page.getByText(/^1 game · pick up/u)).toBeVisible();
+    },
     shows: (page) => page.getByText("Existing draft", { exact: true }),
   },
   {
@@ -850,6 +859,13 @@ const mainScreens: Screen[] = [
     as: "root",
     path: "/",
     shows: (page) => button(page, "Start from a prompt"),
+  },
+  {
+    name: "chat-home-composer",
+    as: "root",
+    path: "/",
+    open: (page) => button(page, "Start from a prompt").click(),
+    shows: chatField,
   },
   ...[false, true].map((created): Screen => ({
     name: created ? "chat-home-created" : "chat-home-proposal",
@@ -1073,6 +1089,14 @@ const mainScreens: Screen[] = [
     shows: heading("Connect OpenRouter"),
   },
   {
+    name: "chat-connecting",
+    as: "root",
+    path: "/",
+    prepare: openRouter(false, true),
+    open: openChat,
+    shows: heading("Finishing sign-in…"),
+  },
+  {
     name: "chat-model-list",
     as: "root",
     path: "/",
@@ -1085,6 +1109,17 @@ const mainScreens: Screen[] = [
       await page.getByRole("menuitemradio", { name: /^Paid model/u }).click();
     },
     shows: (page) => page.getByRole("list", { name: "Models" }),
+  },
+  {
+    name: "chat-answer-thread",
+    as: "root",
+    path: "/",
+    open: async (page) => {
+      await openChat(page);
+      await sendChat(page, "why is my hit rate so low?");
+      await button(page, "Read answer").click();
+    },
+    shows: (page) => page.getByRole("article", { name: "Answer" }),
   },
   ...(
     [

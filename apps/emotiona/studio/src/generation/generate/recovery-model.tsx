@@ -358,16 +358,17 @@ export function RunShortfallBreakdown({
           ) : (
             <div className="generation-rail-recovery-actions">
               {recovery.actions.map((action) => (
-                <button
+                <Button
                   key={action.label}
                   type="button"
-                  className={`studio-preview-${action.tone ?? "outline"}`}
+                  variant={action.tone === "soft" ? "quiet" : "secondary"}
+                  wrap
                   title={action.title}
                   disabled={action.disabled}
                   onClick={action.onClick}
                 >
                   {action.label}
-                </button>
+                </Button>
               ))}
             </div>
           )}
