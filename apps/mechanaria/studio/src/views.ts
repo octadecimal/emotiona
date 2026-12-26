@@ -1,8 +1,9 @@
+import { Modules, Scenes } from "mechanaria-studio-rail";
 import type { View } from "./view.ts";
 
 export const views: readonly View[] = [
-  // Rail · Modules
-  // Rail · Scenes
+  { id: "modules", place: "rail", title: "Modules", Component: Modules },
+  { id: "scenes", place: "rail", title: "Scenes", Component: Scenes },
   // Centre · Mode map
   // Centre · Board
   // Inspector · Inspector

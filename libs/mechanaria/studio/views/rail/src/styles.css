@@ -1,0 +1,138 @@
+.ui-studio-rail-panel.ui-panel {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.ui-studio-rail-heading.ui-panel-header {
+  min-height: 40px;
+  padding: 0 8px 0 12px;
+  gap: 8px;
+}
+
+.ui-studio-rail-heading h2 {
+  margin: 0;
+}
+
+.ui-studio-rail-heading + .ui-studio-rail-description.ui-panel-body {
+  margin-top: -4px;
+  padding: 0 12px 8px;
+  color: var(--color-muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.ui-studio-rail-scroll {
+  min-height: 0;
+  overflow: auto;
+}
+
+.ui-studio-rail-section,
+.ui-studio-rail-scenes
+  > .ui-tree-item:nth-child(
+    1 of :has(> .ui-tree-row[data-dimmed="true"])
+  )::before {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 12px 4px;
+}
+
+.ui-studio-rail-section {
+  color: var(--color-muted);
+  font-size: 12px;
+  line-height: 20px;
+}
+
+.ui-studio-rail-scenes
+  > .ui-tree-item:nth-child(
+    1 of :has(> .ui-tree-row[data-dimmed="true"])
+  )::before {
+  content: "Off stage" / "";
+}
+
+.ui-studio-rail-scenes > .ui-tree-item::before,
+.ui-studio-rail-panel [data-node-id="systems"] > .ui-tree-row > .ui-tree-label {
+  color: var(--color-muted);
+  font-size: 11px;
+  font-weight: 550;
+  line-height: 16px;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+
+.ui-studio-rail-panel [data-node-id="systems"] > .ui-tree-row {
+  height: 35px;
+  border: 0;
+  background: transparent;
+  padding: 10px 12px 4px;
+}
+
+.ui-studio-rail-panel [data-node-id="systems"] > .ui-tree-row > .ui-tree-kind {
+  color: var(--color-muted);
+}
+
+.ui-studio-rail-revision.ui-chip {
+  background: var(--color-scenaria-soft);
+  color: var(--color-scenaria-label);
+}
+
+.ui-studio-rail-pick {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin: 8px 10px;
+  padding: 8px 10px;
+  border: 1px dashed var(--color-action);
+  border-radius: 8px;
+  background: var(--color-action-soft);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.ui-studio-rail-pick button {
+  margin-left: auto;
+}
+
+.ui-studio-rail-warning,
+.ui-studio-rail-error {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+}
+
+.ui-studio-rail-warning {
+  background: var(--color-warning-soft);
+  color: var(--color-warning);
+}
+
+.ui-studio-rail-error {
+  background: var(--color-danger-soft);
+  color: var(--color-danger);
+}
+
+.ui-studio-rail-warning .ui-editor-icon,
+.ui-studio-rail-error .ui-editor-icon {
+  width: 12px;
+  height: 12px;
+}
+
+.ui-studio-rail-sounds {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--color-muted);
+  font-size: 11px;
+}
+
+.ui-studio-rail-sounds .ui-editor-icon {
+  width: 12px;
+  height: 12px;
+}
