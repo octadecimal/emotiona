@@ -374,10 +374,13 @@ test("completes full Studio 1.x saved-game lifecycle with bookmark reclamation a
       await expect(renameDialog).toBeHidden();
       await expect(actions).toBeFocused();
 
-      const renameResponse = Promise.withResolvers<void>();
+      let releaseRename!: () => void;
+      const renameResponse = new Promise<void>(
+        (resolve) => (releaseRename = resolve),
+      );
       await page.route("**/api/games", async (route) => {
         if (route.request().postData()?.includes('"renameGame"'))
-          await renameResponse.promise;
+          await renameResponse;
         await route.fallback();
       });
       try {
@@ -393,7 +396,7 @@ test("completes full Studio 1.x saved-game lifecycle with bookmark reclamation a
         await page.keyboard.press("Escape");
         await expect(renameDialog).toBeVisible();
       } finally {
-        renameResponse.resolve();
+        releaseRename();
       }
       await expect(renameDialog).toBeHidden();
 

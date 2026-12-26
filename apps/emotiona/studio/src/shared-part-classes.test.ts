@@ -31,7 +31,7 @@ it("directs JSX class lists to the shared parts and allows Studio's classes", ()
           '<div className={map.get("button")} />',
           '<div className={styles["button"]} />',
           'const selector = ".ui-menu";',
-
+          'const primary = [state ? "button" : "layout"]; <Control hostClassName={primary.join(" ")} />',
         ];
         console.log(JSON.stringify(samples.map((code) =>
           linter.verify(code, {
@@ -80,5 +80,8 @@ it("directs JSX class lists to the shared parts and allows Studio's classes", ()
     [],
     [],
     [],
+    [
+      'Use the @slotbench/ui/button part or its class function in place of "button".',
+    ],
   ]);
 });

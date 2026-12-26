@@ -1,9 +1,5 @@
 import { Chip } from "@slotbench/ui/chip";
-import {
-  menuKeyClassName,
-  menuClassName,
-  menuItemClassName,
-} from "@slotbench/ui/menu";
+import { menuKeyClassName, menuClassName, MenuItem } from "@slotbench/ui/menu";
 import { Button, buttonClassName } from "@slotbench/ui/button";
 import * as Popover from "@radix-ui/react-popover";
 import { memo, useEffect, useMemo, useRef, type ReactNode } from "react";
@@ -432,11 +428,12 @@ export const LiveMathCabinet = memo(function LiveMathCabinet({
       ))}
     </div>
   );
+  const Preset = phone ? MenuItem : "button";
   const presets = autoPresets.map((count) => (
-    <button
+    <Preset
       type="button"
       key={count}
-      className={phone ? menuItemClassName() : "pt-auto-btn"}
+      className={phone ? undefined : "pt-auto-btn"}
       data-tour={`playtest-auto-${count}`}
       aria-label={`Auto ${count}`}
       disabled={autoDisabled}
@@ -444,7 +441,7 @@ export const LiveMathCabinet = memo(function LiveMathCabinet({
     >
       {phone || count === 10 ? "Auto " : ""}
       {count}
-    </button>
+    </Preset>
   ));
   const auto = (
     <div className="pt-auto-group">

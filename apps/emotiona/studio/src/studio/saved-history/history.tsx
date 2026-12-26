@@ -1,8 +1,4 @@
-import {
-  menuItemClassName,
-  menuDividerClassName,
-  MenuItem,
-} from "@slotbench/ui/menu";
+import { menuDividerClassName, MenuItem } from "@slotbench/ui/menu";
 import { Button } from "@slotbench/ui/button";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ComponentType } from "react";
@@ -345,9 +341,7 @@ export function SavedHistory({
           : status || "Draft saved"
     : "";
 
-  const rowClass = phone
-    ? menuItemClassName("studio-shell-more-row")
-    : menuItemClassName("studio-shell-menu-btn");
+  const rowClass = phone ? "studio-shell-more-row" : "studio-shell-menu-btn";
   const manageClass = phone ? `${rowClass} studio-saved-nested` : rowClass;
 
   function rename() {
@@ -357,12 +351,12 @@ export function SavedHistory({
 
   const unsavedManage = !saved && (
     <>
-      <button type="button" className={manageClass} onClick={rename}>
+      <MenuItem type="button" className={manageClass} onClick={rename}>
         Rename
-      </button>
-      <button type="button" className={manageClass} disabled>
+      </MenuItem>
+      <MenuItem type="button" className={manageClass} disabled>
         Duplicate as new draft
-      </button>
+      </MenuItem>
     </>
   );
 
@@ -372,15 +366,15 @@ export function SavedHistory({
       role="group"
       aria-label="Manage saved game"
     >
-      <button
+      <MenuItem
         type="button"
         className={manageClass}
         disabled={busy || renamePending}
         onClick={rename}
       >
         Rename
-      </button>
-      <button
+      </MenuItem>
+      <MenuItem
         type="button"
         className={manageClass}
         disabled={busy || dirty || pending || conflict}
@@ -399,19 +393,19 @@ export function SavedHistory({
         }
       >
         Duplicate
-      </button>
+      </MenuItem>
       {(dirty || pending) && (
         <p className="studio-saved-hint">Save changes before duplicating</p>
       )}
-      <button
+      <MenuItem
         type="button"
         className={manageClass}
         disabled={busy || pending}
         onClick={() => void beginArchiveFlow()}
       >
         Archive
-      </button>
-      <button
+      </MenuItem>
+      <MenuItem
         type="button"
         className={`${manageClass} studio-saved-danger-row`}
         disabled={busy}
@@ -421,7 +415,7 @@ export function SavedHistory({
         }}
       >
         Delete permanently
-      </button>
+      </MenuItem>
     </div>
   );
 
@@ -619,7 +613,7 @@ export function SavedHistory({
           restoreFocus={() => shell?.restoreFocus()}
         />
       )}
-      <button
+      <MenuItem
         ref={historyRow}
         type="button"
         className={rowClass}
@@ -630,8 +624,8 @@ export function SavedHistory({
         <span>Saved history</span>
         <span className="studio-shell-sp" />
         <ShellRightIcon size={14} />
-      </button>
-      <button
+      </MenuItem>
+      <MenuItem
         type="button"
         className={rowClass}
         aria-haspopup="dialog"
@@ -641,11 +635,11 @@ export function SavedHistory({
         <span>Personal library</span>
         <span className="studio-shell-sp" />
         <ShellRightIcon size={14} />
-      </button>
+      </MenuItem>
       {phone ? (
         (unsavedManage || manageSection) && (
           <>
-            <button
+            <MenuItem
               type="button"
               className={rowClass}
               aria-expanded={manageOpen}
@@ -658,7 +652,7 @@ export function SavedHistory({
               ) : (
                 <ShellRightIcon size={14} />
               )}
-            </button>
+            </MenuItem>
             {manageOpen && (unsavedManage || manageSection)}
           </>
         )

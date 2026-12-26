@@ -52,15 +52,14 @@ const sharedPartClasses = {
         context.report({ node, messageId: "shared", data: { name, part } });
     }
 
-    function hasClass(node, predicate) {
+    function tokens(node) {
       const value = node.type === "Literal" ? node.value : node.value.cooked;
-      return typeof value === "string" && value.split(/\s+/u).some(predicate);
+      return typeof value === "string" ? value.split(/\s+/u) : [];
     }
 
     function checkPart(node) {
-      for (const name of partClasses.keys()) {
-        if (name !== "button" && hasClass(node, (token) => token === name))
-          report(node, name);
+      for (const name of new Set(tokens(node))) {
+        if (name !== "button") report(node, name);
       }
     }
 
@@ -68,7 +67,7 @@ const sharedPartClasses = {
       if (!node || seen.has(node)) return;
       seen.add(node);
       if (node.type === "Literal" || node.type === "TemplateElement") {
-        if (hasClass(node, (name) => name === "button")) report(node, "button");
+        if (tokens(node).includes("button")) report(node, "button");
         return;
       }
       if (node.type === "Identifier") {

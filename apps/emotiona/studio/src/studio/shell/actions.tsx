@@ -1,4 +1,4 @@
-import { menuItemClassName, MenuContent } from "@slotbench/ui/menu";
+import { MenuItem, MenuContent } from "@slotbench/ui/menu";
 import { buttonClassName, Button } from "@slotbench/ui/button";
 import * as Popover from "@radix-ui/react-popover";
 import { useLayoutEffect } from "react";
@@ -269,12 +269,13 @@ function Secondary({
   phone: boolean;
   onAction: (action: StageAction) => void;
 }) {
+  const Control = phone ? MenuItem : "button";
   const button = (
-    <button
+    <Control
       type="button"
       className={
         phone
-          ? menuItemClassName()
+          ? undefined
           : action.quiet
             ? buttonClassName({ className: "studio-action-quiet" })
             : buttonClassName({ variant: "secondary" })
@@ -286,7 +287,7 @@ function Secondary({
       {action.iconPosition === "start" && action.icon}
       {action.label}
       {action.iconPosition !== "start" && action.icon}
-    </button>
+    </Control>
   );
   return phone ? <Popover.Close asChild>{button}</Popover.Close> : button;
 }

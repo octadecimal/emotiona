@@ -264,11 +264,12 @@ test("password reset keeps focus and stays open while the reset is pending", asy
   await expect(dialog).toBeHidden();
   await expect(trigger).toBeFocused();
 
-  const response = Promise.withResolvers<void>();
+  let release!: () => void;
+  const response = new Promise<void>((resolve) => (release = resolve));
   await page.route(
     `**/api/admin/accounts/${member}/password`,
     async (route) => {
-      await response.promise;
+      await response;
       await route.continue();
     },
   );
@@ -285,7 +286,7 @@ test("password reset keeps focus and stays open while the reset is pending", asy
     await page.keyboard.press("Escape");
     await expect(dialog).toBeVisible();
   } finally {
-    response.resolve();
+    release();
   }
   await expect(
     page.getByText(`Reset the password for ${member}.`),
