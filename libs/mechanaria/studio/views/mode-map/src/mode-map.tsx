@@ -9,20 +9,10 @@ import {
   type ModeMapView as ModeMapData,
 } from "mechanaria-studio-editing/mode-map";
 import type { Studio } from "mechanaria-studio-editing/studio";
-import { Icon, type IconName } from "mechanaria-studio-parts/icon";
+import { Icon } from "mechanaria-studio-parts/icon";
 import { useReadable } from "mechanaria-studio-parts/use-readable";
 import { useId, useMemo } from "react";
-
-// The Round view gives each event the same icon. The two lists can be joined.
-const icons: Readonly<Record<string, IconName>> = {
-  "round-started": "bolt",
-  "spin-started": "loop",
-  drawn: "target",
-  "grid-revealed": "el-reels",
-  "win-rules-evaluated": "first",
-  "award-applied": "plus",
-  "round-completed": "check",
-};
+import { eventLook } from "./events.ts";
 
 const states = {
   loading: ["Loading", "Not designed yet."],
@@ -192,7 +182,7 @@ function Mode({
 
 function Row({
   studio,
-  row: { kind, name, answered, by, claimedBy, sharedWith },
+  row: { kind, answered, by, claimedBy, sharedWith },
   where,
   current,
 }: {
@@ -202,6 +192,7 @@ function Row({
   readonly current: boolean;
 }) {
   const missing = answered === "missing";
+  const { name, icon } = eventLook(kind);
   return (
     <li
       className="mode-map-row"
@@ -214,7 +205,7 @@ function Row({
         </span>
       )}
       <span className="mode-map-event">
-        <Icon name={icons[kind] ?? "dash"} />
+        <Icon name={icon} />
         {name}
       </span>
       <span className="mode-map-arrow" aria-hidden="true">
@@ -223,7 +214,9 @@ function Row({
       <div className="mode-map-answers">
         {missing && <b>No orchestration</b>}
         {answered === "nothing" && (
-          <span className="mode-map-nothing">Answered with nothing</span>
+          <span className="mode-map-nothing" title="Answered with nothing">
+            Answered with nothing
+          </span>
         )}
         {by.map((answer) => (
           <div className="mode-map-answer" key={answer.at}>

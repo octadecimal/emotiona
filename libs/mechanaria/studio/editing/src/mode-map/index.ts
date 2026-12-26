@@ -1,4 +1,4 @@
-// What the mode map shows: the game's `modeMap` from the core, with each event in words.
+// What the mode map shows, from the core's `modeMap`.
 import type { ModeMap, KindAnswers } from "mechanaria-engine-core/game-check";
 import { modeMap } from "mechanaria-engine-core/game-check";
 import { blocksOf, orchestrationsIn } from "mechanaria-engine-core/graph";
@@ -12,8 +12,6 @@ export type MapAnswer = KindAnswers["by"][number];
 
 export interface MapRow {
   readonly kind: string;
-  /** In words, as in "wins evaluated". */
-  readonly name: string;
   readonly answered: KindAnswers["answered"];
   /** By phase: before, main, after. */
   readonly by: readonly MapAnswer[];
@@ -46,17 +44,6 @@ export interface ModeMapView {
   /** An event has no answer, which is an error. */
   readonly missing: boolean;
 }
-
-// The Round view names events the same way. The two lists can be joined.
-const words: Readonly<Record<string, string>> = {
-  "round-started": "round started",
-  "spin-started": "spin started",
-  drawn: "stop drawn",
-  "grid-revealed": "grid revealed",
-  "win-rules-evaluated": "wins evaluated",
-  "award-applied": "award applied",
-  "round-completed": "round completed",
-};
 
 const phases = ["before", "main", "after"] as const;
 
@@ -99,7 +86,6 @@ export function readModeMap({
 function rowOf({ kind, answered, by, claimedBy }: KindAnswers): MapRow {
   return {
     kind,
-    name: words[kind] ?? kind,
     answered,
     by: phases.flatMap((phase) => by.filter((one) => one.phase === phase)),
     claimedBy,

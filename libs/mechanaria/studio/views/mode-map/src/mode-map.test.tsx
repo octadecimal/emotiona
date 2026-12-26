@@ -99,6 +99,15 @@ describe("the mode map", () => {
     expect(screen.queryByText(/no answer/i)).toBeNull();
   });
 
+  it("names each event as the Round view does", async () => {
+    await open();
+    expect(
+      [...document.querySelectorAll(".mode-map-event")].map(
+        (one) => one.textContent,
+      ),
+    ).toEqual(["round started", "round completed"]);
+  });
+
   it("shows a missing answer as an error, also on the tab", async () => {
     await open({ document: unanswered });
     expect(row("Base game", "round started").textContent).toContain(

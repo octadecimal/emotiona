@@ -328,9 +328,11 @@
   box-shadow: inset 2px 0 0 var(--color-action);
 }
 
-/* A button cuts a long title, as in the study. Plain text has nothing to open, so it
-   shows the whole title, on more lines if it has to. */
-.mode-map-link > span {
+/* As in the study, a long title is cut and the rest of its row keeps its size. */
+.mode-map-link > span,
+.mode-map-text > span,
+.mode-map-nothing {
+  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -374,15 +376,9 @@
   overflow-wrap: anywhere;
 }
 
-/* A narrow card shows the whole title of a button too. */
 .mode-map-state .mode-map-link,
 .mode-map-state .mode-map-text {
   max-width: calc(100% - 20px);
-  text-align: left;
-}
-
-.mode-map-state .mode-map-link > span {
-  white-space: normal;
 }
 
 .mode-map-anytime {

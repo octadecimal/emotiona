@@ -75,17 +75,6 @@ describe("the mode map", () => {
     ]);
   });
 
-  it("names each event as the Round view does", async () => {
-    const { modes } = await read();
-    expect(modes[0]?.rows.map(({ kind, name }) => [kind, name])).toEqual([
-      ["round-started", "round started"],
-      ["spin-started", "spin started"],
-      ["grid-revealed", "grid revealed"],
-      ["award-applied", "award applied"],
-      ["round-completed", "round completed"],
-    ]);
-  });
-
   it("lists several answers by phase", async () => {
     const { modes } = await read();
     expect(modes[0]?.rows[0]).toMatchObject({
