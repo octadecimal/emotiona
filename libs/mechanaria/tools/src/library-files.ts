@@ -40,7 +40,12 @@ export function requiredPackages({ type }: Library) {
 }
 
 /** The packages that only a library with React may list. */
-export const reactNames: readonly string[] = Object.keys(reactPackages);
+export const reactNames: readonly string[] = [
+  ...Object.keys(reactPackages),
+  "@testing-library/react",
+  "@types/react",
+  "@types/react-dom",
+];
 
 function target(command: string) {
   return {

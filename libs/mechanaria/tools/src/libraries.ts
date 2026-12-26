@@ -98,7 +98,7 @@ const named: readonly (readonly [LibraryType, RegExp])[] = [
   [
     "view",
     new RegExp(
-      `^libs/mechanaria/studio/views/(?<name>${word})(?<!-(?:frontend|backend))$`,
+      `^libs/mechanaria/studio/views/(?<name>${word})(?<![-/](?:frontend|backend))$`,
     ),
   ],
   ["studio", /^apps\/mechanaria\/studio$/],

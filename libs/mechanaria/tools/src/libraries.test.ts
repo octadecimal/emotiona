@@ -34,6 +34,8 @@ describe("the studio's libraries", () => {
     "libs/mechanaria/studio/shell",
     "libs/mechanaria/studio/views/parts",
     "libs/mechanaria/studio/views/rail-frontend",
+    "libs/mechanaria/studio/views/frontend",
+    "libs/mechanaria/studio/views/backend",
     "libs/mechanaria/games/studio-rail",
   ])("do not include %s", (folder) => {
     expect(libraryAt(folder)).toBeUndefined();

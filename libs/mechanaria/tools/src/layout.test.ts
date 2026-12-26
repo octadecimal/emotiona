@@ -458,6 +458,36 @@ describe("the layout check fails", () => {
       "package.json lists react",
     ],
     [
+      "editing that lists React as a peer",
+      editing,
+      "package.json",
+      replace(
+        '"devDependencies": {',
+        '"peerDependencies": { "react": "19.3.1" }, "devDependencies": {',
+      ),
+      "package.json lists react",
+    ],
+    [
+      "editing that lists React's types",
+      editing,
+      "package.json",
+      replace(
+        '"devDependencies": {',
+        '"devDependencies": { "@types/react": "19.3.3",',
+      ),
+      "package.json lists @types/react",
+    ],
+    [
+      "editing with React's test library as optional",
+      editing,
+      "package.json",
+      replace(
+        '"devDependencies": {',
+        '"optionalDependencies": { "@testing-library/react": "16.3.3" }, "devDependencies": {',
+      ),
+      "package.json lists @testing-library/react",
+    ],
+    [
       "the app without the Node settings of its server folder",
       app,
       "server/tsconfig.json",

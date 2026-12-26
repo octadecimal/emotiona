@@ -29,6 +29,8 @@ interface Import {
   readonly from: string;
   readonly code: string;
   readonly file?: string;
+  /** The folder of the library that the file is in, `src` unless it says otherwise. */
+  readonly folder?: string;
 }
 
 const limit = (tag: string) => `A project tagged with "${tag}" can`;
@@ -38,6 +40,9 @@ const testFile = "Only a test may import a test or a test-support file";
 const plainString = "Give import() a plain string";
 const react = "Only the studio app, its parts and its views may import React";
 const browser = "Editing uses no browser API";
+const typeImport = "Name a type with `import type`";
+const appServer = "The page does not import the app's server";
+const reference = "triple slash reference";
 
 const uses = (name: string) => `import { part } from "${name}"; part();`;
 
@@ -189,6 +194,16 @@ const allowed: Record<string, Import> = {
     from: studio,
     code: uses("mechanaria-studio-rail"),
   },
+  "the app's server imports from the page": {
+    from: studio,
+    folder: "server",
+    code: uses("../src/address.ts"),
+  },
+  "a .test.tsx file of a view imports the package reader": {
+    from: rail,
+    file: "reader.test.tsx",
+    code: uses("@emotiona/consumer"),
+  },
 };
 
 const forbidden: Record<string, Import & { readonly why: string }> = {
@@ -322,6 +337,49 @@ const forbidden: Record<string, Import & { readonly why: string }> = {
   "the client names a type of the package reader": {
     from: client,
     code: 'export type Archive = import("@emotiona/consumer").Archive;',
+    why: typeImport,
+  },
+  "a view names a type of the core by an import type": {
+    from: rail,
+    code: 'export type Found = import("mechanaria-engine-core/contract").Problem;',
+    why: typeImport,
+  },
+  "a view names a type of another view by an import type": {
+    from: rail,
+    code: 'export type Other = import("mechanaria-studio-inspector").Props;',
+    why: typeImport,
+  },
+  "a test names a type by an import type": {
+    from: reels,
+    file: "types.test.ts",
+    code: 'export type Other = import("mechanaria-symbols-frontend").Props;',
+    why: typeImport,
+  },
+  "the page imports the app's server": {
+    from: studio,
+    code: uses("../server/helper.ts"),
+    why: appServer,
+  },
+  "the page loads the app's server later": {
+    from: studio,
+    code: 'export const later = () => import("../server/helper.ts");',
+    why: appServer,
+  },
+  "a test of the page imports the app's server": {
+    from: studio,
+    file: "server.test.ts",
+    code: uses("../server/helper.ts"),
+    why: appServer,
+  },
+  "editing asks for the browser's types": {
+    from: editing,
+    code: '/// <reference lib="dom" />\nexport {};',
+    why: reference,
+  },
+  "a .test.tsx file of a library without React imports the package reader": {
+    from: reels,
+    file: "reader.test.tsx",
+    code: uses("@emotiona/consumer"),
     why: reader,
   },
   "a frontend test-support file imports the package reader": {
@@ -473,6 +531,7 @@ const forbidden: Record<string, Import & { readonly why: string }> = {
 const boundaryRules = [
   "@nx/enforce-module-boundaries",
   "no-restricted-globals",
+  "@typescript-eslint/triple-slash-reference",
   "no-restricted-syntax",
   "@typescript-eslint/no-require-imports",
 ];
@@ -516,21 +575,24 @@ beforeAll(async () => {
   project("apps/emotiona/studio", "emotiona-studio", ["product:emotiona"]);
 
   const cases = Object.entries({ ...allowed, ...forbidden });
-  for (const [index, [, { from, file, code }]] of cases.entries()) {
-    workspace.write(`${from}/src/case-${index}.${file ?? "ts"}`, code);
+  for (const [index, [, one]] of cases.entries()) {
+    const { from, folder = "src", file = "ts", code } = one;
+    workspace.write(`${from}/${folder}/case-${index}.${file}`, code);
   }
   workspace.projects();
   const folders = [...new Set(cases.map(([, { from }]) => from))];
   const found = new Map(
-    workspace.lint(folders, "src/case-*").map(({ filePath, messages }) => [
-      /case-(\d+)/.exec(filePath)?.[1],
-      messages
-        // Without a rule, the file could not be read at all.
-        .filter(
-          ({ ruleId }) => ruleId === null || boundaryRules.includes(ruleId),
-        )
-        .map(({ message }) => message),
-    ]),
+    workspace
+      .lint(folders, "{src,server}/case-*")
+      .map(({ filePath, messages }) => [
+        /case-(\d+)/.exec(filePath)?.[1],
+        messages
+          // Without a rule, the file could not be read at all.
+          .filter(
+            ({ ruleId }) => ruleId === null || boundaryRules.includes(ruleId),
+          )
+          .map(({ message }) => message),
+      ]),
   );
   reported = Object.fromEntries(
     cases.map(([name], index) => [

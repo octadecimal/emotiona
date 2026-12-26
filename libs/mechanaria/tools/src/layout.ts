@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, posix } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { libraryAt, tagsOf, type Library } from "./libraries.ts";
+import { libraryAt, reactTypes, tagsOf, type Library } from "./libraries.ts";
 import {
   browserTests,
   publishedData,
@@ -112,9 +112,17 @@ function libraryProblems(
     for (const [name, version] of Object.entries(required.devDependencies)) {
       same(`the development package ${name}`, packages[name], version);
     }
+  }
+  // A library without React lists it nowhere.
+  if (!reactTypes.includes(library.type)) {
+    const listed = [
+      "dependencies",
+      "devDependencies",
+      "peerDependencies",
+      "optionalDependencies",
+    ].flatMap((field) => Object.keys((manifest[field] ?? {}) as Json));
     for (const name of reactNames) {
-      if (name in required.dependencies) continue;
-      if (name in runtime || name in packages) {
+      if (listed.includes(name)) {
         problems.push(`package.json lists ${name}, which it may not use`);
       }
     }
