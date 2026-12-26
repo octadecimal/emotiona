@@ -278,9 +278,114 @@ test('a scene whose reel mask is not solid gray says so instead of drawing', asy
   });
 });
 
+test('the fitted grid follows undo, redo, reopening and history restore', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await withEditor(page, /grid needs fitting/, async () => {
+    const fit = button(page, 'Fit grid');
+    const saved = page.getByText('Saved', { exact: true });
+    await expect(fit).toBeVisible();
+    await button(page, 'History').click();
+    await page.getByLabel('Snapshot name').fill('Before fitting');
+    await button(page, 'Save snapshot').click();
+    await expect(page.getByRole('button', { name: /Before fitting/ })).toBeVisible();
+    await button(page, 'History').click();
+    await fit.press('Enter');
+    await expect(page.getByRole('region', { name: 'Scene canvas' })).toBeFocused();
+    await expect(fit).toBeHidden();
+    await expect(saved).toBeVisible();
+    await button(page, 'Undo').click();
+    await expect(fit).toBeVisible();
+    await expect(saved).toBeVisible();
+    await button(page, 'Redo').click();
+    await expect(fit).toBeHidden();
+    await expect(saved).toBeVisible();
+    await page.reload();
+    await expect(page.locator('.scene-board canvas')).toBeVisible();
+    await expect(fit).toBeHidden();
+    await button(page, 'History').click();
+    await page.getByRole('button', { name: /Before fitting/ }).click();
+    await expect(page.getByText('Reels / Runtime reels · Change grid placement')).toBeVisible();
+    page.once('dialog', dialog => dialog.accept());
+    await button(page, 'Restore scene').click();
+    await expect(fit).toBeVisible();
+    await expect(saved).toBeVisible();
+    await page.setViewportSize({ width: 430, height: 932 });
+    await button(page, 'Hide Inspector').click();
+    await expect(fit).toBeInViewport();
+    await fit.click();
+    await expect(fit).toBeHidden();
+  });
+});
+
+test('Fit grid explains a worker connection failure until the page reloads', async ({ page }) => {
+  const worker = '**/grid-fit.worker-*.js';
+  await withEditor(page, /grid needs fitting/, async () => {
+    const message = page.getByText('Couldn’t check whether the grid fits. Reload the page to try again.');
+    await expect(message).toBeVisible();
+    await expect(button(page, 'Fit grid')).toHaveCount(0);
+    await page.unroute(worker);
+    await page.reload();
+    await expect(button(page, 'Fit grid')).toBeVisible();
+    await expect(message).toHaveCount(0);
+  }, async () => { await page.route(worker, route => route.abort()); });
+});
+
+test('Undo clears a failed fit message when it brings back a different grid', async ({ page }) => {
+  const worker = '**/grid-fit.worker-*.js';
+  await withEditor(page, /grid needs fitting/, async () => {
+    const fit = button(page, 'Fit grid');
+    await expect(fit).toBeVisible();
+    // Simulate a grid check that offers no placement after the initial edit.
+    await page.route(worker, route => route.fulfill({ contentType: 'text/javascript',
+      body: "globalThis.onmessage = () => postMessage({ kind: 'misfit', opening: null });" }), { times: 1 });
+    await fit.click();
+    await expect(page.getByText('Saved', { exact: true })).toBeVisible();
+    await fit.click();
+    const noPlacement = page.getByText('No grid placement was found that fits this reel opening.');
+    await expect(noPlacement).toBeVisible();
+    await expect(fit).toBeFocused();
+    await button(page, 'Undo').click();
+    await expect(page.getByText('The symbol grid doesn’t fit the frame’s opening.')).toBeVisible();
+    await expect(noPlacement).toHaveCount(0);
+  });
+});
+
+for (const layer of ['Runtime reels', 'Reels']) for (const lock of ['layout', 'all']) {
+  test(`Fit grid confirms ${layer} ${lock} protection`, async ({ page }) => {
+    await withEditor(page, /grid needs fitting/, async (_picture, writes) => {
+      await button(page, layer).click();
+      await page.getByLabel('Protection').selectOption(lock);
+      await expect(page.getByText('Saved', { exact: true })).toBeVisible();
+      const before = writes.length;
+      const fit = button(page, 'Fit grid');
+      const decline = page.waitForEvent('dialog').then(async dialog => {
+        expect(dialog.message()).toMatch(/Override protection for this adjustment only/);
+        await dialog.dismiss();
+      });
+      await Promise.all([fit.click(), decline]);
+      await expect(fit).toBeVisible();
+      expect(writes).toHaveLength(before);
+      page.once('dialog', dialog => dialog.accept());
+      await fit.click();
+      await expect(fit).toBeHidden();
+      await expect(page.getByLabel('Protection')).toHaveValue(lock);
+    });
+  });
+}
+
+test('an empty reel mask gives no fitted grid and saves nothing', async ({ page }) => {
+  await withEditor(page, /empty mask/, async (_picture, writes) => {
+    await button(page, 'Fit grid').click();
+    await expect(page.getByText('No grid placement was found that fits this reel opening.')).toBeVisible();
+    await expect(button(page, 'Undo')).toBeDisabled();
+    expect(writes).toEqual([]);
+  });
+});
+
 test('with reduced motion, Spin holds the reels half a cell down until Stop', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await withEditor(page, /no reel mask/, async picture => {
+    await expect(button(page, 'Fit grid')).toHaveCount(0);
     const rest = await picture();
     await button(page, 'Spin').click();
     const half = composite(approval.source, drawScene(scene(), 0.5).sprites, syntheticImages());

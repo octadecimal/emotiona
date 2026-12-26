@@ -12,6 +12,9 @@ export function previousValue(scene: BuiltScene, { target, edit }: Change): Edit
   if (!element || !placement) return;
   const { type } = edit;
   switch (type) {
+    case 'SetGridOpening':
+      if (element.kind === 'reels' && scene.grid.maskId) return { type, opening: scene.grid.opening };
+      return;
     case 'MoveElement': return { type, position: placement.position };
     case 'ResizeElement': return { type,
       ...(edit.scaleX !== undefined && { scaleX: placement.scaleX }),
@@ -76,10 +79,18 @@ export function changesBetween(current: BuiltScene, target: BuiltScene, equal: (
   const changes: Change[] = [];
   const before = current.layouts.landscape;
   const after = target.layouts.landscape;
+  const { opening, ...grid } = current.grid;
+  const { opening: nextOpening, ...nextGrid } = target.grid;
   const elements = new Map(current.hierarchy.elements.map(e => [e.id, e]));
-  if (!equal(current.grid, target.grid) || !equal(before.size, after.size)
+  if (!equal(grid, nextGrid) || !equal(before.size, after.size)
     || !equal(before.safeArea, after.safeArea) || elements.size !== target.hierarchy.elements.length
     || target.variants.some(v => !current.variants.some(candidate => equal(candidate, v)))) incompatible();
+
+  if (!equal(opening, nextOpening)) {
+    const reels = target.hierarchy.elements.find(element => element.kind === 'reels');
+    if (!reels || !grid.maskId) incompatible();
+    changes.push({ target: reels.id, edit: { type: 'SetGridOpening', opening: nextOpening } });
+  }
 
   function order(from: string[], to: string[]) {
     if (!equal(from.toSorted(), to.toSorted())) incompatible();

@@ -142,6 +142,13 @@ const projects: Record<string, (name: string) => Promise<void>> = {
   'Moonlit quay · curved frame': async name => addSlot(name, await slotPictures('curved')),
   'Lantern bay · frame left in the background': async name => addLayers(name, await layeredSlotPictures('curved', false)),
   'Lantern bay · three layers': async name => addLayers(name, await layeredSlotPictures('ornate')),
+  'Lantern bay · grid needs fitting': async name => addLayers(name, await layeredSlotPictures('ornate'), slotSize,
+    { x: 400, y: 240, width: 325, height: 200 }),
+  'Lantern bay · empty mask': async name => {
+    const pictures = await layeredSlotPictures('ornate');
+    pictures.mask.fill(0);
+    await addLayers(name, pictures);
+  },
 };
 for (const [name, add] of Object.entries(projects)) if (only.test(name)) await add(name);
 for (const folder of folders) {

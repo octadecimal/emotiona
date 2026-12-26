@@ -7,6 +7,8 @@
 }
 .scene-notices { max-height: 40px; overflow: auto; }
 .scene-notices .ember-error { padding: 2px 8px; font-size: 12px; line-height: 16px; }
+.scene-grid-fit { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 8px 14px; }
+.scene-grid-fit p { margin: 0; color: var(--muted); }
 .scene-layer, .scene-row { display: flex; gap: 4px; }
 .scene-layer .ember-button { padding: 0 6px; overflow-wrap: anywhere; }
 .scene-layer .ember-button:last-child { flex: none; white-space: nowrap; width: auto; color: var(--muted); font-size: 12px; }

@@ -4,6 +4,7 @@ import { Button, FieldError } from '../../../../libs/scenaria/ui/index.tsx';
 import { Workbench, WorkbenchIcon, WorkbenchSection, type PaneDestination } from '../Workbench.tsx';
 import '../workspace.css';
 import { Canvas, type Artwork, type Inspection } from './Canvas.tsx';
+import { GridFitNotice } from './GridFitNotice.tsx';
 import { SceneController, type Session } from './controller.ts';
 import { Conflict, History } from './History.tsx';
 import { Inspector } from './Inspector.tsx';
@@ -39,6 +40,10 @@ export function SceneEditor({ controller, session, artwork, title, chat, control
   const { scene, conflict, error, dirty, offline, owner } = controller;
   const elements = scene.hierarchy.elements;
   const element = elements.find(e => e.id === selected);
+  const reels = scene.grid.maskId && elements.find(e => e.kind === 'reels');
+  const mask = reels && scene.grid.maskId ? artwork(scene).get(scene.grid.maskId) : undefined;
+  const gridKey = mask ? JSON.stringify(scene.grid) : '';
+  const { size } = scene.layouts.landscape;
   const current = review?.current.revisionId === scene.revisionId ? review : undefined;
   const inspection = !current && !conflict ? production?.inspection : undefined;
   const editable = controller.editable && !current && !inspection;
@@ -181,14 +186,18 @@ export function SceneEditor({ controller, session, artwork, title, chat, control
         chat={production ? chat(selected, controller.ready && !current && !history)
           : <div className="chat-content"><strong>{element?.name ?? 'Whole scene'}</strong>
             {chat(selected, controller.ready && !current && !history)}</div>}
-        canvas={<Canvas {...{ scene, artwork, selected, solo, editable, inspection }}
+        canvas={<><Canvas {...{ scene, artwork, selected, solo, editable, inspection }}
           spinning={spin && canSpin}
           currentArtwork={production?.currentArtwork}
           exitInspection={production?.exitInspection}
           localActions={controller.localActions}
           select={id => { select(id); show(false); }}
           edit={change => controller.edit(change)} before={conflict ?? current?.target}
-          comparison={conflict ? 'Saved / Local' : 'Snapshot / Current'} />}
+          comparison={conflict ? 'Saved / Local' : 'Snapshot / Current'} />
+          {reels && mask && <GridFitNotice key={`${size.width}x${size.height}:${gridKey}`} {...{ gridKey, size, editable }}
+            pixels={mask} visible={!conflict && !current && !inspection}
+            apply={opening => controller.edit({ target: reels.id, edit: { type: 'SetGridOpening', opening } })} />}
+        </>}
         inspectorAttention={conflict ? 'conflict' : history ? 'history' : inspection ? 'inspection' : undefined}
         inspectorFooter={inspection && production?.reviewControls}
         onReviewControlsReady={inspection ? production?.onReviewControlsReady : undefined}

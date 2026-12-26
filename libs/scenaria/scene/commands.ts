@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { provisionalSymbols } from './symbols.ts';
 import {
-  ApprovedBreakdown, BuiltScene, Id, Lock, Placement, Point, UnbuiltScene, VariantRef,
+  ApprovedBreakdown, BuiltScene, Id, Lock, Placement, Point, Region, UnbuiltScene, VariantRef,
   type Element, type SceneDocument,
 } from '../contracts/index.ts';
 
@@ -22,6 +22,7 @@ export type InitializeScene = z.infer<typeof InitializeScene>;
 
 export const Edit = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('MoveElement'), position: Point }),
+  z.strictObject({ type: z.literal('SetGridOpening'), opening: Region }),
   z.strictObject({
     type: z.literal('ResizeElement'), scaleX: Placement.shape.scaleX.optional(), scaleY: Placement.shape.scaleY.optional(),
   }).refine(e => e.scaleX !== undefined || e.scaleY !== undefined),
@@ -165,6 +166,15 @@ function write(scene: BuiltScene, element: Element, siblings: string[], { edit, 
   const placement = scene.layouts.landscape.placements[element.id]!;
   const { type } = edit;
   switch (type) {
+    case 'SetGridOpening': {
+      if (element.kind !== 'reels' || !scene.grid.maskId) throw new SceneConflict('Expected reels with a mask');
+      if (edit.opening.width < scene.grid.columns || edit.opening.height < scene.grid.rows) {
+        throw new SceneConflict('Grid opening must have room for every column and row');
+      }
+      const { opening } = scene.grid;
+      scene.grid.opening = edit.opening;
+      return { type, opening };
+    }
     case 'MoveElement': {
       const position = placement.position;
       placement.position = edit.position;
