@@ -10,7 +10,7 @@ const RULES = [
   [/^apps\/editor\/(.+)$/, 'apps/scenaria/studio/$1'],
   [/^apps\/(api|worker|hosted)\/(.+)$/, 'apps/scenaria/$1/$2'],
   // These import the worker, so they belong to the app and not to the libraries.
-  [/^libs\/provider\/tests\/((?:concept|layers|redesign)\.test\.ts)$/, 'apps/scenaria/tests/provider/$1'],
+  [/^libs\/provider\/tests\/((?:concept|layers|redesign|reel-area)\.test\.ts)$/, 'apps/scenaria/tests/provider/$1'],
   [/^libs\/([^/]+\/.+)$/, 'libs/scenaria/$1'],
   [/^(tests|tools)\/(.+)$/, 'apps/scenaria/$1/$2'],
   [/^docs\/plans\/([^/]+\.md|mockups\/.+)$/, 'docs/plans/$1'],
@@ -21,7 +21,7 @@ const RULES = [
 const BACK = [
   [/^apps\/scenaria\/studio\/(.+)$/, 'apps/editor/$1'],
   [/^apps\/scenaria\/(api|worker|hosted)\/(.+)$/, 'apps/$1/$2'],
-  [/^apps\/scenaria\/tests\/provider\/((?:concept|layers|redesign)\.test\.ts)$/, 'libs/provider/tests/$1'],
+  [/^apps\/scenaria\/tests\/provider\/((?:concept|layers|redesign|reel-area)\.test\.ts)$/, 'libs/provider/tests/$1'],
   [/^apps\/scenaria\/((?:tests|tools)\/.+)$/, '$1'],
   [/^libs\/scenaria\/(.+)$/, 'libs/$1'],
   [/^docs\/scenaria\/(.+)$/, 'docs/$1'],
@@ -89,8 +89,14 @@ export function rewrite(path, text, { files, folders }) {
     const linked = text.replace(/(\]\(<?)([^)\s:#<>][^)\s:<>]*)(?=[)\s>])/g, (_, open, link) => open + relative(link));
     // Paths from the repository's root in code spans, as in a slice's Touches.
     // A heading keeps its text, because links use it.
-    return dist(linked.replace(/^#+ .*$|`((?:apps|libs|tests|tools|docs)\/[^`\s]*)`/gm, (whole, mention) =>
-      mention === undefined ? whole : `\`${fromRoot(mention, files, folders)}\``));
+    const spans = linked.replace(/^#+ .*$|`((?:apps|libs|tests|tools|docs)\/[^`\s]*)`/gm, (whole, mention) =>
+      mention === undefined ? whole : `\`${fromRoot(mention, files, folders)}\``);
+    // A command names its paths from the folder where it runs.
+    return dist(spans.replace(/^#+ .*$|`(?:node|npm|npx|python3|bash|sh|env) [^`\n]*`/gm, command => command.startsWith('#') ? command
+      : command.replace(/(?<=\s)((?:apps|libs|docs)\/[^\s`]*)/g, mention => {
+        const moved = fromRoot(mention, files, folders);
+        return moved === mention ? mention : posix.relative(HOME, moved);
+      })));
   }
   if (path.endsWith('.json')) return path === 'package.json' || path.startsWith('tsconfig') ? text : dist(text);
   if (/\.(service|socket|conf|nft|py)$/.test(path)) return dist(text);

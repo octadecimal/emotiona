@@ -24,6 +24,7 @@ const kinds = path => path.endsWith('.md') ? [/\]\(<?([^)\s:#<>][^)\s:<>]*)[)\s>
 let count = 0;
 const broken = [];
 const old = [];
+const upward = [];
 let at = 0;
 for (const { path } of texts) {
   const end = bodies.indexOf(10, at);
@@ -33,12 +34,14 @@ for (const { path } of texts) {
   for (const kind of kinds(path)) for (const [, reference] of text.matchAll(kind)) {
     count++;
     const target = posix.normalize(posix.join(posix.dirname(path), decodeURI(reference.replace(/[?#][^]*$/, '')))).replace(/\/$/, '');
+    // The app uses the libraries. The other way round, both projects would depend on each other.
+    if (path.startsWith('libs/scenaria/') && target.startsWith('apps/') && !path.endsWith('.md')) upward.push(`${path}: ${reference}`);
     if (!files.has(target) && !folders.has(target) && !/(^|\/)dist(\/|$)/.test(target)) broken.push(`${path}: ${reference}`);
   }
   if (path.endsWith('.md')) continue;
   text.split('\n').forEach((line, index) => {
     // An old folder at the start of a path or after a variable. A path after `../` is checked above.
-    const named = /(?<![\w.@-]|dist\/node\/|\.\/)(?:apps|libs)\/(?!scenaria\b)[\w*{$]/.test(line);
+    const named = /(?<![\w.@-]|dist\/node\/|\.\.\/)(?:apps|libs)\/(?!scenaria\b)[\w*{$]/.test(line);
     // The start of a path that goes on with a variable must at least name a folder.
     const computed = [...line.matchAll(/['"`](\.\.?\/[^'"`\s]*?)\$\{/g)].some(([, start]) => !folders.has(posix.normalize(posix.join(posix.dirname(path), start.replace(/[^/]*$/, ''))).replace(/\/$/, '')));
     if (named || computed) old.push(`${path}:${index + 1}: ${line.trim().slice(0, 140)}`);
@@ -48,4 +51,6 @@ console.log(`${imported.size} imported files, ${count} relative references, ${br
 for (const line of broken) console.log(`  ${line}`);
 console.log(`${old.length} lines of code still name an old path`);
 for (const line of old) console.log(`  ${line}`);
-process.exitCode = broken.length || old.length ? 1 : 0;
+console.log(`${upward.length} libraries import the app`);
+for (const line of upward) console.log(`  ${line}`);
+process.exitCode = broken.length || old.length || upward.length ? 1 : 0;

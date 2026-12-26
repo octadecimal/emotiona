@@ -81,7 +81,7 @@ test('a branch without the main commit stops the import', t => {
 });
 
 test('each mapped path leads back to its old path', () => {
-  for (const path of ['apps/editor/main.tsx', 'apps/hosted/dev/server.ts', 'libs/provider/tests/layers.test.ts', 'libs/provider/tests/smoke.test.ts',
+  for (const path of ['apps/editor/main.tsx', 'apps/hosted/dev/server.ts', 'libs/provider/tests/layers.test.ts', 'libs/provider/tests/reel-area.test.ts', 'libs/provider/tests/smoke.test.ts',
     'tests/browser/a.spec.ts', 'tools/a.mjs', 'docs/design/README.md', 'package.json']) assert.equal(toOld(toNew(path)), path);
 });
 
@@ -91,6 +91,26 @@ test('the live services keep the paths of the entry files, and other mentions mo
   assert.equal(rewrite('apps/hosted/dev/a.service', line, at), 'node dist/node/apps/worker/server.js dist/node/apps/scenaria/hosted/r2.js');
   assert.equal(rewrite('apps/hosted/a.service', line, at), 'node dist/node/apps/scenaria/worker/server.js dist/node/apps/scenaria/hosted/r2.js');
   assert.equal(rewrite('apps/hosted/a.md', 'node <ARCHIVED_OLD_RELEASE>/dist/node/apps/hosted/r2.js', at), 'node <ARCHIVED_OLD_RELEASE>/dist/node/apps/hosted/r2.js');
+});
+
+test('a command in a document names its paths from the folder where it runs', () => {
+  const at = { files: new Set(['libs/provider/smoke.ts', 'tests/a.ts']), folders: new Set(['libs/provider', 'tests']) };
+  const text = 'Run `node --test libs/provider/smoke.ts tests/a.ts`, then `npm --prefix libs/provider test`. See `libs/provider/smoke.ts`.';
+  assert.equal(rewrite('README.md', text, at), 'Run `node --test ../../libs/scenaria/provider/smoke.ts tests/a.ts`, then `npm --prefix ../../libs/scenaria/provider test`. See `libs/scenaria/provider/smoke.ts`.');
+});
+
+test('the check names an untouched path after `./` and a library that imports the app', t => {
+  const { source, target, run } = setUp(t);
+  const check = out => spawnSync(process.execPath, [join(import.meta.dirname, 'check.mjs'), out], { cwd: target.cwd, encoding: 'utf8' });
+  for (const [out, files, expected] of [
+    ['dot', { 'tests/a.ts': "const a = './' + b + ' ./apps/api/http.ts';\n" }, /1 lines of code still name an old path/],
+    ['upward', { 'tests/a.ts': '\n', 'libs/contracts/use.ts': "import '../../apps/api/http.ts';\n" }, /1 libraries import the app\s+libs\/scenaria\/contracts\/use\.ts/],
+  ]) {
+    assert.equal(run('--commit', source.commit(files, 'test: check'), '--out', out).status, 0);
+    const result = check(out);
+    assert.equal(result.status, 1, out);
+    assert.match(result.stdout, expected);
+  }
 });
 
 test('a symbolic link stops the import', t => {
