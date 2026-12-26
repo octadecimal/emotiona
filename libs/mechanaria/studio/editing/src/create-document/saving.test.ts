@@ -240,3 +240,50 @@ describe("following the document", () => {
     expect(seen).toHaveLength(1);
   });
 });
+
+describe("a file that changed on disk", () => {
+  const later = [
+    ["cannot be reached", () => Promise.reject(new Error("No server."))],
+    [
+      "refuses",
+      () =>
+        Promise.resolve<Saved>({
+          saved: false,
+          why: "refused",
+          message: "No server.",
+        }),
+    ],
+  ] as const;
+
+  it.each(
+    later.flatMap(([how, answer]) =>
+      [true, false].map((undone) => ({ how, answer, undone })),
+    ),
+  )(
+    "is still told when a later save $how, after an undo: $undone",
+    async ({ answer, undone }) => {
+      const standIn = await open();
+      const { document } = standIn.studio;
+      document.run(setting(meter, "time", 100));
+      standIn.storage.answer = {
+        saved: false,
+        why: "changed-on-disk",
+        message: "Someone else.",
+      };
+      await document.save();
+      if (undone) document.undo();
+      standIn.storage.save = answer;
+
+      await document.save();
+
+      expect(document.read()).toMatchObject({
+        file: "changed-on-disk",
+        message: "The file changed on disk. No server.",
+      });
+
+      await document.reload();
+      expect(document.read().file).toBe("saved");
+      expect(document.read()).not.toHaveProperty("message");
+    },
+  );
+});

@@ -11,6 +11,7 @@ export interface Store<Value> extends Readable<Value> {
 export function createStore<Value>(initial: Value): Store<Value> {
   let value = initial;
   const listeners = new Set<() => void>();
+  let turn = 0;
   return {
     read: () => value,
     subscribe(listener) {
@@ -26,8 +27,11 @@ export function createStore<Value>(initial: Value): Store<Value> {
     set(next) {
       if (Object.is(next, value)) return;
       value = next;
+      const mine = ++turn;
       // The ones there now, without those that one of them removes on the way.
       for (const listener of [...listeners]) {
+        // One of them set a newer value, and that has told everyone.
+        if (mine !== turn) return;
         if (listeners.has(listener)) listener();
       }
     },

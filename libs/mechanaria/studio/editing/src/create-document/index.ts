@@ -97,6 +97,22 @@ export function createDocument({
     publish();
   });
 
+  /**
+   * What went wrong with a save or a reload. That the file changed on disk stays known
+   * until it is loaded or saved.
+   */
+  const fail = (message: string, of: Failure["of"]) => {
+    failure =
+      failure?.file === "changed-on-disk"
+        ? {
+            file: "changed-on-disk",
+            message: `The file changed on disk. ${message}`,
+            of,
+          }
+        : { file: "failed", message, of };
+    forgetFailedSave();
+  };
+
   /** A save that failed no longer matters when nothing is left to save. */
   const forgetFailedSave = () => {
     if (
@@ -224,17 +240,16 @@ export function createDocument({
             version = result.version;
             savedText = sent.text;
             failure = undefined;
-          } else {
+          } else if (result.why === "changed-on-disk") {
             const { why, message } = result;
-            const file = why === "refused" ? "failed" : why;
-            failure = { file, message, of: "save" };
-            forgetFailedSave();
+            failure = { file: why, message, of: "save" };
+          } else {
+            fail(result.message, "save");
           }
         },
         (error: unknown) => () => {
           saving = false;
-          failure = { file: "failed", message: said(error), of: "save" };
-          forgetFailedSave();
+          fail(said(error), "save");
         },
       ),
     );
@@ -244,9 +259,7 @@ export function createDocument({
 
   const load = async (): Promise<() => void> => {
     const keep = (message: string) => () => {
-      const file =
-        failure?.file === "changed-on-disk" ? failure.file : "failed";
-      failure = { file, message, of: "reload" };
+      fail(message, "reload");
     };
     let opened: Awaited<ReturnType<Storage["open"]>>;
     try {
