@@ -192,6 +192,34 @@ describe("the session", () => {
     expect(log).toEqual(["disconnected", "reconnected", "start 1000"]);
   });
 
+  it.each([
+    ["a kept session", id, { sessionId: id }],
+    ["a new one", undefined, {}],
+  ])(
+    "asks again for %s that is unavailable, and forgets nothing",
+    async (_, sessionId, message) => {
+      if (sessionId) keep({ requestId: "request-1", bet: "200" });
+      const away = error("unavailable");
+      const { begin, advance, sent, log, failures } = open(
+        away,
+        away,
+        away,
+        session(lastRound(settled, "request-1")),
+      );
+      await begin();
+      await advance(1750);
+      expect(sent.map((one) => one.message)).toEqual(Array(4).fill(message));
+      expect(log).toEqual([
+        "disconnected",
+        "reconnected",
+        "start 1000",
+        "resumeAt settled",
+        "resumed 200",
+      ]);
+      expect(failures).toEqual([]);
+    },
+  );
+
   it("asks again when the server takes too long", async () => {
     const { begin, add, advance, sent, log } = open();
     await begin();
