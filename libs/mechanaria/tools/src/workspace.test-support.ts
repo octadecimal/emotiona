@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import {
   cpSync,
   mkdirSync,
@@ -10,12 +10,23 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
+import { availableParallelism, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 import type { GraphProject } from "./layout.ts";
 
 const tools = fileURLToPath(new URL("..", import.meta.url));
+
+export interface LintedFile {
+  readonly filePath: string;
+  readonly messages: readonly {
+    readonly ruleId: string | null;
+    /** 2 for an error, which fails a run of the lint target. */
+    readonly severity: 1 | 2;
+    readonly message: string;
+  }[];
+}
 
 /** A workspace of temporary libraries that use the real tools and the real Nx. */
 export class TemporaryWorkspace {
@@ -72,21 +83,91 @@ export class TemporaryWorkspace {
   link(name: string, target: string): void {
     const link = join(this.root, "node_modules", name);
     mkdirSync(dirname(link), { recursive: true });
+    // In place of a link that was there before. Without `recursive`, this can only take
+    // a link away, and never what it points at.
+    rmSync(link, { force: true });
     symlinkSync(target, link, "junction");
   }
 
   run(script: string, args: readonly string[], cwd = "."): string {
     return execFileSync(process.execPath, [script, ...args], {
-      cwd: join(this.root, cwd),
-      encoding: "utf8",
+      ...this.#options(cwd),
       stdio: ["ignore", "pipe", "pipe"],
+    });
+  }
+
+  /**
+   * Lints some folders in one ESLint process, as `eslint <files>` in each of them would.
+   * Returns every file it linted, with what it found there.
+   */
+  lint(folders: readonly string[], files: string): LintedFile[] {
+    this.write(
+      "lint.mjs",
+      `import { ESLint } from "eslint";
+const [files, ...folders] = process.argv.slice(2);
+const linted = [];
+for (const folder of folders) {
+  const eslint = new ESLint({ cwd: ${JSON.stringify(this.root)} + "/" + folder });
+  for (const { filePath, messages } of await eslint.lintFiles(files)) {
+    linted.push({ filePath, messages });
+  }
+}
+console.log("linted" + JSON.stringify(linted));
+`,
+    );
+    const output = this.run("lint.mjs", [files, ...folders]);
+    return JSON.parse(
+      output.slice(output.lastIndexOf("linted[") + 6),
+    ) as LintedFile[];
+  }
+
+  /**
+   * Runs a script in several folders, some at a time. Returns what each folder that
+   * failed had to say.
+   */
+  async failures(
+    script: string,
+    args: readonly string[],
+    folders: readonly string[],
+  ): Promise<string[]> {
+    const waiting = [...folders];
+    const found: string[] = [];
+    const work = async () => {
+      for (let cwd = waiting.shift(); cwd; cwd = waiting.shift()) {
+        try {
+          await promisify(execFile)(
+            process.execPath,
+            [script, ...args],
+            this.#options(cwd),
+          );
+        } catch (error) {
+          const { stdout, stderr } = error as {
+            stdout: string;
+            stderr: string;
+          };
+          found.push(`${cwd}: ${stdout}${stderr}`);
+        }
+      }
+    };
+    // Other work shares the machine, so not one for every processor.
+    const atOnce = Math.min(4, availableParallelism());
+    await Promise.all(Array.from({ length: atOnce }, work));
+    return found;
+  }
+
+  #options(cwd: string) {
+    return {
+      cwd: join(this.root, cwd),
+      encoding: "utf8" as const,
       env: {
         ...Object.fromEntries(
           Object.entries(process.env).filter(([name]) => !/^NX_/i.test(name)),
         ),
         NX_DAEMON: "false",
+        // A process for each plugin takes longer than what the plugins do here.
+        NX_ISOLATE_PLUGINS: "false",
       },
-    });
+    };
   }
 
   /** Has Nx read the workspace, and returns its projects. */

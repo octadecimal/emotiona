@@ -7,6 +7,8 @@
   "exports": {
     "./eslint": "./src/eslint.ts",
     "./vitest": "./src/vitest.ts",
+    "./vitest-react": "./src/vitest-react.ts",
+    "./css": "./src/css.d.ts",
     "./prettier.json": "./prettier.json",
     "./tsconfig/*": "./tsconfig/*"
   },
@@ -15,6 +17,7 @@
     "@eslint/js": "10.0.1",
     "@nx/devkit": "24.1.1",
     "@nx/eslint-plugin": "24.1.1",
+    "globals": "17.15.1",
     "nx": "24.1.1",
     "typescript-eslint": "8.75.0"
   },

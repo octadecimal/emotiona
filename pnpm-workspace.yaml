@@ -6,6 +6,8 @@ packages:
   - libs/mechanaria/modules/*/*
   - libs/mechanaria/groups/*/*
   - libs/mechanaria/games/*
+  - libs/mechanaria/studio/*
+  - libs/mechanaria/studio/views/*
 
 overrides:
   # Otherwise pnpm gives Studio's Vite the site's esbuild, an optional peer.
