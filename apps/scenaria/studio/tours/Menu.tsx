@@ -118,7 +118,8 @@ export function Tours({ session, scene, start, disabled = false, opened }: {
           await new Promise<void>(resolve => { released.current = resolve; });
         } else {
           // Leaving a field can make its value an edit, so leave it while that edit can still be saved.
-          (document.activeElement as HTMLElement | null)?.blur();
+    const focused = document.activeElement;
+    if (focused instanceof HTMLElement || focused instanceof SVGElement) focused.blur();
           if (scene.current?.dirty) continue;
           const ready = loaded;
           return flushSync(() => { show(false); start(listing, ready); });
@@ -148,10 +149,10 @@ export function Tours({ session, scene, start, disabled = false, opened }: {
       <div className="tour-list" tabIndex={wide ? -1 : 0} ref={list}>
         <h2>Tours</h2>
         <p>Short walkthroughs in a sample scene. Your own projects aren’t touched.</p>
-        <Button className="tour-all" disabled={!wide} onClick={() => begin({ ...tours[0]!, series: true })}>Play all</Button>
+        <Button className="tour-all" disabled={!wide} onClick={() => { void begin({ ...tours[0]!, series: true }); }}>Play all</Button>
         <ul>{tours.map(listing => {
           const limit = watchOnly(listing, session);
-          return <li key={listing.id}><button type="button" className="tour-row" disabled={!wide} onClick={() => begin(listing)}>
+          return <li key={listing.id}><button type="button" className="tour-row" disabled={!wide} onClick={() => { void begin(listing); }}>
             <strong>{listing.name}</strong><span>{listing.time}</span>
             <small>{listing.text}</small>{limit && <small>{limit}</small>}
           </button></li>;

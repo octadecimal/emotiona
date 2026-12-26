@@ -104,6 +104,6 @@ function show(name: string) {
   for (const button of buttons) button.setAttribute('aria-pressed', String(button.textContent === name));
 }
 
-for (const button of buttons) button.onclick = () => show(button.textContent!);
+for (const button of buttons) button.onclick = () => show(button.textContent);
 range.oninput = () => show('Compare');
 show('Scene');

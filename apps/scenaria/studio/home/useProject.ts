@@ -43,7 +43,7 @@ export function useProject(id: string, csrf: string, signal: AbortSignal, expire
         if (active.aborted) return;
         if (denied(error)) return expire();
         setOffline(true);
-        timer = setTimeout(schedule, 1500);
+      timer = setTimeout(() => { void schedule(); }, 1500);
       }
     }
 

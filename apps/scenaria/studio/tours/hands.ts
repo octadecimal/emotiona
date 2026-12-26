@@ -33,7 +33,7 @@ export function createHands({ stage, cursor, sample, reduced }: {
   }
   const inside = (node: EventTarget | null) => node instanceof Node && !!stage()?.contains(node);
   // Where focus belongs while a step's actions run.
-  let held: Element | null = null;
+  let held: EventTarget | null = null;
   // A person's own key or press is about to move focus.
   let moving = false;
   function restore() {
@@ -63,7 +63,7 @@ export function createHands({ stage, cursor, sample, reduced }: {
         : type === 'mousedown' && inside(target));
       return;
     }
-    if (held && !inside(target)) held = target as Element;
+    if (held && !inside(target)) held = target;
     else if (moving) held = null;
     else restore();
     moving = false;
@@ -80,11 +80,21 @@ export function createHands({ stage, cursor, sample, reduced }: {
     Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), 'value')!.set!.call(field, value);
     field.dispatchEvent(new Event('input', { bubbles: true }));
   }
-  const level = ({ min, max, value }: HTMLInputElement) => (Number(value) - Number(min)) / (Number(max) - Number(min) || 1);
+  function range(slider: HTMLElement) {
+    return {
+      min: Number('min' in slider ? slider.min : undefined),
+      max: Number('max' in slider ? slider.max : undefined),
+      value: Number('value' in slider ? slider.value : undefined),
+    };
+  }
+  function level(slider: HTMLElement) {
+    const { min, max, value } = range(slider);
+    return (value - min) / (max - min || 1);
+  }
   function thumb(slider: HTMLElement) {
     const { left, width } = slider.getBoundingClientRect();
     // The middle of the thumb stops short of each end.
-    return left + 8 + level(slider as HTMLInputElement) * (width - 16);
+    return left + 8 + level(slider) * (width - 16);
   }
   /** Where a pixel of the picture under a control is on the page. */
   function pixel(control: HTMLElement, { x, y }: Point): Point {
@@ -110,7 +120,10 @@ export function createHands({ stage, cursor, sample, reduced }: {
     ready: () => sample().controller.ready && !!stage() && !!find('board'),
     usable: control => !!find(control) && !find(control)!.matches(':disabled'),
     pressed: control => find(control)?.getAttribute('aria-pressed') === 'true',
-    value: control => (find(control) as HTMLTextAreaElement | undefined)?.value ?? '',
+    value: control => {
+      const node = find(control);
+      return node && 'value' in node && typeof node.value === 'string' ? node.value : '';
+    },
     marks: mode => find('marks')?.querySelectorAll(`[data-mark="${mode}"]`).length ?? 0,
     reveal: control => { find(control)?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); },
     point(control, start) {
@@ -143,10 +156,10 @@ export function createHands({ stage, cursor, sample, reduced }: {
     write(control, text) {
       fill(get(control), text);
     },
-    level: control => level(get(control) as HTMLInputElement),
+    level: control => level(get(control)),
     slide(control, part) {
-      const node = get(control) as HTMLInputElement;
-      const [min, max] = [Number(node.min), Number(node.max)];
+      const node = get(control);
+      const { min, max } = range(node);
       fill(node, String(Math.round(min + part * (max - min))));
       cursor()?.classList.add('dragging');
       const { top, height } = node.getBoundingClientRect();

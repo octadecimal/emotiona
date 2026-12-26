@@ -21,5 +21,5 @@ export function SampleScene({ sample, status }: { sample: Sample; status: ReactN
   return <LiveScene {...{ client, project, snapshot, status, info }} account={sample.account} controller={sample.controller}
     document={sample.document} signal={sample.signal} conceptId={sample.conceptId} offline={false}
     // Access to a sample can't be lost, and every change arrives by subscription.
-    expire={settled} refresh={settled} />;
+    expire={() => { void settled(); }} refresh={settled} />;
 }

@@ -11,11 +11,11 @@ async function decode() {
   const context = surface.getContext('2d', { willReadFrequently: true })!;
   const pictures = new Map<string, Uint8Array>();
   for (const [id, region] of Object.entries(regions)) {
-    const [x, y, width, height] = region as [number, number, number, number];
-    surface.width = width;
-    surface.height = height;
-    context.drawImage(image, x, y, width, height, 0, 0, width, height);
-    pictures.set(id, new Uint8Array(context.getImageData(0, 0, width, height).data.buffer));
+    const [x, y, width, height] = region;
+    surface.width = width!;
+    surface.height = height!;
+    context.drawImage(image, x!, y!, width!, height!, 0, 0, width!, height!);
+    pictures.set(id, new Uint8Array(context.getImageData(0, 0, width!, height!).data.buffer));
   }
   // The scene's layers name the concept as their source picture.
   pictures.set('painting', pictures.get('harbor-concept')!);

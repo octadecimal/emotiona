@@ -105,7 +105,7 @@ export function paint(ctx: CanvasRenderingContext2D, mark: Mark, color: string) 
   ctx.lineCap = ctx.lineJoin = 'round';
   ctx.lineWidth = 2;
   ctx.beginPath();
-  const start = inverse.transformPoint(points[0]!);
+  const start = inverse.transformPoint(points[0]);
   if (points.every(p => p.x === points[0]!.x && p.y === points[0]!.y)) {
     // A tap has no line segment for the canvas to stroke.
     ctx.arc(start.x, start.y, 1, 0, 2 * Math.PI);

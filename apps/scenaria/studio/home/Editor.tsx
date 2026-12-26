@@ -62,20 +62,22 @@ function Home({ status, session, signal, expire }: {
     </section> : <section>
       <h1>What scene should we build?</h1>
       <p className="home-description">Describe the setting, mood and elements of your scene.</p>
-      <form className="prompt-card" onSubmit={async event => {
-        event.preventDefault();
-        if (busy || !prompt.trim()) return;
-        setBusy(true);
-        setError('');
-        id.current ||= crypto.randomUUID();
-        try {
-          const result = await read('/concepts', Created, signal, session.csrfToken, conceptRequest(prompt, id.current));
-          location.assign('/project/' + result.project.projectId);
-        } catch (error) {
-          if (denied(error)) return expire();
-          setBusy(false);
-          setError('Could not confirm creation. Try the same prompt again to retrieve your project.');
-        }
+      <form className="prompt-card" onSubmit={event => {
+        void (async () => {
+          event.preventDefault();
+          if (busy || !prompt.trim()) return;
+          setBusy(true);
+          setError('');
+          id.current ||= crypto.randomUUID();
+          try {
+            const result = await read('/concepts', Created, signal, session.csrfToken, conceptRequest(prompt, id.current));
+            location.assign('/project/' + result.project.projectId);
+          } catch (error) {
+            if (denied(error)) return expire();
+            setBusy(false);
+            setError('Could not confirm creation. Try the same prompt again to retrieve your project.');
+          }
+        })();
       }}>
         <label htmlFor="scene-prompt">Scene prompt</label>
         <textarea id="scene-prompt" rows={4} value={prompt} required maxLength={8192} disabled={busy}
@@ -258,7 +260,7 @@ export function Editor() {
     {tours(creating)}
     {session.generationDisabled && <span>Generation is disabled</span>}
     <span>{username}</span>
-    <Button tone="quiet" onClick={signOut}>Sign out</Button></span>;
+    <Button tone="quiet" onClick={() => { void signOut(); }}>Sign out</Button></span>;
   return <>
     {privacy && <Frame>{privacy.resume ? <div className="workspace-home">
       <p role="status">Sign-out is unconfirmed. Your session is still active.</p>

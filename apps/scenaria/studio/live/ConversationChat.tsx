@@ -375,7 +375,8 @@ export function useConversationChat({ conversation, reader, selected, select, re
             if (row.kind === 'comparison') return [<div key={row.key} hidden={!matches(row)}>{comparison(row.comparison)}</div>];
             if (list[index - 1]?.kind === 'entry') return [];
             const end = list.findIndex((item, next) => next > index && item.kind === 'comparison');
-            return activity(list.slice(index, end < 0 ? undefined : end).filter(matches) as Entry[]);
+            return activity(list.slice(index, end < 0 ? undefined : end)
+              .filter((item): item is Entry => item.kind === 'entry' && matches(item)));
           })}</div>
         </section>;
       })}

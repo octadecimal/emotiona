@@ -34,12 +34,14 @@ function Demo({ controller }: { controller: SceneController }) {
     }}>Switch demo account</Button>}
     chat={(_, enabled) => <>
       <p>Simulate an automatic lighting change to test manual undo.</p>
-      <Button disabled={!enabled} onClick={async () => {
-        try {
-          if (!(await request('/automatic', {})).ok) throw new Error();
-          updates.dispatchEvent(new Event('change'));
-          setMessage('Right glow updated');
-        } catch { setMessage('Could not update lighting. Check the connection and locks.'); }
+      <Button disabled={!enabled} onClick={() => {
+        void (async () => {
+          try {
+            if (!(await request('/automatic', {})).ok) throw new Error();
+            updates.dispatchEvent(new Event('change'));
+            setMessage('Right glow updated');
+          } catch { setMessage('Could not update lighting. Check the connection and locks.'); }
+        })();
       }}>Update right glow</Button>
       <p>{enabled && message}</p>
     </>} />;

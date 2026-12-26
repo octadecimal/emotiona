@@ -262,6 +262,8 @@ export function Canvas({ scene, artwork, selected, select, edit, localActions, s
   const candidateBox = !error && inspection?.candidateFocus && bounds(inspection.candidateFocus, inspection.crop);
   const label = inspection?.label ?? (before ? comparison : spinning ? 'Spin preview' : isolate ? 'Solo' : 'Current scene');
   const selection = scene.hierarchy.elements.find(element => element.id === selected);
+  const artboardStyle: CSSProperties & { '--art-ratio': number } = { '--art-ratio': layout.size.width / layout.size.height };
+  const splitStyle: CSSProperties & { '--split': string } = { '--split': split + '%' };
   return <>
     <div className="workbench-scene-status">
       <strong className={inspection ? 'preview' : ''}>{inspection?.previewStatus ?? label}</strong>
@@ -272,10 +274,10 @@ export function Canvas({ scene, artwork, selected, select, edit, localActions, s
       <span className="workbench-dimensions">Landscape · {layout.size.width.toLocaleString('en-US')} × {layout.size.height.toLocaleString('en-US')}</span>
     </div>
     <div className="workbench-grid">
-      <div className="artboard" style={{ '--art-ratio': layout.size.width / layout.size.height } as CSSProperties}>
+      <div className="artboard" style={artboardStyle}>
         {/* A tour can press the canvas only once there is a renderer to find what is under the pointer. */}
         <div {...renderer && tour('board')} className="artboard-image scene-board" data-preview={!!inspection}
-          data-comparison={!!inspection?.previewStatus} style={{ '--split': split + '%' } as CSSProperties}
+          data-comparison={!!inspection?.previewStatus} style={splitStyle}
           onPointerDownCapture={prepareSelection} onPointerDown={start}
           onDoubleClick={event => {
             if (before || !editable) return;

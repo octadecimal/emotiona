@@ -243,18 +243,22 @@ export function createSample(input: SampleInput, { confirm, stepMs = () => 480 }
       throw error instanceof LockError ? new Rejected(lockedRestore) : changedScene(scene);
     }
   }
+  // Model an in-process reply with the same synchronous work and promise settlement.
+  function reply<T>(work: () => T): Promise<T> {
+    return new Promise(resolve => resolve(work()));
+  }
   const session: DocumentSession['session'] = {
     ownerId, current: () => ownerId,
     // Nothing else edits a sample, so no change arrives from elsewhere.
     subscribe: () => () => {},
     api: {
-      open: async () => scene,
-      list: async () => historyEntries(points, Date.now()),
-      async compare(id) {
+      open: () => Promise.resolve(scene),
+      list: () => reply(() => historyEntries(points, Date.now())),
+      compare: id => reply(() => {
         const target = revision(id);
         return { current: scene, target, changes: restorable(scene, target, sameJson) };
-      },
-      async save(write) {
+      }),
+      save: write => reply(() => {
         if (write.path === '/restore') return restore(write.body);
         if (write.path === '/history') {
           const { commandId, expectedRevision, name } = write.body;
@@ -267,7 +271,7 @@ export function createSample(input: SampleInput, { confirm, stepMs = () => 480 }
           if (!refused(error)) throw error;
           throw changedScene(scene);
         }
-      },
+      }),
     },
   };
   function select({ jobId, elementId, variantId, currentRevision, pivot, artwork: { variant } }: Candidate, allowOverride: boolean) {
@@ -296,15 +300,15 @@ export function createSample(input: SampleInput, { confirm, stepMs = () => 480 }
   const document: DocumentSession = {
     session,
     artwork: () => pictures,
-    image: async id => held(id),
-    variant: async ({ id, effects }) => [id, ...Object.values(effects ?? {})].forEach(held),
+    image: id => reply(() => held(id)),
+    variant: ({ id, effects }) => reply(() => [id, ...Object.values(effects ?? {})].forEach(held)),
     async picture(id) {
       held(id);
       const { width, height } = [...scene.variants, ...Array.from(candidates.values(), item => item.artwork.variant)]
         .find(variant => variant.id === id)!.crop.output;
       return createImageBitmap(new ImageData(new Uint8ClampedArray(pictures.get(id)!), width, height));
     },
-    async read(suffix, schema) {
+    read: (suffix, schema) => reply(() => {
       const item = candidates.get(suffix.replace('/candidates/', ''));
       const live = item && prop(item.elementId);
       if (!live) throw new Rejected('This result is unavailable. Compare the latest artwork.');
@@ -315,8 +319,8 @@ export function createSample(input: SampleInput, { confirm, stepMs = () => 480 }
       return schema.parse({ ...item, current, currentRevision: scene.revisionId,
         superseded: current !== variantId && current !== variant.id,
         pivot: pivots?.[variant.id] ?? kept ?? variant.pivot });
-    },
-    async send(suffix, command) {
+    }),
+    send: (suffix, command) => reply(() => {
       if (suffix === '/refinements') return submit(command);
       // The editor can also ask to rebuild a flagged element.
       const action = JobControl.parse(command);
@@ -325,11 +329,11 @@ export function createSample(input: SampleInput, { confirm, stepMs = () => 480 }
         rebuilds.set(id, action.elementId);
         return { kind: 'action', action };
       });
-    },
-    apply: (item, allowOverride = true) => async () => {
+    }),
+    apply: (item, allowOverride = true) => () => reply(() => {
       const { inverse } = select(item, allowOverride);
       return { scene, inverse };
-    },
+    }),
     drawings: {
       saved: elementId => drawings.get(elementId),
       keep(elementId, drawing) {
@@ -340,16 +344,16 @@ export function createSample(input: SampleInput, { confirm, stepMs = () => 480 }
     },
   };
   const client: SceneClient = {
-    history: async before => chatPage(rows, before),
-    control: async (id, action) => control(id, action),
-    async job(id) {
+    history: before => reply(() => chatPage(rows, before)),
+    control: (id, action) => reply(() => control(id, action)),
+    job: id => reply(() => {
       const job = jobs.find(item => item.id === id);
       if (!job) throw new Rejected('The sample has no such job.');
       return job;
-    },
+    }),
     // Comparing two methods belongs to a local trial, which a sample doesn't offer.
-    comparisonReadiness: async () => ({ enabled: false, eligible: [], limit: '' }),
-    compare: async () => { throw new JobHttpError(409); },
+    comparisonReadiness: () => Promise.resolve({ enabled: false, eligible: [], limit: '' }),
+    compare: () => Promise.reject(new JobHttpError(409)),
   };
   return {
     client, document, signal: stop.signal, conceptId: input.conceptId,
@@ -358,7 +362,7 @@ export function createSample(input: SampleInput, { confirm, stepMs = () => 480 }
     account: { account: { id: ownerId, username: 'Sample' }, localMaterialRouting: true as const },
     controller: new SceneController(scene, session, confirm),
     snapshot: () => snapshot,
-    subscribe(listener: () => void) {
+    subscribe(this: void, listener: () => void) {
       listeners.add(listener);
       return () => { listeners.delete(listener); };
     },
