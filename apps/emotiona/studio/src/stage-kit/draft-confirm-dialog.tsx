@@ -17,7 +17,14 @@ export function ConfirmDialog({
       {...props}
       open={useDismissable(open, onCancel)}
       onCancel={onCancel}
-      dialogProps={{ "data-studio-dialog": "", onCloseAutoFocus }}
+      dialogProps={{
+        "data-studio-dialog": "",
+        onCloseAutoFocus(event) {
+          // Studio's confirmation callers own any focus restoration.
+          onCloseAutoFocus?.(event);
+          event.preventDefault();
+        },
+      }}
       backdropProps={{ "data-studio-dialog": "" }}
     />
   );
