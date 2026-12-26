@@ -14,8 +14,7 @@
       "{workspaceRoot}/libs/emotiona/export/tests/fixtures/**/*",
       "{workspaceRoot}/libs/emotiona/export/examples/fixtures/lines-v1.tar"
     ],
-    "consumerCheck": ["consumerWorkspace", "consumerSources"],
-    "library": ["consumerSources"]
+    "consumerCheck": ["consumerWorkspace", "consumerSources"]
   },
   "targets": {
     "format": {
