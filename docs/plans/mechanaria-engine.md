@@ -53,7 +53,7 @@ Read in the code on Dec 25, 2026:
 23. Every sound is defined once, in a sound bank. A sound is attached by a module reference, an orchestration action, or a scene's "plays while on stage" list. A module's template brings placeholder sounds, which are copied into the bank and wired when the module is added (user, Dec 25, 2026).
 24. The first milestone is one real round, end to end, in placeholders, with no editor. Emotiona's Pocket Lines package supplies the rounds. A play-money backend picks and settles a round. The frontend walks the recorded round with a reel set, a win display and bet controls. The game document is hand-written. Modules describe themselves as data, so the editor can later be a layer on top (user, Dec 25, 2026).
 25. Ten rules, confirmed together (user, Dec 25, 2026):
-    - (a) Modules read and subscribe to the model. Only actions and the engine write to it. Conditions read only the model.
+    - (a) Modules read and subscribe to the model. Only actions and the engine write to it. Conditions read only the model and what started the orchestration: its event, the events it claimed, and the items of the loops around it. They never ask a module.
     - (b) Settled values and shown values are kept apart and must be equal at the end of a round.
     - (c) Every module can draw itself from the model without animating, and every trigger can be cancelled that way. This serves skip, turbo, reconnecting and scrubbing.
     - (d) Every trigger names the event that means it finished.

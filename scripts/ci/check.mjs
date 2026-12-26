@@ -1,101 +1,67 @@
-import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { versionState as readVersionState } from '../release/rule.ts';
+import { emotiona, jobNames, otherProjectsJob, productJobs } from './route-table.mjs';
 
-export function selectWorkspace(docsOnly, env = process.env) {
-  if (docsOnly === 'true') return 'none';
-  if (docsOnly !== 'false') throw new Error(`Invalid docs_only result: ${docsOnly}`);
-  return env.CACHE_CONFIGURED === 'true'
-    && env.GITHUB_EVENT_NAME === 'push'
-    && env.GITHUB_REPOSITORY === 'octadecimal/slotbench'
-    && env.GITHUB_REF === 'refs/heads/main'
-    && env.GITHUB_REF_PROTECTED === 'true'
-    ? 'trusted' : 'regular';
-}
-
-// Repeats the comparison for itself instead of trusting the flag from hygiene.
-function confirmRustSkip(reference) {
-  const script = join(import.meta.dirname, 'changes.sh').replaceAll('\\', '/');
-  return spawnSync('bash', [script, 'confirm-rust-skip', reference], { stdio: 'inherit' }).status === 0;
-}
-
-// rustSkipConfirmed is true only when this job confirmed a push's skipped Rust checks.
-// versionState says whether the commit gets a version: a push that counts must have
-// built a release, and one that doesn't must not. "off" means that there is no rule.
-export function checkJobs(
-  docsOnly,
-  path,
-  hygiene,
-  workspace,
-  trustedWorkspace,
-  browser,
-  deployChecks,
-  browserApi,
-  release,
-  releaseStudioPreview,
-  site,
-  rustChanged,
-  deployChanged,
-  releaseChanged,
-  eventName,
-  rustSkipConfirmed = false,
-  versionState = 'off',
-) {
-  const isBoolean = (value) => value === 'true' || value === 'false';
-  const validFlags =
-    isBoolean(docsOnly) &&
-    isBoolean(rustChanged) &&
-    isBoolean(deployChanged) &&
-    isBoolean(releaseChanged) &&
-    typeof eventName === 'string' &&
-    eventName.length > 0 &&
-    (docsOnly === 'true'
-      ? rustChanged === 'false' && deployChanged === 'false' && releaseChanged === 'false'
-      : eventName === 'pull_request' || ((rustChanged === 'true' || eventName === 'push' && rustSkipConfirmed === true)
-          && deployChanged === 'true' && releaseChanged === 'true'));
-  const isPullRequest = eventName === 'pull_request';
-  const validVersionState = ['off', 'counted', 'uncounted'].includes(versionState)
-    && !(versionState === 'counted' && !isPullRequest && docsOnly === 'true');
-  const addsNoVersion = versionState === 'uncounted' && !isPullRequest;
-  const validPath = docsOnly === 'true' && path === 'none'
-    || docsOnly === 'false' && ['regular', 'trusted'].includes(path);
-  const expectedDeployChecks = docsOnly === 'false' && deployChanged === 'true' ? 'success' : 'skipped';
-  const useStudioPreviewRelease =
-    eventName === 'pull_request' &&
-    docsOnly === 'false' &&
-    rustChanged === 'false' &&
-    releaseChanged === 'false';
-  const expectedRelease = docsOnly === 'false' && !useStudioPreviewRelease && !addsNoVersion ? 'success' : 'skipped';
-  const expectedReleaseStudioPreview = useStudioPreviewRelease ? 'success' : 'skipped';
-  if (
-    !validFlags ||
-    !validVersionState ||
-    !validPath ||
-    hygiene !== 'success' ||
-    workspace !== (path === 'regular' ? 'success' : 'skipped') ||
-    trustedWorkspace !== (path === 'trusted' ? 'success' : 'skipped') ||
-    browser !== (docsOnly === 'false' ? 'success' : 'skipped') ||
-    deployChecks !== expectedDeployChecks ||
-    browserApi !== (docsOnly === 'false' ? 'success' : 'skipped') ||
-    release !== expectedRelease ||
-    releaseStudioPreview !== expectedReleaseStudioPreview ||
-    site !== (docsOnly === 'false' ? 'success' : 'skipped')
-  ) {
-    throw new Error(
-      `Required CI jobs did not complete as expected (event_name=${eventName}, docs_only=${docsOnly}, rust_changed=${rustChanged}, deploy_changed=${deployChanged}, release_changed=${releaseChanged}, path=${path}, hygiene=${hygiene}, workspace=${workspace}, workspace_trusted=${trustedWorkspace}, browser=${browser}, deploy_checks=${deployChecks}, browser_api=${browserApi}, version_state=${versionState}, release=${release}, release_studio_preview=${releaseStudioPreview}, site=${site}).`,
-    );
+// Reads the route that the hygiene job worked out, and fails unless it makes sense.
+// versionState says whether the commit gets a version, judged again by this job: a push
+// that counts runs all of Emotiona and builds a release, and one that doesn't builds none.
+export function readRoute(text, { eventName, versionState }) {
+  const fail = (problem) => {
+    throw new Error(`The route from the hygiene job is not valid: ${problem}. Route: ${text}`);
+  };
+  let route;
+  try {
+    route = JSON.parse(text);
+  } catch {
+    fail('it is not JSON');
   }
+  const { jobs, projects, documentsOnly, version, rust, rustReference } = route ?? {};
+  if (Object.keys(jobs ?? {}).sort().join() !== [...jobNames].sort().join()) fail('it does not name every job');
+  if (![...Object.values(jobs), documentsOnly, rust].every((value) => typeof value === 'boolean')) fail('an answer is not true or false');
+  if (!['off', 'counted', 'uncounted'].includes(version)) fail('it has no version state');
+  if (version !== versionState) fail(`it says "${version}", but this commit is ${versionState}`);
+  if (eventName !== 'push' && eventName !== 'pull_request') fail(`the event is "${eventName}"`);
+
+  const push = eventName === 'push';
+  const works = jobs.workspace || jobs.workspace_trusted;
+  const rehearses = jobs.release || jobs.release_studio_preview;
+  if (jobs.workspace && jobs.workspace_trusted) fail('two workspace jobs run');
+  if (jobs.workspace_trusted && !push) fail('a pull request uses the shared cache');
+  if (jobs.browser !== jobs.browser_api) fail('the browser tests and their API do not run together');
+  if (jobs.browser && !works) fail('the browser tests run without the list of all tests');
+  if (jobs.release && jobs.release_studio_preview) fail('two release jobs run');
+  if (jobs.release_studio_preview && (push || !jobs.browser_api)) fail('the release rehearsal cannot run');
+  for (const job of [...Object.values(productJobs), otherProjectsJob]) {
+    const runs = job === productJobs[emotiona] ? works : jobs[job];
+    if (typeof projects?.[job] !== 'string' || (projects[job] !== '') !== runs) fail(`${job} and its projects disagree`);
+  }
+  if (documentsOnly) {
+    if (Object.values(jobs).some(Boolean)) fail('a job runs for documents alone');
+    if (version === 'counted') fail('a change with a version is not documents alone');
+  } else if (version === 'counted' || (push && version === 'off')) {
+    if (!works || !jobs.browser || !rehearses || (push && !jobs.deploy_checks)) fail('a change with a version does not run all of Emotiona');
+  } else if (!push && !Object.values(jobs).some(Boolean)) {
+    fail('no job runs for a pull request that changes more than documents');
+  }
+  if (push && jobs.release !== (version !== 'uncounted' && !documentsOnly)) fail('the release does not match the version');
+  if (rustReference !== '' && (!push || rust || version === 'uncounted' || !/^[0-9a-f]{40}$/.test(rustReference))) fail('the Rust skip is not allowed');
+  if (push && jobs.release && !rust && !rustReference) fail('a release skips the Rust checks without a reason');
+  return route;
 }
 
-// The mechanaria job runs exactly when hygiene says so. Every push that is not only
-// documents must run it.
-export function checkMechanaria(docsOnly, eventName, changed, result) {
-  const validFlag = docsOnly === 'true' ? changed === 'false'
-    : docsOnly === 'false' && (changed === 'true' || changed === 'false' && eventName === 'pull_request');
-  if (!validFlag || result !== (changed === 'true' ? 'success' : 'skipped')) {
-    throw new Error(`The mechanaria job did not complete as expected (event_name=${eventName}, docs_only=${docsOnly}, mechanaria_changed=${changed}, mechanaria=${result}).`);
+// needs is GitHub's `needs` of the check job. Every job of the route has to be there:
+// success when the route names it, skipped when it does not.
+export function checkJobs(needs, context) {
+  if (needs?.hygiene?.result !== 'success') throw new Error(`The hygiene job must succeed (got ${needs?.hygiene?.result ?? 'nothing'}).`);
+  const { jobs } = readRoute(needs.hygiene.outputs?.route ?? '', context);
+  const problems = Object.keys(needs).filter((job) => job !== 'hygiene' && !Object.hasOwn(jobs, job))
+    .map((job) => `${job} is not in the route`);
+  for (const job of jobNames) {
+    const expected = jobs[job] ? 'success' : 'skipped';
+    const result = needs[job]?.result ?? 'missing';
+    if (result !== expected) problems.push(`${job} must be ${expected} (got ${result})`);
   }
+  if (problems.length) throw new Error(`Required CI jobs did not complete as the route says: ${problems.join('; ')}.`);
 }
 
 // The browser job in .github/workflows/ci.yml uses the same count.
@@ -188,21 +154,12 @@ export function checkBrowser(inventory, ...shards) {
 
 if (import.meta.main) {
   const [command, ...args] = process.argv.slice(2);
-  if (command === 'workspace') {
-    console.log(`path=${selectWorkspace(args[0])}`);
-  } else if (command === 'jobs' && args.length === 17) {
-    const reportedState = args.pop();
-    const rustReference = args.pop();
-    const [docsOnly, rustChanged, eventName] = [args[0], args[11], args[14]];
-    const skipsRustOnPush = eventName === 'push' && docsOnly === 'false' && rustChanged === 'false';
-    // Judges the commit for itself instead of trusting the result from hygiene.
-    const versionState = readVersionState(process.cwd(), 'HEAD');
-    if (versionState !== reportedState) {
-      throw new Error(`The hygiene job reported version state "${reportedState}", but this commit is ${versionState}.`);
-    }
-    checkJobs(...args, skipsRustOnPush && confirmRustSkip(rustReference), versionState);
-  } else if (command === 'mechanaria' && args.length === 4) {
-    checkMechanaria(...args);
+  if (command === 'jobs' && args.length === 0) {
+    checkJobs(JSON.parse(process.env.NEEDS), {
+      eventName: process.env.GITHUB_EVENT_NAME,
+      // Judges the commit for itself instead of trusting the result from hygiene.
+      versionState: readVersionState(process.cwd(), 'HEAD'),
+    });
   } else if (command === 'shard-jobs') {
     checkShardJobs(JSON.parse(readFileSync(0, 'utf8')).flatMap((page) => page.jobs));
   } else if (command === 'browser' && args.length > 0) {
@@ -212,6 +169,6 @@ if (import.meta.main) {
     }
     console.log('Desktop and narrow-phone test IDs match the unsharded inventory.');
   } else {
-    throw new Error('Use check.mjs workspace DOCS_ONLY, jobs DOCS_ONLY PATH HYGIENE WORKSPACE TRUSTED_WORKSPACE BROWSER DEPLOY_CHECKS BROWSER_API RELEASE RELEASE_STUDIO_PREVIEW SITE RUST_CHANGED DEPLOY_CHANGED RELEASE_CHANGED EVENT_NAME RUST_REFERENCE VERSION_STATE, mechanaria DOCS_ONLY EVENT_NAME MECHANARIA_CHANGED MECHANARIA, shard-jobs, or browser INVENTORY and one manifest for each shard in order');
+    throw new Error('Use check.mjs jobs with NEEDS, shard-jobs, or browser INVENTORY and one manifest for each shard in order');
   }
 }

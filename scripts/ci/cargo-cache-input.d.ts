@@ -56,6 +56,8 @@ export declare function hasCustomCargoConfig(
   options?: CustomConfigOptions | undefined,
 ): boolean;
 
+export declare function crateFolders(rootDir: string): string[];
+
 export declare function hasCustomConfig(
   options?: CustomConfigOptions | undefined,
 ): boolean;

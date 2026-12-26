@@ -10,6 +10,10 @@ node scripts/chat/send.ts --user root "make 5 cherries pay 10x"
 node scripts/chat/send.ts --url http://127.0.0.1:43132 --source openrouter "hello"
 ```
 
+The `subscription` source needs the owner's
+[chat worker](../../apps/emotiona/chat-worker/README.md), which one command starts
+beside a local service.
+
 Only the root account is offered the chat. These settings are for tests and
 local previews. The service refuses to start with any of them when
 `EMOTIONA_RELEASE` is set or it listens on a public address.

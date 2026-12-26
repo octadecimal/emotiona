@@ -106,6 +106,9 @@ the same `EMOTIONA_DATA_DIR`.
 cargo run --locked --release -p emotiona-api
 ```
 
+To chat with the owner's subscription as the root account, start the service with
+the [chat worker](apps/emotiona/chat-worker/README.md) instead.
+
 Once the service is listening, start Studio in the second.
 
 ```sh

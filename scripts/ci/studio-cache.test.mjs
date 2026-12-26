@@ -289,4 +289,14 @@ test("Nx caches Studio checks, invalidates on source and fixture edits, resolves
   runConsumer("build", "fresh");
   runConsumer("format", "hit");
   runConsumer("typecheck", "hit");
+
+  // No input names the lockfile, but an update of a package in it still expires every result.
+  const lockfile = readFileSync(join(workspace, "pnpm-lock.yaml"), "utf8");
+  const updated = lockfile.replace(/^( {2}typescript@[^:]+:\r?\n {4}resolution: \{integrity: sha512-)(.)/m, (_, start, first) => start + (first === "A" ? "B" : "A"));
+  assert.notEqual(updated, lockfile);
+  write("pnpm-lock.yaml", updated);
+  for (const target of ["format", "lint", "typecheck", "test"]) {
+    run(target, "fresh");
+    runConsumer(target, "fresh");
+  }
 });
