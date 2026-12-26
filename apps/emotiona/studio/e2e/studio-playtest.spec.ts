@@ -656,6 +656,39 @@ test("enforces 390px phone ergonomics, >=44px touch targets, 52px docked Spin bu
   ).toHaveAttribute("data-dropping", "false");
 });
 
+test("keeps the page at phone width when a win line is too long to fit @phone", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await signIn(page, "playtest-phone");
+  await page
+    .getByRole("button", { name: "Start Cascade Free Spins", exact: true })
+    .click();
+  // The first spin on this seed reports a retrigger, a grid effect and a hard
+  // stop, which together are wider than the screen.
+  await withSessionSeed(page, 30, () => playtestTrigger(page).click());
+  const playtest = page.getByRole("region", {
+    name: "Emotiona Studio Interactive Playtest",
+  });
+  await playtest.getByRole("button", { name: /^Spin ·/u }).click();
+  await expect(playtest.getByText(/Spin #1 settled/u)).toBeVisible();
+  await expect(playtest.locator(".pt-outcome-chips")).toContainText(
+    "hard stop at 10×",
+  );
+  // A wider page also widens the layout viewport, which moves every control.
+  expect(
+    await page.evaluate(() => [
+      window.innerWidth,
+      document.documentElement.scrollWidth,
+    ]),
+  ).toEqual([320, 320]);
+
+  await playtest.getByRole("button", { name: "Inspect events" }).click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await closePhonePanelSheet(page);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
 test("keeps cabinet and telemetry geometry rock-solid across idle, spinning, Free Spins, and settled states", async ({
   page,
 }, testInfo) => {

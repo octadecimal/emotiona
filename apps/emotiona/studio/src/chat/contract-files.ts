@@ -13,3 +13,6 @@ export { default as badRequestSamples } from "../../../../../libs/emotiona/contr
 export { default as messageSamples } from "../../../../../libs/emotiona/contract/chat/samples/messages.json";
 export { default as replySamples } from "../../../../../libs/emotiona/contract/chat/samples/replies.json";
 export { default as requestSamples } from "../../../../../libs/emotiona/contract/chat/samples/requests.json";
+/** Studio's built drafts, which the contract's tests play. */
+export const newGameFixtures =
+  "../../../../../libs/emotiona/contract/tests/fixtures/chat-new-games.jsonl";

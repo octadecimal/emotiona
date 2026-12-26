@@ -52,7 +52,7 @@ mod playtest;
 mod seeded_round;
 
 pub use auth::{AccountSummary, Auth, AuthError, Clock, Role};
-pub use chat::{ChatConfig, KeySecret};
+pub use chat::{ChatConfig, KeySecret, WorkerAccess};
 use site::Site;
 
 const MAX_REQUEST_BYTES: usize = 64 * 1024;
