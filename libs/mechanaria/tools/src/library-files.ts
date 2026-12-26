@@ -35,14 +35,29 @@ const toolsInputs = [
   { runtime: "node -v" },
 ];
 
+// Each library names the root file itself. A relative path in the tools package would
+// break in the tools that look for it where the package is linked.
+const compilerOf = ({ side }: Library, folder: string) => [
+  posix.relative(folder, "tsconfig.base.json"),
+  `mechanaria-tools/tsconfig/${side}.json`,
+];
+
+/**
+ * The settings of an app's browser tests. They are in `e2e`, not in `src`, where the unit
+ * tests would run them too.
+ */
+export const browserTests = {
+  folder: "e2e",
+  settings: (library: Library) => ({
+    extends: compilerOf(library, `${library.folder}/e2e`),
+    compilerOptions: { types: ["node"] },
+    include: ["."],
+  }),
+};
+
 /** The settings every library shares. The layout check fails one that differs. */
 export function sharedSettings(library: Library) {
-  // Each library names the root file itself. A relative path in the tools package would
-  // break in the tools that look for it where the package is linked.
-  const compiler = [
-    posix.relative(library.folder, "tsconfig.base.json"),
-    `mechanaria-tools/tsconfig/${library.side}.json`,
-  ];
+  const compiler = compilerOf(library, library.folder);
   return {
     "project.json": {
       $schema: posix.relative(

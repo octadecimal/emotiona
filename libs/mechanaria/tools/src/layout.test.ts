@@ -265,6 +265,31 @@ describe("the layout check fails", () => {
     }
   });
 
+  it("TypeScript settings of its own for an app's browser tests", () => {
+    const app = "apps/mechanaria/server";
+    const settings = `${app}/e2e/tsconfig.json`;
+    const shared = JSON.parse(
+      workspace.read(`${app}/tsconfig.json`).replaceAll('"../', '"../../'),
+    ) as object;
+    const problemsWith = (content: object) => {
+      workspace.write(settings, JSON.stringify(content));
+      return layoutProblems(workspace.root, projects);
+    };
+    try {
+      expect(problemsWith({ ...shared, include: ["."] })).toEqual([]);
+      expect(problemsWith({ include: ["."] })[0]).toContain(
+        `${app}: e2e/tsconfig.json is`,
+      );
+      rmSync(join(workspace.root, settings));
+      workspace.write(`${app}/e2e/page.test.ts`, "");
+      expect(layoutProblems(workspace.root, projects)[0]).toContain(
+        `${app}: e2e/tsconfig.json is missing`,
+      );
+    } finally {
+      rmSync(join(workspace.root, app, "e2e"), { recursive: true });
+    }
+  });
+
   it("a library without a version, even when its descriptor has none", () => {
     const descriptor = `${folder}/src/descriptor.json`;
     const before = workspace.read(descriptor);
