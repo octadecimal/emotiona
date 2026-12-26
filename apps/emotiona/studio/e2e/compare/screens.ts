@@ -271,25 +271,52 @@ const editorScreens: readonly Screen[] = [
     (page) => page.getByRole("table", { name: "Paytable", exact: true }),
     "Paytable",
   ),
-  ...stageScreens(
-    "Symbols",
-    gameView("Symbols"),
-    (page) => page.getByRole("group", { name: "Symbol library" }),
-    "Cherry",
-  ),
+  {
+    name: "symbols",
+    as: "member",
+    path: "/",
+    open: gameView("Symbols"),
+    shows: (page) => page.getByRole("group", { name: "Symbol library" }),
+  },
   ...stageScreens("Reels", gameView("Reels"), reelStop, "Reel"),
-  ...stageScreens(
-    "Paylines",
-    gameView("Paylines"),
-    (page) => page.getByRole("region", { name: "Payline editor" }),
-    "Line 1",
-  ),
-  ...stageScreens(
-    "Theme",
-    gameView("Theme"),
-    (page) => page.getByRole("region", { name: "Presets" }),
-    "Presets",
-  ),
+  {
+    name: "paylines",
+    as: "member",
+    path: "/",
+    open: gameView("Paylines"),
+    shows: (page) => page.getByRole("region", { name: "Payline editor" }),
+  },
+  {
+    name: "editor-paylines-set",
+    as: "member",
+    path: "/",
+    open: async (page) => {
+      await gameView("Paylines")(page);
+      if (isPhoneViewport(page)) await button(page, "Change set").click();
+    },
+    shows: (page) => page.getByRole("combobox", { name: "Load preset" }),
+  },
+  {
+    name: "theme",
+    as: "member",
+    path: "/",
+    open: gameView("Theme"),
+    shows: (page) => page.getByRole("region", { name: "Presets" }),
+  },
+  {
+    name: "editor-theme-presets",
+    as: "member",
+    path: "/",
+    widths: [390],
+    open: async (page) => {
+      await gameView("Theme")(page);
+      await page
+        .getByRole("region", { name: "Presets" })
+        .getByRole("button")
+        .click();
+    },
+    shows: inSheet("Presets"),
+  },
   ...[false, true].map((confirm): Screen => ({
     name: confirm ? "editor-delete-artwork" : "editor-asset-upload",
     as: "member",
@@ -430,7 +457,8 @@ const editorScreens: readonly Screen[] = [
               name: feature === "Free Spins" ? /Entry trigger/u : /3\+ Bells/u,
             })
             .click();
-          await openUtilityPanel(page, "Inspector");
+          const inspector = await openUtilityPanel(page, "Inspector");
+          await inspector.getByText("Custom values", { exact: true }).click();
         },
         shows: (page) =>
           utilityPanel(page, "Inspector").getByLabel("Entry threshold"),
