@@ -1,0 +1,119 @@
+import {
+  PoolSampler,
+  verifyArchive,
+  type VerifiedArchive,
+} from "@emotiona/consumer";
+import { mustPass } from "mechanaria-engine-core/contract";
+import { checkMathFacts, type MathFacts } from "mechanaria-engine-core/math";
+import {
+  checkRecordedRound,
+  eventKinds,
+  eventsInMinorUnits,
+  type RecordedRound,
+} from "mechanaria-engine-core/wire";
+
+/** A math package that a server may play with. */
+export interface MathPackage {
+  readonly facts: MathFacts;
+  /** Every round that can be picked. */
+  readonly rounds: readonly RecordedRound[];
+  /** Picks one. Each is exactly as likely as the package says. */
+  pick(bytes: (length: number) => Uint8Array): RecordedRound;
+}
+
+/**
+ * Reads a package and checks all of it. Throws, with the reason, when it is damaged, or
+ * is not one that a server may play with, or is not the one that the game pins.
+ */
+export function readMathPackage(
+  bytes: Uint8Array,
+  pinnedIdentity: string,
+): MathPackage {
+  const verified = verifyArchive(bytes);
+  if (!verified.ok) {
+    const { stage, message } = verified.error;
+    throw new Error(`The math package is damaged (${stage}): ${message}`);
+  }
+  return acceptArchive(verified.archive, pinnedIdentity);
+}
+
+/** The rules for a package that the reader has found to be whole. */
+export function acceptArchive(
+  archive: VerifiedArchive,
+  pinnedIdentity: string,
+): MathPackage {
+  const refuse = (reason: string) =>
+    new Error(`The math package cannot be used. ${reason}`);
+
+  if (archive.kind !== "run-package") {
+    throw refuse("It is an illustration, and has no seeded rounds.");
+  }
+  if (archive.packageKind !== "verified") {
+    throw refuse(`It is of the kind "${archive.packageKind}", not "verified".`);
+  }
+  if (archive.seedShortfalls.length > 0) {
+    throw refuse("It has fewer seeds than its plan asks for.");
+  }
+  if (archive.requiredEventCapabilities.length > 0) {
+    throw refuse(
+      `It requires ${archive.requiredEventCapabilities.join(", ")}, which this server does not have.`,
+    );
+  }
+  if (archive.mathHash !== pinnedIdentity) {
+    throw refuse(
+      `The game is made for the math ${pinnedIdentity}, and this is ${archive.mathHash}.`,
+    );
+  }
+  const rounds = archive.rounds.map((round, index) => {
+    const checked = checkRecordedRound(round);
+    if (checked.ok) return checked.value;
+    const [first] = checked.problems;
+    throw refuse(`Its round ${index}, at ${first?.at}: ${first?.message}`);
+  });
+
+  const { symbols, dimensions, modeIds } = archive.math;
+  const occurring = new Set(
+    rounds.flatMap(({ events }) => events.map(({ payload }) => payload.kind)),
+  );
+  const facts = mustPass(
+    "What the math package says of itself",
+    checkMathFacts({
+      identity: archive.mathHash,
+      symbols,
+      grid: { reels: dimensions.reels, rows: dimensions.rows },
+      modes: modeIds,
+      events: eventKinds.filter((kind) => occurring.has(kind)),
+    }),
+  );
+  const sampler = new PoolSampler(archive);
+  return {
+    facts,
+    rounds,
+    pick(bytes) {
+      const { poolIndex } = sampler.sampleRandom(bytes);
+      const round = rounds[poolIndex];
+      if (!round) throw new Error(`The package has no round ${poolIndex}.`);
+      return round;
+    },
+  };
+}
+
+/**
+ * Throws when a bet would leave a fraction of a minor unit for any amount of any round.
+ * Paying it would then mean rounding, and the math would no longer be right.
+ */
+export function mustPayWholeUnits(
+  { rounds }: Pick<MathPackage, "rounds">,
+  betLevels: readonly string[],
+): void {
+  for (const bet of betLevels) {
+    for (const [index, round] of rounds.entries()) {
+      const converted = eventsInMinorUnits(round, bet);
+      if (converted.ok) continue;
+      const [first] = converted.problems;
+      throw new Error(
+        `The bet level ${bet} cannot be offered. In round ${index} of the math package, at ${first?.at}: ${first?.message}`,
+      );
+    }
+  }
+}

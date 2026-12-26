@@ -1,0 +1,29 @@
+{
+  "name": "mechanaria-round-picker-backend",
+  "version": "0.1.0",
+  "title": "Round picker",
+  "about": "Picks one recorded round from the math package, as likely as the package says.",
+  "triggers": {
+    "pick": {
+      "about": "Call it only once the bet has been taken.",
+      "finishes": "picked"
+    }
+  },
+  "events": {
+    "picked": {
+      "about": "It has an outcome, which can be a failure.",
+      "with": {
+        "outcome": { "type": "text", "about": "One of done and failed." },
+        "recorded": {
+          "type": "data",
+          "about": "The recorded round, exactly as the math wrote it. Only when done.",
+          "optional": true
+        }
+      }
+    },
+    "failed": {
+      "about": "Why nothing could be picked, for a log.",
+      "with": { "reason": { "type": "text" } }
+    }
+  }
+}
