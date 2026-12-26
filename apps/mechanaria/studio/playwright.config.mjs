@@ -10,8 +10,9 @@ export default defineConfig({
   forbidOnly: Boolean(process.env.CI),
   use: { ...devices["Desktop Chrome"], baseURL: url },
   webServer: {
-    command: "vite",
-    env: { MECHANARIA_STUDIO_PORT: port },
+    // The preview can stay open while tests use a separate copy and cache.
+    command: "vite --mode e2e",
+    env: { MECHANARIA_STUDIO_PORT: port, MECHANARIA_STUDIO_FILE: "" },
     url,
   },
 });

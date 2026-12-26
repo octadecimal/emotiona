@@ -2,6 +2,8 @@
 
 The [Mechanaria instructions](../../../libs/mechanaria/AGENTS.md) apply here too. The [studio plan](../../../docs/plans/mechanaria-studio.md) holds the design.
 
+Register a view on one line in [views.ts](src/views.ts), at its position in the study. Add one CSS import in [styles.ts](src/styles.ts) and one browser test in `e2e`. The view and its optional tab label receive only the studio object.
+
 ## Opening a game
 
 Run these from the repository root. Without `--output-style=static`, Nx can hide what they print, which includes the file they opened:
@@ -25,6 +27,7 @@ So the studio opens a file only if a save of the same game would write the same 
 ## The server
 
 - `server` is part of Vite's development server and is in no build. The page may not import it.
+- All studio server modes refuse Vite's `/__open-in-editor` route.
 - It writes one file, which is fixed when it starts. Do not add a request that names a path, a host that it answers to, or a way around the checks in [endpoint.ts](server/endpoint.ts). A test must fail without each check.
 - After a change to `server` or `vite.config.mjs`, start `dev` again yourself. Vite's own restart is refused, because it would delete what the copy holds.
 - Vite gives out only the folders in `served`, in [settings.ts](server/settings.ts). When the page imports from another folder, add that folder and never the whole repository.

@@ -413,9 +413,15 @@ importers:
 
   apps/mechanaria/studio:
     dependencies:
+      '@fontsource-variable/inter':
+        specifier: 5.3.2
+        version: 5.3.2
       '@slotbench/scene':
         specifier: workspace:*
         version: link:../../../libs/shared/scene
+      '@slotbench/ui':
+        specifier: workspace:*
+        version: link:../../../libs/shared/ui
       mechanaria-button-frontend:
         specifier: workspace:*
         version: link:../../../libs/mechanaria/modules/button/frontend
@@ -446,12 +452,18 @@ importers:
       mechanaria-studio-editing:
         specifier: workspace:*
         version: link:../../../libs/mechanaria/studio/editing
+      mechanaria-studio-parts:
+        specifier: workspace:*
+        version: link:../../../libs/mechanaria/studio/parts
       mechanaria-studio-preview:
         specifier: workspace:*
         version: link:../../../libs/mechanaria/studio/preview
       mechanaria-symbols-frontend:
         specifier: workspace:*
         version: link:../../../libs/mechanaria/modules/symbols/frontend
+      mechanaria-theme:
+        specifier: workspace:*
+        version: link:../../../libs/mechanaria/theme
       mechanaria-win-highlight-frontend:
         specifier: workspace:*
         version: link:../../../libs/mechanaria/modules/win-highlight/frontend

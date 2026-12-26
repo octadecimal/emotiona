@@ -8,6 +8,7 @@
   background: var(--color-chrome);
   color: var(--color-foreground);
   font: 400 13px/20px var(--font-sans);
+  font-variant-numeric: tabular-nums;
 }
 
 .ui-editor-dock[data-mode="hidden"] {
@@ -20,7 +21,7 @@
 
 .ui-dock-header {
   display: flex;
-  gap: 6px;
+  gap: 2px;
   min-width: 0;
   padding: 0 8px;
   border-bottom: 1px solid var(--color-line);
