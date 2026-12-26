@@ -359,6 +359,20 @@ describe("a run that calls into a group", () => {
     expect(stage.lamp("idle").drawn()).toBe("off");
   });
 
+  it("leaves alone what another run started in the group and left going", async () => {
+    const stage = answering({
+      drawn: [play()],
+      "grid-revealed": [play({ wait: false })],
+    });
+    start(stage, "grid-revealed");
+    await stage.advance(1);
+    const { cancel } = start(stage, "drawn");
+    await stage.advance(1);
+    cancel();
+    await stage.advance(8);
+    expect(stage.graph.model.reader.read("shown.left")).toBe("on");
+  });
+
   it("waits for its own call, not for another one that ends with the same event", async () => {
     const stage = answering({
       drawn: [play()],
