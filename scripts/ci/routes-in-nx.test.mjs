@@ -156,9 +156,10 @@ const cases = {
   'a package only Studio uses': {
     changes: { 'pnpm-lock.yaml': updatePackage('react-joyride') }, runs: studio, checks: { workspace: 'emotiona-studio' }, rust: false,
   },
-  'a package that Studio and the shared interface library use': {
+  'React, which both studios and the shared interface library use': {
     changes: { 'pnpm-lock.yaml': updatePackage('react') },
-    runs: [...studio, 'other_projects'], checks: { workspace: 'emotiona-studio', other_projects: 'shared-ui' }, rust: false,
+    runs: ['mechanaria', ...studio, 'other_projects'],
+    checks: { mechanaria: 'mechanaria-studio', workspace: 'emotiona-studio', other_projects: 'shared-ui' }, rust: false,
   },
   'the shared interface library': {
     changes: { 'libs/shared/ui/src/button/button.tsx': edit }, runs: ['other_projects'], checks: { other_projects: 'shared-ui' },
