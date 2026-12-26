@@ -119,6 +119,50 @@ it("makes a game of one library, where what a person chose wins", () => {
   expect(gameOf(readout, world(), scenes, chosen).choices).toEqual(chosen);
 });
 
+it("gives each sound reference the template sound of its module", () => {
+  const ringing = defineModule(
+    {
+      name: "test-bell-frontend",
+      version,
+      title: "Bell",
+      about,
+      references: {
+        ring: { kind: "sound", title: "Ring" },
+        hum: { kind: "sound", title: "Hum" },
+      },
+      template: {
+        sounds: {
+          ring: { title: "Ring", kind: "effect", file: "sounds/bell-ring.wav" },
+        },
+      },
+    },
+    () => {
+      throw new Error("Nothing runs here.");
+    },
+  );
+  const inner = group("test-inner-frontend", {
+    children: { bell: { library: "test-bell-frontend", version } },
+  });
+  const outer = group("test-outer-frontend", {
+    children: { deep: { library: "test-inner-frontend", version } },
+  });
+  const all = { ...world(inner, outer), libraries: [ringing, inner, outer] };
+  const nothing = { settings: {}, references: {} };
+  const { game, choices } = gameOf(outer, all, scenes, nothing);
+  expect(game.sounds).toEqual({
+    "bell-ring": {
+      title: "Ring",
+      kind: "effect",
+      loops: false,
+      volume: 1,
+      placeholder: true,
+    },
+  });
+  expect(choices.references).toEqual({
+    "deep.bell.ring": { sound: "bell-ring" },
+  });
+});
+
 it("leaves a group that links to itself to the check of the graph", () => {
   const circle = group("test-circle-frontend", {
     children: { again: { library: "test-circle-frontend", version } },

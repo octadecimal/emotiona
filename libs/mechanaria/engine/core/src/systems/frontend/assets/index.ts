@@ -54,7 +54,7 @@ export const assets: SystemContract<Assets> = {
     name: "assets",
     about: "Loads what the scenes and the sound bank need.",
     events: {
-      loaded: { about: "Every file is here." },
+      loaded: { about: "Every file is here, or a sound of it failed." },
       failed: {
         about: "A file could not be loaded.",
         with: { file: { type: "text" } },

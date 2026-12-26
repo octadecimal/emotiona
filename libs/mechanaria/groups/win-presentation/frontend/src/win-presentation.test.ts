@@ -1,0 +1,400 @@
+import { readFileSync } from "node:fs";
+import { mustPass } from "mechanaria-engine-core/contract";
+import {
+  checkGame,
+  libraryGroupProblems,
+  type World,
+} from "mechanaria-engine-core/document";
+import { engineFields } from "mechanaria-engine-core/engine";
+import { gameCheck } from "mechanaria-engine-core/game-check";
+import { buildGraph } from "mechanaria-engine-core/graph";
+import { checkMathFacts } from "mechanaria-engine-core/math";
+import { createStandInClock } from "mechanaria-engine-core/systems/clock";
+import { createStandInAudio } from "mechanaria-engine-core/systems/frontend/audio";
+import { createStandInStage } from "mechanaria-engine-core/systems/frontend/stage";
+import { createEngine } from "mechanaria-engine-core/walk";
+import {
+  checkRecordedRound,
+  type RecordedRound,
+} from "mechanaria-engine-core/wire";
+import { counter } from "mechanaria-counter-frontend";
+import { winHighlight } from "mechanaria-win-highlight-frontend";
+import { describe, expect, it } from "vitest";
+import json from "./group.json" with { type: "json" };
+import { winPresentation } from "./index.ts";
+
+const sample = (path: string): unknown =>
+  JSON.parse(
+    readFileSync(
+      new URL(
+        `../../../../engine/core/schemas/samples/valid/${path}.json`,
+        import.meta.url,
+      ),
+      "utf8",
+    ),
+  );
+const round = (name: string) =>
+  mustPass(name, checkRecordedRound(sample(`wire/recorded-round/${name}`)));
+const rounds = {
+  win: round("win"),
+  loss: round("loss"),
+  capped: round("capped"),
+};
+
+const libraries = [winPresentation, winHighlight, counter];
+const bank = {
+  "line-win": { title: "Line win", kind: "effect" },
+  "count-up-tick": { title: "Tick", kind: "effect", loops: true },
+};
+const math = mustPass(
+  "The math facts",
+  checkMathFacts(sample("wire/math-facts/pocket-lines")),
+);
+const table = "table";
+const at = (element: string) => ({ scene: table, element });
+const ways = ["round-started", "drawn", "grid-revealed", "round-completed"];
+const game = mustPass(
+  "The game",
+  checkGame({
+    schemaVersion: 1,
+    title: "Wins",
+    math: { identity: math.identity },
+    scenes: { [table]: { revision: "1" } },
+    stage: [table],
+    sounds: bank,
+    frontend: {
+      children: {
+        wins: {
+          library: winPresentation.group.name,
+          version: winPresentation.group.version,
+          settings: { timeForEachWin: 60, "counter.countUpTime": 80 },
+          references: {
+            "highlight.root": at("reel-area"),
+            "highlight.cells": at("outlines"),
+            "highlight.sound": { sound: "line-win" },
+            "counter.root": at("readout"),
+            "counter.tick": { sound: "count-up-tick" },
+          },
+        },
+      },
+      orchestrations: Object.fromEntries(
+        ways.map((kind) => [
+          kind.replaceAll(/-(.)/g, (_, letter: string) => letter.toUpperCase()),
+          { title: kind, on: { round: kind }, nothing: true },
+        ]),
+      ),
+    },
+    backend: {},
+  }),
+);
+const named = (id: string, name = id, children: object[] = []) => ({
+  id,
+  name,
+  children,
+});
+const scenes = {
+  [table]: {
+    grid: { columns: 5, rows: 3 },
+    elements: [
+      named("outlines"),
+      named("reel-area", "reel-area", [named("cells")]),
+      named("readout", "readout", [named("amount", "value")]),
+    ] as never[],
+  },
+};
+
+const box = { x: 0, y: 0, width: 500, height: 300 };
+
+/** The game over stand-ins, from a session with a balance of 5000. */
+function open() {
+  const clock = createStandInClock();
+  const stage = createStandInStage(clock.system, {
+    [table]: {
+      elements: {
+        outlines: box,
+        "reel-area": box,
+        cells: box,
+        readout: box,
+        amount: box,
+      },
+      reels: { element: "reel-area", opening: box, columns: 5, rows: 3 },
+    },
+  });
+  const audio = createStandInAudio(clock.system, game.sounds);
+  const reported: unknown[] = [];
+  const report = (failure: unknown) => reported.push(failure);
+  const graph = mustPass(
+    "The graph",
+    buildGraph({
+      game,
+      side: "frontend",
+      libraries,
+      systems: [clock, stage, audio],
+      engineFields,
+      scenes,
+      report,
+    }),
+  );
+  const engine = createEngine({ graph, clock: clock.system, report });
+  engine.start({
+    balance: "5000",
+    currency: "USD",
+    language: "en",
+    rules: {
+      betLevels: ["200"],
+      minimumSpinMs: 0,
+      autoplay: false,
+      turbo: false,
+    },
+  });
+  const attached = (element: string) =>
+    stage.attached(stage.system.element(at(element)))[0];
+  const read = (field: string) => graph.model.reader.read(field);
+
+  const screen = () => {
+    const amount = attached("amount");
+    const outlines = attached("outlines");
+    return {
+      amount: amount && "text" in amount ? amount.text : "missing",
+      // The column and the row of each outline.
+      marked:
+        outlines && "shapes" in outlines
+          ? outlines.shapes
+              .map((shape) =>
+                "x" in shape
+                  ? `${Math.floor((shape.x + 250) / 100)},${Math.floor((shape.y + 150) / 100)}`
+                  : "",
+              )
+              .join(" ")
+          : "missing",
+      playing: audio.playing().join(" "),
+    };
+  };
+  /** Everything that a player has seen or heard, each once until it changes. */
+  const seen = {
+    amount: [screen().amount],
+    marked: [screen().marked],
+    playing: [screen().playing],
+  };
+  const look = () => {
+    for (const [what, now] of Object.entries(screen())) {
+      const list = seen[what as keyof typeof seen];
+      if (list.at(-1) !== now) list.push(now);
+    }
+  };
+  /** Lets this many milliseconds pass, or as many as it takes to be idle. */
+  const pass = async (ms = 5000) => {
+    for (let passed = 0; passed < ms; passed += 4) {
+      await new Promise((resolve) => setImmediate(resolve));
+      look();
+      if (ms === 5000 && read("lifecycle") === "idle") return passed;
+      clock.advance(4);
+    }
+    return ms;
+  };
+  return {
+    engine,
+    clock,
+    graph,
+    reported,
+    seen,
+    screen,
+    pass,
+    read,
+    started: audio.started,
+    present: (recorded: RecordedRound) =>
+      engine.present({
+        outcome: "settled",
+        requestId: "request-1",
+        bet: "200",
+        balance: "5000",
+        round: recorded,
+      }),
+  };
+}
+
+const nothing = { amount: "", marked: "", playing: "" };
+
+it("is described as its sample says, and has nothing wrong", () => {
+  expect(json).toEqual(sample("frontend/groups/win-presentation"));
+  const world: World = {
+    libraries,
+    systems: [],
+    engineFields,
+  };
+  expect(libraryGroupProblems(winPresentation.group, world)).toEqual([]);
+});
+
+it("passes the game check, with only the two looks that code draws", () => {
+  const { errors, warnings } = gameCheck({
+    game,
+    side: "frontend",
+    world: { libraries, systems: [], engineFields },
+    math,
+    scenes,
+  });
+  expect(errors).toEqual([]);
+  expect(warnings.map(({ rule }) => rule)).toEqual([54, 54]);
+});
+
+describe("a round", () => {
+  it("marks two wins on two lines in turn, and counts up to each total", async () => {
+    const { present, pass, seen, screen, read, started, reported, clock } =
+      open();
+    present(rounds.win);
+    await pass();
+    // The third win is recorded with a lower award, and does not count.
+    expect(seen.marked).toEqual(["", "0,0 1,0 2,0 3,0", "0,1 1,1 2,1", ""]);
+    expect(seen.amount[0]).toBe("");
+    const amounts = seen.amount.slice(1).map((text) => Number(text.slice(1)));
+    expect(amounts).toEqual([...amounts].sort((a, b) => a - b));
+    expect(amounts).toContain(4);
+    expect(amounts.at(-1)).toBe(6);
+    expect(started()).toEqual([
+      "line-win",
+      "line-win",
+      "count-up-tick",
+      "count-up-tick",
+    ]);
+    expect(read("shown.win")).toBe(read("settled.win"));
+    expect(read("settled.win")).toBe("600");
+    clock.advance(1000);
+    expect(screen()).toEqual({ ...nothing, amount: "$6.00" });
+    expect(clock.waiting()).toBe(0);
+    expect(reported).toEqual([]);
+  });
+
+  it("marks one win and counts to it", async () => {
+    const { present, pass, seen, read } = open();
+    const [started, evaluated, award, , completed] = [0, 8, 9, 10, 11].map(
+      (event) => rounds.win.events[event],
+    );
+    if (!started || !evaluated || !award || !completed) throw new Error("win");
+    if (evaluated.payload.kind !== "win-rules-evaluated") throw new Error();
+    const total = award.runningTotal;
+    present({
+      ...rounds.win,
+      total,
+      events: [
+        started,
+        {
+          ...evaluated,
+          payload: {
+            ...evaluated.payload,
+            candidates: evaluated.payload.candidates.slice(0, 1),
+          },
+        },
+        award,
+        { ...completed, runningTotal: total },
+      ],
+    });
+    await pass();
+    expect(seen.marked).toEqual(["", "0,0 1,0 2,0 3,0", ""]);
+    expect(seen.amount.at(-1)).toBe("$4.00");
+    expect(read("shown.win")).toBe("400");
+  });
+
+  it("shows nothing and makes no sound for a loss, also after a win", async () => {
+    const { present, pass, seen, screen, clock } = open();
+    present(rounds.loss);
+    await pass();
+    expect(seen).toEqual({ amount: [""], marked: [""], playing: [""] });
+    present(rounds.win);
+    await pass();
+    clock.advance(1000);
+    present(rounds.loss);
+    await pass();
+    expect(screen()).toEqual(nothing);
+  });
+
+  it("counts to what was paid when the cap paid less than the wins", async () => {
+    const { present, pass, seen, read, reported } = open();
+    present(rounds.capped);
+    await pass();
+    expect(read("shown.win")).toBe(read("settled.win"));
+    const paid = Number(read("settled.win")) / 100;
+    expect(Number(seen.amount.at(-1)?.slice(1))).toBe(paid);
+    expect(Math.max(...seen.amount.map((text) => Number(text.slice(1))))).toBe(
+      paid,
+    );
+    expect(reported).toEqual([]);
+  });
+
+  it("takes the last win away when the group is told to clear", async () => {
+    const { present, pass, graph, screen, clock } = open();
+    present(rounds.win);
+    await pass();
+    expect(screen().amount).toBe("$6.00");
+    await graph.scope.targets["wins"]?.running.call("clear");
+    expect(screen()).toEqual(nothing);
+    expect(clock.waiting()).toBe(0);
+  });
+
+  it("goes on with the next win when it is told to clear in the middle", async () => {
+    const { present, pass, graph, screen } = open();
+    present(rounds.win);
+    await pass(20);
+    expect(screen().marked).toBe("0,0 1,0 2,0 3,0");
+    await graph.scope.targets["wins"]?.running.call("clear");
+    await pass(4);
+    expect(screen().marked).toBe("0,1 1,1 2,1");
+    await pass();
+    expect(screen()).toMatchObject({ amount: "$6.00", marked: "" });
+  });
+});
+
+describe("the end of a round comes at once", () => {
+  it.each(["win", "loss"] as const)(
+    "with a skip at any moment of the %s",
+    async (name) => {
+      const whole = open();
+      whole.present(rounds[name]);
+      const length = await whole.pass();
+      whole.clock.advance(1000);
+      const end = whole.screen();
+
+      for (let moment = 0; moment <= length; moment += 4) {
+        const { present, pass, engine, screen, clock, read, reported } = open();
+        present(rounds[name]);
+        await pass(moment);
+        engine.skip();
+        // What rang on after a round that was over is not cut.
+        if (moment < length) expect(screen()).toEqual(end);
+        expect(read("shown.win")).toBe(read("settled.win"));
+        await pass(400);
+        clock.advance(1000);
+        expect(screen()).toEqual(end);
+        expect(clock.waiting()).toBe(0);
+        expect(reported).toEqual([]);
+      }
+    },
+  );
+
+  it.each(["win", "loss"] as const)(
+    "with a jump to each step of the %s, and a walk from there",
+    async (name) => {
+      const recorded = rounds[name];
+      for (let step = 0; step <= recorded.events.length; step += 1) {
+        const { present, pass, engine, screen, clock, read, reported } = open();
+        present(recorded);
+        await pass(50);
+        engine.jumpTo(step);
+        const total = Number(read("shown.win")) / 100;
+        const there = {
+          ...nothing,
+          amount: total === 0 ? "" : `$${total.toFixed(2)}`,
+        };
+        expect(screen()).toEqual(there);
+        await pass(200);
+        expect(screen()).toEqual(there);
+        expect(clock.waiting()).toBe(0);
+        engine.walkOn();
+        await pass();
+        clock.advance(1000);
+        const won = Number(read("settled.win")) / 100;
+        expect(screen().amount).toBe(won === 0 ? "" : `$${won.toFixed(2)}`);
+        expect(reported).toEqual([]);
+      }
+    },
+  );
+});

@@ -9,9 +9,12 @@
   },
   "prettier": "mechanaria-tools/prettier.json",
   "dependencies": {
+    "mechanaria-counter-frontend": "workspace:*",
     "mechanaria-engine-core": "workspace:*",
     "mechanaria-engine-frontend": "workspace:*",
-    "mechanaria-pocket-lines": "workspace:*"
+    "mechanaria-pocket-lines": "workspace:*",
+    "mechanaria-win-highlight-frontend": "workspace:*",
+    "mechanaria-win-presentation-frontend": "workspace:*"
   },
   "devDependencies": {
     "@playwright/test": "1.66.0",

@@ -41,7 +41,8 @@ test("a person moves and hides an element, and a snap returns it to rest", async
 test("every trigger of every system has a button, and a mistake is logged", async ({
   page,
 }) => {
-  await ready(page, "/workbench.html");
+  // Without a library, only the systems are left.
+  await ready(page, "/workbench.html?only=none");
   const stage = page.getByRole("article", { name: "stage" });
   await expect(stage.getByRole("button")).toHaveText([
     "bringOn",
@@ -53,7 +54,7 @@ test("every trigger of every system has a button, and a mistake is logged", asyn
     "hide",
     "Snap",
   ]);
-  await expect(page.getByRole("article")).toHaveCount(3);
+  await expect(page.getByRole("article")).toHaveCount(4);
   await stage.getByRole("button", { name: "bringOn" }).click();
   await expect(page.getByRole("log")).toContainText(
     'bringOn failed: The scene "pocket-table" is already on stage.',
@@ -181,7 +182,7 @@ test("a group runs with its own triggers, on an element for each module", async 
 }) => {
   await ready(page, libraries);
   await cardOf(page, "Both").getByRole("link", { name: "alone" }).click();
-  await expect(page.getByRole("article")).toHaveCount(4);
+  await expect(page.getByRole("article")).toHaveCount(5);
   const both = cardOf(page, "Both");
   const form = both.getByRole("form", { name: "Start again" });
   const rootOf = (name: string) =>

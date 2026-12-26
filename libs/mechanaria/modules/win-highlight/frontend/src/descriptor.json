@@ -1,0 +1,65 @@
+{
+  "name": "mechanaria-win-highlight-frontend",
+  "version": "0.1.0",
+  "title": "Win highlight",
+  "about": "Marks the cells of a win for a time.",
+  "settings": {
+    "time": {
+      "type": "number",
+      "title": "Time for each win",
+      "default": 600,
+      "unit": "ms",
+      "min": 0
+    }
+  },
+  "triggers": {
+    "mark": {
+      "about": "Marks these cells and no others. The mark is gone when it finishes.",
+      "with": {
+        "positions": {
+          "type": "data",
+          "about": "A reel and a row for each cell, both from 0."
+        }
+      },
+      "finishes": "marked"
+    },
+    "clear": {
+      "about": "Ends a mark before its time.",
+      "finishes": "cleared"
+    }
+  },
+  "events": {
+    "marked": {},
+    "cleared": {}
+  },
+  "references": {
+    "root": {
+      "kind": "element",
+      "title": "Reel area"
+    },
+    "cells": {
+      "kind": "element",
+      "title": "Cells",
+      "part": "cells"
+    },
+    "sound": {
+      "kind": "sound",
+      "title": "A win is marked"
+    }
+  },
+  "template": {
+    "sounds": {
+      "sound": {
+        "title": "Line win",
+        "kind": "effect",
+        "file": "sounds/line-win.wav"
+      }
+    }
+  },
+  "drawnByCode": [
+    {
+      "what": "The outline around the cells",
+      "until": "Scenaria has symbol art."
+    }
+  ]
+}

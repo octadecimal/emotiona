@@ -87,6 +87,9 @@ export function libraryCard(library: Library, options: LibraryCardOptions) {
         report: (failure) => note(title, `failed: ${messageOf(failure)}`),
       }),
     );
+    // No session starts here, and without one no amount can be written.
+    graph.model.write("session.currency", "USD");
+    graph.model.write("session.language", "en");
     content.push(...graphControls(title, graph, options));
   } catch (error) {
     problem(error);

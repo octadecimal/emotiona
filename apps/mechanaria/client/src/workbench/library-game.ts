@@ -16,6 +16,7 @@ import {
   type Game,
   type World,
 } from "mechanaria-engine-core/document";
+import { bankOf, defaultSounds } from "./sounds.ts";
 import type { Scene, SceneElement } from "mechanaria-engine-frontend/scene";
 
 export type Scenes = Readonly<
@@ -54,6 +55,7 @@ export function gameOf(
     ...chosen,
     references: {
       ...defaultRoots(face?.references ?? {}, scenes),
+      ...(face ? defaultSounds(link, world) : {}),
       ...chosen.references,
     },
   };
@@ -68,6 +70,7 @@ export function gameOf(
         Object.entries(scenes).map(([id, { revision }]) => [id, { revision }]),
       ),
       stage: [],
+      sounds: bankOf(world.libraries),
       frontend: { children: { [child]: { ...link, ...choices } } },
       backend: {},
     }),

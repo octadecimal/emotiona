@@ -1,0 +1,46 @@
+{
+  "$schema": "../../../../../node_modules/nx/schemas/project-schema.json",
+  "name": "mechanaria-win-presentation-frontend",
+  "tags": ["product:mechanaria", "type:group", "side:frontend"],
+  "namedInputs": {
+    "library": ["{projectRoot}/**/*"]
+  },
+  "targets": {
+    "format": {
+      "command": "prettier --check .",
+      "cache": true,
+      "inputs": ["library", "^library"],
+      "outputs": [],
+      "options": {
+        "cwd": "{projectRoot}"
+      }
+    },
+    "lint": {
+      "command": "eslint .",
+      "cache": true,
+      "inputs": ["library", "^library"],
+      "outputs": [],
+      "options": {
+        "cwd": "{projectRoot}"
+      }
+    },
+    "typecheck": {
+      "command": "tsc && tsc --project tsconfig.src.json",
+      "cache": true,
+      "inputs": ["library", "^library"],
+      "outputs": [],
+      "options": {
+        "cwd": "{projectRoot}"
+      }
+    },
+    "test": {
+      "command": "vitest run",
+      "cache": true,
+      "inputs": ["library", "^library"],
+      "outputs": [],
+      "options": {
+        "cwd": "{projectRoot}"
+      }
+    }
+  }
+}
