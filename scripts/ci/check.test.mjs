@@ -437,23 +437,40 @@ test('Scenaria browser manifests account for every named test once with a passin
 
 test('Scenaria assigns every inventory entry once, even when it has no measured time', () => {
   const newTests = Array.from({ length: 12 }, (_, index) => ({
-    file: 'tests/browser/new.spec.ts', id: `new-${index}`, title: `new test ${index}`, selector: `new test ${index}`,
+    file: 'tests/browser/new.spec.ts', id: `new-${index}`, title: `new test ${index}`, titleParts: [`new test ${index}`],
   }));
   const title = 'Play all runs every tour in the list, stops for a person, resumes and ends';
-  const playlist = { file: 'tests/browser/tours-arrange.spec.ts', id: 'playlist', title, selector: title };
+  const playlist = { file: 'tests/browser/tours-arrange.spec.ts', id: 'playlist', title, titleParts: [title] };
   const inventory = [...newTests, playlist];
   const parts = browserParts(inventory);
   assert.deepEqual(parts, browserParts([...inventory].reverse()));
-  const selectors = (entries) => entries.map(({ file, selector }) => `${file.replace('tests/browser/', '')} › ${selector}`).sort();
+  const selectors = (entries) => entries.map(({ file, titleParts }) =>
+    `${file.replace('tests/browser/', '')} › ${titleParts.join(' › ')}`).sort();
   assert.deepEqual(parts[0], selectors([playlist]));
   assert.deepEqual(parts.flat().sort(), selectors(inventory));
-  const renamed = { ...playlist, id: 'renamed', title: 'new title', selector: 'new title' };
+  const renamed = { ...playlist, id: 'renamed', title: 'new title', titleParts: ['new title'] };
   assert.deepEqual(browserParts([...newTests, renamed]).flat().sort(),
     selectors([...newTests, renamed]));
   assert.throws(() => browserParts([...inventory, playlist]), /duplicate/);
-  const nested = { ...playlist, id: 'prefix', title: `${title} > child`, selector: `${title} › child` };
-  assert.deepEqual(browserParts([...inventory, nested]).flat().sort(),
-    [...selectors(newTests), 'tours-arrange.spec.ts'].sort());
+  for (const titleParts of [[title, 'child'], [title], ['a > b'], ['a › b'], ['a\nb'], ['a\rb']]) {
+    const ambiguous = { ...playlist, id: 'ambiguous', title: titleParts.join(' > '), titleParts };
+    assert.deepEqual(browserParts([...inventory, ambiguous]).flat().sort(),
+      [...selectors(newTests), 'tours-arrange.spec.ts'].sort());
+  }
+  assert.throws(() => browserParts(newTests.map((entry) => ({ ...entry, titleParts: ['same selector'] }))),
+    /selection cannot fill the shards/, 'a collapsed file must not leave empty shards');
+});
+
+test('Scenaria uses only positive finite timing measurements', () => {
+  const inventory = ['a', 'b', 'c'].map((title) => ({
+    file: 'tests/browser/new.spec.ts', id: title, title, titleParts: [title],
+  }));
+  for (const invalid of [NaN, Infinity, -1, 0, '100', null]) {
+    const parts = browserParts(inventory, 3, {
+      'new.spec.ts': { seconds: invalid, slowerTests: { a: invalid, c: 25 } },
+    });
+    assert.deepEqual(parts, [['new.spec.ts › c'], ['new.spec.ts › a'], ['new.spec.ts › b']]);
+  }
 });
 
 test('individual part jobs must have a successful latest result, including after a partial rerun', () => {
