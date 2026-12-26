@@ -32,14 +32,18 @@ git(workspace, 'add', '-A');
 git(workspace, 'commit', '-qm', 'base');
 const base = git(workspace, 'rev-parse', 'HEAD');
 
-let projects;
+const useModules = (cwd) => symlinkSync(join(root, 'node_modules'), join(cwd, 'node_modules'), 'junction');
+useModules(workspace);
+// What Nx saves here lets it read only the changed files of each copy.
+const projects = await nxIn(workspace).projects();
 let copies = 0;
 // Decides the route for one change, in a checkout of its own.
 // changes maps a path to its new content, or to a function of the old content.
 async function routeFor({ changes, event = 'pull_request', reshapes = false, unknownBase = false }) {
   const cwd = join(scratch, `case-${++copies}`);
   git(workspace, 'worktree', 'add', '-q', '--detach', cwd, base);
-  symlinkSync(join(root, 'node_modules'), join(cwd, 'node_modules'), 'junction');
+  useModules(cwd);
+  cpSync(join(workspace, '.nx'), join(cwd, '.nx'), { recursive: true });
   for (const [path, change] of Object.entries(changes)) {
     const file = join(cwd, path);
     const old = existsSync(file) ? readFileSync(file, 'utf8') : undefined;
@@ -57,7 +61,7 @@ async function routeFor({ changes, event = 'pull_request', reshapes = false, unk
 
   const nx = nxIn(cwd);
   // Only a change to the projects themselves needs a new list of them.
-  const list = reshapes ? nx.projects : () => (projects ??= nx.projects());
+  const list = reshapes ? nx.projects : async () => projects;
   const decision = await decideRoute(cwd, {
     GITHUB_EVENT_NAME: event, GITHUB_SHA: sha, PR_HEAD_SHA: head, BASE_SHA: unknownBase ? 'f'.repeat(40) : base,
   }, { ...nx, projects: list });

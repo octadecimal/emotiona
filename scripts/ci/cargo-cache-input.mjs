@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { lstatSync, readdirSync, statSync } from "node:fs";
+import { lstatSync, readdirSync } from "node:fs";
 import { homedir, machine, release } from "node:os";
 import { dirname, join, resolve, win32 } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -81,16 +81,13 @@ export function hasCustomCargoConfig({
 // The crates in apps/<product> and libs/<product>, and the folders between them and the root.
 // rustfmt and Clippy read their settings there too, and Nx loads a project's dotenv files.
 export function crateFolders(rootDir) {
+  const inside = (folder) => (exists(folder) ? readdirSync(folder, { withFileTypes: true }) : [])
+    .filter((entry) => entry.isDirectory()).map((entry) => join(folder, entry.name));
+  const crates = ["apps", "libs"].flatMap((area) => inside(join(rootDir, area)))
+    .flatMap((product) => [product, ...inside(product)]).filter((folder) => exists(join(folder, "Cargo.toml")));
   const folders = new Set();
-  for (const area of ["apps", "libs"].filter((name) => exists(join(rootDir, name)))) {
-    for (const path of readdirSync(join(rootDir, area))) {
-      const product = join(rootDir, area, path);
-      if (!statSync(product).isDirectory()) continue;
-      for (const crate of [product, ...readdirSync(product).map((name) => join(product, name))]) {
-        if (!exists(join(crate, "Cargo.toml"))) continue;
-        for (let folder = crate; folder !== rootDir; folder = dirname(folder)) folders.add(folder);
-      }
-    }
+  for (const crate of crates) {
+    for (let folder = crate; folder !== rootDir; folder = dirname(folder)) folders.add(folder);
   }
   return [...folders];
 }
