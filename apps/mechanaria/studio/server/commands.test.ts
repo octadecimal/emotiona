@@ -167,6 +167,28 @@ it("serves what the page needs, and no other file of the repository", async () =
   }
 });
 
+it.each([
+  ["edit", "EDIT", 5296],
+  ["try-save", "TRY", 5297],
+] as const)(
+  "refuses the Vite editor route in %s",
+  async (mode, setting, port) => {
+    vi.stubEnv(`MECHANARIA_STUDIO_${setting}_PORT`, String(port));
+    const server = await createServer({
+      root,
+      mode,
+      logLevel: "silent",
+      optimizeDeps: { noDiscovery: true },
+      server: { watch: null },
+    });
+    onTestFinished(() => server.close());
+    await server.listen();
+    for (const path of ["/__open-in-editor", "/__OPEN-IN-EDITOR/extra?probe"]) {
+      expect((await ask(port, { path })).status, path).toBe(404);
+    }
+  },
+);
+
 it("opens the file itself with edit, and says not to share it", async () => {
   const printed = await printedBy("edit");
   expect(printed).toContain(`Opened the game's own file: ${sample}`);
