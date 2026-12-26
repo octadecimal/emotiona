@@ -82,7 +82,10 @@ async function openStage(
   { canvas, clock, assets, scenes, onStage, afterDraw }: StageOptions,
   taken: (() => void)[],
 ): Promise<Omit<PageStage, "stop">> {
-  const { textures, close } = await loadTextures(Object.values(scenes), assets);
+  const { textures, reelMasks, close } = await loadTextures(
+    Object.values(scenes),
+    assets,
+  );
   taken.push(close);
   if (used.has(canvas)) {
     throw new Error(
@@ -122,7 +125,10 @@ async function openStage(
   const built = new Map(
     Object.entries(scenes).map(([id, scene]) => [
       id,
-      { size: scene.size, ...buildScene(scene, textures, changed) },
+      {
+        size: scene.size,
+        ...buildScene(scene, textures, changed, reelMasks.get(scene)),
+      },
     ]),
   );
   const element = elementFinder(

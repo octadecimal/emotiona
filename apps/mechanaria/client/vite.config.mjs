@@ -1,11 +1,14 @@
 import process from "node:process";
-import { defineConfig } from "vite";
+import { defaultClientConditions, defineConfig } from "vite";
 
 const serverPort = process.env.MECHANARIA_SERVER_PORT ?? 8180;
 
 export default defineConfig({
   // Relative, so that the pages also work behind another address.
   base: "./",
+  resolve: {
+    conditions: ["@slotbench/source", ...defaultClientConditions],
+  },
   // The game's images, by the paths in its asset manifest.
   publicDir: "../../../libs/mechanaria/games/pocket-lines/assets",
   build: {

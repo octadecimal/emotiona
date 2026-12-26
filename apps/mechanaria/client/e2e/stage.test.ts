@@ -193,6 +193,91 @@ test("a reel moves behind the frame, inside the opening only", async ({
   expect(outline).toEqual([255, 0, 255]);
 });
 
+test("a reel mask shows reels outside the opening and hides them inside opaque cutouts", async ({
+  page,
+}) => {
+  await page.evaluate(async () => {
+    const { system, running } = window.stage;
+    await running.call("bringOn", { scene: "masked" });
+    const cells = system.element({ scene: "masked", element: "reel-cells" });
+    const { x } = cells.grid.opening;
+    // Covers above the opening (mask band y=90..130), through the cutout (y=200..280), and below.
+    cells
+      .reel(0)
+      .attachDrawing()
+      .draw([
+        {
+          shape: "rectangle",
+          x,
+          y: cells.grid.opening.y - 70,
+          width: 160,
+          height: 600,
+          fill: "#00ff00",
+        },
+      ]);
+  });
+  const green = [0, 255, 0];
+  const [aboveShown, aboveClipped, insideShown, insideHidden, belowClipped] =
+    await colorsAt(page, [
+      [480, 110],
+      [480, 75],
+      [420, 240],
+      [480, 240],
+      [480, 635],
+    ]);
+  expect(aboveShown).toEqual(green);
+  expect(aboveClipped).not.toEqual(green);
+  expect(insideShown).toEqual(green);
+  expect(insideHidden).not.toEqual(green);
+  expect(belowClipped).not.toEqual(green);
+
+  // Moving a masked reel area that started outside the scene bounds (x = -500, putting
+  // reel 0's left 100 pixels at x < 0) back into view must keep the whole mask intact.
+  await page.evaluate(async () => {
+    const { system, running } = window.stage;
+    await running.call("bringOn", { scene: "shiftedMasked" });
+    system
+      .element({ scene: "shiftedMasked", element: "reel-area" })
+      .move(500, 0);
+    const cells = system.element({
+      scene: "shiftedMasked",
+      element: "reel-cells",
+    });
+    const { x } = cells.grid.opening;
+    cells
+      .reel(0)
+      .attachDrawing()
+      .draw([
+        {
+          shape: "rectangle",
+          x,
+          y: cells.grid.opening.y - 70,
+          width: 160,
+          height: 600,
+          fill: "#00ff00",
+        },
+      ]);
+  });
+  const [
+    shiftedAboveShown,
+    shiftedAboveClipped,
+    shiftedInsideShown,
+    shiftedInsideHidden,
+    shiftedBelowClipped,
+  ] = await colorsAt(page, [
+    [420, 110],
+    [420, 75],
+    [420, 240],
+    [480, 240],
+    [480, 635],
+  ]);
+  expect(shiftedAboveShown).toEqual(green);
+  expect(shiftedAboveClipped).not.toEqual(green);
+  expect(shiftedInsideShown).toEqual(green);
+  expect(shiftedInsideHidden).not.toEqual(green);
+  expect(shiftedBelowClipped).not.toEqual(green);
+});
+
 test("the stage finds what is under the pointer, at any window size", async ({
   page,
 }) => {

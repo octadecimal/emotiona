@@ -28,7 +28,8 @@ No function runs operations, mutates artwork or consumes retries.
 
 ## Synthetic calibration
 
-Run `node --test tests/assessment.test.ts`. The plate must be fully
+In `apps/scenaria`, run `npm run build:scene` and
+`node --test tests/assessment.test.ts`. The plate must be fully
 opaque. Frame checks skip pixels straddling the
 outer rim after resampling. On a scaled axis, partial alpha within three
 source or output pixels of the rim (whichever spans more of the image)

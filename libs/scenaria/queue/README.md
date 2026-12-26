@@ -1,7 +1,8 @@
 # Durable worker queue
 
 Import the repository from [index.ts](index.ts) and the worker loop from
-[runner.ts](../../../apps/scenaria/worker/runner.ts). Exercise them with
+[runner.ts](../../../apps/scenaria/worker/runner.ts). Exercise them in
+`apps/scenaria` with `npm run build:scene` and
 `node --test tests/queue.test.ts tests/queue-contention.test.ts` on Node
 24.10 or newer. The tests use
 temporary SQLite files, independent processes and synthetic images.
