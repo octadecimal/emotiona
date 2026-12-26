@@ -513,6 +513,25 @@ first counted run. Sizes are shares of the picture.
 | What counts as an edge | a change of 12 of 255 across two pixels, within 4 px |
 | Least changed of the top, left and right, in any ring 5 to 10 px outside | up to 75% |
 
+### Narrow-opening trial
+
+Slice 7 froze the 30% candidate, 24 ordered concept texts and one seed per
+painting before generation. The test required three openings between 30% and
+35%, two wide openings and two frameless concepts. Each qualifying opening
+needed a mask that followed its inner edge, and each frameless concept needed
+a refusal.
+
+The candidate failed. One qualifying narrow opening returned a mask that cut
+along scenery visible through the frame, short of its inner edge. The
+workflow uses 35%. All results used the frozen settings and a single check per
+painting.
+
+Replaying the 84 saved paintings from Slices 4 and 5 at 30% changed ten
+previous refusals. Seven returned masks and three still refused for a
+different reason. Every previously accepted mask was byte-identical.
+
+### Original check evidence
+
 [The tests](../../../apps/scenaria/tests/provider/reel-area.test.ts) hold the limits on synthetic pictures. The
 limits on the frame and on the painted share were then set by replaying the
 check over real paintings: 12 from the exploration and 12 from trusted runs. All
