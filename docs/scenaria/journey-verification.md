@@ -1467,6 +1467,48 @@ other way with the same row, view, kind, overlap and changed-pixel rules left
 and halos stayed at 55 screens. After seeing the comparison, the owner chose
 to keep the fixes on 26 December 2026.
 
+### Split builds in the app · 26 December 2026
+
+The first builds with [Slice 8](../plans/concept-layers.md#slice-8-build-scenes-from-the-concept),
+on the 12 GB card, using only the app's own screens and new concepts. A concept
+took 22 to 48 seconds and a finished build 162 to 273 seconds. The pictures stay
+private.
+
+Five scenes were built and opened in the editor. "Off at rest" is the share of
+the picture's pixels more than 10 levels from the concept.
+
+| Scene | Way to split | Layers besides the reels | Off at rest | Faults |
+| --- | --- | --- | --- | --- |
+| 1 | Combined | Background, frame, foreground | 0.13% | 0 |
+| 2 | Combined | Background, frame, foreground | 0.85% | 0 |
+| 3 | Combined | Background, frame, foreground | 0.37% | 0 |
+| 4 | One pass | Background, foreground | 0.06% | 0 |
+| 5 | Step by step | Background, panel, frame, foreground | 0.013% | 0 |
+
+- Every pixel that is off is of the known kind, where a layer's color would have
+  to leave the range a picture can hold.
+- All five pass the grid rule at rest and mid-spin, and no grid needed fitting.
+- By eye, the reel mask follows the frame's inner edge in all five, and the frame
+  stays whole at rest and mid-spin. Objects cover the rails in scenes 1, 2, 3 and 5.
+- Splitting each saved picture again gave the same layers.
+- Scene 4 kept its frame in the background, with the flag that says so.
+
+Hiding or moving the Foreground shows what the models painted behind it:
+
+| Scene | Left behind the Foreground |
+| --- | --- |
+| 1 | Leaves over the rails stay on the frame |
+| 2 | A second copy of one object, and a smudge |
+| 3 | A second copy of one object. The frame's lower right corner is missing where another object covered it |
+| 4 | A smudge |
+| 5 | Nothing. The covered corner of the frame is complete |
+
+Four builds stopped at "Finding the reel area" and made no scene. In three, one
+with each way to split, the area found was too small: their openings were narrow.
+In the fourth, Combined added its own frame around a concept that already had
+one. "Try another way to split" then built that concept with Step by step, which
+is scene 5. A ninth concept was never built, because its opening was also narrow.
+
 ### Engineering delivery and remaining acceptance
 
 The engineering delivery covers the packaged worker, deterministic browser
