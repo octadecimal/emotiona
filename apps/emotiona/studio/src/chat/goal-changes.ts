@@ -79,7 +79,7 @@ function symbolOf(draft: LinesDraft, ref: string, symbolIds: SymbolIds) {
   return symbol;
 }
 
-function checkName(draft: LinesDraft, name: string, except?: string) {
+export function checkName(draft: LinesDraft, name: string, except?: string) {
   const taken = draft.symbols.find(
     (symbol) =>
       symbol.id !== except &&
@@ -104,7 +104,7 @@ function byNearness(
 }
 
 /** A colour a starter game's symbols use, preferably one this game doesn't. */
-function newColor(draft: LinesDraft) {
+export function newColor(draft: LinesDraft) {
   const palette = [...orchardLines.symbols, ...solarWays.symbols].map(
     ({ color }) => color,
   );
@@ -115,7 +115,7 @@ function newColor(draft: LinesDraft) {
   );
 }
 
-function newId(draft: LinesDraft, name: string) {
+export function newId(draft: LinesDraft, name: string) {
   const base =
     name
       .toLowerCase()
