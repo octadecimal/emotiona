@@ -5,6 +5,7 @@ import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { askButton, openOrchard, pinButton, stage } from "./pinned-chat";
 import { layoutFaults } from "./pinned-layout";
+import { saveDraft } from "./studio-panels";
 
 // A trace of a few hundred resizes costs more than the test, and each fault
 // names itself.
@@ -249,4 +250,95 @@ test("answers, choices, long runs and new games fit the pinned column @desktop",
     }
   }
   expect(found).toEqual([]);
+});
+
+test("restored conversations fit and survive pinned startup @desktop", async ({
+  page,
+}) => {
+  await page.route("**/api/studio/chat", (route) => {
+    if (route.request().method() !== "POST") return route.fallback();
+    const { message } = route.request().postDataJSON() as { message: string };
+    const exact = message === "make 5 cherries pay 10x";
+    return route.fulfill({
+      json: {
+        version: 1,
+        status: "reply",
+        source: "recorded",
+        model: null,
+        cost: null,
+        reply: JSON.stringify({
+          reply: {
+            kind: "edit",
+            edits: [
+              {
+                symbol: exact ? "s1" : "s2",
+                count: 5,
+                award: exact ? "10" : "12",
+                mode: null,
+              },
+            ],
+          },
+        }),
+      },
+    });
+  });
+  await openOrchard(page);
+  await page.setViewportSize({ width: 1200, height: 900 });
+  await saveDraft(page, "Pinned conversation");
+  await askButton(page).click();
+  await pinButton(page).click();
+  const chat = page.getByRole("complementary", { name: "Ask Studio, pinned" });
+  const composer = chat.getByRole("textbox");
+  const proposal = chat.getByRole("article", { name: "Proposal" });
+  const { settle } = checks(page);
+  const fits = async () => {
+    await settle();
+    expect((await chat.boundingBox())?.width).toBe(320);
+    expect(await page.evaluate(layoutFaults, true)).toEqual([]);
+  };
+
+  await composer.fill("raise the lemon prize");
+  await composer.press("Enter");
+  await expect(
+    proposal.getByRole("button", { name: "Apply", exact: true }),
+  ).toBeVisible();
+  await page.reload();
+  await expect(
+    proposal.getByRole("button", { name: "Apply", exact: true }),
+  ).toBeVisible();
+  await expect(
+    chat.getByText("raise the lemon prize", { exact: true }),
+  ).toBeAttached();
+  await fits();
+
+  const saved = page.waitForResponse(
+    (response) =>
+      response.ok() &&
+      (response.request().postData()?.includes('"saveVersionedDraft"') ??
+        false),
+  );
+  await composer.fill("make 5 cherries pay 10x");
+  await composer.press("Enter");
+  await saved;
+  await page.reload();
+  await expect(
+    proposal.getByRole("button", { name: "Recalculate" }),
+  ).toBeVisible();
+  await expect(
+    proposal.getByRole("columnheader", { name: "After Apply" }),
+  ).toBeAttached();
+  await expect(
+    proposal.getByText("What would change:", { exact: false }),
+  ).toBeAttached();
+  await expect(
+    proposal.getByRole("button", { name: "Preview in paytable" }),
+  ).toBeDisabled();
+  await expect(
+    proposal.getByRole("button", { name: "Apply", exact: true }),
+  ).toHaveCount(0);
+  await fits();
+
+  await chat.getByRole("button", { name: "New chat" }).click();
+  await expect(chat.getByRole("heading", { name: "New chat" })).toBeVisible();
+  await fits();
 });

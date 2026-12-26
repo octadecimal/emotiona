@@ -5,7 +5,15 @@
 import { createContext } from "react";
 import type { StudioSource } from "../../model/registry";
 
+export interface ConversationScope {
+  readonly owner: string;
+  /** A tab-local identity, retained only when Studio can reopen the draft. */
+  readonly draft: string;
+  readonly game: string | undefined;
+}
+
 export interface GameOpener {
+  readonly conversation?: ConversationScope;
   /** Studio's starter games. */
   readonly starters: readonly StudioSource[];
   /**

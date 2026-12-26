@@ -244,6 +244,7 @@ function outcomeOf(session: ChatSession, taken: Accepted | undefined): Outcome {
       })),
     };
   }
+  if (entry.kind !== "proposal") throw new Error("Expected a live proposal.");
   const { proposal, reasons } = entry;
   if (reasons.length > 0)
     return {

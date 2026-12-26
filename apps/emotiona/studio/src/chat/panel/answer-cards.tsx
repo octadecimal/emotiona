@@ -11,7 +11,8 @@ import type { CardActions, CardProps } from "./cards";
 import * as copy from "./copy";
 import { ArrowIcon } from "./icons";
 import { rtpTarget } from "./proposal-view";
-import { choiceStale } from "./session";
+import { choiceStale, recoveryRecipe } from "./session";
+import { SavedWaitingCard } from "./saved-cards";
 import type {
   AnswerEntry,
   ChatSession,
@@ -117,6 +118,7 @@ export function CompactAnswer({
 export function ChoiceCard({
   session,
   card,
+  actions,
 }: CardProps & { card: ChoiceEntry }) {
   const { value } = useStudioValue(session.draft.revision);
   const waiting = useStudioValue(session.busy) !== null;
@@ -126,6 +128,16 @@ export function ChoiceCard({
     () => picked === null && choiceStale(card, value),
     [card, picked, value],
   );
+  const saved = stale && card.restored && recoveryRecipe(card);
+  if (saved)
+    return (
+      <SavedWaitingCard
+        session={session}
+        actions={actions}
+        card={saved}
+        compact={false}
+      />
+    );
   const button = (pick: number | "none", label: string, off: boolean) => (
     <button
       key={pick}

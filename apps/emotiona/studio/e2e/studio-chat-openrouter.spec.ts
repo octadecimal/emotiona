@@ -700,7 +700,7 @@ test.describe("on a desktop", { tag: "@desktop" }, () => {
       .click();
     await expect(badge(page)).toHaveText("Your subscription");
     await send(page, exact);
-    await expect(bar(page).getByText("Changed 5 × Cherry:")).toBeVisible();
+    await expect(card(page, "Applied change").nth(1)).toBeVisible();
     expect(asked()).toBe(before + 1);
   });
 });

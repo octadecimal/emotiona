@@ -121,9 +121,9 @@ describe("an exact message", () => {
     const state = () => {
       // Read each time: a note is replaced when another change takes its place.
       const note = last(session.entries.get());
-      if (note.kind !== "note") throw new Error("No note.");
+      if (note.kind !== "note" || !note.point) throw new Error("No live note.");
       return undoState(
-        note,
+        note.point,
         draft.revision.get(),
         draft.history.get().position,
       );

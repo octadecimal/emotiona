@@ -2,7 +2,7 @@
 // phone, the sheet. Loaded when the chat is first opened.
 
 import * as Dialog from "@radix-ui/react-dialog";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { FormEvent, KeyboardEvent, RefObject } from "react";
 import { useStudioValue } from "../../model/draft";
 import { requestedBudget } from "../../generation/requested-budget";
@@ -15,6 +15,7 @@ import type { ChatAccount } from "./account";
 import { WaitingLine } from "./cards";
 import type { CardActions } from "./cards";
 import { ConnectPanel, useNeedsConnection } from "./connect-panel";
+import { conversationDate, useConversation } from "./use-conversation";
 import { connectedNote, limitPlaceholder } from "./copy";
 import { setUntilTarget } from "./optimize";
 import { InBar, InThread } from "./entries";
@@ -86,7 +87,7 @@ function sessionFor(
   account: ChatAccount,
 ) {
   if (surface.session?.draft === draft) return surface.session;
-  surface.session?.dispose();
+  if (surface.session) surface.disposeSession();
   const session = createChatSession(
     draft,
     () => surface.name,
@@ -345,6 +346,7 @@ function Head({
   connecting,
   column,
   note,
+  clear,
 }: InputProps & {
   talked: boolean;
   connecting: boolean;
@@ -352,6 +354,7 @@ function Head({
   column: boolean;
   /** How the pin shows, on its own line. */
   note: string | undefined;
+  clear: () => void;
 }) {
   const collapse = useRef<HTMLButtonElement>(null);
   useFocusRequest(surface, "collapse", collapse);
@@ -366,7 +369,8 @@ function Head({
             className="button studio-chat-sm studio-chat-new"
             title="New chat"
             onClick={() => {
-              session.newChat();
+              surface.text.set("");
+              clear();
               surface.focusOn("input");
             }}
           >
@@ -465,13 +469,18 @@ function Thread({
   account,
   actions,
   connecting,
+  kept,
+  cleared,
 }: InputProps & {
   actions: CardActions;
   connecting: boolean;
+  kept: ReturnType<typeof useConversation>["kept"];
+  cleared: boolean;
 }) {
   const entries = useStudioValue(session.entries);
   const waiting = useStudioValue(session.busy) !== null;
   const log = usePlace(surface, entries, waiting || connecting);
+  const date = kept && conversationDate(kept.used);
   return (
     <div
       ref={log}
@@ -479,26 +488,48 @@ function Thread({
       role="log"
       aria-label="Conversation"
     >
+      {kept !== undefined && entries.length > 0 && (
+        <p className="studio-chat-restored">
+          Kept on this device for {surface.name}. {date}
+        </p>
+      )}
       {entries.length === 0 && !connecting && (
         <div className="studio-chat-empty">
           <span aria-hidden="true">
             <ChatIcon size={20} />
           </span>
-          <h3>Ask Studio</h3>
+          <h3>{cleared ? "New chat" : "Ask Studio"}</h3>
           <p>
-            Say what to change, or ask about the game. Exact values apply at
-            once; anything Studio has to choose comes back as a proposal.
+            {cleared
+              ? `The earlier conversation for ${surface.name} was cleared from this device. The game is unchanged.`
+              : "Say what to change, or ask about the game. Exact values apply at once; anything Studio has to choose comes back as a proposal."}
           </p>
+          {cleared && !waiting && (
+            <button
+              type="button"
+              className="button studio-chat-chip"
+              onClick={() => {
+                surface.focusOn("input");
+                void session.send("why is my hit rate so low?");
+              }}
+            >
+              why is my hit rate so low?
+            </button>
+          )}
         </div>
       )}
       {entries.map((entry) => (
-        <InThread
-          key={entry.id}
-          entry={entry}
-          session={session}
-          account={account}
-          actions={actions}
-        />
+        <Fragment key={entry.id}>
+          <InThread
+            entry={entry}
+            session={session}
+            account={account}
+            actions={actions}
+          />
+          {date !== "Today" && kept?.lastId === entry.id && (
+            <div className="studio-chat-day">Today</div>
+          )}
+        </Fragment>
       ))}
       <WaitingLine session={session} />
       {connecting && <ConnectPanel account={account} surface={surface} />}
@@ -566,6 +597,7 @@ export default function ChatDock({
 }: ChatDockProps) {
   const [account] = useState(() => accountFor(surface, sources));
   const [session] = useState(() => sessionFor(surface, draft, account));
+  const conversation = useConversation(session, surface);
   const open = useStudioValue(surface.open);
   const connecting = useNeedsConnection(account);
   const chosen = useStudioValue(account.choosing);
@@ -676,6 +708,7 @@ export default function ChatDock({
             ? "Pinned · shown here below 1200px"
             : undefined
       }
+      clear={conversation.clear}
     />
   );
   const row = (
@@ -709,6 +742,8 @@ export default function ChatDock({
       account={account}
       actions={actions}
       connecting={connecting}
+      kept={conversation.kept}
+      cleared={conversation.cleared}
     />
   );
   // The panel to connect is as tall as it needs, unless it follows a

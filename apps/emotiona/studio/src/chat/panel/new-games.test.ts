@@ -5,6 +5,7 @@ import { decodeLinesDraft } from "../../model/lines-draft";
 import type { LinesDraft } from "../../model/lines-draft";
 import { orchardLines } from "../../model/lines-starter";
 import { replySamples } from "../contract-files";
+import { decodeEntry, encodeEntry } from "./conversation-codec";
 import { describeNewGame } from "./new-game-view";
 import { createChatSession } from "./session";
 import type { Entry, NewGameEntry } from "./session";
@@ -106,6 +107,29 @@ describe("a described game", () => {
     expect(waiting.name).toBe("High-volatility Free Spins");
     expect(draft.revision.get()).toBe(opened);
     expect(draft.history.get().position).toBe(0);
+  });
+
+  it("rebuilds a saved description even when the open game changed", async () => {
+    server(nightOrchard);
+    const first = open();
+    await first.session.send("a volatile orchard at night");
+    const saved = decodeEntry(encodeEntry(card(first.session.entries.get())));
+    if (!saved) throw new Error("The description did not survive storage.");
+    const { draft, session } = open();
+    draft.edit("Rename", (value) => ({
+      ...value,
+      symbols: value.symbols.map((symbol, index) =>
+        index ? symbol : { ...symbol, name: "Plum" },
+      ),
+    }));
+    session.acceptConversation([saved]);
+    await session.rebuild(saved.id, true);
+    expect(session.entries.get()).toMatchObject([
+      { kind: "new-game", status: "waiting", name: "Night Orchard" },
+    ]);
+    session.replaceGame(saved.id);
+    expect(draft.history.get().labels.at(-1)).toBe("Chat: replaced the game");
+    expect(sent).toHaveLength(1);
   });
 
   it("keeps the name the reply gives it", async () => {

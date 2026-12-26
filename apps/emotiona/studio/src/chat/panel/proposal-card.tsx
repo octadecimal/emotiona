@@ -11,15 +11,12 @@ import { estimateTag, Head, FollowUps, Status, UndoControl } from "./cards";
 import type { CardProps } from "./cards";
 import * as copy from "./copy";
 import { EyeIcon } from "./icons";
-import { profileName } from "./proposal-view";
-import type { DiffRow } from "./proposal-view";
-import type { ProposalEntry } from "./session";
+import { proposalDisplay, proposalFigures } from "./proposal-view";
+import type { DiffRow, ProposalDisplay } from "./proposal-view";
+import type { Figure, ProposalEntry, SavedCard } from "./session";
 import "./proposal.css";
 
 type Card = CardProps & { card: ProposalEntry };
-
-const share = (fraction: number) => `${(fraction * 100).toFixed(2)}%`;
-const sigma = (value: number) => `${value.toFixed(2)}×`;
 
 function Table({
   first,
@@ -28,7 +25,7 @@ function Table({
 }: {
   first: string;
   labels: readonly [string, string];
-  rows: readonly (readonly [string, string, string])[];
+  rows: readonly Figure[];
 }) {
   return (
     <table>
@@ -40,7 +37,7 @@ function Table({
         </tr>
       </thead>
       <tbody>
-        {rows.map(([name, before, after]) => (
+        {rows.map(({ label: name, before, after }) => (
           <tr key={name}>
             <th scope="row">{name}</th>
             <td>{before}</td>
@@ -56,63 +53,37 @@ function Table({
 
 /** Natural figures, the targets the payout mix asks for, or both. */
 function ProposalFigures({
-  proposal,
+  figures: { natural, targets, feasible, estimate },
   applied,
 }: {
-  proposal: Proposal;
+  figures: ProposalDisplay["figures"];
   applied: boolean;
 }) {
-  const { before, after, targetsChanged, gameChanged, feasibility } = proposal;
   const labels = applied
     ? (["Before", "After"] as const)
     : (["Now", "After Apply"] as const);
-  const natural = gameChanged || !targetsChanged;
-  const now = before.natural;
-  const next = after.natural;
   return (
     <div className="studio-chat-figs">
       <div>
         <span className="ui-label">
           {applied ? "Studio recomputed" : "Studio’s figures"}
         </span>
-        {(now?.estimate || next?.estimate) && estimateTag}
+        {estimate && estimateTag}
       </div>
       {natural &&
-        (now && next ? (
-          <Table
-            first="Metric"
-            labels={labels}
-            rows={[
-              ["Natural RTP", share(now.rtp), share(next.rtp)],
-              ["Hit rate", share(now.hitRate), share(next.hitRate)],
-              ["Volatility σ", sigma(now.volatility), sigma(next.volatility)],
-            ]}
-          />
+        (natural.length ? (
+          <Table first="Metric" labels={labels} rows={natural} />
         ) : (
           <p className="studio-chat-note">
             Studio can't measure this game instantly. Run Optimize to check it.
           </p>
         ))}
-      {targetsChanged && before.targets && after.targets && (
-        <Table
-          first="Target"
-          labels={labels}
-          rows={[
-            ["RTP", before.targets.rtp, after.targets.rtp],
-            ["Hit rate", before.targets.hitRate, after.targets.hitRate],
-            [
-              "Volatility profile",
-              profileName(before.targets.volatility),
-              profileName(after.targets.volatility),
-            ],
-          ]}
-        />
-      )}
-      {!applied && feasibility && (
+      {targets && <Table first="Target" labels={labels} rows={targets} />}
+      {!applied && feasible !== null && (
         <p className="studio-chat-feasible">
-          <Status tone={feasibility.blockers.length ? "attention" : "passed"} />
+          <Status tone={feasible ? "passed" : "attention"} />
           <span>
-            {feasibility.blockers.length ? (
+            {!feasible ? (
               <>
                 <b>Not proven yet</b> · Studio's feasibility check needs
                 Optimize to find the payouts for this mix.
@@ -173,13 +144,21 @@ function Row({
   );
 }
 
-function Changes({ session, card, live }: Card & { live: boolean }) {
-  const { details, proposal } = card;
-  const rows = [...details.targets, ...details.awards];
+function Changes({
+  session,
+  display,
+  rows,
+  live,
+}: {
+  session: Card["session"];
+  display: ProposalDisplay;
+  rows: readonly DiffRow[];
+  live: boolean;
+}) {
   return (
     <details className="studio-chat-what" open>
       <summary>
-        What would change: <b>{details.what}</b>
+        What would change: <b>{display.what}</b>
       </summary>
       {rows.length > 0 && (
         <ul className="studio-chat-diffs">
@@ -188,11 +167,7 @@ function Changes({ session, card, live }: Card & { live: boolean }) {
           ))}
         </ul>
       )}
-      {details.reels && <p className="studio-chat-note">{details.reels}</p>}
-      {proposal.rebalanceReason !== null && (
-        <p className="studio-chat-note">{proposal.rebalanceReason}</p>
-      )}
-      {proposal.notes.map((note) => (
+      {display.notes.map((note) => (
         <p key={note} className="studio-chat-note">
           {note}
         </p>
@@ -220,7 +195,7 @@ function Applied({ session, card, actions }: Card) {
         title={`Applied: ${details.what}`}
         small={`${card.title} · one undo step.`}
       />
-      <ProposalFigures proposal={proposal} applied />
+      <ProposalFigures figures={proposalFigures(proposal)} applied />
       {applied && (
         <>
           <div className="studio-chat-actions">
@@ -239,13 +214,33 @@ function Applied({ session, card, actions }: Card) {
   );
 }
 
-function useStale(session: Card["session"], proposal: Proposal) {
+function useStale(session: Card["session"], proposal: Proposal | undefined) {
   const { value } = useStudioValue(session.draft.revision);
-  return useMemo(() => isOutOfDate(proposal, value), [proposal, value]);
+  return useMemo(
+    () => !proposal || isOutOfDate(proposal, value),
+    [proposal, value],
+  );
 }
 
-function Waiting({ session, card, actions }: Card) {
-  const { proposal, reasons, id } = card;
+export function WaitingProposal({
+  session,
+  card,
+  actions,
+}: CardProps & { card: ProposalEntry | SavedCard }) {
+  const { reasons, id } = card;
+  const proposal = card.kind === "proposal" ? card.proposal : undefined;
+  const display =
+    card.kind === "proposal"
+      ? proposalDisplay(card.proposal, card.details)
+      : card.display;
+  const recalculating =
+    card.kind === "proposal" ? card.recalculating : card.rebuilding;
+  const rows =
+    card.kind === "proposal"
+      ? [...card.details.targets, ...card.details.awards]
+      : (display?.changes ?? []);
+  const warnings = proposal?.payoutWarnings ?? [];
+
   const stale = useStale(session, proposal);
   const pending = useStudioValue(session.draft.pending);
   const previewing = useStudioValue(previewOf(session.draft))?.id === id;
@@ -255,23 +250,20 @@ function Waiting({ session, card, actions }: Card) {
     session.apply(id);
     actions.settled();
   };
-  const place =
-    proposal.awards.length > 0
-      ? "paytable"
-      : proposal.targetsChanged
-        ? "targets"
-        : null;
+  const place = display?.place;
   return (
     <article className="studio-chat-reply is-waiting" aria-label="Proposal">
       <Head
         tone={stale ? "attention" : "skipped"}
         title={card.title}
         small={
-          stale
-            ? "Out of date: the game changed after Studio computed this."
-            : place
-              ? "Nothing changes until you apply. Point at a change to find it, or preview it."
-              : "Nothing changes until you apply."
+          card.kind === "saved-card" && card.rebuilding
+            ? "Studio is recalculating this card."
+            : stale
+              ? "Out of date: the game changed after Studio computed this."
+              : place
+                ? "Nothing changes until you apply. Point at a change to find it, or preview it."
+                : "Nothing changes until you apply."
         }
       />
       {reasons.length > 0 && (
@@ -281,29 +273,35 @@ function Waiting({ session, card, actions }: Card) {
           ))}
         </ul>
       )}
-      <ProposalFigures proposal={proposal} applied={false} />
-      <Changes session={session} card={card} actions={actions} live={!stale} />
-      {card.details.kept && (
-        <p className="studio-chat-kept">{card.details.kept}</p>
+      {display && (
+        <>
+          <ProposalFigures figures={display.figures} applied={false} />
+          <Changes
+            session={session}
+            display={display}
+            rows={rows}
+            live={!stale}
+          />
+          {display.kept && <p className="studio-chat-kept">{display.kept}</p>}
+          {[...display.rules, ...display.warnings].map((line, index) => (
+            <p key={`${index}:${line}`} className="studio-chat-note">
+              {line}
+            </p>
+          ))}
+        </>
       )}
-      {card.details.rules.map((line) => (
-        <p key={line} className="studio-chat-note">
-          {line}
-        </p>
-      ))}
-      {proposal.warnings.map((warning) => (
-        <p key={warning} className="studio-chat-note">
-          {warning}
-        </p>
-      ))}
       {pending && <p className="studio-chat-note">{copy.pendingFirst}</p>}
       <div className="studio-chat-actions">
         {stale ? (
           <button
             type="button"
             className="button button-secondary studio-chat-sm"
-            disabled={card.recalculating}
-            onClick={() => void session.recalculate(id)}
+            disabled={recalculating}
+            onClick={() =>
+              void (card.kind === "proposal"
+                ? session.recalculate(id)
+                : session.rebuild(id))
+            }
           >
             Recalculate
           </button>
@@ -313,7 +311,7 @@ function Waiting({ session, card, actions }: Card) {
             className="button button-secondary studio-chat-sm"
             disabled={pending}
             onClick={() => {
-              if (proposal.payoutWarnings.length > 0) setAsking(true);
+              if (warnings.length > 0) setAsking(true);
               else apply();
             }}
           >
@@ -353,7 +351,7 @@ function Waiting({ session, card, actions }: Card) {
         </p>
       )}
       <ApplyPayoutWarningDialog
-        warnings={asking && !stale ? proposal.payoutWarnings : []}
+        warnings={asking && !stale ? warnings : []}
         applying={false}
         onConfirm={apply}
         onCancel={() => setAsking(false)}
@@ -364,7 +362,7 @@ function Waiting({ session, card, actions }: Card) {
 
 export function ProposalCard(props: Card) {
   const { card } = props;
-  if (card.status === "waiting") return <Waiting {...props} />;
+  if (card.status === "waiting") return <WaitingProposal {...props} />;
   if (card.status === "applied") return <Applied {...props} />;
   return (
     <div className="studio-chat-reply is-quiet">
