@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { browserShards, checkBrowser, checkJobs, checkPartJobs, partJobs, readRoute, skipExceptions } from './check.mjs';
-import { jobNames, jobPurposes, otherProjectsJob, productJobs, workspaceParts, workspaceTasks } from './route-table.mjs';
+import { emotiona, jobNames, jobPurposes, otherProjectsJob, productJobs, workspaceParts, workspaceTasks } from './route-table.mjs';
 
 const workflow = readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const jobBlock = (name) => {
@@ -13,7 +13,8 @@ const jobBlock = (name) => {
 
 const studio = ['workspace', 'browser_api', 'browser', 'release_studio_preview'];
 const rust = ['workspace', 'browser_api', 'browser', 'release'];
-const everything = [...rust, 'deploy_checks', 'site', 'mechanaria'];
+const otherProductJobs = Object.values(productJobs).filter((job) => job !== productJobs[emotiona]);
+const everything = [...rust, 'deploy_checks', ...otherProductJobs];
 const live = 'a'.repeat(40);
 
 // A valid route that runs these jobs.
@@ -29,8 +30,7 @@ function routeOf(jobs, { version = 'counted', documentsOnly = false, checksRust 
     base: 'b'.repeat(40), version, documentsOnly, rust: works && checksRust, rustReference, parts,
     jobs: Object.fromEntries(jobNames.map((job) => [job, jobs.includes(job)])),
     projects: {
-      workspace: parts.map(({ projects }) => projects).join(','), site: jobs.includes('site') ? 'site' : '',
-      mechanaria: jobs.includes('mechanaria') ? 'mechanaria-tools' : '',
+      workspace: parts.map(({ projects }) => projects).join(','), ...Object.fromEntries(otherProductJobs.map((job) => [job, jobs.includes(job) ? job : ''])),
       other_projects: jobs.includes('other_projects') ? 'new-game' : '',
     },
   };
@@ -217,6 +217,10 @@ test('ci.yml runs each job of the route when the route says so, and check waits 
   assert.match(jobBlock('hygiene'), /^      route: \$\{\{ steps\.route\.outputs\.route \}\}$/m);
   assert.equal(workflow.match(/route\.mjs decide/g).length, 1);
 
+  // Without Nx, each job selects its projects by one product tag, so two tags cannot share a job.
+  for (const tag of Object.keys(productJobs)) assert.match(tag, /^product:/);
+  assert.equal(new Set(Object.values(productJobs)).size, Object.keys(productJobs).length);
+
   // Every job for projects checks the ones that the route names for it.
   for (const job of [...Object.values(productJobs), otherProjectsJob]) {
     assert.ok(Object.hasOwn(jobPurposes, job), job);
@@ -246,10 +250,11 @@ test('ci.yml runs the parts of the workspace job that the route names, each with
   assert.deepEqual([...new Set(inPart.flatMap(([task]) => task ?? []))].sort(), Object.keys(workspaceTasks).sort());
   for (const [task, step] of inPart) assert.equal(task !== undefined, /node --test|playwright test|studio-inventory/.test(step), step);
   for (const { part } of Object.values(workspaceTasks)) assert.ok(workspaceParts.some(({ name }) => name === part), part);
-  // The parts share a Rust cache. Its key follows the Cargo profiles, which each of the two
-  // Cargo workspaces has in its root manifest. Only the part with both apps saves it.
+  // The parts and both workspace jobs share a Rust cache. Its key follows the Cargo profiles
+  // in the root manifest, not the job name. Only the part with both apps saves it.
   const cache = steps.find((step) => step.includes('uses: Swatinem/rust-cache@'));
-  assert.match(cache, /^          key: \$\{\{ hashFiles\('Cargo\.toml', 'apps\/emotiona\/chat-worker\/Cargo\.toml'\) \}\}$/m);
+  assert.match(cache, /^          shared-key: workspace-\$\{\{ hashFiles\('Cargo\.toml'\) \}\}$/m);
+  assert.doesNotMatch(cache, /^          key:/m);
   const apps = [...cache.match(/^          save-if: \$\{\{ (.*) \}\}$/m)[1].matchAll(/contains\(matrix\.part\.projects, '([^']+)'\)( && )?/g)];
   assert.deepEqual(apps.map(([, name, and]) => [name, and]), [['emotiona-api', ' && '], ['emotiona-chat-worker', undefined]]);
   assert.doesNotMatch(job, /fromJSON\(needs\.hygiene\.outputs\.route\)\.(?:rust|jobs\.browser)/);

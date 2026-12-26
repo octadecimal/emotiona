@@ -33,7 +33,8 @@
       "studioSources",
       "studioFixtures",
       "{workspaceRoot}/libs/shared/emotiona-consumer/src/**/*",
-      "{workspaceRoot}/libs/shared/emotiona-consumer/package.json"
+      "{workspaceRoot}/libs/shared/emotiona-consumer/package.json",
+      "{workspaceRoot}/apps/emotiona/runtime-packages.json"
     ]
   },
   "targets": {

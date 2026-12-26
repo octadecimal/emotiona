@@ -8,7 +8,7 @@ import { dirname, join, resolve } from 'node:path';
 import { rulePath } from '../release/rule.ts';
 import { findPassingRun } from './passing-run.mjs';
 import { chooseRoute, decideRoute, describeRoute, readChange, usesTrustedWorkspace } from './route.mjs';
-import { emotiona, jobNames, productJobs } from './route-table.mjs';
+import { emotiona, jobNames, otherProjectsJob, productJobs } from './route-table.mjs';
 
 const bash = process.env.CI_TEST_BASH ?? (process.platform === 'win32'
   ? resolve(execFileSync('git', ['--exec-path'], { encoding: 'utf8' }).trim(), '../../../bin/bash.exe')
@@ -223,7 +223,9 @@ test('each changed path starts its jobs, and a rename counts both names', async 
     ['the API renamed', { ...fakeNx, projects: without('emotiona-api') }, false],
   ]) {
     const decision = await decide(name, change, nx);
-    assert.deepEqual(jobsOf(decision), [...everything].sort(), name);
+    // With the tags alone, every product's job runs, whether the small workspace has a project for it or not.
+    const byTags = byTag ? [...Object.values(productJobs), otherProjectsJob] : [];
+    assert.deepEqual(jobsOf(decision), [...new Set([...everything, ...byTags])].sort(), name);
     if (byTag) {
       assert.equal(decision.route.projects[productJobs[emotiona]], `tag:${emotiona}`);
       // One part does all of the job, so nothing depends on how the projects divide.
@@ -356,7 +358,9 @@ test('the run summary says what changed, which jobs run and why, and whether a v
       '| `deploy_checks` | Deploy script tests | `deploy/` changed |',
     ].join('\n'),
     '**Emotiona checks in parallel:** `web` (`emotiona-studio`)',
-    '**Not needed:** `site`, `mechanaria`, `other_projects`',
+    // Emotiona's job runs here, so none of the other jobs for projects is needed.
+    `**Not needed:** ${jobNames.filter((job) => job !== productJobs[emotiona] && [...Object.values(productJobs), otherProjectsJob].includes(job))
+      .map((job) => `\`${job}\``).join(', ')}`,
     '**Version and release:** Merging this gives it a new version and builds a release for dev. This run only rehearses a release.',
     '',
   ].join('\n\n'));

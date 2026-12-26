@@ -1,7 +1,7 @@
 // Runs the real Nx over changes in a temporary copy of the workspace, and checks the
 // route of each one. route.test.mjs covers the rest of route.mjs without Nx.
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { availableParallelism, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -9,9 +9,10 @@ import { after, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { libraryAt } from '../../libs/mechanaria/tools/src/libraries.ts';
 import { libraryFiles } from '../../libs/mechanaria/tools/src/library-files.ts';
+import { promisify } from 'node:util';
 import { checkJobs } from './check.mjs';
 import { decideRoute, nxIn } from './route.mjs';
-import { jobNames } from './route-table.mjs';
+import { emotiona, jobNames, productJobs } from './route-table.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const scratch = mkdtempSync(join(tmpdir(), 'ci-routes-in-nx-'));
@@ -21,9 +22,15 @@ const gitEnv = {
   ...process.env,
   GIT_AUTHOR_NAME: 'Test', GIT_AUTHOR_EMAIL: 'test@example.com', GIT_COMMITTER_NAME: 'Test', GIT_COMMITTER_EMAIL: 'test@example.com',
 };
-const git = (cwd, ...args) => execFileSync('git', ['-c', 'core.autocrlf=false', '-c', 'core.longpaths=true', ...args], {
-  cwd, encoding: 'utf8', env: gitEnv, maxBuffer: 64 * 1024 * 1024,
-}).trim();
+const gitArgs = (args) => ['-c', 'core.autocrlf=false', '-c', 'core.longpaths=true', ...args];
+const gitOptions = (cwd) => ({ cwd, encoding: 'utf8', env: gitEnv, maxBuffer: 64 * 1024 * 1024 });
+const git = (cwd, ...args) => execFileSync('git', gitArgs(args), gitOptions(cwd)).trim();
+// The cases use this one, so that Git for one case does not hold up the Nx calls of the others.
+const runFile = promisify(execFile);
+const gitLater = async (cwd, ...args) => (await runFile('git', gitArgs(args), gitOptions(cwd))).stdout.trim();
+// The cases share the repository of the workspace, so they add their checkouts in turn.
+let added = Promise.resolve();
+const addCheckout = (cwd) => (added = added.then(() => gitLater(workspace, 'worktree', 'add', '-q', '--detach', cwd, start)));
 
 // The working tree, so that a local edit is tested before it is committed.
 for (const path of git(root, 'ls-files', '-z', '--cached', '--others', '--exclude-standard').split('\0')) {
@@ -41,9 +48,9 @@ let copies = 0;
 // before holds changes that are on the base already.
 async function routeFor({ changes, before, event = 'pull_request', reshapes = false, unknownBase = false }) {
   const cwd = join(scratch, `case-${++copies}`);
-  git(workspace, 'worktree', 'add', '-q', '--detach', cwd, start);
+  await addCheckout(cwd);
   symlinkSync(join(root, 'node_modules'), join(cwd, 'node_modules'), 'junction');
-  const treeWith = (files) => {
+  const treeWith = async (files) => {
     for (const [path, change] of Object.entries(files)) {
       const file = join(cwd, path);
       const old = existsSync(file) ? readFileSync(file, 'utf8') : undefined;
@@ -53,14 +60,14 @@ async function routeFor({ changes, before, event = 'pull_request', reshapes = fa
       mkdirSync(dirname(file), { recursive: true });
       writeFileSync(file, content);
     }
-    git(cwd, 'add', '-A', '--', ...Object.keys(files).filter((path) => !path.includes('/node_modules/')));
-    return git(cwd, 'write-tree');
+    await gitLater(cwd, 'add', '-A', '--', ...Object.keys(files).filter((path) => !path.includes('/node_modules/')));
+    return gitLater(cwd, 'write-tree');
   };
-  const base = before ? git(cwd, 'commit-tree', treeWith(before), '-p', start, '-m', 'before') : start;
-  const tree = treeWith(changes);
-  const head = git(cwd, 'commit-tree', tree, '-p', base, '-m', 'change');
-  const sha = event === 'push' ? head : git(cwd, 'commit-tree', tree, '-p', base, '-p', head, '-m', 'merge');
-  git(cwd, 'checkout', '-q', '--detach', sha);
+  const base = before ? await gitLater(cwd, 'commit-tree', await treeWith(before), '-p', start, '-m', 'before') : start;
+  const tree = await treeWith(changes);
+  const head = await gitLater(cwd, 'commit-tree', tree, '-p', base, '-m', 'change');
+  const sha = event === 'push' ? head : await gitLater(cwd, 'commit-tree', tree, '-p', base, '-p', head, '-m', 'merge');
+  await gitLater(cwd, 'checkout', '-q', '--detach', sha);
 
   const nx = nxIn(cwd);
   // Only a change to the projects themselves needs a new list of them.
@@ -117,7 +124,8 @@ const site = ['site'];
 const mechanaria = ['mechanaria'];
 const studio = ['workspace', 'browser_api', 'browser', 'release_studio_preview'];
 const rust = ['workspace', 'browser_api', 'browser', 'release'];
-const everything = ['site', 'mechanaria', ...rust, 'deploy_checks', 'other_projects'];
+const otherProductJobs = Object.values(productJobs).filter((job) => job !== productJobs[emotiona]);
+const everything = [...otherProductJobs, ...rust, 'deploy_checks', 'other_projects'];
 const studioSource = 'apps/emotiona/studio/src/main.tsx';
 const consumerSource = 'libs/shared/emotiona-consumer/src/index.ts';
 
@@ -181,6 +189,16 @@ const cases = {
     runs: rust, checks: { workspace: 'emotiona-api,emotiona-core,emotiona-studio' }, rust: true,
     parts: { 'rust-apps': 'emotiona-api', 'rust-libs': 'emotiona-core', web: 'emotiona-studio' },
   },
+  'a Studio package with the runtime package list': {
+    changes: { 'pnpm-lock.yaml': updatePackage('react'), 'apps/emotiona/runtime-packages.json': edit },
+    runs: [...studio, 'other_projects'],
+    checks: { workspace: 'emotiona-studio', other_projects: 'emotiona-consumer' }, parts: { web: 'emotiona-studio' }, rust: false,
+  },
+  'the runtime package list': {
+    changes: { 'apps/emotiona/runtime-packages.json': edit }, runs: [...studio, 'other_projects'],
+    checks: { workspace: 'emotiona-studio', other_projects: 'emotiona-consumer' }, parts: { web: 'emotiona-studio' }, rust: false,
+  },
+  'the version rule': { changes: { 'apps/emotiona/release-rule.json': edit }, runs: everything },
   'a Cargo file': { changes: { 'Cargo.lock': edit }, runs: rust, rust: true },
   'a shared fixture': {
     changes: { 'docs/emotiona/reel-strips/v3/examples.json': edit },
@@ -255,8 +273,8 @@ const cases = {
     changes: { 'apps/site/project.json': '{' },
     reshapes: true, runs: everything,
     checks: {
-      workspace: 'tag:product:emotiona', site: 'tag:product:site', mechanaria: 'tag:product:mechanaria',
-      other_projects: '*,!tag:product:emotiona,!tag:product:site,!tag:product:mechanaria',
+      ...Object.fromEntries(Object.entries(productJobs).map(([tag, job]) => [job, `tag:${tag}`])),
+      other_projects: ['*', ...Object.keys(productJobs).map((tag) => `!tag:${tag}`)].join(','),
     },
     parts: { all: 'tag:product:emotiona' },
   },

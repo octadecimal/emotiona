@@ -14,7 +14,9 @@
 // 3. Add the job to the `needs` of `check`.
 // 4. Add the tag and the job to productJobs and jobPurposes below.
 //
-// check.test.mjs fails when these disagree.
+// check.test.mjs fails when these disagree. The routing tests read the jobs from here. A case
+// in routes-in-nx.test.mjs that names every product, such as a package that every product
+// uses, still lists them.
 
 // Files that no check reads, as Git globs. deploy.sh keeps a copy, and its tests compare the two.
 export const documentPaths = [
