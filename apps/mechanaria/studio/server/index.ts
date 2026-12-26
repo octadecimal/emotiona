@@ -6,6 +6,7 @@ import type { Plugin } from "vite";
 import { endpoint } from "./endpoint.ts";
 import { freshCopy } from "./fresh-copy.ts";
 import { openGameFile } from "./game-file.ts";
+import type { CommandPort } from "./settings.ts";
 
 export interface GameFileOptions {
   /** The folder that the file must be in, with every link followed. */
@@ -13,6 +14,8 @@ export interface GameFileOptions {
   readonly file: string;
   /** Opens a fresh copy, in a folder in here, instead of the file itself. */
   readonly copies?: string | undefined;
+  /** The only port that the server may have. */
+  readonly listensOn: CommandPort;
 }
 
 /** Lets the studio's page read and save one game file while Vite serves it. */
@@ -20,6 +23,7 @@ export function gameFile({
   repository,
   file,
   copies,
+  listensOn,
 }: GameFileOptions): Plugin {
   return {
     name: "mechanaria-studio:game-file",
@@ -34,6 +38,14 @@ export function gameFile({
           "The studio writes files. It listens on 127.0.0.1 only.",
         );
       }
+      // An option such as --port comes past the check that no two commands share a port.
+      // Without strictPort, Vite takes the next one when this one is in use.
+      const { port, strictPort } = config.server;
+      if (port !== listensOn.port || !strictPort) {
+        throw new Error(
+          `This command listens on port ${listensOn.port} only, so Vite's own options cannot move it. Set ${listensOn.setting} instead.`,
+        );
+      }
       const root = await realpath(repository);
       const shown = (path: string) => relative(root, path);
       const original = await openGameFile(repository, file);
@@ -44,7 +56,6 @@ export function gameFile({
         );
       } else {
         // Servers with different ports can run side by side, each with its own copy.
-        const { port } = config.server;
         game = await withPort(port, async () => {
           const name = String(port);
           const copy = await freshCopy(repository, original.path, copies, name);

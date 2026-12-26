@@ -9,8 +9,10 @@ const server = await createServer({
   root: repository,
   logLevel: "silent",
   optimizeDeps: { noDiscovery: true },
-  plugins: [gameFile({ repository, file })],
-  server: { host: "127.0.0.1", port: 0, watch: null },
+  plugins: [
+    gameFile({ repository, file, listensOn: { setting: "NONE", port: 0 } }),
+  ],
+  server: { host: "127.0.0.1", port: 0, strictPort: true, watch: null },
 });
 await server.listen();
 const address = server.httpServer?.address();

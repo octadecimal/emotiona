@@ -14,9 +14,15 @@ export const file = resolve(
     "libs/mechanaria/engine/core/schemas/samples/valid/games/pocket-lines.json",
 );
 
+/** The port of a command, and the setting that moves it. */
+export interface CommandPort {
+  readonly setting: string;
+  readonly port: number;
+}
+
 /**
- * The port of each command. No two may have the same one: where a shared `dev` was, the
- * address would still be shared when `edit` starts there.
+ * No two commands may have the same port: where a shared `dev` was, the address would
+ * still be shared when `edit` starts there.
  */
 export function ports() {
   const all = {
@@ -25,8 +31,10 @@ export function ports() {
     "try-save": portOf("MECHANARIA_STUDIO_TRY_PORT", 5285),
   };
   const entries = Object.entries(all);
-  for (const [index, [name, port]] of entries.entries()) {
-    const same = entries.slice(index + 1).find(([, other]) => other === port);
+  for (const [index, [name, { port }]] of entries.entries()) {
+    const same = entries
+      .slice(index + 1)
+      .find(([, other]) => other.port === port);
     if (same) {
       throw new Error(
         `${name} and ${same[0]} have the same port, ${port}. Give each its own.`,
@@ -36,15 +44,15 @@ export function ports() {
   return all;
 }
 
-/** The port that a setting gives. Without one, or with an empty one, the standard. */
-function portOf(name: string, standard: number): number {
-  const text = process.env[name];
-  if (!text) return standard;
+/** Without the setting, or with an empty one, the standard port. */
+function portOf(setting: string, standard: number): CommandPort {
+  const text = process.env[setting];
+  if (!text) return { setting, port: standard };
   const port = /^[0-9]{1,5}$/.test(text) ? Number(text) : 0;
   if (port < 1 || port > 65535) {
-    throw new Error(`${name} is "${text}". Give a port from 1 to 65535.`);
+    throw new Error(`${setting} is "${text}". Give a port from 1 to 65535.`);
   }
-  return port;
+  return { setting, port };
 }
 
 /**

@@ -8,6 +8,7 @@ import { copies, file, ports, repository, served } from "./server/settings.ts";
 // shared must never reach "edit".
 export default defineConfig(({ mode }) => {
   const edits = mode === "edit";
+  const listensOn = ports()[edits || mode === "try-save" ? mode : "dev"];
   return {
     // Relative, so that the page also works behind another address.
     base: "./",
@@ -15,11 +16,16 @@ export default defineConfig(({ mode }) => {
     cacheDir: `node_modules/.vite/${mode}`,
     plugins: [
       react(),
-      gameFile({ repository, file, copies: edits ? undefined : copies }),
+      gameFile({
+        repository,
+        file,
+        copies: edits ? undefined : copies,
+        listensOn,
+      }),
     ],
     server: {
       host: "127.0.0.1",
-      port: edits ? ports().edit : ports().dev,
+      port: listensOn.port,
       strictPort: true,
       fs: { allow: served },
     },

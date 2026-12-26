@@ -15,7 +15,7 @@ import { join } from "node:path";
 import { text } from "node:stream/consumers";
 import { createServer } from "vite";
 import { onTestFinished, vi } from "vitest";
-import { gameFile } from "./index.ts";
+import { gameFile, type GameFileOptions } from "./index.ts";
 
 // These tests start real servers and write real files, which takes a busy machine longer
 // than the usual five seconds.
@@ -68,7 +68,7 @@ export async function makeRepository(content?: string) {
 
 /** Starts Vite with the endpoint and nothing else of the studio. */
 export async function startServer(
-  options: Parameters<typeof gameFile>[0],
+  options: Omit<GameFileOptions, "listensOn">,
   host: string | boolean = "127.0.0.1",
   port = 0,
 ) {
@@ -77,7 +77,7 @@ export async function startServer(
     root: options.repository,
     logLevel: "silent",
     optimizeDeps: { noDiscovery: true },
-    plugins: [gameFile(options)],
+    plugins: [gameFile({ ...options, listensOn: { setting: "NONE", port } })],
     server: { host, port, strictPort: true, watch: null },
   });
   onTestFinished(() => server.close());

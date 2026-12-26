@@ -300,6 +300,18 @@ it.each([
     "Line 65 has 1.0, and the studio would write 1.",
   ],
   [
+    "a number with a needless plus",
+    '"stagger": 140',
+    '"stagger": 1e+21',
+    "Line 65 has 1e+21, and the studio would write 1e21.",
+  ],
+  [
+    "such a number in the backend group",
+    '"startBalance": "100000"',
+    '"startBalance": 1e+21',
+    "has 1e+21, and the studio would write 1e21.",
+  ],
+  [
     "a needless escape",
     '"startBalance": "100000"',
     '"startBalance": "\\u0031"',
@@ -343,6 +355,61 @@ it("refuses a file that is not valid UTF-8", async () => {
 
 it("refuses a file with a byte order mark, which a save would lose", async () => {
   await expectRefused(`\uFEFF${await sampleText()}`, "is broken");
+});
+
+it("opens again whatever it has saved", async () => {
+  const { repository, file } = await makeRepository();
+  const game = await openGameFile(repository, file);
+  const { document, version } = await game.read();
+  // The numbers and texts that programs write in more than one way.
+  const numbers = [
+    1e21, 1.5e300, 1e-7, 5e-324, 1.7976931348623157e308, 123456789012345680000,
+    9007199254740992, 0.1, -0, -1e-9, 100, 1.5,
+  ];
+  const texts = [
+    ..."/\\\"'\n\t\0\u007f\u2028\uFEFF\u00e9",
+    "\ud800",
+    "\u{1f3b0}",
+    "// a",
+    "",
+  ];
+  const { frontend, ...rest } = document as {
+    frontend: { children: { reelSet: { settings: object } } };
+  };
+  const { reelSet } = frontend.children;
+  const words = Object.fromEntries([
+    ...texts.map((text, index) => [`word-${index}`, text]),
+    ...texts.filter((text) => text !== "").map((text) => [text, text]),
+    ["10", "Ten"],
+    ["2", "Two"],
+  ]) as unknown;
+  const changed = {
+    ...rest,
+    text: { en: words },
+    frontend: {
+      ...frontend,
+      children: {
+        ...frontend.children,
+        reelSet: {
+          ...reelSet,
+          settings: Object.fromEntries(
+            numbers.map((number, index) => [`number${index}`, number]),
+          ) as unknown,
+        },
+      },
+    },
+  };
+
+  const saved = await game.save(changed, version);
+  if (!saved.saved) throw new Error(saved.message);
+  const bytes = await readFile(file);
+  for (const opened of [game, await openGameFile(repository, file)]) {
+    const read = await opened.read();
+    expect(read.version).toBe(saved.version);
+    expect(JSON.stringify(read.document)).toBe(JSON.stringify(changed));
+    expect(await opened.save(read.document, read.version)).toEqual(saved);
+  }
+  expect(await readFile(file)).toEqual(bytes);
 });
 
 it("opens every sample game", async () => {

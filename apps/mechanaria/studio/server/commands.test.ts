@@ -4,12 +4,20 @@ import { join, relative } from "node:path";
 import process from "node:process";
 import { promisify } from "node:util";
 import { build, createLogger, createServer, resolveConfig } from "vite";
-import { expect, it, onTestFinished, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, onTestFinished, vi } from "vitest";
 import { file, repository } from "./settings.ts";
 import { ask } from "./studio.test-support.ts";
 
 const root = join(import.meta.dirname, "..");
 const sample = relative(join(root, "../../.."), file);
+
+// Whoever runs the tests may have ports of their own.
+beforeEach(() => {
+  for (const command of ["", "_EDIT", "_TRY"]) {
+    vi.stubEnv(`MECHANARIA_STUDIO${command}_PORT`, undefined);
+  }
+});
+afterEach(() => void vi.unstubAllEnvs());
 
 /** Prepares the studio's own server, without listening, and gives what it prints. */
 async function printedBy(mode: string) {
@@ -31,7 +39,6 @@ async function printedBy(mode: string) {
 
 it("opens a copy with dev, on its own port", async () => {
   vi.stubEnv("MECHANARIA_STUDIO_PORT", "5291");
-  onTestFinished(() => void vi.unstubAllEnvs());
   const printed = await printedBy("development");
   expect(printed).toContain(
     `Opened a fresh copy: ${join("apps/mechanaria/studio/.copy/5291/pocket-lines.json")}`,
@@ -44,7 +51,6 @@ it.each([undefined, ""])(
   async (none) => {
     vi.stubEnv("MECHANARIA_STUDIO_PORT", none);
     vi.stubEnv("MECHANARIA_STUDIO_EDIT_PORT", none);
-    onTestFinished(() => void vi.unstubAllEnvs());
     const dev = await resolveConfig({ root }, "serve");
     const edit = await resolveConfig({ root, mode: "edit" }, "serve");
     expect([dev.server.port, edit.server.port]).toEqual([5283, 5284]);
@@ -54,7 +60,6 @@ it.each([undefined, ""])(
 it.each(["0", "65536", "-1", "80.5", "1e3", " 80", "port"])(
   "does not start on the port %j",
   async (port) => {
-    onTestFinished(() => void vi.unstubAllEnvs());
     for (const [mode, name] of [
       ["development", "MECHANARIA_STUDIO_PORT"],
       ["edit", "MECHANARIA_STUDIO_EDIT_PORT"],
@@ -63,7 +68,7 @@ it.each(["0", "65536", "-1", "80.5", "1e3", " 80", "port"])(
       await expect(resolveConfig({ root, mode }, "serve")).rejects.toThrow(
         `${name} is "${port}"`,
       );
-      vi.unstubAllEnvs();
+      vi.stubEnv(name, undefined);
     }
   },
 );
@@ -78,7 +83,6 @@ it.each([
   [{ MECHANARIA_STUDIO_EDIT_PORT: "5285" }, "edit and try-save"],
   [{ MECHANARIA_STUDIO_TRY_PORT: "5283" }, "dev and try-save"],
 ])("starts nothing when two commands have one port: %j", async (set, which) => {
-  onTestFinished(() => void vi.unstubAllEnvs());
   for (const [name, port] of Object.entries(set)) vi.stubEnv(name, port);
   for (const mode of ["development", "edit"]) {
     await expect(resolveConfig({ root, mode }, "serve")).rejects.toThrow(
@@ -87,10 +91,31 @@ it.each([
   }
 });
 
+it.each([
+  ["development", { port: 5284 }, "MECHANARIA_STUDIO_PORT"],
+  ["edit", { port: 5283 }, "MECHANARIA_STUDIO_EDIT_PORT"],
+  ["edit", { port: 5299 }, "MECHANARIA_STUDIO_EDIT_PORT"],
+  // Vite would then take the next port when this one is in use.
+  ["edit", { strictPort: false }, "MECHANARIA_STUDIO_EDIT_PORT"],
+])(
+  "does not start in %s with Vite's own option %j",
+  async (mode, own, name) => {
+    await expect(
+      createServer({
+        root,
+        mode,
+        logLevel: "silent",
+        cacheDir: "node_modules/.vite/test",
+        optimizeDeps: { noDiscovery: true },
+        server: { ...own, watch: null },
+      }).then((server) => server.close()),
+    ).rejects.toThrow(`Set ${name} instead`);
+  },
+);
+
 it("serves what the page needs, and no other file of the repository", async () => {
   const port = 5294;
   vi.stubEnv("MECHANARIA_STUDIO_PORT", String(port));
-  onTestFinished(() => void vi.unstubAllEnvs());
   const server = await createServer({
     root,
     logLevel: "silent",
@@ -151,7 +176,6 @@ it("opens the file itself with edit, and says not to share it", async () => {
 it("keeps the port of edit apart from the one of dev", async () => {
   vi.stubEnv("MECHANARIA_STUDIO_PORT", undefined);
   vi.stubEnv("MECHANARIA_STUDIO_EDIT_PORT", undefined);
-  onTestFinished(() => void vi.unstubAllEnvs());
   const serverOf = async (mode: string) =>
     (await resolveConfig({ root, mode }, "serve")).server;
 

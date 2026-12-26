@@ -14,11 +14,11 @@ Run these from the repository root. Without `--output-style=static`, Nx can hide
 
 - **Share only `dev`.** A relay makes each request look as if it came from this machine, so the server cannot tell who sent it. Never share the port of `edit`, and stop `edit` when you are done.
 - Share `dev` through a relay that gives the server its own local address as the host and the origin. The server refuses every other name.
-- `MECHANARIA_STUDIO_FILE` names another game file, from the repository root. `MECHANARIA_STUDIO_PORT` moves `dev`, `MECHANARIA_STUDIO_EDIT_PORT` moves `edit`, and `MECHANARIA_STUDIO_TRY_PORT` moves `try-save`. Nothing starts when two of the three have the same port.
+- `MECHANARIA_STUDIO_FILE` names another game file, from the repository root. `MECHANARIA_STUDIO_PORT` moves `dev`, `MECHANARIA_STUDIO_EDIT_PORT` moves `edit`, and `MECHANARIA_STUDIO_TRY_PORT` moves `try-save`. Nothing starts when two of the three have the same port. Vite's own `--port` is refused.
 
 ## What a game file may look like
 
-A save changes nothing that nobody edited. So the studio opens a file only if reading and writing it as JSON gives the same text, apart from white space. It refuses a number such as `1.0` or `9007199254740993`, a needless escape in a string, a name like a number that is not in front, a name that appears twice, and bytes that are not UTF-8. The message names the line and both forms. Correct the file by hand.
+A save changes nothing that nobody edited. So the studio opens a file only if a save of the same game would write the same text, apart from white space. It refuses a number such as `1.0`, `1e+21` or `9007199254740993`, a needless escape in a string, a name like a number that is not in front, a name that appears twice, and bytes that are not UTF-8. When a save would change the text, the message names the line and both forms. When the file is not valid UTF-8 or not JSON, it says only that. Correct the file by hand.
 
 ## The server
 

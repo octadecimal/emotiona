@@ -40,13 +40,11 @@ function git(...parts: string[]): string {
 }
 
 // A port of its own, and so a copy of its own, beside a studio that is running.
-const port = ports()["try-save"];
+const { port } = ports()["try-save"];
 const server = await createServer({
   root: join(import.meta.dirname, ".."),
-  mode: "development",
-  cacheDir: "node_modules/.vite/try-save",
+  mode: "try-save",
   optimizeDeps: { noDiscovery: true },
-  server: { port },
 });
 try {
   await server.listen();

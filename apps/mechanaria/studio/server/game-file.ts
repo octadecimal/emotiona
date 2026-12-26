@@ -36,7 +36,8 @@ export async function openGameFile(
   if (!isInside(await realpath(repository), path)) {
     throw new Error(`${file} is outside the repository.`);
   }
-  const checked = checkGame(contentOf(await readFile(path), file).document);
+  const { document } = await contentOf(path, await readFile(path), file);
+  const checked = checkGame(document);
   if (!checked.ok) {
     throw new Error(`${file} is not a game.\n${inWords(checked.problems)}`);
   }
@@ -54,7 +55,8 @@ export async function openGameFile(
       inTurn(async () => {
         const bytes = await readIfThere(path);
         if (!bytes) throw new Unavailable("The game's file is gone.");
-        return { document: contentOf(bytes).document, version: hash(bytes) };
+        const { document } = await contentOf(path, bytes);
+        return { document, version: hash(bytes) };
       }),
     save: (document, version) => inTurn(() => replace(path, document, version)),
   };
@@ -64,10 +66,14 @@ export async function openGameFile(
 export class Unavailable extends Error {}
 
 /**
- * What a file holds. Throws when the studio could not write the file again as it is, so
- * that a save changes nothing that nobody edited. Only at the start is the file named.
+ * What a file holds. Throws when a save of the same document would write another text,
+ * so that a save changes nothing that nobody edited. Only at the start is the file named.
  */
-function contentOf(bytes: Buffer, name = "The game's file") {
+async function contentOf(
+  path: string,
+  bytes: Buffer,
+  name = "The game's file",
+) {
   let text: string;
   try {
     // A byte order mark stays, and is then no JSON.
@@ -82,7 +88,7 @@ function contentOf(bytes: Buffer, name = "The game's file") {
   if (document instanceof SyntaxError) {
     throw new Unavailable(`${name} is broken. ${document.message}`);
   }
-  const change = firstChange(text, JSON.stringify(document));
+  const change = firstChange(text, await inTheFormOf(path, text, document));
   if (change) {
     throw new Unavailable(
       `${name} is written in a way that a save would change. ${change} Correct it by hand.`,
@@ -126,7 +132,7 @@ async function replace(
   if (!checked.ok) {
     return refused(`This is not a game.\n${inWords(checked.problems)}`);
   }
-  const { text: before, document: old } = contentOf(bytes);
+  const { text: before, document: old } = await contentOf(path, bytes);
   // Text is compared, here and below, so another order of names is a change too. The
   // file keeps the order that a document has, and Git shows it.
   if (backendOf(document) !== backendOf(old)) {
