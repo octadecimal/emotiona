@@ -135,6 +135,11 @@ describe("claims", () => {
     expect(claimed).toBe(3);
   });
 
+  it("can be all that is left of the round", () => {
+    const { graph } = run(frontend);
+    expect(graph.answersTo(win, [award(1), award(2)]).claimed).toBe(2);
+  });
+
   it("can be none", () => {
     const { graph } = run(frontend);
     const following = [event("drawn"), award(1)];
@@ -191,6 +196,7 @@ it("cancelling all answers at any point leaves what the model describes", async 
   let cancelled = 0;
   for (let point = 0; ; point += 1) {
     const stage = run(both, { groups: [pair] });
+    stage.child("pair").listen((event) => stage.log.push(event));
     const { done, cancel } = answer(stage);
     for (let turn = 0; turn < point; turn += 1) {
       // Twelve chances for what waits for no clock, then a millisecond.

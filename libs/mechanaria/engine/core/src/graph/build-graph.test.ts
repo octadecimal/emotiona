@@ -12,15 +12,17 @@ import { buildGraph } from "./index.ts";
 import {
   call,
   createLamps,
+  event,
   engineFields,
   gameOf,
   hear,
   keep,
-  lamp,
+  lamp as lampOf,
   library,
   link,
   move,
   onEvent,
+  onRound,
   onTrigger,
   own,
   run,
@@ -47,7 +49,7 @@ describe("a document that does not fit is refused before a module is made", () =
     [
       "it listens to a child of a sealed group",
       {
-        children: { box: own({ children: { hidden: lamp("lamp") } }) },
+        children: { box: own({ children: { hidden: lampOf("lamp") } }) },
         orchestrations: { it: onEvent("box.hidden", "pressed", wait(1)) },
       },
       "6 at frontend/orchestrations/it/on/target",
@@ -105,7 +107,7 @@ it("gives a module its settings, references, words, systems and the model", () =
     {
       fields: shown("one"),
       children: {
-        one: lamp("one", {
+        one: lampOf("one", {
           references: { root: { scene: "table", element: "lamp" } },
         }),
       },
@@ -118,7 +120,12 @@ it("gives a module its settings, references, words, systems and the model", () =
     },
   );
   const { settings, references, context } = stage.lamp("one");
-  expect(settings).toEqual({ name: "one", ms: 10, shows: "shown.one" });
+  expect(settings).toEqual({
+    name: "one",
+    ms: 10,
+    speaks: false,
+    shows: "shown.one",
+  });
   expect(references["face"]).toEqual({ scene: "table", element: "glass" });
   expect(stage.graph.warnings.map(({ at }) => at)).toEqual([
     "frontend/children/one/references/click",
@@ -142,14 +149,19 @@ function createDoor() {
       name: "door",
       about: "Opens and closes.",
       triggers: { ring: { finishes: "rang" } },
-      events: { opened: { with: { by: { type: "text" } } }, rang: {} },
+      events: {
+        opened: { with: { by: { type: "text" } } },
+        closed: {},
+        rang: {},
+      },
     }),
   };
   let announce: (event: string, data?: Data) => void = () => {};
   let listeners = 0;
+  let snaps = 0;
   const running = createRunning(contract.descriptor, (say) => {
     announce = say;
-    return { triggers: { ring() {} } };
+    return { triggers: { ring() {} }, snap: () => void (snaps += 1) };
   });
   const system: RunningSystem<object> = {
     contract,
@@ -170,15 +182,15 @@ function createDoor() {
     ...system,
     announce: (event: string, data?: Data) => announce(event, data),
     listeners: () => listeners,
+    snaps: () => snaps,
   };
 }
 
 /** A game with something of everything that a graph starts or listens to. */
-function open() {
-  const door = createDoor();
+function open(door = createDoor()) {
   const inner = library("test-inner-frontend", {
     fields: { by: { type: "text", start: "" }, ...shown("in") },
-    children: { it: lamp("in") },
+    children: { it: lampOf("in") },
     triggers: { play: { finishes: "played" } },
     exposes: { events: { tapped: { child: "it", event: "pressed" } } },
     orchestrations: {
@@ -194,7 +206,7 @@ function open() {
   const stage = run(
     {
       fields: { ...shown("out"), taps: { type: "data", start: null } },
-      children: { inner: link("test-inner-frontend"), out: lamp("out") },
+      children: { inner: link("test-inner-frontend"), out: lampOf("out") },
       orchestrations: {
         opened: onEvent("door", "opened", call("out", "fail")),
         tapped: onEvent(
@@ -211,6 +223,7 @@ function open() {
           keep("taps", "event.by"),
         ),
         rung: onEvent("door", "rang", wait(1)),
+        closed: onEvent("door", "closed", move("out", "on", { wait: false })),
       },
     },
     { groups: [inner], systems: [door] },
@@ -254,9 +267,13 @@ describe("from outside the round", () => {
 
 it("stops with nothing left behind, whatever it was doing", async () => {
   for (const when of [0, 3, 12]) {
-    const { graph, door, clock, lamp, advance, read, reported } = open();
+    const stage = open();
+    const { graph, door, clock, lamp, advance, read, reported } = stage;
+    const heard: string[] = [];
+    stage.child("inner").listen((event) => heard.push(event));
     lamp("in").press(1);
     lamp("out").press("waits");
+    door.announce("closed");
     await advance(when);
     expect(door.listeners()).toBe(2);
     expect(clock.waiting()).toBeGreaterThan(0);
@@ -265,16 +282,19 @@ it("stops with nothing left behind, whatever it was doing", async () => {
     graph.stop();
     expect(door.listeners()).toBe(0);
     expect(clock.waiting()).toBe(0);
-    expect(lamp("in").drawn()).toBe("off");
+    expect([lamp("in").drawn(), lamp("out").drawn()]).toEqual(["off", "off"]);
+    expect(door.snaps()).toBe(1);
 
     const told = lamp("in").told();
     const calls = lamp("in").calls.length;
+    heard.length = 0;
     graph.model.write("shown.in", "later");
     door.announce("opened", { by: "wind" });
     lamp("in").press(2);
     await advance(50);
     expect(lamp("in").told()).toBe(told);
     expect(lamp("in").calls).toHaveLength(calls);
+    expect(heard).toEqual([]);
     expect(read("taps")).toBe("waiting");
     expect(() => graph.start([])).toThrow("stopped");
     expect(reported).toEqual([]);
@@ -290,6 +310,36 @@ it("can be stopped from inside an event that it answers", async () => {
   expect(door.listeners()).toBe(0);
   expect(lamp("in").calls).toEqual([]);
   expect(reported).toEqual([]);
+});
+
+it("starts nothing more for an event that is being announced as it stops", () => {
+  const door = createDoor();
+  let stop = () => {};
+  door.running.listen(() => stop());
+  const { graph, read } = open(door);
+  stop = graph.stop;
+  door.announce("opened", { by: "wind" });
+  expect(read("by")).toBe("");
+});
+
+it("ends every run before a snap can be heard by one", () => {
+  const { graph, lamp } = run({
+    fields: { ...shown("loud"), heard: { type: "data", start: null } },
+    children: { loud: lampOf("loud", { settings: { speaks: true } }) },
+    orchestrations: {
+      moves: onRound("drawn", [move("loud", "on")]),
+      hears: onRound("grid-revealed", [
+        hear("loud", "pressed"),
+        set("heard", true),
+      ]),
+    },
+  });
+  for (const kind of ["drawn", "grid-revealed"]) {
+    graph.start(graph.answersTo(event(kind)).phases);
+  }
+  graph.stop();
+  expect(lamp("loud").snaps()).toBeGreaterThan(0);
+  expect(graph.model.reader.read("heard")).toBeNull();
 });
 
 describe.each(["frontend", "backend"] as const)("the draft %s", (side) => {

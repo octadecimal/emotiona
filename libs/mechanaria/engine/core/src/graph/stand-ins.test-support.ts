@@ -32,6 +32,7 @@ const lampDescriptor = {
   settings: {
     name: { type: "text", title: "Name", default: "lamp" },
     ms: { type: "number", title: "Time to move", default: 10, max: 1000 },
+    speaks: { type: "boolean", title: "Announces a snap", default: false },
     shows: { type: "field", title: "Shows", of: "data", default: "shown.lamp" },
   },
   triggers: {
@@ -108,6 +109,7 @@ export function createLamps() {
           for (const cancel of waits) cancel();
           waits.clear();
           drawn = model.read(field);
+          if (settings["speaks"]) announce("pressed", { by: "snap" });
         },
       };
     });

@@ -281,6 +281,61 @@ describe("a run that calls into a group", () => {
     expect(stage.reported.map(String)).toEqual(["Error: it broke"]);
   });
 
+  it("stops all it called before a snap can be heard by any of it", () => {
+    const loud = library("test-loud-frontend", {
+      children: { it: lamp("lamp", { settings: { speaks: true } }) },
+      fields: { ...shown("lamp"), heard: { type: "data", start: null } },
+      triggers: {
+        moves: { finishes: "hasMoved" },
+        hears: { finishes: "hasHeard" },
+      },
+      orchestrations: {
+        moves: onTrigger("moves", move("it", "on")),
+        hears: onTrigger("hears", hear("it", "pressed"), set("heard", true)),
+      },
+    });
+    const stage = run(
+      {
+        children: { loud: link("test-loud-frontend") },
+        orchestrations: {
+          it: onRound("drawn", [
+            together(call("loud", "moves"), call("loud", "hears")),
+          ]),
+        },
+      },
+      { groups: [loud] },
+    );
+    start(stage, "drawn").cancel();
+    expect(stage.lamp("lamp").snaps()).toBe(1);
+    expect(stage.graph.model.reader.read("heard")).toBeNull();
+  });
+
+  it("holds up no other module of the group when the graph snaps", async () => {
+    const some = library("test-some-frontend", {
+      children: { used: lamp("used"), idle: lamp("idle") },
+      fields: shown("used", "idle"),
+      triggers: { play: { finishes: "played" } },
+      exposes: { children: { idle: "idle" } },
+      orchestrations: { play: onTrigger("play", move("used", "on"), wait(20)) },
+    });
+    const stage = run(
+      {
+        children: { some: link("test-some-frontend") },
+        orchestrations: {
+          group: onRound("drawn", [call("some", "play")]),
+          idle: onRound("grid-revealed", [move("some.idle", "on")]),
+        },
+      },
+      { groups: [some] },
+    );
+    start(stage, "drawn");
+    start(stage, "grid-revealed");
+    await stage.advance(12);
+    expect(stage.lamp("idle").drawn()).toBe("on");
+    stage.graph.snap();
+    expect(stage.lamp("idle").drawn()).toBe("off");
+  });
+
   it("leaves a trigger alone that it did not wait for, until the graph snaps", async () => {
     const stage = answering({ drawn: [play({ wait: false })] });
     await expect(start(stage, "drawn").done).resolves.toBe("finished");

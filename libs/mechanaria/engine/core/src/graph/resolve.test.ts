@@ -93,6 +93,7 @@ describe("a link's overrides", () => {
     expect(moduleAt(plain.top, "pair.left").settings).toEqual({
       name: "left",
       ms: 20,
+      speaks: false,
       shows: "shown.lamp",
     });
     expect(moduleAt(plain.top, "pair.right").settings["ms"]).toBe(10);
@@ -111,7 +112,7 @@ describe("a link's overrides", () => {
       };
     });
     expect(after).toEqual({
-      left: [{ name: "left", ms: 70, shows: "shown.lamp" }, {}],
+      left: [{ ...before?.left[0], ms: 70 }, {}],
       right: [
         before?.right[0],
         { root: element("two-lamp"), face: element("two-face") },
@@ -261,22 +262,29 @@ describe("a reference", () => {
   );
 });
 
+/** A library that holds a group of its own. */
+const box = library("test-box-frontend", {
+  children: { inner: own({ children: { it: link("test-lamp-frontend") } }) },
+});
+
 it("says where the document can set a reference, however deep the module is", () => {
   const { warnings } = resolve(
     {
       children: {
         pair: link("test-pair-frontend"),
+        box: link("test-box-frontend"),
         mine: own({
           children: { deep: own({ children: { it: lamp("lamp") } }) },
         }),
       },
     },
-    [pair],
+    [pair, box],
   );
   const roots = places(warnings).filter((place) => place.endsWith("root"));
   expect(roots).toEqual([
     "30 at frontend/children/pair/references/left.root",
     "30 at frontend/children/pair/references/right.root",
+    "30 at frontend/children/box/references/inner.it.root",
     "30 at frontend/children/mine/group/children/deep/group/children/it/references/root",
   ]);
 });
