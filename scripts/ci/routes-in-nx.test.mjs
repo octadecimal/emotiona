@@ -155,7 +155,7 @@ const cases = {
   },
   'the consumer SDK': {
     changes: { [consumerSource]: edit }, runs: [...studio, 'other_projects'],
-    checks: { workspace: 'emotiona-studio', other_projects: 'emotiona-consumer' }, rust: false,
+    checks: { workspace: 'emotiona-studio', other_projects: 'emotiona-consumer' }, parts: { web: 'emotiona-studio' }, rust: false,
   },
   // A project of a second product that uses it, as Mechanaria's server will.
   'the consumer SDK, once Mechanaria uses it': {
