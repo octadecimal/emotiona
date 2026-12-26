@@ -3,23 +3,15 @@
   "schemaVersion": 1,
   "title": "Pocket Lines",
   "math": {
-    "identity": "0000000000000000000000000000000000000000000000000000000000000000"
+    "identity": "07caecdd512b8b3d85885f188e57e33252b5d0df7afe79c3aa1c1d75a04b5129"
   },
   "scenes": {
     "pocket-table": {
-      "revision": "1",
-      "plays": ["table-music"]
+      "revision": "1"
     }
   },
   "stage": ["pocket-table"],
   "sounds": {
-    "table-music": {
-      "title": "Table music",
-      "kind": "music",
-      "loops": true,
-      "volume": 0.5,
-      "placeholder": true
-    },
     "reel-spin": {
       "title": "Reel spin",
       "kind": "effect",
@@ -57,7 +49,11 @@
       "win": "Win",
       "spin": "Spin",
       "lessBet": "Lower the bet",
-      "moreBet": "Raise the bet"
+      "moreBet": "Raise the bet",
+      "serverAway": "The server does not answer. Trying again.",
+      "roundOpen": "Your round is not finished yet. One moment.",
+      "balanceTooLow": "Your balance is too low for this bet.",
+      "roundVoided": "The round did not count. You have your bet back."
     }
   },
   "frontend": {
@@ -151,12 +147,21 @@
       }
     },
     "orchestrations": {
-      "roundStarted": {
-        "title": "Round started",
+      "takeLastBet": {
+        "title": "Go on with the bet of the last round",
         "on": {
-          "round": "round-started"
+          "target": "network",
+          "event": "resumed"
         },
-        "nothing": true
+        "do": [
+          {
+            "block": "set",
+            "field": "chosen.bet",
+            "to": {
+              "from": "event.bet"
+            }
+          }
+        ]
       },
       "drawn": {
         "title": "Stops drawn",

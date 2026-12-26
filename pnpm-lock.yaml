@@ -320,6 +320,9 @@ importers:
         specifier: workspace:*
         version: link:../../../libs/mechanaria/groups/win-presentation/frontend
     devDependencies:
+      '@emotiona/consumer':
+        specifier: workspace:*
+        version: link:../../../libs/shared/emotiona-consumer
       '@playwright/test':
         specifier: 1.66.0
         version: 1.66.0

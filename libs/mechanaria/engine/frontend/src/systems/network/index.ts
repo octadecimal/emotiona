@@ -1,0 +1,273 @@
+import {
+  createRunning,
+  type Checked,
+  type RunningSystem,
+} from "mechanaria-engine-core/contract";
+import type { Clock } from "mechanaria-engine-core/systems/clock";
+import {
+  network,
+  type Network,
+} from "mechanaria-engine-core/systems/frontend/network";
+import type { Engine } from "mechanaria-engine-core/walk";
+import {
+  checkRoundAnswer,
+  checkSession,
+  checkWireError,
+  type RoundAnswer,
+  type Session,
+  type WireError,
+} from "mechanaria-engine-core/wire";
+import { createMemory, type Asked, type Memory } from "./memory.ts";
+
+/** Sends a message, and gives the JSON that comes back. Rejects when none does. */
+export type Post = (
+  path: string,
+  message: object,
+  signal: AbortSignal,
+) => Promise<unknown>;
+
+export interface NetworkOptions {
+  readonly clock: Clock;
+  /** Where the session's id is kept. Called each time, as a browser may refuse it. */
+  readonly storage: () => Memory;
+  /** Hears of what should not happen. The game goes on. Never holds the session's id. */
+  readonly report: (failure: unknown) => void;
+  /** For tests. */
+  readonly post?: Post;
+}
+
+export interface PageNetwork extends RunningSystem<Network> {
+  /** Starts or resumes the session. From then on the engine hears what the server says. */
+  readonly start: (
+    engine: Pick<Engine, "start" | "wait" | "present" | "resumeAt">,
+  ) => void;
+  /** Asks for nothing more. */
+  readonly stop: () => void;
+}
+
+/** How long to wait before asking again, each time. The last goes on for good. */
+const pauses = [250, 500, 1000, 2000, 4000] as const;
+/** After this the server is asked again. The same request is safe to repeat. */
+const patience = 5_000;
+
+const postJson: Post = async (path, message, signal) => {
+  const response = await fetch(path, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(message),
+    signal,
+  });
+  return response.json();
+};
+
+const isPending = ({ lastRound }: Session) => lastRound?.outcome === "pending";
+
+/** Talks to the server of the page, which decides every round and holds the balance. */
+export function createNetwork({
+  clock,
+  storage,
+  report,
+  post = postJson,
+}: NetworkOptions): PageNetwork {
+  const memory = createMemory(storage, report);
+  const over = new AbortController();
+  let engine: Parameters<PageNetwork["start"]>[0] | undefined;
+  let announce: (
+    event: string,
+    data?: Readonly<Record<string, string>>,
+  ) => void = () => {};
+
+  const pause = (tries: number) =>
+    new Promise<void>((resolve) => {
+      clock.after(pauses[tries] ?? pauses[4], resolve);
+    });
+
+  /** Asks once. Without an answer that can be used, it is `lost`. */
+  const askOnce = async <Answer>(
+    path: string,
+    message: object,
+    check: (json: unknown) => Checked<Answer>,
+  ): Promise<Answer | WireError["error"] | "lost"> => {
+    const late = new AbortController();
+    const callOff = clock.after(patience, () => late.abort());
+    let json: unknown;
+    try {
+      json = await post(
+        path,
+        message,
+        AbortSignal.any([over.signal, late.signal]),
+      );
+    } catch {
+      return "lost";
+    } finally {
+      callOff();
+    }
+    const refused = checkWireError(json);
+    if (refused.ok) return refused.value.error;
+    const checked = check(json);
+    if (checked.ok) return checked.value;
+    // Only the places, because what is there may be the session's id.
+    const places = checked.problems.map(({ at }) => at || "the top").join(", ");
+    report(new Error(`The answer from ${path} is not valid, at ${places}.`));
+    return "lost";
+  };
+
+  /** What the player was told of, until there is an answer. */
+  let trouble: "disconnected" | "delayed" | undefined;
+
+  /**
+   * Asks until the server says something that asking again cannot change. That may be
+   * one of the errors.
+   */
+  const ask = async <Answer extends object>(
+    path: string,
+    message: object,
+    check: (json: unknown) => Checked<Answer>,
+    again: (answer: Answer | WireError["error"]) => boolean,
+  ): Promise<Answer | WireError["error"]> => {
+    for (let tries = 0; ; tries += 1) {
+      const answer = await askOnce(path, message, check);
+      over.signal.throwIfAborted();
+      const isAway = answer === "lost" || answer === "unavailable";
+      if (!isAway && !again(answer)) {
+        if (trouble) announce("reconnected");
+        trouble = undefined;
+        return answer;
+      }
+      // One that goes well at the second try is not worth a word.
+      const isOpen = typeof answer === "object" || answer === "round-open";
+      const found = isOpen ? "delayed" : "disconnected";
+      if (tries > 0 && trouble !== found) {
+        trouble = found;
+        announce(found);
+      }
+      await pause(tries);
+    }
+  };
+
+  /**
+   * Resumes the session that is kept, or starts one when the server knows none. Asks
+   * again while the answer is not good enough.
+   */
+  const openSession = async (
+    again: (session: Session) => boolean = () => false,
+  ): Promise<Session> => {
+    const path = "/api/session";
+    const { sessionId } = memory.read();
+    if (sessionId !== undefined) {
+      const resumed = await ask(
+        path,
+        { sessionId },
+        checkSession,
+        (answer) => typeof answer === "object" && again(answer),
+      );
+      if (typeof resumed === "object") return resumed;
+      memory.write({});
+    }
+    const isError = (answer: unknown) => typeof answer === "string";
+    const made = await ask(path, {}, checkSession, isError);
+    if (typeof made === "string") throw new Error("No session was started.");
+    memory.write({ sessionId: made.sessionId });
+    return made;
+  };
+
+  const tellEnd = ({ outcome }: RoundAnswer) => {
+    if (outcome === "refused" || outcome === "voided") announce(outcome);
+  };
+
+  /** Gets a session and shows how its last round ended. Gives what is to be done then. */
+  const begin = async (): Promise<() => void> => {
+    const { sessionId, asked } = memory.read();
+    let session = await openSession();
+    const isAsked = () =>
+      asked !== undefined && session.lastRound?.requestId === asked.requestId;
+    if (asked && session.sessionId === sessionId && !isAsked()) {
+      // The page may have been loaded again while its spin was still on the way.
+      await pause(0);
+      session = await openSession();
+    }
+    if (isPending(session)) {
+      engine?.start(session);
+      if (session.lastRound) engine?.resumeAt(session.lastRound);
+      await pause(0);
+      session = await openSession(isPending);
+    }
+    // A spin that the session does not have never reached the server.
+    memory.write({ sessionId: session.sessionId });
+    return () => {
+      engine?.start(session);
+      const { lastRound } = session;
+      if (!lastRound) return;
+      engine?.resumeAt(lastRound);
+      announce("resumed", { bet: lastRound.bet });
+      if (isAsked()) tellEnd(lastRound);
+    };
+  };
+
+  /**
+   * Asks for a round until it is closed. The same id gives the same round, however often
+   * it is asked for, so nothing is ever played twice. Gives what is to be done then.
+   */
+  const spin = async (sessionId: string, asked: Asked): Promise<() => void> => {
+    memory.write({ sessionId, asked });
+    const answer = await ask(
+      "/api/spin",
+      { sessionId, ...asked },
+      checkRoundAnswer,
+      // Another round is open, such as one from a copy of this tab. It will close.
+      (one) =>
+        one === "round-open" ||
+        (typeof one === "object" && one.outcome === "pending"),
+    );
+    memory.write({ sessionId });
+    // It was never opened, because the session or its rules are not what they were.
+    if (typeof answer === "string") return begin();
+    return () => {
+      engine?.present(answer);
+      tellEnd(answer);
+    };
+  };
+
+  let asking: Promise<void> | undefined;
+  /** One thing at a time. The next may come as soon as the engine hears of this one. */
+  const ifFree = (work: () => Promise<() => void>) =>
+    (asking ??= (async () => {
+      let finish = () => {};
+      try {
+        finish = await work();
+      } finally {
+        asking = undefined;
+      }
+      finish();
+    })());
+
+  return {
+    contract: network,
+    system: {},
+    running: createRunning(network.descriptor, (tell) => {
+      announce = tell;
+      return {
+        triggers: {
+          requestRound: ({ bet }) =>
+            ifFree(async () => {
+              const { sessionId } = memory.read();
+              if (sessionId === undefined) {
+                throw new Error("There is no session.");
+              }
+              const requestId = crypto.randomUUID();
+              // At once, so that a second press finds the engine waiting.
+              engine?.wait();
+              return spin(sessionId, { requestId, bet: bet as string });
+            }),
+        },
+      };
+    }),
+    start(given) {
+      engine = given;
+      ifFree(begin).catch((failure: unknown) => {
+        if (!over.signal.aborted) report(failure);
+      });
+    },
+    stop: () => over.abort(),
+  };
+}

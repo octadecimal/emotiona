@@ -13,9 +13,7 @@ const network = createStandInNetwork((bet) =>
 const note = showWorkbench({
   page: document,
   systems: [
-    ...Object.values(
-      await startSystems(document, { bank: bankOf(registry), scenes: {} }),
-    ),
+    ...Object.values(await startSystems(document, { bank: bankOf(registry) })),
     network,
   ],
   registry,

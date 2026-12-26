@@ -47,6 +47,24 @@ progress {
   margin: auto;
   width: min(20rem, 60%);
 }
+/* One line above the reels. It takes no presses from what is under it. */
+.game > [role="status"] {
+  position: absolute;
+  top: 0.75rem;
+  left: 50%;
+  translate: -50%;
+  margin: 0;
+  width: max-content;
+  max-width: calc(100% - 1.5rem);
+  text-align: center;
+  pointer-events: none;
+}
+.game > [role="status"]:not(:empty) {
+  padding: 0.4rem 0.9rem;
+  border-radius: 6px;
+  background: #1b2b2f;
+  color: #f7e4b8;
+}
 [role="alert"] {
   position: absolute;
   inset: 0;
