@@ -156,6 +156,8 @@ async function captureAll(
           const reason = error instanceof Error ? error.message : String(error);
           failures.push([name, `${side}: ${reason}`]);
           console.log(`failed: ${side} ${name}: ${reason}`);
+          // The shot has failed; its first reason is the one reported.
+          break;
         } finally {
           await server?.stop();
         }

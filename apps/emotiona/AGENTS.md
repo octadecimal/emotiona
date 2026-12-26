@@ -24,7 +24,9 @@ corepack pnpm exec nx run emotiona-studio:compare -- <base commit> <head commit>
 
 - It builds both commits in temporary clones, opens every screen in [the list](studio/e2e/compare/screens.ts) in each, at 1440px and 390px wide, and compares the pictures byte for byte. Uncommitted changes are not compared.
 - The pictures and `report.html` go to `.preview/compare/<run>` at the repository root, which Git ignores. Each screen that differs has one picture with the base, the head and their difference side by side.
-- The exit code is 0 only for a full run with no difference. It is 1 for a difference, 2 for a screen not reached, a missing or wrong picture or a failed build, and 3 for a partial run with no difference.
+- The command succeeds only for a full run with no difference. The script exits with 1 for a difference, 2 for a screen not reached, a missing or wrong picture or a failed build, and 3 for a partial run with no difference. Nx reports each of those as 1.
+- Only what a screen shows by scrolling down is compared. Content scrolled out of view sideways, such as more section pills on a phone, is not.
+- On a machine whose default Rust toolchain cannot build, set `RUSTUP_TOOLCHAIN` as for the browser tests.
 - `--only=home,menu` runs only those screens. Such a run is partial and never a full pass.
 - `--recheck <run folder>` judges the saved pictures of an earlier run again, without building.
 - Add a screen as one entry in the list. Its server, account and data are new for every picture.

@@ -18,16 +18,16 @@ export interface Checkout {
 }
 
 function run(command: string, args: string[], cwd: string, shell = false) {
-  const result = spawnSync(command, args, {
+  const line = [command, ...args].join(" ");
+  // A shell takes one line. It is only for fixed words, never a path.
+  const result = spawnSync(shell ? line : command, shell ? [] : args, {
     cwd,
     stdio: "inherit",
-    shell: shell && process.platform === "win32",
+    shell,
   });
   if (result.error) throw result.error;
   if (result.status !== 0)
-    throw new Error(
-      `${command} ${args.join(" ")} exited with ${result.status}`,
-    );
+    throw new Error(`${line} exited with ${result.status}`);
 }
 
 export function git(cwd: string, ...args: string[]): string {
