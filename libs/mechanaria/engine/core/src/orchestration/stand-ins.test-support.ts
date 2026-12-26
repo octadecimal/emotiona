@@ -1,13 +1,18 @@
+import { expect } from "vitest";
 import {
   createRunning,
-  orchestrationSchema,
+  defineModule,
+  groupSchema,
   type Data,
   type Fields,
+  type Group,
   type Json,
   type Offer,
-  type Orchestration,
+  type Problem,
   type Running,
 } from "../contract/index.ts";
+import { groupProblems } from "../document/index.ts";
+import { engineFields } from "../engine/index.ts";
 import { createModel, type Model } from "../model/index.ts";
 import {
   createStandInClock,
@@ -129,16 +134,47 @@ function createStandIn(
 
 const fields: Fields = {
   "shown.grid": { type: "data", start: "old grid" },
-  "shown.win": { type: "data", start: "0" },
+  "shown.count": { type: "data", start: "0" },
   "shown.light": { type: "data", start: "off" },
   kept: { type: "data", start: {} },
   log: { type: "text", start: "" },
-  win: { type: "money", start: "0" },
+  won: { type: "money", start: "0" },
 };
 
-/** One flat scene of stand-ins for orchestrations to run against. */
-export function createStage(orchestrations: Readonly<Record<string, unknown>>) {
-  const model = createModel(fields);
+type Rules = readonly Problem["rule"][];
+
+/** Reads a group with these orchestrations, and expects it to break these rules. */
+function readGroup(
+  orchestrations: Readonly<Record<string, unknown>>,
+  breaks: Rules,
+): Group {
+  const library = { name: "stand-in", version: "0.1.0" };
+  const link = { library: library.name, version: library.version };
+  const group = groupSchema.parse({
+    children: { reels: link, counter: link, light: link },
+    fields,
+    orchestrations,
+  });
+  const module = defineModule(
+    { ...library, ...offer, title: "Stand-in", about: "Shows one field." },
+    () => createRunning(offer, () => ({ triggers: {} })),
+  );
+  const world = { libraries: [module], systems: [], engineFields };
+  const problems = groupProblems(group, "", world);
+  expect(problems.map(({ rule }) => rule)).toEqual(breaks);
+  return group;
+}
+
+/**
+ * One flat scene of stand-ins for orchestrations to run against. They have to pass the
+ * document check, except for a rule that a test breaks on purpose.
+ */
+export function createStage(
+  orchestrations: Readonly<Record<string, unknown>>,
+  breaks: Rules = [],
+) {
+  const group = readGroup(orchestrations, breaks);
+  const model = createModel({ ...engineFields, ...group.fields });
   const clock = createStandInClock();
   const reported: unknown[] = [];
   const runner = createRunner({
@@ -148,19 +184,12 @@ export function createStage(orchestrations: Readonly<Record<string, unknown>>) {
   });
   const modules = {
     reels: createStandIn(model, clock, "shown.grid"),
-    counter: createStandIn(model, clock, "shown.win"),
+    counter: createStandIn(model, clock, "shown.count"),
     light: createStandIn(model, clock, "shown.light"),
   };
   const scope: Scope = {
     targets: modules,
-    orchestrations: Object.fromEntries(
-      Object.entries(orchestrations).map(
-        ([name, json]): [string, Orchestration] => [
-          name,
-          orchestrationSchema.parse(json),
-        ],
-      ),
-    ),
+    orchestrations: group.orchestrations,
   };
   const log: string[] = [];
   model.reader.subscribe(["log"], () => {
@@ -179,7 +208,7 @@ export function createStage(orchestrations: Readonly<Record<string, unknown>>) {
     /** Whether every module draws what the model holds. */
     allDrawn: () =>
       modules.reels.drawn() === model.reader.read("shown.grid") &&
-      modules.counter.drawn() === model.reader.read("shown.win") &&
+      modules.counter.drawn() === model.reader.read("shown.count") &&
       modules.light.drawn() === model.reader.read("shown.light"),
     /** What is still set up to happen: waits on the clock and on events. */
     pending: () =>
@@ -205,8 +234,12 @@ export async function settle() {
 }
 
 /** Runs the blocks as an orchestration of their own. */
-export function run(blocks: readonly unknown[], given = {}) {
-  const stage = createStage({ it: { title: "It", do: blocks } });
+export function run(
+  blocks: readonly unknown[],
+  given = {},
+  breaks: Rules = [],
+) {
+  const stage = createStage({ it: { title: "It", do: blocks } }, breaks);
   return { ...stage, run: stage.runner.start("it", stage.scope, given) };
 }
 

@@ -27,12 +27,14 @@ const orchestrations = {
           is: "above",
           right: { value: "0" },
         },
-        then: [{ block: "set", field: "shown.win", to: { from: "event.win" } }],
+        then: [
+          { block: "set", field: "shown.count", to: { from: "event.win" } },
+        ],
       },
       { block: "run", orchestration: "end" },
     ],
   },
-  end: { title: "End", do: [set("win", "7")] },
+  end: { title: "End", do: [set("won", "7")] },
 };
 const given = { event: { win: "500" } };
 

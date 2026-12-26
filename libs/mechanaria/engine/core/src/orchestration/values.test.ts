@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
 import type { Condition, Json } from "../contract/index.ts";
+import { engineFields } from "../engine/index.ts";
 import { createModel } from "../model/index.ts";
 import { holds, needed, valueOf } from "./values.ts";
 
 const model = createModel({
-  lifecycle: { type: "text", start: "idle" },
-  "shown.win": { type: "money", start: "900" },
+  ...engineFields,
   spin: { type: "data", start: { debited: "outer" } },
   "spin.debited": { type: "data", start: { outcome: "refused" } },
   grid: { type: "data", start: [["A", "B"], ["C"]] },
@@ -21,8 +21,8 @@ const at = (path: string) => valueOf({ from: path }, from);
 
 describe("a path", () => {
   it.each<[string, Json]>([
-    ["lifecycle", "idle"],
-    ["shown.win", "900"],
+    ["lifecycle", "loading"],
+    ["shown.win", "0"],
     ["grid", [["A", "B"], ["C"]]],
     ["grid.0.1", "B"],
     ["event.type", "award-applied"],

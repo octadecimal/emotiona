@@ -50,7 +50,9 @@ pub const STUDIO_MARKERS: [&str; 6] = [
 /// Vite build lays them out.
 pub const SIGN_IN: &str = "<!doctype html><title>Sign in</title><!-- SIGN-IN-PAGE -->";
 pub const VERIFY: &str = "<!doctype html><title>Verify</title><!-- VERIFY-PAGE -->";
-pub const PUBLIC_FILES: [(&str, &str); 7] = [
+pub const CONNECT: &str = "<!doctype html><title>Connect</title><!-- CONNECT-PAGE -->";
+pub const PUBLIC_FILES: [(&str, &str); 8] = [
+    ("/assets/connect-jjj000.js", "console.log('connect');"),
     ("/assets/sign-in-aaa111.js", "console.log('sign-in');"),
     ("/assets/verify-hhh888.js", "console.log('verify');"),
     ("/assets/verify-iii999.css", ".verify{color:#fff}"),
@@ -84,6 +86,10 @@ const MANIFEST: &str = r#"{
     "imports": ["_client-bbb222.js"],
     "assets": ["assets/emotiona-ddd444.svg"]
   },
+  "connect.html": {
+    "file": "assets/connect-jjj000.js", "name": "connect", "src": "connect.html", "isEntry": true,
+    "imports": ["_client-bbb222.js"]
+  },
   "verify.html": {
     "file": "assets/verify-hhh888.js", "name": "verify", "src": "verify.html", "isEntry": true,
     "imports": ["_client-bbb222.js"],
@@ -110,6 +116,7 @@ pub fn write_static_site(dir: &Path) {
     fs::write(dir.join("index.html"), INDEX).unwrap();
     fs::write(dir.join("sign-in.html"), SIGN_IN).unwrap();
     fs::write(dir.join("verify.html"), VERIFY).unwrap();
+    fs::write(dir.join("connect.html"), CONNECT).unwrap();
     fs::write(dir.join("overview.html"), OVERVIEW).unwrap();
     fs::write(dir.join("targets.html"), TARGETS).unwrap();
     fs::write(dir.join("favicon.svg"), FAVICON).unwrap();

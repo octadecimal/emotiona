@@ -1,0 +1,98 @@
+{
+  "fails": {
+    "rule": 21,
+    "at": "events/2/delta"
+  },
+  "why": "The cap leaves 600000 of the 1000000.",
+  "document": {
+    "evaluatorVersion": 4,
+    "events": [
+      {
+        "sequence": 0,
+        "modePath": ["base"],
+        "delta": "0",
+        "runningTotal": "0",
+        "payload": {
+          "kind": "round-started"
+        }
+      },
+      {
+        "sequence": 1,
+        "modePath": ["base"],
+        "delta": "0",
+        "runningTotal": "0",
+        "payload": {
+          "kind": "win-rules-evaluated",
+          "candidates": [
+            {
+              "id": "win-0",
+              "ruleId": "line",
+              "lineId": "top",
+              "symbolId": "cherry",
+              "positions": [
+                [0, 0],
+                [1, 0],
+                [2, 0]
+              ],
+              "base": "1000000",
+              "bonuses": [],
+              "multiplier": "1",
+              "amount": "1000000",
+              "disposition": "accepted"
+            },
+            {
+              "id": "win-1",
+              "ruleId": "line",
+              "lineId": "top",
+              "symbolId": "cherry",
+              "positions": [
+                [0, 0],
+                [1, 0],
+                [2, 0]
+              ],
+              "base": "500000",
+              "bonuses": [],
+              "multiplier": "1",
+              "amount": "500000",
+              "disposition": "lower-award"
+            }
+          ]
+        }
+      },
+      {
+        "sequence": 2,
+        "modePath": ["base"],
+        "delta": "1000000",
+        "runningTotal": "1000000",
+        "payload": {
+          "kind": "award-applied",
+          "id": "win-0",
+          "requested": "1000000"
+        }
+      },
+      {
+        "sequence": 3,
+        "modePath": ["base"],
+        "delta": "0",
+        "runningTotal": "1000000",
+        "payload": {
+          "kind": "round-completed",
+          "reason": "finished"
+        }
+      }
+    ],
+    "rules": {
+      "cap": "600000",
+      "stepLimit": 4096
+    },
+    "seed": [
+      112, 111, 99, 107, 101, 116, 45, 108, 105, 110, 101, 115, 45, 100, 101,
+      109, 111, 45, 115, 101, 101, 100, 45, 50, 0, 0, 0, 0, 0, 0, 0, 0
+    ],
+    "snapshotId": "07caecdd512b8b3d85885f188e57e33252b5d0df7afe79c3aa1c1d75a04b5129",
+    "streamVersion": 1,
+    "total": "1000000",
+    "version": 1,
+    "wager": "1000000"
+  }
+}

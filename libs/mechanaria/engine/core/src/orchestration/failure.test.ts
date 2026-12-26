@@ -16,8 +16,12 @@ const slow = {
 };
 
 /** The failure of a run, after everything has had time to happen. */
-async function failure(blocks: readonly unknown[], given = {}) {
-  const stage = run(blocks, given);
+async function failure(
+  blocks: readonly unknown[],
+  given = {},
+  breaks: readonly number[] = [],
+) {
+  const stage = run(blocks, given, breaks);
   const caught = stage.run.done.then(
     (how) => how,
     (error: unknown) => String(error),
@@ -78,7 +82,7 @@ describe("a path that leads nowhere", () => {
 
   it.each([
     ["a parameter that is needed", call({ to: lost }), '"to"'],
-    ["set", { block: "set", field: "shown.win", to: lost }, "event.lost"],
+    ["set", { block: "set", field: "shown.count", to: lost }, "event.lost"],
     [
       "if",
       {
@@ -115,7 +119,7 @@ describe("a value that does not fit", () => {
     ],
     [
       "a field",
-      { block: "set", field: "win", to: { from: "event.type" } },
+      { block: "set", field: "won", to: { from: "event.type" } },
       "money",
     ],
     [
@@ -137,15 +141,18 @@ describe("a value that does not fit", () => {
 });
 
 it("a name that is not in reach fails the run", async () => {
-  expect((await failure([move("stage", 1)])).message).toContain("stage");
+  expect((await failure([move("stage", 1)], {}, [6])).message).toContain(
+    "stage",
+  );
   expect(
-    (await failure([{ block: "run", orchestration: "constructor" }])).message,
+    (await failure([{ block: "run", orchestration: "constructor" }], {}, [12]))
+      .message,
   ).toContain("constructor");
 });
 
 it("a module that cannot draw what a block set fails the run", async () => {
-  const stage = run([wait(1), set("shown.win", "5"), log("next")]);
-  stage.model.reader.subscribe(["shown.win"], () => {
+  const stage = run([wait(1), set("shown.count", "5"), log("next")]);
+  stage.model.reader.subscribe(["shown.count"], () => {
     throw new Error("no such element");
   });
   const caught = expect(stage.run.done).rejects.toThrow("no such element");

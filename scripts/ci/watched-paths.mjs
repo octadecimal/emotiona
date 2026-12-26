@@ -108,7 +108,7 @@ function checkChangeRoutes(tracked, read, hasFolder, problems) {
   const script = read(file);
   const patterns = [
     ...[...script.matchAll(/^[ \t]*([\w.*/-]+(?: *\| *[\w.*/-]+)*)\)\r?$/gm)].flatMap((arm) => arm[1].split('|')),
-    ...[...script.matchAll(/:\(exclude,glob\)([^'"]+)/g)].map((match) => match[1]),
+    ...[...script.matchAll(/:\((?:exclude,glob|glob,exclude)\)([^'"]+)/g)].map((match) => match[1]),
     ...[...script.matchAll(/=~ \^([\w./-]+\/)/g)].map((match) => match[1]),
   ];
   const folders = new Set();
