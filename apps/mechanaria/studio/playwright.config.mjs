@@ -11,8 +11,8 @@ export default defineConfig({
   use: { ...devices["Desktop Chrome"], baseURL: url },
   webServer: {
     // The preview can stay open while tests use a separate copy and cache.
-    command: "vite --mode e2e --bypass-lock",
-    env: { MECHANARIA_STUDIO_PORT: port },
+    command: "vite --mode e2e",
+    env: { MECHANARIA_STUDIO_PORT: port, MECHANARIA_STUDIO_FILE: "" },
     url,
   },
 });

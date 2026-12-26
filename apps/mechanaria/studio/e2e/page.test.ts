@@ -77,6 +77,11 @@ test("the shell names both schema errors and their places", async ({
     /title.*expected string/i,
     /stage.*expected array/i,
   ]);
+  await expect(
+    page
+      .getByLabel("Live preview of the game at this step")
+      .locator(":scope > *"),
+  ).toHaveCount(0);
 });
 
 test("the shell opens a game with one bad link and reports the error", async ({
@@ -122,4 +127,97 @@ test("a view changes the picture using its studio prop", async ({ page }) => {
   await expect(canvas).toBeVisible();
   expect((await preview.screenshot()).equals(before)).toBe(false);
   await expect(page.getByText("Step 0", { exact: true })).toBeVisible();
+});
+
+test("opening a sound selects every matching view and reveals the dock", async ({
+  page,
+}) => {
+  await page.goto("/e2e/pages/shell.html");
+  await page.getByRole("tab", { name: /Issues/ }).click();
+  await page.getByRole("button", { name: "Hide the dock" }).click();
+  await page.getByRole("button", { name: "Open sound" }).click();
+  await expect(page.getByText("Inspector view")).toBeVisible();
+  await expect(page.getByText("Sound bank view")).toBeVisible();
+  await page.getByRole("button", { name: "Use the whole centre" }).click();
+  await page.getByRole("button", { name: "Open mode map" }).click();
+  await expect(page.getByText("Mode map view")).toBeVisible();
+});
+
+test("Links stays off across centre tabs and still permits the pick outline", async ({
+  page,
+}) => {
+  await page.goto("/e2e/pages/shell.html");
+  const preview = page.getByLabel("Live preview of the game at this step");
+  const canvas = preview.locator("canvas:visible");
+  const marks = preview.locator('[aria-hidden="true"] > div:visible');
+  await expect(canvas).toBeVisible();
+  const links = page.getByRole("button", { name: "Links" });
+  await links.click();
+  await page.getByRole("tab", { name: "Board" }).click();
+  await page.getByRole("tab", { name: "Preview" }).click();
+  await expect(links).toHaveAttribute("aria-pressed", "false");
+  await canvas.hover();
+  await expect(marks).toHaveCount(0);
+  await page.getByRole("button", { name: "Pick a readout" }).click();
+  await canvas.hover();
+  await expect(marks).toHaveCount(1);
+});
+
+test("repairing a broken reference removes the issue and enables play", async ({
+  page,
+}) => {
+  const document = structuredClone(sample);
+  document.frontend.children.hud.references["bet.root"].element =
+    "missing-readout";
+  await page.route("**/game-file", (route) =>
+    route.fulfill({ json: { document, version: "sample" } }),
+  );
+  await page.goto("/e2e/pages/shell.html");
+  const play = page.getByRole("button", { name: "Play round" });
+  await expect(
+    page.getByRole("button", { name: "1 error", exact: true }),
+  ).toBeVisible();
+  await expect(page.getByRole("tab", { name: /Issues\s*1/ })).toBeVisible();
+  await expect(play).toBeDisabled();
+  await page.getByRole("button", { name: "Repair bet readout" }).click();
+  await expect(page.getByRole("button", { name: "No errors" })).toBeVisible();
+  await expect(
+    page.getByRole("tab", { name: "Issues", exact: true }),
+  ).toBeVisible();
+  await expect(play).toBeEnabled();
+});
+
+test("each populated rail panel scrolls inside the approved frame", async ({
+  page,
+}) => {
+  await page.goto("/e2e/pages/shell.html");
+  await expect(page.getByRole("button", { name: "Open sound" })).toBeVisible();
+  for (const width of [1440, 1180]) {
+    await page.setViewportSize({ width, height: 900 });
+    const rail = page.getByRole("complementary", { name: "Game structure" });
+    const panels = await rail.locator(":scope > div").evaluateAll((elements) =>
+      elements.map((element) => ({
+        height: element.clientHeight,
+        overflow: element.scrollHeight > element.clientHeight,
+      })),
+    );
+    expect(panels).toEqual([
+      { height: 396, overflow: true },
+      { height: 455, overflow: true },
+    ]);
+    const tab = page.getByRole("tab", { name: "Mode map" });
+    await expect(tab).toHaveCSS("flex-shrink", "0");
+    await expect(tab).toHaveCSS("gap", "6px");
+    await expect(tab).toHaveCSS("white-space", "nowrap");
+    const chip = page.getByRole("button", {
+      name: "Scenes rev 1",
+      exact: true,
+    });
+    await expect(chip).toHaveCSS("height", "26px");
+    await expect(chip).toHaveCSS("font-weight", "400");
+    await expect(page.getByRole("button", { name: "No errors" })).toHaveCSS(
+      "height",
+      "32px",
+    );
+  }
 });

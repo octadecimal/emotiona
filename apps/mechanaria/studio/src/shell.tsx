@@ -1,12 +1,12 @@
 import { Button } from "@slotbench/ui/button";
-import { Chip, Dot } from "@slotbench/ui/chip";
+import { Dot } from "@slotbench/ui/chip";
 import { Panel, PanelBody, PanelHeader } from "@slotbench/ui/panel";
-import { Status } from "@slotbench/ui/status";
 import { TabPanel, Tabs } from "@slotbench/ui/tabs";
 import type { Studio } from "mechanaria-studio-editing/studio";
 import { Dock } from "mechanaria-studio-parts/dock";
 import type { DockMode } from "mechanaria-studio-parts/dock";
 import { Icon } from "mechanaria-studio-parts/icon";
+import { CheckMark } from "mechanaria-studio-parts/inspector";
 import { useReadable } from "mechanaria-studio-parts/use-readable";
 import { useEffect, useId, useState } from "react";
 import type { ReactNode } from "react";
@@ -40,13 +40,19 @@ export function Shell({
       const { opened } = selection.read();
       if (!opened || opened === last) return;
       last = opened;
-      const view = views.find((item) => item.opens?.(opened));
-      if (!view) return;
-      setActive((current) => ({ ...current, [view.place]: view.id }));
-      if (view.place === "dock")
-        setDockMode((mode) => (mode === "hidden" ? "normal" : mode));
-      if (view.place === "centre")
-        setDockMode((mode) => (mode === "maximized" ? "normal" : mode));
+      const matches: Partial<Record<View["place"], string>> = {};
+      for (const view of views) {
+        if (matches[view.place] === undefined && view.opens?.(opened, studio)) {
+          matches[view.place] = view.id;
+        }
+      }
+      setActive((current) => ({ ...current, ...matches }));
+      setDockMode((mode) =>
+        (mode === "hidden" && matches.dock) ||
+        (mode === "maximized" && matches.centre)
+          ? "normal"
+          : mode,
+      );
     });
   }, [studio, views]);
 
@@ -54,14 +60,9 @@ export function Shell({
     studio
       ? views
           .filter((view) => view.place === place)
-          .map(({ id, title, count, Component }) => ({
+          .map(({ id, title, Label, Component }) => ({
             value: id,
-            label: (
-              <>
-                {title}
-                {count && <ViewCount studio={studio} count={count} />}
-              </>
-            ),
+            label: Label ? <Label studio={studio} /> : title,
             content: <Component studio={studio} />,
           }))
       : [];
@@ -88,13 +89,13 @@ export function Shell({
         </div>
         {studio && <GameBar studio={studio} />}
       </header>
-      <aside
-        className="studio-rail"
-        aria-label="Game structure"
-        data-empty={rail.length === 0}
-      >
+      <aside className="studio-rail" aria-label="Game structure">
         {rail.length ? (
-          rail.map(({ value, content }) => <div key={value}>{content}</div>)
+          rail.map(({ value, content }) => (
+            <div className="studio-rail-view ui-scroll-thin" key={value}>
+              {content}
+            </div>
+          ))
         ) : (
           <>
             <RailPanel
@@ -122,14 +123,17 @@ export function Shell({
             value={active.centre ?? "preview"}
             onChange={(tab) => select("centre", tab)}
           />
-          {(active.centre ?? "preview") === "preview" && (
-            <div className="studio-controls">{tools}</div>
-          )}
+          <div
+            className="studio-controls"
+            hidden={(active.centre ?? "preview") !== "preview"}
+          >
+            {tools}
+          </div>
         </div>
         {centre.map(({ value, content }) => (
           <TabPanel
             key={value}
-            className="studio-tabpanel"
+            className="studio-tabpanel ui-scroll-thin"
             tabsId={centreId}
             name={value}
             active={(active.centre ?? "preview") === value}
@@ -154,7 +158,7 @@ export function Shell({
         {inspector.map(({ value, content }) => (
           <TabPanel
             key={value}
-            className="studio-tabpanel"
+            className="studio-tabpanel ui-scroll-thin"
             tabsId={inspectorId}
             name={value}
             active={inspectorTab === value}
@@ -186,22 +190,11 @@ function RailPanel({
   return (
     <Panel className="studio-rail-panel" aria-label={title}>
       <PanelHeader className="studio-rail-heading">
-        <h2 className="studio-eyebrow">{title}</h2>
+        <h2 className="ui-eyebrow">{title}</h2>
       </PanelHeader>
       <PanelBody className="studio-rail-body">{description}</PanelBody>
     </Panel>
   );
-}
-
-function ViewCount({
-  studio,
-  count,
-}: {
-  readonly studio: Studio;
-  readonly count: (studio: Studio) => number;
-}) {
-  useReadable(studio.document);
-  return <Chip>{count(studio)}</Chip>;
 }
 
 function GameBar({ studio }: { readonly studio: Studio }) {
@@ -213,7 +206,7 @@ function GameBar({ studio }: { readonly studio: Studio }) {
   const revisions = Object.entries(game.scenes);
   const issueCount = (
     <>
-      <Status status={errors.length ? "failed" : "passed"} />
+      <CheckMark status={errors.length ? "error" : "ok"} aria-hidden="true" />
       {errors.length
         ? `${errors.length} error${errors.length === 1 ? "" : "s"}`
         : "No errors"}
@@ -225,7 +218,7 @@ function GameBar({ studio }: { readonly studio: Studio }) {
       <span className="studio-muted">/</span>
       <h1 className="studio-title">{game.title}</h1>
       <div className="studio-sources">
-        <span className="studio-eyebrow">This game links to</span>
+        <span className="ui-eyebrow">This game links to</span>
         <SourceLink studio={studio} kind="math">
           <Dot className="studio-math-dot" /> Math{" "}
           <code title={game.math.identity}>
@@ -233,14 +226,17 @@ function GameBar({ studio }: { readonly studio: Studio }) {
           </code>
         </SourceLink>
         <SourceLink studio={studio} kind="scenes">
-          <Dot className="studio-scenes-dot" /> Scenes
+          <Dot className="studio-scenes-dot" /> Scenes{" "}
           {revisions.length === 1 && (
             <code>rev {revisions[0]?.[1].revision}</code>
           )}
         </SourceLink>
       </div>
       {studio.selection.canOpen(problemTarget) ? (
-        <Button onClick={() => studio.selection.open(problemTarget)}>
+        <Button
+          className="studio-issues"
+          onClick={() => studio.selection.open(problemTarget)}
+        >
           {issueCount}
         </Button>
       ) : (

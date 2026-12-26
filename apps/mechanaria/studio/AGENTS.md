@@ -2,6 +2,8 @@
 
 The [Mechanaria instructions](../../../libs/mechanaria/AGENTS.md) apply here too. The [studio plan](../../../docs/plans/mechanaria-studio.md) holds the design.
 
+Register a view on one line in [views.ts](src/views.ts), at its position in the study. Add one CSS import in [styles.ts](src/styles.ts) and one browser test in `e2e`. The view and its optional tab label receive only the studio object.
+
 ## Opening a game
 
 Run these from the repository root. Without `--output-style=static`, Nx can hide what they print, which includes the file they opened:

@@ -6,7 +6,7 @@ export interface View {
   readonly id: string;
   readonly place: "rail" | "centre" | "inspector" | "dock";
   readonly title: string;
-  readonly count?: (studio: Studio) => number;
-  readonly opens?: (target: Target) => boolean;
+  readonly Label?: ComponentType<{ readonly studio: Studio }>;
+  readonly opens?: (target: Target, studio: Studio) => boolean;
   readonly Component: ComponentType<{ readonly studio: Studio }>;
 }

@@ -12,9 +12,7 @@ import { useEffect, useRef, useState } from "react";
 import { open } from "./open.ts";
 import { Shell } from "./shell.tsx";
 import type { View } from "./view.ts";
-import * as registered from "./views.ts";
-
-const views: readonly View[] = Object.values(registered);
+import { views } from "./views.ts";
 
 export function Page({
   extraViews = views,
@@ -46,6 +44,7 @@ export function Page({
       },
       (error: unknown) => {
         if (!active) return;
+        stop();
         console.error(error);
         setOpening({
           ok: false,
@@ -78,13 +77,15 @@ export function Page({
           ref={place}
           className="studio-preview"
           aria-label="Live preview of the game at this step"
-        />
+        >
+          {studio && <PreviewNotice studio={studio} />}
+        </div>
       </div>
       {!opening && (
         <Skeleton className="studio-opening" label="Opening the game" />
       )}
       {opening?.ok === false && (
-        <div className="studio-opening">
+        <div className="studio-opening ui-scroll-thin">
           <ErrorState title="The game could not be opened" />
           <ul>
             {opening.problems.map(({ at, message }, index) => (
@@ -95,7 +96,6 @@ export function Page({
           </ul>
         </div>
       )}
-      {studio && <PreviewNotice studio={studio} />}
     </Shell>
   );
 }
@@ -140,9 +140,7 @@ function PreviewTools({ studio }: { readonly studio: Studio }) {
   useEffect(() => {
     const marks = links ? marksFor(selected, reading) : [];
     preview.mark(
-      links && pick && over
-        ? [...marks, { element: over, look: "over" }]
-        : marks,
+      pick && over ? [...marks, { element: over, look: "over" }] : marks,
     );
   }, [preview, links, pick, over, reading, selected]);
 
