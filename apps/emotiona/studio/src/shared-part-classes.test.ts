@@ -24,6 +24,14 @@ it("directs JSX class lists to the shared parts and allows Studio's classes", ()
           '<Button className={buttonClassName({ className: "account-row-button" })} />',
           '<div className={kind === "button" && "account-row-button"} />',
           '<button title="button" />',
+          'function getStyle() { return "ui-menu"; } <div className={getStyle()} />',
+          'export const listStyle = "ui-panel";',
+          '<ConnectionStrip hostClassName="button" />',
+          '<div className={styleFor("button")} />',
+          '<div className={map.get("button")} />',
+          '<div className={styles["button"]} />',
+          'const selector = ".ui-menu";',
+
         ];
         console.log(JSON.stringify(samples.map((code) =>
           linter.verify(code, {
@@ -54,6 +62,19 @@ it("directs JSX class lists to the shared parts and allows Studio's classes", ()
     ],
     [
       'Use the @slotbench/ui/field part or its class function in place of "ui-field".',
+    ],
+    [],
+    [],
+    [],
+    [],
+    [
+      'Use the @slotbench/ui/menu part or its class function in place of "ui-menu".',
+    ],
+    [
+      'Use the @slotbench/ui/panel part or its class function in place of "ui-panel".',
+    ],
+    [
+      'Use the @slotbench/ui/button part or its class function in place of "button".',
     ],
     [],
     [],

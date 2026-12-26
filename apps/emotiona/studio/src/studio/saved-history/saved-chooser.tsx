@@ -1,7 +1,7 @@
 import {
-  menuClassName,
-  menuItemClassName,
   menuDividerClassName,
+  MenuContent,
+  MenuItem,
 } from "@slotbench/ui/menu";
 import { Button } from "@slotbench/ui/button";
 import * as Popover from "@radix-ui/react-popover";
@@ -729,250 +729,246 @@ export function SavedChooser({
                                 </StrokeIcon>
                               </button>
                             </Popover.Trigger>
-                            <Popover.Portal>
-                              <Popover.Content
-                                sideOffset={4}
-                                align="end"
-                                className={menuClassName(
-                                  "studio-home-game-popover",
+
+                            <MenuContent
+                              sideOffset={4}
+                              align="end"
+                              className={"studio-home-game-popover"}
+                              aria-label={`Actions for ${game.title}`}
+                            >
+                              <p className="studio-home-menu-note">
+                                {summary && (
+                                  <span className="studio-home-phone-details">
+                                    {kind} ·{" "}
+                                    {rtp === "—"
+                                      ? "No target RTP"
+                                      : `${rtp} target RTP`}
+                                  </span>
                                 )}
-                                aria-label={`Actions for ${game.title}`}
-                              >
-                                <p className="studio-home-menu-note">
-                                  {summary && (
-                                    <span className="studio-home-phone-details">
-                                      {kind} ·{" "}
-                                      {rtp === "—"
-                                        ? "No target RTP"
-                                        : `${rtp} target RTP`}
-                                    </span>
-                                  )}
-                                  {game.visibility === "public"
-                                    ? "Public"
-                                    : "Private"}
-                                </p>
-                                {loadedScope === "owned" ? (
-                                  <>
-                                    <Popover.Close asChild>
-                                      <button
-                                        type="button"
-                                        className={menuItemClassName()}
-                                        aria-label={`Rename ${game.title}`}
-                                        disabled={
-                                          rowsBlocked ||
-                                          renames.has(game.gameId)
-                                        }
-                                        onClick={() => {
-                                          setDialogError("");
-                                          setRenameTarget(game);
-                                        }}
-                                      >
-                                        Rename
-                                      </button>
-                                    </Popover.Close>
-                                    <Popover.Close asChild>
-                                      <button
-                                        type="button"
-                                        className={menuItemClassName()}
-                                        aria-label={`Duplicate ${game.title}`}
-                                        disabled={rowsBlocked}
-                                        onClick={() =>
-                                          void action(async () => {
-                                            const sig = `duplicate:${game.gameId}`;
-                                            const receipt =
-                                              await client.duplicateGame(
-                                                game.gameId,
-                                                stableOpId(sig),
-                                              );
-                                            clearOpRetry(sig);
-                                            reloadGames();
-                                            setStatus(
-                                              `Duplicated “${receipt.title}”.`,
-                                            );
-                                          })
-                                        }
-                                      >
-                                        Duplicate
-                                      </button>
-                                    </Popover.Close>
-                                    <Popover.Close asChild>
-                                      <button
-                                        type="button"
-                                        className={menuItemClassName()}
-                                        aria-label={`Archive ${game.title}`}
-                                        disabled={rowsBlocked}
-                                        onClick={() => {
-                                          if (game.visibility === "public") {
-                                            setDialogError("");
-                                            setArchiveTarget(game);
-                                          } else {
-                                            void runArchive(game);
-                                          }
-                                        }}
-                                      >
-                                        Archive
-                                      </button>
-                                    </Popover.Close>
-                                    <div className={menuDividerClassName()} />
-                                    <Popover.Close asChild>
-                                      <button
-                                        type="button"
-                                        className={menuItemClassName()}
-                                        data-tone="danger"
-                                        aria-label={`Delete ${game.title}`}
-                                        disabled={rowsBlocked}
-                                        onClick={() => {
-                                          setDialogError("");
-                                          setDeleteTarget({
-                                            gameId: game.gameId,
-                                            title: game.title,
-                                          });
-                                        }}
-                                      >
-                                        Delete
-                                      </button>
-                                    </Popover.Close>
-                                  </>
-                                ) : (
-                                  <>
-                                    {game.hasStudioDraft && (
-                                      <Popover.Close asChild>
-                                        <button
-                                          type="button"
-                                          className={menuItemClassName()}
-                                          aria-label={`Restore and open ${game.title}`}
-                                          disabled={rowsBlocked}
-                                          onClick={({ currentTarget }) =>
-                                            void openingAction(
-                                              currentTarget,
-                                              async (turn) => {
-                                                const sig = `restore-open:${game.gameId}`;
-                                                await client.setArchived(
-                                                  game.gameId,
-                                                  false,
-                                                  stableOpId(sig),
-                                                );
-                                                clearOpRetry(sig);
-                                                if (
-                                                  archivedDeepLink?.gameId ===
-                                                  game.gameId
-                                                ) {
-                                                  onClearArchivedDeepLink?.();
-                                                }
-                                                await openById(
-                                                  game.gameId,
-                                                  game.title,
-                                                  turn,
-                                                );
-                                              },
-                                            )
-                                          }
-                                        >
-                                          Restore &amp; Open
-                                        </button>
-                                      </Popover.Close>
-                                    )}
-                                    <Popover.Close asChild>
-                                      <button
-                                        type="button"
-                                        className={menuItemClassName()}
-                                        aria-label={`Restore ${game.title}`}
-                                        disabled={rowsBlocked}
-                                        onClick={() =>
-                                          void action(async () => {
-                                            const sig = `restore:${game.gameId}`;
-                                            await client.setArchived(
+                                {game.visibility === "public"
+                                  ? "Public"
+                                  : "Private"}
+                              </p>
+                              {loadedScope === "owned" ? (
+                                <>
+                                  <Popover.Close asChild>
+                                    <MenuItem
+                                      type="button"
+
+                                      aria-label={`Rename ${game.title}`}
+                                      disabled={
+                                        rowsBlocked || renames.has(game.gameId)
+                                      }
+                                      onClick={() => {
+                                        setDialogError("");
+                                        setRenameTarget(game);
+                                      }}
+                                    >
+                                      Rename
+                                    </MenuItem>
+                                  </Popover.Close>
+                                  <Popover.Close asChild>
+                                    <MenuItem
+                                      type="button"
+
+                                      aria-label={`Duplicate ${game.title}`}
+                                      disabled={rowsBlocked}
+                                      onClick={() =>
+                                        void action(async () => {
+                                          const sig = `duplicate:${game.gameId}`;
+                                          const receipt =
+                                            await client.duplicateGame(
                                               game.gameId,
-                                              false,
                                               stableOpId(sig),
                                             );
-                                            clearOpRetry(sig);
-                                            if (
-                                              archivedDeepLink?.gameId ===
-                                              game.gameId
-                                            ) {
-                                              onClearArchivedDeepLink?.();
-                                            }
-                                            setGames((prev) =>
-                                              prev.filter(
-                                                (item) =>
-                                                  item.gameId !== game.gameId,
-                                              ),
-                                            );
-                                            setCounts((prev) =>
-                                              prev
-                                                ? {
-                                                    active: prev.active + 1,
-                                                    archived: Math.max(
-                                                      0,
-                                                      prev.archived - 1,
-                                                    ),
-                                                  }
-                                                : prev,
-                                            );
-                                            setStatus(
-                                              `Restored “${game.title}” to Active.`,
-                                            );
-                                          })
+                                          clearOpRetry(sig);
+                                          reloadGames();
+                                          setStatus(
+                                            `Duplicated “${receipt.title}”.`,
+                                          );
+                                        })
+                                      }
+                                    >
+                                      Duplicate
+                                    </MenuItem>
+                                  </Popover.Close>
+                                  <Popover.Close asChild>
+                                    <MenuItem
+                                      type="button"
+
+                                      aria-label={`Archive ${game.title}`}
+                                      disabled={rowsBlocked}
+                                      onClick={() => {
+                                        if (game.visibility === "public") {
+                                          setDialogError("");
+                                          setArchiveTarget(game);
+                                        } else {
+                                          void runArchive(game);
+                                        }
+                                      }}
+                                    >
+                                      Archive
+                                    </MenuItem>
+                                  </Popover.Close>
+                                  <div className={menuDividerClassName()} />
+                                  <Popover.Close asChild>
+                                    <MenuItem
+                                      type="button"
+
+                                      data-tone="danger"
+                                      aria-label={`Delete ${game.title}`}
+                                      disabled={rowsBlocked}
+                                      onClick={() => {
+                                        setDialogError("");
+                                        setDeleteTarget({
+                                          gameId: game.gameId,
+                                          title: game.title,
+                                        });
+                                      }}
+                                    >
+                                      Delete
+                                    </MenuItem>
+                                  </Popover.Close>
+                                </>
+                              ) : (
+                                <>
+                                  {game.hasStudioDraft && (
+                                    <Popover.Close asChild>
+                                      <MenuItem
+                                        type="button"
+
+                                        aria-label={`Restore and open ${game.title}`}
+                                        disabled={rowsBlocked}
+                                        onClick={({ currentTarget }) =>
+                                          void openingAction(
+                                            currentTarget,
+                                            async (turn) => {
+                                              const sig = `restore-open:${game.gameId}`;
+                                              await client.setArchived(
+                                                game.gameId,
+                                                false,
+                                                stableOpId(sig),
+                                              );
+                                              clearOpRetry(sig);
+                                              if (
+                                                archivedDeepLink?.gameId ===
+                                                game.gameId
+                                              ) {
+                                                onClearArchivedDeepLink?.();
+                                              }
+                                              await openById(
+                                                game.gameId,
+                                                game.title,
+                                                turn,
+                                              );
+                                            },
+                                          )
                                         }
                                       >
-                                        Restore
-                                      </button>
+                                        Restore &amp; Open
+                                      </MenuItem>
                                     </Popover.Close>
-                                    {game.hasStudioDraft && (
-                                      <Popover.Close asChild>
-                                        <button
-                                          type="button"
-                                          className={menuItemClassName()}
-                                          aria-label={`Duplicate and open ${game.title}`}
-                                          disabled={rowsBlocked}
-                                          onClick={({ currentTarget }) =>
-                                            void openingAction(
-                                              currentTarget,
-                                              async (turn) => {
-                                                const sig = `duplicate-open:${game.gameId}`;
-                                                const receipt =
-                                                  await client.duplicateGame(
-                                                    game.gameId,
-                                                    stableOpId(sig),
-                                                  );
-                                                clearOpRetry(sig);
-                                                await openById(
-                                                  receipt.gameId,
-                                                  receipt.title,
-                                                  turn,
-                                                );
-                                              },
-                                            )
+                                  )}
+                                  <Popover.Close asChild>
+                                    <MenuItem
+                                      type="button"
+
+                                      aria-label={`Restore ${game.title}`}
+                                      disabled={rowsBlocked}
+                                      onClick={() =>
+                                        void action(async () => {
+                                          const sig = `restore:${game.gameId}`;
+                                          await client.setArchived(
+                                            game.gameId,
+                                            false,
+                                            stableOpId(sig),
+                                          );
+                                          clearOpRetry(sig);
+                                          if (
+                                            archivedDeepLink?.gameId ===
+                                            game.gameId
+                                          ) {
+                                            onClearArchivedDeepLink?.();
                                           }
-                                        >
-                                          Duplicate &amp; Open
-                                        </button>
-                                      </Popover.Close>
-                                    )}
-                                    <div className={menuDividerClassName()} />
+                                          setGames((prev) =>
+                                            prev.filter(
+                                              (item) =>
+                                                item.gameId !== game.gameId,
+                                            ),
+                                          );
+                                          setCounts((prev) =>
+                                            prev
+                                              ? {
+                                                  active: prev.active + 1,
+                                                  archived: Math.max(
+                                                    0,
+                                                    prev.archived - 1,
+                                                  ),
+                                                }
+                                              : prev,
+                                          );
+                                          setStatus(
+                                            `Restored “${game.title}” to Active.`,
+                                          );
+                                        })
+                                      }
+                                    >
+                                      Restore
+                                    </MenuItem>
+                                  </Popover.Close>
+                                  {game.hasStudioDraft && (
                                     <Popover.Close asChild>
-                                      <button
+                                      <MenuItem
                                         type="button"
-                                        className={menuItemClassName()}
-                                        data-tone="danger"
-                                        aria-label={`Delete ${game.title}`}
+
+                                        aria-label={`Duplicate and open ${game.title}`}
                                         disabled={rowsBlocked}
-                                        onClick={() => {
-                                          setDialogError("");
-                                          setDeleteTarget({
-                                            gameId: game.gameId,
-                                            title: game.title,
-                                          });
-                                        }}
+                                        onClick={({ currentTarget }) =>
+                                          void openingAction(
+                                            currentTarget,
+                                            async (turn) => {
+                                              const sig = `duplicate-open:${game.gameId}`;
+                                              const receipt =
+                                                await client.duplicateGame(
+                                                  game.gameId,
+                                                  stableOpId(sig),
+                                                );
+                                              clearOpRetry(sig);
+                                              await openById(
+                                                receipt.gameId,
+                                                receipt.title,
+                                                turn,
+                                              );
+                                            },
+                                          )
+                                        }
                                       >
-                                        Delete permanently
-                                      </button>
+                                        Duplicate &amp; Open
+                                      </MenuItem>
                                     </Popover.Close>
-                                  </>
-                                )}
-                              </Popover.Content>
-                            </Popover.Portal>
+                                  )}
+                                  <div className={menuDividerClassName()} />
+                                  <Popover.Close asChild>
+                                    <MenuItem
+                                      type="button"
+
+                                      data-tone="danger"
+                                      aria-label={`Delete ${game.title}`}
+                                      disabled={rowsBlocked}
+                                      onClick={() => {
+                                        setDialogError("");
+                                        setDeleteTarget({
+                                          gameId: game.gameId,
+                                          title: game.title,
+                                        });
+                                      }}
+                                    >
+                                      Delete permanently
+                                    </MenuItem>
+                                  </Popover.Close>
+                                </>
+                              )}
+                            </MenuContent>
                           </Popover.Root>
                         </td>
                       </tr>

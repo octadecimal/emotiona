@@ -1,4 +1,8 @@
-import { dialogClassName, DialogActions } from "@slotbench/ui/dialog";
+import {
+  Dialog as SharedDialog,
+  dialogClassName,
+  DialogActions,
+} from "@slotbench/ui/dialog";
 import { Status } from "@slotbench/ui/status";
 import { FieldError } from "@slotbench/ui/field-error";
 import { Field } from "@slotbench/ui/field";
@@ -1016,73 +1020,65 @@ function ResetDialog({
   }
 
   return (
-    <Dialog.Root
+    <SharedDialog
       open
       onOpenChange={(open) => {
         // A reset in flight cannot be dismissed: its answer belongs here.
         if (!open && !pending) onCancel();
       }}
+
+      title={<>Reset password for {username}</>}
+      description={
+        <>
+          {username} is signed out everywhere and signs in with the new
+          password.
+        </>
+      }
+      backdropProps={{ "data-studio-dialog": "" }}
+      dialogProps={{
+        "data-studio-dialog": "",
+        onCloseAutoFocus,
+        onEscapeKeyDown: (event) => {
+          if (pending) event.preventDefault();
+        },
+      }}
     >
-      <Dialog.Portal>
-        <Dialog.Overlay
-          className={dialogClassName({ part: "modalBackdrop" })}
-          data-studio-dialog=""
-        />
-        <Dialog.Content
-          className={dialogClassName({ part: "sheet" })}
-          data-studio-dialog=""
-          onCloseAutoFocus={onCloseAutoFocus}
-          onEscapeKeyDown={(event) => {
-            if (pending) event.preventDefault();
-          }}
-        >
-          <Dialog.Title className={dialogClassName({ part: "title" })}>
-            Reset password for {username}
-          </Dialog.Title>
-          <Dialog.Description
-            className={dialogClassName({ part: "description" })}
-          >
-            {username} is signed out everywhere and signs in with the new
-            password.
-          </Dialog.Description>
-          <form
-            className="game-form"
-            onSubmit={(event) => void submit(event)}
-            noValidate
-          >
-            <div className="account-field">
-              <label htmlFor="reset-password">New password</label>
-              <Field
-                ref={password}
-                id="reset-password"
-                type="password"
-                autoComplete="new-password"
-                aria-invalid={invalid}
-                aria-describedby={invalid ? errorId : undefined}
-              />
-              {invalid && (
-                <FieldError id={errorId}>
-                  Use a password of 1-1024 bytes.
-                </FieldError>
-              )}
-            </div>
-            <DialogActions>
-              <Dialog.Close asChild>
-                <button
-                  className={buttonClassName({ variant: "secondary" })}
-                  type="button"
-                  disabled={pending}
-                >
-                  Cancel
-                </button>
-              </Dialog.Close>
-              <Button variant="primary" type="submit" disabled={pending}>
-                {pending ? "Resetting…" : "Reset password"}
-              </Button>
-            </DialogActions>
-          </form>
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
+      <form
+        className="game-form"
+        onSubmit={(event) => void submit(event)}
+        noValidate
+      >
+        <div className="account-field">
+          <label htmlFor="reset-password">New password</label>
+          <Field
+            ref={password}
+            id="reset-password"
+            type="password"
+            autoComplete="new-password"
+            aria-invalid={invalid}
+            aria-describedby={invalid ? errorId : undefined}
+          />
+          {invalid && (
+            <FieldError id={errorId}>
+              Use a password of 1-1024 bytes.
+            </FieldError>
+          )}
+        </div>
+        <DialogActions>
+          <Dialog.Close asChild>
+            <button
+              className={buttonClassName({ variant: "secondary" })}
+              type="button"
+              disabled={pending}
+            >
+              Cancel
+            </button>
+          </Dialog.Close>
+          <Button variant="primary" type="submit" disabled={pending}>
+            {pending ? "Resetting…" : "Reset password"}
+          </Button>
+        </DialogActions>
+      </form>
+    </SharedDialog>
   );
 }

@@ -1,4 +1,4 @@
-import { dialogActionsClassName } from "@slotbench/ui/dialog";
+import { DialogActions } from "@slotbench/ui/dialog";
 import { Button } from "@slotbench/ui/button";
 import { useEffect, useRef } from "react";
 import type { ComponentProps, ReactNode } from "react";
@@ -29,7 +29,7 @@ export function ShareDialogOnDemand(props: ComponentProps<typeof ShareDialog>) {
         restoreFocus={props.restoreFocus}
       >
         <div className="studio-share-body">{body}</div>
-        <div className={dialogActionsClassName()}>
+        <DialogActions>
           <Button type="button" variant="secondary" onClick={props.onClose}>
             Cancel
           </Button>
@@ -38,7 +38,7 @@ export function ShareDialogOnDemand(props: ComponentProps<typeof ShareDialog>) {
               Try again
             </Button>
           )}
-        </div>
+        </DialogActions>
       </ShareFrame>
     );
   }

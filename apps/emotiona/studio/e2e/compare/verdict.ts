@@ -20,6 +20,20 @@ export const shotName = ({ screen, width }: Shot) => `${screen}@${width}`;
 export const pictureFile = (side: Side, shot: Shot) =>
   `${side}/${shotName(shot)}.png`;
 
+async function readHeights(folder: string, side: Side, shot: Shot) {
+  try {
+    return await readFile(
+      join(folder, pictureFile(side, shot).replace(/\.png$/u, ".height.json")),
+      "utf8",
+    );
+  } catch (error) {
+    // Earlier runs and desktop captures have no height record.
+    if (error instanceof Error && "code" in error && error.code === "ENOENT")
+      return undefined;
+    throw error;
+  }
+}
+
 const pngSignature = Buffer.from([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10]);
 
 export function pngSize(picture: Buffer) {
@@ -61,7 +75,15 @@ export function judge(
         return { ...shot, outcome: "failed", reason: base };
       if (typeof head === "string")
         return { ...shot, outcome: "failed", reason: head };
-      return { ...shot, outcome: base.equals(head) ? "same" : "different" };
+      const [baseHeight, headHeight] = await Promise.all([
+        readHeights(folder, "base", shot),
+        readHeights(folder, "head", shot),
+      ]);
+      return {
+        ...shot,
+        outcome:
+          base.equals(head) && baseHeight === headHeight ? "same" : "different",
+      };
     }),
   );
 }

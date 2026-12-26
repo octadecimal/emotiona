@@ -1,7 +1,7 @@
 import {
   menuClassName,
-  menuItemClassName,
   menuDividerClassName,
+  MenuItem,
 } from "@slotbench/ui/menu";
 import { dialogClassName } from "@slotbench/ui/dialog";
 import { Button, IconButton } from "@slotbench/ui/button";
@@ -522,9 +522,9 @@ export function DraftMenu<Draft>({
                 )}
                 <div className="studio-shell-more-list">
                   {inspectorLabel && (
-                    <button
+                    <MenuItem
                       type="button"
-                      className={menuItemClassName("studio-shell-more-row")}
+                      className={"studio-shell-more-row"}
                       data-inspector-trigger=""
                       aria-label={
                         issueCount > 0
@@ -546,11 +546,11 @@ export function DraftMenu<Draft>({
                       )}
                       <span className="studio-shell-sp" />
                       <ShellRightIcon size={14} />
-                    </button>
+                    </MenuItem>
                   )}
-                  <button
+                  <MenuItem
                     type="button"
-                    className={menuItemClassName("studio-shell-more-row")}
+                    className={"studio-shell-more-row"}
                     onClick={() => {
                       onClose();
                       onOpenPreferences();
@@ -560,11 +560,11 @@ export function DraftMenu<Draft>({
                     <span>Preferences</span>
                     <span className="studio-shell-sp" />
                     <ShellRightIcon size={14} />
-                  </button>
+                  </MenuItem>
                   {hasHelp && (
-                    <button
+                    <MenuItem
                       type="button"
-                      className={menuItemClassName("studio-shell-more-row")}
+                      className={"studio-shell-more-row"}
                       data-tour="help-trigger"
                       onClick={() => {
                         onClose();
@@ -575,12 +575,12 @@ export function DraftMenu<Draft>({
                       <span>Tour</span>
                       <span className="studio-shell-sp" />
                       <ShellRightIcon size={14} />
-                    </button>
+                    </MenuItem>
                   )}
                   {onExit ? (
-                    <button
+                    <MenuItem
                       type="button"
-                      className={menuItemClassName("studio-shell-more-row")}
+                      className={"studio-shell-more-row"}
                       onClick={() => {
                         onClose();
                         onExit();
@@ -590,7 +590,7 @@ export function DraftMenu<Draft>({
                       <span>{resolvedExitLabel}</span>
                       <span className="studio-shell-sp" />
                       <ShellRightIcon size={14} />
-                    </button>
+                    </MenuItem>
                   ) : (
                     exitButton && (
                       <div className="studio-shell-exit-slot">{exitButton}</div>
@@ -601,9 +601,9 @@ export function DraftMenu<Draft>({
                   <>
                     <div className={menuDividerClassName()} />
                     <div className="studio-shell-more-list">
-                      <button
+                      <MenuItem
                         type="button"
-                        className={menuItemClassName("studio-shell-more-row")}
+                        className={"studio-shell-more-row"}
                         onClick={() => {
                           onClose();
                           account.onOpenAccount();
@@ -612,11 +612,11 @@ export function DraftMenu<Draft>({
                         <span>Your account</span>
                         <span className="studio-shell-sp" />
                         <ShellRightIcon size={14} />
-                      </button>
+                      </MenuItem>
                       {account.role === "root" && account.onOpenAccounts && (
-                        <button
+                        <MenuItem
                           type="button"
-                          className={menuItemClassName("studio-shell-more-row")}
+                          className={"studio-shell-more-row"}
                           onClick={() => {
                             onClose();
                             account.onOpenAccounts?.();
@@ -625,7 +625,7 @@ export function DraftMenu<Draft>({
                           <span>Accounts</span>
                           <span className="studio-shell-sp" />
                           <ShellRightIcon size={14} />
-                        </button>
+                        </MenuItem>
                       )}
                     </div>
                   </>
@@ -690,39 +690,39 @@ export function DraftMenu<Draft>({
                 )}
                 <div className={menuDividerClassName()} />
                 {wideToggleAvailable && (
-                  <button
+                  <MenuItem
                     type="button"
-                    className={menuItemClassName("studio-shell-menu-btn")}
+                    className={"studio-shell-menu-btn"}
                     aria-pressed={wideLayout}
                     onClick={onToggleWideLayout}
                   >
                     <span>
                       Layout: {wideLayout ? "full width" : "centered"}
                     </span>
-                  </button>
+                  </MenuItem>
                 )}
-                <button
+                <MenuItem
                   type="button"
-                  className={menuItemClassName("studio-shell-menu-btn")}
+                  className={"studio-shell-menu-btn"}
                   onClick={() => {
                     onClose();
                     onOpenPreferences();
                   }}
                 >
                   <span>Preferences</span>
-                </button>
+                </MenuItem>
                 <div className={menuDividerClassName()} />
                 {onExit ? (
-                  <button
+                  <MenuItem
                     type="button"
-                    className={menuItemClassName("studio-shell-menu-btn")}
+                    className={"studio-shell-menu-btn"}
                     onClick={() => {
                       onClose();
                       onExit();
                     }}
                   >
                     <span>{resolvedExitLabel}</span>
-                  </button>
+                  </MenuItem>
                 ) : (
                   exitButton && (
                     <div className="studio-shell-exit-slot">{exitButton}</div>

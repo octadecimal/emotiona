@@ -2,6 +2,12 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createRef, useState } from "react";
 import { expect, it, vi } from "vitest";
+import { menuDividerClassName, menuKeyClassName } from "./index.ts";
+
+it("provides separator and key classes for existing tags", () => {
+  expect(menuDividerClassName()).toBe("ui-menu-divider");
+  expect(menuKeyClassName("extra")).toBe("ui-key extra");
+});
 import {
   Menu,
   MenuClose,

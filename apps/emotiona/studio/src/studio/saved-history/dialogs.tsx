@@ -1,4 +1,4 @@
-import { dialogClassName, dialogActionsClassName } from "@slotbench/ui/dialog";
+import { Dialog as SharedDialog, DialogActions } from "@slotbench/ui/dialog";
 import { Field } from "@slotbench/ui/field";
 import { buttonClassName, Button } from "@slotbench/ui/button";
 import * as Dialog from "@radix-ui/react-dialog";
@@ -30,71 +30,59 @@ export function RenameDialog({
   }, [open, initialTitle]);
 
   return (
-    <Dialog.Root
+    <SharedDialog
       open={useDismissable(open, () => onOpenChange(false))}
       onOpenChange={(nextOpen) => {
         if (!pending) onOpenChange(nextOpen);
       }}
+
+      title={<>Rename game</>}
+      description={<>Choose a new title for this saved game.</>}
+      backdropProps={{ "data-studio-dialog": "" }}
+      dialogProps={{
+        "data-studio-dialog": "",
+        onEscapeKeyDown: (event) => {
+          if (pending) event.preventDefault();
+        },
+      }}
     >
-      <Dialog.Portal>
-        <Dialog.Overlay
-          className={dialogClassName({ part: "modalBackdrop" })}
-          data-studio-dialog=""
-        />
-        <Dialog.Content
-          className={dialogClassName({ part: "sheet" })}
-          data-studio-dialog=""
-          onEscapeKeyDown={(event) => {
-            if (pending) event.preventDefault();
-          }}
-        >
-          <Dialog.Title className={dialogClassName({ part: "title" })}>
-            Rename game
-          </Dialog.Title>
-          <Dialog.Description
-            className={dialogClassName({ part: "description" })}
+      <form
+        className="studio-lifecycle-dialog-form"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!trimmed || pending) return;
+          onConfirm(trimmed);
+        }}
+      >
+        <label className="studio-lifecycle-field">
+          Game name
+          <Field
+            maxLength={120}
+            value={value}
+            disabled={pending}
+            aria-invalid={error ? true : undefined}
+            onChange={(event) => setValue(event.target.value)}
+          />
+        </label>
+        <FieldError>{error}</FieldError>
+        <DialogActions>
+          <Dialog.Close
+            type="button"
+            className={buttonClassName({ variant: "secondary" })}
+            disabled={pending}
           >
-            Choose a new title for this saved game.
-          </Dialog.Description>
-          <form
-            className="studio-lifecycle-dialog-form"
-            onSubmit={(event) => {
-              event.preventDefault();
-              if (!trimmed || pending) return;
-              onConfirm(trimmed);
-            }}
+            Cancel
+          </Dialog.Close>
+          <Button
+            type="submit"
+            variant="primary"
+            disabled={!trimmed || pending}
           >
-            <label className="studio-lifecycle-field">
-              Game name
-              <Field
-                maxLength={120}
-                value={value}
-                disabled={pending}
-                aria-invalid={error ? true : undefined}
-                onChange={(event) => setValue(event.target.value)}
-              />
-            </label>
-            <FieldError>{error}</FieldError>
-            <div className={dialogActionsClassName()}>
-              <Dialog.Close
-                type="button"
-                className={buttonClassName({ variant: "secondary" })}
-                disabled={pending}
-              >
-                Cancel
-              </Dialog.Close>
-              <Button
-                type="submit"
-                variant="primary"
-                disabled={!trimmed || pending}
-              >
-                {pending ? "Saving…" : "Save name"}
-              </Button>
-            </div>
-          </form>
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
+            {pending ? "Saving…" : "Save name"}
+          </Button>
+        </DialogActions>
+      </form>
+    </SharedDialog>
   );
 }
 

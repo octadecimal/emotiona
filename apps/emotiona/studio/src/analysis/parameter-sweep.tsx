@@ -1,5 +1,5 @@
 import { statusClassName } from "@slotbench/ui/status";
-import { MenuItem, menuClassName } from "@slotbench/ui/menu";
+import { MenuItem, MenuContent } from "@slotbench/ui/menu";
 import { Button, buttonClassName } from "@slotbench/ui/button";
 import { Field, SelectField } from "@slotbench/ui/field";
 import { PanelBody, PanelHeader, panelClassName } from "@slotbench/ui/panel";
@@ -1980,29 +1980,28 @@ export function ParameterSweep({
         >
           More
         </Popover.Trigger>
-        <Popover.Portal>
-          <Popover.Content
-            className={menuClassName("studio-preview sweep-metric-menu")}
-            aria-label="Additional sweep metrics"
-            align="end"
-            sideOffset={4}
-          >
-            {additionalMetrics.map(([key, label, unavailable]) => (
-              <MenuItem
-                type="button"
-                key={key}
-                aria-pressed={effectiveMetric === key}
-                disabled={unavailable}
-                onClick={() => {
-                  setMetric(key);
-                  setMoreOpen(false);
-                }}
-              >
-                {label}
-              </MenuItem>
-            ))}
-          </Popover.Content>
-        </Popover.Portal>
+
+        <MenuContent
+          className={"studio-preview sweep-metric-menu"}
+          aria-label="Additional sweep metrics"
+          align="end"
+          sideOffset={4}
+        >
+          {additionalMetrics.map(([key, label, unavailable]) => (
+            <MenuItem
+              type="button"
+              key={key}
+              aria-pressed={effectiveMetric === key}
+              disabled={unavailable}
+              onClick={() => {
+                setMetric(key);
+                setMoreOpen(false);
+              }}
+            >
+              {label}
+            </MenuItem>
+          ))}
+        </MenuContent>
       </Popover.Root>
     </div>
   );

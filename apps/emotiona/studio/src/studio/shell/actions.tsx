@@ -1,4 +1,4 @@
-import { menuItemClassName, menuClassName } from "@slotbench/ui/menu";
+import { menuItemClassName, MenuContent } from "@slotbench/ui/menu";
 import { buttonClassName, Button } from "@slotbench/ui/button";
 import * as Popover from "@radix-ui/react-popover";
 import { useLayoutEffect } from "react";
@@ -347,19 +347,16 @@ function ActionSlot({
           >
             <ShellMoreIcon />
           </Popover.Trigger>
-          <Popover.Portal>
-            <Popover.Content
-              className={menuClassName(
-                "studio-preview studio-stage-actions-menu",
-              )}
-              aria-label="Stage actions"
-              side="top"
-              align="start"
-              sideOffset={8}
-            >
-              {buttons}
-            </Popover.Content>
-          </Popover.Portal>
+
+          <MenuContent
+            className={"studio-preview studio-stage-actions-menu"}
+            aria-label="Stage actions"
+            side="top"
+            align="start"
+            sideOffset={8}
+          >
+            {buttons}
+          </MenuContent>
         </DraftPopover>
       ) : (
         buttons

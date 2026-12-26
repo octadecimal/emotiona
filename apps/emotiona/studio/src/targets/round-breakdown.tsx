@@ -1,4 +1,4 @@
-import { menuClassName } from "@slotbench/ui/menu";
+import { MenuContent } from "@slotbench/ui/menu";
 import { buttonClassName, Button } from "@slotbench/ui/button";
 import * as Popover from "@radix-ui/react-popover";
 import { useState } from "react";
@@ -313,18 +313,15 @@ export function RoundBreakdown({
             >
               Filter seeds{tags.length > 0 ? ` (${tags.length})` : ""}
             </Popover.Trigger>
-            <Popover.Portal>
-              <Popover.Content
-                className={menuClassName(
-                  "studio-preview studio-round-filter-menu",
-                )}
-                aria-label="Filter seeds"
-                align="end"
-                sideOffset={6}
-              >
-                {filter}
-              </Popover.Content>
-            </Popover.Portal>
+
+            <MenuContent
+              className={"studio-preview studio-round-filter-menu"}
+              aria-label="Filter seeds"
+              align="end"
+              sideOffset={6}
+            >
+              {filter}
+            </MenuContent>
           </DraftPopover>
         )
       ) : (

@@ -1,4 +1,4 @@
-import { menuKeyClassName } from "@slotbench/ui/menu";
+import { MenuKey } from "@slotbench/ui/menu";
 import type { MouseEvent } from "react";
 import "./jump-button.css";
 
@@ -41,7 +41,7 @@ export function JumpButton({
       {!phone && (
         <>
           <span>Jump to</span>
-          <kbd className={menuKeyClassName()}>Ctrl K</kbd>
+          <MenuKey>Ctrl K</MenuKey>
         </>
       )}
     </button>

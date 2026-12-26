@@ -46,17 +46,29 @@ const sharedPartClasses = {
   },
   create(context) {
     const seen = new Set();
+    function report(node, name) {
+      const part = partClasses.get(name);
+      if (part)
+        context.report({ node, messageId: "shared", data: { name, part } });
+    }
+
+    function hasClass(node, predicate) {
+      const value = node.type === "Literal" ? node.value : node.value.cooked;
+      return typeof value === "string" && value.split(/\s+/u).some(predicate);
+    }
+
+    function checkPart(node) {
+      for (const name of partClasses.keys()) {
+        if (name !== "button" && hasClass(node, (token) => token === name))
+          report(node, name);
+      }
+    }
+
     function check(node) {
       if (!node || seen.has(node)) return;
       seen.add(node);
       if (node.type === "Literal" || node.type === "TemplateElement") {
-        const value = node.type === "Literal" ? node.value : node.value.cooked;
-        if (typeof value !== "string") return;
-        for (const name of new Set(value.split(/\s+/u))) {
-          const part = partClasses.get(name);
-          if (part)
-            context.report({ node, messageId: "shared", data: { name, part } });
-        }
+        if (hasClass(node, (name) => name === "button")) report(node, "button");
         return;
       }
       if (node.type === "Identifier") {
@@ -96,9 +108,24 @@ const sharedPartClasses = {
         return;
       }
       if (node.type === "BinaryExpression" && node.operator !== "+") return;
+      if (node.type === "MemberExpression") return;
+      if (node.type === "Property") {
+        if (node.key.name === "className" || node.key.value === "className")
+          check(node.value);
+        return;
+      }
       if (node.type === "CallExpression") {
-        for (const argument of node.arguments) check(argument);
-        if (node.callee.type === "MemberExpression") check(node.callee.object);
+        const callee = node.callee;
+        if (callee.type === "Identifier" && /ClassName$/u.test(callee.name)) {
+          node.arguments.forEach(check);
+        } else if (
+          callee.type === "MemberExpression" &&
+          !callee.computed &&
+          ["join", "filter", "concat"].includes(callee.property.name)
+        ) {
+          check(callee.object);
+          if (callee.property.name === "concat") node.arguments.forEach(check);
+        }
         return;
       }
       for (const key of context.sourceCode.visitorKeys[node.type] ?? []) {
@@ -108,10 +135,14 @@ const sharedPartClasses = {
       }
     }
     return {
-      "JSXAttribute[name.name='className']"(node) {
+      Literal: checkPart,
+      TemplateElement: checkPart,
+      "JSXAttribute[name.name=/^(className|.*ClassName)$/]"(node) {
         check(node.value);
       },
-      "Property[key.name='className'], Property[key.value='className']"(node) {
+      "Property[key.name=/^(className|.*ClassName)$/], Property[key.value=/^(className|.*ClassName)$/]"(
+        node,
+      ) {
         check(node.value);
       },
     };
@@ -216,8 +247,11 @@ export default defineConfig([
     .filter((name) => isFolder(name) || name.endsWith(".tsx"))
     .map(importRules),
   {
-    files: ["src/**/*.tsx"],
-    ignores: ["src/**/*.test.tsx"],
+    files: ["src/**/*.{ts,tsx}"],
+    ignores: [
+      "src/**/*.{test,spec}.{ts,tsx}",
+      ...testSupportFiles.map((f) => `src/${f}`),
+    ],
     plugins: {
       studio: { rules: { "shared-part-classes": sharedPartClasses } },
     },

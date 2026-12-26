@@ -1,9 +1,5 @@
 import { dotClassName } from "@slotbench/ui/chip";
-import {
-  menuItemClassName,
-  menuDividerClassName,
-  menuClassName,
-} from "@slotbench/ui/menu";
+import { MenuItem, MenuDivider, Menu, MenuContent } from "@slotbench/ui/menu";
 import { toggleClassName } from "@slotbench/ui/toggle";
 // The source badge and its menu: which source answers, which kind of model, who
 // may keep the messages, and Disconnect.
@@ -47,11 +43,11 @@ function Item({
   onPress: () => void;
 }) {
   return (
-    <button
+    <MenuItem
       type="button"
       role="menuitemradio"
       aria-checked={checked}
-      className={menuItemClassName()}
+
       onClick={onPress}
     >
       <span className="studio-chat-tick" aria-hidden="true">
@@ -61,7 +57,7 @@ function Item({
         {children}
         {note && <small>{note}</small>}
       </span>
-    </button>
+    </MenuItem>
   );
 }
 
@@ -128,12 +124,12 @@ function OpenRouterItems({
         Paid model
       </Item>
       <p>{copy.freeNotice}</p>
-      <button
+      <MenuItem
         type="button"
         role="menuitemcheckbox"
         aria-checked={settings?.privateOnly ?? false}
         aria-disabled={saving || !settings || undefined}
-        className={menuItemClassName()}
+
         onClick={() => {
           if (saving || !settings) return;
           void save(
@@ -148,14 +144,14 @@ function OpenRouterItems({
           <small>Refuses providers that keep or train on messages.</small>
         </span>
         <span className={toggleClassName()} aria-hidden="true" />
-      </button>
+      </MenuItem>
       {spent > 0 && <p>This conversation cost {dollars(spent, 3)} so far.</p>}
       {problem && <p role="alert">{problem}</p>}
-      <div className={menuDividerClassName()} role="separator" />
-      <button
+      <MenuDivider />
+      <MenuItem
         type="button"
         role="menuitem"
-        className={menuItemClassName()}
+
         aria-disabled={saving || undefined}
         onClick={() => {
           if (saving) return;
@@ -167,7 +163,7 @@ function OpenRouterItems({
       >
         <span className="studio-chat-tick" aria-hidden="true" />
         <span>Disconnect OpenRouter</span>
-      </button>
+      </MenuItem>
     </>
   );
 }
@@ -211,7 +207,7 @@ export function SourceBadge({
     );
   const close = () => setWanted(false);
   return (
-    <Popover.Root
+    <Menu
       open={open}
       onOpenChange={(next) => {
         setWanted(next);
@@ -232,51 +228,46 @@ export function SourceBadge({
       {/* The menu keeps to the edge of the chat, not to that of the badge. It
           comes after the button, which would otherwise be the anchor. */}
       <Popover.Anchor className="studio-chat-edge" />
-      <Popover.Portal>
-        <Popover.Content
-          role="menu"
-          aria-label="Model source"
-          align="end"
-          alignOffset={7}
-          sideOffset={1}
-          collisionPadding={12}
-          data-studio-dialog=""
-          className={menuClassName("studio-preview studio-chat-sources")}
-          onKeyDown={moveFocus}
-        >
-          {sources.length > 1 && (
-            <>
-              <p>Who answers</p>
-              {sources.map((entry) => {
-                const { source } = entry;
-                return source === "recorded" ? null : (
-                  <Item
-                    key={source}
-                    checked={source === current}
-                    note={sourceNote(entry)}
-                    onPress={() => {
-                      account.choose(source);
-                      close();
-                    }}
-                  >
-                    {copy.sourceNames[source]}
-                  </Item>
-                );
-              })}
-            </>
-          )}
-          {sources.length > 1 && current === "openrouter" && connected && (
-            <div className={menuDividerClassName()} role="separator" />
-          )}
-          {current === "openrouter" && connected && (
-            <OpenRouterItems
-              account={account}
-              session={session}
-              close={close}
-            />
-          )}
-        </Popover.Content>
-      </Popover.Portal>
-    </Popover.Root>
+
+      <MenuContent
+        role="menu"
+        aria-label="Model source"
+        align="end"
+        alignOffset={7}
+        sideOffset={1}
+        collisionPadding={12}
+        data-studio-dialog=""
+        className={"studio-preview studio-chat-sources"}
+        onKeyDown={moveFocus}
+      >
+        {sources.length > 1 && (
+          <>
+            <p>Who answers</p>
+            {sources.map((entry) => {
+              const { source } = entry;
+              return source === "recorded" ? null : (
+                <Item
+                  key={source}
+                  checked={source === current}
+                  note={sourceNote(entry)}
+                  onPress={() => {
+                    account.choose(source);
+                    close();
+                  }}
+                >
+                  {copy.sourceNames[source]}
+                </Item>
+              );
+            })}
+          </>
+        )}
+        {sources.length > 1 && current === "openrouter" && connected && (
+          <MenuDivider />
+        )}
+        {current === "openrouter" && connected && (
+          <OpenRouterItems account={account} session={session} close={close} />
+        )}
+      </MenuContent>
+    </Menu>
   );
 }

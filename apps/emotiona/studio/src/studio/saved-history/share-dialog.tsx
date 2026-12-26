@@ -1,4 +1,4 @@
-import { dialogActionsClassName, dialogClassName } from "@slotbench/ui/dialog";
+import { dialogClassName, DialogActions } from "@slotbench/ui/dialog";
 import { statusClassName } from "@slotbench/ui/status";
 import { fieldClassName, Field, SelectField } from "@slotbench/ui/field";
 import { Button } from "@slotbench/ui/button";
@@ -242,7 +242,7 @@ function ShareForm({
           </div>
         )}
       </div>
-      <div className={dialogActionsClassName()}>
+      <DialogActions>
         <Button type="button" variant="secondary" onClick={onCancel}>
           Cancel
         </Button>
@@ -253,7 +253,7 @@ function ShareForm({
         >
           {naming && unsaved ? "Save and share" : "Share"}
         </Button>
-      </div>
+      </DialogActions>
     </form>
   );
 }
@@ -362,7 +362,7 @@ function ShareLink({
           </Manage>
         </div>
       </div>
-      <div className={dialogActionsClassName()}>
+      <DialogActions>
         <Button
           type="button"
           variant="secondary"
@@ -371,7 +371,7 @@ function ShareLink({
         >
           Done
         </Button>
-      </div>
+      </DialogActions>
     </>
   );
 }
@@ -466,7 +466,7 @@ export function ShareDialog({
             </p>
           )}
         </div>
-        <div className={dialogActionsClassName()}>
+        <DialogActions>
           {action(text.action ? "Cancel" : "Close", onClose)}
           {text.action &&
             action(
@@ -481,7 +481,7 @@ export function ShareDialog({
               },
               "primary",
             )}
-        </div>
+        </DialogActions>
       </>
     );
   } else if (view === "form") {
@@ -518,10 +518,10 @@ export function ShareDialog({
             {error}
           </p>
         )}
-        <div className={dialogActionsClassName()}>
+        <DialogActions>
           {action("Cancel", share.cancelPrivate)}
           {action("Make private", share.makePrivate, "danger")}
-        </div>
+        </DialogActions>
       </>
     );
   } else if (progress && view === "working") {
@@ -531,9 +531,7 @@ export function ShareDialog({
         <div className="studio-share-body" role="status">
           <Steps progress={progress} failed={false} />
         </div>
-        <div className={dialogActionsClassName()}>
-          {action("Cancel", onClose)}
-        </div>
+        <DialogActions>{action("Cancel", onClose)}</DialogActions>
       </>
     );
   } else if (progress && (view === "failed" || view === "resumed")) {
@@ -562,11 +560,11 @@ export function ShareDialog({
             </p>
           )}
         </div>
-        <div className={dialogActionsClassName()}>
+        <DialogActions>
           {access && action("Make private", share.askPrivate)}
           {action("Close", onClose)}
           {action("Try again", share.retry, "primary")}
-        </div>
+        </DialogActions>
       </>
     );
   } else if (view === "load-error") {
@@ -577,10 +575,10 @@ export function ShareDialog({
             Studio could not read this game and its revisions.
           </p>
         </div>
-        <div className={dialogActionsClassName()}>
+        <DialogActions>
           {action("Cancel", onClose)}
           {action("Try again", share.reload, "primary")}
-        </div>
+        </DialogActions>
       </>
     );
   } else {
@@ -589,9 +587,7 @@ export function ShareDialog({
         <div className="studio-share-body">
           <Skeleton rows={4} label="Loading this game’s revisions" />
         </div>
-        <div className={dialogActionsClassName()}>
-          {action("Cancel", onClose)}
-        </div>
+        <DialogActions>{action("Cancel", onClose)}</DialogActions>
       </>
     );
   }

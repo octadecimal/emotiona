@@ -3,6 +3,7 @@ import type { Locator, Page } from "@playwright/test";
 import { mockOwnedGames } from "../home-games.ts";
 import { openTargetShape, openTargetTool } from "../targets-controls.ts";
 import {
+  clickStudioHome,
   closePhonePanelSheet,
   isPhoneViewport,
   openAccountMenu,
@@ -830,6 +831,262 @@ async function sendChat(page: Page, message: string) {
   await field.press("Enter");
 }
 
+const sampleTitle = "Pocket Lines study";
+
+async function saveSample(page: Page) {
+  await newGame(page);
+  await saveDraft(page, sampleTitle);
+  const gameId = new URL(page.url()).searchParams.get("studio-draft");
+  if (!gameId) throw new Error("Expected a saved draft link");
+  return gameId;
+}
+
+async function gamesOperation(page: Page, operation: object) {
+  return page.evaluate(async (operation) => {
+    const { context } = (await (await fetch("/api/games")).json()) as {
+      context: string;
+    };
+    const response = await fetch("/api/games", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ context, version: 1, operation }),
+    });
+    if (!response.ok)
+      throw new Error(`Saved game operation: ${response.status}`);
+    return (await response.json()) as Record<string, unknown>;
+  }, operation);
+}
+
+async function archiveSample(page: Page, gameId: string) {
+  await gamesOperation(page, {
+    type: "setArchived",
+    gameId,
+    operationId: "fa19678c-94e1-49ea-b5ff-049dc7305b19",
+    archived: true,
+  });
+}
+
+async function homeActions(page: Page) {
+  await saveSample(page);
+  await clickStudioHome(page);
+  await button(page, `Actions for ${sampleTitle}`).click();
+}
+
+const weightsInspector = (page: Page) =>
+  page.getByRole("region", { name: "Payout weight inspector" });
+
+async function patternWeights(page: Page) {
+  await stage("Generate")(page);
+  await startSearch(page);
+  await expect(button(page, "Analyze result").first()).toBeVisible({
+    timeout: 120_000,
+  });
+  if (isPhoneViewport(page)) {
+    await page
+      .getByRole("region", { name: "Live search" })
+      .getByRole("button", { name: "Budget", exact: true })
+      .click();
+  }
+  await page
+    .getByRole("tablist", { name: "Inspector views" })
+    .getByRole("tab", { name: "Weights", exact: true })
+    .click();
+  await weightsInspector(page)
+    .getByRole("button", { name: "0× payout" })
+    .click();
+}
+
+async function sourceMenu(page: Page) {
+  await openChat(page);
+  if (isPhoneViewport(page))
+    await button(page, "Open the conversation").click();
+  await page.getByRole("button", { name: /^Model source:/u }).click();
+}
+
+const followUpScreens: Screen[] = [
+  {
+    name: "targets-custom-rtp",
+    as: "member",
+    path: "/",
+    widths: [1440],
+    open: async (page) => {
+      await stage("Targets")(page);
+      await (
+        await openTargetShape(page)
+      )
+        .getByRole("button", { name: "Custom", exact: true })
+        .click();
+    },
+    shows: dialog("Custom RTP"),
+  },
+  {
+    name: "generate-pattern-weights",
+    as: "member",
+    path: "/",
+    open: patternWeights,
+    shows: (page) =>
+      weightsInspector(page).getByRole("button", {
+        name: "Compare with natural rounds",
+      }),
+  },
+  {
+    name: "generate-diversity",
+    as: "member",
+    path: "/",
+    open: async (page) => {
+      await patternWeights(page);
+      await weightsInspector(page)
+        .getByRole("button", { name: "Compare with natural rounds" })
+        .click();
+    },
+    shows: (page) =>
+      weightsInspector(page)
+        .getByRole("region", { name: "Natural composition" })
+        .getByText(/independent natural draws/u),
+  },
+  {
+    name: "generate-chimes-on",
+    as: "member",
+    path: "/",
+    open: async (page) => {
+      await stage("Generate")(page);
+      await startSearch(page);
+      await button(page, "Chimes off").click();
+      await expect(button(page, "Analyze result").first()).toBeVisible({
+        timeout: 120_000,
+      });
+    },
+    shows: (page) => button(page, "Chimes on"),
+  },
+  {
+    name: "home-game-actions",
+    as: "member",
+    path: "/",
+    open: homeActions,
+    shows: (page) => button(page, `Rename ${sampleTitle}`),
+  },
+  {
+    name: "home-archived-link",
+    as: "member",
+    path: "/",
+    open: async (page) => {
+      const gameId = await saveSample(page);
+      await archiveSample(page, gameId);
+      await page.goto(`/games/${gameId}`);
+    },
+    shows: (page) => page.getByRole("region", { name: "Archived saved game" }),
+  },
+  {
+    name: "home-shared-game",
+    as: "member",
+    path: "/",
+    open: async (page) => {
+      await saveSample(page);
+      const share = await openShareDialog(page);
+      await share.getByRole("button", { name: "Share", exact: true }).click();
+      const link = await page
+        .getByRole("dialog")
+        .getByLabel("Share link")
+        .inputValue();
+      await page.goto(link);
+    },
+    shows: (page) => page.getByRole("region", { name: sampleTitle }),
+  },
+  {
+    name: "rename-game",
+    as: "member",
+    path: "/",
+    open: async (page) => {
+      await homeActions(page);
+      await button(page, `Rename ${sampleTitle}`).click();
+    },
+    shows: dialog("Rename game"),
+  },
+  {
+    name: "saved-history-conflict",
+    as: "member",
+    path: "/",
+    open: async (page) => {
+      const gameId = await saveSample(page);
+      const draft = await gamesOperation(page, {
+        type: "versionedDraft",
+        gameId,
+      });
+      await gamesOperation(page, {
+        type: "saveVersionedDraft",
+        gameId,
+        operationId: "fa19678c-94e1-49ea-b5ff-049dc7305b19",
+        expectedDraftVersion: draft.draftVersion,
+        definition: draft.definition,
+        editor: draft.editor,
+      });
+      const history = await openSavedHistory(page, "Revisions");
+      await history.getByLabel("Revision name").fill("Stale name");
+      await history.getByRole("button", { name: "Name revision" }).click();
+      await expect(history.getByRole("alert")).toContainText("A newer draft");
+      await page.keyboard.press("Escape");
+    },
+    shows: (page) => button(page, "Compare with latest saved draft"),
+  },
+  {
+    name: "saved-history-recovery",
+    as: "member",
+    path: "/",
+    open: async (page) => {
+      const gameId = await saveSample(page);
+      await archiveSample(page, gameId);
+      await openDraftMenu(page);
+    },
+    shows: (page) =>
+      page.getByRole("region", { name: "Archived draft recovery" }),
+  },
+  {
+    name: "chat-pinned",
+    as: "root",
+    path: "/",
+    widths: [1440],
+    open: async (page) => {
+      await openChat(page);
+      await button(page, "Pin beside the inspector").click();
+    },
+    shows: (page) => button(page, "Unpin: return to the bar"),
+  },
+  {
+    name: "chat-source-menu",
+    as: "root",
+    path: "/",
+    prepare: openRouter(true),
+    open: sourceMenu,
+    shows: (page) => page.getByRole("menu", { name: "Model source" }),
+  },
+  {
+    name: "chat-preview-strip",
+    as: "root",
+    path: "/",
+    open: async (page) => {
+      await openChat(page);
+      await sendChat(page, "target 94% RTP with medium volatility");
+      await button(page, "Preview in Targets").click();
+    },
+    shows: (page) => page.getByText(/^Previewing:/u),
+  },
+  {
+    name: "round-breakdown-filter",
+    as: "member",
+    path: "/",
+    open: async (page) => {
+      await stage("Targets")(page);
+      await openTargetTool(page, "Free Spins example");
+      await button(page, "Replay seeds").click();
+      await button(page, "Filter seeds").click();
+    },
+    shows: (page) =>
+      isPhoneViewport(page)
+        ? heading("Filter seeds")(page)
+        : page.getByRole("dialog", { name: "Filter seeds" }),
+  },
+];
+
 const mainScreens: Screen[] = [
   {
     name: "home-with-games",
@@ -1187,6 +1444,7 @@ const mainScreens: Screen[] = [
 export const screens: readonly Screen[] = [
   { name: "home", as: "member", path: "/", shows: emptyHome },
   ...mainScreens,
+  ...followUpScreens,
   {
     name: "new-game",
     as: "member",

@@ -1,4 +1,4 @@
-import { menuKeyClassName } from "@slotbench/ui/menu";
+import { MenuKey } from "@slotbench/ui/menu";
 import { buttonClassName } from "@slotbench/ui/button";
 // What the shell needs of the chat before its panel loads: whether the account
 // is offered it, whether it is open, and the button that opens it.
@@ -215,7 +215,7 @@ export function AskStudioButton({
       {!phone && (
         <>
           <span>Ask Studio</span>
-          <kbd className={menuKeyClassName()}>/</kbd>
+          <MenuKey>/</MenuKey>
         </>
       )}
     </button>

@@ -1,4 +1,4 @@
-import { menuItemClassName, menuClassName } from "@slotbench/ui/menu";
+import { menuClassName, MenuItem } from "@slotbench/ui/menu";
 import { dialogClassName } from "@slotbench/ui/dialog";
 import { Chip } from "@slotbench/ui/chip";
 import { buttonClassName, Button, IconButton } from "@slotbench/ui/button";
@@ -74,11 +74,9 @@ function TourLauncher({
   ) => {
     const current = !running && node.id === offered;
     return (
-      <button
+      <MenuItem
         type="button"
-        className={menuItemClassName(
-          `studio-help-item studio-help-item-${kind}`,
-        )}
+        className={`studio-help-item studio-help-item-${kind}`}
         aria-current={current ? "location" : undefined}
         data-launch={node.id}
         disabled={blocked || !node.available}
@@ -91,7 +89,7 @@ function TourLauncher({
             <Chip variant="good">Current</Chip>
           </>
         )}
-      </button>
+      </MenuItem>
     );
   };
 

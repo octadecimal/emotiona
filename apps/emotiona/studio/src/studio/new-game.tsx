@@ -1,5 +1,5 @@
 import { fieldClassName } from "@slotbench/ui/field";
-import { dialogClassName, dialogActionsClassName } from "@slotbench/ui/dialog";
+import { dialogClassName, DialogActions } from "@slotbench/ui/dialog";
 import { buttonClassName, Button } from "@slotbench/ui/button";
 import * as Dialog from "@radix-ui/react-dialog";
 import { useRef, useState } from "react";
@@ -150,7 +150,7 @@ export function NewGameDialog({
                 })}
               </div>
             </fieldset>
-            <div className={dialogActionsClassName()}>
+            <DialogActions>
               <Dialog.Close
                 type="button"
                 className={buttonClassName({ variant: "secondary" })}
@@ -160,7 +160,7 @@ export function NewGameDialog({
               <Button type="submit" variant="primary">
                 Create draft
               </Button>
-            </div>
+            </DialogActions>
           </form>
         </Dialog.Content>
       </Dialog.Portal>

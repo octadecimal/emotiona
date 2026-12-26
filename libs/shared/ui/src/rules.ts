@@ -125,7 +125,7 @@ function valuesOf(path: string, code: string, names: RegExp): string[] {
 
 /** What className values and functions named ...ClassName can produce. */
 export function classLiterals(path: string, code: string): string[] {
-  return valuesOf(path, code, /^["']?className["']?$|ClassName$/u);
+  return valuesOf(path, code, /^["']?className["']?$|(?:ClassName|Classes)$/u);
 }
 
 /** What the values of color-taking style properties can produce. */

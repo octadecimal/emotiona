@@ -1,4 +1,4 @@
-import * as Popover from "@radix-ui/react-popover";
+import { Menu } from "@slotbench/ui/menu";
 import {
   createContext,
   use,
@@ -61,11 +61,11 @@ export function isUnseen(node: Element | null): boolean {
 export function DraftPopover({ children }: { readonly children: ReactNode }) {
   const [open, setOpen] = useState(false);
   return (
-    <Popover.Root
+    <Menu
       open={useDismissable(open, () => setOpen(false))}
       onOpenChange={setOpen}
     >
       {children}
-    </Popover.Root>
+    </Menu>
   );
 }

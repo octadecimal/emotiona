@@ -1,4 +1,4 @@
-import { menuClassName } from "@slotbench/ui/menu";
+import { MenuContent } from "@slotbench/ui/menu";
 import { dialogClassName } from "@slotbench/ui/dialog";
 import { Chip } from "@slotbench/ui/chip";
 import { IconButton } from "@slotbench/ui/button";
@@ -636,25 +636,24 @@ export function PreferencesMenu({
           )}
         </button>
       </Popover.Trigger>
-      <Popover.Portal>
-        <Popover.Content
-          align="end"
-          sideOffset={8}
-          collisionPadding={12}
-          role="dialog"
-          data-studio-dialog=""
-          aria-label="Studio preferences"
-          className={menuClassName("studio-preview studio-prefs-popover")}
-        >
-          <PreferencesPanelContent
-            phone={false}
-            inDialog={false}
-            sandbox={sandbox}
-            wideToggleAvailable={wideToggleAvailable}
-            onClose={() => setOpen(false)}
-          />
-        </Popover.Content>
-      </Popover.Portal>
+
+      <MenuContent
+        align="end"
+        sideOffset={8}
+        collisionPadding={12}
+        role="dialog"
+        data-studio-dialog=""
+        aria-label="Studio preferences"
+        className={"studio-preview studio-prefs-popover"}
+      >
+        <PreferencesPanelContent
+          phone={false}
+          inDialog={false}
+          sandbox={sandbox}
+          wideToggleAvailable={wideToggleAvailable}
+          onClose={() => setOpen(false)}
+        />
+      </MenuContent>
     </Popover.Root>
   );
 }

@@ -1,4 +1,8 @@
-import { menuItemClassName, menuDividerClassName } from "@slotbench/ui/menu";
+import {
+  menuItemClassName,
+  menuDividerClassName,
+  MenuItem,
+} from "@slotbench/ui/menu";
 import { Button } from "@slotbench/ui/button";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ComponentType } from "react";
@@ -460,15 +464,13 @@ export function SavedHistory({
         </>
       ) : (
         <form className="studio-saved-form-compact" onSubmit={submit}>
-          <button
+          <MenuItem
             type="submit"
-            className={menuItemClassName(
-              "studio-shell-menu-btn studio-saved-menu-save",
-            )}
+            className={"studio-shell-menu-btn studio-saved-menu-save"}
             disabled={saveDisabled}
           >
             {saveLabel}
-          </button>
+          </MenuItem>
           {saved && (
             <span className="studio-saved-status-inline" role="status">
               {savedStatusText}
@@ -592,16 +594,16 @@ export function SavedHistory({
       )}
       {!dialog && <FieldError>{error}</FieldError>}
       {phone && shell && (
-        <button
+        <MenuItem
           type="button"
-          className={menuItemClassName("studio-shell-more-row")}
+          className={"studio-shell-more-row"}
           onClick={() => shell.setOpen(true)}
         >
           <ShellShareIcon size={18} />
           <span>Share</span>
           <span className="studio-shell-sp" />
           <ShellRightIcon size={14} />
-        </button>
+        </MenuItem>
       )}
       {shareOpen && (
         <ShareDialogOnDemand

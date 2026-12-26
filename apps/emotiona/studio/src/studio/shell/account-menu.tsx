@@ -1,7 +1,7 @@
 import {
   menuClassName,
   menuDividerClassName,
-  menuItemClassName,
+  MenuItem,
 } from "@slotbench/ui/menu";
 import * as Dialog from "@radix-ui/react-dialog";
 import { useLayoutEffect, useRef, useState } from "react";
@@ -145,39 +145,39 @@ export function AccountMenu({
             {account && (
               <>
                 <div className={menuDividerClassName()} />
-                <button
+                <MenuItem
                   type="button"
-                  className={menuItemClassName("studio-shell-menu-btn")}
+                  className={"studio-shell-menu-btn"}
                   onClick={() => {
                     onOpenChange(false);
                     account.onOpenAccount();
                   }}
                 >
                   Your account
-                </button>
+                </MenuItem>
                 {account.role === "root" && account.onOpenAccounts && (
-                  <button
+                  <MenuItem
                     type="button"
-                    className={menuItemClassName("studio-shell-menu-btn")}
+                    className={"studio-shell-menu-btn"}
                     onClick={() => {
                       onOpenChange(false);
                       account.onOpenAccounts?.();
                     }}
                   >
                     Accounts
-                  </button>
+                  </MenuItem>
                 )}
                 <div className={menuDividerClassName()} />
-                <button
+                <MenuItem
                   type="button"
-                  className={menuItemClassName("studio-shell-menu-btn")}
+                  className={"studio-shell-menu-btn"}
                   onClick={() => {
                     onOpenChange(false);
                     onRequestSignOut();
                   }}
                 >
                   Sign out
-                </button>
+                </MenuItem>
               </>
             )}
           </Dialog.Content>

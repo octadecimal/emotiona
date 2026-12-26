@@ -1,4 +1,4 @@
-import { toggleClassName } from "@slotbench/ui/toggle";
+import { Toggle } from "@slotbench/ui/toggle";
 import { Button } from "@slotbench/ui/button";
 import { Chip } from "@slotbench/ui/chip";
 import { Segmented as SegmentedRadioGroup } from "@slotbench/ui/segmented";
@@ -490,13 +490,10 @@ function TargetControls<Draft extends TargetDraft>({
             <span className="ui-label" id={lockName}>
               Lock chance
             </span>
-            <button
-              type="button"
-              role="switch"
-              className={toggleClassName()}
+            <Toggle
               data-tour="targets-lock-button"
               disabled={!!invalid}
-              aria-checked={locked}
+              checked={locked}
               aria-labelledby={lockName}
               aria-describedby={locked ? lockHint : undefined}
               onClick={() => {
