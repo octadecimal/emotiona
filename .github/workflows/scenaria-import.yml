@@ -17,6 +17,9 @@ env:
   SOURCE: 461ce0734796fb5f2b45057f586b4447c4ae1ee9
   # The branch of the move, which holds the import of that commit.
   MOVE: scenaria-move-2
+  # The one package of the release whose version changes. Mechanaria uses the same pixi.js, and
+  # pnpm keeps one set of dependencies for each version of a package.
+  EARCUT: 3.3.0
 
 jobs:
   # The old side, built twice from nothing. Each job uses the old repository's own packaging.
@@ -78,12 +81,23 @@ jobs:
             --unit "$RUNNER_TEMP/unit-broken.json" --browser "$RUNNER_TEMP/browser.json" \
             --commit "$SOURCE" --out "$RUNNER_TEMP/broken.json"
           mv scenaria/dist/harness "$RUNNER_TEMP/editor"
+      - name: Build the old editor with the one package version that changes
+        working-directory: scenaria
+        run: |
+          npm install --no-save --no-audit --no-fund "earcut@$EARCUT"
+          npm run build
+          rm -r "$RUNNER_TEMP/release/dist/harness"
+          cp -r dist/harness "$RUNNER_TEMP/release/dist/harness"
+          node "$GITHUB_WORKSPACE/scripts/scenaria-import/record.mjs" --root . --release "$RUNNER_TEMP/release" \
+            --unit "$RUNNER_TEMP/unit.json" --browser "$RUNNER_TEMP/browser.json" \
+            --commit "$SOURCE" --out "$RUNNER_TEMP/earcut.json"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: old-${{ matrix.build }}
           path: |
             ${{ runner.temp }}/record.json
             ${{ runner.temp }}/broken.json
+            ${{ runner.temp }}/earcut.json
             ${{ runner.temp }}/scenaria-dev.zip
             ${{ runner.temp }}/editor
           if-no-files-found: error
@@ -192,6 +206,13 @@ jobs:
           grep -qx 'server: changed: apps/api/http.js' "$RUNNER_TEMP/broken.txt"
           grep -q '^migrations: changed: ' "$RUNNER_TEMP/broken.txt"
           grep -q '^3 unexplained, ' "$RUNNER_TEMP/broken.txt"
+      - name: With that package version, the old editor is the same as the new one
+        run: |
+          node -e '
+            const [a, b] = process.argv.slice(1).map(file => JSON.parse(fs.readFileSync(file)).editor);
+            assert.ok(Object.keys(a).length > 50);
+            assert.deepEqual(a, b);
+          ' "$RUNNER_TEMP/records/old-a/earcut.json" "$RUNNER_TEMP/records/new/record.json"
       - name: The move differs only where a reason is written down
         run: node scripts/scenaria-import/compare.mjs "$RUNNER_TEMP/records/old-a/record.json" "$RUNNER_TEMP/records/new/record.json" scripts/scenaria-import/explained.json
 

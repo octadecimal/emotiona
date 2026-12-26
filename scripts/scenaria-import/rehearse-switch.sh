@@ -29,8 +29,10 @@ deploy() { # <release folder> <archive> <key> <artifact ID>
   (
     set -a
     eval "$(python3 -B "$tools/rehearse_switch.py" request "$2")"
-    ARTIFACT=$4 HOST=$address RUNNER_TEMP="$work/runner" GITHUB_STEP_SUMMARY="$work/summary"
-    DEPLOY_KNOWN_HOSTS="$address $(cut -d' ' -f1,2 /etc/ssh/ssh_host_ed25519_key.pub)" DEPLOY_SSH_KEY=$(<"$3")
+    export ARTIFACT=$4 HOST=$address RUNNER_TEMP="$work/runner" GITHUB_STEP_SUMMARY="$work/summary"
+    known=$(cut -d' ' -f1,2 /etc/ssh/ssh_host_ed25519_key.pub)
+    key=$(<"$3")
+    export DEPLOY_KNOWN_HOSTS="$address $known" DEPLOY_SSH_KEY="$key"
     bash "$1/deploy.sh"
   )
 }
