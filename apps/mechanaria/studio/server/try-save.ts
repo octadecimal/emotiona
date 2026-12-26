@@ -2,11 +2,10 @@
 // prints what changed. The game's own file stays as it is.
 import { spawnSync } from "node:child_process";
 import { basename, join, relative } from "node:path";
-import process from "node:process";
 import { createServer } from "vite";
 import { z } from "zod";
 import { gameFileAddress } from "../src/storage.ts";
-import { copies, file, repository } from "./settings.ts";
+import { copies, file, portOf, repository } from "./settings.ts";
 
 type Entries = Record<string, unknown>;
 const isEntries = (value: unknown): value is Entries =>
@@ -41,13 +40,13 @@ function git(...parts: string[]): string {
 }
 
 // A port of its own, and so a copy of its own, beside a studio that is running.
-const port = process.env["MECHANARIA_STUDIO_TRY_PORT"] ?? "5285";
+const port = portOf("MECHANARIA_STUDIO_TRY_PORT", 5285);
 const server = await createServer({
   root: join(import.meta.dirname, ".."),
   mode: "development",
   cacheDir: "node_modules/.vite/try-save",
   optimizeDeps: { noDiscovery: true },
-  server: { port: Number(port) },
+  server: { port },
 });
 try {
   await server.listen();
@@ -66,7 +65,7 @@ try {
 
   const shown = (path: string) =>
     relative(repository, path).replaceAll("\\", "/");
-  const copy = join(copies, port, basename(file));
+  const copy = join(copies, String(port), basename(file));
   console.log(`\nSaved ${changed}. The copy now differs from the file:\n`);
   console.log(
     git("diff", "--no-index", "--", shown(file), shown(copy)).trimEnd(),

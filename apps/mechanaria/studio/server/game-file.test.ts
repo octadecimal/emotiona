@@ -72,6 +72,65 @@ it.each(endings)(
   },
 );
 
+it("counts another order of names as a change", async () => {
+  const text = await sampleText();
+  const { repository, file } = await makeRepository(text);
+  const game = await openGameFile(repository, file);
+  const { version } = await game.read();
+  const { title, ...rest } = JSON.parse(text) as Record<string, unknown>;
+
+  await game.save({ ...rest, title }, version);
+  const written = await readFile(file, "utf8");
+  expect(Object.keys(JSON.parse(written) as object).at(-1)).toBe("title");
+});
+
+it("saves a file whatever its name ends in", async () => {
+  const text = await sampleText();
+  const { repository } = await makeRepository();
+  const file = join(repository, "games", "pocket-lines.game");
+  await writeFile(file, text);
+  const game = await openGameFile(repository, file);
+  const { version } = await game.read();
+  await game.save(parse(withStagger(text, 200)), version);
+  expect(await readFile(file, "utf8")).toBe(withStagger(text, 200));
+});
+
+it("opens and saves a game that has problems of its own", async () => {
+  // One root is not set, and one library does not exist.
+  const text = (await sampleText())
+    .replace(/"reels\.root": \{[^}]*\},\s*/, "")
+    .replace("mechanaria-hud-frontend", "mechanaria-no-such-frontend");
+  expect(text).not.toContain("reels.root");
+  const { repository, file } = await makeRepository(text);
+  const game = await openGameFile(repository, file);
+  const { version } = await game.read();
+  expect(await game.save(parse(withStagger(text, 200)), version)).toMatchObject(
+    { saved: true },
+  );
+  expect(await readFile(file, "utf8")).toBe(withStagger(text, 200));
+});
+
+it("saves while the file is being read", async () => {
+  const text = await sampleText();
+  const { repository, file } = await makeRepository(text);
+  const game = await openGameFile(repository, file);
+  let { version } = await game.read();
+  let saving = true;
+  const readers = Array.from({ length: 8 }, async () => {
+    while (saving) await game.read();
+  });
+  try {
+    for (let stagger = 200; stagger < 215; stagger += 1) {
+      const saved = await game.save(parse(withStagger(text, stagger)), version);
+      if (!saved.saved) throw new Error(saved.message);
+      ({ version } = saved);
+    }
+  } finally {
+    saving = false;
+    await Promise.all(readers);
+  }
+});
+
 it("leaves no other file behind", async () => {
   const { repository, file } = await makeRepository();
   const game = await openGameFile(repository, file);
@@ -169,6 +228,7 @@ it("writes nothing when a folder has become a link since the start", async () =>
   await writeFile(join(outside, "game.json"), text);
   await symlink(outside, join(repository, "games"), "junction");
 
+  await expect(game.read()).rejects.toThrow("has moved");
   await expect(
     game.save(parse(withStagger(text, 200)), version),
   ).rejects.toThrow("has moved");

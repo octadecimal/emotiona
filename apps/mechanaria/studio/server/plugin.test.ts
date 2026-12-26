@@ -3,15 +3,17 @@ import {
   mkdir,
   readdir,
   readFile,
+  rm,
   symlink,
   writeFile,
 } from "node:fs/promises";
 import { request } from "node:http";
 import { networkInterfaces } from "node:os";
-import { join } from "node:path";
-import { expect, it } from "vitest";
+import { basename, join } from "node:path";
+import { expect, it, onTestFinished, vi } from "vitest";
 import {
   ask,
+  askRaw,
   canLinkFiles,
   makeRepository,
   sampleText,
@@ -158,6 +160,28 @@ const refused: readonly [
       }),
     }),
   ],
+  // The order of names counts, so that a save never moves the backend's lines.
+  [
+    "a document with its backend group in another order",
+    422,
+    ({ changed, version }) => ({
+      body: JSON.stringify({
+        document: {
+          ...changed,
+          backend: {
+            children: {
+              operator: {
+                version: "0.1.0",
+                library: "mechanaria-play-money-operator-backend",
+                settings: { startBalance: "100000" },
+              },
+            },
+          },
+        },
+        version,
+      }),
+    }),
+  ],
   [
     "an old hash",
     409,
@@ -277,6 +301,98 @@ it("does not start for a file that it may not open", async () => {
   );
 });
 
+it("reads for no other page, and allows none to", async () => {
+  const { port } = await edited();
+  const own = `http://127.0.0.1:${port}`;
+  for (const origin of [
+    "http://127.0.0.1:9999",
+    "http://localhost:3000",
+    "http://evil.localhost:8080",
+    "https://a.test",
+    "null",
+  ]) {
+    for (const method of ["GET", "OPTIONS", "HEAD"]) {
+      const answer = await ask(port, { method, headers: { origin } });
+      expect(answer.status).toBe(403);
+      expect(answer.headers).not.toHaveProperty("access-control-allow-origin");
+      expect(answer.body).not.toContain("Pocket Lines");
+    }
+    const page = await ask(port, {
+      path: "/@vite/client",
+      headers: { origin },
+    });
+    expect(page.headers).not.toHaveProperty("access-control-allow-origin");
+  }
+  expect((await ask(port, { headers: { origin: own } })).status).toBe(200);
+  expect((await ask(port)).status).toBe(200);
+});
+
+it("refuses a request with two hosts", async () => {
+  const { port } = await edited();
+  const own = `127.0.0.1:${port}`;
+  for (const hosts of [
+    [own, "a.test"],
+    [own, own],
+  ]) {
+    const lines = hosts.map((host) => `Host: ${host}\r\n`).join("");
+    const answer = await askRaw(
+      port,
+      `GET /game-file HTTP/1.1\r\n${lines}Connection: close\r\n\r\n`,
+    );
+    expect(answer).toMatch(/^HTTP\/1.1 403 /);
+    expect(answer).not.toContain("Pocket Lines");
+  }
+});
+
+/** The start of a save from the studio's own page. */
+const head = (port: number, length: string) =>
+  `PUT /game-file HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nOrigin: http://127.0.0.1:${port}\r\nContent-Type: application/json\r\n${length}\r\n\r\n`;
+
+it("refuses a document that says it is too large, before it arrives", async () => {
+  const { port, file } = await edited();
+  const before = await readFile(file);
+  const answer = await askRaw(port, head(port, "Content-Length: 5000001"), "{");
+  expect(answer).toMatch(/^HTTP\/1.1 413 /);
+  expect(await readFile(file)).toEqual(before);
+});
+
+it("stops reading a document of unknown size at the limit", async () => {
+  const { port, file } = await edited();
+  const before = await readFile(file);
+  // The body has no end, so only the limit can bring an answer.
+  const chunk = `${(100_000).toString(16)}\r\n${"x".repeat(100_000)}\r\n`;
+  const answer = await askRaw(
+    port,
+    head(port, "Transfer-Encoding: chunked"),
+    ...Array.from({ length: 51 }, () => chunk),
+  );
+  expect(answer).toMatch(/^HTTP\/1.1 413 /);
+  expect(await readFile(file)).toEqual(before);
+});
+
+it("does not wait for ever for a document that stops arriving", async () => {
+  const { port } = await edited();
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  onTestFinished(() => void vi.useRealTimers());
+  const answer = askRaw(port, head(port, "Content-Length: 100"), "{");
+  await vi.waitFor(() => expect(vi.getTimerCount()).toBeGreaterThan(0));
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(await answer).toMatch(/^HTTP\/1.1 408 /);
+});
+
+it("tells the page no path of this machine", async () => {
+  const { port, repository, file, body } = await edited();
+  await rm(file);
+  await mkdir(file);
+  for (const request of [{}, { method: "PUT", body }]) {
+    const answer = await ask(port, request);
+    expect(answer.status).toBe(500);
+    expect(answer.body).toContain("terminal");
+    expect(answer.body).not.toContain("game.json");
+    expect(answer.body).not.toContain(basename(repository));
+  }
+});
+
 /** Saves another title through a server that opens a copy. */
 async function saveInCopy(
   place: { repository: string; file: string; copies: string },
@@ -351,8 +467,65 @@ it("makes no copy through a folder that is a link", async () => {
   await mkdir(join(outside, "0"));
   await writeFile(join(outside, "0", "keep.txt"), "Keep this.");
   await symlink(outside, place.copies, "junction");
-  await expect(startServer(place)).rejects.toThrow("is a link");
+  await expect(startServer(place)).rejects.toThrow("through a link");
   expect(await readdir(join(outside, "0"))).toEqual(["keep.txt"]);
+});
+
+it("touches nothing outside when a folder above the copies is a link", async () => {
+  const place = await makeRepository();
+  const outside = await temporaryFolder();
+  await mkdir(join(outside, "copies", "0"), { recursive: true });
+  await writeFile(join(outside, "copies", "0", "keep.txt"), "Keep this.");
+  await symlink(outside, join(place.repository, "nested"), "junction");
+  for (const copies of ["nested/copies", "nested/new/copies"]) {
+    await expect(
+      startServer({ ...place, copies: join(place.repository, copies) }),
+    ).rejects.toThrow("through a link");
+  }
+  expect(await readdir(outside)).toEqual(["copies"]);
+  expect(await readdir(join(outside, "copies", "0"))).toEqual(["keep.txt"]);
+});
+
+it("makes no copy outside the repository", async () => {
+  const place = await makeRepository();
+  const copies = join(await temporaryFolder(), "copies");
+  await expect(startServer({ ...place, copies })).rejects.toThrow("outside");
+  await expect(readdir(copies)).rejects.toThrow("ENOENT");
+});
+
+it("knows its own copy in a repository that is opened through a link", async () => {
+  const place = await makeRepository();
+  await saveInCopy(place, "First");
+  const linked = join(await temporaryFolder(), "linked");
+  await symlink(place.repository, linked, "junction");
+  const file = join(linked, "copies", "0", "game.json");
+  await expect(
+    startServer({ repository: linked, file, copies: join(linked, "copies") }),
+  ).rejects.toThrow("own copy");
+  expect(await readFile(file, "utf8")).toContain('"First"');
+
+  const other = await saveInCopy(
+    {
+      repository: linked,
+      file: join(linked, "games", "game.json"),
+      copies: join(linked, "copies"),
+    },
+    "Second",
+  );
+  expect(other.status).toBe(200);
+});
+
+it("lets one of two starts at once have the port", async () => {
+  const place = await makeRepository();
+  const probe = await startServer({ ...place, copies: undefined });
+  await probe.server.close();
+  const starts = await Promise.allSettled(
+    [1, 2].map(() => startServer(place, "127.0.0.1", probe.port)),
+  );
+  const failed = starts.filter((start) => start.status === "rejected");
+  expect(failed).toHaveLength(1);
+  expect(String(failed[0]?.reason)).toContain("already in use");
+  expect((await ask(probe.port)).status).toBe(200);
 });
 
 it("leaves the copy of a studio that is running on the same port", async () => {

@@ -1,8 +1,7 @@
-import process from "node:process";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 import { gameFile } from "./server/index.ts";
-import { copies, file, repository } from "./server/settings.ts";
+import { copies, file, portOf, repository, served } from "./server/settings.ts";
 
 // Only the mode "edit" opens the game's own file, so a plain `vite` is the safe one.
 // Each has a port of its own, with a setting of its own, because a port that was once
@@ -20,12 +19,11 @@ export default defineConfig(({ mode }) => {
     ],
     server: {
       host: "127.0.0.1",
-      port: Number(
-        edits
-          ? (process.env.MECHANARIA_STUDIO_EDIT_PORT ?? 5284)
-          : (process.env.MECHANARIA_STUDIO_PORT ?? 5283),
-      ),
+      port: edits
+        ? portOf("MECHANARIA_STUDIO_EDIT_PORT", 5284)
+        : portOf("MECHANARIA_STUDIO_PORT", 5283),
       strictPort: true,
+      fs: { allow: served },
     },
   };
 });

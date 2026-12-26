@@ -8,7 +8,8 @@ import {
   symlink,
   writeFile,
 } from "node:fs/promises";
-import { request as send } from "node:http";
+import { request as send, type IncomingHttpHeaders } from "node:http";
+import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { text } from "node:stream/consumers";
@@ -97,7 +98,7 @@ export async function ask(port: number, request: Request = {}) {
   const { method = "GET", path = "/game-file", body } = request;
   const own = {
     host: `127.0.0.1:${port}`,
-    ...(method === "GET"
+    ...(["GET", "HEAD", "OPTIONS"].includes(method)
       ? {}
       : {
           origin: `http://127.0.0.1:${port}`,
@@ -108,25 +109,37 @@ export async function ask(port: number, request: Request = {}) {
   const headers = Object.entries(own).filter(
     (header): header is [string, string] => header[1] !== undefined,
   );
-  return new Promise<{ status: number | undefined; body: string }>(
-    (resolve, reject) => {
-      const sent = send(
-        {
-          host: "127.0.0.1",
-          port,
-          method,
-          path,
-          headers: Object.fromEntries(headers),
-        },
-        (response) => {
-          text(response).then(
-            (body) => resolve({ status: response.statusCode, body }),
-            reject,
-          );
-        },
-      );
-      sent.on("error", reject);
-      sent.end(body);
-    },
-  );
+  return new Promise<{
+    status: number | undefined;
+    headers: IncomingHttpHeaders;
+    body: string;
+  }>((resolve, reject) => {
+    const sent = send(
+      {
+        host: "127.0.0.1",
+        port,
+        method,
+        path,
+        headers: Object.fromEntries(headers),
+      },
+      (response) => {
+        text(response).then((body) => {
+          const { statusCode: status, headers } = response;
+          resolve({ status, headers, body });
+        }, reject);
+      },
+    );
+    sent.on("error", reject);
+    sent.end(body);
+  });
+}
+
+/**
+ * Sends the parts as they are and keeps the connection open, for what Node's own client
+ * does not send. Gives everything that the server answers until it closes.
+ */
+export async function askRaw(port: number, ...parts: readonly string[]) {
+  const socket = connect(port, "127.0.0.1");
+  for (const part of parts) socket.write(part);
+  return text(socket);
 }

@@ -5,7 +5,8 @@ import process from "node:process";
 import { promisify } from "node:util";
 import { build, createLogger, createServer, resolveConfig } from "vite";
 import { expect, it, onTestFinished, vi } from "vitest";
-import { file } from "./settings.ts";
+import { file, repository } from "./settings.ts";
+import { ask } from "./studio.test-support.ts";
 
 const root = join(import.meta.dirname, "..");
 const sample = relative(join(root, "../../.."), file);
@@ -36,6 +37,90 @@ it("opens a copy with dev, on its own port", async () => {
     `Opened a fresh copy: ${join("apps/mechanaria/studio/.copy/5291/pocket-lines.json")}`,
   );
   expect(printed).toContain(`Saving does not change ${sample}`);
+});
+
+it.each([undefined, ""])(
+  "takes its own port for the setting %j",
+  async (none) => {
+    vi.stubEnv("MECHANARIA_STUDIO_PORT", none);
+    vi.stubEnv("MECHANARIA_STUDIO_EDIT_PORT", none);
+    onTestFinished(() => void vi.unstubAllEnvs());
+    const dev = await resolveConfig({ root }, "serve");
+    const edit = await resolveConfig({ root, mode: "edit" }, "serve");
+    expect([dev.server.port, edit.server.port]).toEqual([5283, 5284]);
+  },
+);
+
+it.each(["0", "65536", "-1", "80.5", "1e3", " 80", "port"])(
+  "does not start on the port %j",
+  async (port) => {
+    onTestFinished(() => void vi.unstubAllEnvs());
+    for (const [mode, name] of [
+      ["development", "MECHANARIA_STUDIO_PORT"],
+      ["edit", "MECHANARIA_STUDIO_EDIT_PORT"],
+    ] as const) {
+      vi.stubEnv(name, port);
+      await expect(resolveConfig({ root, mode }, "serve")).rejects.toThrow(
+        `${name} is "${port}"`,
+      );
+      vi.unstubAllEnvs();
+    }
+  },
+);
+
+it("serves what the page needs, and no other file of the repository", async () => {
+  const port = 5294;
+  vi.stubEnv("MECHANARIA_STUDIO_PORT", String(port));
+  onTestFinished(() => void vi.unstubAllEnvs());
+  const server = await createServer({
+    root,
+    logLevel: "silent",
+    cacheDir: "node_modules/.vite/test-files",
+    server: { watch: null },
+  });
+  onTestFinished(() => server.close());
+  await server.listen();
+
+  const at = (path: string) =>
+    `/@fs/${join(repository, path).replaceAll("\\", "/").replace(/^\//, "")}`;
+  const app = "apps/mechanaria/studio";
+  for (const path of [
+    "/",
+    "/src/index.ts",
+    "/src/storage.ts",
+    "/e2e/pages/storage.html",
+    "/@vite/client",
+    at("libs/mechanaria/engine/core/src/contract/index.ts"),
+  ]) {
+    expect((await ask(port, { path })).status, path).toBe(200);
+  }
+  // The packages that the page's own code names, where Vite says they are.
+  const { body } = await ask(port, { path: "/src/index.ts" });
+  const packages = [...body.matchAll(/from "(\/[^"]*node_modules[^"]*)"/g)];
+  expect(packages.length).toBeGreaterThan(0);
+  for (const [, path = ""] of packages) {
+    expect((await ask(port, { path })).status, path).toBe(200);
+  }
+
+  for (const path of [
+    at("package.json"),
+    at("AGENTS.md"),
+    at("docs/plans.md"),
+    at("apps/mechanaria/client/package.json"),
+    at(`${app}/server/settings.ts`),
+    at(`${app}/.copy/${port}/pocket-lines.json`),
+    at(`${app}/vite.config.mjs`),
+    "/server/settings.ts",
+    "/server/endpoint.ts",
+    `/.copy/${port}/pocket-lines.json`,
+    "/vite.config.mjs",
+    "/package.json",
+  ]) {
+    for (const query of ["", "?raw", "?import&raw", "?url", "?import"]) {
+      const answer = await ask(port, { path: `${path}${query}` });
+      expect.soft(answer.status, `${path}${query}`).toBe(403);
+    }
+  }
 });
 
 it("opens the file itself with edit, and says not to share it", async () => {

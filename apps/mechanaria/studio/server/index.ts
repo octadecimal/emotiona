@@ -1,5 +1,6 @@
 import { once } from "node:events";
 import { createServer } from "node:net";
+import { realpath } from "node:fs/promises";
 import { relative } from "node:path";
 import type { Plugin } from "vite";
 import { endpoint } from "./endpoint.ts";
@@ -24,13 +25,17 @@ export function gameFile({
     name: "mechanaria-studio:game-file",
     // A build has no server, so it gets none of this.
     apply: "serve",
+    // Vite would let every page of this machine read what it serves, also the secret
+    // that guards its own socket.
+    config: () => ({ server: { cors: false } }),
     async configureServer({ config, middlewares }) {
       if (config.server.host !== "127.0.0.1") {
         throw new Error(
           "The studio writes files. It listens on 127.0.0.1 only.",
         );
       }
-      const shown = (path: string) => relative(repository, path);
+      const root = await realpath(repository);
+      const shown = (path: string) => relative(root, path);
       const original = await openGameFile(repository, file);
       let game = original;
       if (copies === undefined) {
@@ -40,11 +45,13 @@ export function gameFile({
       } else {
         // Servers with different ports can run side by side, each with its own copy.
         const { port } = config.server;
-        await expectFree(port);
-        const copy = await freshCopy(original.path, copies, String(port));
-        game = await openGameFile(repository, copy);
+        game = await withPort(port, async () => {
+          const name = String(port);
+          const copy = await freshCopy(repository, original.path, copies, name);
+          return openGameFile(root, copy);
+        });
         config.logger.info(
-          `Opened a fresh copy: ${shown(copy)}\nSaving does not change ${shown(original.path)}`,
+          `Opened a fresh copy: ${shown(game.path)}\nSaving does not change ${shown(original.path)}`,
         );
       }
       middlewares.use(
@@ -56,10 +63,20 @@ export function gameFile({
   };
 }
 
-/** Vite takes the port only later, when the copy of who has it would be gone. */
-async function expectFree(port: number): Promise<void> {
-  const probe = createServer().listen(port, "127.0.0.1");
-  await once(probe, "listening");
-  probe.close();
-  await once(probe, "close");
+/**
+ * Does the work while nothing else has the port, or rejects. Vite takes the port only
+ * later, when the copy of a studio that is running there would be gone.
+ */
+async function withPort<Result>(
+  port: number,
+  work: () => Promise<Result>,
+): Promise<Result> {
+  const holder = createServer().listen(port, "127.0.0.1");
+  await once(holder, "listening");
+  try {
+    return await work();
+  } finally {
+    holder.close();
+    await once(holder, "close");
+  }
 }
