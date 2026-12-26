@@ -1,6 +1,6 @@
 import {
   Dialog as SharedDialog,
-  dialogClassName,
+  ConfirmDialog,
   DialogActions,
 } from "@slotbench/ui/dialog";
 import { Status } from "@slotbench/ui/status";
@@ -9,7 +9,6 @@ import { Field } from "@slotbench/ui/field";
 import { Panel, panelClassName } from "@slotbench/ui/panel";
 import { Button, buttonClassName } from "@slotbench/ui/button";
 import { Chip } from "@slotbench/ui/chip";
-import * as AlertDialog from "@radix-ui/react-alert-dialog";
 import * as Dialog from "@radix-ui/react-dialog";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { FormEvent, KeyboardEvent, MouseEvent } from "react";
@@ -579,10 +578,17 @@ function RootAccounts({
             )}
           </Panel>
           {confirm?.kind === "disable" && (
-            <DisableDialog
-              username={confirm.username}
+            <ConfirmDialog
+              open
+              title={`Disable ${confirm.username}?`}
+              description={`${confirm.username} is signed out everywhere and cannot sign in until you enable the account.`}
+              confirmLabel="Disable account"
+              backdropProps={{ "data-studio-dialog": "" }}
+              dialogProps={{
+                "data-studio-dialog": "",
+                onCloseAutoFocus: restoreConfirmFocus,
+              }}
               onCancel={() => setConfirm(null)}
-              onCloseAutoFocus={restoreConfirmFocus}
               onConfirm={() => {
                 const { username } = confirm;
                 setConfirm(null);
@@ -922,71 +928,6 @@ function AccountDetails({
           </Button>
         ))}
     </div>
-  );
-}
-
-function DisableDialog({
-  username,
-  onCancel,
-  onConfirm,
-  onCloseAutoFocus,
-}: {
-  username: string;
-  onCancel: () => void;
-  onConfirm: () => void;
-  onCloseAutoFocus: (event: Event) => void;
-}) {
-  return (
-    <AlertDialog.Root
-      open
-      onOpenChange={(open) => {
-        if (!open) onCancel();
-      }}
-    >
-      <AlertDialog.Portal>
-        <AlertDialog.Overlay
-          className={dialogClassName({ part: "modalBackdrop" })}
-          data-studio-dialog=""
-        />
-        <AlertDialog.Content
-          className={dialogClassName({ part: "sheet" })}
-          data-studio-dialog=""
-          onCloseAutoFocus={onCloseAutoFocus}
-        >
-          <AlertDialog.Title className={dialogClassName({ part: "title" })}>
-            Disable {username}?
-          </AlertDialog.Title>
-          <AlertDialog.Description
-            className={dialogClassName({ part: "description" })}
-          >
-            {username} is signed out everywhere and cannot sign in until you
-            enable the account.
-          </AlertDialog.Description>
-          <DialogActions>
-            <AlertDialog.Cancel asChild>
-              <button
-                className={buttonClassName({ variant: "secondary" })}
-                type="button"
-              >
-                Cancel
-              </button>
-            </AlertDialog.Cancel>
-            <AlertDialog.Action asChild>
-              <button
-                className={buttonClassName({ variant: "danger" })}
-                type="button"
-                onClick={(event) => {
-                  event.preventDefault();
-                  onConfirm();
-                }}
-              >
-                Disable account
-              </button>
-            </AlertDialog.Action>
-          </DialogActions>
-        </AlertDialog.Content>
-      </AlertDialog.Portal>
-    </AlertDialog.Root>
   );
 }
 

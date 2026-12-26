@@ -1,8 +1,7 @@
-import { menuClassName } from "@slotbench/ui/menu";
+import { Menu, MenuContent, MenuTrigger } from "@slotbench/ui/menu";
 import { buttonClassName } from "@slotbench/ui/button";
 import * as Dialog from "@radix-ui/react-dialog";
-import * as Popover from "@radix-ui/react-popover";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { ReleaseList } from "./release-list";
 import { runningBuildKind, runningRelease } from "./running-release";
 import "./build-popover.css";
@@ -45,9 +44,10 @@ export function ReleaseChangelog({
 }
 
 function DevelopmentBuild() {
+  const [open, setOpen] = useState(false);
   return (
-    <Popover.Root>
-      <Popover.Trigger asChild>
+    <Menu open={open} onOpenChange={setOpen}>
+      <MenuTrigger asChild>
         <button
           className={buttonClassName({
             className: "button-quiet release-version release-version-dev",
@@ -56,25 +56,23 @@ function DevelopmentBuild() {
         >
           Development
         </button>
-      </Popover.Trigger>
-      <Popover.Portal>
-        {/* Menus that hold this button treat a marked click as inside. */}
-        <Popover.Content
-          className={menuClassName("release-build-popover")}
-          data-studio-dialog=""
-          align="end"
-          sideOffset={6}
-          collisionPadding={12}
-          aria-label="Development build"
-        >
-          <p className="release-build-title">Development build</p>
-          <p>
-            This copy was built from source, so it has no version number or
-            changelog.
-          </p>
-        </Popover.Content>
-      </Popover.Portal>
-    </Popover.Root>
+      </MenuTrigger>
+      {/* Menus that hold this button treat a marked click as inside. */}
+      <MenuContent
+        className="release-build-popover"
+        data-studio-dialog=""
+        align="end"
+        sideOffset={6}
+        collisionPadding={12}
+        aria-label="Development build"
+      >
+        <p className="release-build-title">Development build</p>
+        <p>
+          This copy was built from source, so it has no version number or
+          changelog.
+        </p>
+      </MenuContent>
+    </Menu>
   );
 }
 

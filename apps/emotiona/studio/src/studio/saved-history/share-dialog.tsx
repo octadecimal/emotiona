@@ -1,6 +1,6 @@
 import { dialogClassName, DialogActions } from "@slotbench/ui/dialog";
 import { statusClassName } from "@slotbench/ui/status";
-import { fieldClassName, Field, SelectField } from "@slotbench/ui/field";
+import { Field, SelectField } from "@slotbench/ui/field";
 import { Button } from "@slotbench/ui/button";
 import { useEffect, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
@@ -276,9 +276,8 @@ function ShareLink({
       <div className="studio-share-body">
         <div>
           <div className="studio-share-link">
-            <input
+            <Field
               ref={field}
-              className={fieldClassName()}
               readOnly
               aria-label="Share link"
               value={link}

@@ -1,4 +1,4 @@
-import { fieldClassName } from "@slotbench/ui/field";
+import { Field } from "@slotbench/ui/field";
 import { dialogClassName, DialogActions } from "@slotbench/ui/dialog";
 import { buttonClassName, Button } from "@slotbench/ui/button";
 import * as Dialog from "@radix-ui/react-dialog";
@@ -101,9 +101,8 @@ export function NewGameDialog({
             <div className="studio-new-game-name">
               <label className="studio-lifecycle-field">
                 Game name
-                <input
+                <Field
                   ref={field}
-                  className={fieldClassName()}
                   name="name"
                   maxLength={nameLimit}
                   autoComplete="off"

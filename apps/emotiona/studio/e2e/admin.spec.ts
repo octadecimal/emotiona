@@ -157,7 +157,16 @@ test("root disables a member, who is signed out on the next request", async ({
       await expect(memberTrigger).toBeFocused();
       await memberTrigger.click();
     }
-    await page.getByRole("button", { name: `Disable ${member}` }).click();
+    const disable = page.getByRole("button", { name: `Disable ${member}` });
+    const confirm = page.getByRole("alertdialog", {
+      name: `Disable ${member}?`,
+    });
+    await disable.click();
+    await expect(confirm.getByRole("button", { name: "Cancel" })).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(confirm).toBeHidden();
+    await expect(disable).toBeFocused();
+    await disable.click();
     if (phone) {
       const layers = await page.evaluate(() => {
         const z = (selector: string) =>
@@ -176,7 +185,23 @@ test("root disables a member, who is signed out on the next request", async ({
         ),
       ).toBe(true);
     }
-    await page.getByRole("button", { name: "Disable account" }).click();
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => (release = resolve));
+    await page.route(
+      `**/api/admin/accounts/${member}/disable`,
+      async (route) => {
+        await pending;
+        await route.continue();
+      },
+    );
+    try {
+      await confirm.getByRole("button", { name: "Disable account" }).click();
+      await expect(confirm).toBeHidden();
+      await expect(disable).toBeDisabled();
+      await expect(page.locator(".account-details")).toBeFocused();
+    } finally {
+      release();
+    }
     await expect(page.getByText(`Disabled ${member}.`)).toBeVisible();
     await expect(row(page, member).getByText("Disabled")).toBeVisible();
     if (phone) {

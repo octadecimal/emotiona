@@ -74,6 +74,22 @@ async function expectCompactAccountRow(page: Page) {
   }
 }
 
+test("opens Development build information and restores focus on Escape", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const development = page.getByRole("button", {
+    name: "Development",
+    exact: true,
+  });
+  const details = page.getByRole("dialog", { name: "Development build" });
+  await development.click();
+  await expect(details).toContainText("This copy was built from source");
+  await page.keyboard.press("Escape");
+  await expect(details).toBeHidden();
+  await expect(development).toBeFocused();
+});
+
 test("opens the running build's compact changelog from both signed-in views", async ({
   page,
   baseURL,
