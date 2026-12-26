@@ -112,6 +112,41 @@ An account that is offered the chat can connect its own OpenRouter account. Stud
 - No response, page, log line or browser storage holds a key. The log has one line for each return, with the account and the result.
 - The keys are in a table that older releases ignore. An older release that disables an account or resets its password leaves the key in place.
 
+### Replies through OpenRouter
+
+With `EMOTIONA_KEY_ENCRYPTION_SECRET` set, `GET /api/studio/chat` lists `openrouter` as a source of every account that is offered the chat, `not-connected` until it has a key. A message that names it goes to that account's OpenRouter with that account's key. Nothing is ever sent to another source, account or model instead.
+
+| Endpoint | Behavior |
+| --- | --- |
+| `GET /api/studio/chat/openrouter/models` | 200 with `{"defaultModel", "addedCharacters", "models"}`: the models that can answer, newest first. Each is `{"id", "name", "free", "promptPrice", "completionPrice", "requestPrice"}`, with prices as decimal text in USD: the most that one token in, one token out and one request can cost. `defaultModel` is the newest free one, or null. `addedCharacters` is what the service adds to each message, for a cost estimate. 503 `openrouter_unavailable` when the list can't be read. |
+| `GET /api/studio/chat/openrouter/settings` | 200 with `{"model", "privateOnly"}`. A null `model` is the default, chosen anew for each message. |
+| `POST /api/studio/chat/openrouter/settings` | Body exactly those two fields. Stores them and returns them. The model is only checked to look like an id, so a setting can be saved while OpenRouter is down. |
+
+- Both answer 403 and 409 like `start`. Neither needs a connected key.
+- The settings belong to the account and stay when it disconnects, so connecting again never turns private models off. They are in a table that older releases ignore.
+- OpenRouter's public [model list](https://openrouter.ai/docs/guides/overview/models) is read without a key and kept in memory for five minutes. A model is offered when it takes text, writes only text, supports `structured_outputs` and `max_tokens`, and has room for the largest message and 16,384 tokens of reply. Routers are left out, because they answer with another model.
+- A shown price is the highest that a message can meet. One token in counts prompt caching, which some providers do unasked, and one token out counts thinking. Prices that depend on the time of day or on a size that a message can reach count too. Pictures, sound, web searches and hour-long caches are ignored, because a message causes none: it also turns off the web search that an account can have on for every request. A model is left out when a part of its price isn't known, or when it sells searches of its own (`web_search_options`).
+- The list has the prices of one provider for each model. A message carries the shown prices as its [`max_price`](https://openrouter.ai/docs/guides/routing/provider-selection), so a dearer provider never answers it.
+- The key and the settings are read last, after the list. A change during a slow list counts, and a message never leaves with a key that was removed meanwhile.
+- A request asks for the strict [reply format](https://openrouter.ai/docs/guides/features/structured-outputs) and only for [providers](https://openrouter.ai/docs/guides/routing/provider-selection) that support it. With `privateOnly` it also asks only for providers that don't store or train on messages.
+- The reply is passed on unchecked, even when it ignores the format. Studio judges it. The cost is what OpenRouter reports it charged, and is null when it reports none.
+- A model has 60 seconds. Cancelling a message closes the connection to OpenRouter, which may still charge for the reply: it documents an end to charges only for [streamed](https://openrouter.ai/docs/api_reference/streaming) replies.
+- When OpenRouter refuses, the log has only the number of its error.
+
+| OpenRouter's [answer](https://openrouter.ai/docs/api_reference/errors-and-debugging) | The chat's error |
+| --- | --- |
+| 401 | `key-rejected` |
+| 402, or 403 for the key's limit or a budget | `no-credit` |
+| 429 that names `free-models-per-day`, or for a free model without a named limit and with a [reset](https://openrouter.ai/docs/api_reference/limits) over two minutes away | `daily-limit` with `resetsAt` when known |
+| Any other 429, 529, 402 while earlier costs settle, or 503 for an overloaded provider | `model-busy` with `Retry-After` when known |
+| 404, or 503 because no provider meets the request | `no-private-provider` with `privateOnly` or when the account's data policy rules them out, and otherwise `format-unsupported` |
+| 400 or 422 | `too-large` for a message that is too long, and otherwise `format-unsupported` |
+| 408, 504, 524 or no answer in time | `timed-out` |
+| 5xx, no connection or an unreadable answer | `outage` |
+| Any other refusal | `failed` |
+
+A refusal of the model or the request reads the list again first: a model that is no longer listed is `model-gone`. Without a free model to be the default, the error is `no-free-model`.
+
 ## Durable generation jobs
 
 Production runs `lines-generation-v1` and `lines-optimizer-v1` in the same durable job queue. Live Generation controls are tracked in [Generation Slice 4](../../../docs/plans/studio-generation.md#slice-4-live-generation).

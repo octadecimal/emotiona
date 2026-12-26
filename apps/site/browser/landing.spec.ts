@@ -217,13 +217,19 @@ test("the cards sit three across, two and one, or stacked", async ({ page }) => 
   ] as const) {
     await page.setViewportSize({ width, height: 900 });
     const boxes = await page.locator(".studio").evaluateAll((cards) =>
-      cards.map((card) => ({ top: (card as HTMLElement).offsetTop, width: (card as HTMLElement).offsetWidth })),
+      cards.map((card) => {
+        if (!(card instanceof HTMLElement)) throw new Error("a card is not an HTML element");
+        return { top: card.offsetTop, width: card.offsetWidth };
+      }),
     );
     const tops = [...new Set(boxes.map((box) => box.top))];
     expect(tops.map((top) => boxes.filter((box) => box.top === top).length)).toEqual(rows);
     // Alone on its row, the last card spans the full width.
     if (rows.length > 1) {
-      const full = await page.locator(".studios").evaluate((grid) => (grid as HTMLElement).offsetWidth);
+      const full = await page.locator(".studios").evaluate((grid) => {
+        if (!(grid instanceof HTMLElement)) throw new Error("the grid is not an HTML element");
+        return grid.offsetWidth;
+      });
       expect(boxes[2]!.width).toBe(full);
     }
   }
