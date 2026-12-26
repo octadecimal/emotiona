@@ -56,16 +56,19 @@ export function MenuDivider({
     <div
       role="separator"
       {...props}
-      className={["ui-menu-divider", className].filter(Boolean).join(" ")}
+      className={menuDividerClassName(className)}
     />
   );
 }
 
+export function menuDividerClassName(className?: string): string {
+  return ["ui-menu-divider", className].filter(Boolean).join(" ");
+}
+
+export function menuKeyClassName(className?: string): string {
+  return ["ui-key", className].filter(Boolean).join(" ");
+}
+
 export function MenuKey({ className, ...props }: ComponentPropsWithRef<"kbd">) {
-  return (
-    <kbd
-      {...props}
-      className={["ui-key", className].filter(Boolean).join(" ")}
-    />
-  );
+  return <kbd {...props} className={menuKeyClassName(className)} />;
 }

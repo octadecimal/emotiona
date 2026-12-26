@@ -3,7 +3,22 @@ import userEvent from "@testing-library/user-event";
 import { createRef, useState } from "react";
 import { expect, it, vi } from "vitest";
 import { Menu, MenuContent } from "../menu/index.ts";
-import { ConfirmDialog, Dialog, DialogClose } from "./index.ts";
+import {
+  ConfirmDialog,
+  Dialog,
+  DialogClose,
+  dialogActionsClassName,
+  dialogClassName,
+} from "./index.ts";
+
+it("styles hand-built sheets, backdrops and action rows", () => {
+  expect(dialogClassName("sheet", "extra")).toBe(
+    "ui-dialog ui-dialog-sheet extra",
+  );
+  expect(dialogClassName("modalBackdrop")).toBe("ui-scrim ui-confirm-scrim");
+  expect(dialogClassName("backdrop")).toBe("ui-scrim");
+  expect(dialogActionsClassName("extra")).toBe("ui-dialog-actions extra");
+});
 
 it("opens a portaled dialog and restores focus on Escape", async () => {
   const user = userEvent.setup();

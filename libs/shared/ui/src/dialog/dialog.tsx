@@ -8,6 +8,22 @@ import {
 
 export { Close as DialogClose } from "@radix-ui/react-dialog";
 
+const dialogClasses = {
+  surface: "ui-dialog",
+  sheet: "ui-dialog ui-dialog-sheet",
+  backdrop: "ui-scrim",
+  modalBackdrop: "ui-scrim ui-confirm-scrim",
+  title: "ui-heading ui-dialog-title",
+  description: "ui-dialog-description",
+} as const;
+
+export function dialogClassName(
+  part: keyof typeof dialogClasses,
+  className?: string,
+): string {
+  return [dialogClasses[part], className].filter(Boolean).join(" ");
+}
+
 export interface DataAttributes {
   readonly [attribute: `data-${string}`]: string | number | boolean | undefined;
 }
@@ -77,21 +93,17 @@ export function Dialog({
       <RadixDialog.Portal>
         <RadixDialog.Overlay
           {...backdropProps}
-          className={["ui-scrim ui-confirm-scrim", backdropProps.className]
-            .filter(Boolean)
-            .join(" ")}
+          className={dialogClassName("modalBackdrop", backdropProps.className)}
         />
         <RadixDialog.Content
           {...dialogProps}
           {...focus}
-          className={["ui-dialog ui-dialog-sheet", dialogProps.className]
-            .filter(Boolean)
-            .join(" ")}
+          className={dialogClassName("sheet", dialogProps.className)}
         >
-          <RadixDialog.Title className="ui-heading ui-dialog-title">
+          <RadixDialog.Title className={dialogClassName("title")}>
             {title}
           </RadixDialog.Title>
-          <RadixDialog.Description className="ui-dialog-description">
+          <RadixDialog.Description className={dialogClassName("description")}>
             {description}
           </RadixDialog.Description>
           {children}
@@ -105,10 +117,9 @@ export function DialogActions({
   className,
   ...props
 }: ComponentPropsWithRef<"div">) {
-  return (
-    <div
-      {...props}
-      className={["ui-dialog-actions", className].filter(Boolean).join(" ")}
-    />
-  );
+  return <div {...props} className={dialogActionsClassName(className)} />;
+}
+
+export function dialogActionsClassName(className?: string): string {
+  return ["ui-dialog-actions", className].filter(Boolean).join(" ");
 }
