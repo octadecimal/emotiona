@@ -80,6 +80,8 @@ const jobsOf = ({ route }) => jobNames.filter((job) => route.jobs[job]).sort();
 const studioJobs = ['workspace', 'browser_api', 'browser', 'release_studio_preview'];
 const rustJobs = ['workspace', 'browser_api', 'browser', 'release'];
 const everything = ['site', 'mechanaria', ...rustJobs, 'deploy_checks'];
+// The parts of the workspace job, as `part: projects | tasks`.
+const partsOf = ({ parts }) => parts.map(({ name, projects, tasks }) => `${name}: ${projects} | ${tasks.join()}`);
 
 test('CI compares a verified test merge with its first parent', (t) => {
   const { git, commit, run } = repository(t);
@@ -224,9 +226,39 @@ test('each changed path starts its jobs, and a rename counts both names', async 
     assert.deepEqual(jobsOf(decision), [...everything, ...(byTag ? ['other_projects'] : [])].sort(), name);
     if (byTag) {
       assert.equal(decision.route.projects[productJobs[emotiona]], `tag:${emotiona}`);
+      // One part does all of the job, so nothing depends on how the projects divide.
+      assert.deepEqual(partsOf(decision.route), [`all: tag:${emotiona} | remote-cache-test,cargo-cache-test,studio-cache-test,browser-list`]);
       assert.equal(decision.notes[0].level, 'warning');
     }
   }
+});
+
+test('the workspace job runs only the parts with projects, and each of its own tests in one of them', () => {
+  const change = { event: 'pull_request', base: 'a'.repeat(40), version: 'uncounted', documentsOnly: false, code: ['a'] };
+  const crate = (name, root) => ({ name, root, tags, rust: true });
+  const projects = {
+    api: crate('emotiona-api', 'apps/emotiona/api'), worker: crate('emotiona-chat-worker', 'apps/emotiona/chat-worker'),
+    core: crate('emotiona-core', 'libs/emotiona/core'), studio: { name: 'emotiona-studio', root: 'apps/emotiona/studio', tags, rust: false },
+    scripts: { name: 'chat-scripts', root: 'scripts/chat', tags, rust: false },
+    // New projects that nobody added to a list.
+    newCrate: crate('new-crate', 'tools/new'), newLibrary: { name: 'new-library', root: 'libs/emotiona/new', tags, rust: false },
+  };
+  const partsFor = (...names) => partsOf(chooseRoute({
+    change, answer: { projects: Object.values(projects), affected: names.map((name) => projects[name]) },
+  }).route);
+  const rustTests = 'remote-cache-test,cargo-cache-test';
+  assert.deepEqual(partsFor(), []);
+  assert.deepEqual(partsFor('studio'), ['web: emotiona-studio | studio-cache-test,browser-list']);
+  assert.deepEqual(partsFor('scripts', 'newLibrary'), ['web: chat-scripts,new-library | studio-cache-test']);
+  // A test whose part doesn't run moves to one that does.
+  assert.deepEqual(partsFor('worker'), [`rust-apps: emotiona-chat-worker | ${rustTests},studio-cache-test`]);
+  assert.deepEqual(partsFor('newCrate'), [`rust-libs: new-crate | ${rustTests},studio-cache-test`]);
+  assert.deepEqual(partsFor('core', 'studio'), [`rust-libs: emotiona-core | ${rustTests}`, 'web: emotiona-studio | studio-cache-test,browser-list']);
+  assert.deepEqual(partsFor(...Object.keys(projects)), [
+    'rust-apps: emotiona-api,emotiona-chat-worker | ',
+    `rust-libs: emotiona-core,new-crate | ${rustTests}`,
+    'web: emotiona-studio,chat-scripts,new-library | studio-cache-test,browser-list',
+  ]);
 });
 
 test('documents take the short path on main whatever dev runs', async (t) => {
@@ -323,6 +355,7 @@ test('the run summary says what changed, which jobs run and why, and whether a v
       '| `release_studio_preview` | Emotiona release rehearsal with the API already built | Affects `emotiona-studio` |',
       '| `deploy_checks` | Deploy script tests | `deploy/` changed |',
     ].join('\n'),
+    '**Emotiona checks in parallel:** `web` (`emotiona-studio`)',
     '**Not needed:** `site`, `mechanaria`, `other_projects`',
     '**Version and release:** Merging this gives it a new version and builds a release for dev. This run only rehearses a release.',
     '',
@@ -508,12 +541,14 @@ test('a push to main skips Rust only when no Rust project differs from a confirm
     const { route } = await main.decide();
     assert.deepEqual([route.rust, route.rustReference], [false, reference], name);
     assert.equal(route.projects.workspace, 'emotiona-consumer,emotiona-studio', name);
+    assert.deepEqual(route.parts.map((part) => part.name), ['web'], name);
     for (const job of ['workspace', 'browser_api', 'browser', 'release', 'deploy_checks']) assert.equal(route.jobs[job], true, `${name}: ${job}`);
   };
   const runsRust = async (name, env) => {
     const { route } = await main.decide(env);
     assert.deepEqual([route.rust, route.rustReference], [true, ''], name);
     assert.equal(route.projects.workspace, 'emotiona-api,emotiona-consumer,emotiona-studio', name);
+    assert.deepEqual(route.parts.map((part) => part.name), ['rust-apps', 'web'], name);
     assert.equal(route.jobs.release, true, name);
   };
 
@@ -702,6 +737,10 @@ test('with the version rule on, only a counted push releases, and documents keep
   assert.equal(check(counted).status, 0);
   assert.match(check(counted, { version: 'uncounted' }).stderr, /this commit is counted/);
   assert.match(check(route).stderr, /this commit is counted/);
+  // A real route with one part dropped, or with a project taken out of a part.
+  assert.match(check(counted, { parts: counted.parts.slice(1) }).stderr, /parts miss the project "emotiona-api"/);
+  const withoutStudio = counted.parts.map((part) => ({ ...part, projects: part.projects.replace(',emotiona-studio', '') }));
+  assert.match(check(counted, { parts: withoutStudio }).stderr, /parts miss the project "emotiona-studio"/);
   git('checkout', '-q', 'main');
 
   // The revert removes the rule file, and with it the package list check.

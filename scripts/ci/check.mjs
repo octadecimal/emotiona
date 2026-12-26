@@ -1,6 +1,32 @@
 import { readFileSync } from 'node:fs';
 import { versionState as readVersionState } from '../release/rule.ts';
-import { emotiona, jobNames, otherProjectsJob, productJobs } from './route-table.mjs';
+import { emotiona, jobNames, otherProjectsJob, productJobs, undividedPart, workspaceParts, workspaceTasks } from './route-table.mjs';
+
+// Fails unless the parts of the workspace job together check each of its projects once,
+// and do each of its other tasks once.
+function checkParts(route, fail) {
+  const { parts } = route;
+  if (!Array.isArray(parts)) fail('it has no list of workspace parts');
+  const names = [...workspaceParts.map(({ name }) => name), undividedPart];
+  for (const part of parts) {
+    if (!names.includes(part?.name)) fail(`"${part?.name}" is not a workspace part`);
+    if (typeof part.projects !== 'string' || !part.projects) fail(`the workspace part ${part.name} has no projects`);
+    if (typeof part.rust !== 'boolean' || !Array.isArray(part.tasks)) fail(`the workspace part ${part.name} is incomplete`);
+  }
+  const compare = (what, expected, found) => {
+    const twice = found.find((name, index) => found.indexOf(name) !== index);
+    if (twice !== undefined) fail(`the workspace parts have the ${what} "${twice}" twice`);
+    const missing = expected.find((name) => !found.includes(name));
+    if (missing !== undefined) fail(`the workspace parts miss the ${what} "${missing}"`);
+    const extra = found.find((name) => !expected.includes(name));
+    if (extra !== undefined) fail(`the workspace parts have the ${what} "${extra}", which the route does not name`);
+  };
+  const projects = route.projects[productJobs[emotiona]];
+  compare('name', [...new Set(parts.map(({ name }) => name))], parts.map(({ name }) => name));
+  compare('project', projects ? projects.split(',') : [], parts.flatMap((part) => part.projects.split(',')));
+  compare('task', parts.length ? Object.keys(workspaceTasks).filter((task) => workspaceTasks[task].when(route)) : [], parts.flatMap(({ tasks }) => tasks));
+  if (route.rust !== parts.some((part) => part.rust)) fail('the workspace parts and the Rust answer disagree');
+}
 
 // Reads the route that the hygiene job worked out, and fails unless it makes sense.
 // versionState says whether the commit gets a version, judged again by this job: a push
@@ -35,6 +61,7 @@ export function readRoute(text, { eventName, versionState }) {
     const runs = job === productJobs[emotiona] ? works : jobs[job];
     if (typeof projects?.[job] !== 'string' || (projects[job] !== '') !== runs) fail(`${job} and its projects disagree`);
   }
+  checkParts(route, fail);
   if (documentsOnly) {
     if (Object.values(jobs).some(Boolean)) fail('a job runs for documents alone');
     if (version === 'counted') fail('a change with a version is not documents alone');
@@ -68,9 +95,17 @@ export function checkJobs(needs, context) {
 // check.test.mjs fails when they differ.
 export const browserShards = 6;
 
-export function checkShardJobs(jobs) {
-  for (let shard = 1; shard <= browserShards; shard++) {
-    const name = `browser (${shard}/${browserShards})`;
+// The jobs that run in parts, by the name of each part. `needs` gives one result for all of them.
+export function partJobs({ jobs, parts }) {
+  const workspace = jobs.workspace_trusted ? 'workspace_trusted' : 'workspace';
+  return [
+    ...parts.map(({ name }) => `${workspace} (${name})`),
+    ...(jobs.browser ? Array.from({ length: browserShards }, (_, index) => `browser (${index + 1}/${browserShards})`) : []),
+  ];
+}
+
+export function checkPartJobs(jobs, names) {
+  for (const name of names) {
     // A partial rerun can retain a successful sibling from a previous attempt.
     const latest = jobs.filter((job) => job.name === name)
       .sort((a, b) => b.run_attempt - a.run_attempt)[0];
@@ -160,8 +195,8 @@ if (import.meta.main) {
       // Judges the commit for itself instead of trusting the result from hygiene.
       versionState: readVersionState(process.cwd(), 'HEAD'),
     });
-  } else if (command === 'shard-jobs') {
-    checkShardJobs(JSON.parse(readFileSync(0, 'utf8')).flatMap((page) => page.jobs));
+  } else if (command === 'part-jobs' && args.length === 0) {
+    checkPartJobs(JSON.parse(readFileSync(0, 'utf8')).flatMap((page) => page.jobs), partJobs(JSON.parse(process.env.ROUTE)));
   } else if (command === 'browser' && args.length > 0) {
     const counts = checkBrowser(...args.map((path) => JSON.parse(readFileSync(path, 'utf8'))));
     for (const { label, passed, skipped } of counts) {
@@ -169,6 +204,6 @@ if (import.meta.main) {
     }
     console.log('Desktop and narrow-phone test IDs match the unsharded inventory.');
   } else {
-    throw new Error('Use check.mjs jobs with NEEDS, shard-jobs, or browser INVENTORY and one manifest for each shard in order');
+    throw new Error('Use check.mjs jobs with NEEDS, part-jobs with ROUTE, or browser INVENTORY and one manifest for each shard in order');
   }
 }
