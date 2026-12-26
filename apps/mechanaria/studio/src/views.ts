@@ -1,4 +1,8 @@
 import { Inspector, opensInspector } from "mechanaria-studio-inspector";
+import {
+  Orchestration,
+  opensOrchestration,
+} from "mechanaria-studio-orchestration";
 import { Modules, Scenes } from "mechanaria-studio-rail";
 import type { View } from "./view.ts";
 
@@ -16,6 +20,12 @@ export const views: readonly View[] = [
   },
   // Inspector · Issues
   // Dock · Round
-  // Dock · Orchestration
+  {
+    id: "orchestration",
+    place: "dock",
+    title: "Orchestration",
+    Component: Orchestration,
+    opens: opensOrchestration,
+  },
   // Dock · Sound bank
 ];

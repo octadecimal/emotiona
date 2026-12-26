@@ -4,13 +4,20 @@ import type { Studio } from "mechanaria-studio-editing/studio";
 import { nodeAt } from "mechanaria-studio-editing/reading";
 import { PickingBanner } from "mechanaria-studio-parts/inspector";
 import { useReadable } from "mechanaria-studio-parts/use-readable";
+import { BlockPanel } from "./block.tsx";
 import { ElementPanel } from "./element.tsx";
 import { GroupPanel } from "./group.tsx";
 import { ModulePanel } from "./module.tsx";
+import { OrchestrationPanel } from "./orchestration.tsx";
 import { Heading } from "./panel.tsx";
 
 export function opensInspector(target: Target): boolean {
-  return target.kind === "module" || target.kind === "element";
+  return (
+    target.kind === "module" ||
+    target.kind === "element" ||
+    target.kind === "orchestration" ||
+    target.kind === "block"
+  );
 }
 
 function SelectedPanel({
@@ -48,9 +55,10 @@ function SelectedPanel({
           }
         />
       );
-    case "block":
     case "orchestration":
-      return <Heading title={target.at} />;
+      return <OrchestrationPanel studio={studio} at={target.at} />;
+    case "block":
+      return <BlockPanel studio={studio} at={target.at} />;
     case "math":
       return <Heading title="Math" />;
     case "scenes":
