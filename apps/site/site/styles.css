@@ -80,7 +80,7 @@ h2 { font-size: clamp(28px, 4vw, 44px); line-height: 1.08; letter-spacing: -.03e
 .studios { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; }
 .studio { --art-height: 84px; position: relative; display: flex; flex-direction: column; padding: clamp(24px, 3.4vw, 36px); padding-bottom: calc(var(--art-height) + 12px); border-radius: 28px; border: 1px solid var(--line); overflow: hidden; min-height: 300px; transition: transform .2s ease, border-color .2s ease; }
 @media (min-width: 640px) { .studios { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-.studio:hover { transform: translateY(-3px); border-color: rgba(255,244,230,.3); }
+a.studio:hover { transform: translateY(-3px); border-color: rgba(255,244,230,.3); }
 .studio.em { background: linear-gradient(#172230, #0b0f16); }
 .studio.sc { background: linear-gradient(#3b3430, #1b1817); }
 .studio.an { background: linear-gradient(#33152a, #170912); }
@@ -99,7 +99,7 @@ h2 { font-size: clamp(28px, 4vw, 44px); line-height: 1.08; letter-spacing: -.03e
 .studio p { color: var(--soft); margin: 0 0 22px; max-width: 30em; }
 .studio .go { margin-top: auto; font-weight: 600; display: inline-flex; align-items: center; gap: 8px; }
 .studio .go span { transition: transform .2s ease; }
-.studio:hover .go span { transform: translateX(4px); }
+a.studio:hover .go span { transform: translateX(4px); }
 .studio .go.soon { color: var(--soft); font-weight: 500; }
 .studio .go.soon i { width: 8px; height: 8px; border-radius: 50%; background: var(--engine); display: block; }
 .studio.an .go.soon i { background: var(--motion); }

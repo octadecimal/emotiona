@@ -48,7 +48,7 @@ def animatica_wordmarks():
         word = f'<path d="{outline.getCommands()}" fill="{colour}"/>'
         (BRAND / "animatica" / f"wordmark-{theme}.svg").write_text(
             f'{SVG} viewBox="{box}" width="{width}" height="{height}">'
-            f'<title>Animatica</title>{word}</svg>\n', encoding="utf-8"
+            f'<title>Animatica</title>{word}</svg>\n', encoding="utf-8", newline="\n"
         )
     return number(128 - left), ceil(136 + right - left)
 
@@ -62,7 +62,9 @@ def lockups(directory, mark, placement):
         destination = directory / f"lockup-{theme}.svg"
         if placement is None:
             original = destination.read_text(encoding="utf-8")
-            result = re.sub(r'<svg x="8".*?</svg>', lambda _: tile, original, count=1)
+            result, count = re.subn(r'<svg x="8".*?</svg>', lambda _: tile, original, flags=re.DOTALL)
+            if count != 1:
+                raise ValueError(f"Expected one embedded mark in {destination}, found {count}.")
         else:
             x, width = placement
             outline = (directory / "wordmark-on-light.svg").read_text(encoding="utf-8")
@@ -77,15 +79,16 @@ def lockups(directory, mark, placement):
                 f'<title>Animatica</title>{style}{tile}'
                 f'<path {fill} d="{path}" transform="translate({x} 80.3)"/></svg>\n'
             )
-        destination.write_text(result, encoding="utf-8")
+        destination.write_text(result, encoding="utf-8", newline="\n")
 
 
 def main():
     slotbench = BRAND / "slotbench"
-    light = (slotbench / "mark-light.svg").read_bytes()
-    tile_clip = b'<clipPath id="tile"><rect width="512" height="512" rx="116"/></clipPath>'
-    (slotbench / "mark-light-bleed.svg").write_bytes(
-        light.replace(tile_clip, b"").replace(b'<g clip-path="url(#tile)">', b"<g>")
+    light = (slotbench / "mark-light.svg").read_text(encoding="utf-8")
+    tile_clip = '<clipPath id="tile"><rect width="512" height="512" rx="116"/></clipPath>'
+    (slotbench / "mark-light-bleed.svg").write_text(
+        light.replace(tile_clip, "").replace('<g clip-path="url(#tile)">', "<g>"),
+        encoding="utf-8", newline="\n"
     )
 
     animatica = animatica_wordmarks()

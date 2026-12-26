@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { expect, it } from "vitest";
 
-it("links the Studio pages to the shared favicon and touch icon", () => {
+it("links all Studio pages to the shared manifest, favicon and touch icon", () => {
   for (const page of [
     "index.html",
     "sign-in.html",
@@ -18,11 +18,9 @@ it("links the Studio pages to the shared favicon and touch icon", () => {
         .querySelector('link[rel="apple-touch-icon"]')
         ?.getAttribute("href"),
     ).toBe("/emotiona-touch-192.png");
-    if (page === "index.html" || page === "sign-in.html") {
-      expect(
-        document.querySelector('link[rel="manifest"]')?.getAttribute("href"),
-      ).toBe("/manifest.webmanifest");
-    }
+    expect(
+      document.querySelector('link[rel="manifest"]')?.getAttribute("href"),
+    ).toBe("/manifest.webmanifest");
   }
 });
 
