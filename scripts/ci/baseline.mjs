@@ -38,9 +38,12 @@ export function recordHeaders(headers) {
     .map((name) => [name, headers.get(name)]));
 }
 
+// The job without its part: `workspace (web)` is part of `workspace`. Older runs have no parts.
+const jobOf = ({ name }) => name.replace(/ \(.*\)$/, '');
+
 // What kind of green run this is, or null for one the record does not time.
 export function runKind(event, jobs) {
-  const ran = (name) => jobs.some((job) => job.name === name && job.conclusion === 'success');
+  const ran = (name) => jobs.some((job) => jobOf(job) === name && job.conclusion === 'success');
   // Only a push that built a release is timed; a shorter one would lower the median.
   if (event === 'push') return ran('release') ? 'main' : null;
   if (ran('release_studio_preview')) return 'studio';
@@ -215,7 +218,7 @@ function ciTimes(repository, asOf) {
         const kind = runKind(run.event, jobs);
         if (!kind || kinds[kind].length === runsPerKind) continue;
         const rustCache = Object.fromEntries(jobs
-          .filter((job) => rustCacheJobs.includes(job.name) && job.conclusion === 'success')
+          .filter((job) => rustCacheJobs.includes(jobOf(job)) && job.conclusion === 'success')
           .map((job) => [job.name, jobLog(repository, job.id)])
           .sort(byName));
         kinds[kind].push({
