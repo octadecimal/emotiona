@@ -47,7 +47,9 @@ export type OpenBuild = (
  * Decides what is built and what is on the page. There is one build at a time. What
  * changes meanwhile waits, and only the last of it is built next.
  */
-export function runPreview(open: OpenBuild): PagePreview {
+export function runPreview(
+  open: OpenBuild,
+): Omit<PagePreview, "mark" | "onElement"> {
   // What is wanted.
   let game: Game | undefined;
   let round: SampleRound | undefined;
@@ -224,9 +226,6 @@ export function runPreview(open: OpenBuild): PagePreview {
       halt();
       update();
     },
-    // Outlines and pointing come with Slice 3a.
-    mark() {},
-    onElement: () => () => {},
     stop() {
       if (stopped) return;
       stopped = true;

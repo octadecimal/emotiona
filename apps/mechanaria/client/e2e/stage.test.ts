@@ -295,6 +295,43 @@ test("reels and the grid follow a reel area that is moved and scaled", async ({
   for (const color of colors.slice(7)) expect(color).not.toEqual(blue);
 });
 
+test("corners follow a nested, turned, moved element while it is shown", async ({
+  page,
+}) => {
+  const seen = await page.evaluate(async () => {
+    const { stage } = window;
+    const element = { scene: "turned", element: "reel-cells" };
+    const parent = stage.system.element({
+      scene: "turned",
+      element: "reel-area",
+    });
+    const corners = () =>
+      stage
+        .corners(element)
+        ?.map(({ x, y }) => [Math.round(x * 10) / 10, Math.round(y * 10) / 10]);
+    const off = corners();
+    await stage.running.call("bringOn", { scene: "turned" });
+    stage.system.element(element).move(20, 10);
+    const shown = corners();
+    parent.show(false);
+    const hidden = corners();
+    parent.show(true);
+    return { off, shown, hidden, restored: corners() };
+  });
+  // The opening starts at (320, 85) relative to the safe area. Halve it,
+  // move it (20, 10), turn it a quarter turn, and add the parent's origin (530, 65).
+  const expected = [
+    [477.5, 245],
+    [477.5, 645],
+    [237.5, 645],
+    [237.5, 245],
+  ];
+  expect(seen.shown).toEqual(expected);
+  expect(seen.restored).toEqual(expected);
+  expect(seen.off).toBeUndefined();
+  expect(seen.hidden).toBeUndefined();
+});
+
 test("a node that was removed is gone, and refuses to be written to", async ({
   page,
 }) => {

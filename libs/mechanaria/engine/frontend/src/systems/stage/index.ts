@@ -9,7 +9,10 @@ import {
 import { Container, WebGLRenderer } from "pixi.js";
 import type { Scene } from "../../scene/index.ts";
 import { buildScene } from "./build-scene.ts";
+import type { CanvasCorners } from "./drawn-part.ts";
 import { loadTextures } from "./textures.ts";
+
+export type { CanvasCorners };
 
 export interface StageOptions {
   /** The stage fills it, at the size that the page gives it. */
@@ -32,6 +35,8 @@ export interface PageStage extends StageRun {
     elements: readonly ReferenceTarget[],
     point: { readonly clientX: number; readonly clientY: number },
   ): ReferenceTarget | undefined;
+  /** An element's transformed rest box in CSS pixels from the canvas's top left. */
+  corners(reference: ReferenceTarget): CanvasCorners | undefined;
   /**
    * Draws now what it shows, and not only just before the page is next shown. Throws when
    * the drawing fails, also because the browser has taken the graphics context away. Does
@@ -164,6 +169,13 @@ async function openStage(
       if (!stopped && renderer.context.isLost) {
         throw new Error("The browser has taken the graphics context away.");
       }
+    },
+    corners(reference) {
+      if (stopped || !("element" in reference)) return undefined;
+      return built
+        .get(reference.scene)
+        ?.elements.get(reference.element)
+        ?.corners(root);
     },
     frontAt(references, { clientX, clientY }) {
       const { left, top } = canvas.getBoundingClientRect();
