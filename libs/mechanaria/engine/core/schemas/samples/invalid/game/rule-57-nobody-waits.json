@@ -1,0 +1,103 @@
+{
+  "fails": {
+    "rule": 57,
+    "at": "frontend/orchestrations/start/do/0"
+  },
+  "why": "The walk may go on before the group's trigger has set `lit`.",
+  "math": {
+    "identity": "0000000000000000000000000000000000000000000000000000000000000000",
+    "symbols": ["cherry", "lemon"],
+    "grid": {
+      "reels": 5,
+      "rows": 3
+    },
+    "modes": ["base"],
+    "events": ["round-started"]
+  },
+  "scenes": {
+    "table": {
+      "grid": {
+        "columns": 5,
+        "rows": 3
+      },
+      "elements": [
+        {
+          "id": "readout",
+          "name": "readout",
+          "children": []
+        }
+      ]
+    }
+  },
+  "document": {
+    "schemaVersion": 1,
+    "title": "Probe",
+    "math": {
+      "identity": "0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    "scenes": {
+      "table": {
+        "revision": "1"
+      }
+    },
+    "stage": ["table"],
+    "frontend": {
+      "children": {
+        "lights": {
+          "title": "Lights",
+          "group": {
+            "fields": {
+              "lit": {
+                "type": "boolean",
+                "start": false
+              }
+            },
+            "triggers": {
+              "light": {
+                "finishes": "wasLit"
+              }
+            },
+            "orchestrations": {
+              "light": {
+                "title": "Light",
+                "on": {
+                  "trigger": "light"
+                },
+                "do": [
+                  {
+                    "block": "wait-for-time",
+                    "ms": 900
+                  },
+                  {
+                    "block": "set",
+                    "field": "lit",
+                    "to": {
+                      "value": true
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        }
+      },
+      "orchestrations": {
+        "start": {
+          "title": "Answer",
+          "on": {
+            "round": "round-started"
+          },
+          "do": [
+            {
+              "block": "call",
+              "target": "lights",
+              "trigger": "light",
+              "wait": false
+            }
+          ]
+        }
+      }
+    },
+    "backend": {}
+  }
+}

@@ -1,0 +1,92 @@
+{
+  "fails": {
+    "rule": 57,
+    "at": "frontend/orchestrations/start/do/0/do/1"
+  },
+  "why": "The walk ends with `quick` and a jump with `slow`, or the other way round.",
+  "math": {
+    "identity": "0000000000000000000000000000000000000000000000000000000000000000",
+    "symbols": ["cherry", "lemon"],
+    "grid": {
+      "reels": 5,
+      "rows": 3
+    },
+    "modes": ["base"],
+    "events": ["round-started"]
+  },
+  "scenes": {
+    "table": {
+      "grid": {
+        "columns": 5,
+        "rows": 3
+      },
+      "elements": [
+        {
+          "id": "readout",
+          "name": "readout",
+          "children": []
+        }
+      ]
+    }
+  },
+  "document": {
+    "schemaVersion": 1,
+    "title": "Probe",
+    "math": {
+      "identity": "0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    "scenes": {
+      "table": {
+        "revision": "1"
+      }
+    },
+    "stage": ["table"],
+    "frontend": {
+      "fields": {
+        "by": {
+          "type": "text",
+          "start": ""
+        }
+      },
+      "orchestrations": {
+        "start": {
+          "title": "Answer",
+          "on": {
+            "round": "round-started"
+          },
+          "do": [
+            {
+              "block": "together",
+              "do": [
+                {
+                  "block": "sequence",
+                  "do": [
+                    {
+                      "block": "wait-for-time",
+                      "ms": 900
+                    },
+                    {
+                      "block": "set",
+                      "field": "by",
+                      "to": {
+                        "value": "slow"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "block": "set",
+                  "field": "by",
+                  "to": {
+                    "value": "quick"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "backend": {}
+  }
+}

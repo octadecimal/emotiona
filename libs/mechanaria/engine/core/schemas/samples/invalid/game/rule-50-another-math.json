@@ -1,0 +1,57 @@
+{
+  "fails": {
+    "rule": 50,
+    "at": "math/identity"
+  },
+  "why": "The game pins another package's math.",
+  "math": {
+    "identity": "1111111111111111111111111111111111111111111111111111111111111111",
+    "symbols": ["cherry", "lemon"],
+    "grid": {
+      "reels": 5,
+      "rows": 3
+    },
+    "modes": ["base"],
+    "events": ["round-started"]
+  },
+  "scenes": {
+    "table": {
+      "grid": {
+        "columns": 5,
+        "rows": 3
+      },
+      "elements": [
+        {
+          "id": "readout",
+          "name": "readout",
+          "children": []
+        }
+      ]
+    }
+  },
+  "document": {
+    "schemaVersion": 1,
+    "title": "Probe",
+    "math": {
+      "identity": "0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    "scenes": {
+      "table": {
+        "revision": "1"
+      }
+    },
+    "stage": ["table"],
+    "frontend": {
+      "orchestrations": {
+        "quiet": {
+          "title": "Quiet",
+          "on": {
+            "round": "round-started"
+          },
+          "nothing": true
+        }
+      }
+    },
+    "backend": {}
+  }
+}

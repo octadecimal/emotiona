@@ -1,0 +1,92 @@
+{
+  "fails": {
+    "rule": 52,
+    "at": "frontend/orchestrations/win/do/0/do/0/condition/right"
+  },
+  "why": "The math calls it `cherry`.",
+  "math": {
+    "identity": "0000000000000000000000000000000000000000000000000000000000000000",
+    "symbols": ["cherry", "lemon"],
+    "grid": {
+      "reels": 5,
+      "rows": 3
+    },
+    "modes": ["base"],
+    "events": ["round-started", "win-rules-evaluated"]
+  },
+  "scenes": {
+    "table": {
+      "grid": {
+        "columns": 5,
+        "rows": 3
+      },
+      "elements": [
+        {
+          "id": "readout",
+          "name": "readout",
+          "children": []
+        }
+      ]
+    }
+  },
+  "document": {
+    "schemaVersion": 1,
+    "title": "Probe",
+    "math": {
+      "identity": "0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    "scenes": {
+      "table": {
+        "revision": "1"
+      }
+    },
+    "stage": ["table"],
+    "frontend": {
+      "orchestrations": {
+        "quiet": {
+          "title": "Quiet",
+          "on": {
+            "round": "round-started"
+          },
+          "nothing": true
+        },
+        "win": {
+          "title": "Answer",
+          "on": {
+            "round": "win-rules-evaluated"
+          },
+          "do": [
+            {
+              "block": "for-each",
+              "item": "win",
+              "in": {
+                "from": "event.payload.candidates"
+              },
+              "do": [
+                {
+                  "block": "if",
+                  "condition": {
+                    "left": {
+                      "from": "win.symbolId"
+                    },
+                    "is": "equal",
+                    "right": {
+                      "value": "cherries"
+                    }
+                  },
+                  "then": [
+                    {
+                      "block": "wait-for-time",
+                      "ms": 1
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "backend": {}
+  }
+}
