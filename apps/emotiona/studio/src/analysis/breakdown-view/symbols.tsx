@@ -412,10 +412,7 @@ function Awards({
         )}
         {awards.length > limit && (
           <div className="breakdown-more">
-            <Button
-              type="button"
-              onClick={() => setLimit((n) => n + 8)}
-            >
+            <Button type="button" onClick={() => setLimit((n) => n + 8)}>
               Show more awards
             </Button>
           </div>

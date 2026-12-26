@@ -541,10 +541,7 @@ function Experiences({
       )}
       {experiences.length > limit && (
         <div className="breakdown-more">
-          <Button
-            type="button"
-            onClick={() => setLimit((n) => n + 8)}
-          >
+          <Button type="button" onClick={() => setLimit((n) => n + 8)}>
             Show more experiences
           </Button>
         </div>
