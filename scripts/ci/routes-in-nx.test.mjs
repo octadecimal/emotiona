@@ -120,7 +120,7 @@ const mechanaria = ['mechanaria'];
 const studio = ['workspace', 'browser_api', 'browser', 'release_studio_preview'];
 const rust = ['workspace', 'browser_api', 'browser', 'release'];
 const otherProductJobs = Object.values(productJobs).filter((job) => job !== productJobs[emotiona]);
-const everything = [...otherProductJobs, ...rust, 'deploy_checks'];
+const everything = [...otherProductJobs, ...rust, 'deploy_checks', 'other_projects'];
 const studioSource = 'apps/emotiona/studio/src/main.tsx';
 const consumerSource = 'libs/emotiona/consumer/src/index.ts';
 
@@ -154,7 +154,14 @@ const cases = {
     changes: { [studioSource]: edit }, runs: studio, checks: { workspace: 'emotiona-studio' }, parts: { web: 'emotiona-studio' }, rust: false,
   },
   'a package only Studio uses': {
-    changes: { 'pnpm-lock.yaml': updatePackage('react') }, runs: studio, checks: { workspace: 'emotiona-studio' }, rust: false,
+    changes: { 'pnpm-lock.yaml': updatePackage('react-joyride') }, runs: studio, checks: { workspace: 'emotiona-studio' }, rust: false,
+  },
+  'a package that Studio and the shared interface library use': {
+    changes: { 'pnpm-lock.yaml': updatePackage('react') },
+    runs: [...studio, 'other_projects'], checks: { workspace: 'emotiona-studio', other_projects: 'shared-ui' }, rust: false,
+  },
+  'the shared interface library': {
+    changes: { 'libs/shared/ui/src/button/button.tsx': edit }, runs: ['other_projects'], checks: { other_projects: 'shared-ui' },
   },
   'the consumer SDK': {
     changes: { [consumerSource]: edit }, runs: studio, checks: { workspace: 'emotiona-consumer,emotiona-studio' }, rust: false,
@@ -165,7 +172,7 @@ const cases = {
     parts: { 'rust-apps': 'emotiona-api', 'rust-libs': 'emotiona-core', web: 'emotiona-studio' },
   },
   'a Studio package with the runtime package list': {
-    changes: { 'pnpm-lock.yaml': updatePackage('react'), 'apps/emotiona/runtime-packages.json': edit },
+    changes: { 'pnpm-lock.yaml': updatePackage('react-joyride'), 'apps/emotiona/runtime-packages.json': edit },
     runs: studio, checks: { workspace: 'emotiona-consumer,emotiona-studio' }, parts: { web: 'emotiona-consumer,emotiona-studio' }, rust: false,
   },
   'the runtime package list': {
@@ -225,7 +232,10 @@ const cases = {
     changes: { 'apps/site/src/index.ts': edit, [studioSource]: edit, 'deploy/ci/deploy.sh': edit }, runs: ['site', ...studio, 'deploy_checks'],
   },
   'Studio and release scripts': { changes: { [studioSource]: edit, 'scripts/release/build.sh': edit }, runs: rust, rust: false },
-  'a package every product uses': { changes: { 'pnpm-lock.yaml': updatePackage('typescript') }, runs: ['site', 'mechanaria', ...studio] },
+  'a package every product and a shared library use': {
+    changes: { 'pnpm-lock.yaml': updatePackage('typescript') },
+    runs: ['site', 'mechanaria', ...studio, 'other_projects'], checks: { other_projects: 'shared-ui' },
+  },
 
   // A tag without a job of its own never leaves a project unchecked.
   'projects without a job of their own': {
@@ -245,7 +255,7 @@ const cases = {
   // Nx cannot read the projects, so the jobs select theirs by tag.
   'a broken project': {
     changes: { 'apps/site/project.json': '{' },
-    reshapes: true, runs: [...everything, 'other_projects'],
+    reshapes: true, runs: everything,
     checks: {
       ...Object.fromEntries(Object.entries(productJobs).map(([tag, job]) => [job, `tag:${tag}`])),
       other_projects: ['*', ...Object.keys(productJobs).map((tag) => `!tag:${tag}`)].join(','),
