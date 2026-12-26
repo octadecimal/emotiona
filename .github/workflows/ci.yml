@@ -186,9 +186,11 @@ jobs:
           workspaces: |
             . -> target
             apps/emotiona/chat-worker -> ../../../target/chat-worker
-          # The action's own key ignores the Cargo profiles. Without this, packages compiled
-          # with other settings would be restored, compiled again and never saved.
-          key: ${{ hashFiles('Cargo.toml', 'apps/emotiona/chat-worker/Cargo.toml') }}
+          # The action's own key covers each manifest's dependencies, but not the Cargo profiles.
+          # Without the hash, packages compiled with other settings would be restored, compiled
+          # again and never saved. A shared key replaces the job name, so workspace and
+          # workspace_trusted use one cache.
+          shared-key: workspace-${{ hashFiles('Cargo.toml') }}
           # The parts share one cache to save storage. Only a part that builds both apps, and
           # so every package that any part needs, saves it.
           save-if: ${{ contains(matrix.part.projects, 'emotiona-api') && contains(matrix.part.projects, 'emotiona-chat-worker') }}

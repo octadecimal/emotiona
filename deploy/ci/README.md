@@ -247,9 +247,10 @@ Only parts with projects run. If a part doesn't run, the first part that does ta
 the tests in its last column. If Nx can't list the projects, one part named `all` checks
 everything. `check` fails unless the parts together check each project and run each of
 these tests exactly once, and it confirms every part's own result with GitHub. The Rust
-parts restore one shared build cache, and only a run that builds both apps saves it,
-because it then holds every package that any part needs. The cache starts afresh when
-either root `Cargo.toml` changes, since that can change how packages are compiled.
+parts of `workspace` and `workspace_trusted` restore one shared build cache, and only a
+run that builds both apps saves it, because it then holds every package that any part
+needs. The cache starts afresh when the root `Cargo.toml` changes, since that can change
+how packages are compiled.
 
 **Pushes that add no version.** This starts when `apps/emotiona/release-rule.json`
 exists. Until then every push beyond documents releases. With the file,
