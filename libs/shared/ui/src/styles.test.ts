@@ -1,7 +1,14 @@
 // @vitest-environment node
 import { posix } from "node:path";
 import { expect, it } from "vitest";
-import { read, scripts, styleSheets, text } from "./rules.ts";
+import {
+  classLiterals,
+  colorLiterals,
+  read,
+  scripts,
+  styleSheets,
+  text,
+} from "./rules.ts";
 
 // A part is a folder under src, other than the themes.
 const partSheets = styleSheets().filter(
@@ -47,6 +54,18 @@ const colorCode =
   /#(?:[\da-f]{8}|[\da-f]{6}|[\da-f]{3,4})(?![\w-])|(?<![\w-])(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\(/iu;
 const colorName = new RegExp(`(?<![\\w-])(?:${namedColors})(?![\\w-])`, "iu");
 
+function writtenColors(source: string, path = "example.tsx"): string[] {
+  // A url() holds an icon's shape, whose color a mask never shows.
+  const bare = (value: string) => value.replaceAll(/url\("[^"]*"\)/gu, "");
+  const code = colorCode.exec(bare(source));
+  return [
+    ...(code ? [code[0]] : []),
+    ...colorLiterals(path, source).filter((value) =>
+      colorName.test(bare(value)),
+    ),
+  ];
+}
+
 it("writes no color outside a theme", () => {
   const found: string[] = [];
   for (const path of styleSheets()) {
@@ -60,21 +79,28 @@ it("writes no color outside a theme", () => {
     });
   }
   for (const path of scripts()) {
-    const code = text(path).replaceAll(/url\("[^"]*"\)/gu, "");
-    const written =
-      colorCode.exec(code) ??
-      new RegExp(
-        `(?:color|background|fill|stroke|border\\w*)\\s*[:=]\\s*["'\`](?:${namedColors})\\b`,
-        "iu",
-      ).exec(code);
-    if (written) found.push(`${path}: ${written[0]}`);
+    for (const color of writtenColors(text(path), path)) {
+      found.push(`${path}: ${color}`);
+    }
   }
   expect(found).toEqual([]);
 });
 
 // The library's classes are button, button-* and ui-*. Any other name belongs to
 // a product.
-const libraryClass = /^(?:button|button-[\w-]+|ui-[\w-]+)$/u;
+const libraryClass = /^(?:button|(?:button|ui)-[\w-]*)$/u;
+
+function productClasses(source: string, path = "example.tsx"): string[] {
+  const found = classLiterals(path, source)
+    .flatMap((value) => value.split(/\s+/u))
+    .filter((name) => name && !libraryClass.test(name));
+  for (const [literal] of source.matchAll(
+    /\b(?:studio|sign-in)-[a-z][\w-]*/gu,
+  )) {
+    found.push(literal);
+  }
+  return found;
+}
 
 it("names no product's class", () => {
   const found: string[] = [];
@@ -90,16 +116,37 @@ it("names no product's class", () => {
     });
   }
   for (const path of scripts()) {
-    for (const [, list] of text(path).matchAll(/className="([^"]*)"/gu)) {
-      for (const name of (list ?? "").split(/\s+/u).filter(Boolean)) {
-        if (!libraryClass.test(name)) found.push(`${path}: ${name}`);
-      }
-    }
-    for (const [literal] of text(path).matchAll(
-      /\b(?:studio|sign-in)-[a-z][\w-]*/gu,
-    )) {
-      found.push(`${path}: ${literal}`);
+    for (const name of productClasses(text(path), path)) {
+      found.push(`${path}: ${name}`);
     }
   }
   expect(found).toEqual([]);
+});
+
+// The forms the two checks above must catch, and those they must leave alone.
+it.each([
+  'const a = <i className={className ? `dialog-card ${className}` : "dialog-card"} />;',
+  'function toneClassName() { return ["button", "dialog-card"].join(" "); }',
+  'const a = <i className={active ? "flex gap-2" : "hidden"} />;',
+])("finds a product's class in %s", (source) => {
+  expect(productClasses(source)).not.toEqual([]);
+});
+
+it.each([
+  'const a = <i style={{ border: "1px solid red" }} />;',
+  'const a = <i style={{ outline: "2px solid white" }} />;',
+  'const a = <i style={{ boxShadow: "0 0 8px black" }} />;',
+])("finds a color in %s", (source) => {
+  expect(writtenColors(source)).not.toEqual([]);
+});
+
+it.each([
+  'const a = <Button variant="danger" className={className}>Red team</Button>;',
+  'const a = <i className={buttonClassName({ variant: "danger", size })} />;',
+  'const a = <i className={tone === "bad" ? "ui-chip" : `ui-chip-${tone}`} />;',
+  'function chipClassName(on = "yes") { return [on === "yes" && "ui-chip", `button-${on}`, className].join(" "); }',
+  'const a = <i style={{ border: "1px solid var(--color-line)" }} title="Black and white" />;',
+  'const a = <svg fill="none" stroke="currentColor" />;',
+])("accepts %s", (source) => {
+  expect([...productClasses(source), ...writtenColors(source)]).toEqual([]);
 });
