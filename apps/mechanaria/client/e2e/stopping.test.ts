@@ -213,3 +213,80 @@ for (const [what, wrong, reason] of [
     expect(problems).toEqual([]);
   });
 }
+
+test("a stage draws when it is told to, once and before anything else runs", async ({
+  page,
+}) => {
+  const drawn = await page.evaluate(async () => {
+    const { stage, seen } = window;
+    const start = seen.drawn;
+    stage.system
+      .element({ scene: "first", element: "spin-button" })
+      .move(-170, 0);
+    const moved = seen.drawn - start;
+    stage.draw();
+    const now = seen.drawn - start;
+    await new Promise((resolve) => setTimeout(resolve));
+    const later = seen.drawn - start;
+    // What changes after that is drawn as always.
+    stage.system.element({ scene: "first", element: "spin-button" }).move(0, 0);
+    await new Promise((resolve) => setTimeout(resolve));
+    return { moved, now, later, next: seen.drawn - start };
+  });
+  expect(drawn.moved).toBe(0);
+  expect(drawn.now).toBeGreaterThan(0);
+  expect(drawn.later).toBe(drawn.now);
+  expect(drawn.next).toBe(2 * drawn.now);
+  expect(await colorsAt(page, [[1330, 798]])).toEqual([[226, 100, 63]]);
+});
+
+for (const [what, reason] of [
+  ["the drawing fails", "The card is on fire."],
+  ["the browser has taken its context away", "graphics context"],
+] as const) {
+  test(`a stage that is told to draw says so when ${what}`, async ({
+    page,
+  }) => {
+    const problem = await page.evaluate(
+      ([what, reason]) => {
+        const { stage } = window;
+        const all = WebGL2RenderingContext.prototype;
+        const real = Reflect.get(all, "drawElements") as () => void;
+        if (what === "the drawing fails") {
+          Reflect.set(all, "drawElements", () => {
+            throw new Error(reason);
+          });
+        } else {
+          document
+            .querySelector("canvas")
+            ?.getContext("webgl2")
+            ?.getExtension("WEBGL_lose_context")
+            ?.loseContext();
+        }
+        try {
+          stage.draw();
+          return "none";
+        } catch (error) {
+          return String(error);
+        } finally {
+          Reflect.set(all, "drawElements", real);
+        }
+      },
+      [what, reason] as const,
+    );
+    expect(problem).toContain(reason);
+  });
+}
+
+test("a stage that was stopped does nothing when it is told to draw", async ({
+  page,
+}) => {
+  const drawn = await page.evaluate(() => {
+    const { stage, seen } = window;
+    stage.stop();
+    const before = seen.drawn;
+    stage.draw();
+    return seen.drawn - before;
+  });
+  expect(drawn).toBe(0);
+});
