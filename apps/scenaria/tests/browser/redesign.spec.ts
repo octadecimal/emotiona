@@ -59,7 +59,7 @@ async function generate(page: Page, number: number, prompt = redesignPrompt,
 
 async function openCandidate(page: Page, number: number): Promise<Candidate> {
   const compare = button(page, 'Compare candidate ' + number);
-  await expect(compare).toBeVisible({ timeout: 15_000 });
+  await expect(compare).toBeVisible();
   const response = page.waitForResponse(r => r.url().includes('/candidates/') && r.request().method() === 'GET');
   await compare.click();
   return CandidateBody.parse(await (await response).json());
@@ -570,7 +570,7 @@ for (const width of [1000, 700]) {
       await button(page, 'Compare both').click();
       const compare = page.getByRole('region', { name: 'Local comparison 1', exact: true })
         .getByRole('button', { name: 'Compare Kontext', exact: true });
-      await expect(compare).toBeEnabled({ timeout: 15_000 });
+      await expect(compare).toBeEnabled();
       await page.setViewportSize({ width, height: 840 });
       await expect(button(page, 'Hide Chat')).toBeVisible();
       await compare.press('Enter');
@@ -598,7 +598,7 @@ test('a saved redesign warning stays with its own method during review and after
     const warning = 'Tight crop. Inspect the shadow and glow at the edges.';
     const contextCard = compare.locator('..');
     const controlCard = group.getByRole('button', { name: 'Compare Structure Control', exact: true }).locator('..');
-    await expect(compare).toBeEnabled({ timeout: 15_000 });
+    await expect(compare).toBeEnabled();
     await expect(contextCard.getByText(warning)).toBeVisible();
     await expect(controlCard.getByText(warning)).toHaveCount(0);
     await expect(page.getByText(warning, { exact: true })).toHaveCount(1);
@@ -682,7 +682,6 @@ test('a saved redesign warning stays with its own method during review and after
 });
 
 test('Desktop launcher uses independent opt-ins and recovers the workspace on restart', async ({ page }) => {
-  test.setTimeout(60_000);
   const workspace = await mkdtemp(join(tmpdir(), 'scenaria-trial-launch-'));
   const fake = await redesignProvider(true);
   const port = await freePort();
@@ -850,7 +849,7 @@ test('Kontext can arrive first, and a late preview leaves a new selection alone'
     await expect(control.getByRole('button', { name: 'Resume', exact: true })).toBeVisible();
     probe.resolve();
     const kontext = group.getByRole('button', { name: 'Compare Kontext', exact: true });
-    await expect(kontext).toBeEnabled({ timeout: 15_000 });
+    await expect(kontext).toBeEnabled();
     expect(stack.fake.methods).toEqual(['ReferenceLatent']);
     await control.getByRole('button', { name: 'Resume', exact: true }).click();
     await expect(group.getByRole('button', { name: 'Compare Structure Control' })).toBeEnabled();
@@ -903,7 +902,7 @@ test('a blocked or cancelled method leaves the other method available', async ({
     await control.getByRole('button', { name: 'Cancel job', exact: true }).click();
     gate.resolve();
     await expect(second.getByText('Stopped without a result.')).toBeVisible();
-    await expect(second.getByRole('button', { name: 'Compare Kontext' })).toBeEnabled({ timeout: 15_000 });
+    await expect(second.getByRole('button', { name: 'Compare Kontext' })).toBeEnabled();
     await expect(first.getByRole('button', { name: 'Compare Kontext' })).toBeEnabled();
     expect(stack.fake.methods).toEqual(['ReferenceLatent', 'ReferenceLatent']);
     const path = stack.origin + '/projects/' + stack.scope.projectId;
@@ -927,7 +926,7 @@ test('a reviewed redesign must be refreshed after competing edits and respects a
     await button(page, 'Compare both').click();
     const group = page.getByRole('region', { name: 'Local comparison 1' });
     const compare = group.getByRole('button', { name: 'Compare Structure Control' });
-    await expect(compare).toBeEnabled({ timeout: 15_000 });
+    await expect(compare).toBeEnabled();
     await compare.click();
     await expect(button(page, 'Apply Structure Control')).toBeEnabled();
     const path = stack.origin + '/projects/' + stack.scope.projectId;
@@ -965,14 +964,14 @@ test('a failed method and an interrupted method retain the prompt and independen
     await page.getByLabel('Refinement prompt').fill(redesignPrompt);
     await button(page, 'Compare both').click();
     const group = page.getByRole('region', { name: 'Local comparison 1' });
-    await expect(group.getByText('No usable image returned. Check the local worker.')).toBeVisible({ timeout: 15_000 });
+    await expect(group.getByText('No usable image returned. Check the local worker.')).toBeVisible();
     const retry = group.getByRole('button', { name: 'Retry anyway' });
     await expect(retry).toBeEnabled();
     await expect(group.getByRole('alert')).toContainText(/may still be running|may run twice|previous/i);
     await expect(group.getByText(redesignPrompt, { exact: true })).toBeVisible();
     stack.fake.submissionErrors.delete('ReferenceLatent');
     await retry.click();
-    await expect(group.getByRole('button', { name: 'Compare Kontext' })).toBeEnabled({ timeout: 15_000 });
+    await expect(group.getByRole('button', { name: 'Compare Kontext' })).toBeEnabled();
     await expect(group.getByRole('button', { name: 'Compare Structure Control' })).toHaveCount(0);
     await expect(group.getByRole('button', { name: 'Start a new comparison' })).toBeEnabled();
   } finally {
