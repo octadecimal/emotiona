@@ -1,4 +1,4 @@
-// Needs Corepack for the pinned pnpm, so CI runs this in the workspace job.
+// Needs Corepack for the pinned pnpm, so CI runs this after installing the packages.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';

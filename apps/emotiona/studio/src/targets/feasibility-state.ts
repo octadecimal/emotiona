@@ -28,7 +28,7 @@ interface FeasibilityRecord {
 const bodies = new WeakMap<LinesDraft, string>();
 
 /** The check's request: the active wager mode's math and payout mix. */
-function requestBody(value: LinesDraft) {
+export function feasibilityRequest(value: LinesDraft) {
   const existing = bodies.get(value);
   if (existing !== undefined) return existing;
   const { mix, wager } = resolveActiveTargets(value);
@@ -82,7 +82,7 @@ function watch(draft: StudioDraft<LinesDraft>, body: string) {
   const store = storeFor(draft);
   store.unwatch();
   store.unwatch = draft.revision.subscribe(() => {
-    if (requestBody(draft.revision.get().value) === body) return;
+    if (feasibilityRequest(draft.revision.get().value) === body) return;
     abortFeasibilityCheck(draft);
     store.unwatch();
     const { last, open } = store.record.get();
@@ -94,7 +94,7 @@ export function runFeasibilityCheck(draft: StudioDraft<LinesDraft>) {
   const store = storeFor(draft);
   const { last, open, running } = store.record.get();
   if (running) return;
-  const body = requestBody(draft.revision.get().value);
+  const body = feasibilityRequest(draft.revision.get().value);
   const request = new AbortController();
   const kept = { open, ...(last && { last }) };
   store.record.set({ ...kept, running: { body, request } });
@@ -226,7 +226,7 @@ export function useFeasibility(draft: StudioDraft<LinesDraft>) {
   const payoutOnly = Boolean(
     resolveActiveTargets(value).mix.roundTargets?.length,
   );
-  const status = describe(record, requestBody(value));
+  const status = describe(record, feasibilityRequest(value));
   const chip = !payoutOnly
     ? status.chip
     : status.state === "passed"
