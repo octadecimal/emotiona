@@ -154,10 +154,10 @@ export function libraryLint(folder: string) {
           "error",
           { depConstraints: [productLimit, ...typeLimits, ...sideLimits] },
         ],
-        // A `lib` reference would give a library the types of a browser or of Node.
+        // A reference would give a library the types of a browser or of Node.
         "@typescript-eslint/triple-slash-reference": [
           "error",
-          { lib: "never", path: "never", types: "prefer-import" },
+          { lib: "never", path: "never", types: "never" },
         ],
       },
     },
