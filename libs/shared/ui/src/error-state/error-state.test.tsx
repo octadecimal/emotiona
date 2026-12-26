@@ -29,6 +29,7 @@ it.each(["allowed", "refused"])(
     render(<ErrorState title="Draft unavailable" details="Request failed" />);
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Copy details" }));
+      await Promise.resolve();
     });
     expect(writeText).toHaveBeenCalledExactlyOnceWith("Request failed");
     if (access === "allowed") {
