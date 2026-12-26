@@ -9,8 +9,9 @@ import { TemporaryWorkspace } from "./workspace.test-support.ts";
 
 // The command's libraries, checked with the real commands and the real Nx graph.
 
-// Nx, ESLint and the rest start anew for each check, which takes long on a busy machine.
-vi.setConfig({ testTimeout: 180_000, hookTimeout: 180_000 });
+// Nx, ESLint and the rest start anew for each check and library, which takes long on a
+// busy machine.
+vi.setConfig({ testTimeout: 600_000, hookTimeout: 180_000 });
 
 const core = fileURLToPath(new URL("../../engine/core", import.meta.url));
 
@@ -29,6 +30,11 @@ beforeAll(async () => {
     ["game", "demo"],
     ["systems", "frontend"],
     ["app", "server"],
+    ["editing"],
+    ["preview"],
+    ["parts"],
+    ["view", "rail"],
+    ["studio"],
   ] as const) {
     made.push(await writeLibrary(workspace.root, type, ...names));
   }
@@ -63,6 +69,11 @@ describe("the command", () => {
       "mechanaria-demo",
       "mechanaria-engine-frontend",
       "mechanaria-server",
+      "mechanaria-studio-editing",
+      "mechanaria-studio-preview",
+      "mechanaria-studio-parts",
+      "mechanaria-studio-rail",
+      "mechanaria-studio",
     ]);
   });
 
@@ -140,6 +151,10 @@ describe("the command refuses a name", () => {
     ["of the engine, for a game", "game", "engine-core"],
     ["of the tools", "game", "tools"],
     ["of an app", "game", "client"],
+    ["of a studio library", "view", "parts"],
+    ["of the studio app, for a game", "game", "studio"],
+    ["that a view could have", "game", "studio-rail"],
+    ["that a module could have, for a view", "view", "rail-frontend"],
     ["that a module could have", "game", "symbols-frontend"],
   ])("%s", async (_, type, ...names) => {
     await expect(writeLibrary(workspace.root, type, ...names)).rejects.toThrow(

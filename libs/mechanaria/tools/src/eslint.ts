@@ -1,10 +1,12 @@
 import { relative } from "node:path";
 import js from "@eslint/js";
+import type { Linter } from "eslint";
 import { readCachedProjectGraph, workspaceRoot } from "@nx/devkit";
 import nx from "@nx/eslint-plugin";
 import { defineConfig } from "eslint/config";
 import tseslint from "typescript-eslint";
-import { libraryAt, mayImport } from "./libraries.ts";
+import globals from "globals";
+import { libraryAt, mayImport, reactTypes } from "./libraries.ts";
 
 const sideLimits = (["frontend", "backend"] as const).map((side) => ({
   sourceTag: `side:${side}`,
@@ -46,6 +48,36 @@ const reader = banImport(
   "The package reader must not reach players. Only a frontend test may import it.",
 );
 
+const react = ["react", "react-dom"].map((name) =>
+  banImport(
+    packageNamed(name),
+    "Only the studio app, its parts and its views may import React.",
+  ),
+);
+
+// What a browser has that the language does not. Node has some of these too, but what
+// uses one still depends on where it runs.
+const universal = new Set([
+  ...Object.keys(globals.builtin),
+  "AbortController",
+  "AbortSignal",
+  "console",
+  "queueMicrotask",
+  "structuredClone",
+  "TextDecoder",
+  "TextEncoder",
+  "URL",
+  "URLSearchParams",
+]);
+const browserApis = [...Object.keys(globals.browser), "globalThis"]
+  .filter((name) => name === "globalThis" || !universal.has(name))
+  .map((name) => ({ name, message: "Editing uses no browser API." }));
+
+const browserLimit: Linter.Config = {
+  files: [...typescript, ...javascript],
+  rules: { "no-restricted-globals": ["error", ...browserApis] },
+};
+
 const testFile = banImport(
   "/\\.(test|test-support)\\.[cm]?[jt]sx?$/",
   "Only a test may import a test or a test-support file.",
@@ -66,10 +98,11 @@ export function libraryLint(folder: string) {
   // has one when it runs a target.
   readCachedProjectGraph();
 
-  const always =
-    library.name === "mechanaria-engine-frontend"
-      ? [plainString]
-      : [plainString, pixi];
+  const always = [
+    plainString,
+    ...(library.name === "mechanaria-engine-frontend" ? [] : [pixi]),
+    ...(reactTypes.includes(library.type) ? [] : react),
+  ];
   const outsideTests = library.side === "frontend" ? [reader] : [];
 
   return defineConfig([
@@ -89,17 +122,18 @@ export function libraryLint(folder: string) {
         "no-restricted-syntax": ["error", ...always, ...outsideTests, testFile],
       },
     },
+    ...(library.type === "editing" ? [browserLimit] : []),
     {
       files: typescript,
       extends: [tseslint.configs.recommendedTypeCheckedOnly],
       languageOptions: { parserOptions: { projectService: true } },
     },
     {
-      files: ["**/*.test-support.ts"],
+      files: ["**/*.test-support.{ts,tsx}"],
       rules: { "no-restricted-syntax": ["error", ...always, ...outsideTests] },
     },
     {
-      files: ["**/*.test.ts"],
+      files: ["**/*.test.{ts,tsx}"],
       rules: { "no-restricted-syntax": ["error", ...always] },
     },
   ]);

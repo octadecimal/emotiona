@@ -1,0 +1,13 @@
+{
+  "extends": [
+    "../../../tsconfig.base.json",
+    "mechanaria-tools/tsconfig/react.json"
+  ],
+  "include": ["src"],
+  "exclude": [
+    "src/**/*.test.ts",
+    "src/**/*.test.tsx",
+    "src/**/*.test-support.ts",
+    "src/**/*.test-support.tsx"
+  ]
+}
