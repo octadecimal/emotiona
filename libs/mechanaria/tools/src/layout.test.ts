@@ -150,8 +150,9 @@ describe("the command", () => {
 
   it("runs a .test.tsx file of a view, which imports a style sheet", () => {
     const vitest = tool("vitest/vitest.mjs");
-    const output = workspace.run(vitest, ["run", "--reporter=json"], view);
-    expect(JSON.parse(output)).toMatchObject({
+    const report = "--outputFile=report.json";
+    workspace.run(vitest, ["run", "--reporter=json", report], view);
+    expect(JSON.parse(workspace.read(`${view}/report.json`))).toMatchObject({
       numPassedTests: 1,
       numFailedTests: 0,
     });
