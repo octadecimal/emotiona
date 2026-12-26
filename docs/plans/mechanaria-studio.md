@@ -158,7 +158,7 @@ interface SettingRow {
   setting: Setting; // type, title, unit, limits
   value: string | number | boolean;
   standard: string | number | boolean; // what it would be without this game's override
-  changed: boolean;
+  changed: boolean; // this game writes an override, also one equal to the standard
   at?: Address; // missing when this game cannot set it here
 }
 interface ReferenceRow {
@@ -186,7 +186,7 @@ interface Selection extends Readable<{
   pick?: Pick;
 }> {
   select(target: Target): void; // while a pick waits, only an element counts, and it answers the pick
-  open(target: Target): void; // selects it, and brings the view for it to the front
+  open(target: Target): void; // selects it, and brings its view to the front. With no view for it, only selects
   canOpen(target: Target): boolean; // false while no view shows it
   startPick(pick: Pick): void;
   cancelPick(): void;
@@ -262,7 +262,7 @@ The function `openStudio` in `editing` takes the storage, the scenes, the rounds
 - **Only what differs is kept.** Setting a value back to its standard removes the override. The standard is what the link would give without the override. That can come from inside the library group, not only from the module's descriptor. A list of overrides that becomes empty is removed.
 - **Undo gives back the same file, in the same order,** by the `position` that is stored with it.
 - **One gesture is one undo.** Changes with the same `gesture` text, such as holding an arrow key in a number field, are undone together.
-- **References.** Picking an element sets an override. "Clear" removes it. A part then finds its element by name again, and a root becomes unset, which is a warning. This milestone never writes the element that was found by name into the file. The engine plan leaves that step to the slice that adds modules.
+- **References.** Picking an element sets an override. Choosing the target that the library itself sets removes a reference's override instead. "Clear" removes it. A part then finds its element by name again, and a root becomes unset, which is a warning. This milestone never writes the element that was found by name into the file. The engine plan leaves that step to the slice that adds modules.
 - **What can be set where** (engine Decisions 7 and 18). A setting of a linked group is set on the group, if the group exposes it. Inside the group it is read-only. A reference inside a linked group can be set, because the link can override it.
 
 ### The preview
