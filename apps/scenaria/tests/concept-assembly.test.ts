@@ -70,8 +70,27 @@ void test('object removal takes a faint connected edge and leaves detached scene
     edit.set([50, 50, 50, 255], p * 4);
   }
   const result = applyRemoval(concept, size, { bare: concept, foreground: new Uint8Array(count) }, edit);
-  assert.equal(result.foreground[68 * size.width + 74], 1);
+  assert.equal(result.foreground[68 * size.width + 71], 1);
   assert.equal(result.foreground[95 * size.width + 169], 0);
+});
+
+void test('object removal leaves a faint connected strip out when the edit repaints unevenly', () => {
+  const size = { width: 240, height: 180 };
+  const count = size.width * size.height;
+  const concept = new Uint8Array(count * 4);
+  const edit = concept.slice();
+  for (let p = 0; p < count; p++) {
+    const x = p % size.width, y = Math.floor(p / size.width);
+    const body = x >= 130 && x < 195 && y >= 38 && y < 142;
+    const strip = x >= 118 && x < 130 && y >= 60 && y < 104;
+    const before = body ? 210 : strip ? 101 : 90;
+    const after = 90 + Math.round(36 * x / (size.width - 1) - 18);
+    concept.set([before, before, before, 255], p * 4);
+    edit.set([after, after, after, 255], p * 4);
+  }
+  const result = applyRemoval(concept, size, { bare: concept, foreground: new Uint8Array(count) }, edit);
+  assert.equal(result.foreground[80 * size.width + 150], 1);
+  assert.equal(result.foreground[80 * size.width + 118], 0);
 });
 
 void test('the strip added to the frame takes color from behind the foreground', () => {
