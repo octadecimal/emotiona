@@ -10,6 +10,9 @@
       "!{projectRoot}/test-results/**/*",
       "!{projectRoot}/playwright-report/**/*",
       "{workspaceRoot}/libs/scenaria/**/*",
+      "{workspaceRoot}/libs/shared/scene/src/**/*",
+      "{workspaceRoot}/libs/shared/scene/package.json",
+      "{workspaceRoot}/libs/shared/scene/fixtures/**/*",
       "{workspaceRoot}/.nvmrc",
       { "runtime": "node -v" }
     ]
@@ -20,6 +23,7 @@
       "cache": true,
       "inputs": ["scenariaCheck", "{workspaceRoot}/libs/shared/lint/**/*"],
       "outputs": [],
+      "dependsOn": ["^build"],
       "options": { "cwd": "apps/scenaria" }
     },
     "typecheck": {
@@ -27,6 +31,7 @@
       "cache": true,
       "inputs": ["scenariaCheck"],
       "outputs": [],
+      "dependsOn": ["^build"],
       "options": { "cwd": "apps/scenaria" }
     },
     "test": {
@@ -34,16 +39,19 @@
       "cache": true,
       "inputs": ["scenariaCheck", "{workspaceRoot}/.github/workflows/ci.yml"],
       "outputs": [],
+      "dependsOn": ["^build"],
       "options": { "cwd": "apps/scenaria" }
     },
     "build": {
       "command": "corepack pnpm run build",
       "cache": false,
+      "dependsOn": ["^build"],
       "options": { "cwd": "apps/scenaria" }
     },
     "e2e": {
       "command": "corepack pnpm run test:browser",
       "cache": false,
+      "dependsOn": ["^build"],
       "options": { "cwd": "apps/scenaria" }
     }
   }

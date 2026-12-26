@@ -2,7 +2,8 @@
 
 ## Workbench comparison demo
 
-In `apps/scenaria`, run `node --import tsx tests/workbench-preview.ts 4335`
+In `apps/scenaria`, run `npm run build:scene` and
+`node --import tsx tests/workbench-preview.ts 4335`
 with an unused port. Open the URL labeled **Scenaria Workbench synthetic demo**.
 The demo bundles the real Workbench with the Saffron Quay fixture. It serves
 read-only fixture artwork, candidates, blocked workflow details, and scene history.

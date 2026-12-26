@@ -6,8 +6,9 @@ R2 access need separate authorization.
 
 ## Rehearse with synthetic data
 
-1. On Node 24.10+ with dependencies installed, run
-   `node --test tests/hosted.test.ts tests/hosting-policy.test.ts tests/recovery-*.test.ts`. A worker
+1. On Node 24.10+ with dependencies installed, run `npm run build:scene` and
+   `node --test tests/hosted.test.ts tests/hosting-policy.test.ts tests/recovery-*.test.ts`
+   in `apps/scenaria`. A worker
    connection publishes a scene and job result. An in-memory private object
    store takes the backup while another connection queues a later job.
    Check that only the captured jobs return, the owner can reopen the scene,

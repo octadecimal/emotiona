@@ -1,5 +1,6 @@
 // The demo scene twice, under two ids, and once with its reel area moved and at half
 // its size. The test drives the stage from outside.
+import pocketTable from "@slotbench/scene/fixtures/pocket-table.json" with { type: "json" };
 import { readScene } from "mechanaria-engine-frontend/scene";
 import type { Assets } from "mechanaria-engine-core/systems/frontend/assets";
 import { createAssets } from "mechanaria-engine-frontend/systems/assets";
@@ -10,7 +11,6 @@ import {
   type StageOptions,
 } from "mechanaria-engine-frontend/systems/stage";
 import manifest from "mechanaria-pocket-lines/assets/manifest.json" with { type: "json" };
-import pocketTable from "mechanaria-pocket-lines/scene/pocket-table.json" with { type: "json" };
 import { scenes } from "../../src/start-systems.ts";
 
 declare global {
@@ -40,18 +40,61 @@ Object.assign(turned.layouts.landscape.placements["reel-area"], {
   position: { x: 450, y: 20 },
   rotation: Math.PI / 2,
 });
+const maskedDoc = structuredClone(pocketTable);
+maskedDoc.layouts.landscape.placements["reel-frame"].visible = false;
+const masked = readScene({
+  ...maskedDoc,
+  grid: { ...maskedDoc.grid, maskId: "reel-mask" },
+});
+const shiftedMaskedDoc = structuredClone(maskedDoc);
+shiftedMaskedDoc.layouts.landscape.placements["reel-area"].position = {
+  x: -500,
+  y: 0,
+};
+const shiftedMasked = readScene({
+  ...shiftedMaskedDoc,
+  grid: { ...shiftedMaskedDoc.grid, maskId: "reel-mask" },
+});
 
-window.images = assets.system;
+async function makeReelMaskPng() {
+  const { width, height } = pocketTable.layouts.landscape.size;
+  const { x, y, width: ow, height: oh } = pocketTable.grid.opening;
+  const canvas = new OffscreenCanvas(width, height);
+  const context = canvas.getContext("2d");
+  if (!context) throw new Error("There is no 2D canvas.");
+  context.fillStyle = "#000000";
+  context.fillRect(0, 0, width, height);
+  context.fillStyle = "#ffffff";
+  context.fillRect(x, y, ow, oh);
+  // Extends above the opening on reel 0.
+  context.fillRect(x, y - 40, 160, 40);
+  // Opaque cutout inside the opening on reel 0.
+  context.fillStyle = "#000000";
+  context.fillRect(x + 40, y + 70, 80, 80);
+  const blob = await canvas.convertToBlob({ type: "image/png" });
+  return new Uint8Array(await blob.arrayBuffer());
+}
+
+const maskPng = await makeReelMaskPng();
+const stageAssets: Assets = {
+  image: (id) => (id === "reel-mask" ? maskPng : assets.system.image(id)),
+  sound: (id) => assets.system.sound(id),
+};
+
+window.images = stageAssets;
 window.openStage = (canvas, change) =>
   createStage({
     canvas,
     clock,
-    assets: assets.system,
+    assets: stageAssets,
     scenes: {
       first: scene,
       second: scene,
       moved: readScene(moved),
       turned: readScene(turned),
+      masked,
+      maskedCopy: masked,
+      shiftedMasked,
     },
     onStage: ["first", "second"],
     ...change,
