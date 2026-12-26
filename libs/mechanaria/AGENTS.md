@@ -56,4 +56,4 @@ A system has a folder in `engine/core/src/systems` with its contract and its sta
 - A module waits with the clock system, never with a timer of the platform, so that tests control time.
 - A module names elements and sounds by its references, never a file or another module's element. A reference that is not set is skipped.
 - A look that code draws is listed in `drawnByCode`.
-- Money is a string of digits in whole minor units.
+- Money is a string of digits in whole minor units. A setting that holds money has the type `money`.

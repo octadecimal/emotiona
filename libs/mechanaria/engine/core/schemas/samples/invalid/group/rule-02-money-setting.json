@@ -1,0 +1,22 @@
+{
+  "fails": {
+    "rule": 2,
+    "at": "children/operator/settings/startBalance"
+  },
+  "why": "Money is whole minor units, as a string of digits.",
+  "document": {
+    "name": "mechanaria-probe-backend",
+    "version": "0.1.0",
+    "title": "Probe",
+    "about": "A sample.",
+    "children": {
+      "operator": {
+        "library": "mechanaria-play-money-operator-backend",
+        "version": "0.1.0",
+        "settings": {
+          "startBalance": 0.5
+        }
+      }
+    }
+  }
+}

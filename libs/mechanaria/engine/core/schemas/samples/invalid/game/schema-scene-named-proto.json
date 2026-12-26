@@ -1,0 +1,25 @@
+{
+  "fails": {
+    "rule": "schema",
+    "at": "scenes/__proto__"
+  },
+  "why": "JavaScript loses a key with this name.",
+  "document": {
+    "schemaVersion": 1,
+    "title": "Probe",
+    "math": {
+      "identity": "0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    "scenes": {
+      "table": {
+        "revision": "1"
+      },
+      "__proto__": {
+        "revision": "1"
+      }
+    },
+    "stage": ["table"],
+    "frontend": {},
+    "backend": {}
+  }
+}

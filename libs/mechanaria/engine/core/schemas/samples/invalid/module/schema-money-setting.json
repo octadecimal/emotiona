@@ -1,0 +1,20 @@
+{
+  "fails": {
+    "rule": "schema",
+    "at": "settings/start/default"
+  },
+  "why": "Money is whole minor units, as a string of digits.",
+  "document": {
+    "name": "mechanaria-probe-frontend",
+    "version": "0.1.0",
+    "title": "Probe",
+    "about": "A sample.",
+    "settings": {
+      "start": {
+        "type": "money",
+        "title": "Start",
+        "default": "0.5"
+      }
+    }
+  }
+}
