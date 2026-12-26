@@ -47,26 +47,82 @@ test.describe("touch", () => {
 
 test.use({ viewport: { width: 800, height: 450 } });
 
-test("a turned outline has an upright label at its screen top left", async ({
+test("a turned outline matches all four corners and keeps its label level", async ({
   page,
 }) => {
-  await open(page);
-  await page.evaluate(() =>
-    window.preview.mark([
-      {
-        element: { scene: "pocket-table", element: "bet-minus-face" },
-        look: "root",
-        label: "Turned",
-      },
-    ]),
+  await page.goto("/e2e/pages/preview.html");
+  await expect(page).toHaveTitle("Ready");
+  const angle = Math.PI / 6;
+  const offset = { x: 450, y: 20 };
+  await page.evaluate(
+    async ({ angle, offset }) => {
+      const { openPreview, game, rounds, until } = window;
+      const win = rounds["win"];
+      if (!win) throw new Error("Missing win round");
+      window.preview.stop();
+      const preview = openPreview((scene) => {
+        const { placements } = scene.layouts.landscape;
+        placements["reel-area"].position = offset;
+        Object.assign(placements["reel-cells"], {
+          scaleX: 0.5,
+          scaleY: 0.5,
+          rotation: angle,
+        });
+      });
+      window.preview = preview;
+      preview.mark([
+        {
+          element: { scene: "pocket-table", element: "reel-cells" },
+          look: "root",
+          label: "Turned",
+        },
+      ]);
+      preview.show(game);
+      preview.showRound(win);
+      await until(() => preview.read().picture !== "building");
+      const { failure } = preview.read();
+      if (failure) throw new Error(failure);
+    },
+    { angle, offset },
   );
   const label = page.getByText("Turned", { exact: true });
   const outline = label.locator("xpath=preceding-sibling::*[1]");
-  const box = await outline.boundingBox();
+  const drawn = await outline.evaluate((node) => {
+    const style = getComputedStyle(node);
+    const matrix = new DOMMatrixReadOnly(style.transform);
+    const width = parseFloat(style.width);
+    const height = parseFloat(style.height);
+    const corners = [
+      new DOMPoint(0, 0),
+      new DOMPoint(width, 0),
+      new DOMPoint(width, height),
+      new DOMPoint(0, height),
+    ];
+    return corners.map((corner) => {
+      const { x, y } = matrix.transformPoint(corner);
+      return { x, y };
+    });
+  });
+  // The 800 × 480 opening starts at (320, 85) relative to the safe area.
+  // The fixture halves and rotates it, then adds the moved parent's origin.
+  // The 800 × 450 viewport halves the scene again.
+  const local = [
+    [320, 85],
+    [1120, 85],
+    [1120, 565],
+    [320, 565],
+  ] as const;
+  const expected = local.map(([x, y]) => ({
+    x: (80 + offset.x) / 2 + (x * Math.cos(angle) - y * Math.sin(angle)) / 4,
+    y: (45 + offset.y) / 2 + (x * Math.sin(angle) + y * Math.cos(angle)) / 4,
+  }));
+  for (const [i, corner] of expected.entries()) {
+    expect(drawn[i]?.x, `corner ${i} x`).toBeCloseTo(corner.x, 2);
+    expect(drawn[i]?.y, `corner ${i} y`).toBeCloseTo(corner.y, 2);
+  }
   const tag = await label.boundingBox();
-  expect(box).toEqual({ x: 211.5, y: 367, width: 36, height: 36 });
-  expect(tag?.x).toBeCloseTo(211.5, 1);
-  expect(tag?.y).toBeLessThan(367);
+  expect(tag?.x).toBeCloseTo(Math.min(...expected.map(({ x }) => x)), 1);
+  expect(tag?.y).toBeLessThan(Math.min(...expected.map(({ y }) => y)));
 });
 
 test("an empty label leaves only the outline", async ({ page }) => {

@@ -98,8 +98,16 @@ test("the picture comes back when the browser gives the graphics back", async ({
     (await compare(page, await picture(), before, nothing)).largest;
   await make("webglcontextlost", "loseContext");
   expect(await changed()).toBeGreaterThan(100);
+  const beforeRestore = await page.evaluate(() => window.stageDraws);
+  await expect(page.evaluate(() => window.stage.draw())).rejects.toThrow(
+    "graphics context",
+  );
+  expect(await page.evaluate(() => window.stageDraws)).toBe(beforeRestore);
   await make("webglcontextrestored", "restoreContext");
   expect(await changed()).toBe(0);
+  expect(await page.evaluate(() => window.stageDraws)).toBeGreaterThan(
+    beforeRestore,
+  );
 });
 
 test("text and drawings go in front of an element, and move with it", async ({

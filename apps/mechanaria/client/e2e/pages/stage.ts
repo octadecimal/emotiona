@@ -16,6 +16,7 @@ import { scenes } from "../../src/start-systems.ts";
 declare global {
   interface Window {
     stage: PageStage;
+    stageDraws: number;
     openStage: (
       canvas: HTMLCanvasElement,
       change?: Partial<StageOptions>,
@@ -55,5 +56,10 @@ window.openStage = (canvas, change) =>
     onStage: ["first", "second"],
     ...change,
   });
-window.stage = await window.openStage(canvas);
+window.stageDraws = 0;
+window.stage = await window.openStage(canvas, {
+  afterDraw: () => {
+    window.stageDraws += 1;
+  },
+});
 document.title = "Ready";

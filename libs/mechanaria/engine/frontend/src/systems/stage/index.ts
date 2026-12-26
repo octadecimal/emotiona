@@ -103,7 +103,7 @@ async function openStage(
     waiting = false;
     if (stopped) return;
     renderer.render(root);
-    afterDraw?.();
+    if (afterDraw && !renderer.context.isLost) afterDraw();
   };
   // Draws once for everything that changes together, before the page is shown.
   const changed = () => {
