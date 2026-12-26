@@ -11,3 +11,4 @@ createRoot(root).render(
     <AuthGate />
   </StrictMode>,
 );
+// Never merged: shows which checks a Studio change runs.
