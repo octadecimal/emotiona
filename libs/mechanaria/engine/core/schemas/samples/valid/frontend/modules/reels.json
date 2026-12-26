@@ -9,7 +9,8 @@
       "title": "Spin speed",
       "default": 28,
       "unit": "cells/s",
-      "min": 1
+      "min": 1,
+      "max": 100
     },
     "stagger": {
       "type": "number",
@@ -17,7 +18,8 @@
       "default": 120,
       "unit": "ms",
       "min": 0,
-      "about": "0 stops all reels together."
+      "about": "0 stops all reels together.",
+      "max": 2000
     },
     "bounce": {
       "type": "number",

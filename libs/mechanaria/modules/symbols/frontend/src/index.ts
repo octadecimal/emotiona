@@ -39,13 +39,12 @@ function symbolsOn(area: StageElement): (grid: Json) => void {
         within: inside(cell, 0.66),
       }),
     );
-    /** Shows no symbol where there is none, as in an empty reel. */
-    return (ids: readonly string[]) => {
+    return (ids: Reel) => {
       const idAt = (place: number) => ids[place % rows];
       drawing.draw(
         boxes.map((cell, place) => {
           const id = idAt(place);
-          return id === undefined ? emptyShape(cell) : symbolShape(id, cell);
+          return id ? symbolShape(id, cell) : emptyShape(cell);
         }),
       );
       for (const [place, word] of words.entries()) {
@@ -61,13 +60,16 @@ function symbolsOn(area: StageElement): (grid: Json) => void {
   };
 }
 
+/** The symbols of a reel, from the top. A cell may have none. */
+type Reel = readonly (string | null)[];
+
 interface ReadGrid {
   /** Empty when there is a problem, so that nothing is shown by half. */
-  readonly reels: readonly (readonly string[])[];
+  readonly reels: readonly Reel[];
   readonly problem?: string;
 }
 
-/** The symbols of each reel, from the top. An empty grid is one that is not known yet. */
+/** An empty grid is one that is not known yet. */
 function readGrid(grid: Json, columns: number, rows: number): ReadGrid {
   const refuse = (problem: string) => ({ reels: [], problem });
   if (!Array.isArray(grid)) return refuse("The grid is no list of reels.");
@@ -77,13 +79,13 @@ function readGrid(grid: Json, columns: number, rows: number): ReadGrid {
       `The grid has ${count(grid.length, "reel")}, and the scene has ${columns}.`,
     );
   }
-  const reels: string[][] = [];
+  const reels: Reel[] = [];
   for (const [column, reel] of (grid as readonly Json[]).entries()) {
     const ids = Array.isArray(reel) ? (reel as readonly Json[]) : [];
-    const symbols = ids.filter((id) => typeof id === "string");
+    const symbols = ids.filter((id) => id === null || typeof id === "string");
     if (symbols.length !== rows || ids.length !== rows) {
       return refuse(
-        `In the grid, reel ${column} does not have ${count(rows, "symbol")}.`,
+        `In the grid, reel ${column} is no list of ${count(rows, "symbol")}.`,
       );
     }
     reels.push(symbols);

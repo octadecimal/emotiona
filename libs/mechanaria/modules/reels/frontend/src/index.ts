@@ -10,6 +10,8 @@ import { speedUpMs, spinning, stopping, type Strip } from "./motion.ts";
 /** One spin, from its start until every reel is at rest. */
 interface Spin {
   readonly since: number;
+  /** Whether a frame has shown full speed. */
+  isFull: boolean;
   /** The `spin` triggers that wait for full speed. */
   readonly spins: (() => void)[];
   /** The `stop` triggers that wait for the end. It stops when there is one. */
@@ -55,6 +57,7 @@ export const reels = defineModule(descriptor, (context, descriptor) => {
         const from = spinning(strip, ms);
         for (const part of parts) part.place(from);
         if (ms < speedUpMs) return;
+        mine.isFull = true;
         settle(mine.spins);
         if (mine.stops.length > 0) mine.landing = { from, since: now };
         return;
@@ -76,7 +79,10 @@ export const reels = defineModule(descriptor, (context, descriptor) => {
       settle(mine.stops);
     };
 
-    /** Settles every trigger that waits. Returns false when a snap came in between. */
+    /**
+     * Settles every trigger that waits, also when a listener fails. Returns false when a
+     * snap came in between.
+     */
     const putAtRest = () => {
       const before = snaps;
       const ended = end();
@@ -84,14 +90,19 @@ export const reels = defineModule(descriptor, (context, descriptor) => {
         ([, part]) => !part.isAtRest(),
       );
       for (const [, part] of moving) part.place(undefined);
-      for (const [reel] of moving) {
-        announce("reelStopped", { reel });
-        if (snaps !== before) return false;
+      try {
+        for (const [reel] of moving) {
+          announce("reelStopped", { reel });
+          if (snaps !== before) return false;
+        }
+        return true;
+      } finally {
+        if (snaps === before) {
+          // The spins first, so that `stopped` is the last event.
+          settle(ended?.spins ?? []);
+          settle(ended?.stops ?? []);
+        }
       }
-      // The spins first, so that `stopped` is the last event.
-      settle(ended?.spins ?? []);
-      settle(ended?.stops ?? []);
-      return true;
     };
 
     // These are not async functions. What each settles is then announced in the order
@@ -103,12 +114,13 @@ export const reels = defineModule(descriptor, (context, descriptor) => {
           // The first frame moves them. Until then they are at rest, as is seen.
           spin ??= {
             since: clock.now(),
+            isFull: false,
             spins: [],
             stops: [],
             callOffFrames: clock.eachFrame(onFrame),
           };
-          const { since, spins } = spin;
-          if (clock.now() - since >= speedUpMs) return;
+          const { isFull, spins } = spin;
+          if (isFull) return;
           return new Promise<void>((resolve) => void spins.push(resolve));
         },
         stop() {

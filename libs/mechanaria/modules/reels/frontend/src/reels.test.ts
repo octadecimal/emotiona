@@ -1,8 +1,9 @@
 import { readFileSync } from "node:fs";
-import type { Data } from "mechanaria-engine-core/contract";
+import type { Data, Running } from "mechanaria-engine-core/contract";
 import {
   clock as clockContract,
   createStandInClock,
+  type Clock,
 } from "mechanaria-engine-core/systems/clock";
 import { createStandInStage } from "mechanaria-engine-core/systems/frontend/stage";
 import { describe, expect, it } from "vitest";
@@ -25,6 +26,13 @@ function play(
       reels: { element: "reels", opening, columns: 3, rows: 3 },
     },
   });
+  /** Time that passed without a frame, as in a page that nobody sees. */
+  let unseen = 0;
+  const page: Clock = {
+    now: () => clock.system.now() + unseen,
+    after: (ms, run) => clock.system.after(ms, run),
+    eachFrame: (run) => clock.system.eachFrame((now) => run(now + unseen)),
+  };
   const running = reels.create({
     settings: { speed: 28, stagger: 120, bounce: 0.12, ...settings },
     references,
@@ -37,7 +45,7 @@ function play(
     word: (key) => key,
     system: <System>(contract: { readonly descriptor: { name: string } }) =>
       (contract.descriptor.name === clockContract.descriptor.name
-        ? clock.system
+        ? page
         : stage.system) as System,
   });
   /** How far each reel is from rest, in cells. */
@@ -82,6 +90,7 @@ function play(
     advance,
     settle,
     call,
+    hide: (ms: number) => void (unseen += ms),
   };
 }
 
@@ -136,6 +145,19 @@ describe("a spin", () => {
     expect(heard).toEqual(["spinning", "spinning", "spinning"]);
     expect(clock.waiting()).toBe(1);
   });
+});
+
+it("is at full speed only once a frame has shown it", async () => {
+  const { call, heard, advance, settle, hide, isAtRest } = play();
+  const first = call("spin");
+  hide(10_000);
+  const second = call("spin");
+  await settle();
+  expect([first.settled, second.settled]).toEqual([false, false]);
+  expect(heard).toEqual([]);
+  await advance(16);
+  expect([first.settled, second.settled]).toEqual([true, true]);
+  expect(isAtRest()).toBe(false);
 });
 
 describe("a stop", () => {
@@ -234,13 +256,15 @@ describe("a stop", () => {
     expect(heard.slice(-2)).toEqual(["stopped", "stopped"]);
   });
 
-  it.each([
-    { stagger: 0 },
-    { bounce: 0 },
-    { stagger: 0, bounce: 0 },
-    { speed: 1, stagger: 0, bounce: 1 },
-    { speed: 500, stagger: 5000 },
-  ])("comes to its end with %o", async (settings) => {
+  const { speed, stagger, bounce } = descriptor.settings;
+  const ends = ({ min, max }: { min: number; max: number }) => [min, max];
+  it.each(
+    ends(speed).flatMap((speed) =>
+      ends(stagger).flatMap((stagger) =>
+        ends(bounce).map((bounce) => ({ speed, stagger, bounce })),
+      ),
+    ),
+  )("comes to its end with %o", async (settings) => {
     const { call, heard, places, advance, isAtRest, clock } = play(settings);
     const spin = call("spin");
     await advance(500);
@@ -370,6 +394,52 @@ describe("a snap", () => {
       expect(clock.waiting()).toBe(0);
     },
   );
+});
+
+describe("a listener that fails", () => {
+  const failOnce = (running: Running) => {
+    let failed = false;
+    running.listen((event) => {
+      if (event !== "reelStopped" || failed) return;
+      failed = true;
+      throw new Error("It cannot listen.");
+    });
+  };
+
+  it.each([
+    ["stopAtOnce", "before full speed", 64, false],
+    ["stopAtOnce", "in a stop", 500, true],
+    ["spin", "in a stop", 500, true],
+  ])(
+    "holds up nothing that %s overtakes %s",
+    async (trigger, _, ms, isStopping) => {
+      const { call, running, advance, settle, isAtRest, clock } = play();
+      const overtaken = [call("spin")];
+      await advance(ms);
+      if (isStopping) {
+        overtaken.push(call("stop"));
+        await advance(32);
+      }
+      failOnce(running);
+      await expect(running.call(trigger)).rejects.toThrow("cannot listen");
+      await settle();
+      expect(overtaken.every(({ settled }) => settled)).toBe(true);
+      expect(isAtRest()).toBe(true);
+      expect(clock.waiting()).toBe(0);
+    },
+  );
+
+  it("does not hold up a stop of its own either", async () => {
+    const { call, running, advance, isAtRest } = play();
+    call("spin");
+    await advance(500);
+    failOnce(running);
+    const stop = call("stop");
+    await expect(advance(long)).rejects.toThrow("cannot listen");
+    await advance(long);
+    expect(stop.settled).toBe(true);
+    expect(isAtRest()).toBe(true);
+  });
 });
 
 it("works without its cells", async () => {

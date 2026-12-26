@@ -106,6 +106,21 @@ it("shows empty places before the first round, and no symbol", () => {
   expect(shapes(0)).toEqual(empty);
 });
 
+it("shows a cell that the math leaves without a symbol as an empty place", () => {
+  const { model, words, shapes } = show();
+  const [empty] = shapes(0);
+  model.write("shown.grid", [["cherry", null, "lemon"], grid[1] ?? []]);
+  expect(words(0)).toEqual({
+    [-3]: "cherry",
+    [-1]: "lemon",
+    0: "cherry",
+    2: "lemon",
+  });
+  expect(words(1)).toMatchObject({ 0: "lemon", 1: "bell", 2: "lemon" });
+  const looks = shapes(0).map(({ fill }) => fill === empty?.fill);
+  expect(looks).toEqual([false, true, false, false, true, false]);
+});
+
 it("tells the symbols of the math apart by their shape and by their color", () => {
   const { symbols: ids } = sample("wire/math-facts/pocket-lines.json") as {
     symbols: string[];
@@ -129,7 +144,7 @@ describe("a grid that is not one of its reel area", () => {
     ["a reel too few", [["cherry", "lemon", "cherry"]], "1 reel"],
     ["a reel too many", [...grid, grid[0]], "3 reels"],
     ["a reel that is short", [grid[0], ["lemon", "bell"]], "reel 1"],
-    ["a cell without a symbol", [grid[0], ["lemon", 7, "bell"]], "reel 1"],
+    ["an id that is no text", [grid[0], ["lemon", 7, "bell"]], "reel 1"],
     ["something else", { reels: 2 }, "no list of reels"],
   ] as [string, Json, string][])(
     "is refused, and nothing of it is drawn: %s",
