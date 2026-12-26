@@ -246,5 +246,6 @@ jobs:
           path: ${{ runner.temp }}/records
       - run: |
           shellcheck tool/scripts/scenaria-import/*.sh
+          cp tool/scripts/scenaria-import/trial-runbook.md move/apps/scenaria/hosted/release/switch-to-slotbench.md
           bash tool/scripts/scenaria-import/rehearse-switch.sh \
             scenaria "$RUNNER_TEMP/records/old-a/scenaria-dev.zip" move "$RUNNER_TEMP/records/new/scenaria-dev.zip"
