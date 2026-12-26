@@ -4,8 +4,9 @@
 # The independent build also proves the version rule (rule.ts). It has none of the
 # tests, documents and test or lint configs that the rule leaves out, and its tooling
 # files are changed, so it can match only when none of them reaches the release. The
-# root configuration stays, because the build needs it. A change there ships with the
-# next app change.
+# same goes for other products: their files are gone, except the project.json and
+# package.json files that Nx and pnpm need, which are changed. The root configuration
+# stays, because the build needs it. A change there ships with the next app change.
 set -euo pipefail
 
 usage() {
@@ -47,17 +48,22 @@ git add -A
 rule="$original/apps/emotiona/release-rule.json"
 node "$here/rule.ts" left-out "$rule" >"$work/left-out"
 removed=0
+# set_fields <file> <json>: overwrite top-level fields of a JSON file.
+set_fields() {
+  node -e '
+    const { readFileSync, writeFileSync } = require("node:fs");
+    const [path, fields] = process.argv.slice(1);
+    const original = JSON.parse(readFileSync(path, "utf8"));
+    writeFileSync(path, JSON.stringify({ ...original, ...JSON.parse(fields) }));
+  ' "$1" "$2"
+}
 # Tailwind must ignore even valid, distinct utility classes in non-runtime files.
 while IFS= read -r -d '' path; do
   case "$path" in
     # Nx finds the build in this file, so change it instead.
-    apps/*/project.json | libs/*/project.json)
-      node -e '
-        const { readFileSync, writeFileSync } = require("node:fs");
-        const project = JSON.parse(readFileSync(process.argv[1], "utf8"));
-        writeFileSync(process.argv[1], JSON.stringify({ ...project, tags: ["z-[745]"] }));
-      ' "$path"
-      ;;
+    apps/*/project.json | libs/*/project.json) set_fields "$path" '{"tags":["z-[745]"]}' ;;
+    # pnpm refuses a lockfile that names a project without this file.
+    apps/*/package.json | libs/*/package.json) set_fields "$path" '{"description":"z-[746]"}' ;;
     apps/* | docs/* | libs/* | *.md)
       rm -- "$path"
       removed=$((removed + 1))
