@@ -61,6 +61,7 @@ const workspace = {
   'emotiona-api': { root: 'apps/emotiona/api', tags, dependents: ['emotiona-studio'], inputs: ['Cargo.toml', 'Cargo.lock', 'docs/emotiona/reel-strips/'] },
   'emotiona-consumer': { root: 'libs/emotiona/consumer', tags, dependents: ['emotiona-studio'] },
   'emotiona-studio': { root: 'apps/emotiona/studio', tags, dependents: [] },
+  'mechanaria-tools': { root: 'libs/mechanaria/tools', tags: ['product:mechanaria'], dependents: [] },
   site: { root: 'apps/site', tags: ['product:site'], dependents: [], inputs: ['pnpm-lock.yaml'] },
 };
 const fakeNx = {
@@ -78,7 +79,7 @@ const manifest = { 'apps/emotiona/api/Cargo.toml': '[package]\n' };
 const jobsOf = ({ route }) => jobNames.filter((job) => route.jobs[job]).sort();
 const studioJobs = ['workspace', 'browser_api', 'browser', 'release_studio_preview'];
 const rustJobs = ['workspace', 'browser_api', 'browser', 'release'];
-const everything = ['site', ...rustJobs, 'deploy_checks'];
+const everything = ['site', 'mechanaria', ...rustJobs, 'deploy_checks'];
 
 test('CI compares a verified test merge with its first parent', (t) => {
   const { git, commit, run } = repository(t);
@@ -322,7 +323,7 @@ test('the run summary says what changed, which jobs run and why, and whether a v
       '| `release_studio_preview` | Emotiona release rehearsal with the API already built | Affects `emotiona-studio` |',
       '| `deploy_checks` | Deploy script tests | `deploy/` changed |',
     ].join('\n'),
-    '**Not needed:** `site`, `other_projects`',
+    '**Not needed:** `site`, `mechanaria`, `other_projects`',
     '**Version and release:** Merging this gives it a new version and builds a release for dev. This run only rehearses a release.',
     '',
   ].join('\n\n'));

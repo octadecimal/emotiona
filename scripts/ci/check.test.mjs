@@ -13,7 +13,7 @@ const jobBlock = (name) => {
 
 const studio = ['workspace', 'browser_api', 'browser', 'release_studio_preview'];
 const rust = ['workspace', 'browser_api', 'browser', 'release'];
-const everything = [...rust, 'deploy_checks', 'site'];
+const everything = [...rust, 'deploy_checks', 'site', 'mechanaria'];
 const live = 'a'.repeat(40);
 
 // A valid route that runs these jobs.
@@ -24,6 +24,7 @@ function routeOf(jobs, { version = 'counted', documentsOnly = false, checksRust 
     jobs: Object.fromEntries(jobNames.map((job) => [job, jobs.includes(job)])),
     projects: {
       workspace: works ? 'emotiona-studio' : '', site: jobs.includes('site') ? 'site' : '',
+      mechanaria: jobs.includes('mechanaria') ? 'mechanaria-tools' : '',
       other_projects: jobs.includes('other_projects') ? 'new-game' : '',
     },
   };
@@ -38,6 +39,7 @@ const valid = {
   'documents in a pull request': [routeOf([], { version: 'uncounted', documentsOnly: true }), 'pull_request'],
   'documents without the version rule': [routeOf([], { version: 'off', documentsOnly: true }), 'push'],
   'the site': [routeOf(['site'], { version: 'uncounted' }), 'pull_request'],
+  Mechanaria: [routeOf(['mechanaria'], { version: 'uncounted' }), 'pull_request'],
   Studio: [routeOf(studio, { checksRust: false }), 'pull_request'],
   'a crate': [routeOf(rust), 'pull_request'],
   'chat scripts': [routeOf(['workspace'], { version: 'uncounted', checksRust: false }), 'pull_request'],
@@ -174,6 +176,8 @@ test('ci.yml runs each job of the route when the route says so, and check waits 
       `^          PROJECTS: \\$\\{\\{ fromJSON\\(needs\\.hygiene\\.outputs\\.route\\)\\.projects\\.${job} \\}\\}\\n        run: corepack pnpm check --projects="\\$PROJECTS"$`, 'm',
     ));
   }
+  // No change to one library decides whether the layout check runs.
+  assert.match(jobBlock('mechanaria'), /^        run: corepack pnpm exec nx run mechanaria-tools:layout$/m);
   const { scripts } = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8'));
   for (const script of ['check', 'check:site']) assert.match(scripts[script], / --targets=format,lint,typecheck,test,build /, script);
 });
