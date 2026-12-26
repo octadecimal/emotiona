@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { browserShards, checkBrowser, checkJobs, checkPartJobs, partJobs, readRoute, skipExceptions } from './check.mjs';
-import { jobNames, jobPurposes, otherProjectsJob, productJobs, workspaceParts, workspaceTasks } from './route-table.mjs';
+import { emotiona, jobNames, jobPurposes, otherProjectsJob, productJobs, workspaceParts, workspaceTasks } from './route-table.mjs';
 
 const workflow = readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const jobBlock = (name) => {
@@ -13,7 +13,8 @@ const jobBlock = (name) => {
 
 const studio = ['workspace', 'browser_api', 'browser', 'release_studio_preview'];
 const rust = ['workspace', 'browser_api', 'browser', 'release'];
-const everything = [...rust, 'deploy_checks', 'site', 'mechanaria'];
+const otherProductJobs = Object.values(productJobs).filter((job) => job !== productJobs[emotiona]);
+const everything = [...rust, 'deploy_checks', ...otherProductJobs];
 const live = 'a'.repeat(40);
 
 // A valid route that runs these jobs.
@@ -29,8 +30,7 @@ function routeOf(jobs, { version = 'counted', documentsOnly = false, checksRust 
     base: 'b'.repeat(40), version, documentsOnly, rust: works && checksRust, rustReference, parts,
     jobs: Object.fromEntries(jobNames.map((job) => [job, jobs.includes(job)])),
     projects: {
-      workspace: parts.map(({ projects }) => projects).join(','), site: jobs.includes('site') ? 'site' : '',
-      mechanaria: jobs.includes('mechanaria') ? 'mechanaria-tools' : '',
+      workspace: parts.map(({ projects }) => projects).join(','), ...Object.fromEntries(otherProductJobs.map((job) => [job, jobs.includes(job) ? job : ''])),
       other_projects: jobs.includes('other_projects') ? 'new-game' : '',
     },
   };
