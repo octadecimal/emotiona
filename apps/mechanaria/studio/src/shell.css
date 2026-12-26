@@ -14,7 +14,7 @@ body {
 .studio-shell {
   display: grid;
   grid-template:
-    "top top top" 48px
+    "top top top" auto
     "rail centre inspector" minmax(0, 1fr)
     "rail dock inspector" auto /
     276px minmax(0, 1fr) 320px;
@@ -23,9 +23,14 @@ body {
   background: var(--color-canvas);
 }
 
-.studio-top {
+.studio-header {
   grid-area: top;
+  min-width: 0;
+}
+
+.studio-top {
   display: flex;
+  height: 48px;
   align-items: center;
   gap: 12px;
   padding: 0 12px;

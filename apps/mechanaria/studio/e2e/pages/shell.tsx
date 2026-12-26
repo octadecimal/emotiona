@@ -1,6 +1,8 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { Chip } from "@slotbench/ui/chip";
+import { settingAt } from "mechanaria-studio-editing/reading";
+import type { Studio } from "mechanaria-studio-editing/studio";
 import { useReadable } from "mechanaria-studio-parts/use-readable";
 import { Page } from "../../src/page.tsx";
 import type { View } from "../../src/view.ts";
@@ -31,6 +33,7 @@ const fixtureViews: readonly View[] = [
           <button type="button" onClick={() => move("bet-readout")}>
             Repair bet readout
           </button>
+          <SaveFixture studio={props.studio} />
           <button
             type="button"
             onClick={() =>
@@ -124,6 +127,38 @@ const fixtureViews: readonly View[] = [
     Component: () => <p>Sound bank view</p>,
   },
 ];
+
+function SaveFixture({ studio }: { readonly studio: Studio }) {
+  const { reading } = useReadable(studio.document);
+  const at = { link: "frontend/children/reelSet", name: "stagger" };
+  const stagger = settingAt(reading.top, at)?.value;
+  if (typeof stagger !== "number") return null;
+  return (
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        const value = Number(new FormData(event.currentTarget).get("stagger"));
+        const problems = studio.document.run({
+          command: "set-setting",
+          at,
+          value,
+        });
+        if (problems.length) throw new Error(JSON.stringify(problems));
+        event.currentTarget.reset();
+      }}
+    >
+      <label>
+        Reel stagger
+        <input
+          key={String(stagger)}
+          name="stagger"
+          defaultValue={String(stagger)}
+        />
+      </label>
+      <button type="submit">Apply stagger</button>
+    </form>
+  );
+}
 
 const root = document.querySelector("#root");
 if (!root) throw new Error("The test page has no root.");

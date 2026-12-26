@@ -20,6 +20,8 @@ Run these from the repository root. Without `--output-style=static`, Nx can hide
 
 ## What a game file may look like
 
+Ctrl+Z and Ctrl+Shift+Z, or Cmd on macOS, use the document's history once a field's edit is applied. A text field with an unapplied edit leaves those keys to the browser. For a native input or textarea, keep its default value at the last applied value while the user types. A custom editor that owns native undo can stop propagation of the undo and redo keys while it has a draft. Ctrl+S or Cmd+S saves the applied changes, including while a text field has focus.
+
 A save never changes a value that nobody edited. The first one may change the layout of other parts, because Prettier accepts a short object on one line and the studio writes it on several. Both sample games already have the studio's layout.
 
 So the studio opens a file only if a save of the same game would write the same text, apart from white space. It refuses a number such as `1.0`, `1e+21` or `9007199254740993`, a needless escape in a string, a name like a number that is not in front, a name that appears twice, and bytes that are not UTF-8. When a save would change the text, the message names the line and both forms. When the file is not valid UTF-8 or not JSON, it says only that. Correct the file by hand.
