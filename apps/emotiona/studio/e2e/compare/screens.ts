@@ -7,6 +7,7 @@ import {
   openStage,
   openUtilityPanel,
   saveDraft,
+  utilityPanel,
 } from "../studio-panels.ts";
 
 export const widths = [1440, 390] as const;
@@ -62,6 +63,25 @@ const withResult = (name: "Analyze" | "Export") => async (page: Page) => {
   await expect(heading("Payout ranges")(page)).toBeVisible();
   if (name !== "Analyze") await openStage(page, name);
 };
+
+const section =
+  (area: "Analysis" | "Export", name: string) => async (page: Page) => {
+    await withResult(area === "Analysis" ? "Analyze" : "Export")(page);
+    await page
+      .getByRole("navigation", { name: `${area} views` })
+      .getByRole("button", { name, exact: true })
+      .click();
+  };
+
+const overviewInspector = (name: string) => async (page: Page) => {
+  await withResult("Analyze")(page);
+  await openUtilityPanel(page, "Inspector");
+  await utilityPanel(page, "Range inspector")
+    .getByRole("tab", { name })
+    .click();
+};
+
+const accounts = (page: Page) => button(page, "Accounts").click();
 
 /**
  * A stage as it opens, which on a wide screen includes its inspector, and the
@@ -136,12 +156,81 @@ export const screens: readonly Screen[] = [
     heading("Payout ranges"),
     "Range inspector",
   ),
+  ...(
+    [
+      ["distribution", "Distribution", heading("Exact payouts")],
+      ["sessions", "Sessions", heading("No sample yet")],
+      [
+        "symbols-lines",
+        "Symbols & lines",
+        (page: Page) => page.getByLabel("Breakdown payout"),
+      ],
+      [
+        "features",
+        "Features",
+        (page: Page) =>
+          page.getByRole("region", { name: "Features", exact: true }),
+      ],
+      ["pool-diversity", "Pool diversity", heading("Variety within payouts")],
+      ["convergence", "Convergence", heading("No sample yet")],
+      ["compare-runs", "Compare runs", heading("No comparison yet")],
+      [
+        "parameter-sweep",
+        "Parameter sweep",
+        (page: Page) => page.getByRole("region", { name: "Parameter Sweep" }),
+      ],
+    ] as const
+  ).map(([slug, label, shows]): Screen => ({
+    name: `analyze-${slug}`,
+    as: "member",
+    path: "/",
+    open: section("Analysis", label),
+    shows,
+  })),
+  {
+    name: "analyze-run-details",
+    as: "member",
+    path: "/",
+    open: overviewInspector("Run details"),
+    shows: (page) => page.getByRole("tabpanel", { name: "Run details" }),
+  },
   ...stageScreens(
     "Export",
     withResult("Export"),
     (page) => page.getByText("Mandatory checks passed"),
     "Export settings",
   ),
+  ...(
+    [
+      ["package", "Package", heading("Package contents")],
+      [
+        "par-sheet",
+        "PAR sheet",
+        (page: Page) => page.getByRole("region", { name: "PAR sheet preview" }),
+      ],
+      ["round-replay", "Round replay", heading("Event stream")],
+    ] as const
+  ).map(([slug, label, shows]): Screen => ({
+    name: `export-${slug}`,
+    as: "member",
+    path: "/",
+    open: section("Export", label),
+    shows,
+  })),
+  {
+    name: "optimize-candidate",
+    as: "member",
+    path: "/",
+    open: async (page) => {
+      await stage("Optimize")(page);
+      await page.locator('[data-tour="optimize-run"]').click();
+      const candidate = page.locator(".studio-fit-row-trigger").first();
+      await expect(candidate).toBeVisible({ timeout: 120_000 });
+      await candidate.click();
+    },
+    shows: (page) =>
+      page.locator('[data-tour="optimize-apply"]:visible').first(),
+  },
   {
     name: "playtest",
     as: "member",
@@ -205,6 +294,54 @@ export const screens: readonly Screen[] = [
     shows: (page) => button(page, "View studio-member"),
   },
   {
+    name: "account-detail",
+    as: "root",
+    path: "/",
+    open: async (page) => {
+      await accounts(page);
+      await button(page, "View studio-member").click();
+    },
+    shows: (page) => button(page, "Disable studio-member"),
+  },
+  {
+    name: "operations",
+    as: "root",
+    path: "/",
+    open: async (page) => {
+      await accounts(page);
+      await page.getByRole("tab", { name: "Operations", exact: true }).click();
+    },
+    shows: heading("Workers & Queue"),
+  },
+  {
+    name: "release-history",
+    as: "member",
+    path: "/",
+    open: async (page) => {
+      await expect(emptyHome(page)).toBeVisible();
+      await page
+        .getByRole("button", { name: /changelog/u })
+        .first()
+        .click();
+    },
+    shows: (page) =>
+      page
+        .getByRole("region", { name: "Release history" })
+        .getByRole("heading")
+        .first(),
+  },
+  {
+    name: "run-keeping",
+    as: "member",
+    path: "/",
+    open: async (page) => {
+      await withResult("Analyze")(page);
+      await saveDraft(page);
+      await openSavedHistory(page, "Runs");
+    },
+    shows: (page) => page.getByRole("button", { name: /^Keep\b/u }).first(),
+  },
+  {
     name: "confirm-dialog",
     as: "root",
     path: "/",
@@ -223,10 +360,29 @@ export const screens: readonly Screen[] = [
     shows: (page) => button(page, "Sign in"),
   },
   {
+    name: "sign-in-error",
+    as: "nobody",
+    path: "/sign-in",
+    open: async (page) => {
+      await page.getByLabel("Username").fill("studio-member");
+      await page.getByLabel("Password").fill("incorrect");
+      await button(page, "Sign in").click();
+    },
+    shows: (page) => page.getByText("The username or password is incorrect."),
+  },
+  {
     name: "verifier",
     as: "nobody",
     path: "/verify",
     shows: heading("Verify an Emotiona archive"),
+  },
+  {
+    name: "verifier-result",
+    as: "nobody",
+    path: "/verify",
+    open: (page) =>
+      page.getByRole("button", { name: /Composed Features/u }).click(),
+    shows: heading("Every offline check passed"),
   },
   {
     name: "openrouter-return",
