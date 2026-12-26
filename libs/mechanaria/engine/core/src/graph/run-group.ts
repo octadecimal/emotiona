@@ -37,7 +37,7 @@ export function runGroup({
   readonly group: Group;
   readonly offer: Offer;
   readonly children: Readonly<Record<string, Target>>;
-  /** Every module and group inside it, at any depth. */
+  /** Every module and group inside it, at any depth, a group before what is in it. */
   readonly everything: readonly Running[];
   /** The steps of what answers one of the group's own triggers. */
   readonly stepsFor: (trigger: string, data: Data) => Steps;
@@ -137,8 +137,9 @@ export function runGroup({
         );
       },
       snap() {
-        for (const begun of going) begun.snap();
-        runner.snap(everything);
+        runner.snap(everything, () => {
+          for (const begun of going) begun.snap();
+        });
       },
     },
     stop: () => stops.forEach((stop) => stop()),

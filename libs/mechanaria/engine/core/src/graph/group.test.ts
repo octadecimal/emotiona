@@ -128,6 +128,16 @@ describe("a group looks like a module from outside", () => {
     expect(stage.graph.model.reader.read("shown.left")).toBe("off");
   });
 
+  it("snaps each module once, also one that its own trigger had moved", async () => {
+    const stage = run({ children }, { groups });
+    const group = stage.child("pair");
+    void group.call("play", { to: 5 });
+    await stage.advance(5);
+    group.snap();
+    expect(stage.lamp("left").snaps()).toBe(1);
+    expect(stage.lamp("right").snaps()).toBe(1);
+  });
+
   it("cannot go on once a snap comes from inside its own trigger", async () => {
     const stage = run({ children }, { groups });
     const group = stage.child("pair");
@@ -388,6 +398,38 @@ describe("a run that calls into a group", () => {
     await stage.advance(20);
     // The first call ended at 10, and its own at 15.
     expect(stage.log.at(-1)).toBe('15 done "yes"');
+  });
+
+  it("keeps the call that it waits for when another branch wakes up while it begins", async () => {
+    const stage = answering({
+      drawn: [
+        together(
+          {
+            block: "sequence",
+            do: [
+              hear("pair", "tapped"),
+              { ...hear("pair", "played"), into: "given" },
+              set("done", "heard"),
+            ],
+          },
+          { block: "sequence", do: [play(), set("shown.right", "called")] },
+        ),
+      ],
+    });
+    // The first block of the group's trigger sets this.
+    const stop = stage.graph.model.reader.subscribe(["given"], () => {
+      stop();
+      stage.lamp("left").press();
+    });
+    const { done } = start(stage, "drawn");
+    await stage.advance(10);
+    await expect(done).resolves.toBe("finished");
+    // The one that woke up hears the event, as it would that of any other run.
+    expect(stage.log.slice(-3)).toEqual([
+      "10 given {}",
+      '10 done "heard"',
+      '10 shown.right "called"',
+    ]);
   });
 
   it("keeps a call going that another branch waits for, when the one that made it loses", async () => {

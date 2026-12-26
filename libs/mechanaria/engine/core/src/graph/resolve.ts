@@ -2,6 +2,7 @@ import type {
   Child,
   Fields,
   Group,
+  Link,
   ModuleContext,
   ModuleLibrary,
   Problem,
@@ -59,8 +60,9 @@ export interface ResolvedGraph {
   readonly warnings: readonly Problem[];
 }
 
-/** The rules in schemas/RULES.md that need a scene. */
-const inItsScene = 18;
+/** The rules in schemas/RULES.md that need every link followed. */
+const isRegistered = 13;
+const isThere = 18;
 const isSet = 30;
 
 type ElementTarget = Extract<ReferenceTarget, { element: string }>;
@@ -124,7 +126,13 @@ export function resolveGraph(
     if (group) return resolveGroup(group, overrides, place);
 
     const library = linkedLibrary(child, world);
-    if (!library || !("descriptor" in library)) return undefined;
+    if (!library || !("descriptor" in library)) {
+      // The check of the document sees its own links, and not those inside a library.
+      if (inside !== undefined) {
+        problems.push(notRegistered(child, at, `${inside}${name}`));
+      }
+      return undefined;
+    }
     const settings = Object.fromEntries([
       ...Object.entries(library.descriptor.settings).map(
         ([setting, { default: value }]) => [setting, value] as const,
@@ -151,9 +159,8 @@ export function resolveGraph(
       const target = own(set, name);
       if (target) {
         references[name] = target;
-        if ("element" in target && !find(target)) {
-          problems.push(notFound(target, `${at}${name}`));
-        }
+        const problem = notFound(target, `${at}${name}`);
+        if (problem) problems.push(problem);
         continue;
       }
       const part = "part" in reference ? reference.part : undefined;
@@ -183,18 +190,30 @@ export function resolveGraph(
     return tree && elementWith(target.element, tree.elements);
   };
 
-  const notFound = ({ scene, element }: ElementTarget, at: string): Problem =>
-    own(scenes, scene)
+  const notFound = (
+    target: ReferenceTarget,
+    at: string,
+  ): Problem | undefined => {
+    if ("sound" in target) {
+      const message = `The sound bank has no "${target.sound}".`;
+      return own(game.sounds, target.sound)
+        ? undefined
+        : { rule: isThere, at: `${at}/sound`, message };
+    }
+    if (find(target)) return undefined;
+    const { scene, element } = target;
+    return own(scenes, scene)
       ? {
-          rule: inItsScene,
+          rule: isThere,
           at: `${at}/element`,
           message: `The scene "${scene}" has no element "${element}".`,
         }
       : {
-          rule: inItsScene,
+          rule: isThere,
           at: `${at}/scene`,
           message: `Nobody gave the tree of the scene "${scene}".`,
         };
+  };
 
   const top = resolveGroup(
     game[side],
@@ -206,6 +225,19 @@ export function resolveGraph(
     fields: fieldsDeclaredIn(game[side], world),
     problems,
     warnings,
+  };
+}
+
+/** For a link inside a library. The document can only change its own link, at `at`. */
+function notRegistered(
+  { library, version }: Link,
+  at: string,
+  path: string,
+): Problem {
+  return {
+    rule: isRegistered,
+    at: `${at}/library`,
+    message: `Inside it, "${path}" needs ${library} ${version}, which the registry does not have.`,
   };
 }
 

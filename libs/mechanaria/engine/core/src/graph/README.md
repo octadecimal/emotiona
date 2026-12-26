@@ -8,7 +8,8 @@ These are the rules that the documents do not say. The tests beside this file co
 
 - A setting or a reference has the value of the outermost link that sets it, then that of the links inside, then the default.
 - A reference that is not set takes the nearest part of its name under the module's root. Rule 30 of [the rules](../../schemas/RULES.md) says when it stays unset. That is a warning, and the module skips that part.
-- An element that is set and is not in its scene is a problem, so the graph does not run. The scenes of a game are pinned, so waiting does not help, and a stage has nothing to give the module.
+- An element that is set and is not in its scene is a problem, so the graph does not run. The scenes of a game are pinned, so waiting does not help, and a stage has nothing to give the module. A sound that is set and is not in the sound bank is a problem too, also when a library group sets it.
+- A link inside a library group to a library that the registry does not have is a problem as well.
 - A problem or a warning says where the document can put it right. That is the outermost link, as in `frontend/children/winPresentation/references/counter.root`.
 
 ## Groups
@@ -16,7 +17,7 @@ These are the rules that the documents do not say. The tests beside this file co
 - A group's orchestrations reach its own children, what those expose, and the systems. Nothing else is in their scope.
 - A group has the interface of a module: it calls, tells events and snaps. A run goes past that interface to the child itself, as [the rules for running](../orchestration/README.md#groups) say.
 - A group's own trigger is finished when everything in the group that answers it is. The event that says so carries nothing.
-- A snap of the graph draws the systems first and then the modules, because a module draws itself through them. A sound that a finished run left playing ends there too.
+- A snap of the graph draws every system and every module once, so a sound that a finished run left playing ends there too. Nothing may depend on their order.
 - A snap of a group draws every module inside it, and cuts its triggers short. A module that a run still has a trigger going on is drawn when that trigger is done.
 - Two links to one library are two groups. They share only the model, and so any field that both show or set.
 
@@ -30,5 +31,6 @@ These are the rules that the documents do not say. The tests beside this file co
 
 ## Stopping
 
-- `stop` ends every run, snaps the systems and then the modules, and leaves no listener on a module, a system or the model.
+- `stop` ends every run, then snaps every system and every module once, and leaves no listener on a module, a system or the model.
+- As nothing may depend on the order of those snaps, a system's snap undoes only what its own triggers did, and not what a module drew through it.
 - A module cannot be told that it is stopped. What it asked of a system itself, such as a call on each frame, ends only with the system. So a graph has systems of its own, and the app lets go of both together.

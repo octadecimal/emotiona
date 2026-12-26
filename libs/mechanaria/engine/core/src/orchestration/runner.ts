@@ -32,10 +32,17 @@ export interface Runner {
    * first step, so that even that step can stop it.
    */
   startSteps(steps: Steps, before?: (run: Run) => void): Run;
-  /** Draws these from the model, each as soon as no run has a trigger going on it. */
-  snap(all: readonly Running[]): void;
-  /** Cancels every run, also those that a run started and left alone. Starts no more. */
-  stop(): void;
+  /**
+   * Draws these from the model, each as soon as no run has a trigger going on it. What
+   * `first` stops is drawn along with them, and not one more time. Name a group before
+   * what is inside it, because its own snap asks for that too.
+   */
+  snap(all: readonly Running[], first?: () => void): void;
+  /**
+   * Cancels every run, also those that a run started and left alone, and snaps these as
+   * `snap` does. Starts no more.
+   */
+  stop(all?: readonly Running[]): void;
 }
 
 /** A line of blocks that runs beside others. A run has one, and more inside `together`. */
@@ -131,16 +138,18 @@ export function createRunner({
   const runner: Runner = {
     start: (name, scope, given) =>
       runner.startSteps(stepsOf(name, scope, model, given)),
-    snap(all) {
+    snap(all, first) {
       for (const running of all) unsnapped.add(running);
-      snapUnused();
-    },
-    stop() {
-      stopped = true;
       stopping += 1;
-      for (const run of runs) run.cancel();
+      first?.();
       stopping -= 1;
       snapUnused();
+    },
+    stop(all = []) {
+      stopped = true;
+      runner.snap(all, () => {
+        for (const run of runs) run.cancel();
+      });
     },
     startSteps(steps, before) {
       if (stopped) throw new Error("Everything here has been stopped.");
@@ -202,9 +211,8 @@ export function createRunner({
             goOn();
             break;
           case "call": {
-            const made = call(branch, step);
-            if (step.wait) waitFor(made, branch, goOn);
-            else goOn();
+            call(branch, step, goOn);
+            if (!step.wait) goOn();
             break;
           }
           case "hear": {
@@ -261,9 +269,11 @@ export function createRunner({
           trigger,
           data,
           finishes,
+          wait,
           inside,
         }: Extract<Step, { do: "call" }>,
-      ): Call => {
+        goOn: GoOn,
+      ) => {
         const made: Call = {
           by,
           running,
@@ -275,32 +285,32 @@ export function createRunner({
           waiter: undefined,
         };
         calls.add(made);
-        const settleWith = (done: Promise<Data>) =>
-          done.then(
-            (carried) => {
-              made.settled = true;
-              if (made.waiter) made.waiter.goOn(carried);
-              else made.data = carried;
-              snapUnused();
-            },
-            (failure: unknown) => {
-              made.settled = true;
-              if (made.cancelled) return;
-              if (calls.has(made)) fail(failure);
-              else report(failure);
-            },
-          );
-        if (inside) {
-          inside.begin((begun) => {
-            made.begun = begun;
-            void settleWith(begun.done);
-          });
-        } else {
-          void settleWith(running.call(trigger, data));
-        }
+        // The trigger may wake up another branch, which must not take this call.
+        if (wait) waitFor(made, by, goOn);
+        const finished = inside
+          ? new Promise<Data>((resolve) => {
+              inside.begin((begun) => {
+                made.begun = begun;
+                resolve(begun.done);
+              });
+            })
+          : callNow(running, trigger, data);
+        finished.then(
+          (carried) => {
+            made.settled = true;
+            if (made.waiter) made.waiter.goOn(carried);
+            else made.data = carried;
+            snapUnused();
+          },
+          (failure: unknown) => {
+            made.settled = true;
+            if (made.cancelled) return;
+            if (calls.has(made)) fail(failure);
+            else report(failure);
+          },
+        );
         // The trigger may have caused the cancel, and gone on to move after the snap.
         if (made.cancelled) abandon([made]);
-        return made;
       };
 
       /** Waits for the end of this one call, whatever else ends with the same event. */
@@ -358,6 +368,15 @@ function end(branch: Branch): void {
 function isWithin(branch: Branch | undefined, outer: Branch): boolean {
   for (let at = branch; at; at = at.parent) if (at === outer) return true;
   return false;
+}
+
+/** Calls a trigger at once. If that throws, it is a call that failed like any other. */
+async function callNow(
+  running: Running,
+  trigger: string,
+  data: Data,
+): Promise<Data> {
+  return await running.call(trigger, data);
 }
 
 /** Whether this trigger still has an end that no block has waited for. */

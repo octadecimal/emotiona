@@ -289,6 +289,61 @@ it("says where the document can set a reference, however deep the module is", ()
   ]);
 });
 
+it("reports a library that a group of a library links to and that is not registered", () => {
+  const holds = (name: string, it: object) =>
+    library(name, { children: { deep: own({ children: { it } }) } });
+  const gone = holds("test-holds-gone-frontend", link("test-gone-frontend"));
+  const old = holds("test-holds-old-frontend", {
+    ...link("test-pair-frontend"),
+    version: "0.2.0",
+  });
+  const outer = library("test-outer-frontend", {
+    children: { gone: link("test-holds-gone-frontend") },
+  });
+  const { problems } = resolve(
+    {
+      children: {
+        outer: link("test-outer-frontend"),
+        mine: own({ children: { old: link("test-holds-old-frontend") } }),
+      },
+    },
+    [pair, gone, old, outer],
+  );
+  // The document can only change the link that leads there.
+  expect(places(problems)).toEqual([
+    "13 at frontend/children/outer/library",
+    "13 at frontend/children/mine/group/children/old/library",
+  ]);
+  expect(problems.map(({ message }) => message)).toEqual([
+    'Inside it, "gone.deep.it" needs test-gone-frontend 0.1.0, which the registry does not have.',
+    'Inside it, "deep.it" needs test-pair-frontend 0.2.0, which the registry does not have.',
+  ]);
+});
+
+it("reports a sound that a library group sets and the sound bank lacks", () => {
+  const rings = library("test-rings-frontend", {
+    children: {
+      it: link("test-lamp-frontend", {
+        references: { click: { sound: "gong" } },
+      }),
+    },
+  });
+  const problemsWith = (more: object) =>
+    resolve({ children: { rings: link("test-rings-frontend", more) } }, [rings])
+      .problems;
+  expect(problemsWith({})).toEqual([
+    {
+      rule: 18,
+      at: "frontend/children/rings/references/it.click/sound",
+      message: 'The sound bank has no "gong".',
+    },
+  ]);
+  // Only the sound that the module is given counts.
+  expect(
+    problemsWith({ references: { "it.click": { sound: "chime" } } }),
+  ).toEqual([]);
+});
+
 it("reports every problem of the document and of its references together", () => {
   const { problems } = resolve(
     {

@@ -222,7 +222,7 @@ function runGraph(
     return { target, scope, everything };
   };
 
-  const { target, scope } = runInside(top);
+  const { scope, everything } = runInside(top);
   const start = (phases: Phases) =>
     runner.startSteps(stepsOfAnswers(phases, model));
   for (const [running, answered] of eventsOutsideTheRound(owned)) {
@@ -235,11 +235,7 @@ function runGraph(
     listening.add(stop);
   }
 
-  const snap = () => {
-    // The systems first, because a module draws itself through them.
-    runner.snap(systems.map(({ running }) => running));
-    target.running.snap();
-  };
+  const drawn = [...systems.map(({ running }) => running), ...everything];
 
   return {
     model,
@@ -248,13 +244,12 @@ function runGraph(
     fieldsSetByRound: fieldsSetByRound(top),
     answersTo: (event, following = []) => answersTo(event, following, owned),
     start,
-    snap,
+    snap: () => runner.snap(drawn),
     stop() {
       if (stopped) return;
       stopped = true;
       for (const stop of listening) stop();
-      runner.stop();
-      snap();
+      runner.stop(drawn);
     },
   };
 }
