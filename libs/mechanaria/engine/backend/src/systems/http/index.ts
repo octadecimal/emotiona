@@ -4,7 +4,8 @@ import {
   type IncomingMessage,
   type ServerResponse,
 } from "node:http";
-import type { AddressInfo } from "node:net";
+import type { AddressInfo, Socket } from "node:net";
+import { setTimeout as wait } from "node:timers/promises";
 import type { Checked, Json } from "mechanaria-engine-core/contract";
 import type { PlayerRequest } from "mechanaria-engine-core/systems/backend/http";
 import {
@@ -18,21 +19,31 @@ import {
 
 /** A session start and a spin are a few hundred bytes. */
 const bodyLimit = 4096;
+/** How long an answer may take to leave, once every connection is to end. */
+const sendWaitMs = 500;
 
 export interface PlayerServerParts {
   readonly host: string;
   /** 0 takes any free one. */
   readonly port: number;
-  /** Answers with a message of the wire contract. A rejection means `unavailable`. */
-  readonly answer: (asked: PlayerRequest) => Promise<Json>;
+  /**
+   * Answers with a message of the wire contract. A rejection means `unavailable`. The
+   * signal says that the client went away before it had the answer.
+   */
+  readonly answer: (asked: PlayerRequest, gone: AbortSignal) => Promise<Json>;
   /** Hears why a request was answered with `unavailable`. */
   readonly report: (failure: unknown) => void;
 }
 
 export interface PlayerServer {
   readonly url: string;
-  /** Takes no new requests, and resolves once those that are running have an answer. */
+  /**
+   * Takes no new connections, and lets go of those without a request. Resolves once the
+   * others are done, which is up to their clients until `cutOff`.
+   */
   close(): Promise<void>;
+  /** Lets go of every connection. An answer that is there already is still sent. */
+  cutOff(): Promise<void>;
 }
 
 /** Why a request has another answer than the one it asked for. */
@@ -111,7 +122,7 @@ export async function servePlayers({
   answer,
   report,
 }: PlayerServerParts): Promise<PlayerServer> {
-  const handle = async (request: IncomingMessage) => {
+  const handle = async (request: IncomingMessage, gone: AbortSignal) => {
     const path = paths[(request.url ?? "").split("?", 1)[0] ?? ""];
     if (!path) throw badRequest(404, "There is nothing at this path.");
     if (request.method !== "POST") {
@@ -123,7 +134,7 @@ export async function servePlayers({
     }
     const asked = path.read(await readJson(request));
 
-    const body = await answer(asked);
+    const body = await answer(asked, gone);
     const refused = checkWireError(body);
     if (refused.ok) return { status: statusOf[refused.value.error], body };
     const checked = path.check(body);
@@ -135,6 +146,10 @@ export async function servePlayers({
   };
 
   let closing = false;
+  /** The connections that have asked for nothing yet. Node does not count them as idle. */
+  const silent = new Set<Socket>();
+  /** Requests whose message has arrived, until their answers are on their way. */
+  const answering = new Set<Promise<unknown>>();
   const send = (
     response: ServerResponse,
     status: number,
@@ -155,7 +170,20 @@ export async function servePlayers({
   const server = createServer(
     { requestTimeout: 10_000, headersTimeout: 10_000 },
     (request, response) => {
-      handle(request).then(
+      silent.delete(request.socket);
+      const gone = new AbortController();
+      const sent = new Promise<void>((resolve) => {
+        response.once("finish", resolve);
+        response.once("close", () => {
+          if (!response.writableFinished) gone.abort();
+          resolve();
+        });
+      });
+      request.once("end", () => {
+        answering.add(sent);
+        void sent.then(() => answering.delete(sent));
+      });
+      handle(request, gone.signal).then(
         ({ status, body }) => send(response, status, body),
         (failure: unknown) => {
           if (!(failure instanceof Refusal)) report(failure);
@@ -168,6 +196,10 @@ export async function servePlayers({
       );
     },
   );
+  server.on("connection", (socket) => {
+    silent.add(socket);
+    socket.once("close", () => silent.delete(socket));
+  });
   server.listen(port, host);
   await once(server, "listening");
   const { address, family, port: taken } = server.address() as AddressInfo;
@@ -176,8 +208,14 @@ export async function servePlayers({
     close: () =>
       new Promise((resolve, reject) => {
         closing = true;
+        for (const socket of silent)
+          if (socket.bytesRead === 0) socket.destroy();
         server.close((error) => (error ? reject(error) : resolve()));
       }),
+    async cutOff() {
+      await Promise.race([Promise.all(answering), wait(sendWaitMs)]);
+      server.closeAllConnections();
+    },
   };
 }
 
