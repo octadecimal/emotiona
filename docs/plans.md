@@ -1,6 +1,6 @@
 # Planning index
 
-Read the plan for the work and its explicit dependencies. Follow the repository's [contributor instructions](../AGENTS.md) for plan validation and approvals.
+Read the plan for the work and its explicit dependencies. Follow the repository's [contributor instructions](../AGENTS.md) for plan validation and approvals. A new plan's name starts with its product, as in `emotiona-ai-chat`.
 
 | Plan | Read when |
 | --- | --- |
