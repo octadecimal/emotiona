@@ -97,6 +97,7 @@ export async function openStandIn({
 function recordingPreview(): RecordingPreview {
   const state = createStore<PreviewState>({
     picture: "current",
+    round: standInRound.id,
     lifecycle: "idle",
     playing: false,
     step: 0,
@@ -174,14 +175,15 @@ function recordingSounds(): RecordingSounds {
     read: state.read,
     subscribe: state.subscribe,
     calls,
-    seconds: () => 1,
+    seconds: (sound) =>
+      Object.hasOwn(standInGame.sounds, sound) ? 1 : undefined,
     play: (sound) => {
       calls.push({ asked: "play", sound });
-      state.set({ playing: sound });
+      if (state.read().playing !== sound) state.set({ playing: sound });
     },
     stop: () => {
       calls.push({ asked: "stop" });
-      state.set({});
+      if (state.read().playing !== undefined) state.set({});
     },
   };
 }

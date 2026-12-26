@@ -1,6 +1,7 @@
 // What a document means: the module tree, the model fields and what is wrong.
 import type {
   Child,
+  Link,
   ModuleDescriptor,
   ReferenceTarget,
   Setting,
@@ -8,6 +9,7 @@ import type {
 import { published } from "mechanaria-engine-core/contract";
 import {
   faceOfGroup,
+  groupOf,
   linkedLibrary,
   own,
   settingBehind,
@@ -22,6 +24,7 @@ import {
   type ResolvedModule,
 } from "mechanaria-engine-core/graph";
 import type { MathFacts } from "mechanaria-engine-core/math";
+import type { Address } from "../commands/index.ts";
 import type {
   ModuleNode,
   Reading,
@@ -79,6 +82,18 @@ export function read({ game, world, math, scenes }: ReadParts): Reading {
 
 /** The game with its links setting nothing. What libraries set inside stays. */
 function withoutSettings(game: Game): Game {
+  return withLinks(game, (link) => ({ ...link, settings: {} }));
+}
+
+function withoutOverrides(game: Game): Game {
+  return withLinks(game, (link) => ({
+    ...link,
+    settings: {},
+    references: {},
+  }));
+}
+
+function withLinks(game: Game, change: (link: Link) => Link): Game {
   const strip = (group: Game["frontend"]): Game["frontend"] => ({
     ...group,
     children: Object.fromEntries(
@@ -86,7 +101,7 @@ function withoutSettings(game: Game): Game {
         name,
         "group" in child
           ? { ...child, group: strip(child.group) }
-          : { ...child, settings: {} },
+          : change(child),
       ]),
     ),
   });
@@ -127,14 +142,8 @@ function headingOf(name: string, child: Child, world: World): Heading {
   };
 }
 
-/** The values that the game itself writes for the link of a child. */
-interface Written {
-  readonly settings: Readonly<Record<string, unknown>>;
-  readonly references: Readonly<Record<string, ReferenceTarget>>;
-}
-
 /** The link of the game at a place, as in `frontend/children/hud`. */
-function writtenAt(game: Game, at: string): Written | undefined {
+function writtenAt(game: Game, at: string): Link | undefined {
   // Every third step is a name: `frontend/children/<name>/group/children/<name>`.
   const names = at.split("/").filter((_, index) => index % 3 === 2);
   const last = names.pop() ?? "";
@@ -165,7 +174,7 @@ function nodeOf(
       ...node,
       face: { ...descriptor, children: {} },
       drawnByCode: descriptor.drawnByCode,
-      settings: moduleSettings(views, descriptor, game),
+      settings: moduleSettings(views, descriptor, game, world),
       references: moduleReferences(views, descriptor, game),
       orchestrations: [],
       children: [],
@@ -207,6 +216,36 @@ function nodeOf(
   };
 }
 
+/**
+ * What the game writes on a link, by the setting each name stands for. A link to a group
+ * may only use the names that the group exposes.
+ */
+function writtenSettings(
+  game: Game,
+  world: World,
+  at: string,
+): ReadonlyMap<string, string> {
+  const link = writtenAt(game, at);
+  if (!link) return new Map();
+  const group = groupOf(link, world);
+  const face = group && faceOfGroup(group, world);
+  return new Map(
+    Object.keys(link.settings)
+      .filter((name) => !face || own(face.settings, name))
+      .map((name) => [settingBehind(group, name, world), name]),
+  );
+}
+
+/** The name by which the game overrides a setting of what is at a place. */
+function overrideOf(
+  game: Game,
+  world: World,
+  { at, inside = "" }: Resolved["place"],
+  setting: string,
+): string | undefined {
+  return writtenSettings(game, world, at).get(`${inside}${setting}`);
+}
+
 /** A setting's row. It can be set where the game has the link itself. */
 function settingRow(
   name: string,
@@ -214,16 +253,15 @@ function settingRow(
   value: Value,
   standard: Value,
   place: Resolved["place"],
-  written: string | undefined,
+  written: { readonly changed: boolean; readonly by: string },
 ): SettingRow {
-  const settable = place.inside === "";
   return {
     name,
     setting,
     value,
     standard,
-    changed: settable ? written !== undefined : value !== standard,
-    ...(settable && { at: { link: place.at, name: written ?? name } }),
+    changed: written.changed,
+    ...(place.inside === "" && { at: { link: place.at, name: written.by } }),
   };
 }
 
@@ -231,39 +269,35 @@ function moduleSettings(
   { is, standard }: Views,
   descriptor: ModuleDescriptor,
   game: Game,
+  world: World,
 ): SettingRow[] {
   if (!("library" in is)) return [];
-  const written = writtenAt(game, is.place.at);
   return Object.entries(descriptor.settings).flatMap(([name, setting]) => {
     const value = own(is.settings, name);
     const usual =
       standard && "library" in standard
         ? own(standard.settings, name)
         : undefined;
+    const by = overrideOf(game, world, is.place, name);
     return value === undefined || usual === undefined
       ? []
       : [
-          settingRow(
-            name,
-            setting,
-            value,
-            usual,
-            is.place,
-            own(written?.settings, name) === undefined ? undefined : name,
-          ),
+          settingRow(name, setting, value, usual, is.place, {
+            changed: by !== undefined,
+            by: by ?? name,
+          }),
         ];
   });
 }
 
-/** The value of a setting that a group exposes, from the module that has it. */
-function behind(
+/** The module that has a setting which a group exposes. */
+function moduleBehind(
   from: Resolved | undefined,
   path: readonly string[],
-): Value | undefined {
+): ResolvedModule | undefined {
+  if (!from || "library" in from) return from;
   const [first = "", ...rest] = path;
-  if (!from) return undefined;
-  if ("library" in from) return own(from.settings, first);
-  return behind(own(from.children, first), rest);
+  return moduleBehind(own(from.children, first), rest);
 }
 
 function groupSettings(
@@ -273,19 +307,23 @@ function groupSettings(
   game: Game,
   world: World,
 ): SettingRow[] {
-  const written = Object.keys(writtenAt(game, place.at)?.settings ?? {});
+  const link = writtenAt(game, place.at);
   return Object.entries(face.settings).flatMap(([name, setting]) => {
     const real = settingBehind(group, name, world);
     const path = real.split(".");
-    const value = behind(is, path);
-    const usual = behind(standard, path);
+    const leaf = path.at(-1) ?? "";
+    const module = moduleBehind(is, path);
+    const value = module && own(module.settings, leaf);
+    const unset = moduleBehind(standard, path);
+    const usual = unset && own(unset.settings, leaf);
+    if (!module || value === undefined || usual === undefined) return [];
     // A link may write the setting by another of its names.
-    const key = written.find(
-      (other) => settingBehind(group, other, world) === real,
-    );
-    return value === undefined || usual === undefined
-      ? []
-      : [settingRow(name, setting, value, usual, place, key)];
+    const by =
+      own(link?.settings, name) === undefined
+        ? (overrideOf(game, world, place, real) ?? name)
+        : name;
+    const changed = overrideOf(game, world, module.place, leaf) !== undefined;
+    return [settingRow(name, setting, value, usual, place, { changed, by })];
   });
 }
 
@@ -327,18 +365,38 @@ export function nodeAt(top: ModuleNode, path: string): ModuleNode | undefined {
   return undefined;
 }
 
-/** What the game could set a setting back to, at a link it has. */
-export function standardAt(
+/** What the library itself points a reference at, whatever the game writes. */
+export function libraryTarget(
+  game: Game,
+  world: World,
+  { link, name }: Address,
+): ReferenceTarget | undefined {
+  // Without scenes, no part is found by its name.
+  const { top } = resolveGraph(withoutOverrides(game), "frontend", world, {});
+  const find = (node: Resolved): ReferenceTarget | undefined => {
+    if (!("library" in node)) {
+      return Object.values(node.children).map(find).find(Boolean);
+    }
+    const { at, inside = "" } = node.place;
+    return at === link && name.startsWith(inside)
+      ? own(node.references, name.slice(inside.length))
+      : undefined;
+  };
+  return find(top);
+}
+
+/** The row of a setting that the game can set at this address. */
+export function settingAt(
   top: ModuleNode,
-  { link, name }: { readonly link: string; readonly name: string },
-): Value | undefined {
+  { link, name }: Address,
+): SettingRow | undefined {
   const row = top.settings.find(
     (one) => one.at?.link === link && one.name === name,
   );
-  if (row) return row.standard;
+  if (row) return row;
   for (const child of top.children) {
-    const found = standardAt(child, { link, name });
-    if (found !== undefined) return found;
+    const found = settingAt(child, { link, name });
+    if (found) return found;
   }
   return undefined;
 }

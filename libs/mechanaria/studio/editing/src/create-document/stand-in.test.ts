@@ -42,4 +42,33 @@ describe("the stand-in studio", () => {
     expect(storage.saves).toHaveLength(1);
     expect(seen).toEqual([["press", { scene: "main", element: "lamp" }]]);
   });
+
+  it("names the round that its preview shows", async () => {
+    const { studio } = await openStandIn();
+
+    expect(studio.preview.read().round).toBe(standInRound.id);
+  });
+
+  it("tells nobody when its sounds stay as they were", async () => {
+    const { studio } = await openStandIn();
+    let told = 0;
+    studio.sounds.subscribe(() => (told += 1));
+    const silent = studio.sounds.read();
+
+    studio.sounds.stop();
+    expect(studio.sounds.read()).toBe(silent);
+    studio.sounds.play("ping");
+    const playing = studio.sounds.read();
+    studio.sounds.play("ping");
+
+    expect(studio.sounds.read()).toBe(playing);
+    expect(told).toBe(1);
+  });
+
+  it("has no length for a sound that it does not know", async () => {
+    const { studio } = await openStandIn();
+
+    expect(studio.sounds.seconds("ping")).toBe(1);
+    expect(studio.sounds.seconds("boom")).toBeUndefined();
+  });
 });

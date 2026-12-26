@@ -105,6 +105,7 @@ describe("the saved state", () => {
 
   it("says why when the storage cannot be reached", async () => {
     const standIn = await open();
+    standIn.studio.document.run(setting(meter, "time", 100));
     standIn.storage.save = () => Promise.reject(new Error("No server."));
 
     await standIn.studio.document.save();
@@ -113,6 +114,15 @@ describe("the saved state", () => {
       file: "failed",
       message: "No server.",
     });
+  });
+
+  it("says saved when a save fails with nothing to save", async () => {
+    const standIn = await open();
+    standIn.storage.save = () => Promise.reject(new Error("No server."));
+
+    await standIn.studio.document.save();
+
+    expect(state(standIn)).toBe("saved");
   });
 
   it("forgets a failed save once nothing is left to save", async () => {

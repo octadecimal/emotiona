@@ -87,4 +87,60 @@ describe("the selection", () => {
 
     expect(studio.selection.read()).toEqual({ selected: { kind: "game" } });
   });
+
+  it("does not mind the order of a target's keys", async () => {
+    const { studio } = await openStandIn();
+    studio.selection.select({ kind: "element", scene: "main", element: "a" });
+    const first = studio.selection.read();
+
+    studio.selection.select({ element: "a", scene: "main", kind: "element" });
+
+    expect(studio.selection.read()).toBe(first);
+  });
+
+  it("keeps what a listener of the document selects while a pick is answered", async () => {
+    const { studio } = await openStandIn();
+    studio.selection.startPick(pick);
+    studio.document.subscribe(() => {
+      studio.selection.select(lamp);
+    });
+
+    studio.selection.select({
+      kind: "element",
+      scene: "main",
+      element: "spare",
+    });
+
+    expect(studio.selection.read()).toEqual({ selected: lamp });
+  });
+
+  it("keeps a pick that a listener of the document starts", async () => {
+    const { studio } = await openStandIn();
+    const next = { ...pick, title: "Next" };
+    studio.selection.startPick(pick);
+    studio.document.subscribe(() => {
+      studio.selection.startPick(next);
+    });
+
+    studio.selection.select({
+      kind: "element",
+      scene: "main",
+      element: "spare",
+    });
+
+    expect(studio.selection.read().pick).toEqual(next);
+  });
+
+  it("selects a target that no view can show, and leaves what is opened", async () => {
+    const { studio } = await openStandIn({
+      canOpen: ({ kind }) => kind === "module",
+    });
+    studio.selection.open(lamp);
+    const { opened } = studio.selection.read();
+
+    studio.selection.open({ kind: "math" });
+
+    expect(studio.selection.read().selected).toEqual({ kind: "math" });
+    expect(studio.selection.read().opened).toBe(opened);
+  });
 });

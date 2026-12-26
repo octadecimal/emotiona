@@ -2,6 +2,7 @@ import {
   mustPass,
   type Json,
   type Problem,
+  type ReferenceTarget,
 } from "mechanaria-engine-core/contract";
 import {
   checkGame,
@@ -17,7 +18,7 @@ import type {
   StudioDocument,
 } from "../document/index.ts";
 import { newProblems } from "../new-problems/index.ts";
-import { read, standardAt } from "../reading/index.ts";
+import { libraryTarget, read, settingAt } from "../reading/index.ts";
 import type { Saved, Storage } from "../storage/index.ts";
 import { createStore } from "../store/index.ts";
 import type { Studio } from "../studio/index.ts";
@@ -96,9 +97,8 @@ export function createDocument({
     publish();
   });
 
-  /** Takes an edit. A save that failed no longer matters when nothing is left to save. */
-  const become = (next: Current) => {
-    current = next;
+  /** A save that failed no longer matters when nothing is left to save. */
+  const forgetFailedSave = () => {
     if (
       failure?.of === "save" &&
       failure.file === "failed" &&
@@ -106,6 +106,11 @@ export function createDocument({
     ) {
       failure = undefined;
     }
+  };
+
+  const become = (next: Current) => {
+    current = next;
+    forgetFailedSave();
   };
 
   /** Makes changes that were made before in the other direction. */
@@ -125,6 +130,30 @@ export function createDocument({
     return opposites;
   };
 
+  /** The command for what differs from what the game would have without it. */
+  const kept = (command: Command): Command => {
+    switch (command.command) {
+      case "set-setting":
+      case "clear-setting": {
+        // The link may write the setting by another of its names.
+        const row = settingAt(current.reading.top, command.at);
+        const at = row?.at ?? command.at;
+        return command.command === "set-setting" &&
+          command.value !== row?.standard
+          ? { ...command, at }
+          : { command: "clear-setting", at };
+      }
+      case "set-reference": {
+        const usual = libraryTarget(current.game, world, command.at);
+        return usual && isSameTarget(command.target, usual)
+          ? { command: "clear-reference", at: command.at }
+          : command;
+      }
+      case "clear-reference":
+        return command;
+    }
+  };
+
   const run = (command: Command, of?: string): readonly Problem[] => {
     const valid = commandSchema.safeParse(command);
     if (!valid.success) {
@@ -134,12 +163,7 @@ export function createDocument({
         message,
       }));
     }
-    // A value at its standard is no override.
-    const change =
-      command.command === "set-setting" &&
-      command.value === standardAt(current.reading.top, command.at)
-        ? changeOf({ command: "clear-setting", at: command.at })
-        : changeOf(command);
+    const change = changeOf(kept(command));
     const applied = apply(current.json, change);
     if (applied === "unchanged") return [];
     if (applied === "no-link") {
@@ -204,11 +228,13 @@ export function createDocument({
             const { why, message } = result;
             const file = why === "refused" ? "failed" : why;
             failure = { file, message, of: "save" };
+            forgetFailedSave();
           }
         },
         (error: unknown) => () => {
           saving = false;
           failure = { file: "failed", message: said(error), of: "save" };
+          forgetFailedSave();
         },
       ),
     );
@@ -267,6 +293,18 @@ export function createDocument({
       return start(true, before.then(load));
     },
   };
+}
+
+/** A pick has no note to give, so without one it is the same target as with one. */
+function isSameTarget(asked: ReferenceTarget, usual: ReferenceTarget): boolean {
+  const note = asked.note === undefined || asked.note === usual.note;
+  const target =
+    "sound" in asked
+      ? "sound" in usual && asked.sound === usual.sound
+      : "element" in usual &&
+        asked.scene === usual.scene &&
+        asked.element === usual.element;
+  return note && target;
 }
 
 function said(error: unknown): string {

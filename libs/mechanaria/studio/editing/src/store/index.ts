@@ -26,7 +26,10 @@ export function createStore<Value>(initial: Value): Store<Value> {
     set(next) {
       if (Object.is(next, value)) return;
       value = next;
-      for (const listener of [...listeners]) listener();
+      // The ones there now, without those that one of them removes on the way.
+      for (const listener of [...listeners]) {
+        if (listeners.has(listener)) listener();
+      }
     },
   };
 }
