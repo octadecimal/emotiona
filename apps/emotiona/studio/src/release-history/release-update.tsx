@@ -1,3 +1,4 @@
+import { Button } from "@slotbench/ui/button";
 import * as AlertDialog from "@radix-ui/react-alert-dialog";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { checkActivatedRelease, sameUpdate } from "./activated-release";
@@ -223,13 +224,13 @@ function ReleaseUpdateController({
         {!offer && stale && (
           <div className="release-update-notice">
             <p>{staleMessage}</p>
-            <button
-              className="button button-quiet"
+            <Button
+              className="button-quiet"
               type="button"
               onClick={() => check.current()}
             >
               Check for update
-            </button>
+            </Button>
           </div>
         )}
       </div>
@@ -269,9 +270,9 @@ function ReleaseUpdateController({
           </div>
           <ReleaseList entries={offer.entries} />
           <div className="release-update-actions">
-            <button
+            <Button
               ref={refreshButton}
-              className="button button-primary"
+              variant="primary"
               type="button"
               aria-disabled={checking}
               onClick={() => {
@@ -279,7 +280,7 @@ function ReleaseUpdateController({
               }}
             >
               Refresh Emotiona
-            </button>
+            </Button>
           </div>
         </AlertDialog.Content>
       </AlertDialog.Portal>
