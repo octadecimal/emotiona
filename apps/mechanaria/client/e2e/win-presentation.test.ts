@@ -19,6 +19,7 @@ const open = async (page: Page, settings: Record<string, number> = {}) => {
     `/workbench.html?only=${library}&${library}=${JSON.stringify(choices)}`,
   );
   const card = page.getByRole("article", { name: "Win presentation" });
+  await expect(card).toBeVisible();
   await expect(card.getByRole("alert")).toHaveCount(0);
   const round = card.getByRole("form", { name: "Send a round" });
   return {
