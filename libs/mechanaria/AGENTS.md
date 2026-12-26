@@ -17,6 +17,8 @@ Mechanaria is the slot game engine. Its design is in the [engine plan](../../doc
 - A side is `frontend` or `backend`, and neither imports the other. Two halves of one feature are two libraries that meet only in wire messages.
 - Only `engine/frontend` imports `pixi.js`. No frontend file imports `@emotiona/consumer`, except a test.
 - The core uses no browser and no Node API. Its tests may use Node.
+- A test ends in `.test.ts`, and its helpers in `.test-support.ts`. No other file imports either.
+- `import()` takes a plain string, so that lint can check it.
 - A folder's path gives the library's name and tags. [libraries.ts](tools/src/libraries.ts) is the one table of names, tags and imports.
 
 ## Making a library
@@ -50,6 +52,7 @@ A system has a folder in `engine/core/src/systems` with its contract and its sta
 - What crosses between the apps is plain JSON with a schema (25h).
 - Show nothing with a meaning in the game that the math did not record (25i).
 - Wallet calls carry ids that are safe to repeat. Records are only added (25j).
+- Trying again belongs in the module that calls out. Its trigger finishes when there is an answer, so an orchestration needs no loop for it.
 - A module waits with the clock system, never with a timer of the platform, so that tests control time.
 - A module names elements and sounds by its references, never a file or another module's element. A reference that is not set is skipped.
 - A look that code draws is listed in `drawnByCode`.

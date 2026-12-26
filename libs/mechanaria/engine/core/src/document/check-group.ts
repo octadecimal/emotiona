@@ -1,5 +1,5 @@
 import {
-  fitsType,
+  fieldProblems,
   misfit,
   published,
   type Child,
@@ -27,6 +27,7 @@ import {
   type World,
 } from "./face.ts";
 import type { Game } from "./game.ts";
+import { missingProblems } from "./missing.ts";
 
 type Orchestrations = Readonly<Record<string, Orchestration>>;
 
@@ -66,7 +67,8 @@ export function libraryGroupProblems(
   group: LibraryGroup,
   world: World,
 ): Problem[] {
-  return groupProblems(group, "", world);
+  const circles = circularLinks(group, "", world, [keyOf(group)]);
+  return circles.length > 0 ? circles : groupProblems(group, "", world);
 }
 
 /** Checks a group and every group of its own inside it. */
@@ -76,11 +78,43 @@ export function groupProblems(
   world: World,
   game?: Game,
 ): Problem[] {
+  // Everything below follows links to their end, so a circle has to be found first.
+  const circles = circularLinks(group, at, world, []);
+  if (circles.length > 0) return circles;
   const { fields, problems } = joinFields(
     fieldsInside(group, at, world),
     world,
+    game,
   );
   return [...problems, ...problemsInside(group, at, world, fields, game)];
+}
+
+function keyOf({ name, version }: { name: string; version: string }): string {
+  return `${name}@${version}`;
+}
+
+/** The links that lead back to a library group that holds them. */
+function circularLinks(
+  { children }: Group,
+  at: string,
+  world: World,
+  above: readonly string[],
+): Problem[] {
+  return Object.entries(children).flatMap(([name, child]) => {
+    const where = join(at, `children/${name}`);
+    if ("group" in child) {
+      return circularLinks(child.group, `${where}/group`, world, above);
+    }
+    const key = keyOf({ name: child.library, version: child.version });
+    const library = linkedLibrary(child, world);
+    const circular =
+      above.includes(key) ||
+      (library !== undefined &&
+        "group" in library &&
+        circularLinks(library.group, where, world, [...above, key]).length > 0);
+    const message = `${child.library} is inside itself.`;
+    return circular ? [{ rule: 12, at: `${where}/library`, message }] : [];
+  });
 }
 
 function problemsInside(
@@ -232,7 +266,56 @@ function linkProblems(
         : `${name} has no reference "${key}".`,
     });
   }
-  return [...problems, ...replacementProblems(link, at, world, fields, game)];
+  return [
+    ...problems,
+    ...replacementProblems(link, at, world, fields, game),
+    ...(game ? missingInLibrary(link, at, world, fields, game) : []),
+  ];
+}
+
+/**
+ * The scenes and sounds that a library group names itself, and the game lacks. The
+ * rest of a library is checked where it is made, without a game.
+ */
+function missingInLibrary(
+  link: Link,
+  at: string,
+  world: World,
+  fields: Fields,
+  game: Game,
+): Problem[] {
+  const library = linkedLibrary(link, world);
+  if (!library || !("group" in library)) return [];
+  const kept = Object.entries(library.group.orchestrations).filter(
+    ([name]) => !own(link.orchestrations, name),
+  );
+  const group = { ...library.group, orchestrations: Object.fromEntries(kept) };
+  return [
+    ...targetProblems(game, group, at),
+    ...problemsInside(group, at, world, fields, game).filter(
+      ({ rule }) => rule === 18,
+    ),
+  ];
+}
+
+/** Checks the scenes and sounds that references point at. */
+export function targetProblems(
+  game: Game,
+  group: Group,
+  at: string,
+): Problem[] {
+  return Object.entries(group.children).flatMap(([name, child]) => {
+    const where = `${at}/children/${name}`;
+    if ("group" in child) {
+      return targetProblems(game, child.group, `${where}/group`);
+    }
+    return Object.entries(child.references).flatMap(([reference, target]) => {
+      const path = `${where}/references/${reference}`;
+      return "sound" in target
+        ? missingProblems(game, "sound", target.sound, `${path}/sound`)
+        : missingProblems(game, "scene", target.scene, `${path}/scene`);
+    });
+  });
 }
 
 /** Checks the orchestrations that a link puts in place of the library's own. */
@@ -355,6 +438,7 @@ function fieldsOfChild(child: Child, at: string, world: World): Declarations {
 function joinFields(
   declarations: Declarations,
   { engineFields }: World,
+  game?: Game,
 ): { fields: Fields; problems: Problem[] } {
   const fields: Fields = {};
   const problems: Problem[] = [];
@@ -362,9 +446,10 @@ function joinFields(
     for (const [name, field] of Object.entries(declared)) {
       const where = join(at, `fields/${name}`);
       const first = own(fields, name) ?? field;
-      if (!fitsType(field.type, field.start)) {
-        const message = `This is not of the type ${field.type}.`;
-        problems.push({ rule: 2, at: `${where}/start`, message });
+      problems.push(...fieldProblems(name, field, where));
+      if (game) {
+        const start = `${where}/start`;
+        problems.push(...missingProblems(game, field.type, field.start, start));
       }
       if (own(engineFields, name)) {
         const message = `The engine already declares "${name}".`;

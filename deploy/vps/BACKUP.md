@@ -45,6 +45,19 @@ None of them belong in Git, GitHub, pull requests or logs.
   It has Object Read & Write on `emotiona-backups` only.
   It cannot list buckets, reach another bucket, or change bucket settings.
 
+## What is not backed up
+
+`/etc/emotiona/secrets.env` and `/etc/emotiona-dev/secrets.env` are left out on purpose.
+Each holds the secret that encrypts members' OpenRouter keys in that instance's database (see [Secrets file](README.md#secrets-file)).
+The backups hold only the encrypted keys, so a leaked backup reveals none of them.
+
+If the secret is lost, the stored keys can't be read and count as not connected. Each member connects OpenRouter again, and nothing else is lost.
+That costs less than guarding a second copy.
+
+- **A restore on the same server** keeps the secret, so keys in the restored database still work.
+- **A fresh server** gets a new secret from `install.sh`, so members connect again after a restore.
+- **Keys a member disconnected** stay encrypted in older backups until those expire, after up to 30 days.
+
 ## Settings and what they guarantee
 
 | Setting                    | Value        | Effect                                                                                       |
@@ -236,6 +249,7 @@ Otherwise the API creates an empty database, `litestream.path` starts replicatin
 2. Join the tailnet as `emotiona` with `sudo tailscale up --hostname=emotiona`, then allow SSH only there: `sudo ufw allow in on tailscale0 to any port 22 proto tcp`, `sudo ufw delete allow OpenSSH`, `sudo ufw enable`.
 3. Run `install.sh` as the [VPS deploy README](README.md#install) describes.
    It creates the `emotiona` user and the data directory, and enables `emotiona.service` without starting it.
+   It also creates a new [secrets file](README.md#secrets-file), so members connect OpenRouter again after the restore.
 4. Run `install-backup.sh` as in [Install](#install).
    You can reuse the token if its values are at hand; otherwise make a new one and delete the old.
    With no database yet, it ends with `litestream.service: waiting for …`.

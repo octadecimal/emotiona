@@ -26,6 +26,8 @@ interface Import {
 const limit = (tag: string) => `A project tagged with "${tag}" can`;
 const pixi = "Only the engine frontend library may import pixi.js";
 const reader = "The package reader must not reach players";
+const testFile = "Only a test may import a test or a test-support file";
+const plainString = "Give import() a plain string";
 
 const uses = (name: string) => `import { part } from "${name}"; part();`;
 
@@ -90,6 +92,16 @@ const allowed: Record<string, Import> = {
     from: reels,
     file: "reader.test.ts",
     code: uses("@emotiona/consumer"),
+  },
+  "a test imports a test-support file": {
+    from: reels,
+    file: "support.test.ts",
+    code: uses("./part.test-support.ts"),
+  },
+  "a test-support file imports another": {
+    from: reels,
+    file: "more.test-support.ts",
+    code: uses("./part.test-support.ts"),
   },
 };
 
@@ -226,9 +238,72 @@ const forbidden: Record<string, Import & { readonly why: string }> = {
     code: 'export type Archive = import("@emotiona/consumer").Archive;',
     why: reader,
   },
+  "a frontend test-support file imports the package reader": {
+    from: reels,
+    file: "reader.test-support.ts",
+    code: uses("@emotiona/consumer"),
+    why: reader,
+  },
+  "a shipped file imports a test": {
+    from: reels,
+    code: uses("./part.test.ts"),
+    why: testFile,
+  },
+  "a shipped file passes on a test-support file": {
+    from: wallet,
+    code: 'export * from "./part.test-support.ts";',
+    why: testFile,
+  },
+  "a shipped file loads a test-support file by its JavaScript name": {
+    from: core,
+    code: 'export const later = () => import("./part.test-support.js");',
+    why: testFile,
+  },
+  "a module loads pixi.js by a template string": {
+    from: reels,
+    code: "export const later = () => import(`pixi.js`);",
+    why: plainString,
+  },
+  "a module loads what a variable names": {
+    from: wallet,
+    code: "export const later = (name: string) => import(name);",
+    why: plainString,
+  },
+  "a test loads another module by a template string": {
+    from: reels,
+    file: "later.test.ts",
+    code: "export const later = () => import(`mechanaria-symbols-frontend`);",
+    why: plainString,
+  },
+  "a module requires pixi.js": {
+    from: reels,
+    code: 'export const part: unknown = require("pixi.js");',
+    why: "`require()` style import is forbidden",
+  },
+  ...Object.fromEntries(
+    ["mts", "cts", "tsx", "js", "mjs", "cjs", "jsx"].flatMap((file) => [
+      [
+        `a module imports pixi.js in a .${file} file`,
+        { from: reels, file, code: uses("pixi.js"), why: pixi },
+      ],
+      [
+        `a module imports another module in a .${file} file`,
+        {
+          from: reels,
+          file,
+          code: uses("mechanaria-symbols-frontend"),
+          why: limit("type:module"),
+        },
+      ],
+    ]),
+  ),
 };
 
-const boundaryRules = ["@nx/enforce-module-boundaries", "no-restricted-syntax"];
+const boundaryRules = [
+  "@nx/enforce-module-boundaries",
+  "no-restricted-syntax",
+  "@typescript-eslint/no-require-imports",
+];
 
 const workspace = new TemporaryWorkspace();
 let reported: Record<string, string[]> = {};
@@ -306,4 +381,4 @@ describe("the boundary lint rule refuses", () => {
 it("fails instead of passing everything when Nx has not read the workspace", () => {
   rmSync(join(workspace.root, ".nx"), { recursive: true });
   expect(() => workspace.run("lint.mjs", [])).toThrow("ProjectGraph");
-});
+}, 60_000);

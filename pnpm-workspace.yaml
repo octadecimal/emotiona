@@ -1,4 +1,5 @@
 packages:
+  - apps/site
   - apps/*/*
   - libs/*/*
   - libs/mechanaria/engine/*
@@ -6,5 +7,14 @@ packages:
   - libs/mechanaria/groups/*/*
   - libs/mechanaria/games/*
 
+overrides:
+  # Otherwise pnpm gives Studio's Vite the site's esbuild, an optional peer.
+  # This names Studio's Vite version and must follow it. So does package.json, because pnpm
+  # gives that one to each package that has Vitest and names no Vite.
+  'vite@8.4.2>esbuild': '-'
+
 allowBuilds:
   nx@24.1.1: true
+  # The site's tools run without these packages' install scripts.
+  esbuild: false
+  workerd: false

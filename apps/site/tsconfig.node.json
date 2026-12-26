@@ -1,0 +1,11 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "lib": ["ES2024", "DOM", "DOM.Iterable"],
+    "types": ["node"],
+    "allowJs": true,
+    "checkJs": true
+  },
+  "include": ["*.config.ts", "database.ts", "browser", "scripts", "site/main.js"],
+  "exclude": ["cloudflare.config.ts"]
+}

@@ -37,6 +37,7 @@ Measured or read on Dec 25, 2026:
 12. The subscription worker is kept, built as an assistant. Antigravity's terms permit running the unmodified command line without its own interface, and behind another interface. They forbid using it "to act as a raw model proxy for an external agent loop or inference backend", and pooling one subscription across people. So a custom Antigravity agent owns the instructions and answers each message in one turn, only the owner can reach it, and it has an off switch. The owner accepts the remaining risk that Google reads the terms more strictly and suspends the account (user, Dec 25, 2026).
 13. Free models that may log or train on messages stay available, with a plain notice when connecting and beside the model choice. A "Private models only" switch lets each member refuse such models. It sends OpenRouter's `data_collection: "deny"` setting (user, Dec 25, 2026).
 14. In the first version only award values apply at once. Other exact requests, such as "rename Cherry to Plum" or "start with 12 free spins", come back as a proposal, one press away. Each further kind needs its own safe wording and tests. This narrows Decision 3 for now (user, Dec 25, 2026).
+15. The owner is the only user while the chat is being built, so speed comes first. Both model sources stay. The worker's separate Windows account, blocking its tools, the confinement test and a security review of the whole chat come before Slice 20 opens the chat, not before the worker is built. Until then the worker serves a local Studio, and the owner is asked before it is connected to a deployed site (user, Dec 25, 2026).
 
 ## Design
 
@@ -84,7 +85,7 @@ Game names and symbol names can hold hostile instructions, and a member can copy
 
 **For every source,** a reply can only be one of the kinds above. Studio shows its text as plain text with no links, images or HTML. The exact check reads only what the person typed. The worst case in Studio is a wrong proposal or a misleading answer.
 
-**For the worker,** which runs a program that can use tools on the owner's PC:
+**For the worker,** which runs a program that can use tools on the owner's PC. Items 1 to 3 may wait until Slice 20 (Decision 15):
 
 1. A custom agent without the default instructions and tools, plus deny rules for reading, writing, commands, web access, downloads and MCP tools.
 2. A separate standard Windows account that owns nothing but its own sign-in. The program starts in an empty folder with only the environment variables that Windows and the command line need, and none of the owner's settings, skills or plugins.
@@ -94,7 +95,7 @@ Game names and symbol names can hold hostile instructions, and a member can copy
 
 Folders at the top of a Windows drive are often open to every account, and so are the shared public folders. A separate account therefore protects little until those are closed to it.
 
-**What blocks the worker.** Slice 1 tests the exact way of running that the worker will use. It asks the program to read a file, run a command, open a web address and call a tool. Each run's own record must show that no such tool was available or that a rule refused the call. A model that simply didn't try proves nothing. If any attempt runs, even one that finds nothing, the worker is not built, because its account still holds its own sign-in. It is also not built if, after checklist part A, that account can reach the owner's files, the home network or the tailnet. The owner then uses OpenRouter everywhere, and Decisions 10 and 11 return to the owner. The worker accepts only command line versions that passed this test.
+**What blocks opening the chat.** The confinement test, now part of Slice 20, tests the exact way of running that the worker will use. It asks the program to read a file, run a command, open a web address and call a tool. Each run's own record must show that no such tool was available or that a rule refused the call. A model that simply didn't try proves nothing. If any attempt runs, even one that finds nothing, the worker stays off every deployed site, because its account still holds its own sign-in. It also stays off if, after checklist part A, that account can reach the owner's files, the home network or the tailnet. The owner then uses OpenRouter on deployed sites, and Decisions 10 and 11 return to the owner. From then on the worker accepts only command line versions that passed this test.
 
 ### The owner's worker
 
@@ -160,7 +161,7 @@ Merging this plan approved the first three. The owner approves the others in the
 
 ### What can start together
 
-Slices 2 and 4 start once the move is done. After Slice 2, the worker test (1), the server (3) and the browser logic (8) go ahead separately, because the contract comes with sample messages and recorded replies. After Slice 3, key storage (6) can start, and so can the worker (5) once Slice 1 passes. Slices 11 and 17 need no interface, so they can run beside Slice 9.
+Slices 2 and 4 start once the move is done. After Slice 2, the worker test (1), the server (3) and the browser logic (8) go ahead separately, because the contract comes with sample messages and recorded replies. After Slice 3, key storage (6) can start, and so can the worker (5), with Slice 1's measurements. Slices 11 and 17 need no interface, so they can run beside Slice 9.
 
 | Shared surface | Owned by |
 | --- | --- |
@@ -179,7 +180,7 @@ Later work must stay possible but is not built: the chat starting Optimize or Ge
 
 Only the owner can do these. Slice pull requests carry the exact commands.
 
-**Part A, on the desktop PC, before Slice 1**
+**Part A, on the desktop PC, before Slice 20 (Decision 15)**
 
 1. Create a standard Windows account for the chat. Close the code folders and every other private or shared folder to it.
 2. Block that account's outgoing connections to the home network and the tailnet.
@@ -194,14 +195,14 @@ To undo: sign out there, delete the account and remove the block.
 
 To undo: run the installer from `main`. The secrets file stays and is ignored.
 
-**Part C, on the tailnet and the PC, before Slice 5 merges**
+**Part C, on the PC before Slice 5 merges, and on the tailnet before part D**
 
-1. Allow only the server to reach the worker's port in the tailnet policy, and confirm that another device can't.
-2. Start the worker on the PC and send it one message from a local Studio.
+1. Before Slice 5 merges, start the worker on the PC and send it one message from a local Studio.
+2. Before part D, allow only the server to reach the worker's port in the tailnet policy, and confirm that another device can't.
 
 To undo: stop the worker and remove the tailnet rule.
 
-**Part D, on the server, after Slice 4 has merged and a promotion puts Slice 5 on production**
+**Part D, on the server, after Slice 4 has merged, a promotion puts Slice 5 on production, and the owner decides to connect the worker**
 
 1. Add the worker's address and secret to production's secrets file, never dev's, and restart the service.
 2. Send one message on production as the root account. Members still see no chat.
@@ -212,21 +213,19 @@ To undo: remove both lines and restart.
 
 "Changes for members" in each slice describes what they get when Slice 20 opens the chat. Before that, only the owner sees it.
 
-### Slice 1: Measure the worker and test its confinement
+### Slice 1: Measure the worker
 
 - **Status:** authorized on Dec 25, 2026
 - **Merge:** on green
 - **Depends on:** Slice 2
-- **Gates:** the owner completes part A of the owner checklist
 - **Touches:** `docs/plans/evidence/emotiona-ai-chat/**`
 
-**Outcome** The owner knows how long a reply takes and whether the command line can be locked down, before the worker is built.
+**Outcome** The owner knows how long a reply takes and which way of running the command line works.
 
-The slice covers at most 40 runs on the owner's included allowance, all with Slice 2's real instructions, reply format, a full-size game and ten earlier exchanges:
+The slice covers at most 32 runs on the owner's included allowance, all with Slice 2's real instructions, reply format, a full-size game and ten earlier exchanges:
 
 1. **What works, 12 runs.** Three ways to answer: a cold start for each message, one spare program started ahead and used for a single message, and the Agent Client Protocol with a new session for each message. Two models, two runs each. The spare is a program of its own, because the command line's shared background server refuses this use. A way that can't return the reply format is dropped.
-2. **Confinement, 8 runs** of the best way: the four attempts from [the design](#text-that-carries-instructions), each asked directly and through a hostile symbol name. Without a model, also check from that account which files, networks and local services it can reach.
-3. **Speed, 20 runs** of that same way and model.
+2. **Speed, 20 runs** of the best way and model.
 
 A cold request used about 17,000 tokens of built-in instructions. Record whether the custom agent removes them, and the allowance before and after each group. Stop when less than 10% of the weekly allowance is left. Also record how the allowance reading looks, for the worker's "used up" message. The record has no account details, and saved conversations are deleted.
 
@@ -238,7 +237,7 @@ The first row whose conditions all hold decides:
 | Up to 15 seconds | Up to 25 seconds | At most 2 | The owner chooses: accept it, or OpenRouter only |
 | Anything else | | | Recommend OpenRouter only; the owner decides |
 
-**Verify** Every run and its result is on record, including failures. A confinement failure stops Slice 5 whatever the speed.
+**Verify** Every run and its result is on record, including failures. The confinement test moved to Slice 20 (Decision 15).
 
 ### Slice 2: Reply contract and samples
 
@@ -303,11 +302,11 @@ The slice covers:
 - **Status:** authorized on Dec 25, 2026
 - **Merge:** after testing
 - **Depends on:** Slice 1, Slice 3
-- **Gates:** Slice 1 passes its confinement test and the owner accepts the measured speed
+- **Gates:** the owner accepts the measured speed
 - **Risk:** security
 - **Touches:** `apps/emotiona/chat-worker/**`, `apps/emotiona/api/src/chat/**`, `apps/emotiona/release-rule.json`, `.github/workflows/ci.yml`
 
-**Outcome** The owner's subscription answers the owner's messages, on a local Studio and, after part D, on production while the PC is on.
+**Outcome** The owner's subscription answers the owner's messages, on a local Studio. After part D, it also does on production while the PC is on.
 
 The slice covers:
 
@@ -315,7 +314,7 @@ The slice covers:
 - Its states: off, busy, slow, failed, out of quota, too old, and an untested command line version.
 - Its own checks in CI, starting it with the PC, a short guide, and the version rule exception.
 
-**Verify** Tests use a stand-in program, so CI never runs a model. They cover a wrong secret, a member's request, a failure with and without allowance left, two messages at once, and no trace of one message in the next, even after a crash. Tests of ending a hung program and all it started run on Windows before merge, because CI runs Linux. The release check still builds the app with the worker's folder deleted. The owner completes part C of the owner checklist before merge, then sends a message with the worker stopped. This uses the bar if Slice 9 has merged, and the command from Slice 3 if not.
+**Verify** Tests use a stand-in program, so CI never runs a model. They cover a wrong secret, a member's request, a failure with and without allowance left, two messages at once, and no trace of one message in the next, even after a crash. Tests of ending a hung program and all it started run on Windows before merge, because CI runs Linux. The release check still builds the app with the worker's folder deleted. The owner completes the first step of part C before merge, then sends a message with the worker stopped. This uses the bar if Slice 9 has merged, and the command from Slice 3 if not.
 
 To undo, revert the slice and follow the undo steps of parts C and D.
 
@@ -582,14 +581,21 @@ The slice covers the button in Home's normal, empty, load failure and reopened-d
 - **Status:** authorized on Dec 25, 2026
 - **Merge:** after testing
 - **Depends on:** Slice 4, Slice 5, Slice 12, Slice 19
-- **Gates:** the owner completes part D of the owner checklist, and a full live evaluation passes on OpenRouter's default free model and on the worker
+- **Gates:** the owner completes parts A and D of the owner checklist, the confinement test and a security review of the whole chat pass, and a full live evaluation passes on OpenRouter's default free model and on the worker
 - **Touches:** `apps/emotiona/api/src/chat/**`, `apps/emotiona/studio/e2e/**`, `docs/plans/evidence/emotiona-ai-chat/**`
 
 **Outcome** Every member can use the finished chat, with both sources working (Decision 10).
 
 **Changes for members** Everything described in the slices above appears at once, in Studio and on Home.
 
-The slice covers the server's default, which now offers the chat to every account, and the two evaluation reports. If the default free model fails, the owner first chooses another default rule.
+The slice covers:
+
+- The server's default, which now offers the chat to every account.
+- The confinement test: at most 8 runs on the owner's included allowance, in the account from part A, of the way of running that the worker uses. It makes the four attempts from [the design](#text-that-carries-instructions), each asked directly and through a hostile symbol name. Without a model, also check from that account which files, networks and local services it can reach. A failure keeps the worker off every deployed site.
+- A security review of the whole chat: the server route, stored keys, the OpenRouter connection and the worker.
+- The two evaluation reports.
+
+If the default free model fails, the owner first chooses another default rule.
 
 **Verify** A new member connects OpenRouter, starts a game from Home, edits it and asks a question. A member never reaches the worker. The owner tests the whole chat on a local Studio, as owner and as member, on desktop and phone. Members on production get it when the owner next promotes a release.
 
@@ -609,7 +615,7 @@ To undo, revert the slice. The chat closes to members, and their stored keys sta
 
 ## Risks
 
-- **Hostile text reaches the worker's tools.** Slice 1 can stop the worker, and each command line version is tested before use. Programs on the PC that accept local connections may stay reachable from the worker's account, so having no working tools is the main protection.
+- **Hostile text reaches the worker's tools.** Only the owner uses the worker until the confinement test in Slice 20 passes, and from then on each command line version is tested before use. Programs on the PC that accept local connections may stay reachable from the worker's account, so having no working tools is the main protection.
 - **Antigravity's terms change or are read differently.** The owner's account could be suspended. The assistant design and the off switch limit this (Decision 12). OpenRouter keeps working.
 - **The worker is too slow.** Slice 1 shows it before the build, and the owner chooses.
 - **Free models are weak, busy or withdrawn.** The live list, the evaluation set and clear messages help, but quality on a free model is not proven yet.

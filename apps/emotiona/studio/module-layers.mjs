@@ -26,7 +26,7 @@ const layers = [
   ],
   ["tour", "chat"],
   ["studio"],
-  ["main.tsx", "sign-in-main.tsx", "verify-main.tsx"],
+  ["main.tsx", "sign-in-main.tsx", "verify-main.tsx", "connect-main.tsx"],
 ];
 
 export const moduleLayers = new Map(
@@ -80,6 +80,15 @@ export const isolatedModules = new Map([
       message: "The sign-in entry may import only auth and styles from Studio.",
     },
   ],
+  [
+    "connect-main.tsx",
+    {
+      allowed: ["brand.tsx", "styles.css"],
+      blockedPackages: studioPrivatePackages,
+      message:
+        "The public OpenRouter return page may import only the brand and styles, so connect.html never bundles private Studio code.",
+    },
+  ],
 ]);
 
 export const testFileGlob = "**/*.test.{ts,tsx}";
@@ -120,7 +129,11 @@ function sourcePattern(names) {
 export const verifierPrivateFolders = [...moduleLayers.keys()].filter(
   (name) => isFolder(name) && !allowsImport("verifier", name),
 );
-export const verifierPrivateRoots = ["main.tsx", "sign-in-main.tsx"];
+export const verifierPrivateRoots = [
+  "main.tsx",
+  "sign-in-main.tsx",
+  "connect-main.tsx",
+];
 export const verifierPrivateSourcePattern = sourcePattern([
   ...verifierPrivateFolders,
   ...verifierPrivateRoots,

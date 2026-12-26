@@ -66,6 +66,14 @@ import {
 } from "./shell/phone-bars";
 import { InspectorHost, InspectorSheet } from "./shell/inspector";
 import {
+  AskStudioButton,
+  createChatSurface,
+  useChatSources,
+} from "../chat/panel/surface";
+import { ChatSlot } from "./shell/ask-studio";
+import type { LinesDraft } from "../model/lines-draft";
+import { payKey } from "../model/paytable-model";
+import {
   hasPendingEditRecovery,
   hasStagePendingRecovery,
   PendingEditActions,
@@ -114,6 +122,16 @@ function readRailCollapsed(): boolean {
   } catch {
     return false;
   }
+}
+
+/** Ask Studio reads and edits lines games only. */
+function isLinesDraft(value: unknown) {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "awards" in value &&
+    "symbols" in value
+  );
 }
 
 function writeRailCollapsed(collapsed: boolean) {
@@ -344,6 +362,20 @@ export function StudioShell<Draft>({
       setFocusReopen(false);
     }
   }, [focusReopen]);
+
+  // The chat is offered to a signed-in account, outside the live tour's sandbox.
+  const [chat] = useState(createChatSurface);
+  const [chatEligible] = useState(
+    () =>
+      account !== undefined &&
+      !sandbox &&
+      isLinesDraft(draft.revision.get().value),
+  );
+  const chatSources = useChatSources(chatEligible);
+  useEffect(() => () => chat.dispose(), [chat]);
+  useEffect(() => {
+    chat.name = source.name;
+  }, [chat, source.name]);
 
   const openStage = useCallback(
     (next: Stage) => {
@@ -871,6 +903,25 @@ export function StudioShell<Draft>({
     setJumpFocus("inspector");
   }
 
+  function showAward(cell: {
+    symbolId: string;
+    count: number;
+    modeId: string;
+  }) {
+    if (!available.includes("game") || draft.pending.get()) return;
+    draft.setMode(cell.modeId);
+    if (
+      registry.editors.game?.sections?.items.some(
+        (item) => item.id === "Paytable",
+      )
+    ) {
+      jumpToSection("game", "Paytable");
+    } else {
+      jumpToStage("game");
+    }
+    draft.select({ kind: "paytable", id: payKey(cell) });
+  }
+
   function toggleInspectorFromShortcut() {
     if ((draft.pending.get() && !canRecoverInInspector()) || !firstPanel)
       return;
@@ -904,6 +955,7 @@ export function StudioShell<Draft>({
     ...(PlaytestView &&
       !playtestOpen &&
       !pending && { playtest: openPlaytest }),
+    ...(chatSources && !playtestOpen && { ask: () => chat.show() }),
     save: () => {
       if (!playtestOpen) shortcutSave.current?.();
     },
@@ -920,6 +972,10 @@ export function StudioShell<Draft>({
       phone={phone}
       onClick={(event) => openShortcutDialog("jump", event.currentTarget)}
     />
+  );
+
+  const askButton = chatSources && !playtestOpen && (
+    <AskStudioButton surface={chat} phone={phone} />
   );
 
   const inspector = playtestOpen
@@ -1111,7 +1167,12 @@ export function StudioShell<Draft>({
               saveLabel={saveLabel}
               saveAttention={saveAttention}
               pending={pending}
-              jumpButton={jumpButton}
+              jumpButton={
+                <>
+                  {askButton}
+                  {jumpButton}
+                </>
+              }
               PlaytestView={PlaytestView}
               playtestToggle={playtestToggle}
               moreButtonRef={moreButtonRef}
@@ -1152,7 +1213,12 @@ export function StudioShell<Draft>({
             history={history}
             saveLabel={saveLabel}
             saveAttention={saveAttention}
-            jumpButton={jumpButton}
+            jumpButton={
+              <>
+                {askButton}
+                {jumpButton}
+              </>
+            }
             gameButtonRef={gameButtonRef}
             accountButtonRef={accountButtonRef}
             gameMenuOpen={draftMenuOpen}
@@ -1455,6 +1521,20 @@ export function StudioShell<Draft>({
                 )}
               </div>
             </div>
+            {chatSources && visible && !playtestOpen && (
+              <DraftLayers value={layers}>
+                <ChatSlot
+                  surface={chat}
+                  draft={draft as unknown as StudioDraft<LinesDraft>}
+                  phone={phone}
+                  sources={chatSources}
+                  {...(available.includes("game") && { showAward })}
+                  {...(available.includes("optimize") && {
+                    openOptimize: () => openStage("optimize"),
+                  })}
+                />
+              </DraftLayers>
+            )}
           </div>
           {!phone && inspector && (
             <aside
@@ -1662,6 +1742,7 @@ export function StudioShell<Draft>({
           >
             {(ShortcutDialog) => (
               <ShortcutDialog
+                askStudio={chatSources !== null}
                 close={() => setShortcutDialog(null)}
                 restoreFocus={finishShortcutDialog}
               />

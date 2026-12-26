@@ -1,8 +1,19 @@
 import type { Problem } from "../contract/index.ts";
 import type { Candidate, RecordedRound } from "./round.ts";
 
+/** What an award adds to the total: all of it, or what is left under the cap. */
+function underCap(total: bigint, requested: bigint, cap: string | null) {
+  if (cap === null) return requested;
+  const left = BigInt(cap) - total;
+  return requested < left ? requested : left;
+}
+
 /** Rules 19 to 21, which a JSON Schema cannot express. */
-export function roundProblems({ events, total }: RecordedRound): Problem[] {
+export function roundProblems({
+  events,
+  rules,
+  total,
+}: RecordedRound): Problem[] {
   const problems: Problem[] = [];
   const report = (rule: number, at: string, message: string) =>
     problems.push({ rule, at, message });
@@ -31,7 +42,12 @@ export function roundProblems({ events, total }: RecordedRound): Problem[] {
       );
     }
 
-    running += BigInt(event.delta);
+    const before = running;
+    const delta = BigInt(event.delta);
+    if (payload.kind !== "award-applied" && delta !== 0n) {
+      report(20, `${at}/delta`, "Only an award adds to the total.");
+    }
+    running += delta;
     if (BigInt(event.runningTotal) !== running) {
       report(20, `${at}/runningTotal`, `The deltas so far make ${running}.`);
       running = BigInt(event.runningTotal);
@@ -54,6 +70,19 @@ export function roundProblems({ events, total }: RecordedRound): Problem[] {
         );
       }
       paid.add(payload.id);
+
+      const requested = BigInt(payload.requested);
+      if (win && (requested === 0n || requested !== BigInt(win.amount))) {
+        report(
+          21,
+          `${at}/payload/requested`,
+          `The win is worth ${win.amount}, and an award is more than 0.`,
+        );
+      }
+      const paidAmount = underCap(before, requested, rules.cap);
+      if (delta !== paidAmount) {
+        report(21, `${at}/delta`, `The award adds ${paidAmount}.`);
+      }
     }
   }
 

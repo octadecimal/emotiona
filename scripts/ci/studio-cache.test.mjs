@@ -94,6 +94,7 @@ test("Nx caches Studio checks, invalidates on source and fixture edits, resolves
   write("apps/emotiona/studio/index.html", probeHtml);
   write("apps/emotiona/studio/sign-in.html", probeHtml);
   write("apps/emotiona/studio/verify.html", probeHtml);
+  write("apps/emotiona/studio/connect.html", probeHtml);
   write("apps/emotiona/studio/src/test-setup.ts", "export {};\n");
 
   const contractFixture = "libs/emotiona/contract/tests/fixtures/lines-v1.json";
