@@ -1,0 +1,19 @@
+{
+  "fails": {
+    "rule": 12,
+    "at": "children/again/library"
+  },
+  "why": "A group cannot hold itself.",
+  "document": {
+    "name": "mechanaria-probe-frontend",
+    "version": "0.1.0",
+    "title": "Probe",
+    "about": "A sample.",
+    "children": {
+      "again": {
+        "library": "mechanaria-probe-frontend",
+        "version": "0.1.0"
+      }
+    }
+  }
+}
