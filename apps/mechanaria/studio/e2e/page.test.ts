@@ -111,6 +111,39 @@ test("the shell opens a game with one bad link and reports the error", async ({
   await expect(
     page.getByRole("status").filter({ hasText: "1 error" }),
   ).toBeVisible();
+  const preview = page.getByLabel("Live preview of the game at this step");
+  const note = preview.locator(".studio-preview-note");
+  await expect(note.getByRole("alert")).toContainText(
+    "The preview could not open",
+  );
+  for (const width of [1440, 1180]) {
+    await page.setViewportSize({ width, height: 900 });
+    const measured = await note.evaluate((element) => {
+      const frame = element.parentElement;
+      if (!frame) throw new Error("The build note has no preview frame.");
+      const { paddingTop, paddingRight } = getComputedStyle(element);
+      const bounds = element.getBoundingClientRect();
+      const area = frame.getBoundingClientRect();
+      return {
+        paddingTop: parseFloat(paddingTop),
+        paddingRight: parseFloat(paddingRight),
+        frameWidth: frame.clientWidth,
+        inside:
+          bounds.left >= area.left &&
+          bounds.right <= area.right &&
+          bounds.top >= area.top &&
+          bounds.bottom <= area.bottom,
+        fits:
+          element.scrollWidth === element.clientWidth &&
+          frame.scrollWidth === frame.clientWidth &&
+          frame.scrollHeight === frame.clientHeight,
+      };
+    });
+    expect(measured.paddingTop).toBeCloseTo(measured.frameWidth * 0.005, 2);
+    expect(measured.paddingRight).toBeCloseTo(measured.frameWidth * 0.012, 2);
+    expect(measured.inside).toBe(true);
+    expect(measured.fits).toBe(true);
+  }
 });
 
 test("a view changes the picture using its studio prop", async ({ page }) => {
@@ -206,6 +239,14 @@ test("each populated rail panel scrolls inside the approved frame", async ({
       { height: 455, overflow: true },
     ]);
     const tab = page.getByRole("tab", { name: "Mode map" });
+    await expect(page.locator("body")).toHaveCSS(
+      "font-variant-numeric",
+      "tabular-nums",
+    );
+    await expect(tab).toHaveCSS("font-variant-numeric", "tabular-nums");
+    await expect(
+      page.getByRole("tab", { name: "Inspector", exact: true }),
+    ).toHaveCSS("font-variant-numeric", "tabular-nums");
     await expect(tab).toHaveCSS("flex-shrink", "0");
     await expect(tab).toHaveCSS("gap", "6px");
     await expect(tab).toHaveCSS("white-space", "nowrap");

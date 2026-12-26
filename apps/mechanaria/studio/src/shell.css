@@ -7,6 +7,7 @@ body,
 body {
   background: #07060b;
   font: 400 13px/20px var(--font-sans);
+  font-variant-numeric: tabular-nums;
   -webkit-font-smoothing: antialiased;
 }
 
@@ -224,6 +225,7 @@ body {
 
 .studio-preview {
   position: relative;
+  container-type: inline-size;
   width: min(100cqw, calc(100cqh * 16 / 9));
   aspect-ratio: 16 / 9;
   overflow: hidden;
@@ -247,6 +249,7 @@ body {
   width: fit-content;
   max-width: calc(100% - 32px);
   margin-inline: auto;
+  padding: 0.5cqw 1.2cqw;
   border: 1px solid var(--color-danger);
   border-radius: 8px;
   background: var(--color-danger-soft);
