@@ -128,6 +128,7 @@ test("Nx caches Studio checks, invalidates on source and fixture edits, resolves
 
   const consumerSource = "libs/shared/emotiona-consumer/src/index.ts";
   const button = "libs/shared/ui/src/button/button.css";
+  write("libs/shared/ui/src/styles.css", '@import "./button/button.css";\n');
   write(button, ".button { display: flex; }\n");
   write(
     consumerSource,
@@ -237,6 +238,10 @@ test("Nx caches Studio checks, invalidates on source and fixture edits, resolves
   run("lint", "fresh");
   run("lint", "hit");
   run("typecheck", "hit");
+
+  write(button, ".button { display: inline-flex; }\n");
+  run("lint", "fresh");
+  run("lint", "hit");
 
   // Studio source changes invalidate format, lint, typecheck, and test.
   write(
