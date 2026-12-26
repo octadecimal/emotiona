@@ -67,6 +67,8 @@ The library is `libs/shared/ui`. Its Nx project is `shared-ui`, its package name
 ### Themes
 
 - **The library owns the list of color names. Each new product owns its values,** in a theme file in its own project. A color change in Mechanaria or Scenaria then never touches the library, and never runs Emotiona's tests (Decision 6). Each theme has a test that it defines exactly the names on the list.
+- **A theme sets colors only.** Sizes, spacing and corners are the library's and are the same for every product. A screen may still set the height variable on one of its own areas, as the editor's inspector [does](#parts).
+- **Colors that only one product uses are not theme names.** That product keeps them in a file beside its theme. The study has five: two each for Scenaria's and Emotiona's things, and a cream.
 - **Emotiona's colors stay in the library.** They are the basis (Decision 1), and Storybook needs real colors to show. The library may not import a product, so it shows no other theme.
 - **A product can show the shared stories in its own colors,** from a Storybook in its own project. That direction is allowed. Slice 1a does it for Mechanaria.
 - A product imports its theme and sets `data-theme` on `<html>`. Dialogs open at the end of the page body, so the attribute has to sit above them. A page without it has no colors, and a test checks every page of Emotiona.
@@ -91,10 +93,11 @@ The library is `libs/shared/ui`. Its Nx project is `shared-ui`, its package name
 | Toast | 4 | `stage-kit/toast`, without its undo helper for game drafts |
 | EmptyState, ErrorState and Skeleton | 4 | The `stage-kit` parts of the same names |
 
-- **Emotiona's measurements win over the study's** (Decision 3). The study is approved for its layout and colors, and it follows Emotiona's design language, but it draws some parts a pixel or two differently. Its inputs have 8px of side padding instead of 10px. Its chips have a 4px gap and 6px of padding instead of 5px and 7px. Its segmented labels and tabs differ slightly too. The library has one shape for each part, and it is Emotiona's.
+- **Emotiona's measurements win over the study's** (Decision 3). The study is approved for its layout and colors, and it follows Emotiona's design language, but it draws some parts a pixel or two differently. Its inputs have 8px of side padding instead of 10px. Its chips have a 4px gap and 6px of padding instead of 5px and 7px. Its unselected segmented labels and tabs use the lighter text color, never wrap, and get no background on hover, where Emotiona's use the muted color, can wrap, and do. The library has one shape for each part, and it is Emotiona's. Those are the differences this plan accepts. Any other visible difference on an editor screen goes to the owner with the slice that builds the screen, as the [mockup rule](../../AGENTS.md#approved-mockups) says.
 - **What the study needs and Emotiona lacks** comes from the study: a small button (24px, used about 45 times there), a red chip and an outlined chip. The chips keep Emotiona's shape. None of this changes Emotiona's look.
 - **The editor's denser rows need no new part.** Heights follow one variable. The study's 28px inputs and icon buttons come from setting `--control-height: 28px` on the editor's inspector.
 - **Studio's own behavior stays in Studio.** Examples are closing a dialog when the person presses Back, the tour's markers and undo from a toast. A thin Studio wrapper adds them. The hints on the stage rail and in Playtest stay as they are.
+- **The study's key-value rows and thin scroll bars are not shared parts.** Emotiona has neither in that form, and each is a rule or two of CSS. They go in Mechanaria's own library with the editor-only parts.
 - **Text styles stay classes.** A `<Label>` wrapper around one class name would add nothing.
 
 ### How sameness is proven
@@ -129,7 +132,7 @@ The editor will use the parts before Slice 6. So Slices 1 to 4 already make the 
 | Slice 3 | Menus and dialogs |
 | Slice 4 | Toasts, status rows, and empty, error and loading states |
 
-This plan removes only the wait for the library. The [engine plan's studio slice](mechanaria-engine.md#slice-15-studio-shell) also waits for the engine's first round, Scenaria's move and an approved studio plan. That studio plan decides when the shell starts and names the slices it needs. Nothing in the editor waits for Slices 5 to 10.
+This plan removes only the wait for the library. The [engine plan's studio slice](mechanaria-engine.md#slice-15-studio-shell) also lists the engine's first round, Scenaria's move and an approved studio plan. That studio plan takes the slice over or replaces it, so it decides what the shell waits for and names the slices it needs from here. Nothing in the editor waits for Slices 5 to 10.
 
 ## Proposals the owner has not confirmed
 
@@ -140,7 +143,7 @@ Merging this plan approves these. Say so if one should change.
 | Which parts come first? | The [parts table](#parts). It leaves out tables and list rows, which Emotiona's code uses only a few times, and property rows, which Decision 7 gives to Mechanaria. It has no tooltip: the study uses the browser's own hints, and Studio's two have behavior of their own |
 | How far does Emotiona go? | All the way: styles, then its existing React parts, then its screens. Later improvements then reach every screen from one place. The cheaper choice is to stop after Slice 7. Emotiona would look the same and share its styles, and about 500 controls would keep plain class names. Slice 7 would then wait for the owner's test |
 | Is Storybook published? | No. It runs locally and is built in CI. Publishing it later is a small step |
-| The study and Emotiona differ by a pixel or two. Which wins? | Emotiona, for every part it has. The [small button and two chips](#parts) it lacks come from the study. The editor will differ slightly from the study, and merging this plan accepts that |
+| The study and Emotiona differ by a pixel or two. Which wins? | Emotiona, for every part it has. The [small button and two chips](#parts) it lacks come from the study. A product's theme cannot change sizes. The editor will differ slightly from the study, and merging this plan accepts the [differences listed](#parts) |
 | Where do product themes live? | Emotiona's in the library, every other product's in its own project |
 
 ### Left for later
@@ -208,7 +211,7 @@ The slice covers:
 
 The slice covers:
 
-- A small library with the theme file and its test against the list of color names. Mechanaria's table of libraries gets a `theme` kind, which may import shared libraries.
+- A small library with the theme file, its test against the list of color names, and a separate file for the [five colors only Mechanaria uses](#themes). Mechanaria's table of libraries gets a `theme` kind, which may import shared libraries.
 - A Storybook in that library that shows the shared stories in Mechanaria's colors.
 
 **Verify** The theme test fails when a color is missing or unknown. The study's colors match value for value. Body text, muted text and button labels meet a 4.5 to 1 contrast on their backgrounds. A routing check shows that a color change here runs only Mechanaria's job.
