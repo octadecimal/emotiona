@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { formatMoney } from "./index.ts";
+import { sessionSchema } from "../wire/index.ts";
+import { formatMoney, languagesForIntl } from "./index.ts";
 
 /** With the spaces of a language, which are not the plain one, as plain ones. */
 const written = (amount: string, currency: string, language: string) =>
@@ -41,5 +42,25 @@ describe("money as the player reads it", () => {
     expect(formatMoney("300", { currency: "", language: "" })).toBe("");
     expect(formatMoney("300", { currency: "USD", language: "" })).toBe("");
     expect(formatMoney("300", { currency: "", language: "en" })).toBe("");
+  });
+
+  // The wire lets all of these through, and Intl throws for some of them.
+  it.each([
+    ["zh-cmn-Hans-CN", ["zh", "en"]],
+    ["de-DE-xx", ["de-DE", "de", "en"]],
+    ["de-AT", ["de-AT", "de", "en"]],
+    ["xx-12", ["xx", "en"]],
+  ])("falls back to a shorter tag for %s", (language, languages) => {
+    expect(sessionSchema.shape.language.parse(language)).toBe(language);
+    expect(languagesForIntl(language)).toEqual(languages);
+    expect(written("123456", "EUR", language)).toBe(
+      new Intl.NumberFormat(languages, { style: "currency", currency: "EUR" })
+        .format(1234.56)
+        .replaceAll(/\s/g, " "),
+    );
+  });
+
+  it("is in English for a language that nobody knows", () => {
+    expect(written("123456", "USD", "xx")).toBe("$1,234.56");
   });
 });
