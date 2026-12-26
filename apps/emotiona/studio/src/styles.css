@@ -933,6 +933,24 @@ h2[tabindex="-1"]:focus {
   color: var(--color-white);
 }
 
+/* Portaled inspector tabs inherit the dialog's typography. */
+.studio-inspector-subtabs:not(.studio-preview *) > button {
+  line-height: inherit;
+
+  &:not([aria-selected="true"]) {
+    font-weight: inherit;
+  }
+
+  &[aria-selected="true"]:hover {
+    background: transparent;
+  }
+
+  &:disabled {
+    color: var(--color-muted);
+    opacity: 0.42;
+  }
+}
+
 .studio-inspector-subtabs ~ [role="tabpanel"]:not([hidden]) {
   display: grid;
   column-gap: inherit;

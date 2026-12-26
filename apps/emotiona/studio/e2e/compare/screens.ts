@@ -3,8 +3,10 @@ import type { Locator, Page } from "@playwright/test";
 import {
   openAccountMenu,
   openDraftMenu,
+  openSavedHistory,
   openStage,
   openUtilityPanel,
+  saveDraft,
 } from "../studio-panels.ts";
 
 export const widths = [1440, 390] as const;
@@ -180,6 +182,20 @@ export const screens: readonly Screen[] = [
       await openAccountMenu(page);
     },
     shows: (page) => button(page, "Sign out"),
+  },
+  {
+    name: "saved-history",
+    as: "member",
+    path: "/",
+    open: async (page) => {
+      await newGame(page);
+      await saveDraft(page);
+      await openSavedHistory(page, "Draft steps");
+    },
+    shows: (page) =>
+      page
+        .getByRole("dialog", { name: "Saved history" })
+        .getByRole("tabpanel", { name: "Draft steps" }),
   },
   {
     name: "accounts",
