@@ -466,7 +466,7 @@ export function SavedHistory({
         <form className="studio-saved-form-compact" onSubmit={submit}>
           <MenuItem
             type="submit"
-            className={"studio-shell-menu-btn studio-saved-menu-save"}
+            className="studio-shell-menu-btn studio-saved-menu-save"
             disabled={saveDisabled}
           >
             {saveLabel}
@@ -596,7 +596,7 @@ export function SavedHistory({
       {phone && shell && (
         <MenuItem
           type="button"
-          className={"studio-shell-more-row"}
+          className="studio-shell-more-row"
           onClick={() => shell.setOpen(true)}
         >
           <ShellShareIcon size={18} />

@@ -47,7 +47,6 @@ function Item({
       type="button"
       role="menuitemradio"
       aria-checked={checked}
-
       onClick={onPress}
     >
       <span className="studio-chat-tick" aria-hidden="true">
@@ -129,7 +128,6 @@ function OpenRouterItems({
         role="menuitemcheckbox"
         aria-checked={settings?.privateOnly ?? false}
         aria-disabled={saving || !settings || undefined}
-
         onClick={() => {
           if (saving || !settings) return;
           void save(
@@ -151,7 +149,6 @@ function OpenRouterItems({
       <MenuItem
         type="button"
         role="menuitem"
-
         aria-disabled={saving || undefined}
         onClick={() => {
           if (saving) return;
@@ -237,7 +234,7 @@ export function SourceBadge({
         sideOffset={1}
         collisionPadding={12}
         data-studio-dialog=""
-        className={"studio-preview studio-chat-sources"}
+        className="studio-preview studio-chat-sources"
         onKeyDown={moveFocus}
       >
         {sources.length > 1 && (

@@ -115,6 +115,7 @@ export function SavedChooser({
   const shared = useSharedRevision(client);
   const renames = useStudioValue(renaming);
   const home = useRef<HTMLDivElement>(null);
+  const actionsTrigger = useRef<HTMLButtonElement>(null);
   const [renameTarget, setRenameTarget] = useState<OwnedEntry | null>(null);
   const [archiveTarget, setArchiveTarget] = useState<OwnedEntry | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<{
@@ -718,6 +719,9 @@ export function SavedChooser({
                               <button
                                 type="button"
                                 aria-label={`Actions for ${game.title}`}
+                                onClick={(event) => {
+                                  actionsTrigger.current = event.currentTarget;
+                                }}
                                 disabled={rowsBlocked}
                                 className="studio-home-game-menu"
                               >
@@ -733,7 +737,7 @@ export function SavedChooser({
                             <MenuContent
                               sideOffset={4}
                               align="end"
-                              className={"studio-home-game-popover"}
+                              className="studio-home-game-popover"
                               aria-label={`Actions for ${game.title}`}
                             >
                               <p className="studio-home-menu-note">
@@ -754,7 +758,6 @@ export function SavedChooser({
                                   <Popover.Close asChild>
                                     <MenuItem
                                       type="button"
-
                                       aria-label={`Rename ${game.title}`}
                                       disabled={
                                         rowsBlocked || renames.has(game.gameId)
@@ -770,7 +773,6 @@ export function SavedChooser({
                                   <Popover.Close asChild>
                                     <MenuItem
                                       type="button"
-
                                       aria-label={`Duplicate ${game.title}`}
                                       disabled={rowsBlocked}
                                       onClick={() =>
@@ -795,7 +797,6 @@ export function SavedChooser({
                                   <Popover.Close asChild>
                                     <MenuItem
                                       type="button"
-
                                       aria-label={`Archive ${game.title}`}
                                       disabled={rowsBlocked}
                                       onClick={() => {
@@ -814,7 +815,6 @@ export function SavedChooser({
                                   <Popover.Close asChild>
                                     <MenuItem
                                       type="button"
-
                                       data-tone="danger"
                                       aria-label={`Delete ${game.title}`}
                                       disabled={rowsBlocked}
@@ -836,7 +836,6 @@ export function SavedChooser({
                                     <Popover.Close asChild>
                                       <MenuItem
                                         type="button"
-
                                         aria-label={`Restore and open ${game.title}`}
                                         disabled={rowsBlocked}
                                         onClick={({ currentTarget }) =>
@@ -872,7 +871,6 @@ export function SavedChooser({
                                   <Popover.Close asChild>
                                     <MenuItem
                                       type="button"
-
                                       aria-label={`Restore ${game.title}`}
                                       disabled={rowsBlocked}
                                       onClick={() =>
@@ -920,7 +918,6 @@ export function SavedChooser({
                                     <Popover.Close asChild>
                                       <MenuItem
                                         type="button"
-
                                         aria-label={`Duplicate and open ${game.title}`}
                                         disabled={rowsBlocked}
                                         onClick={({ currentTarget }) =>
@@ -951,7 +948,6 @@ export function SavedChooser({
                                   <Popover.Close asChild>
                                     <MenuItem
                                       type="button"
-
                                       data-tone="danger"
                                       aria-label={`Delete ${game.title}`}
                                       disabled={rowsBlocked}
@@ -1189,6 +1185,13 @@ export function SavedChooser({
         initialTitle={renameTarget?.title ?? ""}
         pending={pending}
         error={dialogError}
+        onCloseAutoFocus={(event) => {
+          const trigger = actionsTrigger.current;
+          if (trigger?.isConnected && !trigger.disabled) {
+            event.preventDefault();
+            trigger.focus();
+          }
+        }}
         onOpenChange={(nextOpen) => {
           if (!nextOpen) {
             setRenameTarget(null);

@@ -524,7 +524,7 @@ export function DraftMenu<Draft>({
                   {inspectorLabel && (
                     <MenuItem
                       type="button"
-                      className={"studio-shell-more-row"}
+                      className="studio-shell-more-row"
                       data-inspector-trigger=""
                       aria-label={
                         issueCount > 0
@@ -550,7 +550,7 @@ export function DraftMenu<Draft>({
                   )}
                   <MenuItem
                     type="button"
-                    className={"studio-shell-more-row"}
+                    className="studio-shell-more-row"
                     onClick={() => {
                       onClose();
                       onOpenPreferences();
@@ -564,7 +564,7 @@ export function DraftMenu<Draft>({
                   {hasHelp && (
                     <MenuItem
                       type="button"
-                      className={"studio-shell-more-row"}
+                      className="studio-shell-more-row"
                       data-tour="help-trigger"
                       onClick={() => {
                         onClose();
@@ -580,7 +580,7 @@ export function DraftMenu<Draft>({
                   {onExit ? (
                     <MenuItem
                       type="button"
-                      className={"studio-shell-more-row"}
+                      className="studio-shell-more-row"
                       onClick={() => {
                         onClose();
                         onExit();
@@ -603,7 +603,7 @@ export function DraftMenu<Draft>({
                     <div className="studio-shell-more-list">
                       <MenuItem
                         type="button"
-                        className={"studio-shell-more-row"}
+                        className="studio-shell-more-row"
                         onClick={() => {
                           onClose();
                           account.onOpenAccount();
@@ -616,7 +616,7 @@ export function DraftMenu<Draft>({
                       {account.role === "root" && account.onOpenAccounts && (
                         <MenuItem
                           type="button"
-                          className={"studio-shell-more-row"}
+                          className="studio-shell-more-row"
                           onClick={() => {
                             onClose();
                             account.onOpenAccounts?.();
@@ -692,7 +692,7 @@ export function DraftMenu<Draft>({
                 {wideToggleAvailable && (
                   <MenuItem
                     type="button"
-                    className={"studio-shell-menu-btn"}
+                    className="studio-shell-menu-btn"
                     aria-pressed={wideLayout}
                     onClick={onToggleWideLayout}
                   >
@@ -703,7 +703,7 @@ export function DraftMenu<Draft>({
                 )}
                 <MenuItem
                   type="button"
-                  className={"studio-shell-menu-btn"}
+                  className="studio-shell-menu-btn"
                   onClick={() => {
                     onClose();
                     onOpenPreferences();
@@ -715,7 +715,7 @@ export function DraftMenu<Draft>({
                 {onExit ? (
                   <MenuItem
                     type="button"
-                    className={"studio-shell-menu-btn"}
+                    className="studio-shell-menu-btn"
                     onClick={() => {
                       onClose();
                       onExit();

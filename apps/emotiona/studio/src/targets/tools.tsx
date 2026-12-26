@@ -58,7 +58,7 @@ export function TargetTools({
         </Popover.Trigger>
 
         <MenuContent
-          className={"studio-preview studio-stage-actions-menu"}
+          className="studio-preview studio-stage-actions-menu"
           aria-label="Targets tools"
           side={phone ? "top" : "bottom"}
           align={phone ? "start" : "end"}

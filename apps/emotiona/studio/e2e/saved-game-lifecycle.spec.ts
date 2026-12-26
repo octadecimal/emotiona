@@ -352,11 +352,49 @@ test("completes full Studio 1.x saved-game lifecycle with bookmark reclamation a
       ).toBeVisible();
 
       // Rename from Welcome row
+      const actions = browserSection.getByRole("button", {
+        name: `Actions for ${initialName}`,
+        exact: true,
+      });
+      const rename = page.getByRole("button", {
+        name: `Rename ${initialName}`,
+        exact: true,
+      });
+      await actions.click();
+      await expect(rename).toBeFocused();
+      await page.keyboard.press("Escape");
+      await expect(rename).toBeHidden();
+      await expect(actions).toBeFocused();
+
       await gameAction(page, initialName, `Rename ${initialName}`);
       const renameDialog = page.getByRole("dialog", { name: "Rename game" });
       const renameInput = renameDialog.getByLabel("Game name");
-      await renameInput.fill(renamedName);
-      await renameDialog.getByRole("button", { name: "Save name" }).click();
+      await expect(renameInput).toBeFocused();
+      await page.keyboard.press("Escape");
+      await expect(renameDialog).toBeHidden();
+      await expect(actions).toBeFocused();
+
+      const renameResponse = Promise.withResolvers<void>();
+      await page.route("**/api/games", async (route) => {
+        if (route.request().postData()?.includes('"renameGame"'))
+          await renameResponse.promise;
+        await route.fallback();
+      });
+      try {
+        await gameAction(page, initialName, `Rename ${initialName}`);
+        await renameInput.fill(renamedName);
+        await renameDialog.getByRole("button", { name: "Save name" }).click();
+        await expect(
+          renameDialog.getByRole("button", { name: "Saving…" }),
+        ).toBeDisabled();
+        await expect(
+          renameDialog.getByRole("button", { name: "Cancel" }),
+        ).toBeDisabled();
+        await page.keyboard.press("Escape");
+        await expect(renameDialog).toBeVisible();
+      } finally {
+        renameResponse.resolve();
+      }
       await expect(renameDialog).toBeHidden();
 
       await browserSection.getByLabel("Search saved games").fill(renamedName);

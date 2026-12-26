@@ -1,5 +1,5 @@
 import { statusClassName } from "@slotbench/ui/status";
-import { MenuItem, MenuContent } from "@slotbench/ui/menu";
+import { Menu, MenuItem, MenuContent } from "@slotbench/ui/menu";
 import { Button, buttonClassName } from "@slotbench/ui/button";
 import { Field, SelectField } from "@slotbench/ui/field";
 import { PanelBody, PanelHeader, panelClassName } from "@slotbench/ui/panel";
@@ -1973,7 +1973,7 @@ export function ParameterSweep({
           </button>
         ))}
       </div>
-      <Popover.Root open={moreShown} onOpenChange={setMoreOpen}>
+      <Menu open={moreShown} onOpenChange={setMoreOpen}>
         <Popover.Trigger
           className={buttonClassName({ variant: "secondary" })}
           aria-label="More sweep metrics"
@@ -1982,7 +1982,7 @@ export function ParameterSweep({
         </Popover.Trigger>
 
         <MenuContent
-          className={"studio-preview sweep-metric-menu"}
+          className="studio-preview sweep-metric-menu"
           aria-label="Additional sweep metrics"
           align="end"
           sideOffset={4}
@@ -2002,7 +2002,7 @@ export function ParameterSweep({
             </MenuItem>
           ))}
         </MenuContent>
-      </Popover.Root>
+      </Menu>
     </div>
   );
 

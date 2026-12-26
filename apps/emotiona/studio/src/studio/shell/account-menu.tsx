@@ -147,7 +147,7 @@ export function AccountMenu({
                 <div className={menuDividerClassName()} />
                 <MenuItem
                   type="button"
-                  className={"studio-shell-menu-btn"}
+                  className="studio-shell-menu-btn"
                   onClick={() => {
                     onOpenChange(false);
                     account.onOpenAccount();
@@ -158,7 +158,7 @@ export function AccountMenu({
                 {account.role === "root" && account.onOpenAccounts && (
                   <MenuItem
                     type="button"
-                    className={"studio-shell-menu-btn"}
+                    className="studio-shell-menu-btn"
                     onClick={() => {
                       onOpenChange(false);
                       account.onOpenAccounts?.();
@@ -170,7 +170,7 @@ export function AccountMenu({
                 <div className={menuDividerClassName()} />
                 <MenuItem
                   type="button"
-                  className={"studio-shell-menu-btn"}
+                  className="studio-shell-menu-btn"
                   onClick={() => {
                     onOpenChange(false);
                     onRequestSignOut();

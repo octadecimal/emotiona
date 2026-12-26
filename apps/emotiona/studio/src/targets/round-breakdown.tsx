@@ -315,7 +315,7 @@ export function RoundBreakdown({
             </Popover.Trigger>
 
             <MenuContent
-              className={"studio-preview studio-round-filter-menu"}
+              className="studio-preview studio-round-filter-menu"
               aria-label="Filter seeds"
               align="end"
               sideOffset={6}

@@ -14,6 +14,7 @@ export function RenameDialog({
   error,
   onOpenChange,
   onConfirm,
+  onCloseAutoFocus,
 }: {
   open: boolean;
   initialTitle: string;
@@ -21,6 +22,7 @@ export function RenameDialog({
   error: string;
   onOpenChange: (open: boolean) => void;
   onConfirm: (nextTitle: string) => void;
+  onCloseAutoFocus?: (event: Event) => void;
 }) {
   const [value, setValue] = useState(initialTitle);
   const trimmed = value.trim();
@@ -41,6 +43,7 @@ export function RenameDialog({
       backdropProps={{ "data-studio-dialog": "" }}
       dialogProps={{
         "data-studio-dialog": "",
+        onCloseAutoFocus,
         onEscapeKeyDown: (event) => {
           if (pending) event.preventDefault();
         },

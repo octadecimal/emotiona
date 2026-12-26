@@ -243,6 +243,57 @@ test("account pages keep draft context and Back returns to the open game", async
   ).toBeVisible();
 });
 
+test("password reset keeps focus and stays open while the reset is pending", async ({
+  page,
+}, testInfo) => {
+  const member = `e2e-r-${testInfo.project.name.charAt(0)}-${Date.now().toString(36)}`;
+  await signInAtRoot(page, "studio-root", "test");
+  await addMember(page, member, "test");
+  await page.getByRole("button", { name: `View ${member}` }).click();
+  const trigger = page.getByRole("button", {
+    name: `Reset password for ${member}`,
+  });
+  const dialog = page.getByRole("dialog", {
+    name: `Reset password for ${member}`,
+  });
+  const password = dialog.getByLabel("New password");
+
+  await trigger.click();
+  await expect(password).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(trigger).toBeFocused();
+
+  const response = Promise.withResolvers<void>();
+  await page.route(
+    `**/api/admin/accounts/${member}/password`,
+    async (route) => {
+      await response.promise;
+      await route.continue();
+    },
+  );
+  try {
+    await trigger.click();
+    await password.fill("test");
+    await dialog
+      .getByRole("button", { name: "Reset password", exact: true })
+      .click();
+    await expect(
+      dialog.getByRole("button", { name: "Resetting…" }),
+    ).toBeDisabled();
+    await expect(dialog.getByRole("button", { name: "Cancel" })).toBeDisabled();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeVisible();
+  } finally {
+    response.resolve();
+  }
+  await expect(
+    page.getByText(`Reset the password for ${member}.`),
+  ).toBeVisible();
+  await expect(dialog).toBeHidden();
+  await expect(trigger).toBeFocused();
+});
+
 test("sign-out from an account page opened in a tour confirms the personal draft", async ({
   page,
 }) => {

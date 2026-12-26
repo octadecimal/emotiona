@@ -1,4 +1,4 @@
-import { MenuContent } from "@slotbench/ui/menu";
+import { Menu, MenuContent } from "@slotbench/ui/menu";
 import { dialogClassName } from "@slotbench/ui/dialog";
 import { Chip } from "@slotbench/ui/chip";
 import { IconButton } from "@slotbench/ui/button";
@@ -619,7 +619,7 @@ export function PreferencesMenu({
   }
 
   return (
-    <Popover.Root open={resolvedOpen} onOpenChange={setOpen}>
+    <Menu open={resolvedOpen} onOpenChange={setOpen}>
       <Popover.Trigger asChild>
         <button
           ref={triggerRef}
@@ -644,7 +644,7 @@ export function PreferencesMenu({
         role="dialog"
         data-studio-dialog=""
         aria-label="Studio preferences"
-        className={"studio-preview studio-prefs-popover"}
+        className="studio-preview studio-prefs-popover"
       >
         <PreferencesPanelContent
           phone={false}
@@ -654,6 +654,6 @@ export function PreferencesMenu({
           onClose={() => setOpen(false)}
         />
       </MenuContent>
-    </Popover.Root>
+    </Menu>
   );
 }

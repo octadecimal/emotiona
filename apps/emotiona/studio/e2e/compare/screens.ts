@@ -1,7 +1,11 @@
 import { expect } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
 import { mockOwnedGames } from "../home-games.ts";
-import { openTargetShape, openTargetTool } from "../targets-controls.ts";
+import {
+  openFeatureContributions,
+  openTargetShape,
+  openTargetTool,
+} from "../targets-controls.ts";
 import {
   clickStudioHome,
   closePhonePanelSheet,
@@ -875,12 +879,59 @@ async function homeActions(page: Page) {
 const weightsInspector = (page: Page) =>
   page.getByRole("region", { name: "Payout weight inspector" });
 
+async function prepareLiveSearch(page: Page) {
+  // History and live status are read separately. Take the picture before
+  // the history sidebar picks up this first search.
+  await page.route("**/api/generation/history", (route) =>
+    route.fulfill({
+      json: {
+        runs: [],
+        measuredBytes: 0,
+        reservedBytes: 0,
+        ownerQuotaBytes: 1000000,
+        installationQuotaBytes: 1000000,
+        retentionSeconds: 86400,
+      },
+    }),
+  );
+  // The real job can finish before the next paint. Keep its identity
+  // and budget while holding its live status at the start.
+  await page.route(/\/api\/generation\/jobs\/[a-f0-9]{32}$/u, async (route) => {
+    const response = await route.fetch();
+    const job: unknown = await response.json();
+    if (!response.ok() || !job || typeof job !== "object") {
+      await route.fulfill({ response });
+      return;
+    }
+    await route.fulfill({
+      response,
+      json: {
+        ...job,
+        state: "running",
+        cursor: 0,
+        expiresAt: null,
+        failure: null,
+        roundsPerSecond: 0,
+      },
+    });
+  });
+  await page.route("**/api/generation/jobs/*/progress*", () => {
+    // Leave the poll pending while capturing the accepted search.
+  });
+}
+
 async function patternWeights(page: Page) {
   await stage("Generate")(page);
   await startSearch(page);
   await expect(button(page, "Analyze result").first()).toBeVisible({
     timeout: 120_000,
   });
+  const run = page
+    .getByRole("region", { name: "Saved results" })
+    .locator("li[data-run-id] button")
+    .first();
+  await run.click();
+  await expect(run).toHaveAttribute("aria-pressed", "true");
   if (isPhoneViewport(page)) {
     await page
       .getByRole("region", { name: "Live search" })
@@ -903,7 +954,7 @@ async function sourceMenu(page: Page) {
   await page.getByRole("button", { name: /^Model source:/u }).click();
 }
 
-const followUpScreens: Screen[] = [
+const interactionScreens: Screen[] = [
   {
     name: "targets-custom-rtp",
     as: "member",
@@ -948,13 +999,11 @@ const followUpScreens: Screen[] = [
     name: "generate-chimes-on",
     as: "member",
     path: "/",
+    prepare: prepareLiveSearch,
     open: async (page) => {
       await stage("Generate")(page);
       await startSearch(page);
       await button(page, "Chimes off").click();
-      await expect(button(page, "Analyze result").first()).toBeVisible({
-        timeout: 120_000,
-      });
     },
     shows: (page) => button(page, "Chimes on"),
   },
@@ -1035,7 +1084,25 @@ const followUpScreens: Screen[] = [
     open: async (page) => {
       const gameId = await saveSample(page);
       await archiveSample(page, gameId);
-      await openDraftMenu(page);
+      await page
+        .getByRole("group", { name: "Game views" })
+        .getByRole("button", { name: "Symbols", exact: true })
+        .click();
+      const library = page.getByRole("group", { name: "Symbol library" });
+      await library
+        .getByRole("button", { name: "Cherry", exact: true })
+        .click();
+      const inspector = utilityPanel(page, "Inspector");
+      await inspector.getByText("Symbol settings").click();
+      await inspector.getByLabel("Name", { exact: true }).fill("Ruby Cherry");
+      await inspector.getByRole("button", { name: "Apply changes" }).click();
+      await closePhonePanelSheet(page);
+      const menu = await openDraftMenu(page);
+      const save = menu.getByRole("button", {
+        name: "Save draft",
+        exact: true,
+      });
+      if (await save.isEnabled()) await save.click();
     },
     shows: (page) =>
       page.getByRole("region", { name: "Archived draft recovery" }),
@@ -1063,12 +1130,36 @@ const followUpScreens: Screen[] = [
     name: "chat-preview-strip",
     as: "root",
     path: "/",
+    prepare: async (page) => {
+      await page.route("**/api/studio/chat", (route) => {
+        if (route.request().method() !== "POST") return route.fallback();
+        return route.fulfill({
+          json: {
+            version: 1,
+            status: "reply",
+            source: "recorded",
+            model: null,
+            cost: null,
+            reply: JSON.stringify({
+              reply: {
+                kind: "goals",
+                say: [],
+                goals: [
+                  { goal: "rtp", rtp: "96" },
+                  { goal: "volatility", volatility: "more" },
+                ],
+              },
+            }),
+          },
+        });
+      });
+    },
     open: async (page) => {
       await openChat(page);
-      await sendChat(page, "target 94% RTP with medium volatility");
-      await button(page, "Preview in Targets").click();
+      await sendChat(page, "bring it back to 96% and make it more volatile");
+      await button(page, "Preview in paytable").click();
     },
-    shows: (page) => page.getByText(/^Previewing:/u),
+    shows: (page) => page.getByRole("status", { name: "Preview", exact: true }),
   },
   {
     name: "round-breakdown-filter",
@@ -1076,8 +1167,21 @@ const followUpScreens: Screen[] = [
     path: "/",
     open: async (page) => {
       await stage("Targets")(page);
-      await openTargetTool(page, "Free Spins example");
-      await button(page, "Replay seeds").click();
+      const round = await openFeatureContributions(page);
+      if (isPhoneViewport(page))
+        await round
+          .getByRole("button", { name: /^(Enter|Edit) seeds$/u })
+          .click();
+      const fields = isPhoneViewport(page)
+        ? utilityPanel(page, "Inspector")
+        : round;
+      await fields
+        .getByRole("textbox", { name: "Seeds", exact: true })
+        .fill("0, 1, 2, 3, 4, 5, 6, 7");
+      await fields
+        .getByRole("button", { name: "Replay seeds", exact: true })
+        .click();
+      await closePhonePanelSheet(page);
       await button(page, "Filter seeds").click();
     },
     shows: (page) =>
@@ -1273,49 +1377,7 @@ const mainScreens: Screen[] = [
     name: "generate-running",
     as: "member",
     path: "/",
-    prepare: async (page) => {
-      // History and live status are read separately. Take the picture before
-      // the history sidebar picks up this first search.
-      await page.route("**/api/generation/history", (route) =>
-        route.fulfill({
-          json: {
-            runs: [],
-            measuredBytes: 0,
-            reservedBytes: 0,
-            ownerQuotaBytes: 1000000,
-            installationQuotaBytes: 1000000,
-            retentionSeconds: 86400,
-          },
-        }),
-      );
-      // The real job can finish before the next paint. Keep its identity
-      // and budget while holding its live status at the start.
-      await page.route(
-        /\/api\/generation\/jobs\/[a-f0-9]{32}$/u,
-        async (route) => {
-          const response = await route.fetch();
-          const job: unknown = await response.json();
-          if (!response.ok() || !job || typeof job !== "object") {
-            await route.fulfill({ response });
-            return;
-          }
-          await route.fulfill({
-            response,
-            json: {
-              ...job,
-              state: "running",
-              cursor: 0,
-              expiresAt: null,
-              failure: null,
-              roundsPerSecond: 0,
-            },
-          });
-        },
-      );
-      await page.route("**/api/generation/jobs/*/progress*", () => {
-        // Leave the poll pending while capturing the accepted search.
-      });
-    },
+    prepare: prepareLiveSearch,
     open: async (page) => {
       await stage("Generate")(page);
       await startSearch(page);
@@ -1444,7 +1506,7 @@ const mainScreens: Screen[] = [
 export const screens: readonly Screen[] = [
   { name: "home", as: "member", path: "/", shows: emptyHome },
   ...mainScreens,
-  ...followUpScreens,
+  ...interactionScreens,
   {
     name: "new-game",
     as: "member",

@@ -349,7 +349,7 @@ function ActionSlot({
           </Popover.Trigger>
 
           <MenuContent
-            className={"studio-preview studio-stage-actions-menu"}
+            className="studio-preview studio-stage-actions-menu"
             aria-label="Stage actions"
             side="top"
             align="start"
