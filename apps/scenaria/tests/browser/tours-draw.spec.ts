@@ -220,9 +220,8 @@ test('at normal motion the tour plays to the end by itself, and the sample can b
   await expect(variant(page)).toHaveValue('sample-job-2-result');
 });
 
-/** Draw a real stroke on the pad, from one place in the 328 × 253 room to another. */
-async function brush(page: Page, from: { x: number; y: number }, to: { x: number; y: number }) {
-  await button(page, 'Brush').click();
+/** Drag across the drawing pad in source pixels of the 328 × 253 room. */
+async function dragOnPad(page: Page, from: { x: number; y: number }, to: { x: number; y: number }, steps: number) {
   const pad = (await page.locator('.shape-pad').boundingBox())!;
   // The room is centered, with 34 source pixels around it.
   const scale = Math.min(pad.width / (328 + 68), pad.height / (253 + 68));
@@ -230,7 +229,7 @@ async function brush(page: Page, from: { x: number; y: number }, to: { x: number
     [pad.x + pad.width / 2 + (x - 164) * scale, pad.y + pad.height / 2 + (y - 126.5) * scale] as const;
   await page.mouse.move(...place(from));
   await page.mouse.down();
-  await page.mouse.move(...place(to), { steps: 8 });
+  await page.mouse.move(...place(to), { steps });
   await page.mouse.up();
 }
 
@@ -238,7 +237,8 @@ test('a person who draws something else gets that shape', async ({ page }) => {
   await home(page, { reduced: true });
   const finish = await start(page);
   for (let step = 1; step < 5; step++) await next(page, step);
-  await brush(page, { x: 200, y: 60 }, { x: 300, y: 60 });
+  await button(page, 'Brush').click();
+  await dragOnPad(page, { x: 200, y: 60 }, { x: 300, y: 60 }, 8);
   await expect(status(page)).toHaveText(/^✓ Done/);
   await clear(page);
   await next(page, 5);
@@ -278,12 +278,10 @@ test('a real press on the slider stops the tour’s own move, and F6 reaches it'
   await expect(card(page)).toContainText('5 of 8');
 });
 
-/** Stretch the box from one edge of the room to the other, where it can't grow. */
+/** Choose a box against the right edge, where it can't grow. */
 async function filled(page: Page) {
-  const part = page.getByRole('group', { name: /^Part to stretch/ });
-  await part.focus();
-  for (let press = 0; press < 20; press++) await page.keyboard.press('ArrowLeft');
-  for (let press = 0; press < 30; press++) await page.keyboard.press('Shift+ArrowRight');
+  // The pad clamps the drag to the room's edge.
+  await dragOnPad(page, { x: 4, y: 175 }, { x: 332, y: 220 }, 1);
   await expect(page.getByText('No room to widen this part.')).toBeVisible();
   await expect(width(page)).toBeDisabled();
 }

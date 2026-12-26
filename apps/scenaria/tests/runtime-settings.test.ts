@@ -3,7 +3,6 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { once } from 'node:events';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
@@ -15,6 +14,7 @@ import { openDatabase } from '../../../libs/scenaria/persistence/src/index.ts';
 import { insertAccount } from '../../../libs/scenaria/projects/index.ts';
 import { journeyWire } from './journey-wire.ts';
 import { SessionToken } from './response.ts';
+import { freePort } from './scenaria-test-port.ts';
 
 const suffixes = ['ORIGIN', 'SESSION_KEY', 'DEV_GENERATION_USER', 'DATABASE', 'ARTWORK_ROOT', 'COMFY_ORIGIN'];
 const entries = { api: 'api/server.ts', worker: 'worker/server.ts', dev: 'hosted/dev/server.ts' };
@@ -122,17 +122,6 @@ void test('each server still requires its settings under the new names', async t
   assert.match(await refused(t, 'dev', settings(root)), /Expected one systemd listener/);
   assert.deepEqual(contents(root), []);
 });
-
-async function freePort() {
-  const server = createServer().listen(0, '127.0.0.1');
-  await once(server, 'listening');
-  const address = server.address();
-  assert.ok(address && typeof address === 'object');
-  const { port } = address;
-  server.close();
-  await once(server, 'close');
-  return port;
-}
 
 async function until<T>(read: () => Promise<T | undefined>, what: () => string) {
   for (const deadline = Date.now() + 30_000; Date.now() < deadline; await delay(100)) {

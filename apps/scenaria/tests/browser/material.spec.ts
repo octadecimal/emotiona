@@ -11,7 +11,7 @@ import { BuiltScene, JobSnapshot } from '../../../../libs/scenaria/contracts/ind
 import { openDatabase } from '../../../../libs/scenaria/persistence/src/index.ts';
 import { designPrompt } from '../../../../libs/scenaria/provider/design.ts';
 import { frozen } from '../../../../libs/scenaria/refinements/index.ts';
-import { freePort } from '../journey-preview.ts';
+import { freePort } from '../scenaria-test-port.ts';
 import { themes } from '../journey-provider.ts';
 import { materialWire } from '../material-wire.ts';
 

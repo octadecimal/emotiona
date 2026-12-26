@@ -8,7 +8,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { openDatabase } from '../../../../libs/scenaria/persistence/src/index.ts';
 import { createProject, insertAccount } from '../../../../libs/scenaria/projects/index.ts';
 import { initialize } from '../../../../libs/scenaria/revisions/index.ts';
-import { freePort } from '../journey-preview.ts';
+import { freePort } from '../scenaria-test-port.ts';
 import { seedArtwork } from '../revision-fixture.ts';
 
 async function privateDevFixture(privateDevGenerationUser?: string) {

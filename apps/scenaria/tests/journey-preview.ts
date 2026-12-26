@@ -1,6 +1,5 @@
 import { randomBytes } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
-import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -12,20 +11,7 @@ import { runWorker } from '../worker/runner.ts';
 import { artworkStore } from '../../../libs/scenaria/artwork/index.ts';
 import { insertAccount } from '../../../libs/scenaria/projects/index.ts';
 import { journeyProvider } from './journey-provider.ts';
-
-export async function freePort() {
-  const socket = createServer();
-  try {
-    await new Promise<void>((done, fail) => {
-      socket.once('error', fail).listen(0, '127.0.0.1', done);
-    });
-    const address = socket.address();
-    if (!address || typeof address === 'string') throw new Error('Expected a local TCP address');
-    return address.port;
-  } finally {
-    if (socket.listening) await new Promise<void>(done => { socket.close(() => done()); });
-  }
-}
+import { freePort } from './scenaria-test-port.ts';
 
 export async function journeyPreview(port = 0, comfyOrigin?: string) {
   // Use the packaged Nest entry point so Playwright never transpiles decorators.

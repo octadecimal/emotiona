@@ -10,7 +10,7 @@ import { ConceptApproval, ConceptState, JobSnapshot, StartedConcept } from '../.
 import { appMigrations } from '../../../../libs/scenaria/migrations/index.ts';
 import { openDatabase } from '../../../../libs/scenaria/persistence/src/index.ts';
 import { insertAccount } from '../../../../libs/scenaria/projects/index.ts';
-import { freePort } from '../journey-preview.ts';
+import { freePort } from '../scenaria-test-port.ts';
 import { ornamentRedesignPrompt, themes } from '../journey-provider.ts';
 import { journeyWire } from '../journey-wire.ts';
 
