@@ -1,3 +1,4 @@
+import { Button } from "@slotbench/ui/button";
 // Each entry of a conversation, in the thread and in the compact bar.
 
 import { use } from "react";
@@ -170,9 +171,10 @@ export function HomeEntry({
             />
             <div className="studio-chat-actions">
               {opener && (
-                <button
+                <Button
                   type="button"
-                  className="button button-secondary studio-chat-sm"
+                  variant="secondary"
+                  className="studio-chat-sm"
                   onClick={({ currentTarget }) => {
                     const { name, game, id } = entry;
                     opener.open(
@@ -190,18 +192,18 @@ export function HomeEntry({
                   }}
                 >
                   Create game
-                </button>
+                </Button>
               )}
-              <button
+              <Button
                 type="button"
-                className="button studio-chat-sm"
+                className="studio-chat-sm"
                 onClick={() => {
                   session.discard(entry.id);
                   actions.settled();
                 }}
               >
                 Discard
-              </button>
+              </Button>
             </div>
           </NewGameCard>
         );

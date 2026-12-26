@@ -1,3 +1,4 @@
+import { Button } from "@slotbench/ui/button";
 // A proposal that waits while Studio keeps working: its figures, what would
 // change, and Apply, Discard, Recalculate and the preview.
 
@@ -293,9 +294,10 @@ export function WaitingProposal({
       {pending && <p className="studio-chat-note">{copy.pendingFirst}</p>}
       <div className="studio-chat-actions">
         {stale ? (
-          <button
+          <Button
             type="button"
-            className="button button-secondary studio-chat-sm"
+            variant="secondary"
+            className="studio-chat-sm"
             disabled={recalculating}
             onClick={() =>
               void (card.kind === "proposal"
@@ -304,11 +306,12 @@ export function WaitingProposal({
             }
           >
             Recalculate
-          </button>
+          </Button>
         ) : (
-          <button
+          <Button
             type="button"
-            className="button button-secondary studio-chat-sm"
+            variant="secondary"
+            className="studio-chat-sm"
             disabled={pending}
             onClick={() => {
               if (warnings.length > 0) setAsking(true);
@@ -316,22 +319,22 @@ export function WaitingProposal({
             }}
           >
             Apply
-          </button>
+          </Button>
         )}
-        <button
+        <Button
           type="button"
-          className="button studio-chat-sm"
+          className="studio-chat-sm"
           onClick={() => {
             session.discard(id);
             actions.settled();
           }}
         >
           Discard
-        </button>
+        </Button>
         {place && actions.showPreview && (
-          <button
+          <Button
             type="button"
-            className="button studio-chat-sm studio-chat-peek"
+            className="studio-chat-sm studio-chat-peek"
             aria-pressed={previewing}
             aria-disabled={stale || undefined}
             onClick={() => {
@@ -342,7 +345,7 @@ export function WaitingProposal({
           >
             <EyeIcon />
             Preview in {place === "targets" ? "Targets" : "paytable"}
-          </button>
+          </Button>
         )}
       </div>
       {stale && previewing && (
@@ -385,13 +388,14 @@ function CompactWaiting({ session, card, actions }: Card) {
       <span className="studio-chat-changed">
         {lead}: {card.title}
       </span>
-      <button
+      <Button
         type="button"
-        className="button button-secondary studio-chat-sm"
+        variant="secondary"
+        className="studio-chat-sm"
         onClick={actions.review}
       >
         Review
-      </button>
+      </Button>
     </div>
   );
 }

@@ -1,3 +1,4 @@
+import { Button } from "@slotbench/ui/button";
 import { useStudioValue } from "../../model/draft";
 import { draftFingerprint } from "../draft-fingerprint";
 import { Head, Figures, Status } from "./cards";
@@ -32,13 +33,14 @@ export function SavedWaitingCard({
         <span className="studio-chat-changed">
           {lead}: {card.title}
         </span>
-        <button
+        <Button
           type="button"
-          className="button button-secondary studio-chat-sm"
+          variant="secondary"
+          className="studio-chat-sm"
           onClick={actions.review}
         >
           Review
-        </button>
+        </Button>
       </div>
     );
   }
@@ -56,24 +58,25 @@ export function SavedWaitingCard({
         }
       />
       <div className="studio-chat-actions">
-        <button
+        <Button
           type="button"
-          className="button button-secondary studio-chat-sm"
+          variant="secondary"
+          className="studio-chat-sm"
           disabled={card.rebuilding}
           onClick={() => void session.rebuild(card.id)}
         >
           Recalculate
-        </button>
-        <button
+        </Button>
+        <Button
           type="button"
-          className="button studio-chat-sm"
+          className="studio-chat-sm"
           onClick={() => {
             session.discard(card.id);
             actions.settled();
           }}
         >
           Discard
-        </button>
+        </Button>
       </div>
     </article>
   );

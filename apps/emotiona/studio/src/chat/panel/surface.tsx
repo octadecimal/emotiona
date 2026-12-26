@@ -1,3 +1,5 @@
+import { menuKeyClassName } from "@slotbench/ui/menu";
+import { buttonClassName } from "@slotbench/ui/button";
 // What the shell needs of the chat before its panel loads: whether the account
 // is offered it, whether it is open, and the button that opens it.
 
@@ -199,7 +201,9 @@ export function AskStudioButton({
       ref={surface.button}
       type="button"
       className={
-        phone ? "button button-icon studio-shell-ptop-btn" : "studio-ask"
+        phone
+          ? buttonClassName({ icon: true, className: "studio-shell-ptop-btn" })
+          : "studio-ask"
       }
       aria-label="Ask Studio"
       aria-keyshortcuts="/"
@@ -211,7 +215,7 @@ export function AskStudioButton({
       {!phone && (
         <>
           <span>Ask Studio</span>
-          <kbd className="ui-key">/</kbd>
+          <kbd className={menuKeyClassName()}>/</kbd>
         </>
       )}
     </button>

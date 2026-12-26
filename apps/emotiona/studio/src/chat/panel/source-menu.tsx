@@ -1,3 +1,10 @@
+import { dotClassName } from "@slotbench/ui/chip";
+import {
+  menuItemClassName,
+  menuDividerClassName,
+  menuClassName,
+} from "@slotbench/ui/menu";
+import { toggleClassName } from "@slotbench/ui/toggle";
 // The source badge and its menu: which source answers, which kind of model, who
 // may keep the messages, and Disconnect.
 
@@ -44,7 +51,7 @@ function Item({
       type="button"
       role="menuitemradio"
       aria-checked={checked}
-      className="ui-menu-item"
+      className={menuItemClassName()}
       onClick={onPress}
     >
       <span className="studio-chat-tick" aria-hidden="true">
@@ -126,7 +133,7 @@ function OpenRouterItems({
         role="menuitemcheckbox"
         aria-checked={settings?.privateOnly ?? false}
         aria-disabled={saving || !settings || undefined}
-        className="ui-menu-item"
+        className={menuItemClassName()}
         onClick={() => {
           if (saving || !settings) return;
           void save(
@@ -140,15 +147,15 @@ function OpenRouterItems({
           Private models only
           <small>Refuses providers that keep or train on messages.</small>
         </span>
-        <span className="ui-toggle" aria-hidden="true" />
+        <span className={toggleClassName()} aria-hidden="true" />
       </button>
       {spent > 0 && <p>This conversation cost {dollars(spent, 3)} so far.</p>}
       {problem && <p role="alert">{problem}</p>}
-      <div className="ui-menu-divider" role="separator" />
+      <div className={menuDividerClassName()} role="separator" />
       <button
         type="button"
         role="menuitem"
-        className="ui-menu-item"
+        className={menuItemClassName()}
         aria-disabled={saving || undefined}
         onClick={() => {
           if (saving) return;
@@ -184,7 +191,7 @@ export function SourceBadge({
   const shown = label(account);
   const inside = (
     <>
-      <span className="ui-dot" aria-hidden="true" />
+      <span className={dotClassName()} aria-hidden="true" />
       <span>
         {shown.startsWith(openRouter) ? (
           <>
@@ -234,7 +241,7 @@ export function SourceBadge({
           sideOffset={1}
           collisionPadding={12}
           data-studio-dialog=""
-          className="studio-preview ui-menu studio-chat-sources"
+          className={menuClassName("studio-preview studio-chat-sources")}
           onKeyDown={moveFocus}
         >
           {sources.length > 1 && (
@@ -259,7 +266,7 @@ export function SourceBadge({
             </>
           )}
           {sources.length > 1 && current === "openrouter" && connected && (
-            <div className="ui-menu-divider" role="separator" />
+            <div className={menuDividerClassName()} role="separator" />
           )}
           {current === "openrouter" && connected && (
             <OpenRouterItems

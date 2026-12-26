@@ -1,3 +1,5 @@
+import { Button } from "@slotbench/ui/button";
+import { Chip } from "@slotbench/ui/chip";
 // How each reply looks, in the thread and in the compact bar. Every word from a
 // model or a game is plain text.
 
@@ -190,13 +192,14 @@ export function Unmeasured({ actions }: { actions: CardActions }) {
         Studio can't measure this game instantly. Run Optimize to check it.
       </p>
       {actions.openOptimize && (
-        <button
+        <Button
           type="button"
-          className="button button-secondary studio-chat-sm"
+          variant="secondary"
+          className="studio-chat-sm"
           onClick={actions.openOptimize}
         >
           Open Optimize
-        </button>
+        </Button>
       )}
     </div>
   );
@@ -216,9 +219,10 @@ export function UndoControl({
   const state = undoState(note, revision, position);
   if (state === "undo")
     return (
-      <button
+      <Button
         type="button"
-        className="button button-secondary studio-chat-sm"
+        variant="secondary"
+        className="studio-chat-sm"
         disabled={pending}
         onClick={() => {
           if (!draft.pending.get()) draft.undo();
@@ -226,7 +230,7 @@ export function UndoControl({
       >
         <UndoIcon />
         Undo
-      </button>
+      </Button>
     );
   if (state === "buried")
     return (
@@ -236,11 +240,11 @@ export function UndoControl({
     );
   return (
     <>
-      <span className="ui-chip">Undone</span>
+      <Chip>Undone</Chip>
       {state === "redo" && (
-        <button
+        <Button
           type="button"
-          className="button studio-chat-sm"
+          className="studio-chat-sm"
           disabled={pending}
           onClick={() => {
             if (!draft.pending.get()) draft.redo();
@@ -248,7 +252,7 @@ export function UndoControl({
         >
           <RedoIcon />
           Redo
-        </button>
+        </Button>
       )}
     </>
   );
@@ -320,13 +324,14 @@ export function OptimizeButton({
   target: string;
 }) {
   return (
-    <button
+    <Button
       type="button"
-      className="button button-secondary studio-chat-sm"
+      variant="secondary"
+      className="studio-chat-sm"
       onClick={actions.optimizeUntilTarget}
     >
       Run Optimize until {target} <ArrowIcon />
-    </button>
+    </Button>
   );
 }
 
@@ -367,13 +372,13 @@ function NoteCard({ session, note, actions }: CardProps & { note: NoteEntry }) {
       <div className="studio-chat-actions">
         {note.point && <UndoControl session={session} note={note.point} />}
         {actions.showAward && (
-          <button
+          <Button
             type="button"
-            className="button studio-chat-sm"
+            className="studio-chat-sm"
             onClick={() => actions.showAward?.(note.cell)}
           >
             Show in paytable
-          </button>
+          </Button>
         )}
       </div>
       <NoteNotes session={session} note={note} actions={actions} />
@@ -423,14 +428,15 @@ export function SendAgain({
 }) {
   const waiting = useStudioValue(session.busy);
   return (
-    <button
+    <Button
       type="button"
-      className="button button-secondary studio-chat-sm"
+      variant="secondary"
+      className="studio-chat-sm"
       disabled={waiting !== null}
       onClick={() => void session.send(words)}
     >
       Send again
-    </button>
+    </Button>
   );
 }
 
@@ -521,13 +527,14 @@ function Elapsed({ since, cancel }: { since: number; cancel: () => void }) {
       <span aria-hidden="true">
         {Math.max(0, Math.floor((now - since) / 1000))}s
       </span>
-      <button
+      <Button
         type="button"
-        className="button button-secondary studio-chat-sm"
+        variant="secondary"
+        className="studio-chat-sm"
         onClick={cancel}
       >
         Cancel
-      </button>
+      </Button>
     </div>
   );
 }

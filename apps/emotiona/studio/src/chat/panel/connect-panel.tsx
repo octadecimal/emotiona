@@ -1,3 +1,4 @@
+import { Button, buttonClassName } from "@slotbench/ui/button";
 // The step before a chat over OpenRouter: what connecting means, the sign-in on
 // its way, and how it ended.
 
@@ -71,7 +72,7 @@ export function ConnectPanel({
         <div className="studio-chat-acts">
           {flow.url && (
             <a
-              className="button button-secondary"
+              className={buttonClassName({ variant: "secondary" })}
               href={flow.url}
               target="_blank"
               rel="noopener noreferrer"
@@ -82,7 +83,7 @@ export function ConnectPanel({
           <button
             ref={main}
             type="button"
-            className="button studio-chat-sm"
+            className={buttonClassName({ className: "studio-chat-sm" })}
             aria-disabled={flow.cancelling || undefined}
             onClick={() => void account.cancel()}
           >
@@ -119,14 +120,13 @@ export function ConnectPanel({
         <button
           ref={main}
           type="button"
-          className="button button-secondary"
+          className={buttonClassName({ variant: "secondary" })}
           onClick={() => void account.connect()}
         >
           Connect OpenRouter
         </button>
-        <button
+        <Button
           type="button"
-          className="button"
           onClick={() => {
             account.dismiss();
             if (subscription) {
@@ -137,7 +137,7 @@ export function ConnectPanel({
           }}
         >
           {subscription ? "Use your subscription" : "Not now"}
-        </button>
+        </Button>
       </div>
     </div>
   );

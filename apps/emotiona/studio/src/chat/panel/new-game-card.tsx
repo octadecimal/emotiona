@@ -1,3 +1,4 @@
+import { Button } from "@slotbench/ui/button";
 // A game built from a description. Creating it leaves the open game alone,
 // replacing the open game is one undo step, and discarding it keeps nothing.
 
@@ -152,9 +153,10 @@ function Waiting({
       {pending && <p className="studio-chat-note">{copy.pendingFirst}</p>}
       <div className="studio-chat-actions">
         {opener && (
-          <button
+          <Button
             type="button"
-            className="button button-secondary studio-chat-sm"
+            variant="secondary"
+            className="studio-chat-sm"
             onClick={({ currentTarget }) => {
               opener.open(
                 {
@@ -170,11 +172,11 @@ function Waiting({
             }}
           >
             Create as new game
-          </button>
+          </Button>
         )}
-        <button
+        <Button
           type="button"
-          className="button studio-chat-sm"
+          className="studio-chat-sm"
           disabled={pending}
           onClick={() => {
             session.replaceGame(id);
@@ -182,17 +184,17 @@ function Waiting({
           }}
         >
           Replace this game
-        </button>
-        <button
+        </Button>
+        <Button
           type="button"
-          className="button studio-chat-sm"
+          className="studio-chat-sm"
           onClick={() => {
             session.discard(id);
             actions.settled();
           }}
         >
           Discard
-        </button>
+        </Button>
       </div>
       <p className="studio-chat-note">
         Replace this game is one undo step;{" "}
@@ -236,13 +238,14 @@ export function CompactNewGame({
     <div className="studio-chat-line">
       <Status tone="skipped" />
       <span className="studio-chat-changed">Waiting: {titleOf(card.name)}</span>
-      <button
+      <Button
         type="button"
-        className="button button-secondary studio-chat-sm"
+        variant="secondary"
+        className="studio-chat-sm"
         onClick={actions.review}
       >
         Review
-      </button>
+      </Button>
     </div>
   );
 }
