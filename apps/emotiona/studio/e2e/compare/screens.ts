@@ -920,7 +920,7 @@ async function prepareLiveSearch(page: Page) {
   });
 }
 
-async function patternWeights(page: Page) {
+async function selectFinishedRun(page: Page) {
   await stage("Generate")(page);
   await startSearch(page);
   await expect(button(page, "Analyze result").first()).toBeVisible({
@@ -932,6 +932,10 @@ async function patternWeights(page: Page) {
     .first();
   await run.click();
   await expect(run).toHaveAttribute("aria-pressed", "true");
+}
+
+async function patternWeights(page: Page) {
+  await selectFinishedRun(page);
   if (isPhoneViewport(page)) {
     await page
       .getByRole("region", { name: "Live search" })
@@ -951,7 +955,14 @@ async function sourceMenu(page: Page) {
   await openChat(page);
   if (isPhoneViewport(page))
     await button(page, "Open the conversation").click();
-  await page.getByRole("button", { name: /^Model source:/u }).click();
+  const trigger = page.getByRole("button", { name: /^Model source:/u });
+  const menu = page.getByRole("menu", { name: "Model source" });
+  await trigger.click();
+  await expect(menu).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeHidden();
+  await expect(trigger).toBeFocused();
+  await trigger.click();
 }
 
 const interactionScreens: Screen[] = [
@@ -999,12 +1010,7 @@ const interactionScreens: Screen[] = [
     name: "generate-chimes-on",
     as: "member",
     path: "/",
-    prepare: prepareLiveSearch,
-    open: async (page) => {
-      await stage("Generate")(page);
-      await startSearch(page);
-      await button(page, "Chimes off").click();
-    },
+    open: selectFinishedRun,
     shows: (page) => button(page, "Chimes on"),
   },
   {
@@ -1182,7 +1188,16 @@ const interactionScreens: Screen[] = [
         .getByRole("button", { name: "Replay seeds", exact: true })
         .click();
       await closePhonePanelSheet(page);
-      await button(page, "Filter seeds").click();
+      const trigger = button(page, "Filter seeds");
+      await trigger.click();
+      if (!isPhoneViewport(page)) {
+        const menu = page.getByRole("dialog", { name: "Filter seeds" });
+        await expect(menu).toBeVisible();
+        await page.keyboard.press("Escape");
+        await expect(menu).toBeHidden();
+        await expect(trigger).toBeFocused();
+        await trigger.click();
+      }
     },
     shows: (page) =>
       isPhoneViewport(page)
