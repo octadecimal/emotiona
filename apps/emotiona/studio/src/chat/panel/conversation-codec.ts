@@ -4,6 +4,7 @@ import { templates } from "../new-game";
 import { readRecipe } from "../validate";
 import { profileName } from "./proposal-view";
 import { failureWords } from "./failure";
+import { readCreationTarget } from "./new-game-view";
 import { recoveryRecipe } from "./session";
 import type {
   Entry,
@@ -259,6 +260,10 @@ function body(entry: Entry) {
       const { name, lines, figures, estimate, natural } = entry;
       return { kind, name, lines, figures, estimate, natural };
     }
+    case "created-game": {
+      const { name, figures, estimate, targetRtp, features, summary } = entry;
+      return { kind, name, figures, estimate, targetRtp, features, summary };
+    }
     case "answer": {
       const {
         title,
@@ -449,12 +454,27 @@ export function decodeEntry(value: unknown): Entry | undefined {
       const data = shape(
         {
           name: text,
-          status: oneOf("created", "replaced", "discarded"),
+          status: oneOf("created", "created-on-home", "replaced", "discarded"),
           summary: text,
         },
         fields,
       );
       if (data) return { ...common, kind, ...data };
+      break;
+    }
+    case "created-game": {
+      const data = shape(
+        {
+          name: text,
+          figures,
+          estimate: bool,
+          targetRtp: nullable(readCreationTarget),
+          features: list(oneOf("Free Spins", "Hold & Spin"), 2),
+          summary: text,
+        },
+        fields,
+      );
+      if (data && cost === null) return { id, kind, ...data };
       break;
     }
     case "choice": {

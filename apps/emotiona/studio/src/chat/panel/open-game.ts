@@ -3,6 +3,7 @@
 // load holds none of the chat.
 
 import { createContext } from "react";
+import type { HomeChatSession } from "./session";
 import type { StudioSource } from "../../model/registry";
 
 export interface ConversationScope {
@@ -14,6 +15,8 @@ export interface ConversationScope {
 
 export interface GameOpener {
   readonly conversation?: ConversationScope;
+  /** The in-memory Home transcript for the game it just created. */
+  readonly initialChat?: HomeChatSession;
   /** Studio's starter games. */
   readonly starters: readonly StudioSource[];
   /**
@@ -24,6 +27,7 @@ export interface GameOpener {
     source: StudioSource,
     trigger: HTMLElement,
     opened?: () => void,
+    conversation?: HomeChatSession,
   ) => void;
 }
 

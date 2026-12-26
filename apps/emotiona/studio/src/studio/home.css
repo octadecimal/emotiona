@@ -9,6 +9,11 @@
   font: var(--font-weight-normal) var(--text-body)/1.4 var(--font-sans);
 }
 
+/* The chat over Home takes Studio's styles, but not those of Home's buttons. */
+.studio-home-chat {
+  display: contents;
+}
+
 .studio-welcome-header .header-content {
   min-height: 54px;
 }
@@ -51,6 +56,23 @@
 .studio-home-new {
   grid-column: 3;
   grid-row: 1 / span 2;
+}
+
+.studio-home-heading.has-prompt {
+  grid-template-columns: minmax(0, 1fr) auto auto auto;
+}
+
+.studio-home-heading.has-prompt .studio-home-new {
+  grid-column: 4;
+}
+
+.studio-home-prompt {
+  grid-column: 3;
+  grid-row: 1 / span 2;
+}
+
+.studio-home-prompt[aria-expanded="true"] {
+  box-shadow: inset 0 -2px var(--color-action);
 }
 
 .studio-home-heading p,
@@ -731,13 +753,15 @@
     font-size: var(--text-body);
   }
 
-  .studio-home-heading {
+  .studio-home-heading,
+  .studio-home-heading.has-prompt {
     grid-template-columns: minmax(0, 1fr) auto;
     gap: 8px 12px;
     padding-bottom: 14px;
   }
 
-  .studio-home-new {
+  .studio-home-new,
+  .studio-home-heading.has-prompt .studio-home-new {
     grid-column: 2;
     grid-row: 1;
   }
@@ -748,7 +772,8 @@
     margin: 0;
   }
 
-  .studio-home-reopen {
+  .studio-home-reopen,
+  .studio-home-prompt {
     grid-column: 1 / -1;
     grid-row: auto;
     width: 100%;

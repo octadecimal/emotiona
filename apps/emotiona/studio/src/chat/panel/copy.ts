@@ -29,6 +29,8 @@ export function lockNote(names: readonly string[]) {
 
 export const cancelled = "Cancelled. Nothing changed.";
 export const discarded = "Discarded. Nothing changed.";
+export const noOpenGame =
+  "Open a game to ask about its figures or make changes. Here you can describe a new game.";
 export const notUnderstood =
   "Studio couldn't understand the reply. Nothing changed.";
 export const nothingChanged = "Nothing changed.";

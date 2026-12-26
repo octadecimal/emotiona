@@ -12,6 +12,8 @@ import { Brand } from "../brand";
 import { browserStorage } from "../chat/panel/browser-storage";
 import { GameOpenerContext } from "../chat/panel/open-game";
 import type { GameOpener } from "../chat/panel/open-game";
+import type { HomeChatSession } from "../chat/panel/session";
+import { createChatSurface, useChatSources } from "../chat/panel/surface";
 import { clearMemoryGenerationState } from "../runs/live-state";
 import type { RunDraftIdentity } from "../runs/draft-identity";
 import { createDraftRuns, DraftRunsProvider } from "../runs/draft-runs";
@@ -51,7 +53,13 @@ import type { GameCounts } from "../games/client";
 import { PreviewViewer } from "../stage-kit/viewer";
 import { onDemand, preloadWhenIdle } from "./on-demand";
 import type { AccountGameContext } from "./account-top-bar";
-import { HomeHeading, HomeTourCard, HomeTemplates } from "./home";
+import {
+  HomeHeading,
+  HomePrompt,
+  HomeTourCard,
+  HomeTemplates,
+  useHomePhone,
+} from "./home";
 import { NewGameDialog } from "./new-game";
 import {
   createStudioHistory,
@@ -61,6 +69,8 @@ import {
 } from "./route";
 import type { StudioEntry, StudioRoute } from "./route";
 import { StudioShell } from "./shell";
+import { ChatSlot } from "./shell/ask-studio";
+import { useStudioShortcuts } from "./shell/use-shortcuts";
 import { pendingTourBlockedMessage } from "./shell/actions";
 import type { ShellAccountActions, StudioShellHandle } from "./shell";
 
@@ -110,6 +120,7 @@ interface OpenDraft<Draft> {
   /** Runs this draft made without a game, for its first save to link. */
   runs: DraftRuns;
   saved?: SavedDraft<Draft>;
+  initialChat?: HomeChatSession;
 }
 
 /** A tour the member started, and where to return them when it ends. */
@@ -323,6 +334,23 @@ export function StudioHost<Draft>({
   const [surface, setSurface] = useState<"chooser" | "draft" | "tour">(
     opened ? "draft" : "chooser",
   );
+  const homeActive = surface === "chooser" && !covered;
+  const homeSources = useChatSources(homeActive && shellAccount !== undefined);
+  const [homeChat] = useState(() => createChatSurface(true));
+  useStudioShortcuts(homeSources !== null, { ask: () => homeChat.show(false) });
+  const homePhone = useHomePhone();
+  useLayoutEffect(() => {
+    if (!homeActive) return;
+    return () => {
+      homeChat.dispose();
+      homeChat.account = undefined;
+      homeChat.place = undefined;
+      homeChat.caret = undefined;
+      homeChat.text.set("");
+      homeChat.open.set(false);
+      homeChat.expanded.set(false);
+    };
+  }, [homeActive, homeChat]);
   const [activeTour, setActiveTour] = useState<ActiveTour<Draft> | null>(null);
   const [tourRequest, setTourRequest] = useState<TourRequest | null>(null);
   const tourRequestRef = useRef<TourRequest | null>(null);
@@ -1007,11 +1035,13 @@ export function StudioHost<Draft>({
       reopen = false,
       unsaved = false,
       opened: onOpened,
+      initialChat,
     }: {
       reopen?: boolean;
       /** Nothing else holds this game, so leaving it asks first. */
       unsaved?: boolean;
       opened?: (() => void) | undefined;
+      initialChat?: HomeChatSession | undefined;
     } = {},
   ) {
     const requested = landingStage(
@@ -1025,7 +1055,11 @@ export function StudioHost<Draft>({
     try {
       const fresh = openDraft(registry, source, requested, unsaved);
       const rememberedId = reopen ? preference(conversationKey) : null;
-      const next = rememberedId ? { ...fresh, id: rememberedId } : fresh;
+      const next = {
+        ...fresh,
+        id: rememberedId ?? fresh.id,
+        ...(initialChat && { initialChat }),
+      };
       replaceTrigger.current = trigger;
       replaceDraft(() => {
         onOpened?.();
@@ -1050,10 +1084,12 @@ export function StudioHost<Draft>({
     ...(opened && {
       conversation: { owner: viewer, draft: opened.id, game: savedId },
     }),
-    open: (source, trigger, onOpened) =>
+    ...(opened?.initialChat && { initialChat: opened.initialChat }),
+    open: (source, trigger, onOpened, initialChat) =>
       start(source, trigger, {
         unsaved: !registry.sources.includes(source),
         opened: onOpened,
+        initialChat,
       }),
   };
 
@@ -1563,6 +1599,9 @@ export function StudioHost<Draft>({
               title={title}
               subtitle={subtitle}
               reopen={reopen}
+              prompt={
+                homeSources && <HomePrompt key="prompt" surface={homeChat} />
+              }
               newButton={newButton}
             />
             {sourceError && <ErrorState title={sourceError} />}
@@ -1685,6 +1724,18 @@ export function StudioHost<Draft>({
               </a>
             </footer>
           </main>
+          {homeSources && (
+            <div className="studio-preview studio-home-chat">
+              <GameOpenerContext value={gameOpener}>
+                <ChatSlot
+                  surface={homeChat}
+                  draft={null}
+                  phone={homePhone}
+                  sources={homeSources}
+                />
+              </GameOpenerContext>
+            </div>
+          )}
           {!showTour && <ToastHost />}
           {newGame && newGameSource && surface === "chooser" && !covered && (
             <NewGameDialog
