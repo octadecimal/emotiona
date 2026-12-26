@@ -26,6 +26,7 @@
     "mechanaria-studio-parts": "workspace:*",
     "mechanaria-studio-preview": "workspace:*",
     "mechanaria-studio-rail": "workspace:*",
+    "mechanaria-studio-round": "workspace:*",
     "mechanaria-symbols-frontend": "workspace:*",
     "mechanaria-theme": "workspace:*",
     "mechanaria-win-highlight-frontend": "workspace:*",
