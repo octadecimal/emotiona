@@ -8,7 +8,7 @@ import type { DockMode } from "mechanaria-studio-parts/dock";
 import { Icon } from "mechanaria-studio-parts/icon";
 import { CheckMark } from "mechanaria-studio-parts/inspector";
 import { useReadable } from "mechanaria-studio-parts/use-readable";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode, Ref } from "react";
 import { FileNotice } from "./file-notice.tsx";
 import {
@@ -43,10 +43,22 @@ export function Shell({
   useEffect(() => {
     if (!studio) return;
     const { selection } = studio;
-    let last = selection.read().opened;
+    let { opened: last, selected: before } = selection.read();
     return selection.subscribe(() => {
-      const { opened } = selection.read();
-      if (!opened || opened === last) return;
+      const { opened, selected } = selection.read();
+      const chosen = selected !== before;
+      before = selected;
+      if (!opened || opened === last) {
+        // What is selected shows again, over another tab of the inspector.
+        const view =
+          chosen &&
+          views.find(
+            (view) =>
+              view.place === "inspector" && view.opens?.(selected, studio),
+          );
+        if (view) setActive((now) => ({ ...now, inspector: view.id }));
+        return;
+      }
       last = opened;
       const matches: Partial<Record<View["place"], string>> = {};
       for (const view of views) {
@@ -63,6 +75,15 @@ export function Shell({
       );
     });
   }, [studio, views]);
+
+  // Opening from one tab can show another. The focus goes along to its tab.
+  useLayoutEffect(() => {
+    const panel = document.activeElement?.closest('[role="tabpanel"][hidden]');
+    const id = panel?.getAttribute("aria-labelledby");
+    if (!id) return;
+    const tabs = document.getElementById(id)?.parentElement;
+    tabs?.querySelector<HTMLElement>('[aria-selected="true"]')?.focus();
+  }, [active]);
 
   const forPlace = (place: View["place"]) =>
     studio
@@ -258,18 +279,19 @@ function GameBar({
         </SourceLink>
       </div>
       <SaveControls file={studio.document} saveButton={saveButton} />
-      {studio.selection.canOpen(problemTarget) ? (
-        <Button
-          className="studio-issues"
-          onClick={() => studio.selection.open(problemTarget)}
-        >
-          {issueCount}
-        </Button>
-      ) : (
-        <span className="studio-issues" role="status">
-          {issueCount}
-        </span>
-      )}
+      {/* The count is said aloud when it changes, also while it is a button. */}
+      <span role="status">
+        {studio.selection.canOpen(problemTarget) ? (
+          <Button
+            className="studio-issues"
+            onClick={() => studio.selection.open(problemTarget)}
+          >
+            {issueCount}
+          </Button>
+        ) : (
+          <span className="studio-issues">{issueCount}</span>
+        )}
+      </span>
       <Button
         variant="primary"
         disabled={errors.length > 0 || picture === "none"}
