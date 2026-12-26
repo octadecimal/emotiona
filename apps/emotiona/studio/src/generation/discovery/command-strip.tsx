@@ -1,3 +1,5 @@
+import { buttonClassName, Button } from "@slotbench/ui/button";
+import { Panel } from "@slotbench/ui/panel";
 export type CommandBarVcr = {
   playing: boolean;
   atEnd: boolean;
@@ -83,9 +85,10 @@ export function PlaybackControls({ vcr }: { vcr: CommandBarVcr }) {
           <path d="M5 19V5" />
         </svg>
       </button>
-      <button
+      <Button
         type="button"
-        className="button button-secondary generation-play-btn"
+        variant="secondary"
+        className="generation-play-btn"
         aria-label={isPlaying ? "Pause playback" : undefined}
         disabled={!vcr.isLiveStreaming && !vcr.canPlayback}
         onClick={vcr.onTogglePlay}
@@ -116,7 +119,7 @@ export function PlaybackControls({ vcr }: { vcr: CommandBarVcr }) {
           )}
         </svg>
         <span>{playLabel}</span>
-      </button>
+      </Button>
       <button
         type="button"
         className="generation-spd-btn"
@@ -158,17 +161,18 @@ export function PlaybackControls({ vcr }: { vcr: CommandBarVcr }) {
         </svg>
       </button>
       {canSkip && (
-        <button
+        <Button
           type="button"
-          className="button button-secondary generation-skip-btn"
+          variant="secondary"
+          className="generation-skip-btn"
           onClick={vcr.onJumpEnd}
         >
           Skip
-        </button>
+        </Button>
       )}
       <button
         type="button"
-        className={vcr.sound ? "studio-preview-soft" : undefined}
+        className={vcr.sound ? buttonClassName({ wrap: true }) : undefined}
         aria-label={vcr.sound ? "Chimes on" : "Chimes off"}
         aria-pressed={vcr.sound}
         title="Milestone chimes"
@@ -242,8 +246,8 @@ export function CommandStrip({
     <button
       className={
         preferTargetRecovery
-          ? "studio-preview-outline"
-          : "button button-secondary"
+          ? buttonClassName({ variant: "secondary", wrap: true })
+          : buttonClassName({ variant: "secondary" })
       }
       type="button"
       onClick={onExtendBudget}
@@ -252,8 +256,8 @@ export function CommandStrip({
     </button>
   );
   return (
-    <section
-      className="generation-cmdbar ui-panel"
+    <Panel
+      className="generation-cmdbar"
       data-searching={searching}
       aria-label="Live search"
     >
@@ -307,26 +311,27 @@ export function CommandStrip({
       </div>
       <div className="generation-cmd-options">
         {onOpenBudget && (
-          <button
+          <Button
             type="button"
             title="Budget & new search"
             data-tour="generate-open-budget"
-            className="button button-secondary generation-compact"
+            variant="secondary"
+            className="generation-compact"
             onClick={onOpenBudget}
           >
             Budget
-          </button>
+          </Button>
         )}
         {shortfallBadge !== undefined &&
           shortfallBadge > 0 &&
           onReviewShortfall && (
-            <button
-              className="button button-secondary"
+            <Button
+              variant="secondary"
               type="button"
               onClick={onReviewShortfall}
             >
               ⚠ {shortfallBadge.toLocaleString()} shortfall
-            </button>
+            </Button>
           )}
         {!preferTargetRecovery && extendBudget}
       </div>
@@ -346,8 +351,8 @@ export function CommandStrip({
                   type="button"
                   className={
                     action.tone === "outline"
-                      ? "studio-preview-outline"
-                      : "studio-preview-soft"
+                      ? buttonClassName({ variant: "secondary", wrap: true })
+                      : buttonClassName({ wrap: true })
                   }
                   title={action.title}
                   disabled={action.disabled}
@@ -362,27 +367,24 @@ export function CommandStrip({
           {canReconnect && (
             <div className="studio-preview-actions generation-actions">
               {onReconnect && (
-                <button
-                  type="button"
-                  className="studio-preview-soft"
-                  onClick={onReconnect}
-                >
+                <Button type="button" wrap onClick={onReconnect}>
                   Reconnect
-                </button>
+                </Button>
               )}
               {canForget && onForget && (
-                <button
+                <Button
                   type="button"
-                  className="studio-preview-outline"
+                  variant="secondary"
+                  wrap
                   onClick={onForget}
                 >
                   Forget unavailable search
-                </button>
+                </Button>
               )}
             </div>
           )}
         </div>
       )}
-    </section>
+    </Panel>
   );
 }

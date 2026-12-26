@@ -1,3 +1,4 @@
+import { Button } from "@slotbench/ui/button";
 import { useState } from "react";
 import { maximumReturnLabels } from "../../round-contract/maximum-return";
 import { multiplier } from "../../model/live-mix-display";
@@ -109,25 +110,27 @@ export function Pages({
   if (count <= 1) return null;
   return (
     <div className="studio-preview-actions generation-actions">
-      <button
+      <Button
         type="button"
-        className="studio-preview-outline"
+        variant="secondary"
+        wrap
         onClick={() => onPage(page - 1)}
         disabled={page === 0}
       >
         Previous
-      </button>
+      </Button>
       <span>
         {page + 1} / {count}
       </span>
-      <button
+      <Button
         type="button"
-        className="studio-preview-outline"
+        variant="secondary"
+        wrap
         onClick={() => onPage(page + 1)}
         disabled={page + 1 >= count}
       >
         Next
-      </button>
+      </Button>
     </div>
   );
 }

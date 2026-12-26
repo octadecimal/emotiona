@@ -221,7 +221,16 @@ test("fits, forks, resumes, sweeps and exports the original feature run", async 
   await fitsViewport(page);
 
   await expect(button(page, "Apply Candidate A")).toBeVisible();
-  if (isPhoneViewport(page)) await button(page, "Stage actions").click();
+  if (isPhoneViewport(page)) {
+    const trigger = button(page, "Stage actions");
+    const menu = page.getByRole("dialog", { name: "Stage actions" });
+    await trigger.click();
+    await expect(menu).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(menu).toBeHidden();
+    await expect(trigger).toBeFocused();
+    await trigger.click();
+  }
   await button(page, "Skip to Generate").click();
   await expectStageLoaded(page);
   await expect(page.getByText("Saved", { exact: true }).first()).toBeVisible();

@@ -815,8 +815,16 @@ test("sweeps Evaluator 8 families with CRN sensitivity metrics, boundary grids a
   await expect(sweep.locator(".sweep-chart-band")).toBeVisible();
 
   const summaryCallout = sweep.locator(".sweep-evidence .analysis-call");
+  const more = sweep.getByRole("button", { name: "More sweep metrics" });
+  const metrics = page.getByRole("dialog", {
+    name: "Additional sweep metrics",
+  });
+  await more.click();
+  await expect(metrics).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(metrics).toBeHidden();
+  await expect(more).toBeFocused();
   async function selectExtraMetric(name: string) {
-    const more = sweep.getByRole("button", { name: "More sweep metrics" });
     if (isPhoneViewport(page)) await more.tap();
     else await more.click();
     const button = page.getByRole("button", { name, exact: true });

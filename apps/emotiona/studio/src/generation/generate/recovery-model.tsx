@@ -1,3 +1,4 @@
+import { Button } from "@slotbench/ui/button";
 import { baseWager } from "../../round-contract/composed";
 import { isCategoryAudible, unlockAudio } from "../../preferences/sound-engine";
 import type { LinesDraft } from "../../model/lines-draft";
@@ -332,9 +333,9 @@ export function RunShortfallBreakdown({
                 . Undoable in draft history.
               </p>
               <div className="generation-rail-recovery-actions">
-                <button
+                <Button
                   type="button"
-                  className="studio-preview-soft"
+                  wrap
                   disabled={recovery.busy}
                   onClick={() => {
                     onConfirmDropChange?.(false);
@@ -342,30 +343,32 @@ export function RunShortfallBreakdown({
                   }}
                 >
                   Apply &amp; reclassify
-                </button>
-                <button
+                </Button>
+                <Button
                   type="button"
-                  className="studio-preview-outline"
+                  variant="secondary"
+                  wrap
                   disabled={recovery.busy}
                   onClick={() => onConfirmDropChange?.(false)}
                 >
                   Cancel
-                </button>
+                </Button>
               </div>
             </div>
           ) : (
             <div className="generation-rail-recovery-actions">
               {recovery.actions.map((action) => (
-                <button
+                <Button
                   key={action.label}
                   type="button"
-                  className={`studio-preview-${action.tone ?? "outline"}`}
+                  variant={action.tone === "soft" ? "quiet" : "secondary"}
+                  wrap
                   title={action.title}
                   disabled={action.disabled}
                   onClick={action.onClick}
                 >
                   {action.label}
-                </button>
+                </Button>
               ))}
             </div>
           )}

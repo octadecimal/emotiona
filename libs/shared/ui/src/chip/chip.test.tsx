@@ -1,7 +1,12 @@
 import { render, screen } from "@testing-library/react";
 import { createRef } from "react";
 import { expect, it } from "vitest";
-import { Chip, Dot, chipClassName } from "./index.ts";
+import { Chip, Dot, chipClassName, dotClassName } from "./index.ts";
+
+it("styles a static or live dot on an existing element", () => {
+  expect(dotClassName()).toBe("ui-dot");
+  expect(dotClassName(true, "extra")).toBe("ui-dot ui-dot-live extra");
+});
 
 it("is neutral by default", () => {
   expect(chipClassName()).toBe("ui-chip");

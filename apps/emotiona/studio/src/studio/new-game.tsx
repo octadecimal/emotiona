@@ -1,3 +1,6 @@
+import { Field } from "@slotbench/ui/field";
+import { dialogClassName, DialogActions } from "@slotbench/ui/dialog";
+import { buttonClassName, Button } from "@slotbench/ui/button";
 import * as Dialog from "@radix-ui/react-dialog";
 import { useRef, useState } from "react";
 import type { StudioSource } from "../model/registry";
@@ -41,11 +44,14 @@ export function NewGameDialog({
     >
       <Dialog.Portal>
         <Dialog.Overlay
-          className="ui-scrim ui-confirm-scrim"
+          className={dialogClassName({ part: "modalBackdrop" })}
           data-studio-dialog=""
         />
         <Dialog.Content
-          className="ui-dialog ui-dialog-sheet studio-new-game"
+          className={dialogClassName({
+            part: "sheet",
+            className: "studio-new-game",
+          })}
           data-studio-dialog=""
           onOpenAutoFocus={(event) => {
             event.preventDefault();
@@ -68,11 +74,13 @@ export function NewGameDialog({
           <Dialog.Title
             ref={title}
             tabIndex={-1}
-            className="ui-heading ui-dialog-title"
+            className={dialogClassName({ part: "title" })}
           >
             New game
           </Dialog.Title>
-          <Dialog.Description className="ui-dialog-description">
+          <Dialog.Description
+            className={dialogClassName({ part: "description" })}
+          >
             Opens a new draft. Save it to keep your changes.
           </Dialog.Description>
           <form
@@ -93,9 +101,8 @@ export function NewGameDialog({
             <div className="studio-new-game-name">
               <label className="studio-lifecycle-field">
                 Game name
-                <input
+                <Field
                   ref={field}
-                  className="ui-field"
                   name="name"
                   maxLength={nameLimit}
                   autoComplete="off"
@@ -142,14 +149,17 @@ export function NewGameDialog({
                 })}
               </div>
             </fieldset>
-            <div className="ui-dialog-actions">
-              <Dialog.Close type="button" className="button button-secondary">
+            <DialogActions>
+              <Dialog.Close
+                type="button"
+                className={buttonClassName({ variant: "secondary" })}
+              >
                 Cancel
               </Dialog.Close>
-              <button type="submit" className="button button-primary">
+              <Button type="submit" variant="primary">
                 Create draft
-              </button>
-            </div>
+              </Button>
+            </DialogActions>
           </form>
         </Dialog.Content>
       </Dialog.Portal>

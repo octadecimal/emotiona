@@ -1,3 +1,8 @@
+import {
+  menuClassName,
+  menuDividerClassName,
+  MenuItem,
+} from "@slotbench/ui/menu";
 import * as Dialog from "@radix-ui/react-dialog";
 import { useLayoutEffect, useRef, useState } from "react";
 import type { CSSProperties, ReactNode, RefObject } from "react";
@@ -86,7 +91,9 @@ export function AccountMenu({
           <Dialog.Content
             id="studio-account-menu"
             style={anchorStyle}
-            className="studio-preview ui-menu studio-shell-account-menu"
+            className={menuClassName(
+              "studio-preview studio-shell-account-menu",
+            )}
             aria-label="Account"
             aria-describedby={undefined}
             onCloseAutoFocus={(event) => {
@@ -137,40 +144,40 @@ export function AccountMenu({
             </div>
             {account && (
               <>
-                <div className="ui-menu-divider" />
-                <button
+                <div className={menuDividerClassName()} />
+                <MenuItem
                   type="button"
-                  className="ui-menu-item studio-shell-menu-btn"
+                  className="studio-shell-menu-btn"
                   onClick={() => {
                     onOpenChange(false);
                     account.onOpenAccount();
                   }}
                 >
                   Your account
-                </button>
+                </MenuItem>
                 {account.role === "root" && account.onOpenAccounts && (
-                  <button
+                  <MenuItem
                     type="button"
-                    className="ui-menu-item studio-shell-menu-btn"
+                    className="studio-shell-menu-btn"
                     onClick={() => {
                       onOpenChange(false);
                       account.onOpenAccounts?.();
                     }}
                   >
                     Accounts
-                  </button>
+                  </MenuItem>
                 )}
-                <div className="ui-menu-divider" />
-                <button
+                <div className={menuDividerClassName()} />
+                <MenuItem
                   type="button"
-                  className="ui-menu-item studio-shell-menu-btn"
+                  className="studio-shell-menu-btn"
                   onClick={() => {
                     onOpenChange(false);
                     onRequestSignOut();
                   }}
                 >
                   Sign out
-                </button>
+                </MenuItem>
               </>
             )}
           </Dialog.Content>

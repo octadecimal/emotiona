@@ -1,3 +1,6 @@
+import { Panel, panelClassName } from "@slotbench/ui/panel";
+import { Chip } from "@slotbench/ui/chip";
+import { Button } from "@slotbench/ui/button";
 import { useEffect, useId, useMemo, useState } from "react";
 import { usePreference } from "../preferences/store";
 import { useStudioValue } from "../model/draft";
@@ -453,7 +456,7 @@ export function LiveMix({
       ) : (
         <div className="studio-payout-mix">
           <dl
-            className="ui-panel studio-payout-vitals"
+            className={panelClassName({ className: "studio-payout-vitals" })}
             aria-label="Planned totals"
           >
             <div>
@@ -514,8 +517,8 @@ export function LiveMix({
             condensed={Boolean(shellSections)}
           />
           <LinesFeasibility draft={draft} />
-          <section
-            className="ui-panel studio-payout-panel"
+          <Panel
+            className="studio-payout-panel"
             data-tour="targets-mix"
             aria-labelledby={title}
           >
@@ -527,8 +530,8 @@ export function LiveMix({
                 <span className="ui-label">Whole round, features included</span>
               </div>
               {balanced && (
-                <span
-                  className="ui-chip studio-payout-status"
+                <Chip
+                  className="studio-payout-status"
                   title={`Balanced · ${percent(ledger.contribution)} RTP and ${percent(hitRate)} hits`}
                 >
                   <StrokeIcon size={14}>
@@ -539,11 +542,12 @@ export function LiveMix({
                     {" "}
                     · {percent(probability)} allocated
                   </span>
-                </span>
+                </Chip>
               )}
-              <button
+              <Button
                 type="button"
-                className="button button-secondary studio-feature-link"
+                variant="secondary"
+                className="studio-feature-link"
                 disabled={pending}
                 onClick={() => viewSignal.set("features")}
               >
@@ -551,7 +555,7 @@ export function LiveMix({
                 <StrokeIcon size={14}>
                   <path d="M5 12h14M13 6l6 6-6 6" />
                 </StrokeIcon>
-              </button>
+              </Button>
             </div>
             <div className="studio-payout-bars">
               <MixBar
@@ -741,7 +745,7 @@ export function LiveMix({
                   : "Mix needs balancing. Check the inspector."}
               </div>
             )}
-          </section>
+          </Panel>
           {!shellSections && (
             <>
               <GameSynthesisPanel
@@ -765,13 +769,14 @@ export function LiveMix({
               </button>
             )}
             {available.includes("generate") && (
-              <button
+              <Button
                 type="button"
-                className="studio-preview-primary"
+                variant="primary"
+                wrap
                 onClick={() => openStage("generate")}
               >
                 Continue to Generate
-              </button>
+              </Button>
             )}
           </div>
         )}

@@ -1,3 +1,5 @@
+import { Chip } from "@slotbench/ui/chip";
+import { Button } from "@slotbench/ui/button";
 // Replies that change nothing by themselves: an answer with Studio's figures,
 // choices to press, and a long run handed to its own stage.
 
@@ -20,7 +22,7 @@ import type {
   HandoffEntry,
 } from "./session";
 
-const noChange = <span className="ui-chip">No change</span>;
+const noChange = <Chip>No change</Chip>;
 
 function Wins({
   table,
@@ -104,13 +106,9 @@ export function CompactAnswer({
       <Status tone="info" />
       <span className="studio-chat-changed">{card.brief}</span>
       {noChange}
-      <button
-        type="button"
-        className="button studio-chat-sm"
-        onClick={actions.review}
-      >
+      <Button type="button" className="studio-chat-sm" onClick={actions.review}>
         Read answer
-      </button>
+      </Button>
     </div>
   );
 }
@@ -195,9 +193,10 @@ function HandoffButton({
       : actions.openGenerate && (() => actions.openGenerate?.(budget));
   if (!open) return null;
   return (
-    <button
+    <Button
       type="button"
-      className="button button-secondary studio-chat-sm"
+      variant="secondary"
+      className="studio-chat-sm"
       onClick={open}
     >
       Open {stage === "optimize" ? "Optimize" : "Generate"}
@@ -208,7 +207,7 @@ function HandoffButton({
           <ArrowIcon />
         </>
       )}
-    </button>
+    </Button>
   );
 }
 

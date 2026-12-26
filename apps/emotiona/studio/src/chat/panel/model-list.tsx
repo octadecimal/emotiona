@@ -1,3 +1,4 @@
+import { Button, IconButton } from "@slotbench/ui/button";
 // Every model that can answer, from OpenRouter's live list. Nothing is chosen
 // until it is pressed.
 
@@ -107,14 +108,14 @@ export function ModelList({
   return (
     <section className="studio-chat-models" aria-labelledby={heading}>
       <div className="studio-chat-models-top">
-        <button
+        <IconButton
           type="button"
-          className="button button-icon studio-chat-sm"
-          aria-label="Back to the conversation"
+          className="studio-chat-sm"
+          label="Back to the conversation"
           onClick={done}
         >
           <BackIcon size={16} />
-        </button>
+        </IconButton>
         <h3 id={heading}>Choose a model</h3>
         <SegmentedRadioGroup
           ariaLabel="Kind of model"
@@ -160,13 +161,14 @@ export function ModelList({
           <p className="studio-chat-note" role="alert">
             Studio couldn't read OpenRouter's list.
           </p>
-          <button
+          <Button
             type="button"
-            className="button button-secondary studio-chat-sm"
+            variant="secondary"
+            className="studio-chat-sm"
             onClick={() => void account.loadOffer()}
           >
             Try again
-          </button>
+          </Button>
         </div>
       )}
       {shown && (

@@ -1,3 +1,4 @@
+import { buttonClassName } from "@slotbench/ui/button";
 // A message that a source didn't answer: what happened, and what the person can
 // do about it.
 
@@ -60,7 +61,10 @@ function Step({
 }) {
   if (step === "send-again")
     return <SendAgain session={session} words={words} />;
-  const className = "button button-secondary studio-chat-sm";
+  const className = buttonClassName({
+    variant: "secondary",
+    className: "studio-chat-sm",
+  });
   if (step === "openrouter-page")
     return (
       <a

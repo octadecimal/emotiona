@@ -35,15 +35,19 @@ export type DotProps = Omit<ComponentPropsWithRef<"span">, "children"> & {
   readonly live?: boolean | undefined;
 };
 
+export function dotClassName(live = false, className?: string): string {
+  return ["ui-dot", live ? "ui-dot-live" : undefined, className]
+    .filter(Boolean)
+    .join(" ");
+}
+
 /** A mark in the color of the text around it. It says nothing on its own. */
 export function Dot({ live = false, className, ...props }: DotProps) {
   return (
     <span
       aria-hidden="true"
       {...props}
-      className={["ui-dot", live ? "ui-dot-live" : undefined, className]
-        .filter(Boolean)
-        .join(" ")}
+      className={dotClassName(live, className)}
     />
   );
 }

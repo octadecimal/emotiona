@@ -1,3 +1,6 @@
+import { SelectField } from "@slotbench/ui/field";
+import { dotClassName, chipClassName, Chip } from "@slotbench/ui/chip";
+import { buttonClassName, Button, IconButton } from "@slotbench/ui/button";
 import { useLayoutEffect, useMemo, useState } from "react";
 import type { Dispatch, ReactNode, RefObject, SetStateAction } from "react";
 import { useGenerationSelection } from "../../runs/selection";
@@ -149,8 +152,8 @@ export function ModeSelector<Draft>({
       ) : (
         visibleLabel
       )}
-      <select
-        className="ui-field studio-shell-mode-select"
+      <SelectField
+        className="studio-shell-mode-select"
         aria-label="Game mode"
         value={effectiveMode}
         disabled={pending || modes.length <= 1}
@@ -161,7 +164,7 @@ export function ModeSelector<Draft>({
             {label}
           </option>
         ))}
-      </select>
+      </SelectField>
     </label>
   );
 }
@@ -250,22 +253,25 @@ export function DesktopTopBar<Draft>({
         <ShellDownIcon size={14} />
       </button>
       <span
-        className={`ui-chip studio-shell-save-chip${saveAttention ? " ui-chip-attention" : ""}`}
+        className={chipClassName({
+          variant: saveAttention ? "attention" : "neutral",
+          className: "studio-shell-save-chip",
+        })}
       >
-        <span className="ui-dot" aria-hidden="true" />
+        <span className={dotClassName()} aria-hidden="true" />
         <span>{saveLabel}</span>
       </span>
       {pending && (
-        <span className="ui-chip ui-chip-attention studio-shell-save-chip">
-          <span className="ui-dot" aria-hidden="true" />
+        <Chip variant="attention" className="studio-shell-save-chip">
+          <span className={dotClassName()} aria-hidden="true" />
           <span>Unapplied changes</span>
-        </span>
+        </Chip>
       )}
       {estimatesStale && (
-        <span className="ui-chip ui-chip-attention studio-shell-save-chip">
-          <span className="ui-dot" aria-hidden="true" />
+        <Chip variant="attention" className="studio-shell-save-chip">
+          <span className={dotClassName()} aria-hidden="true" />
           <span>Estimates stale</span>
-        </span>
+        </Chip>
       )}
       <div className="studio-shell-sp" />
       {jumpButton}
@@ -274,33 +280,34 @@ export function DesktopTopBar<Draft>({
         role="group"
         aria-label="Draft controls"
       >
-        <button
+        <IconButton
           type="button"
-          className="button button-icon"
-          aria-label="Undo"
+          label="Undo"
           title="Undo"
           data-tour="draft-undo"
           disabled={pending || history.position === 0}
           onClick={draft.undo}
         >
           <ShellUndoIcon size={18} />
-        </button>
-        <button
+        </IconButton>
+        <IconButton
           type="button"
-          className="button button-icon"
-          aria-label="Redo"
+          label="Redo"
           title="Redo"
           disabled={pending || history.position + 1 === history.labels.length}
           onClick={draft.redo}
         >
           <ShellRedoIcon size={18} />
-        </button>
+        </IconButton>
       </div>
       {reopenInspector}
       {onShare && (
         <button
           type="button"
-          className="button button-secondary studio-shell-share-btn"
+          className={buttonClassName({
+            variant: "secondary",
+            className: "studio-shell-share-btn",
+          })}
           ref={shareButtonRef}
           aria-label="Share"
           title="Share"
@@ -314,7 +321,10 @@ export function DesktopTopBar<Draft>({
       {PlaytestView && (
         <button
           type="button"
-          className="button button-secondary studio-shell-playtest-btn"
+          className={buttonClassName({
+            variant: "secondary",
+            className: "studio-shell-playtest-btn",
+          })}
           ref={playtestToggle}
           aria-label="Playtest"
           disabled={pending}
@@ -418,24 +428,24 @@ export function StageHeader<Draft>({
             <span
               className={
                 goodBadge
-                  ? "ui-chip ui-chip-good"
+                  ? chipClassName({ variant: "good" })
                   : details.badgeTone === "attention"
-                    ? "ui-chip ui-chip-attention"
-                    : "ui-chip"
+                    ? chipClassName({ variant: "attention" })
+                    : chipClassName()
               }
               title={details.badgeTitle}
             >
               {details.badgeLive && (
-                <span className="ui-dot ui-dot-live" aria-hidden="true" />
+                <span className={dotClassName(true)} aria-hidden="true" />
               )}
               {details.badge}
             </span>
           )}
-          {sandbox && <span className="ui-chip">Tour sandbox</span>}
+          {sandbox && <Chip>Tour sandbox</Chip>}
           {attention && (
-            <span className="ui-chip ui-chip-attention studio-shell-shead-attention">
+            <Chip variant="attention" className="studio-shell-shead-attention">
               {attention}
-            </span>
+            </Chip>
           )}
         </div>
         {subtitle && !(phone && goodBadge) && (
@@ -446,16 +456,16 @@ export function StageHeader<Draft>({
         )}
       </div>
       {tool && (
-        <button
+        <Button
           type="button"
-          className="button button-secondary"
+          variant="secondary"
           disabled={tool.disabled}
           data-tour={tool.tourId}
           onClick={tool.onClick}
         >
           {tool.label}
           {tool.icon}
-        </button>
+        </Button>
       )}
       {stage === "game" && (
         <ModeSelector

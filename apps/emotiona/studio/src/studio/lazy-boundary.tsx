@@ -1,3 +1,4 @@
+import { Button } from "@slotbench/ui/button";
 import { Component, Suspense, lazy, useState } from "react";
 import type { ComponentType, ReactNode } from "react";
 import type { OnDemand } from "../model/registry";
@@ -69,13 +70,9 @@ export function ViewFailure({ retry }: { retry: () => void }) {
       title="This part of Studio couldn't load. Save your game, then reload."
       onRetry={retry}
       actions={
-        <button
-          type="button"
-          className="button"
-          onClick={() => window.location.reload()}
-        >
+        <Button type="button" onClick={() => window.location.reload()}>
           Reload
-        </button>
+        </Button>
       }
     />
   );

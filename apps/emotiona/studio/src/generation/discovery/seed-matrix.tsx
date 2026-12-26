@@ -1,3 +1,4 @@
+import { panelClassName, PanelBody, PanelHeader } from "@slotbench/ui/panel";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import { payoutRange } from "../../runs/report";
@@ -144,10 +145,12 @@ export function SeedDecisionMatrix({
 
   return (
     <section
-      className={`ui-panel generation-stream${isIdle || !activeEntries ? " generation-idle-stage" : ""}${reduced ? " generation-reduced" : ""}`}
+      className={panelClassName({
+        className: `generation-stream${isIdle || !activeEntries ? " generation-idle-stage" : ""}${reduced ? " generation-reduced" : ""}`,
+      })}
       aria-label="Live seed decision matrix"
     >
-      <div className="ui-panel-header">
+      <PanelHeader>
         <h2 className="ui-heading">Seed stream</h2>
         <span
           className="ui-label"
@@ -155,8 +158,8 @@ export function SeedDecisionMatrix({
         >
           {activeEntries ? "last 48 draws" : "Standby"}
         </span>
-      </div>
-      <div className="ui-panel-body">
+      </PanelHeader>
+      <PanelBody>
         <div
           className="generation-matrix-grid"
           role="group"
@@ -257,7 +260,7 @@ export function SeedDecisionMatrix({
             discarded{windowOther === 0 ? " (bucket full)" : ""}
           </span>
         </div>
-      </div>
+      </PanelBody>
       {shownEntry && (lockedIndex !== null || hoveredIndex !== null) && (
         <div className="generation-seed-ticker">
           <>

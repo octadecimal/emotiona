@@ -1,3 +1,5 @@
+import { chipClassName, dotClassName } from "@slotbench/ui/chip";
+import { IconButton } from "@slotbench/ui/button";
 import { useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { AccountMenu } from "./shell/account-menu";
@@ -46,12 +48,7 @@ export function AccountTopBar({
   return (
     <header className={phone ? "studio-shell-ptop" : "studio-shell-top"}>
       {phone && (
-        <button
-          type="button"
-          className="button button-icon"
-          aria-label="Back to Studio"
-          onClick={onBack}
-        >
+        <IconButton type="button" label="Back to Studio" onClick={onBack}>
           <svg
             width="18"
             height="18"
@@ -63,7 +60,7 @@ export function AccountTopBar({
           >
             <path d="M19 12H5m7-7-7 7 7 7" />
           </svg>
-        </button>
+        </IconButton>
       )}
       {(!phone || !game) && <StudioHome onGoToWelcome={onGoToWelcome} />}
       {game &&
@@ -83,9 +80,12 @@ export function AccountTopBar({
               <span className="studio-shell-gsw-name">{game.name}</span>
             </span>
             <span
-              className={`ui-chip studio-shell-save-chip${game.saveAttention ? " ui-chip-attention" : ""}`}
+              className={chipClassName({
+                variant: game.saveAttention ? "attention" : "neutral",
+                className: "studio-shell-save-chip",
+              })}
             >
-              <span className="ui-dot" aria-hidden="true" />
+              <span className={dotClassName()} aria-hidden="true" />
               {game.saveLabel}
             </span>
           </>

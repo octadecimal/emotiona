@@ -1,3 +1,4 @@
+import { dialogClassName } from "@slotbench/ui/dialog";
 import { buttonClassName } from "@slotbench/ui/button";
 import * as Dialog from "@radix-ui/react-dialog";
 import { useEffect, useRef } from "react";
@@ -46,11 +47,17 @@ export function AccountInspector({
       >
         <Dialog.Portal>
           <Dialog.Overlay
-            className="ui-scrim account-inspector-scrim"
+            className={dialogClassName({
+              part: "backdrop",
+              className: "account-inspector-scrim",
+            })}
             data-studio-dialog=""
           />
           <Dialog.Content
-            className="ui-dialog ui-dialog-sheet account-inspector-sheet"
+            className={dialogClassName({
+              part: "sheet",
+              className: "account-inspector-sheet",
+            })}
             data-studio-dialog=""
             aria-describedby={undefined}
             onCloseAutoFocus={(event) => {

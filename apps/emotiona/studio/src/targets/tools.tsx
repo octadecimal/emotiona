@@ -1,3 +1,6 @@
+import { buttonClassName } from "@slotbench/ui/button";
+import { dialogClassName } from "@slotbench/ui/dialog";
+import { menuItemClassName, MenuContent } from "@slotbench/ui/menu";
 import * as Dialog from "@radix-ui/react-dialog";
 import * as Popover from "@radix-ui/react-popover";
 import { useRef, useState } from "react";
@@ -40,7 +43,7 @@ export function TargetTools({
       <DraftPopover>
         <Popover.Trigger
           ref={trigger}
-          className={`button button-secondary${phone ? " button-icon" : ""}`}
+          className={buttonClassName({ variant: "secondary", icon: phone })}
           aria-label="Tools"
           disabled={disabled}
         >
@@ -53,68 +56,67 @@ export function TargetTools({
             </>
           )}
         </Popover.Trigger>
-        <Popover.Portal>
-          <Popover.Content
-            className="studio-preview ui-menu studio-stage-actions-menu"
-            aria-label="Targets tools"
-            side={phone ? "top" : "bottom"}
-            align={phone ? "start" : "end"}
-            sideOffset={8}
-            onCloseAutoFocus={(event) => {
-              if (openingDialog.current) {
-                event.preventDefault();
-                openingDialog.current = false;
-              }
-            }}
+
+        <MenuContent
+          className="studio-preview studio-stage-actions-menu"
+          aria-label="Targets tools"
+          side={phone ? "top" : "bottom"}
+          align={phone ? "start" : "end"}
+          sideOffset={8}
+          onCloseAutoFocus={(event) => {
+            if (openingDialog.current) {
+              event.preventDefault();
+              openingDialog.current = false;
+            }
+          }}
+        >
+          <Popover.Close
+            className={menuItemClassName()}
+            disabled={disabled}
+            onClick={() => openTool("synthesis")}
           >
+            Synthesize matching game
+          </Popover.Close>
+          {available.includes("optimize") && (
             <Popover.Close
-              className="ui-menu-item"
+              className={menuItemClassName()}
               disabled={disabled}
-              onClick={() => openTool("synthesis")}
+              onClick={() => {
+                prepareTargetOptimization(draft);
+                openStage("optimize");
+              }}
             >
-              Synthesize matching game
+              Optimize to target
             </Popover.Close>
-            {available.includes("optimize") && (
-              <Popover.Close
-                className="ui-menu-item"
-                disabled={disabled}
-                onClick={() => {
-                  prepareTargetOptimization(draft);
-                  openStage("optimize");
-                }}
-              >
-                Optimize to target
-              </Popover.Close>
-            )}
+          )}
+          <Popover.Close
+            className={menuItemClassName()}
+            disabled={disabled}
+            onClick={() => openTool("maximum-return")}
+          >
+            Maximum return policy
+          </Popover.Close>
+          {openPlaytest && (
             <Popover.Close
-              className="ui-menu-item"
+              className={menuItemClassName()}
               disabled={disabled}
-              onClick={() => openTool("maximum-return")}
+              onClick={() =>
+                openPlaytest({
+                  fromStage: "targets",
+                  source: "natural-draft",
+                })
+              }
             >
-              Maximum return policy
+              Playtest game
             </Popover.Close>
-            {openPlaytest && (
-              <Popover.Close
-                className="ui-menu-item"
-                disabled={disabled}
-                onClick={() =>
-                  openPlaytest({
-                    fromStage: "targets",
-                    source: "natural-draft",
-                  })
-                }
-              >
-                Playtest game
-              </Popover.Close>
-            )}
-            <Popover.Close
-              className="ui-menu-item"
-              onClick={() => openTool("example")}
-            >
-              Free Spins example
-            </Popover.Close>
-          </Popover.Content>
-        </Popover.Portal>
+          )}
+          <Popover.Close
+            className={menuItemClassName()}
+            onClick={() => openTool("example")}
+          >
+            Free Spins example
+          </Popover.Close>
+        </MenuContent>
       </DraftPopover>
       <Dialog.Root
         open={toolOpen}
@@ -124,11 +126,14 @@ export function TargetTools({
       >
         <Dialog.Portal>
           <Dialog.Overlay
-            className="ui-scrim ui-confirm-scrim"
+            className={dialogClassName({ part: "modalBackdrop" })}
             data-studio-dialog=""
           />
           <Dialog.Content
-            className="studio-preview ui-dialog ui-dialog-sheet studio-target-tool-dialog"
+            className={dialogClassName({
+              part: "sheet",
+              className: "studio-preview studio-target-tool-dialog",
+            })}
             data-tool={active ?? undefined}
             data-studio-dialog=""
             aria-describedby={undefined}
@@ -141,7 +146,9 @@ export function TargetTools({
               <Dialog.Title className="ui-heading">
                 {active && toolTitles[active]}
               </Dialog.Title>
-              <Dialog.Close className="button button-secondary">
+              <Dialog.Close
+                className={buttonClassName({ variant: "secondary" })}
+              >
                 {active === "example" ? "Close example" : "Done"}
               </Dialog.Close>
             </div>

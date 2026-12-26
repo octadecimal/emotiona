@@ -32,6 +32,11 @@ export function pinTimes(json: string, now: number): string {
         /("uptimeSeconds"\s*:\s*)\d+/gu,
         (_value, key: string) => `${key}0`,
       )
+      // The completed search shows the worker's measured throughput.
+      .replace(
+        /("roundsPerSecond"\s*:\s*)\d+/gu,
+        (_value, key: string) => `${key}1000000`,
+      )
       // Unix seconds or milliseconds, as a whole value.
       .replace(/(?<=[:[,]\s*)(?:\d{13}|\d{10})(?=\s*[,}\]])/gu, (found) => {
         const scale = found.length === 10 ? 1000 : 1;

@@ -1,4 +1,4 @@
-import { Status } from "@slotbench/ui/status";
+import { statusClassName, Status } from "@slotbench/ui/status";
 import { Button } from "@slotbench/ui/button";
 import { Panel, panelClassName } from "@slotbench/ui/panel";
 import { Chip } from "@slotbench/ui/chip";
@@ -983,7 +983,7 @@ function JobStatus({ job }: { job: OpsJobTelemetry }) {
   if (job.state === "running")
     return (
       <span className="ops-job-status">
-        <span className="ui-status ops-live" aria-hidden="true">
+        <span className={statusClassName("ops-live")} aria-hidden="true">
           <Icon size={14}>
             <path d="m9 6 9 6-9 6z" />
           </Icon>

@@ -1,7 +1,12 @@
 import { render, screen } from "@testing-library/react";
 import { createRef } from "react";
 import { describe, expect, expectTypeOf, it } from "vitest";
-import { Status, StatusRow } from "./index.ts";
+import { Status, StatusRow, statusClassName } from "./index.ts";
+
+it("provides the marker class for a status with its own icon", () => {
+  expect(statusClassName()).toBe("ui-status");
+  expect(statusClassName("extra")).toBe("ui-status extra");
+});
 
 it("names the status using its label", () => {
   type Props = Parameters<typeof Status>[0];

@@ -1,3 +1,5 @@
+import { Chip } from "@slotbench/ui/chip";
+import { Button } from "@slotbench/ui/button";
 import * as Dialog from "@radix-ui/react-dialog";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode, RefObject } from "react";
@@ -111,9 +113,9 @@ export function InspectorHost<Draft>({
             >
               {panels[key]}
               {key === "issues" && issueCount > 0 && (
-                <span className="ui-chip ui-chip-attention" aria-hidden="true">
+                <Chip variant="attention" aria-hidden="true">
                   {issueCount}
-                </span>
+                </Chip>
               )}
             </button>
           ))}
@@ -247,15 +249,15 @@ export function InspectorSheet({
           </Dialog.Title>
           {sandbox && <div ref={setDock} className="studio-tour-sheet-dock" />}
           {children}
-          <button
+          <Button
             type="button"
-            className="button button-secondary"
+            variant="secondary"
             data-tour="inspector-done"
             disabled={pending}
             onClick={onClose}
           >
             Done
-          </button>
+          </Button>
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>

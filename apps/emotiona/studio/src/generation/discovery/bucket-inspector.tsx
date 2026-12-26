@@ -1,3 +1,4 @@
+import { Button } from "@slotbench/ui/button";
 import { baseWager } from "../../round-contract/composed";
 import type { GenerationReport } from "../../runs/report";
 import {
@@ -202,13 +203,15 @@ export function BucketInspectorContent({
         onInspectPayout={onInspectPayout}
       />
       {onViewTarget && (
-        <button
+        <Button
           type="button"
-          className="studio-preview-outline studio-preview-full"
+          variant="secondary"
+          wrap
+          className="studio-preview-full"
           onClick={() => onViewTarget(group)}
         >
           View target →
-        </button>
+        </Button>
       )}
     </div>
   );

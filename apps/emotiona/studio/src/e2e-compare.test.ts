@@ -76,6 +76,14 @@ describe("judging the pictures", () => {
     expect(results[1]?.outcome).toBe("different");
   });
 
+  it("reports growth even when rounding produces identical phone pictures", async () => {
+    await putAll();
+    await writeFile(join(dir, "base/home@390.height.json"), "[881,900]");
+    await writeFile(join(dir, "head/home@390.height.json"), "[891,900]");
+    const results = await judge(dir, shots, new Map());
+    expect(results[1]?.outcome).toBe("different");
+  });
+
   it.each(["base", "head"] as const)(
     "fails when the %s picture is missing",
     async (side) => {

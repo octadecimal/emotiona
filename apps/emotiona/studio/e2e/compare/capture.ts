@@ -92,22 +92,27 @@ async function still(page: Page) {
  * A picture of the whole screen. The window grows until nothing scrolls, so
  * that content below the edge is compared too.
  */
-async function wholeScreen(page: Page, width: number) {
+async function wholeScreen(page: Page, width: Width) {
   let shot = await still(page);
+  const unroundedHeights = [];
   for (let grown = 0; grown < 4; grown += 1) {
     const height = page.viewportSize()?.height ?? 0;
     const hidden = await page.evaluate(hiddenHeight);
+    unroundedHeights.push(height + hidden);
     if (hidden <= 1 || height >= tallest) break;
+    // Phone sheets use 76dvh and 80dvh. Keep their top on a whole pixel so
+    // Chromium does not reuse tab glyphs snapped to a different row.
+    const step = width === 390 ? 25 : 1;
     await page.setViewportSize({
       width,
-      height: Math.min(tallest, height + hidden),
+      height: Math.min(tallest, Math.ceil((height + hidden) / step) * step),
     });
     shot = await still(page);
   }
   const size = pngSize(shot);
   if (size?.width !== width || size.height !== page.viewportSize()?.height)
     throw new Error(`the picture is ${size?.width} by ${size?.height}px`);
-  return { shot, clipped: await page.evaluate(hiddenHeight) };
+  return { shot, clipped: await page.evaluate(hiddenHeight), unroundedHeights };
 }
 
 /** Opens one screen in its own context and saves its picture. */
@@ -121,7 +126,7 @@ export async function capture(
   const phone = width === 390;
   const context = await browser.newContext({
     baseURL: url,
-    viewport: { width, height: phone ? 844 : 900 },
+    viewport: { width, height: phone ? 850 : 900 },
     isMobile: phone,
     hasTouch: phone,
     deviceScaleFactor: 1,
@@ -187,10 +192,15 @@ export async function capture(
     await screen.open?.(page);
     const shown = screen.shows(page);
     await expect(shown).toBeVisible({ timeout: 30_000 });
-    const { shot, clipped } = await wholeScreen(page, width);
+    const { shot, clipped, unroundedHeights } = await wholeScreen(page, width);
     await expect(shown).toBeVisible();
     if (broken.length) throw new Error(broken.join("; "));
     await writeFile(file, shot);
+    if (phone)
+      await writeFile(
+        file.replace(/\.png$/u, ".height.json"),
+        JSON.stringify(unroundedHeights),
+      );
     if (process.env["EMOTIONA_COMPARE_HTML"] === "1") {
       const html = await page.evaluate(() => {
         const root = document.documentElement.cloneNode(true);

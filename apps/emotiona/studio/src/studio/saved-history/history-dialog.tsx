@@ -1,3 +1,4 @@
+import { Button } from "@slotbench/ui/button";
 import type { ComponentType, MutableRefObject, ReactNode } from "react";
 import { useCallback } from "react";
 import { GamesError } from "../../games/client";
@@ -201,14 +202,14 @@ export function HistoryDialogBody({
             aria-describedby="studio-revision-reason"
             onChange={(event) => setRevisionName(event.target.value)}
           />
-          <button
+          <Button
             type="submit"
-            className="button button-secondary"
+            variant="secondary"
             aria-describedby="studio-revision-reason"
             disabled={busy || nameBlock !== "" || !revisionName.trim()}
           >
             Name revision
-          </button>
+          </Button>
           <div
             className={
               nameBlock ? "studio-history-reason" : "studio-history-hint"

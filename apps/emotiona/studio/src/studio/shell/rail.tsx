@@ -1,3 +1,5 @@
+import { menuClassName, menuKeyClassName } from "@slotbench/ui/menu";
+import { IconButton } from "@slotbench/ui/button";
 import { Fragment, useEffect, useId, useState } from "react";
 import type { CSSProperties, ReactNode, RefObject } from "react";
 import { createPortal } from "react-dom";
@@ -190,8 +192,8 @@ export function DesktopRail<Draft>({
                       ? "current"
                       : (says ?? "ready")}
                 </span>
-                <span className="ui-key">G</span>
-                <span className="ui-key">{index + 1}</span>
+                <span className={menuKeyClassName()}>G</span>
+                <span className={menuKeyClassName()}>{index + 1}</span>
               </>
             ) : (
               <span>{says}</span>
@@ -401,7 +403,7 @@ export function DesktopRail<Draft>({
                         className="studio-shell-stage-meta"
                         aria-hidden="true"
                       >
-                        <span className="ui-key">P</span>
+                        <span className={menuKeyClassName()}>P</span>
                       </span>
                     </>
                   )}
@@ -416,7 +418,7 @@ export function DesktopRail<Draft>({
           <>
             <b>Playtest</b>
             <span>rail tool</span>
-            <span className="ui-key">P</span>
+            <span className={menuKeyClassName()}>P</span>
           </>
         )),
         null)}
@@ -425,7 +427,9 @@ export function DesktopRail<Draft>({
         createPortal(
           <div
             role="tooltip"
-            className={`studio-preview ui-menu studio-shell-rail-tooltip${hoveredTip?.key === figuresTipKey ? " is-figures" : ""}`}
+            className={menuClassName(
+              `studio-preview studio-shell-rail-tooltip${hoveredTip?.key === figuresTipKey ? " is-figures" : ""}`,
+            )}
             style={tooltipStyle()}
           >
             {tooltipContent}
@@ -459,10 +463,10 @@ export function DesktopRail<Draft>({
             ))}
           </dl>
         )}
-        <button
+        <IconButton
           type="button"
-          className="button button-icon studio-shell-rail-toggle"
-          aria-label={
+          className="studio-shell-rail-toggle"
+          label={
             held
               ? "Expand rail (unpin the chat first)"
               : slim
@@ -488,7 +492,7 @@ export function DesktopRail<Draft>({
           onClick={onToggleSlim}
         >
           <ShellPanelIcon size={14} />
-        </button>
+        </IconButton>
       </div>
     </div>
   );

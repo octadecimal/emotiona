@@ -1,3 +1,5 @@
+import { menuKeyClassName } from "@slotbench/ui/menu";
+import { buttonClassName, Button, IconButton } from "@slotbench/ui/button";
 // Ask Studio itself: the bar over the workspace, its expanded form and, on a
 // phone, the sheet. Loaded when the chat is first opened.
 
@@ -195,14 +197,15 @@ function useMessage({ surface, session }: Omit<InputProps, "account">) {
 
 function SendButton({ waiting }: { waiting: boolean }) {
   return (
-    <button
+    <IconButton
       type="submit"
-      className="button button-secondary button-icon studio-chat-send"
-      aria-label="Send"
+      variant="secondary"
+      className="studio-chat-send"
+      label="Send"
       aria-disabled={waiting || undefined}
     >
       <SendIcon />
-    </button>
+    </IconButton>
   );
 }
 
@@ -236,7 +239,10 @@ function PinButton({ surface }: { surface: ChatSurface }) {
     <button
       ref={button}
       type="button"
-      className="button button-icon studio-chat-sm studio-chat-pin"
+      className={buttonClassName({
+        icon: true,
+        className: "studio-chat-sm studio-chat-pin",
+      })}
       aria-pressed={pinned}
       aria-disabled={blocked || undefined}
       aria-label={label}
@@ -268,14 +274,13 @@ function InputRow({
   return (
     <form className="studio-chat-row" onSubmit={submit}>
       {phone ? (
-        <button
+        <IconButton
           type="button"
-          className="button button-icon"
-          aria-label="Open the conversation"
+          label="Open the conversation"
           onClick={() => surface.expand()}
         >
           <UpIcon size={16} />
-        </button>
+        </IconButton>
       ) : (
         <span className="studio-chat-lead" aria-hidden="true">
           <ChatIcon size={16} />
@@ -298,18 +303,17 @@ function InputRow({
       )}
       {!phone && !surface.home && <PinButton surface={surface} />}
       {phone ? (
-        <button
+        <IconButton
           type="button"
-          className="button button-icon"
-          aria-label="Close Ask Studio"
+          label="Close Ask Studio"
           onClick={() => surface.close()}
         >
           <CloseIcon size={16} />
-        </button>
+        </IconButton>
       ) : (
         <button
           type="button"
-          className="ui-key studio-chat-esc"
+          className={menuKeyClassName("studio-chat-esc")}
           aria-label="Close Ask Studio"
           onClick={() => surface.close()}
         >
@@ -380,9 +384,9 @@ function Head({
         <span>Ask Studio</span>
         <SourceBadge account={account} session={session} />
         {talked && !connecting && !surface.home && (
-          <button
+          <Button
             type="button"
-            className="button studio-chat-sm studio-chat-new"
+            className="studio-chat-sm studio-chat-new"
             title="New chat"
             onClick={() => {
               surface.text.set("");
@@ -392,34 +396,34 @@ function Head({
           >
             <PlusIcon />
             <span>New chat</span>
-          </button>
+          </Button>
         )}
         {column ? (
           <>
             <PinButton surface={surface} />
-            <button
+            <IconButton
               type="button"
-              className="button button-icon studio-chat-sm"
-              aria-label="Hide Ask Studio (stays pinned)"
+              className="studio-chat-sm"
+              label="Hide Ask Studio (stays pinned)"
               onClick={() => surface.close()}
             >
               <CloseIcon />
-            </button>
+            </IconButton>
           </>
         ) : connecting ? (
-          <button
+          <IconButton
             type="button"
-            className="button button-icon studio-chat-sm"
-            aria-label="Close Ask Studio"
+            className="studio-chat-sm"
+            label="Close Ask Studio"
             onClick={() => surface.close()}
           >
             <CloseIcon />
-          </button>
+          </IconButton>
         ) : (
           <button
             ref={collapse}
             type="button"
-            className="button studio-chat-sm"
+            className={buttonClassName({ className: "studio-chat-sm" })}
             onClick={() => surface.collapse()}
           >
             <DownIcon />
@@ -529,28 +533,28 @@ function Thread({
                 : "Say what to change, or ask about the game. Exact values apply at once; anything Studio has to choose comes back as a proposal."}
           </p>
           {surface.home && (
-            <button
+            <Button
               type="button"
-              className="button studio-chat-chip"
+              className="studio-chat-chip"
               onClick={() => {
                 surface.text.set(homeExample);
                 surface.focusOn("input");
               }}
             >
               Use an example
-            </button>
+            </Button>
           )}
           {cleared && !waiting && (
-            <button
+            <Button
               type="button"
-              className="button studio-chat-chip"
+              className="studio-chat-chip"
               onClick={() => {
                 surface.focusOn("input");
                 void session.send("why is my hit rate so low?");
               }}
             >
               why is my hit rate so low?
-            </button>
+            </Button>
           )}
         </div>
       )}
@@ -607,14 +611,14 @@ function Latest({
         <span className="studio-chat-echo">
           You: <b>{asked.text}</b>
         </span>
-        <button
+        <Button
           type="button"
-          className="button studio-chat-sm"
+          className="studio-chat-sm"
           onClick={() => surface.expand()}
         >
           <UpIcon />
           Conversation ({count})
-        </button>
+        </Button>
       </div>
       {entries
         .slice(start + 1)

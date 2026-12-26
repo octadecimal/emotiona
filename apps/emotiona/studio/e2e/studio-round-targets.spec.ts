@@ -7,7 +7,14 @@ test("reconciles complete-round feature targets and keeps overlapping tags as fi
 }) => {
   await page.goto("/?studio-preview=targets");
   await page.getByRole("button", { name: "Quick start", exact: true }).click();
-  await page.getByRole("button", { name: "Tools", exact: true }).click();
+  const tools = page.getByRole("button", { name: "Tools", exact: true });
+  const menu = page.getByRole("dialog", { name: "Targets tools" });
+  await tools.click();
+  await expect(menu).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeHidden();
+  await expect(tools).toBeFocused();
+  await tools.click();
   await page
     .getByRole("button", { name: "Free Spins example", exact: true })
     .click();

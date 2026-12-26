@@ -11,7 +11,14 @@ import {
   MenuKey,
   MenuTrigger,
   menuClassName,
+  menuDividerClassName,
+  menuKeyClassName,
 } from "./index.ts";
+
+it("provides separator and key classes for existing tags", () => {
+  expect(menuDividerClassName()).toBe("ui-menu-divider");
+  expect(menuKeyClassName("extra")).toBe("ui-key extra");
+});
 
 it("keeps the shared menu class and appends a caller class", () => {
   expect(menuClassName()).toBe("ui-menu");

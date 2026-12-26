@@ -1,3 +1,4 @@
+import { dialogClassName } from "@slotbench/ui/dialog";
 import {
   Panel,
   PanelBody,
@@ -1209,7 +1210,12 @@ export function SamplingView({
             </Dialog.Trigger>
           </div>
           <Dialog.Portal>
-            <Dialog.Overlay className="ui-scrim studio-preview-sheet-scrim" />
+            <Dialog.Overlay
+              className={dialogClassName({
+                part: "backdrop",
+                className: "studio-preview-sheet-scrim",
+              })}
+            />
             <Dialog.Content
               className="studio-preview ui-sheet studio-preview-sheet sample-edit-sheet"
               aria-describedby={undefined}

@@ -11,6 +11,10 @@ const defaultStatusLabels: Readonly<Record<StatusValue, string>> = {
 
 type StatusNameAttribute = "aria-label" | "aria-labelledby" | "aria-hidden";
 
+export function statusClassName(className?: string): string {
+  return className ? `ui-status ${className}` : "ui-status";
+}
+
 export function Status({
   status,
   label,
@@ -22,7 +26,7 @@ export function Status({
     /** Accessible name for the status icon. Omit when adjacent text already states it. */
     readonly label?: string | undefined;
   }) {
-  const classes = className ? `ui-status ${className}` : "ui-status";
+  const classes = statusClassName(className);
   if (label) {
     return (
       <span

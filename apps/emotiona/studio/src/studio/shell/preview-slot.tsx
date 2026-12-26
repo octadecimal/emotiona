@@ -1,3 +1,4 @@
+import { Button } from "@slotbench/ui/button";
 // The preview strip's place on a stage. The strip loads with the first preview,
 // so a visit without one carries none of it.
 
@@ -28,13 +29,9 @@ export function PreviewSlot<Draft>({
       failure={(retry) => (
         <div className="studio-preview-notice studio-preview-card">
           <p role="alert">The preview strip couldn't load.</p>
-          <button
-            type="button"
-            className="button button-secondary"
-            onClick={retry}
-          >
+          <Button type="button" variant="secondary" onClick={retry}>
             Try again
-          </button>
+          </Button>
         </div>
       )}
     >

@@ -1,5 +1,5 @@
 import { expect, type Page } from "@playwright/test";
-import { isPhoneViewport } from "./studio-panels";
+import { isPhoneViewport } from "./studio-panels.ts";
 
 export async function openTargetShape(page: Page) {
   if (isPhoneViewport(page)) {

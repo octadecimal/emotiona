@@ -1,9 +1,15 @@
+import { dotClassName } from "@slotbench/ui/chip";
+import { Button } from "@slotbench/ui/button";
 import { useId } from "react";
 import type { StudioDraft } from "../model/draft";
 import type { LinesDraft } from "../model/lines-draft";
 import type { FeasibilityReport } from "../runs/feasibility-client";
 import { ChevronDownIcon } from "../stage-kit/icons";
-import { StatusIcon, type StatusValue } from "@slotbench/ui/status";
+import {
+  statusClassName,
+  StatusIcon,
+  type StatusValue,
+} from "@slotbench/ui/status";
 import {
   runFeasibilityCheck,
   setFeasibilityDetails,
@@ -145,8 +151,8 @@ export function LinesFeasibility({
         </h2>
         <div className="studio-feasibility-say">
           {icon === "checking" ? (
-            <span className="ui-status" data-status="checking">
-              <span className="ui-dot ui-dot-live" />
+            <span className={statusClassName()} data-status="checking">
+              <span className={dotClassName(true)} />
             </span>
           ) : (
             <StatusIcon status={icon} />
@@ -154,24 +160,25 @@ export function LinesFeasibility({
           <span role="status">{status.sentence}</span>
         </div>
         {report && (
-          <button
+          <Button
             type="button"
-            className="button studio-feasibility-toggle"
+            className="studio-feasibility-toggle"
             aria-expanded={open}
             aria-controls={more}
             onClick={() => setFeasibilityDetails(draft, !open)}
           >
             Details <ChevronDownIcon />
-          </button>
+          </Button>
         )}
-        <button
+        <Button
           type="button"
-          className="button button-secondary studio-feasibility-check"
+          variant="secondary"
+          className="studio-feasibility-check"
           aria-disabled={checking}
           onClick={() => runFeasibilityCheck(draft)}
         >
           {payoutOnly ? "Check payout feasibility" : "Check feasibility"}
-        </button>
+        </Button>
       </div>
       {payoutOnly && (
         <p className="ui-label studio-feasibility-scope">

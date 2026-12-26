@@ -1,3 +1,4 @@
+import { Button } from "@slotbench/ui/button";
 import { useEffect, useRef, useState } from "react";
 import { compareGenerationDiversity, generationMessage } from "../runs/client";
 import type { RefinementSource } from "../runs/client";
@@ -228,9 +229,10 @@ export function DiversityPanel({
                     Experience at seed {item?.example ?? "unknown"} ·{" "}
                     {percent(points / 10_000)} minimum
                   </span>
-                  <button
+                  <Button
                     type="button"
-                    className="studio-preview-outline"
+                    variant="secondary"
+                    wrap
                     aria-label={`Remove minimum for seed ${item?.example ?? "unknown"}`}
                     onClick={() =>
                       edit({
@@ -242,7 +244,7 @@ export function DiversityPanel({
                     }
                   >
                     Remove
-                  </button>
+                  </Button>
                 </div>
               );
             })}
@@ -271,9 +273,10 @@ export function DiversityPanel({
                 onChange={(event) => setMinimum(event.currentTarget.value)}
               />
             </label>
-            <button
+            <Button
               type="button"
-              className="studio-preview-outline"
+              variant="secondary"
+              wrap
               disabled={
                 !experience ||
                 !points ||
@@ -292,36 +295,37 @@ export function DiversityPanel({
               }
             >
               Set minimum
-            </button>
+            </Button>
           </fieldset>
           <div className="studio-preview-actions generation-actions">
-            <button
+            <Button
               type="button"
-              className="studio-preview-soft"
+              wrap
               disabled={blocked || !fitAvailable || !hasPreference}
               onClick={() => void previewFit()}
             >
               Preview fit
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
-              className="button button-secondary"
+              variant="secondary"
               disabled={blocked || !preview}
               onClick={() => {
                 if (preview) onSave(preview);
               }}
             >
               Save fit as new result
-            </button>
+            </Button>
             {saved && (
-              <button
+              <Button
                 type="button"
-                className="studio-preview-outline"
+                variant="secondary"
+                wrap
                 disabled={blocked}
                 onClick={() => onSave(null)}
               >
                 Remove saved fit
-              </button>
+              </Button>
             )}
           </div>
         </>

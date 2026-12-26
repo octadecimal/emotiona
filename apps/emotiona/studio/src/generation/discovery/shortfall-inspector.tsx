@@ -1,3 +1,4 @@
+import { Button } from "@slotbench/ui/button";
 import { useState } from "react";
 import { multiplier } from "../../model/live-mix-display";
 import { payoutRange } from "../../runs/report";
@@ -39,13 +40,15 @@ export function ShortfallCard({
           Start a search or select a saved result to inspect missing payouts,
           diversity shortfalls, and budget extensions.
         </p>
-        <button
+        <Button
           type="button"
-          className="studio-preview-outline studio-preview-full"
+          variant="secondary"
+          wrap
+          className="studio-preview-full"
           onClick={onViewDiscovery}
         >
           View discovery replay
-        </button>
+        </Button>
       </section>
     );
   }
@@ -229,29 +232,35 @@ export function ShortfallCard({
 
       <div className="generation-shortfall-actions">
         {hasGap && canExtend && onExtend ? (
-          <button
+          <Button
             type="button"
-            className="studio-preview-primary studio-preview-full"
+            variant="primary"
+            wrap
+            className="studio-preview-full"
             onClick={onExtend}
           >
             Continue targeted search
-          </button>
+          </Button>
         ) : !hasGap && canInspectWeights && onInspectWeights ? (
-          <button
+          <Button
             type="button"
-            className="studio-preview-primary studio-preview-full"
+            variant="primary"
+            wrap
+            className="studio-preview-full"
             onClick={onInspectWeights}
           >
             Review pool weights →
-          </button>
+          </Button>
         ) : null}
-        <button
+        <Button
           type="button"
-          className="studio-preview-outline studio-preview-full"
+          variant="secondary"
+          wrap
+          className="studio-preview-full"
           onClick={onViewDiscovery}
         >
           View discovery replay
-        </button>
+        </Button>
       </div>
     </section>
   );
@@ -305,21 +314,23 @@ export function ShortfallInspectorContent({
             : "All required counts met. Replay and mathematical checks still pending."}
         </p>
         {canInspectWeights && onInspectWeights ? (
-          <button
+          <Button
             type="button"
-            className="studio-preview-soft studio-preview-full"
+            wrap
+            className="studio-preview-full"
             onClick={onInspectWeights}
           >
             Inspect weights
-          </button>
+          </Button>
         ) : (
-          <button
+          <Button
             type="button"
-            className="studio-preview-soft studio-preview-full"
+            wrap
+            className="studio-preview-full"
             onClick={onViewDiscovery}
           >
             Review discovery
-          </button>
+          </Button>
         )}
       </div>
     </div>

@@ -1,5 +1,9 @@
 import type { ComponentPropsWithRef, ReactNode } from "react";
 
+export function emptyStateClassName(className?: string): string {
+  return className ? `ui-empty ${className}` : "ui-empty";
+}
+
 export function EmptyState({
   title,
   description,
@@ -18,7 +22,7 @@ export function EmptyState({
   return (
     <div
       {...props}
-      className={className ? `ui-empty ${className}` : "ui-empty"}
+      className={emptyStateClassName(className)}
       data-align={align === "start" ? "start" : undefined}
     >
       {icon && (

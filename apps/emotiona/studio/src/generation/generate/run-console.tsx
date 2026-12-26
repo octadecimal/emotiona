@@ -1,3 +1,4 @@
+import { Button } from "@slotbench/ui/button";
 import type { GenerationReport } from "../../runs/report";
 import { PoolSummary, Shortfalls } from "../discovery";
 
@@ -173,22 +174,25 @@ export function RunConsoleContent({
       )}
 
       {!isIdle && activeReport && !hasGap && onAnalyze && (
-        <button
+        <Button
           type="button"
-          className="studio-preview-soft studio-preview-full"
+          wrap
+          className="studio-preview-full"
           onClick={onAnalyze}
         >
           Analyze selected result<span aria-hidden="true"> →</span>
-        </button>
+        </Button>
       )}
       {!isIdle && activeReport && onPlaytest && (
-        <button
+        <Button
           type="button"
-          className="studio-preview-outline studio-preview-full"
+          variant="secondary"
+          wrap
+          className="studio-preview-full"
           onClick={onPlaytest}
         >
           ▶ Playtest run
-        </button>
+        </Button>
       )}
     </div>
   );

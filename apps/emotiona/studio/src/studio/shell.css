@@ -203,10 +203,6 @@
       .ui-segmented > *,
       .ui-strip > *,
       .button,
-      .studio-preview-primary,
-      .studio-preview-outline,
-      .studio-preview-soft,
-      .studio-preview-icon-button,
       .studio-shell-gsw,
       .studio-shell-stage,
       .studio-shell-kid,
@@ -2033,7 +2029,7 @@ button.studio-shell-ptop-mark:hover {
   flex: 1 1 12rem;
 }
 
-.studio-preview-next button:not(.studio-preview-primary) {
+.studio-preview-next button:not(.button-primary) {
   flex: 0 1 auto;
 }
 

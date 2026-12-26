@@ -1,3 +1,4 @@
+import { Button } from "@slotbench/ui/button";
 import { useEffect, useRef, useState } from "react";
 import { multiplier } from "../../model/live-mix-display";
 import { RoundPlayer } from "../../round-player/player";
@@ -138,8 +139,8 @@ export function KeptSeeds({
       {!active ? (
         <p className="ui-label">No kept seeds yet.</p>
       ) : (
-        <button
-          className="button button-secondary"
+        <Button
+          variant="secondary"
           type="button"
           disabled={pending || !owner}
           onClick={() => void replay(active)}
@@ -156,7 +157,7 @@ export function KeptSeeds({
             <path d="M7 4v16l13-8z" />
           </svg>
           Replay seed {seedNumber(active.ordinal)}
-        </button>
+        </Button>
       )}
       {result && (
         <div className="generation-replay">
@@ -172,8 +173,7 @@ export function KeptSeeds({
               <RoundPlayer playback={result.playback} />
             </>
           )}
-          <button
-            className="button"
+          <Button
             type="button"
             onClick={() => {
               request.current?.abort();
@@ -181,7 +181,7 @@ export function KeptSeeds({
             }}
           >
             {pending ? "Cancel replay" : "Close replay"}
-          </button>
+          </Button>
         </div>
       )}
     </div>

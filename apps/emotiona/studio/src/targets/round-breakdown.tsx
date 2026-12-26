@@ -1,3 +1,5 @@
+import { MenuContent } from "@slotbench/ui/menu";
+import { buttonClassName, Button } from "@slotbench/ui/button";
 import * as Popover from "@radix-ui/react-popover";
 import { useState } from "react";
 import { fraction, quotient, sum } from "../round-contract/allocation-fraction";
@@ -176,13 +178,9 @@ export function RoundBreakdown({
     <fieldset className="studio-round-tags">
       <legend>Show seeds matching all selected tags</legend>
       {tags.length > 0 && (
-        <button
-          type="button"
-          className="button button-secondary"
-          onClick={() => setTags([])}
-        >
+        <Button type="button" variant="secondary" onClick={() => setTags([])}>
           Clear filter
-        </button>
+        </Button>
       )}
       {filters.map((tag) => (
         <label key={tag}>
@@ -285,15 +283,16 @@ export function RoundBreakdown({
       {inspector ? (
         phone ? (
           <>
-            <button
+            <Button
               type="button"
-              className="button button-secondary studio-round-filter"
+              variant="secondary"
+              className="studio-round-filter"
               onClick={() =>
                 inspector.inspect({ kind: "round-filter", id: "" })
               }
             >
               Filter seeds{tags.length > 0 ? ` (${tags.length})` : ""}
-            </button>
+            </Button>
             {inspector.selected?.kind === "round-filter" && (
               <RoundInspectorPortal draft={inspector.draft}>
                 <h3 className="ui-heading">Filter seeds</h3>
@@ -306,19 +305,23 @@ export function RoundBreakdown({
           </>
         ) : (
           <DraftPopover>
-            <Popover.Trigger className="button button-secondary studio-round-filter">
+            <Popover.Trigger
+              className={buttonClassName({
+                variant: "secondary",
+                className: "studio-round-filter",
+              })}
+            >
               Filter seeds{tags.length > 0 ? ` (${tags.length})` : ""}
             </Popover.Trigger>
-            <Popover.Portal>
-              <Popover.Content
-                className="studio-preview ui-menu studio-round-filter-menu"
-                aria-label="Filter seeds"
-                align="end"
-                sideOffset={6}
-              >
-                {filter}
-              </Popover.Content>
-            </Popover.Portal>
+
+            <MenuContent
+              className="studio-preview studio-round-filter-menu"
+              aria-label="Filter seeds"
+              align="end"
+              sideOffset={6}
+            >
+              {filter}
+            </MenuContent>
           </DraftPopover>
         )
       ) : (
@@ -333,13 +336,9 @@ export function RoundBreakdown({
       {payouts.length === 0 && (
         <div className="studio-round-no-matches">
           <p>No complete rounds match these tags.</p>
-          <button
-            type="button"
-            className="button button-secondary"
-            onClick={() => setTags([])}
-          >
+          <Button type="button" variant="secondary" onClick={() => setTags([])}>
             Clear filter
-          </button>
+          </Button>
         </div>
       )}
       {ledger && inspector && payouts.length > 0 ? (
@@ -402,9 +401,9 @@ export function RoundBreakdown({
               {activePayout ? (
                 <>
                   {phone && currentRange && currentRange.items.length > 1 && (
-                    <button
+                    <Button
                       type="button"
-                      className="button button-secondary"
+                      variant="secondary"
                       onClick={() =>
                         inspector.inspect({
                           kind: "round-range",
@@ -413,7 +412,7 @@ export function RoundBreakdown({
                       }
                     >
                       Back to {currentRange.label}
-                    </button>
+                    </Button>
                   )}
                   <h3 className="ui-heading">
                     {multiplier(activePayout.amount)} payout

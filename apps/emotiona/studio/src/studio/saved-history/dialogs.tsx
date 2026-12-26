@@ -1,3 +1,6 @@
+import { Dialog as SharedDialog, DialogActions } from "@slotbench/ui/dialog";
+import { Field } from "@slotbench/ui/field";
+import { buttonClassName, Button } from "@slotbench/ui/button";
 import * as Dialog from "@radix-ui/react-dialog";
 import { useEffect, useState } from "react";
 import { ConfirmDialog } from "../../stage-kit/draft-confirm-dialog";
@@ -11,6 +14,7 @@ export function RenameDialog({
   error,
   onOpenChange,
   onConfirm,
+  onCloseAutoFocus,
 }: {
   open: boolean;
   initialTitle: string;
@@ -18,6 +22,7 @@ export function RenameDialog({
   error: string;
   onOpenChange: (open: boolean) => void;
   onConfirm: (nextTitle: string) => void;
+  onCloseAutoFocus?: (event: Event) => void;
 }) {
   const [value, setValue] = useState(initialTitle);
   const trimmed = value.trim();
@@ -27,70 +32,60 @@ export function RenameDialog({
   }, [open, initialTitle]);
 
   return (
-    <Dialog.Root
+    <SharedDialog
       open={useDismissable(open, () => onOpenChange(false))}
       onOpenChange={(nextOpen) => {
         if (!pending) onOpenChange(nextOpen);
       }}
+
+      title={<>Rename game</>}
+      description={<>Choose a new title for this saved game.</>}
+      backdropProps={{ "data-studio-dialog": "" }}
+      dialogProps={{
+        "data-studio-dialog": "",
+        onCloseAutoFocus,
+        onEscapeKeyDown: (event) => {
+          if (pending) event.preventDefault();
+        },
+      }}
     >
-      <Dialog.Portal>
-        <Dialog.Overlay
-          className="ui-scrim ui-confirm-scrim"
-          data-studio-dialog=""
-        />
-        <Dialog.Content
-          className="ui-dialog ui-dialog-sheet"
-          data-studio-dialog=""
-          onEscapeKeyDown={(event) => {
-            if (pending) event.preventDefault();
-          }}
-        >
-          <Dialog.Title className="ui-heading ui-dialog-title">
-            Rename game
-          </Dialog.Title>
-          <Dialog.Description className="ui-dialog-description">
-            Choose a new title for this saved game.
-          </Dialog.Description>
-          <form
-            className="studio-lifecycle-dialog-form"
-            onSubmit={(event) => {
-              event.preventDefault();
-              if (!trimmed || pending) return;
-              onConfirm(trimmed);
-            }}
+      <form
+        className="studio-lifecycle-dialog-form"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!trimmed || pending) return;
+          onConfirm(trimmed);
+        }}
+      >
+        <label className="studio-lifecycle-field">
+          Game name
+          <Field
+            maxLength={120}
+            value={value}
+            disabled={pending}
+            aria-invalid={error ? true : undefined}
+            onChange={(event) => setValue(event.target.value)}
+          />
+        </label>
+        <FieldError>{error}</FieldError>
+        <DialogActions>
+          <Dialog.Close
+            type="button"
+            className={buttonClassName({ variant: "secondary" })}
+            disabled={pending}
           >
-            <label className="studio-lifecycle-field">
-              Game name
-              <input
-                className="ui-field"
-                maxLength={120}
-                value={value}
-                disabled={pending}
-                aria-invalid={error ? true : undefined}
-                onChange={(event) => setValue(event.target.value)}
-              />
-            </label>
-            <FieldError>{error}</FieldError>
-            <div className="ui-dialog-actions">
-              <Dialog.Close
-                type="button"
-                className="button button-secondary"
-                disabled={pending}
-              >
-                Cancel
-              </Dialog.Close>
-              <button
-                type="submit"
-                className="button button-primary"
-                disabled={!trimmed || pending}
-              >
-                {pending ? "Saving…" : "Save name"}
-              </button>
-            </div>
-          </form>
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
+            Cancel
+          </Dialog.Close>
+          <Button
+            type="submit"
+            variant="primary"
+            disabled={!trimmed || pending}
+          >
+            {pending ? "Saving…" : "Save name"}
+          </Button>
+        </DialogActions>
+      </form>
+    </SharedDialog>
   );
 }
 

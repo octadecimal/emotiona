@@ -1,3 +1,7 @@
+import { Menu, MenuContent } from "@slotbench/ui/menu";
+import { dialogClassName } from "@slotbench/ui/dialog";
+import { Chip } from "@slotbench/ui/chip";
+import { IconButton } from "@slotbench/ui/button";
 import { Segmented as SegmentedRadioGroup } from "@slotbench/ui/segmented";
 import type { Choice as SegmentOption } from "@slotbench/ui/segmented";
 import * as Dialog from "@radix-ui/react-dialog";
@@ -465,21 +469,21 @@ function PreferencesPanelContent({
             <h2 className="ui-heading studio-prefs-title">Preferences</h2>
           )}
           {sandbox && (
-            <span className="ui-chip ui-chip-good studio-prefs-sandbox-badge">
+            <Chip variant="good" className="studio-prefs-sandbox-badge">
               Tour sandbox · session only
-            </span>
+            </Chip>
           )}
         </div>
         {phone && (
-          <button
+          <IconButton
             type="button"
-            className="button button-icon studio-prefs-close"
-            aria-label="Close preferences"
+            className="studio-prefs-close"
+            label="Close preferences"
             title="Close preferences"
             onClick={onClose}
           >
             <CloseIcon />
-          </button>
+          </IconButton>
         )}
       </div>
       <SoundSection />
@@ -546,7 +550,12 @@ export function PreferencesMenu({
         )}
         <Dialog.Root open={resolvedOpen} modal onOpenChange={setOpen}>
           <Dialog.Portal>
-            <Dialog.Overlay className="ui-scrim studio-preview-sheet-scrim" />
+            <Dialog.Overlay
+              className={dialogClassName({
+                part: "backdrop",
+                className: "studio-preview-sheet-scrim",
+              })}
+            />
             <Dialog.Content
               className="studio-preview ui-sheet studio-preview-sheet studio-prefs-sheet"
               data-studio-dialog=""
@@ -578,9 +587,13 @@ export function PreferencesMenu({
     return (
       <Dialog.Root open={resolvedOpen} modal onOpenChange={setOpen}>
         <Dialog.Portal>
-          <Dialog.Overlay className="ui-scrim" />
+          <Dialog.Overlay className={dialogClassName({ part: "backdrop" })} />
           <Dialog.Content
-            className="studio-preview ui-dialog studio-prefs-popover studio-prefs-dialog"
+            className={dialogClassName({
+              part: "surface",
+              className:
+                "studio-preview studio-prefs-popover studio-prefs-dialog",
+            })}
             data-studio-dialog=""
             aria-label="Studio preferences"
             aria-labelledby={undefined}
@@ -606,7 +619,7 @@ export function PreferencesMenu({
   }
 
   return (
-    <Popover.Root open={resolvedOpen} onOpenChange={setOpen}>
+    <Menu open={resolvedOpen} onOpenChange={setOpen}>
       <Popover.Trigger asChild>
         <button
           ref={triggerRef}
@@ -623,25 +636,24 @@ export function PreferencesMenu({
           )}
         </button>
       </Popover.Trigger>
-      <Popover.Portal>
-        <Popover.Content
-          align="end"
-          sideOffset={8}
-          collisionPadding={12}
-          role="dialog"
-          data-studio-dialog=""
-          aria-label="Studio preferences"
-          className="studio-preview ui-menu studio-prefs-popover"
-        >
-          <PreferencesPanelContent
-            phone={false}
-            inDialog={false}
-            sandbox={sandbox}
-            wideToggleAvailable={wideToggleAvailable}
-            onClose={() => setOpen(false)}
-          />
-        </Popover.Content>
-      </Popover.Portal>
-    </Popover.Root>
+
+      <MenuContent
+        align="end"
+        sideOffset={8}
+        collisionPadding={12}
+        role="dialog"
+        data-studio-dialog=""
+        aria-label="Studio preferences"
+        className="studio-preview studio-prefs-popover"
+      >
+        <PreferencesPanelContent
+          phone={false}
+          inDialog={false}
+          sandbox={sandbox}
+          wideToggleAvailable={wideToggleAvailable}
+          onClose={() => setOpen(false)}
+        />
+      </MenuContent>
+    </Menu>
   );
 }

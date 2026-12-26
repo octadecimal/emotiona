@@ -5,6 +5,7 @@ import {
   type ReactElement,
   type ReactNode,
 } from "react";
+import { dialogActionsClassName, dialogClassName } from "./classes/index.ts";
 
 export { Close as DialogClose } from "@radix-ui/react-dialog";
 
@@ -77,21 +78,25 @@ export function Dialog({
       <RadixDialog.Portal>
         <RadixDialog.Overlay
           {...backdropProps}
-          className={["ui-scrim ui-confirm-scrim", backdropProps.className]
-            .filter(Boolean)
-            .join(" ")}
+          className={dialogClassName({
+            part: "modalBackdrop",
+            className: backdropProps.className,
+          })}
         />
         <RadixDialog.Content
           {...dialogProps}
           {...focus}
-          className={["ui-dialog ui-dialog-sheet", dialogProps.className]
-            .filter(Boolean)
-            .join(" ")}
+          className={dialogClassName({
+            part: "sheet",
+            className: dialogProps.className,
+          })}
         >
-          <RadixDialog.Title className="ui-heading ui-dialog-title">
+          <RadixDialog.Title className={dialogClassName({ part: "title" })}>
             {title}
           </RadixDialog.Title>
-          <RadixDialog.Description className="ui-dialog-description">
+          <RadixDialog.Description
+            className={dialogClassName({ part: "description" })}
+          >
             {description}
           </RadixDialog.Description>
           {children}
@@ -105,10 +110,5 @@ export function DialogActions({
   className,
   ...props
 }: ComponentPropsWithRef<"div">) {
-  return (
-    <div
-      {...props}
-      className={["ui-dialog-actions", className].filter(Boolean).join(" ")}
-    />
-  );
+  return <div {...props} className={dialogActionsClassName(className)} />;
 }

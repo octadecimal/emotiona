@@ -1,3 +1,4 @@
+import { buttonClassName, Button } from "@slotbench/ui/button";
 import { useSyncExternalStore, type ReactNode } from "react";
 import { ChatIcon } from "../chat/panel/icons";
 import type { ChatSurface } from "../chat/panel/surface";
@@ -51,7 +52,10 @@ export function HomePrompt({ surface }: { surface: ChatSurface }) {
     <button
       ref={surface.button}
       type="button"
-      className="button button-secondary studio-home-prompt"
+      className={buttonClassName({
+        variant: "secondary",
+        className: "studio-home-prompt",
+      })}
       aria-expanded={open}
       aria-keyshortcuts="/"
       onClick={() => (open ? surface.close() : surface.show(false))}
@@ -86,9 +90,10 @@ export function HomeTourCard({
         </p>
       </div>
       <div className="studio-home-tour-actions">
-        <button
+        <Button
           type="button"
-          className="button button-primary studio-home-live-tour"
+          variant="primary"
+          className="studio-home-live-tour"
           data-tour="welcome-live-tour"
           aria-busy={busy || undefined}
           aria-disabled={busy || undefined}
@@ -100,15 +105,15 @@ export function HomeTourCard({
             <path d="M7 5l12 7-12 7z" fill="currentColor" stroke="none" />
           </StrokeIcon>
           {busy ? "Loading live tour…" : "Start live tour"}
-        </button>
+        </Button>
         {quickStart && (
-          <button
+          <Button
             type="button"
-            className="button button-secondary"
+            variant="secondary"
             onClick={(event) => onStart(quickStart, event.currentTarget)}
           >
             {quickStart.label}
-          </button>
+          </Button>
         )}
       </div>
     </section>

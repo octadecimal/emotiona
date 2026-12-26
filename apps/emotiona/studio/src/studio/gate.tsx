@@ -1,3 +1,5 @@
+import { panelClassName } from "@slotbench/ui/panel";
+import { Button } from "@slotbench/ui/button";
 import {
   Suspense,
   lazy,
@@ -245,17 +247,17 @@ export function AuthGate() {
           <Brand />
         </header>
         <main className="sign-in">
-          <div className="ui-panel sign-in-panel">
+          <div className={panelClassName({ className: "sign-in-panel" })}>
             <ErrorState
               title="Emotiona could not be reached. Check the connection and reload."
               actions={
-                <button
+                <Button
                   type="button"
-                  className="button button-secondary"
+                  variant="secondary"
                   onClick={() => window.location.reload()}
                 >
                   Reload
-                </button>
+                </Button>
               }
             />
           </div>
@@ -319,7 +321,11 @@ export function AuthGate() {
     <>
       {signOutFailed && (
         <div className="studio-container studio-sign-out-alert">
-          <div className="ui-panel ui-panel-body">
+          <div
+            className={panelClassName({
+              className: panelClassName({ part: "body" }),
+            })}
+          >
             <ErrorState title="Sign-out failed. Check the connection and try again." />
           </div>
         </div>

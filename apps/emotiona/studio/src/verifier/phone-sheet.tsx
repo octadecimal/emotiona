@@ -1,3 +1,4 @@
+import { dialogClassName } from "@slotbench/ui/dialog/classes";
 import { useEffect, useRef, type ReactNode, type RefObject } from "react";
 
 const FOCUSABLE_SELECTOR = [
@@ -91,7 +92,10 @@ export function PhoneSheet({
   return (
     <>
       <div
-        className="ui-scrim verifier-sheet-scrim"
+        className={dialogClassName({
+          part: "backdrop",
+          className: "verifier-sheet-scrim",
+        })}
         aria-hidden="true"
         onClick={onClose}
       />

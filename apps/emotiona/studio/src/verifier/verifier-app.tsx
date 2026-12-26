@@ -1,3 +1,4 @@
+import { emptyStateClassName } from "@slotbench/ui/empty-state";
 import { Status } from "@slotbench/ui/status";
 import { Chip, Dot } from "@slotbench/ui/chip";
 import { Button, buttonClassName } from "@slotbench/ui/button";
@@ -727,7 +728,7 @@ export function VerifierApp() {
                       className: "verifier-failed-panel",
                     })}
                   >
-                    <div className="ui-empty">
+                    <div className={emptyStateClassName()}>
                       <Status
                         status="failed"
                         className="verifier-verdict-status"

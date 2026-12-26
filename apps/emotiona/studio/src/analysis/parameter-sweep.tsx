@@ -1,4 +1,5 @@
-import { MenuItem, menuClassName } from "@slotbench/ui/menu";
+import { statusClassName } from "@slotbench/ui/status";
+import { Menu, MenuItem, MenuContent } from "@slotbench/ui/menu";
 import { Button, buttonClassName } from "@slotbench/ui/button";
 import { Field, SelectField } from "@slotbench/ui/field";
 import { PanelBody, PanelHeader, panelClassName } from "@slotbench/ui/panel";
@@ -194,7 +195,7 @@ function SweepPointStatus({ status }: { status: PointResult["status"] }) {
             : "in-progress";
   return (
     <span className="sweep-point-status" title={label} data-state={status}>
-      <span aria-hidden="true" className="ui-status" data-status={tone}>
+      <span aria-hidden="true" className={statusClassName()} data-status={tone}>
         {tone === "in-progress" && (
           <StrokeIcon>
             <circle cx="12" cy="12" r="8" />
@@ -1972,37 +1973,36 @@ export function ParameterSweep({
           </button>
         ))}
       </div>
-      <Popover.Root open={moreShown} onOpenChange={setMoreOpen}>
+      <Menu open={moreShown} onOpenChange={setMoreOpen}>
         <Popover.Trigger
           className={buttonClassName({ variant: "secondary" })}
           aria-label="More sweep metrics"
         >
           More
         </Popover.Trigger>
-        <Popover.Portal>
-          <Popover.Content
-            className={menuClassName("studio-preview sweep-metric-menu")}
-            aria-label="Additional sweep metrics"
-            align="end"
-            sideOffset={4}
-          >
-            {additionalMetrics.map(([key, label, unavailable]) => (
-              <MenuItem
-                type="button"
-                key={key}
-                aria-pressed={effectiveMetric === key}
-                disabled={unavailable}
-                onClick={() => {
-                  setMetric(key);
-                  setMoreOpen(false);
-                }}
-              >
-                {label}
-              </MenuItem>
-            ))}
-          </Popover.Content>
-        </Popover.Portal>
-      </Popover.Root>
+
+        <MenuContent
+          className="studio-preview sweep-metric-menu"
+          aria-label="Additional sweep metrics"
+          align="end"
+          sideOffset={4}
+        >
+          {additionalMetrics.map(([key, label, unavailable]) => (
+            <MenuItem
+              type="button"
+              key={key}
+              aria-pressed={effectiveMetric === key}
+              disabled={unavailable}
+              onClick={() => {
+                setMetric(key);
+                setMoreOpen(false);
+              }}
+            >
+              {label}
+            </MenuItem>
+          ))}
+        </MenuContent>
+      </Menu>
     </div>
   );
 
