@@ -64,6 +64,8 @@ test('each kind of path counts or not, as the plan lists them', (t) => {
   ];
   const uncounted = [
     'apps/emotiona/README.md',
+    'apps/emotiona/chat-worker/src/main.rs',
+    'apps/emotiona/chat-worker/Cargo.lock',
     'apps/emotiona/studio/src/main.test.tsx',
     'libs/emotiona/consumer/src/deep/index.test.ts',
     'apps/emotiona/studio/e2e/run.ts',

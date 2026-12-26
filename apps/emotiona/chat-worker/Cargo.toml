@@ -1,0 +1,43 @@
+[package]
+name = "emotiona-chat-worker"
+version = "0.1.0"
+edition = "2024"
+license = "PolyForm-Noncommercial-1.0.0"
+publish = false
+default-run = "emotiona-chat-worker"
+
+# A workspace of its own: the server's build never sees the worker, and a change
+# here is no Emotiona release. See apps/emotiona/release-rule.json.
+[workspace]
+
+[[bin]]
+name = "emotiona-chat-worker"
+path = "src/main.rs"
+
+# Stands in for the command line in the tests, which never run a model.
+[[bin]]
+name = "stand-in"
+path = "tests/support/stand_in.rs"
+test = false
+
+[dependencies]
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio"] }
+emotiona-contract = { path = "../../../libs/emotiona/contract" }
+getrandom = "0.3"
+process-wrap = { version = "11.1", default-features = false, features = ["creation-flags", "job-object", "kill-on-drop", "process-group", "tokio1"] }
+serde_json = { version = "1", features = ["float_roundtrip", "raw_value"] }
+sha2 = "0.10"
+subtle = "2"
+tokio = { version = "1", features = ["io-util", "macros", "net", "process", "rt-multi-thread", "signal", "sync", "time"] }
+
+[target.'cfg(windows)'.dependencies]
+win32job = "2"
+
+[dev-dependencies]
+tempfile = "3"
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
