@@ -1,0 +1,80 @@
+.ui-dialog {
+  display: flex;
+  flex-direction: column;
+  background: var(--color-card);
+  border: 1px solid var(--color-line-strong);
+  box-shadow: 0 16px 40px var(--color-shadow);
+  border-radius: var(--radius-panel);
+  padding: var(--space-16);
+  gap: 6px;
+}
+.ui-scrim {
+  position: fixed;
+  inset: 0;
+  background: var(--color-scrim);
+}
+.ui-confirm-scrim {
+  z-index: 180;
+}
+.ui-dialog-sheet {
+  position: fixed;
+  z-index: 181;
+  top: 50%;
+  left: 50%;
+  width: min(424px, calc(100% - 28px));
+  max-height: calc(100dvh - 20px);
+  overflow: auto;
+  overflow-wrap: anywhere;
+  transform: translate(-50%, -50%);
+}
+.ui-dialog-title {
+  margin: 0;
+  color: var(--color-foreground);
+}
+.ui-dialog-description {
+  margin: 0;
+  color: var(--color-secondary);
+  font-size: var(--text-body);
+  line-height: 20px;
+}
+.ui-dialog-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 8px;
+}
+
+@media (max-width: 640px) {
+  .ui-dialog-sheet {
+    top: auto;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    width: 100%;
+    max-width: none;
+    transform: none;
+    border-radius: var(--radius-sheet) var(--radius-sheet) 0 0;
+    border-width: 1px 0 0;
+    padding: var(--space-8) var(--space-16)
+      calc(var(--space-24) + env(safe-area-inset-bottom, 0px));
+    gap: 14px;
+    box-shadow: 0 -20px 50px var(--color-shadow);
+  }
+  .ui-dialog-sheet::before {
+    content: "";
+    width: 36px;
+    height: 4px;
+    border-radius: var(--radius-hairline);
+    background: var(--color-line-strong);
+    align-self: center;
+    margin-bottom: 2px;
+  }
+  .ui-dialog-actions {
+    flex-direction: column-reverse;
+    align-items: stretch;
+  }
+  .ui-dialog-actions .button {
+    width: 100%;
+  }
+}
