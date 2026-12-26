@@ -166,7 +166,10 @@ async function openWagerSettings(page: Page) {
     .getByRole("region", { name: "Wager modes" })
     .getByRole("switch", { name: "Buy Free Spins", exact: true })
     .check();
-  await page.getByRole("group", { name: "Active wager mode" }).getByRole("button", { name: /^Buy Free Spins ·/u }).click();
+  await page
+    .getByRole("group", { name: "Active wager mode" })
+    .getByRole("button", { name: /^Buy Free Spins ·/u })
+    .click();
   await openStage(page, "Optimize");
   if (isPhoneViewport(page)) {
     await page.locator('[data-tour="optimize-priorities-trigger"]').click();
@@ -374,9 +377,13 @@ export const screens: readonly Screen[] = [
     path: "/",
     open: async (page) => {
       await section("Analysis", "Parameter sweep")(page);
-      await page.getByLabel("Parameter", { exact: true }).selectOption({ label: "Reel 1 · Cherry stops" });
+      await page
+        .getByLabel("Parameter", { exact: true })
+        .selectOption({ label: "Reel 1 · Cherry stops" });
       await openUtilityPanel(page, "Inspector");
-      await utilityPanel(page, "Parameter Sweep").getByRole("button", { name: "Sweep", exact: true }).click();
+      await utilityPanel(page, "Parameter Sweep")
+        .getByRole("button", { name: "Sweep", exact: true })
+        .click();
     },
     shows: (page) => button(page, "Back to comparison"),
   },
@@ -394,15 +401,14 @@ export const screens: readonly Screen[] = [
     open: async (page) => {
       await section("Analysis", "Symbols & lines")(page);
       if (tab === "Event") {
-        await page.locator(".breakdown-symbol-rows button.breakdown-row").first().click();
-        await page.getByRole("button", { name: /Inspect award event/u }).first().click();
-      });
         await page
-          .locator(".breakdown-stack")
-          .getByRole("button", { name: /^Cherry\b/u })
+          .locator(".breakdown-symbol-rows button.breakdown-row")
           .first()
           .click();
-        await events.first().click();
+        await page
+          .getByRole("button", { name: /Inspect award event/u })
+          .first()
+          .click();
       }
       await openUtilityPanel(page, "Inspector");
       await page
@@ -745,7 +751,8 @@ export const screens: readonly Screen[] = [
     name: "sign-in-expired",
     as: "nobody",
     path: "/sign-in?expired=1",
-    shows: (page) => page.getByRole("status").filter({ hasText: "Your session ended." }),
+    shows: (page) =>
+      page.getByRole("status").filter({ hasText: "Your session ended." }),
   },
   {
     name: "verifier",
@@ -797,4 +804,3 @@ export const shotsOf = (list: readonly Screen[]) =>
       entry,
     })),
   );
-
