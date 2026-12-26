@@ -1,0 +1,34 @@
+# Running an orchestration
+
+`createRunner` runs the blocks of the game document against running modules, in real time. The blocks themselves are in `stepsOf`, which works out one step at a time and does nothing. The runner does each step. Another way to go through the same blocks, such as jumping to a point of the round, goes through the same steps and does them differently.
+
+These are the rules that the documents do not say. The tests beside this file cover each one.
+
+## Values
+
+- A path starts with `event`, `claimed` or an item if there is one of that name. Otherwise it starts with the longest model field that fits.
+- A path that leads nowhere fails the run. The one exception is an optional parameter of a trigger, which is then left out.
+- A value that does not fit its parameter or its field fails the run.
+- `above`, `at-least`, `below` and `at-most` compare two numbers or two amounts of money. Anything else fails the run.
+- `for-each` keeps to the list as it was when the block started.
+- An orchestration that a `run` block starts sees the same `event`. It sees no `claimed` and no items.
+
+## Waiting
+
+- A run ends with its last block. A trigger that it called without waiting may still be going, and is left alone.
+- `wait-for-event` hears what is announced after it starts. The one exception is the event that finishes a trigger which this run called without waiting: if that has come already, the wait ends at once. Each such call counts for one wait.
+- The branches of `together` and `first-of` start in order. When a branch of `first-of` takes no time, those after it never start.
+
+## Failing
+
+- A trigger that fails ends the whole run, also inside `together` and `first-of`. It then stops as if it was cancelled, and `done` rejects. A module or a listener that fails to draw what a block set does the same.
+- A trigger that fails after its run ended, and a module that fails to snap, go to `report`.
+- Whoever starts a run handles its `done`.
+
+## Cancelling
+
+- Once `cancel` returns, no block of the run is done any more, whatever the trigger or event it waited for still does. A second cancel, or one after the end, does nothing.
+- A cancelled run snaps every module and system that it called, also those whose trigger had finished. A branch that loses in `first-of` does the same for what that branch called.
+- Another run, or another branch, may still have a trigger going on the same module. A snap would cut that short, and it would wait for ever. The module then snaps as soon as no such trigger is left. A run that only waits for an event of the module does not hold up the snap.
+- A failure that comes from a trigger after its cancel is ignored.
+- A snap can come at any moment, also while the module announces an event. A trigger written as an async function must check for it after each wait and each announcement, before it moves anything.
