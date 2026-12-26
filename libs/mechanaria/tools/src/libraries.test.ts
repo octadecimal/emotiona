@@ -121,3 +121,13 @@ describe("React", () => {
     );
   });
 });
+
+it("gives editor parts their own themed Storybook", () => {
+  const files = libraryFiles(libraryIn("libs/mechanaria/studio/parts"));
+  expect(files["project.json"]).toContain("--port 6018");
+  expect(files[".storybook/main.ts"]).toContain("../src/**/*.stories.tsx");
+  expect(files[".storybook/preview.ts"]).toContain(
+    "mechanaria-theme/mechanaria.css",
+  );
+  expect(files[".storybook/preview.ts"]).toContain("../src/styles.css");
+});

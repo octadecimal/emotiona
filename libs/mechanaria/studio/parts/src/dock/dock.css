@@ -1,0 +1,70 @@
+.ui-editor-dock {
+  display: grid;
+  grid-template-rows: 36px minmax(0, 1fr);
+  min-width: 0;
+  min-height: 0;
+  height: 300px;
+  border-top: 1px solid var(--color-line);
+  background: var(--color-chrome);
+  color: var(--color-foreground);
+  font: 400 13px/20px var(--font-sans);
+}
+
+.ui-editor-dock[data-mode="hidden"] {
+  height: 37px;
+}
+
+.ui-editor-dock[data-mode="maximized"] {
+  height: 100%;
+}
+
+.ui-dock-header {
+  display: flex;
+  gap: 6px;
+  min-width: 0;
+  padding: 0 8px;
+  border-bottom: 1px solid var(--color-line);
+}
+
+.ui-editor-dock[data-mode="hidden"] .ui-dock-header {
+  border-bottom: 0;
+}
+
+.ui-dock-header .ui-tabs {
+  gap: 2px;
+  border-bottom: 0;
+}
+
+.ui-dock-header .ui-tabs > button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  min-height: 0;
+  margin-bottom: -1px;
+  padding: 0 10px;
+  border-bottom: 2px solid transparent;
+  color: var(--color-secondary);
+  font: inherit;
+  font-weight: 550;
+  white-space: nowrap;
+}
+
+.ui-dock-header .ui-tabs > button[aria-selected="true"] {
+  border-bottom-color: var(--color-action);
+  box-shadow: none;
+  color: var(--color-foreground);
+  font-weight: 700;
+}
+
+.ui-dock-header .ui-tabs.ui-tabs > button:hover:not(:disabled) {
+  background: none;
+  color: var(--color-foreground);
+}
+
+.ui-dock-tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}

@@ -1,0 +1,109 @@
+.ui-tree {
+  color: var(--color-foreground);
+  font: 400 13px/20px var(--font-sans);
+}
+
+.ui-tree-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  height: 28px;
+  padding: 0 8px 0 calc(6px + var(--ui-tree-depth) * 16px);
+  border-left: 2px solid transparent;
+  white-space: nowrap;
+}
+
+.ui-tree-row:hover {
+  background: var(--color-row-hover);
+}
+
+[aria-selected="true"] > .ui-tree-row {
+  background: var(--color-raised);
+  border-left-color: var(--color-action);
+}
+
+.ui-tree-row[data-linked="name"] {
+  background: color-mix(in srgb, var(--color-action) 11%, transparent);
+}
+
+.ui-tree-row[data-linked="override"] {
+  background: color-mix(in srgb, var(--color-action) 18%, transparent);
+}
+
+.ui-tree-row[data-dimmed="true"] {
+  color: var(--color-locked);
+}
+
+.ui-tree-row[data-picking="true"] {
+  cursor: crosshair;
+}
+
+.ui-tree-row[data-picking="true"]:hover {
+  outline: 1px dashed var(--color-action);
+  outline-offset: -1px;
+}
+
+.ui-tree-item:focus-visible {
+  outline: none;
+}
+
+.ui-tree-item:focus-visible > .ui-tree-row {
+  outline: 2px solid var(--color-action);
+  outline-offset: -2px;
+}
+
+.ui-tree-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ui-tree-toggle {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  color: var(--color-muted);
+}
+
+.ui-tree-toggle[data-can-toggle]:hover {
+  background: var(--color-raised-hover);
+  color: var(--color-foreground);
+}
+
+.ui-tree-kind {
+  color: var(--color-locked);
+  font-size: 12px;
+}
+
+.ui-tree-end {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: 3px;
+  margin-left: auto;
+  color: var(--color-muted);
+  font-size: 11px;
+}
+
+.ui-tree-end .ui-editor-icon {
+  width: 12px;
+  height: 12px;
+}
+
+.ui-tree-tag {
+  flex: none;
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: var(--color-action-soft);
+  color: var(--color-action);
+  font: 550 10px/14px var(--font-sans);
+}
+
+.ui-tree-label[data-emphasized="true"] {
+  font-weight: 550;
+}

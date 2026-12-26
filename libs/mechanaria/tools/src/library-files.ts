@@ -35,6 +35,12 @@ const storybookPackages = {
   vite: "8.4.2",
 };
 
+const storybookPorts = { theme: 6017, parts: 6018 };
+
+function storybookPort(type: Library["type"]) {
+  if (type === "theme" || type === "parts") return storybookPorts[type];
+}
+
 /** The packages a library must list, by where its package.json lists them. */
 export function requiredPackages({ type }: Library) {
   const usesReact = reactTypes.includes(type);
@@ -43,7 +49,7 @@ export function requiredPackages({ type }: Library) {
     devDependencies: {
       ...settingPackages,
       ...(usesReact ? reactSettingPackages : {}),
-      ...(type === "theme" ? storybookPackages : {}),
+      ...(storybookPort(type) ? storybookPackages : {}),
     },
   };
 }
@@ -115,7 +121,7 @@ export function sharedSettings(library: Library) {
   const compiler = compilerOf(library, library.folder);
   const usesReact = reactTypes.includes(library.type);
   const hasServer = library.type === "studio";
-  const hasStorybook = library.type === "theme";
+  const port = storybookPort(library.type);
   const testFiles = usesReact
     ? ["test.ts", "test.tsx", "test-support.ts", "test-support.tsx"]
     : ["test.ts", "test-support.ts"];
@@ -145,14 +151,14 @@ export function sharedSettings(library: Library) {
           ].join(" && "),
         ),
         test: target("vitest run"),
-        ...(hasStorybook
+        ...(port
           ? {
               build: {
                 ...target("storybook build --quiet --output-dir dist"),
                 outputs: ["{projectRoot}/dist"],
               },
               dev: {
-                command: "storybook dev --port 6017 --exact-port --no-open",
+                command: `storybook dev --port ${port} --exact-port --no-open`,
                 cache: false,
                 continuous: true,
                 options: { cwd: "{projectRoot}" },
@@ -165,7 +171,7 @@ export function sharedSettings(library: Library) {
     "tsconfig.json": {
       extends: compiler,
       compilerOptions: { types: ["node", ...declared] },
-      include: hasStorybook ? ["src", ".storybook/*.ts"] : ["src"],
+      include: port ? ["src", ".storybook/*.ts"] : ["src"],
     },
     "tsconfig.src.json": {
       extends: compiler,
@@ -188,19 +194,18 @@ export function sharedSettings(library: Library) {
     "eslint.config.mjs":
       'import { libraryLint } from "mechanaria-tools/eslint";\n\nexport default libraryLint(import.meta.dirname);\n',
     "vitest.config.mjs": `export { default } from "mechanaria-tools/vitest${usesReact ? "-react" : ""}";\n`,
-    ...(hasStorybook ? storybookSettings : {}),
+    ...(port ? storybookSettings(library.type === "parts") : {}),
   } as const;
 }
 
 const theme = "mechanaria";
 
 /** A Storybook that shows the shared library's own stories in the theme's colors. */
-const storybookSettings = {
+const storybookSettings = (parts: boolean) => ({
   ".storybook/main.ts": `import type { StorybookConfig } from "@storybook/react-vite";
 
 const config: StorybookConfig = {
-  // The shared library's own stories. A new part's stories need no edit here.
-  stories: ["../../../shared/ui/src/**/*.stories.tsx"],
+${parts ? '  stories: ["../src/**/*.stories.tsx"],' : "  // The shared library's own stories. A new part's stories need no edit here.\n  stories: [\"../../../shared/ui/src/**/*.stories.tsx\"],"}
   framework: "@storybook/react-vite",
   core: { disableTelemetry: true, disableWhatsNewNotifications: true },
 };
@@ -210,7 +215,7 @@ export default config;
   ".storybook/preview.ts": `import "@fontsource-variable/inter/index.css";
 import "@slotbench/ui/base.css";
 import "@slotbench/ui/styles.css";
-import "../src/${theme}.css";
+${parts ? 'import "mechanaria-theme/mechanaria.css";\nimport "mechanaria-theme/product-colors.css";\nimport "../src/styles.css";' : `import "../src/${theme}.css";`}
 import type { Preview } from "@storybook/react-vite";
 
 // A theme's colors apply under this attribute. Dialogs open at the end of the
@@ -221,7 +226,7 @@ const preview: Preview = {};
 
 export default preview;
 `,
-} as const;
+});
 
 /** Where the data that repeats a library's name and version lives. */
 export const publishedData: Partial<Record<Library["type"], string>> = {
@@ -242,6 +247,8 @@ function exportsOf({ type }: Library): Record<string, string> {
       return { ".": "./src/index.ts", "./*": "./*" };
     case "theme":
       return { "./*.css": "./src/*.css" };
+    case "parts":
+      return { "./styles.css": "./src/styles.css", "./*": "./src/*/index.ts" };
     default:
       return { ".": "./src/index.ts" };
   }
@@ -273,8 +280,12 @@ function ownDependencies({ type }: Library): Record<string, string> {
   const editing = { "mechanaria-studio-editing": "workspace:*" };
   switch (type) {
     case "core":
-    case "parts":
       return {};
+    case "parts":
+      return {
+        "@slotbench/ui": "workspace:*",
+        "mechanaria-theme": "workspace:*",
+      };
     case "theme":
       return { "@slotbench/ui": "workspace:*" };
     case "preview":
@@ -312,6 +323,13 @@ function sources({
   // TypeScript fails a folder that has no file.
   const server: Record<string, string> =
     type === "studio" ? { "server/index.ts": "export {};\n" } : {};
+  if (type === "parts") {
+    return {
+      ".gitignore": "dist/\n",
+      "src/styles.css": "",
+      "src/index.ts": "export {};\n",
+    };
+  }
   if (type === "theme") {
     return {
       ".gitignore": "dist/\n",

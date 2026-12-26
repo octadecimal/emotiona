@@ -50,6 +50,11 @@ corepack pnpm exec nx run mechanaria-tools:layout
 
 A new view depends on editing only. Add parts to its `package.json` when it uses them.
 
+Import editor parts by folder, as in `mechanaria-studio-parts/tree`. Import
+`mechanaria-studio-parts/styles.css` after the shared UI and theme sheets.
+`corepack pnpm exec nx run mechanaria-studio-parts:dev` shows the editor parts in
+Mechanaria's theme on port 6018.
+
 In parts, views and the studio app a file can import a style sheet, and a `.test.tsx` test runs in a stand-in for the browser. The app's `server` folder runs in Node, with tests that end in `.test.ts`.
 
 `editing` has an import path for each folder of its `src`, as in `mechanaria-studio-editing/commands`. A new calculation adds a folder and edits no shared file.
