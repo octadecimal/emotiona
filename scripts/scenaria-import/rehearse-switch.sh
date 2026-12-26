@@ -142,15 +142,18 @@ healthy "$fragile"
 step 'That release crashes until systemd gives up, and strange entries lie in releases/'
 sudo -u scenaria-dev-api touch /var/lib/scenaria-dev/crash
 sudo systemctl kill --signal=KILL scenaria-dev-api.service
-gave_up() { sudo journalctl --no-pager -u scenaria-dev-api.service | grep -qi 'start request repeated too quickly'; }
-for ((attempt = 0; attempt < 60; attempt++)); do
-  if gave_up; then break; fi
+# systemd tries again after 100 ms, so three looks in a row without a start mean that it gave up.
+for ((attempt = 0, still = 0; attempt < 60 && still < 3; attempt++)); do
   # Visitors keep coming, which wakes the socket.
   curl -fs --max-time 1 http://127.0.0.1:3190/healthz > /dev/null || true
-  sleep 0.5
+  case $(systemctl show scenaria-dev-api.service --property=ActiveState --value) in
+    failed | inactive) still=$((still + 1)) ;;
+    *) still=0 ;;
+  esac
+  sleep 0.4
 done
-gave_up
 systemctl show scenaria-dev-api.service scenaria-dev-api.socket --property=Id,ActiveState,Result
+((still == 3))
 if sudo systemctl restart scenaria-dev-api.service 2> "$work/restart"; then
   echo 'systemd still starts it, so this rehearses nothing' >&2
   exit 1

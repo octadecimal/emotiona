@@ -279,8 +279,9 @@ with activate.lock(root):
     assert len(old) == 1, f"expected one release of the old repository: {old}"
     activate.check_schema(root / old[0], root / activate.current(root))
     activate.switch(root, old[0])
-    # systemd stops starting a service that crashed too often, until this.
-    activate.service("reset-failed")
+    # After too many crashes systemd refuses to start the service, and the socket that it needs, until
+    # this. A unit that is not loaded has nothing to reset, which is no reason to stop.
+    activate.subprocess.run(["/usr/bin/systemctl", "reset-failed", activate.UNIT, "scenaria-dev-api.socket"])
     activate.service("restart")
     assert activate.healthy((root / old[0] / "REVISION").read_text().strip()), "the old release is not healthy"
     print("live:", activate.current(root))
