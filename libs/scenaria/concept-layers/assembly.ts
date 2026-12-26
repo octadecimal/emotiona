@@ -214,11 +214,14 @@ export function matchColors(fill: Rgba, truth: Rgba, hidden: Mask, { width, heig
   const out = fill.slice();
   for (let i = 0; i < hidden.length; i++) {
     const px = i % width, x = Math.min(small.width - 1, Math.max(0, (px + .5) / block - .5)), y = Math.min(small.height - 1, Math.max(0, ((i - px) / width + .5) / block - .5));
-    const u = Math.min(small.width - 2, Math.floor(x)), v = Math.min(small.height - 2, Math.floor(y)), a = v * small.width + u, dx = x - u, dy = y - v;
+    const u = Math.floor(x), v = Math.floor(y), dx = x - u, dy = y - v;
+    const right = Math.min(u + 1, small.width - 1), bottom = Math.min(v + 1, small.height - 1);
+    const a = v * small.width + u, b = v * small.width + right;
+    const c0 = bottom * small.width + u, d = bottom * small.width + right;
     for (let c = 0; c < 3; c++) {
-      const plane = shift[c]!, below = a + small.width;
+      const plane = shift[c]!;
       out[i * 4 + c] = Math.min(255, Math.max(0, Math.round(fill[i * 4 + c]!
-        + (plane[a]! * (1 - dx) + plane[a + 1]! * dx) * (1 - dy) + (plane[below]! * (1 - dx) + plane[below + 1]! * dx) * dy)));
+        + (plane[a]! * (1 - dx) + plane[b]! * dx) * (1 - dy) + (plane[c0]! * (1 - dx) + plane[d]! * dx) * dy)));
     }
   }
   return out;
@@ -241,6 +244,12 @@ export function changed(difference: Float32Array, size: Dimensions, holes: 'fill
   near.forEach((value, i) => { if (value && kept[i]) beside.add(again.labels[i]!); });
   const whole = closed(kept.map((value, i) => value && beside.has(again.labels[i]!) ? 1 : 0), size, 2);
   return holes === 'fill' ? fillHoles(whole, size) : whole;
+}
+
+/** Take weaker changes immediately beside a known outline, where a cut leaves scraps. */
+function followEdge(outline: Mask, difference: Float32Array, size: Dimensions) {
+  const nearby = grow(outline, size, 5);
+  return nearby.map((value, i) => outline[i] || (value && difference[i]! > 8) ? 1 : 0);
 }
 
 // ---------------------------------------------------------------- layers
@@ -331,7 +340,8 @@ export function frameFromEdit(bare: Rgba, edited: Rgba, size: Dimensions, reel: 
   const inside = reel.map(value => value >= 128 ? 1 : 0);
   let count = 0, gone = 0;
   inside.forEach((value, i) => { if (value) { count++; if (difference[i]! > 13) gone++; } });
-  const whole = grow(fillHoles(frame.map((value, i) => value || inside[i] ? 1 : 0), size), size, 1);
+  const outline = fillHoles(frame.map((value, i) => value || inside[i] ? 1 : 0), size);
+  const whole = grow(followEdge(outline, difference, size), size, 1);
   const coverage = soften(whole, size);
   const matched = matchColors(edited, bare, grow(whole, size, rim), size);
   const background = bare.slice();
@@ -347,13 +357,16 @@ const rim = 3;
 /** Add what one removal changed to the foreground, and take the edit's pixels only there. */
 export function applyRemoval(concept: Rgba, size: Dimensions, before: { bare: Rgba; foreground: Mask }, edited: Rgba) {
   // The rim takes the object's own soft edge along, which would stay behind as an outline.
-  const gone = grow(changed(change(before.bare, edited, size), size, 'fill'), size, rim);
+  const difference = change(before.bare, edited, size);
+  const changedArea = changed(difference, size, 'fill');
+  const gone = grow(followEdge(changedArea, difference, size), size, rim);
   const foreground = before.foreground.map((value, i) => value || gone[i] ? 1 : 0);
   const fill = before.bare.slice();
   const matched = matchColors(edited, before.bare, grow(gone, size, rim), size);
   soften(gone, size).forEach((value, i) => { if (value) fill.set(matched.subarray(i * 4, i * 4 + 4), i * 4); });
   const coverage = picture(size, soften(foreground, size));
-  return { foreground, coverage, bare: withoutForeground({ concept: picture(size, concept), foreground: coverage, background: picture(size, fill) }) };
+  return { foreground, coverage,
+    bare: withoutForeground({ concept: picture(size, concept), foreground: coverage, background: picture(size, fill) }) };
 }
 
 /** Whether the separated model frame also covers the reel opening. */
@@ -438,7 +451,13 @@ export function assignLayers(pictures: readonly Rgba[], size: Dimensions, source
     foreground[i] = Math.round(255 * (1 - clear));
   }
   const covered = foreground.map((value, i) => value || alphas[frame]?.[i] ? 1 : 0);
-  const split: Split = { foreground: picture(size, foreground), background: picture(size, matchColors(solid(pictures[1]!), source, grow(covered, size, 2), size)),
-    ...(frame >= 0 && { frame: { coverage: picture(size, alphas[frame]!), fill: picture(size, front[frame]!) } }) };
+  const split: Split = { foreground: picture(size, foreground),
+    background: picture(size, matchColors(solid(pictures[1]!), source, grow(covered, size, 2), size)) };
+  if (frame >= 0) {
+    const coverage = alphas[frame]!;
+    const hidden = coverage.map((value, i) => value < 254 || foreground[i] ? 1 : 0);
+    const fill = matchColors(front[frame]!, source, hidden, size);
+    split.frame = { coverage: picture(size, coverage), fill: picture(size, fill) };
+  }
   return { split, frame: frame < 0 ? undefined : frame + 2, found };
 }

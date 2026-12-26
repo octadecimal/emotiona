@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { assemblyInput, frameFromEdit } from '../../../libs/scenaria/concept-layers/assembly.ts';
+import { assemblyInput, assignLayers, frameFromEdit, matchColors } from '../../../libs/scenaria/concept-layers/assembly.ts';
 import { splitLayers } from '../../../libs/scenaria/concept-layers/index.ts';
 
 const pixel = (rgba: Uint8Array, width: number, x: number, y: number) =>
@@ -27,6 +27,8 @@ void test('the frame removal edits only its own area and leaves an earlier objec
   assert.ok(result.frame && result.background);
   assert.deepEqual(pixel(result.background.pixels, size.width, 10, 78), [75, 75, 75, 255]);
   assert.deepEqual(pixel(result.background.pixels, size.width, 28, 35), [50, 50, 50, 255]);
+  assert.equal(result.frame.coverage.pixels[42 * size.width + 17], 255);
+  assert.equal(result.frame.coverage.pixels[42 * size.width + 13], 0);
 });
 
 void test('the strip added to the frame takes color from behind the foreground', () => {
@@ -59,4 +61,36 @@ void test('the strip added to the frame takes color from behind the foreground',
   assert.deepEqual(pixel(layers.frame, size.width, 12, y), [110, 70, 40, 255]);
   assert.equal(pixel(layers.frame, size.width, 14, y)[3], 0);
   assert.equal(layers.measures.atRest.faults, 0);
+});
+
+void test('matching the fill works when a reduced plane is one block wide or high', () => {
+  const size = { width: 6, height: 6 };
+  const fill = new Uint8Array(size.width * size.height * 4).fill(90);
+  const truth = new Uint8Array(fill.length).fill(98);
+  const hidden = new Uint8Array(size.width * size.height);
+  hidden[14] = 1;
+  const matched = matchColors(fill, truth, hidden, size);
+  assert.deepEqual([...matched.subarray(14 * 4, 14 * 4 + 4)], [98, 98, 98, 90]);
+  assert.deepEqual([...fill.subarray(14 * 4, 14 * 4 + 4)], [90, 90, 90, 90]);
+});
+
+void test('matching a separated frame uses the visible rail to color the fill behind an object', () => {
+  const size = { width: 144, height: 112 };
+  const background = new Uint8Array(size.width * size.height * 4);
+  const source = background.slice(), frame = background.slice(), object = background.slice();
+  for (let p = 0; p < background.length; p += 4) {
+    const x = (p / 4) % size.width, y = Math.floor(p / 4 / size.width);
+    const outer = x >= 18 && x < 126 && y >= 10 && y < 98;
+    const inner = x >= 34 && x < 110 && y >= 26 && y < 82;
+    const rail = outer && !inner;
+    const overlaps = x >= 10 && x < 41 && y >= 56 && y < 72;
+    background.set([45, 68, 82, 255], p);
+    source.set(overlaps ? [20, 190, 65, 255] : rail ? [125, 110, 85, 255] : [45, 68, 82, 255], p);
+    if (rail) frame.set([117, 102, 77, 255], p);
+    if (overlaps) object.set([20, 190, 65, 255], p);
+  }
+  const result = assignLayers([source, background, frame, object], size);
+  assert.equal(result.found, 'hole');
+  assert.ok(result.split.frame);
+  assert.deepEqual(pixel(result.split.frame.fill.pixels, size.width, 27, 64), [125, 110, 85, 255]);
 });
