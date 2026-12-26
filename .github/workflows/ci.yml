@@ -326,7 +326,7 @@ jobs:
     needs: hygiene
     if: fromJSON(needs.hygiene.outputs.route).jobs.scenaria
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 40
     outputs:
       # Set only when this run stored a release, so deploy_scenaria has nothing to do otherwise.
       release: ${{ steps.upload.outcome == 'success' && 'true' || 'false' }}
