@@ -133,7 +133,7 @@ export async function startServer(
     if (!options.wallet) {
       const { rounds, balances } = checkBooks(journal.system.records());
       log(
-        `The journal has ${balances.size} sessions and ${rounds} rounds, and its money adds up.`,
+        `The money in the journal adds up. Sessions: ${balances.size}. Rounds: ${rounds}.`,
       );
     }
 

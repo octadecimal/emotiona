@@ -91,7 +91,7 @@ it(
       await send(again.url, "session", { sessionId: ids[0] ?? "" }),
     ).toEqual(one);
     expect(lines).toContain(
-      "The journal has 2 sessions and 16 rounds, and its money adds up.",
+      "The money in the journal adds up. Sessions: 2. Rounds: 16.",
     );
     // The players alone know the ids of their sessions.
     const kept = readFileSync(journal(), "utf8") + lines.join("\n");
