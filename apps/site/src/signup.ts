@@ -30,7 +30,10 @@ async function readBody(request: Request): Promise<string | null> {
   const decoder = new TextDecoder();
   let size = 0;
   let text = "";
-  for await (const chunk of request.body as ReadableStream<Uint8Array>) {
+  const stream: ReadableStream<unknown> = request.body;
+  for await (const chunk of stream) {
+    // A request body arrives as bytes. Anything else is answered like a broken-off body.
+    if (!(chunk instanceof Uint8Array)) throw new TypeError("The body is not a byte stream.");
     size += chunk.byteLength;
     if (size > MAX_BODY_BYTES) return null;
     text += decoder.decode(chunk, { stream: true });
@@ -38,13 +41,15 @@ async function readBody(request: Request): Promise<string | null> {
   return text + decoder.decode();
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
 function parseFields(body: string, type: string): Record<string, unknown> | null {
   if (type === FORM_TYPE) return Object.fromEntries(new URLSearchParams(body));
   try {
     const value: unknown = JSON.parse(body);
-    return typeof value === "object" && value !== null && !Array.isArray(value)
-      ? (value as Record<string, unknown>)
-      : null;
+    return isRecord(value) ? value : null;
   } catch {
     return null;
   }

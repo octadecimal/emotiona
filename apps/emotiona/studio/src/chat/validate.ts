@@ -234,10 +234,25 @@ function unknownReference(
   if (symbols.some((symbol) => !refs.has(symbol)))
     return "A symbol reference is not in the game.";
   const { freeSpins, holdSpin } = game.features;
-  const named = [
-    ...edits.flat().map(({ mode }) => mode),
-    ...say.map((segment) => (segment.kind === "award" ? segment.mode : null)),
-  ];
+  // An edit may also pay in a feature the same reply turns on. A choice's edits
+  // and every segment speak of the game as it is.
+  const added = new Set<string>(
+    reply.kind === "goals"
+      ? reply.goals.flatMap((goal) =>
+          "enabled" in goal && goal.goal !== "symbol-enabled" && goal.enabled
+            ? [goal.goal]
+            : [],
+        )
+      : [],
+  );
+  const edited = edits
+    .flat()
+    .map(({ mode }) => mode)
+    .filter((mode) => mode === null || !added.has(mode));
+  const said = say.map((segment) =>
+    segment.kind === "award" ? segment.mode : null,
+  );
+  const named = [...edited, ...said];
   if (
     (!freeSpins && named.includes("free-spins")) ||
     (!holdSpin && named.includes("hold-spin"))
