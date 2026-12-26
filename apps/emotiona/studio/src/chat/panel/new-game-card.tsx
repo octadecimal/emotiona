@@ -152,7 +152,7 @@ function Waiting({
           <button
             type="button"
             className="button button-secondary studio-chat-sm"
-            onClick={({ currentTarget }) =>
+            onClick={({ currentTarget }) => {
               opener.open(
                 {
                   id: "described-game",
@@ -163,8 +163,8 @@ function Waiting({
                 },
                 currentTarget,
                 () => session.markCreated(id),
-              )
-            }
+              );
+            }}
           >
             Create as new game
           </button>
@@ -269,15 +269,17 @@ export function ReplacedCard({
       </ul>
       <Figures figures={note.figures} estimate={note.estimate} />
       <div className="studio-chat-actions">
-        <UndoControl session={session} note={note} />
+        {note.point && <UndoControl session={session} note={note.point} />}
       </div>
-      <FollowUps
-        session={session}
-        actions={actions}
-        point={note}
-        natural={note.natural}
-        optimize
-      />
+      {note.point && (
+        <FollowUps
+          session={session}
+          actions={actions}
+          point={note.point}
+          natural={note.natural}
+          optimize
+        />
+      )}
     </article>
   );
 }
@@ -295,15 +297,17 @@ export function CompactReplaced({
       </div>
       <CompactFigures note={note} />
       <div className="studio-chat-actions">
-        <UndoControl session={session} note={note} />
+        {note.point && <UndoControl session={session} note={note.point} />}
       </div>
-      <FollowUps
-        session={session}
-        actions={actions}
-        point={note}
-        natural={note.natural}
-        optimize
-      />
+      {note.point && (
+        <FollowUps
+          session={session}
+          actions={actions}
+          point={note.point}
+          natural={note.natural}
+          optimize
+        />
+      )}
     </>
   );
 }

@@ -7,6 +7,7 @@ import { orchardFreeSpins } from "../../model/orchard-free-spins";
 import { readPayCell } from "../../model/paytable-model";
 import { pocketLines } from "../../model/pocket-lines";
 import { showcaseStarters } from "../../model/showcase-starters";
+import { decodeEntry, encodeEntry } from "./conversation-codec";
 import { createChatSession } from "./session";
 import type { AnswerEntry, ChatSession, ChoiceEntry } from "./session";
 
@@ -513,4 +514,57 @@ describe("a long run", () => {
 
     expect(last(session)).toMatchObject({ kind: "handoff", stage: "optimize" });
   });
+});
+
+it("shows RTP when the recorded reply talks about RTP without a figure", async () => {
+  server({
+    kind: "answer",
+    say: [
+      words(
+        "The wins by symbol table shows how each symbol contributes to your RTP.",
+      ),
+    ],
+    table: "wins-by-symbol",
+  });
+  const { session } = open();
+  await session.send("where does my RTP come from?");
+  expect(answer(session).table?.measure).toBe("rtp");
+});
+
+it("round-trips a choice with one usable option and its charge", async () => {
+  server({
+    kind: "choice",
+    say: [],
+    choices: [{ edits: edits("12") }, { edits: edits("13", 7) }],
+  });
+  const { session } = open();
+  await session.send("change Cherry");
+  const offered = choice(session);
+  expect(offered.choices).toHaveLength(1);
+  const saved = decodeEntry(encodeEntry({ ...offered, cost: 0.007 }));
+  expect(saved).toMatchObject({ kind: "saved-card", cost: 0.007 });
+});
+
+it("discards a restored choice that became stale after rebuilding", async () => {
+  server({
+    kind: "choice",
+    say: [],
+    choices: [{ edits: edits("12") }, { edits: edits("13") }],
+  });
+  const first = open();
+  await first.session.send("change Cherry");
+  const saved = decodeEntry(encodeEntry(choice(first.session)));
+  if (!saved) throw new Error("Missing stored choice");
+  const { draft, session } = open();
+  session.acceptConversation([saved]);
+  await session.rebuild(saved.id, true);
+  draft.edit("Rename", (value) => ({
+    ...value,
+    symbols: value.symbols.map((symbol, index) =>
+      index ? symbol : { ...symbol, name: "Plum" },
+    ),
+  }));
+  session.discard(saved.id);
+  expect(choice(session).picked).toBe("none");
+  expect(last(session).kind).toBe("info");
 });

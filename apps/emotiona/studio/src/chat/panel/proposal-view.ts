@@ -255,3 +255,77 @@ export function describeProposal(
 }
 
 export type ProposalDetails = ReturnType<typeof describeProposal>;
+
+/** Display rows shared by a computed proposal and its read-only history. */
+export function proposalFigures({
+  before,
+  after,
+  targetsChanged,
+  gameChanged,
+  feasibility,
+}: Proposal) {
+  const now = before.natural;
+  const next = after.natural;
+  const share = (fraction: number) => `${(fraction * 100).toFixed(2)}%`;
+  const sigma = (value: number) => `${value.toFixed(2)}×`;
+  const row = (label: string, before: string, after: string) => ({
+    label,
+    before,
+    after,
+  });
+  return {
+    estimate: now?.estimate === true || next?.estimate === true,
+    natural:
+      gameChanged || !targetsChanged
+        ? now && next
+          ? [
+              row("Natural RTP", share(now.rtp), share(next.rtp)),
+              row("Hit rate", share(now.hitRate), share(next.hitRate)),
+              row(
+                "Volatility σ",
+                sigma(now.volatility),
+                sigma(next.volatility),
+              ),
+            ]
+          : []
+        : null,
+    targets:
+      targetsChanged && before.targets && after.targets
+        ? [
+            row("RTP", before.targets.rtp, after.targets.rtp),
+            row("Hit rate", before.targets.hitRate, after.targets.hitRate),
+            row(
+              "Volatility profile",
+              profileName(before.targets.volatility),
+              profileName(after.targets.volatility),
+            ),
+          ]
+        : null,
+    feasible: feasibility ? feasibility.blockers.length === 0 : null,
+  };
+}
+
+export function proposalDisplay(proposal: Proposal, details: ProposalDetails) {
+  const place =
+    proposal.awards.length > 0
+      ? ("paytable" as const)
+      : proposal.targetsChanged
+        ? ("targets" as const)
+        : null;
+  return {
+    figures: proposalFigures(proposal),
+    place,
+    what: details.what,
+    changes: [...details.targets, ...details.awards].map(
+      ({ name, before, after }) => ({ name, before, after }),
+    ),
+    notes: [details.reels, proposal.rebalanceReason, ...proposal.notes].filter(
+      (line) => line !== null,
+    ),
+    kept: details.kept,
+    rules: details.rules,
+    warnings: proposal.warnings,
+  };
+}
+
+export type ProposalDisplay = ReturnType<typeof proposalDisplay>;

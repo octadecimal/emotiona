@@ -20,7 +20,12 @@ import {
   NewGameReply,
   ReplacedCard,
 } from "./new-game-card";
-import { CompactProposal, ProposalCard } from "./proposal-card";
+import {
+  CompactProposal,
+  ProposalCard,
+  WaitingProposal,
+} from "./proposal-card";
+import { PastProposalCard, SavedWaitingCard } from "./saved-cards";
 import type { Entry } from "./session";
 
 type Props = CardProps & {
@@ -51,6 +56,14 @@ function Cost({ entry }: { entry: Entry }) {
 function FullCard({ entry, account, ...props }: Props) {
   const connecting = useNeedsConnection(account);
   switch (entry.kind) {
+    case "saved-card":
+      return entry.reply.kind === "goals" ? (
+        <WaitingProposal {...props} card={entry} />
+      ) : (
+        <SavedWaitingCard {...props} card={entry} compact={false} />
+      );
+    case "past-proposal":
+      return <PastProposalCard card={entry} compact={false} />;
     case "proposal":
       return <ProposalCard {...props} card={entry} />;
     case "answer":
@@ -71,6 +84,10 @@ function FullCard({ entry, account, ...props }: Props) {
 function CompactCard({ entry, session, actions }: Props) {
   const props = { session, actions };
   switch (entry.kind) {
+    case "saved-card":
+      return <SavedWaitingCard {...props} card={entry} compact />;
+    case "past-proposal":
+      return <PastProposalCard card={entry} compact />;
     case "proposal":
       return <CompactProposal {...props} card={entry} />;
     case "answer":

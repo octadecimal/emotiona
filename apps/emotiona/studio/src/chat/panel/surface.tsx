@@ -6,6 +6,7 @@ import type { RefObject } from "react";
 import { signal, useStudioValue } from "../../model/draft";
 import type { ChatState } from "../contract";
 import type { ChatAccount } from "./account";
+import type { ConversationScope } from "./open-game";
 import { ChatIcon } from "./icons";
 import type { ChatSession } from "./session";
 import "./ask-button.css";
@@ -87,6 +88,10 @@ export function createChatSurface() {
     button: { current: null } as RefObject<HTMLButtonElement | null>,
     name: "",
     session: undefined as ChatSession | undefined,
+    conversationScope: signal<ConversationScope | null>(null),
+    kept: signal<{ used: number; lastId: number } | undefined>(undefined),
+    cleared: signal(false),
+    stopStoring: undefined as (() => void) | undefined,
     /** The account's sources, which outlive the panel. */
     account: undefined as ChatAccount | undefined,
     focusOn(to: FocusTarget) {
@@ -136,8 +141,14 @@ export function createChatSurface() {
       expanded.set(false);
       this.button.current?.focus();
     },
-    dispose() {
+    disposeSession() {
+      this.stopStoring?.();
+      this.stopStoring = undefined;
       this.session?.dispose();
+      this.session = undefined;
+    },
+    dispose() {
+      this.disposeSession();
       this.account?.dispose();
     },
   };

@@ -684,3 +684,28 @@
     font-size: 13px;
   }
 }
+
+.studio-chat-restored {
+  color: var(--color-muted);
+  font-size: 12px;
+  text-align: center;
+}
+
+.studio-chat-day {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--color-muted);
+  font-size: 11px;
+  font-weight: 550;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+
+.studio-chat-day::before,
+.studio-chat-day::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--color-line);
+}

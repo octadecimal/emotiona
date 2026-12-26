@@ -104,7 +104,7 @@ interface Parts {
   readonly figures: boolean;
 }
 
-function gather(reply: Reply): Parts {
+function gather(reply: Reply, stored: boolean): Parts {
   const say = "say" in reply ? reply.say : [];
   const parts: Parts = {
     filled: [],
@@ -204,7 +204,11 @@ function gather(reply: Reply): Parts {
       filled.push(reply.say);
       break;
     case "choice":
-      ranges.push([reply.choices.length, limits.minChoices, limits.maxChoices]);
+      ranges.push([
+        reply.choices.length,
+        stored ? 1 : limits.minChoices,
+        limits.maxChoices,
+      ]);
       reply.choices.forEach((choice) => award(choice.edits));
       break;
     case "handoff":
@@ -296,24 +300,36 @@ export function readReply(
   raw: string,
   game: GameDescription | null,
 ): ReadReply {
+  return readReplyValue(parse(raw), game);
+}
+
+/** Checks the stored recipe itself. References are resolved by Studio when rebuilt. */
+export function readRecipe(value: unknown): ReadReply {
+  return readReplyValue({ value }, undefined);
+}
+
+function readReplyValue(
+  parsed: { value: unknown } | undefined,
+  game: GameDescription | null | undefined,
+): ReadReply {
   const fail = (problem: RetryReason, detail: string): ReadReply => ({
     ok: false,
     problem,
     detail,
   });
-  const parsed = parse(raw);
   if (!parsed) return fail("not-json", "The reply is not JSON.");
   const shape = mismatch(replySchema, parsed.value);
   if (shape) return fail("wrong-shape", shape);
   const reply = withPlainPercents((parsed.value as { reply: Reply }).reply);
-  const parts = gather(reply);
+  const parts = gather(reply, game === undefined);
   const rule = brokenRule(reply, parts);
   if (rule) return fail("wrong-shape", rule);
   if (parts.texts.some(([text]) => digit.test(text)))
     return fail("digits", "A text or a name holds a number character.");
   const range = outOfRange(parts);
   if (range) return fail("out-of-range", range);
-  const reference = unknownReference(reply, parts, game);
+  const reference =
+    game === undefined ? undefined : unknownReference(reply, parts, game);
   if (reference) return fail("unknown-reference", reference);
   return { ok: true, reply };
 }
