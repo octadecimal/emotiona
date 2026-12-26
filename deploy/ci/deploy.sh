@@ -218,7 +218,7 @@ load_runs() {
 }
 
 # Paths that never change the running release. This is the same list as the
-# docs_only check in .github/workflows/ci.yml (git pathspec globs); a test in
+# documentPaths list in scripts/ci/route-table.mjs (git pathspec globs); a test in
 # deploy/ci/test-deploy.sh compares the two lists, so they cannot drift.
 DOCS_ONLY_GLOBS=(
   '**/*.md'

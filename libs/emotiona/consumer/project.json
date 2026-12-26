@@ -5,7 +5,6 @@
   "namedInputs": {
     "consumerWorkspace": [
       "{workspaceRoot}/package.json",
-      "{workspaceRoot}/pnpm-lock.yaml",
       "{workspaceRoot}/pnpm-workspace.yaml",
       "{workspaceRoot}/.nvmrc",
       { "runtime": "node -v" }

@@ -13,6 +13,7 @@ mod openrouter;
 mod outbound;
 mod recorded;
 mod source;
+mod worker;
 
 #[cfg(test)]
 mod tests;
@@ -47,6 +48,7 @@ use tokio::{
     sync::watch,
     time::{Instant, timeout_at},
 };
+pub use worker::WorkerAccess;
 
 const PATH: &str = "/api/studio/chat";
 /// How long anything the service sends to has to accept the connection.
@@ -65,6 +67,9 @@ pub struct ChatConfig {
     pub key_secret: Option<KeySecret>,
     /// The origin to use in place of OpenRouter's, for tests and local previews.
     pub openrouter_stand_in: Option<String>,
+    /// The owner's subscription worker, for the root account only. Recorded
+    /// replies leave it out.
+    pub worker: Option<WorkerAccess>,
     /// How the running service ends waiting messages.
     pub(crate) stop: Stop,
     /// Stand-in sources for this crate's tests.
@@ -116,6 +121,11 @@ impl Chat {
         sources.extend(config.sources);
         if config.recorded {
             sources.push(Arc::new(recorded::RecordedSource::new()));
+        } else if let Some(access) = config.worker {
+            match worker::WorkerSource::new(access) {
+                Ok(source) => sources.push(Arc::new(source)),
+                Err(error) => eprintln!("chat: the subscription worker is off: {error}"),
+            }
         }
         Self {
             open_to_members: config.open_to_members,
