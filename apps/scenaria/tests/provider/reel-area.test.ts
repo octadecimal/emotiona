@@ -227,9 +227,9 @@ for (const [name, refusal, shape] of refused) {
 void test('each size limit holds on both sides', () => {
   const answer = (w: number, h: number) =>
     check(box(288 - w / 2, 168 - h / 2, 288 + w / 2, 168 + h / 2)).refusal;
-  assert.equal(reelAreaLimits.minWidth, 0.35);
-  assert.equal(answer(204, 150), undefined);
-  assert.equal(answer(198, 150), 'small');
+  assert.equal(reelAreaLimits.minWidth, 0.3);
+  assert.equal(answer(178, 160), undefined);
+  assert.equal(answer(170, 160), 'small');
   assert.equal(answer(260, 104), undefined);
   assert.equal(answer(260, 98), 'small');
   assert.equal(answer(210, 112), undefined);

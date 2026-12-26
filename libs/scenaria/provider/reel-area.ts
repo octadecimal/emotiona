@@ -26,7 +26,7 @@ export const reelAreaLimits = Object.freeze({
   /** The far half of a thin part against its near half. A leak's is as large, a point's a third. */
   maxTaper: 0.7,
   minArea: 0.12,
-  minWidth: 0.35,
+  minWidth: 0.3,
   minHeight: 0.3,
   /** How far the area's center may sit from the picture's center. */
   maxOffsetX: 0.12,
