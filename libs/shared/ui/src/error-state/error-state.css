@@ -1,0 +1,37 @@
+.ui-error {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+  color: var(--color-foreground);
+  font-size: var(--text-body);
+  line-height: 20px;
+}
+.ui-error-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+}
+.ui-error-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.ui-error-title {
+  margin: 0;
+  font-weight: var(--font-weight-medium);
+  color: var(--color-foreground);
+}
+.ui-error-detail {
+  margin: 0;
+  color: var(--color-secondary);
+}
+.ui-error-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
