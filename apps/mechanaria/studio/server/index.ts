@@ -71,7 +71,10 @@ async function withPort<Result>(
   port: number,
   work: () => Promise<Result>,
 ): Promise<Result> {
-  const holder = createServer().listen(port, "127.0.0.1");
+  // An open tab keeps trying to connect. The port is free only once every connection
+  // has ended, so each ends at once.
+  const holder = createServer((socket) => socket.destroy());
+  holder.listen(port, "127.0.0.1");
   await once(holder, "listening");
   try {
     return await work();
