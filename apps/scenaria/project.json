@@ -18,7 +18,7 @@
     "lint": {
       "command": "corepack pnpm run lint",
       "cache": true,
-      "inputs": ["scenariaCheck"],
+      "inputs": ["scenariaCheck", "{workspaceRoot}/libs/shared/lint/**/*", "{workspaceRoot}/pnpm-lock.yaml"],
       "outputs": [],
       "options": { "cwd": "apps/scenaria" }
     },
