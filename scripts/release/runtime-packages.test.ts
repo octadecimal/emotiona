@@ -15,7 +15,7 @@ test('the check fails exactly when a runtime package changes in the lockfile', (
   // No packages are installed here, as in CI's quick checks.
   const cwd = mkdtempSync(join(tmpdir(), 'emotiona-packages-'));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
-  for (const path of ['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'apps/emotiona/studio/package.json', 'libs/shared/emotiona-consumer/package.json']) {
+  for (const path of ['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'apps/emotiona/studio/package.json', 'libs/shared/emotiona-consumer/package.json', 'libs/shared/ui/package.json']) {
     mkdirSync(dirname(join(cwd, path)), { recursive: true });
     cpSync(join(checkout, path), join(cwd, path));
   }
@@ -58,9 +58,10 @@ test('rejects a list that pnpm did not make from exactly these projects', () => 
   const listed = (dependencies: unknown) => JSON.stringify(projects.map((name, index) => index === 0 ? { name, dependencies } : { name }));
   assert.deepEqual(runtimePackages(listed({
     react, consumer: { from: projects[1], version: 'link:../../../libs/shared/emotiona-consumer' },
+    ui: { from: '@slotbench/ui', version: 'link:../../../libs/shared/ui' },
     alias: { from: 'b', version: '2.0.0', dependencies: { react }, optionalDependencies: { a: { from: 'a', version: '1.0.0' } } },
   })), ['a@1.0.0', 'b@2.0.0', 'react@19.0.0']);
-  assert.throws(() => runtimePackages(listed({ ui: { from: '@slotbench/ui', version: 'link:../ui' } })), /Add @slotbench\/ui/);
+  assert.throws(() => runtimePackages(listed({ other: { from: 'other', version: 'link:../other' } })), /Add other/);
   assert.throws(() => runtimePackages(listed({ react: { from: 'react' } })), /unexpected entry for react/);
   assert.throws(() => runtimePackages(listed({})), /no runtime packages/);
   for (const output of ['[]', '{}', JSON.stringify([{ name: projects[0], dependencies: { react } }])]) {

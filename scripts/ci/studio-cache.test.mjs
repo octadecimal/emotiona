@@ -127,6 +127,8 @@ test("Nx caches Studio checks, invalidates on source and fixture edits, resolves
   write(reelFixture, '{"examples":[]}\n');
 
   const consumerSource = "libs/shared/emotiona-consumer/src/index.ts";
+  const button = "libs/shared/ui/src/button/button.css";
+  write(button, ".button { display: flex; }\n");
   write(
     consumerSource,
     ["export function probeVersion(): number {", "  return 1;", "}", ""].join("\n"),
@@ -250,7 +252,7 @@ test("Nx caches Studio checks, invalidates on source and fixture edits, resolves
   }
 
   // External fixture edits invalidate typecheck/test without invalidating format.
-  for (const fixturePath of [contractFixture, reelFixture]) {
+  for (const fixturePath of [contractFixture, reelFixture, button]) {
     write(fixturePath, `${readFileSync(join(workspace, fixturePath), "utf8")}\n`);
     run("format", "hit");
     run("typecheck", "fresh");

@@ -59,6 +59,8 @@ test('each kind of path counts or not, as the plan lists them', (t) => {
     'apps/emotiona/api/Cargo.toml',
     'libs/shared/emotiona-consumer/src/index.ts',
     'libs/shared/emotiona-consumer/package.json',
+    'libs/shared/ui/src/button/button.css',
+    'libs/shared/ui/src/index.ts',
     'libs/emotiona/export/tests/fixtures/run-v2-core.tar',
     'libs/emotiona/contract/tests/fixtures/a.json',
     'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml',
@@ -84,7 +86,13 @@ test('each kind of path counts or not, as the plan lists them', (t) => {
     'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'package.json', '.nvmrc', 'nx.json', 'project.json', 'LICENSE',
     '.github/workflows/ci.yml', 'scripts/ci/changes.sh', 'scripts/release/build.sh', 'deploy/vps/install.sh',
     'docs/emotiona/symbol-model/v2/a.json', 'docs/plans/a.md',
-    'apps/site/src/main.ts', 'libs/mechanaria/engine/core/src/index.ts', 'libs/shared/ui/src/index.ts', 'crates/Cargo.toml',
+    'libs/shared/ui/src/button/button.stories.tsx',
+    'libs/shared/ui/src/button/button.test.tsx',
+    'libs/shared/ui/src/test-setup.ts',
+    'libs/shared/ui/src/rules.ts',
+    'libs/shared/ui/src/base.css',
+    'libs/shared/ui/package.json',
+    'apps/site/src/main.ts', 'libs/mechanaria/engine/core/src/index.ts', 'crates/Cargo.toml',
   ];
   for (const [paths, expected] of [[counted, 'counted'], [uncounted, 'uncounted']] as const) {
     for (const path of paths) {

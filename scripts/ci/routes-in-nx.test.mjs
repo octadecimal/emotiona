@@ -162,8 +162,9 @@ const cases = {
     checks: { mechanaria: 'mechanaria-studio,mechanaria-theme', workspace: 'emotiona-studio', other_projects: 'shared-ui' }, rust: false,
   },
   'the shared interface library': {
-    changes: { 'libs/shared/ui/src/button/button.tsx': edit }, runs: ['mechanaria', 'other_projects'],
-    checks: { mechanaria: 'mechanaria-theme', other_projects: 'shared-ui' },
+    changes: { 'libs/shared/ui/src/button/button.css': edit }, runs: ['mechanaria', ...studio, 'other_projects'],
+    checks: { mechanaria: 'mechanaria-theme', workspace: 'emotiona-studio', other_projects: 'shared-ui' },
+    parts: { web: 'emotiona-studio' }, rust: false,
   },
   "a color of Mechanaria's theme": {
     changes: { 'libs/mechanaria/theme/src/mechanaria.css': edit }, runs: mechanaria, checks: { mechanaria: 'mechanaria-theme' },

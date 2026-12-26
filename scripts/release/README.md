@@ -77,8 +77,8 @@ existed has a version.
   when only one of the two has a rule, so adding or removing the file gets a version.
 - `node scripts/release/rule.ts state <commit>` prints `counted` or `uncounted`, or
   `off` when there is no rule. It needs full history, and it stops on a broken rule file.
-- `apps/emotiona/runtime-packages.json` lists the npm packages that Studio and the
-  consumer SDK use at run time. `pnpm-lock.yaml` does not count, but this list does.
+- `apps/emotiona/runtime-packages.json` lists the npm packages that Studio, the shared
+  UI and the consumer SDK use at run time. `pnpm-lock.yaml` does not count, but this list does.
   After a dependency change, run `node scripts/release/runtime-packages.ts write`. CI
   fails when the list is out of date.
 - `reproducibility.sh` proves that what the rule leaves out does not ship. Its second
