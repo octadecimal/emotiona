@@ -1,4 +1,4 @@
-// Lists every npm package and version that Studio and the consumer SDK use at run
+// Lists every npm package and version that Studio, the shared UI and the consumer SDK use at run
 // time. The version rule counts a change to this list, and never pnpm-lock.yaml.
 //
 //   node scripts/release/runtime-packages.ts write [file]   Rebuilds the list.
@@ -11,7 +11,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
 export const listPath = 'apps/emotiona/runtime-packages.json';
-export const projects = ['@emotiona/studio', '@emotiona/consumer'];
+export const projects = ['@emotiona/studio', '@emotiona/consumer', '@slotbench/ui'];
 const command = `corepack pnpm list --prod --lockfile-only --depth Infinity --json ${projects.map((name) => `--filter ${name}`).join(' ')}`;
 
 function object(value: unknown): value is Record<string, unknown> {

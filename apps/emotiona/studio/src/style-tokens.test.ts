@@ -3,6 +3,23 @@ import { readFileSync, readdirSync } from "node:fs";
 import { resolve, sep } from "node:path";
 import { expect, it } from "vitest";
 
+it("sets the Emotiona theme above every page and its portals", () => {
+  const studio = resolve(import.meta.dirname, "..");
+  const pages = [
+    ...readdirSync(studio),
+    ...readdirSync(resolve(studio, "e2e"), {
+      recursive: true,
+      encoding: "utf8",
+    }).map((file) => `e2e/${file}`),
+  ].filter((file) => file.endsWith(".html"));
+  expect(pages).toContain("index.html");
+  for (const page of pages) {
+    expect(readFileSync(resolve(studio, page), "utf8"), page).toMatch(
+      /<html\b[^>]*\sdata-theme="emotiona"/u,
+    );
+  }
+});
+
 // Art and serialized defaults carry their own palettes. The starter allowance
 // covers only the colour field of each symbol.
 const artwork = new Set([

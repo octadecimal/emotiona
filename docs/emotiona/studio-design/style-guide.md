@@ -4,7 +4,7 @@ The design language for Studio, sign-in and the verifier. Build screens from it,
 
 [Rules](#rules) · [Colour](#colour-roles) · [Type](#type-roles) · [Size and space](#size-and-space) · [Components](#components) · [Status](#status-values) · [States](#shared-states) · [Contrast](#contrast)
 
-**Token values live in [`styles.css`](../../../apps/emotiona/studio/src/styles.css), which is the single source.** The values quoted here show what each role is meant to be. If they differ from `styles.css`, `styles.css` wins. Use its shared classes on all three entry points.
+The [shared interface library](../../../libs/shared/ui/src) supplies the [Emotiona colours](../../../libs/shared/ui/src/themes/emotiona.css), [sizes and type](../../../libs/shared/ui/src/tokens.css) and [shared parts](../../../libs/shared/ui/src/styles.css). Its values take precedence over the examples here. [Studio’s stylesheet](../../../apps/emotiona/studio/src/styles.css) keeps the product colours and layouts.
 
 "Desktop" is the 1280px form and "phone" is the 390px form. Studio is dark only, set in Inter, with tabular numerals.
 
@@ -224,7 +224,7 @@ Wide desktops: at Full width from 1600px (`@media (min-width: 1600px)` with `.st
 
 ## Components
 
-These classes live in `styles.css` so sign-in and the verifier can use them without importing Studio components. Every focused control shows a 2px `--color-action` outline at 2px offset.
+Each page sets `data-theme="emotiona"` on `<html>`. Studio imports the shared styles and theme once after Tailwind so sign-in and the verifier can use the same classes. Every focused control shows a 2px `--color-action` outline at 2px offset.
 
 | Part      | Classes and state                                                                                                                                                                                                                                                                                                                                            |
 | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
