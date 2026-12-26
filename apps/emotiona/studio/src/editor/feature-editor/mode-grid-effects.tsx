@@ -1,3 +1,4 @@
+import { segmentedClassName } from "@slotbench/ui/segmented";
 import { Button, buttonClassName } from "@slotbench/ui/button";
 import { useState } from "react";
 import { draftDimensions } from "../../model/grid-dimensions";
@@ -67,7 +68,7 @@ export function PerModeGridEffectsCard({
       <div className="studio-feature-head">
         <h3>Grid effects</h3>
         <div
-          className="ui-segmented"
+          className={segmentedClassName()}
           role="group"
           aria-label="Grid effects mode"
         >

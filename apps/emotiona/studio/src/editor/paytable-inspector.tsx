@@ -1,5 +1,5 @@
 import { Toggle } from "@slotbench/ui/toggle";
-import { Button } from "@slotbench/ui/button";
+import { Button, buttonClassName } from "@slotbench/ui/button";
 import { Chip } from "@slotbench/ui/chip";
 import { useLayoutEffect, useRef } from "react";
 import type { FormEvent, ReactNode, RefObject } from "react";
@@ -857,7 +857,7 @@ function PayFields({
                     }
                   }}
                   data-tour="paytable-enter-exact"
-                  className="button"
+                  className={buttonClassName()}
                   aria-label="Lock"
                   checked={policy === "Locked"}
                   onClick={toggleLock}

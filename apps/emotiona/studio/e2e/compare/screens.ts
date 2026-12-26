@@ -5,6 +5,7 @@ import {
   isPhoneViewport,
   openAccountMenu,
   openDraftMenu,
+  openRulesGrid,
   openSavedHistory,
   openStage,
   openUtilityPanel,
@@ -264,7 +265,221 @@ const enableFeature = (name: string) => async (page: Page) => {
   await button(page, `Enable ${name}`).click();
 };
 
+async function openDiamond(page: Page) {
+  await page
+    .getByRole("group", { name: "Symbol library" })
+    .getByRole("button", { name: "Diamond", exact: true })
+    .click();
+  return utilityPanel(page, "Inspector");
+}
+
+const demoArtwork = {
+  name: "artwork.svg",
+  mimeType: "image/svg+xml",
+  buffer: Buffer.from(
+    '<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8" fill="red"/></svg>',
+  ),
+};
+
+function featureInspectorScreen(
+  name: string,
+  feature: string,
+  part: string,
+  ready: (inspector: Locator) => Locator,
+  overrideWeights = false,
+): Screen {
+  return {
+    name,
+    as: "member",
+    path: "/",
+    open: async (page) => {
+      await enableFeature(feature)(page);
+      await page.getByRole("tab", { name: "Rules", exact: true }).click();
+      await page.locator(`[data-rule="${part}"]`).click();
+      const inspector = await openUtilityPanel(page, "Inspector");
+      if (overrideWeights)
+        await inspector
+          .getByRole("button", {
+            name: "Override with cell weights",
+            exact: true,
+          })
+          .click();
+      if (overrideWeights)
+        await expect(
+          inspector.getByRole("button", { name: "Restore inheritance" }),
+        ).toBeVisible();
+      if (part === "hs-credit")
+        await expect(
+          inspector.getByRole("group", {
+            name: "Hold & Spin step multiplier on",
+          }),
+        ).toBeVisible();
+    },
+    shows: (page) => ready(utilityPanel(page, "Inspector")),
+  };
+}
+
 const editorScreens: readonly Screen[] = [
+  {
+    name: "editor-win-rules-grid-layout",
+    as: "member",
+    path: "/",
+    open: async (page) => {
+      await gameView("Win rules")(page);
+      const inspector = await openRulesGrid(page);
+      await expect(
+        inspector.getByRole("button", {
+          name: /^(Increase|Decrease) (reels|rows)$/u,
+        }),
+      ).toHaveCount(4);
+    },
+    shows: (page) =>
+      utilityPanel(page, "Inspector").getByRole("group", {
+        name: "Grid dimension presets",
+      }),
+  },
+  featureInspectorScreen(
+    "editor-hold-spin-feature",
+    "Hold & Spin",
+    "hs-feature",
+    (inspector) =>
+      inspector.getByRole("button", { name: "Edit bonus & multiplier" }),
+  ),
+  featureInspectorScreen(
+    "editor-hold-spin-credit",
+    "Hold & Spin",
+    "hs-credit",
+    (inspector) =>
+      inspector
+        .getByRole("group", { name: "Full-grid bonus presets" })
+        .and(inspector.locator(":visible")),
+  ),
+  featureInspectorScreen(
+    "editor-free-spins-feature",
+    "Free Spins",
+    "feature",
+    (inspector) =>
+      inspector.getByRole("button", { name: "Override with cell weights" }),
+  ),
+  featureInspectorScreen(
+    "editor-free-spins-cell-weights",
+    "Free Spins",
+    "feature",
+    (inspector) =>
+      inspector.getByRole("button", { name: "Apply weights", exact: true }),
+    true,
+  ),
+  featureInspectorScreen(
+    "editor-free-spins-credit",
+    "Free Spins",
+    "credit",
+    (inspector) =>
+      inspector.getByRole("group", { name: "Step multiplier on", exact: true }),
+  ),
+  featureInspectorScreen(
+    "editor-free-spins-retrigger",
+    "Free Spins",
+    "retrigger",
+    (inspector) =>
+      inspector.getByRole("radiogroup", { name: "Extra spins presets" }),
+  ),
+  {
+    name: "editor-free-spins-grid-policy",
+    as: "member",
+    path: "/",
+    open: async (page) => {
+      await enableFeature("Free Spins")(page);
+      await page
+        .getByRole("group", { name: "Grid effects mode" })
+        .getByRole("button", { name: "Free Spins", exact: true })
+        .click();
+      const policy = page.getByRole("group", {
+        name: "Free Spins Grid effects policy",
+      });
+      await expect(policy.getByRole("button")).toHaveText([
+        "Inherit from Base",
+        "Disable in Free Spins",
+        "Override in Free Spins",
+      ]);
+    },
+    shows: (page) =>
+      page.getByRole("group", { name: "Free Spins Grid effects policy" }),
+  },
+  {
+    name: "editor-symbol-artwork",
+    as: "member",
+    path: "/",
+    open: async (page) => {
+      await gameView("Symbols")(page);
+      await saveDraft(page);
+      const inspector = await openDiamond(page);
+      await inspector
+        .getByLabel("Upload artwork file")
+        .setInputFiles(demoArtwork);
+      await expect(
+        inspector.getByRole("button", { name: "Contain", exact: true }),
+      ).toBeVisible();
+      await expect(
+        inspector.getByRole("button", { name: "Cover", exact: true }),
+      ).toBeVisible();
+    },
+    shows: (page) => button(page, "Remove artwork"),
+  },
+  {
+    name: "editor-symbol-bounded-weight",
+    as: "member",
+    path: "/",
+    open: async (page) => {
+      await gameView("Symbols")(page);
+      const inspector = await openDiamond(page);
+      await inspector.getByText("Symbol settings", { exact: true }).click();
+      await inspector
+        .getByLabel("Rarity weight fit permission")
+        .selectOption("Bounded");
+      await inspector
+        .getByRole("button", { name: "Apply changes", exact: true })
+        .click();
+    },
+    shows: (page) =>
+      utilityPanel(page, "Inspector").getByRole("button", {
+        name: /Weight:.*Bounded/u,
+      }),
+  },
+  {
+    name: "editor-symbol-invalid-weight",
+    as: "member",
+    path: "/",
+    open: async (page) => {
+      await gameView("Symbols")(page);
+      const inspector = await openDiamond(page);
+      const field = inspector.getByRole("spinbutton", { name: "Weight value" });
+      await field.fill("0");
+      await field.press("Enter");
+      await expect(field).toHaveAccessibleDescription(
+        "Enter a whole number from 1 to 60.",
+      );
+    },
+    shows: (page) =>
+      utilityPanel(page, "Inspector")
+        .getByRole("alert")
+        .filter({ hasText: "Enter a whole number from 1 to 60." }),
+  },
+  {
+    name: "editor-paytable-edit-award",
+    as: "member",
+    path: "/",
+    open: async (page) => {
+      await gameView("Paytable")(page);
+      await page.getByRole("button", { name: /^Cherry, 3 matches/u }).click();
+      const inspector = utilityPanel(page, "Inspector");
+      await inspector.getByRole("switch", { name: "Lock" }).click();
+      await inspector.getByLabel("Award ×").fill("7");
+      await expect(
+        inspector.getByRole("button", { name: "Apply & lock" }),
+      ).toBeVisible();
+    },
+    shows: (page) => button(page, "Cancel edit"),
+  },
   ...stageScreens(
     "Paytable",
     gameView("Paytable"),

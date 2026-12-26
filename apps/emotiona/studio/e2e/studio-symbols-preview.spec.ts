@@ -82,6 +82,18 @@ test("opens Symbols, follows Diamond's references and undoes inspector changes",
   await page.getByRole("button", { name: "Symbols", exact: true }).click();
   if (phone) await openUtilityPanel(page, "Inspector");
   const weightSlider = inspector.getByRole("slider", { name: "Weight" });
+  const weightField = inspector.getByRole("spinbutton", {
+    name: "Weight value",
+  });
+  const limits = "Enter a whole number from 1 to 60.";
+  await expect(weightField).toHaveAccessibleDescription(limits);
+  await weightField.fill("0");
+  await weightField.press("Enter");
+  await expect(inspector.getByRole("alert")).toHaveText(limits);
+  await expect(weightField).toHaveAccessibleDescription(limits);
+  await weightField.press("Escape");
+  await expect(inspector.getByRole("alert")).toHaveCount(0);
+  await expect(weightField).toHaveAccessibleDescription(limits);
   await weightSlider.focus();
   await weightSlider.fill("18");
   await expect(

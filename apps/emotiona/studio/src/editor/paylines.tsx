@@ -1,4 +1,4 @@
-import { Button } from "@slotbench/ui/button";
+import { Button, buttonClassName } from "@slotbench/ui/button";
 import { SelectField } from "@slotbench/ui/field";
 import { panelClassName } from "@slotbench/ui/panel";
 import { Chip } from "@slotbench/ui/chip";
@@ -474,7 +474,7 @@ export function Paylines({
       className={
         stageId
           ? "studio-game-detail-row studio-game-phone"
-          : "button button-secondary"
+          : buttonClassName({ variant: "secondary" })
       }
       onClick={testRules}
     >

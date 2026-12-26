@@ -1,4 +1,5 @@
 import { Button, buttonClassName } from "@slotbench/ui/button";
+import { FieldError } from "@slotbench/ui/field-error";
 import { useEffect, useId, useRef, useState } from "react";
 import type { CSSProperties, FormEvent } from "react";
 import { createPendingBuffer, useStudioValue } from "../model/draft";
@@ -827,6 +828,12 @@ function SymbolSlider({
           wrap: true,
           className: "studio-symbol-pill",
         });
+  const limits = (
+    <>
+      Enter a whole number from {range.min} to {range.max}
+      {unit}.
+    </>
+  );
 
   function commitTyped(policy?: SymbolSetting["policy"]) {
     if (draft.pending.get()) return;
@@ -962,14 +969,13 @@ function SymbolSlider({
           }}
         />
       </div>
-      <p
-        id={`${sliderId}-limits`}
-        className={numericError ? "ui-field-error" : "studio-preview-sr-only"}
-        role={numericError ? "alert" : undefined}
-      >
-        Enter a whole number from {range.min} to {range.max}
-        {unit}.
-      </p>
+      {numericError ? (
+        <FieldError id={`${sliderId}-limits`}>{limits}</FieldError>
+      ) : (
+        <p id={`${sliderId}-limits`} className="studio-preview-sr-only">
+          {limits}
+        </p>
+      )}
       <div className="studio-symbol-slider-meta">
         <small>{meta}</small>
         <button

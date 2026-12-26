@@ -1,3 +1,4 @@
+import { segmentedClassName } from "@slotbench/ui/segmented";
 import { Button } from "@slotbench/ui/button";
 import { FeatureActions } from "./feature-editor/controls";
 import { useState } from "react";
@@ -811,7 +812,11 @@ export function GridEffectsEditor({
 
       <div className="studio-feature-head">
         <h2>Grid effects</h2>
-        <div className="ui-segmented" role="group" aria-label="Feature views">
+        <div
+          className={segmentedClassName()}
+          role="group"
+          aria-label="Feature views"
+        >
           {views.map((name) => (
             <button
               type="button"
