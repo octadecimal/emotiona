@@ -1,3 +1,4 @@
+import { Panel } from "@slotbench/ui/panel";
 export function RunBar({
   progress,
   title,
@@ -15,7 +16,7 @@ export function RunBar({
 }) {
   const percent = Math.round(progress);
   return (
-    <section className="ui-panel opt-run-bar" aria-label="Run progress">
+    <Panel className="opt-run-bar" aria-label="Run progress">
       <div className="opt-run-bar-top">
         <div className="opt-run-bar-meta">
           <strong>{title}</strong>
@@ -40,6 +41,6 @@ export function RunBar({
         <i style={{ width: `${percent}%` }} />
       </div>
       <p className="opt-run-bar-note">{note}</p>
-    </section>
+    </Panel>
   );
 }

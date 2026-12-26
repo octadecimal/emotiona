@@ -1,3 +1,5 @@
+import { Chip } from "@slotbench/ui/chip";
+import { Button } from "@slotbench/ui/button";
 import { InspectorTabs } from "../stage-kit/inspector-tabs";
 import { TabPanel as SegmentedPanel } from "@slotbench/ui/tabs";
 import { useCallback, useEffect, useId, useMemo, useState } from "react";
@@ -495,9 +497,9 @@ export function FitView({
         {phaseInfo.label}
       </span>
       {!isLattice && activePolicyKind && (
-        <span className="ui-chip opt-policy-chip">
+        <Chip className="opt-policy-chip">
           {maximumReturnLabels[activePolicyKind]}
-        </span>
+        </Chip>
       )}
       <ApplyPayoutWarningDialog
         warnings={payoutWarnings}
@@ -512,23 +514,19 @@ export function FitView({
         >
           <span>{subrow.text}</span>
           {isApplied && (
-            <button
-              className="button button-secondary"
+            <Button
+              variant="secondary"
               type="button"
               disabled={pending || applying}
               onClick={actions.undo}
             >
               Undo fit
-            </button>
+            </Button>
           )}
           {"onCta" in subrow && (
-            <button
-              type="button"
-              className="button button-secondary"
-              onClick={subrow.onCta}
-            >
+            <Button type="button" variant="secondary" onClick={subrow.onCta}>
               {subrow.ctaLabel}
-            </button>
+            </Button>
           )}
         </div>
       )}
@@ -726,17 +724,17 @@ export function FitView({
             {" "}
             <div className="opt-rail-body">
               {phone && candidateTabActive && !isApplied && (
-                <button
+                <Button
                   type="button"
                   ref={mountApply}
-                  className="button button-primary"
+                  variant="primary"
                   data-tour="optimize-apply"
                   disabled={!canApplySelected}
                   onClick={() => void actions.apply()}
                 >
                   Apply {isLattice ? "Candidate" : "Champion"}{" "}
                   {selectedRankCode}
-                </button>
+                </Button>
               )}
               {isLattice && selectedLatticeRow && activeReport ? (
                 <LatticeCandidateInspector

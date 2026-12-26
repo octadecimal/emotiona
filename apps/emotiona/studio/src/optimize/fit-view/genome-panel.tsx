@@ -1,3 +1,4 @@
+import { Panel } from "@slotbench/ui/panel";
 import { useMemo, useState } from "react";
 import type { GeneticCandidateEdits } from "../../fit/fit-candidate";
 import type { GeneticScope } from "../../fit/fit-settings";
@@ -47,8 +48,8 @@ export function GenomePanel({
   );
 
   return (
-    <section
-      className="opt-panel-card ui-panel"
+    <Panel
+      className="opt-panel-card"
       aria-label="Adjusted values"
       data-tour="optimize-genome"
     >
@@ -152,6 +153,6 @@ export function GenomePanel({
         </span>
         <span>Canonical hash available in Candidate › Details</span>
       </div>
-    </section>
+    </Panel>
   );
 }

@@ -1,3 +1,4 @@
+import { Panel } from "@slotbench/ui/panel";
 import { useCallback, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
 import {
@@ -307,8 +308,8 @@ export function SwarmPanel({
         }`;
 
   return (
-    <section
-      className="opt-panel-card ui-panel"
+    <Panel
+      className="opt-panel-card"
       aria-label={isLattice ? "Trial space" : "Population swarm"}
       data-tour="optimize-swarm"
     >
@@ -522,6 +523,6 @@ export function SwarmPanel({
           Baseline
         </span>
       </div>
-    </section>
+    </Panel>
   );
 }
