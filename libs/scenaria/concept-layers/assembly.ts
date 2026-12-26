@@ -305,9 +305,15 @@ export function assemblyInput(concept: Rgba, size: Dimensions, split: Split, bar
     const coverage = inside.map((_, i) => Math.max(own[i * 4 + 3]!, edge[i] && beside[i] && reel[i]! < 255 ? 255 : 0));
     // A color picture any size becomes one of the concept's size where the foreground hides everything.
     const scaled = (fill: Picture) => splitLayers({ ...input, frame: undefined, foreground: picture(size, new Uint8Array(reel.length).fill(255)), background: fill, reelMask: empty(size) }).background;
-    // Known fault, kept as it ran: a clear fill turns the added strip black under the foreground.
-    // See the limits of "Layer split comparison" in docs/journey-verification.md.
-    input.frame = { coverage: picture(size, coverage), fill: split.frame.fill };
+    let fill = split.frame.fill;
+    if (coverage.some((value, i) => value > own[i * 4 + 3]!)) {
+      const extended = scaled(fill);
+      coverage.forEach((value, i) => {
+        if (value > own[i * 4 + 3]!) extended.set(bare.subarray(i * 4, i * 4 + 4), i * 4);
+      });
+      fill = picture(size, extended);
+    }
+    input.frame = { coverage: picture(size, coverage), fill };
     if (!panel) {
       const behind = scaled(split.background), deep = soften(shrink(reel.map(value => value === 255 ? 1 : 0), size, 6), size);
       panelFill = bare.map((value, i) => Math.round((value * deep[i >> 2]! + behind[i]! * (255 - deep[i >> 2]!)) / 255));
