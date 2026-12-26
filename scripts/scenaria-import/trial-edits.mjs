@@ -37,7 +37,12 @@ writeFileSync('libs/scenaria/package.json', `${JSON.stringify({
   // The compiler looks for types from the folder of the file that imports them.
   devDependencies: pick(devDependencies, ['@types/react', '@types/ws']),
 }, null, 2)}\n`);
-edit('pnpm-workspace.yaml', text => text.replace(/^ {2}- apps\/site\r?$/m, '  - apps/site\n  - apps/scenaria\n  - libs/scenaria'));
+edit('pnpm-workspace.yaml', text => {
+  const listed = text.replace(/^ {2}- apps\/site\r?$/m, '  - apps/site\n  - apps/scenaria\n  - libs/scenaria');
+  // Without these, pnpm gives the other products' Vite the `tsx` that Scenaria brings, an optional peer.
+  const others = [...new Set(readFileSync('pnpm-lock.yaml', 'utf8').match(/(?<=^ {2})vite@[\d.]+(?=:)/gm))];
+  return listed.replace(/^overrides:\r?$/m, `overrides:\n${others.map(vite => `  '${vite}>tsx': '-'`).join('\n')}`);
+});
 // The old planning index has one row for each plan. Here they go below the last table.
 const rows = readFileSync(`${source}/docs/plans.md`, 'utf8').match(/^\| \[.*\]\(plans\/.*$/gm);
 edit('docs/plans.md', text => `${text.trimEnd()}\n\n| Document | Read when |\n| --- | --- |\n${rows.join('\n')}\n`);
