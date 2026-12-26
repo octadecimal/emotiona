@@ -5,7 +5,6 @@
   "namedInputs": {
     "siteWorkspace": [
       "{workspaceRoot}/package.json",
-      "{workspaceRoot}/pnpm-lock.yaml",
       "{workspaceRoot}/pnpm-workspace.yaml",
       "{workspaceRoot}/tsconfig.base.json",
       "{workspaceRoot}/.nvmrc",
@@ -21,7 +20,15 @@
     "siteCheck": ["siteWorkspace", "siteSources"]
   },
   "targets": {
+    "types": {
+      "command": "cf workers types --quiet",
+      "cache": true,
+      "inputs": ["siteCheck"],
+      "outputs": ["{projectRoot}/.cloudflare/types"],
+      "options": { "cwd": "apps/site" }
+    },
     "lint": {
+      "dependsOn": ["types"],
       "command": "eslint .",
       "cache": true,
       "inputs": ["siteCheck"],
@@ -29,7 +36,8 @@
       "options": { "cwd": "apps/site" }
     },
     "typecheck": {
-      "command": "cf workers types --quiet && tsc -p tsconfig.json && tsc -p tsconfig.node.json",
+      "dependsOn": ["types"],
+      "command": "tsc -p tsconfig.json && tsc -p tsconfig.node.json",
       "cache": true,
       "inputs": ["siteCheck"],
       "outputs": [],
