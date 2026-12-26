@@ -323,6 +323,8 @@ body:has(
   line-height: 16px;
 }
 .pt-result {
+  /* Clips the absolutely positioned screen-reader text after a long line. */
+  position: relative;
   min-width: 0;
   flex: 1;
   display: flex;

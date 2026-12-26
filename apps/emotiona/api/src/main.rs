@@ -1,4 +1,6 @@
-use emotiona_api::{Auth, AuthError, ChatConfig, Config, KeySecret, default_run_limit};
+use emotiona_api::{
+    Auth, AuthError, ChatConfig, Config, KeySecret, WorkerAccess, default_run_limit,
+};
 use emotiona_contract::compute::{ComputePool, MAX_COMPUTE_THREADS, default_compute_threads};
 use std::{
     env,
@@ -215,6 +217,22 @@ fn configured_stand_in(
         })
 }
 
+/// The owner's subscription worker: both settings, or neither.
+fn configured_worker(
+    url: Option<OsString>,
+    secret: Option<OsString>,
+) -> Result<Option<WorkerAccess>, String> {
+    if url.is_none() && secret.is_none() {
+        return Ok(None);
+    }
+    let text = |value: Option<OsString>| value.and_then(|value| value.into_string().ok());
+    WorkerAccess::parse(
+        &text(url).unwrap_or_default(),
+        &text(secret).unwrap_or_default(),
+    )
+    .map(Some)
+}
+
 type Signal = Pin<Box<dyn Future<Output = ()> + Send>>;
 
 /// Resolves on SIGTERM or Ctrl-C (Ctrl-C only where there is no SIGTERM).
@@ -282,6 +300,15 @@ async fn run() -> io::Result<bool> {
     chat.key_secret = key_secret
         .as_ref()
         .and_then(|secret| KeySecret::parse(secret.to_str()?));
+    // Never a reason to stop: everything but the worker works.
+    chat.worker = configured_worker(
+        env::var_os("EMOTIONA_CHAT_WORKER_URL"),
+        env::var_os("EMOTIONA_CHAT_WORKER_SECRET"),
+    )
+    .unwrap_or_else(|problem| {
+        eprintln!("{problem}, so the subscription worker is off");
+        None
+    });
 
     let auth = Auth::open(&data_dir).map_err(io::Error::other)?;
     let run_limit = Arc::new(Semaphore::new(max_runs as usize));
@@ -676,6 +703,20 @@ mod tests {
                 .unwrap_err(),
                 name,
             );
+        }
+    }
+
+    #[test]
+    fn the_worker_needs_both_its_settings() {
+        let url = || Some(OsString::from("http://127.0.0.1:43190"));
+        let secret = || Some(OsString::from("0123456789abcdef0123456789abcdef"));
+        assert!(configured_worker(None, None).unwrap().is_none());
+        assert!(configured_worker(url(), secret()).unwrap().is_some());
+        for (url, secret, name) in [
+            (url(), None, "EMOTIONA_CHAT_WORKER_SECRET"),
+            (None, secret(), "EMOTIONA_CHAT_WORKER_URL"),
+        ] {
+            assert!(configured_worker(url, secret).unwrap_err().contains(name));
         }
     }
 

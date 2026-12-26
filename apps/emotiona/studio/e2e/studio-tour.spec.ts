@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { expect, test } from "@playwright/test";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { mockOwnedGames } from "./home-games";
 import {
   clickStudioHome,
@@ -19,10 +19,18 @@ test.use({
   storageState: { cookies: [], origins: [] },
 });
 
+/**
+ * An account can hold 16 temporary runs or 16 MiB of them, each for 10 minutes,
+ * so this file never gets one back. Past that the API answers 429, and a tour
+ * pauses or opens another game. The tests are split so that an account stays
+ * within both even when CI retries every one of them.
+ */
+type TourAccount = "tour" | "stage-tour" | "live-tour" | "results-tour";
+
 async function signInTourMember(
   page: Page,
   isMobile: boolean,
-  account = "tour",
+  account: TourAccount = "tour",
 ) {
   await page.goto("/");
   await page
@@ -581,6 +589,28 @@ test("runs Targets, Optimize, and Generate tours against the live API without le
   expect(await readGenerationHistoryIds(page)).toEqual(beforeHistory);
 });
 
+/** Every control is at least 44px and nothing, such as the tour card, covers it. */
+async function expectTouchReachable(controls: Locator, count: number) {
+  await expect
+    .poll(() =>
+      controls.evaluateAll((elements) =>
+        elements.map((control) => {
+          const rect = control.getBoundingClientRect();
+          return (
+            rect.width >= 44 &&
+            rect.height >= 44 &&
+            [rect.left + 4, rect.right - 4].every((x) =>
+              [rect.top + 4, rect.bottom - 4].every((y) =>
+                control.contains(document.elementFromPoint(x, y)),
+              ),
+            )
+          );
+        }),
+      ),
+    )
+    .toEqual(Array<boolean>(count).fill(true));
+}
+
 async function walkThroughReelScrubber(page: Page, width: number) {
   const phone = isPhoneViewport(page);
   await launchStageTourFromHome(page);
@@ -641,26 +671,8 @@ async function walkThroughReelScrubber(page: Page, width: number) {
   await card.getByRole("button", { name: "Next" }).click();
   await expect(card).toContainText("Scrub or step a reel strip");
   const scrubber = sandbox.locator('[data-tour="reels-scrubber"]');
-  async function expectScrubberReachable() {
-    await expect
-      .poll(() =>
-        scrubber.locator("button, input").evaluateAll((controls) =>
-          controls.map((control) => {
-            const rect = control.getBoundingClientRect();
-            return (
-              rect.width >= 44 &&
-              rect.height >= 44 &&
-              [rect.left + 4, rect.right - 4].every((x) =>
-                [rect.top + 4, rect.bottom - 4].every((y) =>
-                  control.contains(document.elementFromPoint(x, y)),
-                ),
-              )
-            );
-          }),
-        ),
-      )
-      .toEqual([true, true, true, true]);
-  }
+  const expectScrubberReachable = () =>
+    expectTouchReachable(scrubber.locator("button, input"), 4);
   // Check before Playwright can scroll one button into view and again
   // after the completion message changes the card height.
   if (phone) await expectScrubberReachable();
@@ -698,7 +710,7 @@ test("walks all 6 stage tours from Welcome via Continue to next stage with zero 
   test.setTimeout(180_000);
   const width = isMobile ? 320 : 1280;
   await page.setViewportSize({ width, height: isMobile ? 640 : 840 });
-  await signInTourMember(page, isMobile);
+  await signInTourMember(page, isMobile, "stage-tour");
   await assertNoHorizontalOverflow(page, width);
 
   const beforeWelcome = await readStorageEntries(page);
@@ -881,6 +893,8 @@ test("walks all 6 stage tours from Welcome via Continue to next stage with zero 
   const sessionSlider = sandbox.locator(
     '[data-tour="analyze-sessions-controls"] input[type="range"]',
   );
+  // Check before fill can scroll the slider into view.
+  if (isMobile) await expectTouchReachable(sessionSlider, 1);
   await sessionSlider.fill("10");
   await expect(card).toContainText("Completed ✓");
 
@@ -975,7 +989,7 @@ test("runs standalone Analyze › Breakdowns and Export › Round replay with ca
   test.setTimeout(150_000);
   const width = isMobile ? 320 : 1280;
   await page.setViewportSize({ width, height: isMobile ? 640 : 840 });
-  await signInTourMember(page, isMobile);
+  await signInTourMember(page, isMobile, "stage-tour");
 
   // Open a real draft and navigate to Targets with an unsaved edit to prove full restoration.
   await page.getByRole("button", { name: "Start 5×3 Lines" }).click();
@@ -1282,7 +1296,7 @@ test("walks the 21-step (~2m) Live Tour from the Playtest cold open through a 10
   await page.emulateMedia({ reducedMotion: "reduce" });
   const width = isMobile ? 320 : 1280;
   await page.setViewportSize({ width, height: isMobile ? 640 : 840 });
-  await signInTourMember(page, isMobile);
+  await signInTourMember(page, isMobile, "live-tour");
   await assertNoHorizontalOverflow(page, width);
 
   const beforeWelcome = await readStorageEntries(page);
@@ -1482,7 +1496,7 @@ test("auto-advances the Live Tour from Playtest to Targets on desktop with no-pr
     page,
     Array.from({ length: 18 }, (_, index) => ({
       gameId: randomUUID(),
-      owner: isMobile ? "tour-phone" : "tour-desktop",
+      owner: isMobile ? "live-tour-phone" : "live-tour-desktop",
       title: `Saved ${index}`,
       access: "owner",
       visibility: "private",
@@ -1498,7 +1512,7 @@ test("auto-advances the Live Tour from Playtest to Targets on desktop with no-pr
 
   if (isMobile) {
     await page.setViewportSize({ width: 320, height: 640 });
-    await signInTourMember(page, isMobile);
+    await signInTourMember(page, isMobile, "live-tour");
 
     const beforeWelcome = await readStorageEntries(page);
     const scrollY = await scrollHomeToTour(page);
@@ -1523,7 +1537,7 @@ test("auto-advances the Live Tour from Playtest to Targets on desktop with no-pr
   test.setTimeout(60_000);
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await page.setViewportSize({ width: 1280, height: 840 });
-  await signInTourMember(page, isMobile);
+  await signInTourMember(page, isMobile, "live-tour");
   const beforeWelcome = await readStorageEntries(page);
 
   // The full and compact rails both close Playtest through the Targets item.
@@ -1554,7 +1568,7 @@ test("switches from the Home live tour to the Targets tour and returns with zero
   page,
   isMobile,
 }) => {
-  await signInTourMember(page, isMobile);
+  await signInTourMember(page, isMobile, "live-tour");
   const before = await readStorageEntries(page);
   await launchStageTourFromHome(page, /^Targets/u);
   const card = page.locator('[data-tour-card="active"]');
@@ -1573,7 +1587,7 @@ test("autoplays the Features contribution edit through its inspector", async ({
     isMobile ? { width: 390, height: 844 } : { width: 1280, height: 840 },
   );
   await page.emulateMedia({ reducedMotion: "no-preference" });
-  await signInTourMember(page, isMobile);
+  await signInTourMember(page, isMobile, "live-tour");
   await launchWelcomeLiveTour(page);
   await expectLiveTourStep(page, 1);
   const card = page.locator('[data-tour-card="active"]');
@@ -1626,7 +1640,7 @@ test("Back in a tour returns to the entry the tour covered", async ({
   page,
   isMobile,
 }) => {
-  await signInTourMember(page, isMobile);
+  await signInTourMember(page, isMobile, "stage-tour");
   const sandbox = page.locator('[data-tour-sandbox="true"]');
   const title = (name: string) =>
     page.getByRole("heading", { level: 1, name, exact: true });
@@ -1672,7 +1686,6 @@ test("shows a card for the Results tour started straight from a draft", async ({
   test.setTimeout(90_000);
   // At this width the card was lost every time before the fix.
   if (!isMobile) await page.setViewportSize({ width: 1440, height: 900 });
-  // Its own account: the other tours fill theirs with the 16 runs it can keep.
   await signInTourMember(page, isMobile, "results-tour");
   await page.getByRole("button", { name: "Start Orchard Free Spins" }).click();
   await expect(

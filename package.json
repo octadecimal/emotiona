@@ -8,7 +8,7 @@
     "check": "node scripts/ci/remote-cache-client.mjs run-many --targets=format,lint,typecheck,test,build --parallel=1 --nxBail",
     "check:studio": "node scripts/ci/remote-cache-client.mjs run-many --projects=emotiona-consumer,emotiona-studio --targets=format,lint,typecheck,test,build --parallel=1 --nxBail",
     "check:emotiona": "node scripts/ci/remote-cache-client.mjs run-many --projects=tag:product:emotiona --targets=format,lint,typecheck,test,build --parallel=1 --nxBail",
-    "check:site": "node scripts/ci/remote-cache-client.mjs run-many --projects=site --targets=lint,typecheck,test,build --parallel=1 --nxBail",
+    "check:site": "node scripts/ci/remote-cache-client.mjs run-many --projects=tag:product:site --targets=format,lint,typecheck,test,build --parallel=1 --nxBail",
     "check:affected": "nx affected --targets=format,lint,typecheck,test,build --parallel=1 --nxBail"
   },
   "devDependencies": {
