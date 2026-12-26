@@ -14,7 +14,7 @@ window.systems = await startSystems(document, {
     "count-up-tick": { kind: "music", loops: true, volume: 1 },
     "line-win": { kind: "effect", loops: false, volume: 1 },
   },
-  scenes: { "pocket-table": { plays: ["count-up-tick"] } },
+  plays: { "pocket-table": { plays: ["count-up-tick"] } },
 });
 // What the press starts must be heard, although the audio only starts with that press.
 document.querySelector("button")?.addEventListener("pointerdown", () => {

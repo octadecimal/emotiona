@@ -66,8 +66,6 @@ test("the sample win is marked, counted and heard, and a snap ends it", async ({
   page,
 }) => {
   // A picture can take seconds on a busy machine, and each win has to outlast a few.
-  test.slow();
-  const patient = { timeout: 25_000 };
   const { latest, next, snap, whole } = await open(page, {
     timeForEachWin: 10_000,
     "counter.countUpTime": 60_000,
@@ -76,10 +74,10 @@ test("the sample win is marked, counted and heard, and a snap ends it", async ({
 
   await whole.click();
   await expect(latest).toContainText("win-rules-evaluated");
-  await expect.poll(() => goldCells(page), patient).toBe("0,0 1,0 2,0 3,0");
+  await expect.poll(() => goldCells(page)).toBe("0,0 1,0 2,0 3,0");
   await expect.poll(() => startedSounds(page)).toBeGreaterThan(0);
-  await expect.poll(() => goldCells(page), patient).toBe("0,1 1,1 2,1");
-  await expect(latest).toContainText("award-applied", patient);
+  await expect.poll(() => goldCells(page)).toBe("0,1 1,1 2,1");
+  await expect(latest).toContainText("award-applied");
   await expect.poll(() => goldCells(page)).toBe("");
   await expect.poll(() => changed(page, rest)).toBeGreaterThan(50);
   await expect.poll(() => loudness(page)).toBeGreaterThan(0.02);

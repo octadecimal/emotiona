@@ -1,11 +1,12 @@
 import type { Page } from "@playwright/test";
+import manifest from "mechanaria-pocket-lines/assets/manifest.json" with { type: "json" };
 
 declare global {
   interface Window {
     /** Hears what each audio context sends to the speakers. */
     speakers: AnalyserNode[];
-    /** How many sounds have started. */
-    startedSounds: number;
+    /** How long each sound is that has started, in milliseconds, in their order. */
+    startedSounds: number[];
   }
 }
 
@@ -13,7 +14,7 @@ declare global {
 export async function listenToSpeakers(page: Page) {
   await page.addInitScript(() => {
     window.speakers = [];
-    window.startedSounds = 0;
+    window.startedSounds = [];
     const heard = new WeakMap<BaseAudioContext, AnalyserNode>();
     const connect = Reflect.get(AudioNode.prototype, "connect") as (
       ...to: unknown[]
@@ -42,7 +43,8 @@ export async function listenToSpeakers(page: Page) {
       AudioBufferSourceNode.prototype,
       "start",
       function (this: AudioBufferSourceNode, ...given: unknown[]) {
-        window.startedSounds += 1;
+        const { duration = 0 } = this.buffer ?? {};
+        window.startedSounds.push(Math.round(duration * 1000));
         Reflect.apply(start, this, given);
       },
     );
@@ -65,4 +67,16 @@ export const loudness = (page: Page) =>
   );
 
 export const startedSounds = (page: Page) =>
-  page.evaluate(() => window.startedSounds);
+  page.evaluate(() => window.startedSounds.length);
+
+/** The sounds that have started, by their ids. The demo has no two of one length. */
+export async function soundsInOrder(page: Page) {
+  const ids = new Map(
+    Object.entries(manifest.sounds).map(([id, { seconds }]) => [
+      Math.round(seconds * 1000),
+      id,
+    ]),
+  );
+  const lengths = await page.evaluate(() => window.startedSounds);
+  return lengths.map((length) => ids.get(length) ?? `${length} ms`);
+}

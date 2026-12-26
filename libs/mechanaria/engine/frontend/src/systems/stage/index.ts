@@ -33,6 +33,12 @@ export interface PageStage extends StageRun {
     point: { readonly clientX: number; readonly clientY: number },
   ): ReferenceTarget | undefined;
   /**
+   * Draws now what it shows, and not only just before the page is next shown. Throws when
+   * the drawing fails, also because the browser has taken the graphics context away. Does
+   * nothing once it was stopped.
+   */
+  readonly draw: () => void;
+  /**
    * Draws nothing more, and lets go of the images and the canvas. The browser does not
    * draw on that canvas again, so the next stage needs a new one.
    */
@@ -86,15 +92,23 @@ async function openStage(
   const root = new Container();
 
   let waiting = false;
+  const draw = () => {
+    waiting = false;
+    if (!stopped) renderer.render(root);
+  };
   // Draws once for everything that changes together, before the page is shown.
   const changed = () => {
     if (waiting) return;
     waiting = true;
     queueMicrotask(() => {
-      waiting = false;
-      if (!stopped) renderer.render(root);
+      if (waiting) draw();
     });
   };
+
+  // The browser may take the graphics away for a while, and phones often do. What it
+  // gives back is blank. Pixi listens first, so it is ready to draw again by now.
+  canvas.addEventListener("webglcontextrestored", changed);
+  taken.push(() => canvas.removeEventListener("webglcontextrestored", changed));
 
   const built = new Map(
     Object.entries(scenes).map(([id, scene]) => [
@@ -145,6 +159,12 @@ async function openStage(
 
   return {
     ...stage,
+    draw() {
+      draw();
+      if (!stopped && renderer.context.isLost) {
+        throw new Error("The browser has taken the graphics context away.");
+      }
+    },
     frontAt(references, { clientX, clientY }) {
       const { left, top } = canvas.getBoundingClientRect();
       const there = new Map(

@@ -57,7 +57,7 @@ function stops(draft: LinesDraft): GameDescription["stops"] {
   };
 }
 
-function targets(draft: LinesDraft): GameDescription["targets"] {
+export function targets(draft: LinesDraft): GameDescription["targets"] {
   const { mix, wager } = resolveActiveTargets(draft);
   try {
     const ledger = buildAllocationLedger(mix, wager);

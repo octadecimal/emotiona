@@ -1,9 +1,8 @@
 // Sends one chat message to a local service and prints the reply, or sets up the
 // account's OpenRouter. See README.md.
-import { request } from 'node:http';
-import type { LookupFunction } from 'node:net';
 import { setTimeout as delay } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
+import { Usage, localUrl, send, signIn } from './local.ts';
 
 const usage = `usage: node scripts/chat/send.ts [--url http://127.0.0.1:8080] [--user root]
        [--source subscription|openrouter] <message>
@@ -15,10 +14,6 @@ const chatPath = '/api/studio/chat';
 const openrouterPath = `${chatPath}/openrouter`;
 /** How often Studio asks too. */
 const pollMilliseconds = 2_000;
-/** A little over the service's 75 seconds. */
-const waitMilliseconds = 90_000;
-
-class Usage extends Error {}
 
 type Action = 'send' | 'connect' | 'disconnect' | 'models' | 'choose';
 /** The account's OpenRouter settings. A null model is the default free one. */
@@ -31,25 +26,6 @@ type Options = {
   message: string;
   changes: Partial<Settings>;
 };
-type Answer = { status: number; body: unknown; cookie: string | undefined };
-
-function localUrl(given: string): URL {
-  const url = URL.parse(given);
-  const hosts = ['127.0.0.1', '[::1]', 'localhost'];
-  if (url?.protocol !== 'http:' || !hosts.includes(url.hostname) || url.username || url.password) {
-    throw new Usage(`only a local service is allowed, such as http://127.0.0.1:8080`);
-  }
-  return url;
-}
-
-/** Never asks a name server where "localhost" is. */
-const lookup: LookupFunction = (_host, { all }, done) =>
-  all
-    ? done(null, [
-        { address: '127.0.0.1', family: 4 },
-        { address: '::1', family: 6 },
-      ])
-    : done(null, '127.0.0.1', 4);
 
 function options(args: string[]): Options {
   let parsed;
@@ -97,72 +73,11 @@ function options(args: string[]): Options {
   return { url: localUrl(values.url), user: values.user, action, source, message, changes };
 }
 
-/** Asks without echo at a terminal, and otherwise reads stdin. */
-async function readPassword(): Promise<string> {
-  const input = process.stdin;
-  input.setEncoding('utf8');
-  let text = '';
-  if (input.isTTY) {
-    process.stderr.write('Password: ');
-    input.setRawMode(true);
-    try {
-      typing: for await (const chunk of input) {
-        for (const key of String(chunk)) {
-          if (key === '\r' || key === '\n') break typing;
-          if (key === '\u0003') throw new Usage('cancelled');
-          text = key === '\b' || key === '\u007f' ? text.slice(0, -1) : text + key;
-        }
-      }
-    } finally {
-      input.setRawMode(false);
-      process.stderr.write('\n');
-    }
-    return text;
-  }
-  for await (const chunk of input) text += chunk;
-  return text.replace(/\r?\n$/, '');
-}
-
-/** One request with no proxy and no redirect. */
-function send(url: URL, path: string, cookie?: string, body?: unknown): Promise<Answer> {
-  const method = body === undefined ? 'GET' : 'POST';
-  const headers: Record<string, string> = { origin: url.origin };
-  if (cookie) headers.cookie = cookie;
-  if (body !== undefined) headers['content-type'] = 'application/json';
-  return new Promise((resolve, reject) => {
-    const outgoing = request(
-      new URL(path, url),
-      { method, headers, lookup, agent: false, signal: AbortSignal.timeout(waitMilliseconds) },
-      (response) => {
-        let text = '';
-        response.setEncoding('utf8');
-        response.on('data', (chunk: string) => (text += chunk));
-        response.on('error', reject);
-        response.on('end', () => {
-          let parsed: unknown = text;
-          try {
-            parsed = JSON.parse(text);
-          } catch {
-            // Printed as it came.
-          }
-          resolve({
-            status: response.statusCode ?? 0,
-            body: parsed,
-            cookie: response.headers['set-cookie']?.[0]?.split(';')[0],
-          });
-        });
-      },
-    );
-    outgoing.on('error', reject);
-    outgoing.end(body === undefined ? undefined : JSON.stringify(body));
-  });
-}
-
 function fields(value: unknown): Record<string, unknown> {
   return typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {};
 }
 
-function failed(what: string, answer: Answer): Error {
+function failed(what: string, answer: { status: number; body: unknown }): Error {
   return new Error(`${what} failed with ${answer.status}: ${JSON.stringify(answer.body)}`);
 }
 
@@ -258,10 +173,7 @@ async function choose(url: URL, cookie: string, { changes }: Options): Promise<v
 async function main(): Promise<void> {
   const chosen = options(process.argv.slice(2));
   const { url, user, action } = chosen;
-  const password = await readPassword();
-  const signIn = await send(url, '/api/auth/login', undefined, { username: user, password });
-  const { cookie } = signIn;
-  if (signIn.status !== 200 || !cookie) throw failed('sign-in', signIn);
+  const cookie = await signIn(url, user);
   try {
     if (action === 'send') await sendMessage(url, cookie, chosen);
     else if (action === 'connect') await connect(url, cookie);

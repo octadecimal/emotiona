@@ -347,6 +347,9 @@ controls they invoke.
 - **Expanded:** the same bar, up to 580px tall, with a header and the conversation. On phones it is a sheet 84% high whose field grows with the text.
 - **Replies:** one card each. An applied change lists old → new, the figures Studio recomputed and Undo. A change that waits has a warning outline, its reasons, Apply and Discard. Words from a model or a game are plain text.
 - **Waiting:** the elapsed seconds and Cancel. One message runs at a time.
+- **Proposal:** Studio's figures now and after, then what would change, with Apply, Discard and a preview toggle. A card the game has moved past offers Recalculate instead of Apply. Apply asks about planned payouts at risk, as the panels do.
+- **Preview:** proposed values are drawn in place in the paytable and Targets, the old one struck through and the new one dash-underlined, in a dashed outline. A dashed strip above the stage says so and ends it; on other stages the strip says where to look. A preview never changes the draft.
+- **Pointed and applied:** pointing at a change marks its cell or range with a dashed outline and the new value. After Apply, changed paytable cells stay amber until the next edit, with one brief ring unless motion is reduced.
 
 ### Selection and position
 

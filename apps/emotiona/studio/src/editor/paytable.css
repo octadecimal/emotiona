@@ -98,6 +98,81 @@
   text-underline-offset: 4px;
 }
 
+/* A chat proposal's preview: the old value struck, the new one dashed. */
+.studio-preview .studio-pay-matrix button[data-preview="true"] {
+  border: 1px dashed var(--color-line-strong);
+  background: var(--color-input);
+}
+
+.studio-preview
+  .studio-pay-matrix
+  button[data-preview="true"][aria-pressed="true"] {
+  border-color: var(--color-foreground);
+}
+
+.studio-pay-offer s {
+  color: var(--color-muted);
+  font-weight: var(--font-weight-normal);
+}
+
+.studio-pay-offer u {
+  text-decoration: underline dashed;
+  text-underline-offset: 4px;
+}
+
+/* The cell a change in the chat points at. */
+.studio-preview .studio-pay-matrix button[data-peek-to] {
+  position: relative;
+  border: 1px dashed var(--color-secondary);
+  background: var(--color-raised);
+}
+
+.studio-preview .studio-pay-matrix button[data-peek-to]::after {
+  position: absolute;
+  top: -10px;
+  right: -4px;
+  padding: 0 5px;
+  border: 1px solid var(--color-line-strong);
+  border-radius: var(--radius-chip);
+  background: var(--color-card);
+  color: var(--color-foreground);
+  content: attr(data-peek-to);
+  font-size: var(--text-eyebrow);
+  line-height: 16px;
+}
+
+/* What the last applied proposal changed. */
+.studio-preview .studio-pay-matrix button[data-changed="true"] {
+  background: var(--color-warning-soft);
+  color: var(--color-warning);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .studio-preview .studio-pay-matrix button[data-changed="true"] {
+    animation: studio-pay-changed 1.4s ease-out 1;
+  }
+}
+
+@keyframes studio-pay-changed {
+  from {
+    box-shadow: 0 0 0 0
+      color-mix(in srgb, var(--color-warning) 75%, transparent);
+  }
+
+  to {
+    box-shadow: 0 0 0 10px transparent;
+  }
+}
+
+@media (max-width: 640px) {
+  .studio-pay-offer {
+    display: grid;
+    justify-items: end;
+    font-size: var(--text-body);
+    line-height: 16px;
+  }
+}
+
 .studio-pay-matrix button svg,
 .studio-pay-range {
   flex: none;

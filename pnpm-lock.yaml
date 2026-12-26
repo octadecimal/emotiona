@@ -323,6 +323,9 @@ importers:
         specifier: workspace:*
         version: link:../../../libs/mechanaria/groups/win-presentation/frontend
     devDependencies:
+      '@emotiona/consumer':
+        specifier: workspace:*
+        version: link:../../../libs/shared/emotiona-consumer
       '@playwright/test':
         specifier: 1.66.0
         version: 1.66.0
@@ -402,12 +405,48 @@ importers:
 
   apps/mechanaria/studio:
     dependencies:
+      mechanaria-button-frontend:
+        specifier: workspace:*
+        version: link:../../../libs/mechanaria/modules/button/frontend
+      mechanaria-counter-frontend:
+        specifier: workspace:*
+        version: link:../../../libs/mechanaria/modules/counter/frontend
       mechanaria-engine-core:
         specifier: workspace:*
         version: link:../../../libs/mechanaria/engine/core
+      mechanaria-engine-frontend:
+        specifier: workspace:*
+        version: link:../../../libs/mechanaria/engine/frontend
+      mechanaria-hud-frontend:
+        specifier: workspace:*
+        version: link:../../../libs/mechanaria/groups/hud/frontend
+      mechanaria-label-frontend:
+        specifier: workspace:*
+        version: link:../../../libs/mechanaria/modules/label/frontend
+      mechanaria-pocket-lines:
+        specifier: workspace:*
+        version: link:../../../libs/mechanaria/games/pocket-lines
+      mechanaria-reel-set-frontend:
+        specifier: workspace:*
+        version: link:../../../libs/mechanaria/groups/reel-set/frontend
+      mechanaria-reels-frontend:
+        specifier: workspace:*
+        version: link:../../../libs/mechanaria/modules/reels/frontend
       mechanaria-studio-editing:
         specifier: workspace:*
         version: link:../../../libs/mechanaria/studio/editing
+      mechanaria-studio-preview:
+        specifier: workspace:*
+        version: link:../../../libs/mechanaria/studio/preview
+      mechanaria-symbols-frontend:
+        specifier: workspace:*
+        version: link:../../../libs/mechanaria/modules/symbols/frontend
+      mechanaria-win-highlight-frontend:
+        specifier: workspace:*
+        version: link:../../../libs/mechanaria/modules/win-highlight/frontend
+      mechanaria-win-presentation-frontend:
+        specifier: workspace:*
+        version: link:../../../libs/mechanaria/groups/win-presentation/frontend
       react:
         specifier: 19.3.1
         version: 19.3.1
@@ -1009,6 +1048,37 @@ importers:
       zod:
         specifier: 4.6.7
         version: 4.6.7
+    devDependencies:
+      '@types/node':
+        specifier: 24.19.5
+        version: 24.19.5
+      eslint:
+        specifier: 10.17.0
+        version: 10.17.0(jiti@2.7.0)(supports-color@7.2.0)
+      mechanaria-tools:
+        specifier: workspace:*
+        version: link:../../tools
+      prettier:
+        specifier: 3.10.3
+        version: 3.10.3
+      typescript:
+        specifier: 6.0.3
+        version: 6.0.3
+      vitest:
+        specifier: 5.1.2
+        version: 5.1.2(@types/node@24.19.5)(jsdom@31.3.0)(vite@8.4.2(@types/node@24.19.5)(jiti@2.7.0)(yaml@2.9.0))
+
+  libs/mechanaria/studio/preview:
+    dependencies:
+      mechanaria-engine-core:
+        specifier: workspace:*
+        version: link:../../engine/core
+      mechanaria-engine-frontend:
+        specifier: workspace:*
+        version: link:../../engine/frontend
+      mechanaria-studio-editing:
+        specifier: workspace:*
+        version: link:../editing
     devDependencies:
       '@types/node':
         specifier: 24.19.5

@@ -71,6 +71,9 @@ import {
   useChatSources,
 } from "../chat/panel/surface";
 import { ChatSlot } from "./shell/ask-studio";
+import { PreviewSlot } from "./shell/preview-slot";
+import type { PreviewPlace } from "./shell/preview-strip";
+import { previewOf } from "../model/proposal-preview";
 import type { LinesDraft } from "../model/lines-draft";
 import { payKey } from "../model/paytable-model";
 import {
@@ -922,6 +925,26 @@ export function StudioShell<Draft>({
     draft.select({ kind: "paytable", id: payKey(cell) });
   }
 
+  /** Brings the stage a proposal's preview is drawn on into view. */
+  function showPreview(place: PreviewPlace) {
+    if (draft.pending.get()) return;
+    const next = place === "paytable" ? "game" : "targets";
+    const awards = previewOf(draft).get()?.awards ?? [];
+    const [first] = awards;
+    if (
+      place === "paytable" &&
+      first &&
+      awards.every(({ modeId }) => modeId === first.modeId)
+    )
+      draft.setMode(first.modeId);
+    openStage(next);
+    registry.editors[next]?.sections?.select(
+      draft,
+      place === "paytable" ? "Paytable" : "mix",
+    );
+    clearRedirectNotice();
+  }
+
   function toggleInspectorFromShortcut() {
     if ((draft.pending.get() && !canRecoverInInspector()) || !firstPanel)
       return;
@@ -1433,6 +1456,19 @@ export function StudioShell<Draft>({
                   clickTarget.current = null;
                 }}
               >
+                {chatSources && !playtestOpen && (
+                  <PreviewSlot
+                    draft={draft}
+                    place={
+                      stage === "game" && activeSectionId === "Paytable"
+                        ? "paytable"
+                        : stage === "targets" && activeSectionId !== "features"
+                          ? "targets"
+                          : null
+                    }
+                    show={showPreview}
+                  />
+                )}
                 {!playtestOpen && !stage && (
                   <p role="status">
                     No preview editor is currently available. This draft is
@@ -1529,6 +1565,7 @@ export function StudioShell<Draft>({
                   phone={phone}
                   sources={chatSources}
                   {...(available.includes("game") && { showAward })}
+                  showPreview={showPreview}
                   {...(available.includes("optimize") && {
                     openOptimize: () => openStage("optimize"),
                   })}

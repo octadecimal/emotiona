@@ -1,0 +1,105 @@
+import {
+  check,
+  mustPass,
+  type Registry,
+} from "mechanaria-engine-core/contract";
+import {
+  assetManifestSchema,
+  type Assets,
+} from "mechanaria-engine-core/systems/frontend/assets";
+import {
+  readScene,
+  type Scene,
+  type SceneElement,
+} from "mechanaria-engine-frontend/scene";
+import { createAssets } from "mechanaria-engine-frontend/systems/assets";
+import type { StudioElement } from "mechanaria-studio-editing/scenes";
+import type { Studio } from "mechanaria-studio-editing/studio";
+import { buildsIn } from "./open-build.ts";
+import { runPreview, type PagePreview } from "./run-preview.ts";
+
+export type { PagePreview };
+
+/** Scene documents as Scenaria writes them, by the id that the game uses. */
+export type SceneDocuments = Readonly<Record<string, unknown>>;
+
+export interface PreviewOptions {
+  /** The preview fills it, so it has to be positioned and have a size. */
+  readonly place: HTMLElement;
+  /** Every library that a game may link to. */
+  readonly libraries: Registry;
+  readonly scenes: SceneDocuments;
+  /** The game's asset manifest. */
+  readonly manifest: unknown;
+  /** The address of the folder that the manifest's files are in. */
+  readonly assetsAt: string;
+}
+
+/**
+ * Runs games with the real engine in a place of the page. Views get it as a `Preview`.
+ * Only the page that made it stops it.
+ */
+export function createPreview(options: PreviewOptions): PagePreview {
+  const { place, libraries, assetsAt } = options;
+  const manifest = mustPass(
+    "The asset manifest",
+    check(assetManifestSchema, options.manifest),
+  );
+  let files: Promise<Assets> | undefined;
+  const load = async () => {
+    const assets = createAssets(manifest, assetsAt);
+    await assets.load();
+    return assets.system;
+  };
+  return runPreview(
+    buildsIn({
+      place,
+      libraries,
+      scenes: read(options.scenes),
+      load: () => {
+        files ??= load().catch((error: unknown) => {
+          // So that the next build tries again.
+          files = undefined;
+          throw error;
+        });
+        return files;
+      },
+    }),
+  );
+}
+
+/** The scenes as views show them. They do not change yet. */
+export function readScenes(documents: SceneDocuments): Studio["scenes"] {
+  const scenes = Object.fromEntries(
+    Object.entries(read(documents)).map(
+      ([id, { revision, grid, elements }]) => [
+        id,
+        {
+          id,
+          revision,
+          grid: { columns: grid.columns, rows: grid.rows },
+          elements: elements.map(asElement),
+        },
+      ],
+    ),
+  );
+  return { read: () => scenes, subscribe: () => () => {} };
+}
+
+function read(documents: SceneDocuments): Readonly<Record<string, Scene>> {
+  return Object.fromEntries(
+    Object.entries(documents).map(([id, json]) => [id, readScene(json)]),
+  );
+}
+
+const asElement = ({
+  id,
+  name,
+  kind,
+  children,
+}: SceneElement): StudioElement => ({
+  id,
+  name,
+  kind,
+  children: children.map(asElement),
+});

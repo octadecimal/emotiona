@@ -1,0 +1,56 @@
+.ui-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: var(--radius-chip);
+  background: var(--color-raised);
+  color: var(--color-secondary);
+  font-weight: var(--font-weight-medium);
+  font-size: var(--text-eyebrow);
+  line-height: 1;
+  white-space: nowrap;
+}
+/* A chip that can be pressed. */
+button.ui-chip {
+  cursor: pointer;
+}
+.ui-chip-good {
+  background: var(--color-action-soft);
+  color: var(--color-action);
+}
+.ui-chip-attention {
+  background: var(--color-warning-soft);
+  color: var(--color-warning);
+}
+.ui-chip-danger {
+  background: var(--color-danger-soft);
+  color: var(--color-danger);
+}
+.ui-chip-outline {
+  border: 1px solid var(--color-line-strong);
+  background: none;
+}
+.ui-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-circle);
+  background: currentColor;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ui-dot-live {
+    animation: ui-pulse 1.4s ease-in-out infinite;
+  }
+}
+@keyframes ui-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+@media (max-width: 640px) {
+  .ui-chip {
+    height: 22px;
+    font-size: var(--text-label);
+  }
+}
