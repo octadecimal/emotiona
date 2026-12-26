@@ -18,8 +18,12 @@ serde_json = { version = "1", features = ["float_roundtrip", "raw_value"] }
 # Each worktree builds its own target directory. Line tables keep file and line
 # numbers in our backtraces; dependencies carry no debug info. Together they
 # cut a debug test build to a fraction of its size.
+#
+# Light optimization makes the tests much faster than it makes compiling slower.
+# Debug assertions and overflow checks stay on.
 [profile.dev]
 debug = "line-tables-only"
+opt-level = 1
 
 [profile.dev.package."*"]
 debug = false
