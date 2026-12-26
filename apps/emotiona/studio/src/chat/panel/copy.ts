@@ -31,8 +31,6 @@ export const cancelled = "Cancelled. Nothing changed.";
 export const discarded = "Discarded. Nothing changed.";
 export const notUnderstood =
   "Studio couldn't understand the reply. Nothing changed.";
-export const later =
-  "Studio can't act on this kind of reply yet. Nothing changed.";
 export const nothingChanged = "Nothing changed.";
 
 export const aboutGame = "About this game";
@@ -262,3 +260,18 @@ export const subscriptionStates: Readonly<Record<WorkerState, string>> = {
 /** Said when Studio adds a rebalance to what was asked. */
 export const impliedRebalance =
   "Studio also rebalances, because you asked for a target the game already has.";
+
+/** How the model is told of a described game: first, then what became of it. */
+export const notCreated = "Described, not created:";
+export const createdFrom = "Created as a new game:";
+export const replacedWith = "Replaced the open game with:";
+
+/** Titles the change that put a described game in the open one's place. */
+export const replacedGame = "Replaced this game";
+
+/** Said of a described game whose payout mix Studio can't promise yet. */
+export const unproven =
+  "Not proven yet: Studio's feasibility check needs Optimize to find the payouts for this mix.";
+
+/** Said while an inspector edit waits, when a card would change the game. */
+export const pendingFirst = "Apply or discard your unapplied edit first.";

@@ -70,10 +70,15 @@ interface Revision<Draft> {
   readonly before: Draft;
 }
 
+/** Why a saved game waits for the person's own Save. */
+type HoldReason = "conflict" | "replaced";
+
 export function createStudioDraft<Draft>(
   initial: Draft,
   decode: (input: unknown) => Draft,
   initialMode: string,
+  /** `unsaved` starts it with work to lose, before any edit. */
+  { unsaved = false }: { readonly unsaved?: boolean } = {},
 ) {
   const startingRevision: Revision<Draft> = {
     id: 0,
@@ -89,7 +94,7 @@ export function createStudioDraft<Draft>(
     labels: [startingRevision.label],
     position: 0,
   });
-  const dirty = signal(false);
+  const dirty = signal(unsaved);
   const pending = signal(false);
   const pendingEdit = signal<PendingEditRegistration | undefined>(undefined);
   let pendingEditor: Stage | undefined;
@@ -98,15 +103,31 @@ export function createStudioDraft<Draft>(
   const selection = signal<StudioSelection | null>(null);
   const mode = signal(initialMode);
   let estimatedRevision: Revision<Draft> | undefined;
-  let savedValue = initial;
+  let savedValue = unsaved ? undefined : initial;
   let revisions = [startingRevision];
   let position = 0;
   let nextId = 1;
   let finishEdit: (() => void) | undefined;
+  const savingHeld = signal<HoldReason | null>(null);
+  /** The first unsaved replacement of the whole game. */
+  let replacement: Revision<Draft> | undefined;
+  /** The saved game is another tab's, wherever this draft's history stands. */
+  let conflicted = false;
+
+  /** Compares the draft with the saved game. A replacement counts once past. */
+  function updateSaving() {
+    const unsaved = revision.get().value !== savedValue;
+    const replaced =
+      replacement && revisions.slice(0, position + 1).includes(replacement);
+    savingHeld.set(
+      !unsaved ? null : replaced ? "replaced" : conflicted ? "conflict" : null,
+    );
+    dirty.set(unsaved);
+  }
 
   function show(next: Revision<Draft>) {
     revision.set(next);
-    dirty.set(next.value !== savedValue);
+    updateSaving();
     estimatesStale.set(
       estimatedRevision !== undefined && next !== estimatedRevision,
     );
@@ -196,9 +217,26 @@ export function createStudioDraft<Draft>(
     setMode: mode.set,
     beginEdit,
     finishEdit: () => finishEdit?.(),
+    /** Set while only the person's own Save may save the draft. */
+    savingHeld: savingHeld as Signal<HoldReason | null>,
+    /**
+     * Stops automatic saving until the person saves. "replaced" covers the
+     * latest change and those after it, "conflict" the whole draft.
+     */
+    holdSaving(why: HoldReason) {
+      if (why === "conflict") conflicted = true;
+      else if (!replacement || !revisions.includes(replacement))
+        replacement = revision.get();
+      updateSaving();
+    },
     markSaved(value: Draft) {
       savedValue = value;
-      dirty.set(revision.get().value !== savedValue);
+      conflicted = false;
+      // A save that began before the replacement doesn't cover it.
+      const saved = revisions.findIndex((entry) => entry.value === value);
+      if (replacement && saved >= revisions.indexOf(replacement))
+        replacement = undefined;
+      updateSaving();
     },
     edit(label: string, change: (value: Draft) => unknown) {
       const transaction = beginEdit(label);

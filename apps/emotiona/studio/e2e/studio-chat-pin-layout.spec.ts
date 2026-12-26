@@ -194,7 +194,7 @@ test("Generate fits beside the pinned chat before and during a run @desktop", as
   expect(found).toEqual([]);
 });
 
-test("answers, choices and long runs fit the pinned column @desktop", async ({
+test("answers, choices, long runs and new games fit the pinned column @desktop", async ({
   page,
 }) => {
   const { messages } = JSON.parse(
@@ -232,6 +232,10 @@ test("answers, choices and long runs fit the pinned column @desktop", async ({
     ["why is my hit rate so low?", "Where wins come from"],
     ["make cherries pay more", "Never mind"],
     ["generate 10,000 rounds", "Open Generate with 10,000 rounds"],
+    [
+      "design me a new game: high volatility, free spins, 8 symbols, 96% RTP",
+      "Replace this game",
+    ],
   ] as const) {
     await page.setViewportSize({ height: 900, width: 1920 });
     await chat.getByRole("textbox").fill(message);

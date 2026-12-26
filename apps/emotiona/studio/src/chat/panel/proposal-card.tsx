@@ -296,11 +296,7 @@ function Waiting({ session, card, actions }: Card) {
           {warning}
         </p>
       ))}
-      {pending && (
-        <p className="studio-chat-note">
-          Apply or discard your unapplied edit first.
-        </p>
-      )}
+      {pending && <p className="studio-chat-note">{copy.pendingFirst}</p>}
       <div className="studio-chat-actions">
         {stale ? (
           <button

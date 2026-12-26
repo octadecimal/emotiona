@@ -113,6 +113,41 @@
         }
       }
     },
+    {
+      "message": "design me a new game: high volatility, free spins, 8 symbols, 96% RTP",
+      "reply": {
+        "reply": {
+          "kind": "new-game",
+          "say": [],
+          "name": null,
+          "reels": null,
+          "rows": null,
+          "wins": null,
+          "symbols": [
+            { "name": "Cherry", "tier": "Medium" },
+            { "name": "Lemon", "tier": "Medium" },
+            { "name": "Plum", "tier": "Medium" },
+            { "name": "Bell", "tier": "Medium" },
+            { "name": "Star", "tier": "Medium" },
+            { "name": "Diamond", "tier": "Medium" },
+            { "name": "Seven", "tier": "Medium" },
+            { "name": "Crown", "tier": "Medium" }
+          ],
+          "freeSpins": {
+            "trigger": 3,
+            "spins": null,
+            "retrigger": null,
+            "retriggerSpins": null,
+            "multiplier": null
+          },
+          "holdSpin": null,
+          "features": [],
+          "lines": null,
+          "rtp": "96",
+          "volatility": "high"
+        }
+      }
+    },
     { "message": "reply with nonsense", "reply": "not JSON" }
   ]
 }

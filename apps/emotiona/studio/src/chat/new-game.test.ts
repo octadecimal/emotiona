@@ -28,6 +28,7 @@ import { readReply } from "./validate";
 
 /** What the feasibility service would say. Tests replace it as they need. */
 let blockers: unknown[] = [];
+/** What the payout check would say. */
 let evidence: unknown[] = [];
 
 const bodyOf = (init?: RequestInit) =>
@@ -240,15 +241,24 @@ describe("a new game from a reply", () => {
   });
 
   it("says what the instant figures leave out", async () => {
-    const { figureNotes } = await built(plain);
-    expect(figureNotes).toEqual([
-      "Natural RTP measures the base game only, with each stop equally likely. It is not the finished game's return.",
-    ]);
+    // On target with no features, there is nothing to explain.
+    const { figures, figureNotes } = await built(plain);
+    expect(figures.natural?.rtp).toBeCloseTo(0.94, 4);
+    expect(figureNotes).toEqual([]);
     const featured = await built(recorded("both features"));
-    expect(featured.figureNotes[1]).toBe(
-      "It leaves out Free Spins and Hold & Spin, so the finished game will return more.",
-    );
+    expect(featured.figureNotes).toEqual([
+      "Studio’s instant synthesis doesn’t model Free Spins and Hold & Spin, so this RTP leaves them out.",
+    ]);
     expect(featured.figures.natural?.estimate).toBe(true);
+  });
+
+  it("keeps payout warnings apart from what it says of the build", async () => {
+    evidence = [{ method: "impossible", payout: "0" }];
+    const { warnings, payoutWarnings } = await built(plain);
+    expect(warnings).toEqual([]);
+    expect(payoutWarnings).toEqual([
+      "Base · No win (0×) is impossible with this game.",
+    ]);
   });
 
   it("sets up the features as asked, with triggers that can happen", async () => {

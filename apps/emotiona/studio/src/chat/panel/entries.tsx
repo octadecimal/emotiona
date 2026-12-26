@@ -14,6 +14,12 @@ import type { CardProps } from "./cards";
 import { useNeedsConnection } from "./connect-panel";
 import { FailureCard } from "./failure-card";
 import { dollars } from "./price";
+import {
+  CompactNewGame,
+  CompactReplaced,
+  NewGameReply,
+  ReplacedCard,
+} from "./new-game-card";
 import { CompactProposal, ProposalCard } from "./proposal-card";
 import type { Entry } from "./session";
 
@@ -53,6 +59,10 @@ function FullCard({ entry, account, ...props }: Props) {
       return <ChoiceCard {...props} card={entry} />;
     case "handoff":
       return <HandoffCard {...props} card={entry} />;
+    case "new-game":
+      return <NewGameReply {...props} card={entry} />;
+    case "replaced":
+      return <ReplacedCard {...props} note={entry} />;
     default:
       return <ThreadEntry {...props} entry={entry} canSend={!connecting} />;
   }
@@ -69,6 +79,10 @@ function CompactCard({ entry, session, actions }: Props) {
       return <ChoiceCard {...props} card={entry} />;
     case "handoff":
       return <CompactHandoff {...props} card={entry} />;
+    case "new-game":
+      return <CompactNewGame {...props} card={entry} />;
+    case "replaced":
+      return <CompactReplaced {...props} note={entry} />;
     default:
       return <CompactEntry {...props} entry={entry} />;
   }

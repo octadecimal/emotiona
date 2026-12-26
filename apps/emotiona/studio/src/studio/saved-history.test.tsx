@@ -3097,6 +3097,113 @@ describe("SavedHistory in-draft lifecycle and cross-tab recovery", () => {
     expect(server.games.get(GAME_1)?.archivedAt).not.toBeNull();
   });
 
+  describe("after the whole game was replaced", () => {
+    const hint =
+      "Ask Studio replaced this game, so your changes wait until you save.";
+    const pastAutosave = () =>
+      act(() => new Promise((resolve) => window.setTimeout(resolve, 900)));
+    type Draft = ReturnType<typeof renderHistory>["draft"];
+    const rename = (draft: Draft, name: string) =>
+      act(() =>
+        draft.edit(name, (value) => ({
+          ...value,
+          symbols: value.symbols.map((symbol, index) =>
+            index === 0 ? { ...symbol, name } : symbol,
+          ),
+        })),
+      );
+    function replace(draft: Draft) {
+      rename(draft, "Replacement");
+      act(() => draft.holdSaving("replaced"));
+    }
+    function open() {
+      const server = createMockGamesServer([makeGame(GAME_1, "My Slot")]);
+      const { draft } = renderHistory();
+      const saves = () =>
+        server.operations.filter((op) => op.type === "saveVersionedDraft")
+          .length;
+      const stored = () => server.games.get(GAME_1)?.editor;
+      return { server, draft, saves, stored };
+    }
+
+    it("saves nothing by itself until a Save, then goes on as before", async () => {
+      const user = userEvent.setup();
+      const { draft, saves, stored } = open();
+      const before = stored();
+      replace(draft);
+      await pastAutosave();
+      expect(saves()).toBe(0);
+      expect(screen.getByText(hint)).toBeVisible();
+      rename(draft, "Later edit");
+      await pastAutosave();
+      expect(saves()).toBe(0);
+      expect(stored()).toBe(before);
+
+      await user.click(screen.getByRole("button", { name: "Save draft" }));
+      await waitFor(() => expect(draft.dirty.get()).toBe(false));
+      expect(stored()).toContain("Later edit");
+      expect(screen.queryByText(hint)).toBeNull();
+      rename(draft, "Ordinary edit");
+      await waitFor(() => expect(stored()).toContain("Ordinary edit"), {
+        timeout: 3000,
+      });
+    });
+
+    it("waits again after Undo and Redo, but not for an edit made after Undo", async () => {
+      const { draft, saves, stored } = open();
+      replace(draft);
+      act(() => draft.undo());
+      expect(draft.dirty.get()).toBe(false);
+      expect(screen.queryByText(hint)).toBeNull();
+      act(() => draft.redo());
+      await pastAutosave();
+      expect(saves()).toBe(0);
+      expect(screen.getByText(hint)).toBeVisible();
+
+      act(() => draft.undo());
+      rename(draft, "Ordinary edit");
+      await waitFor(() => expect(stored()).toContain("Ordinary edit"), {
+        timeout: 3000,
+      });
+    });
+
+    it("saves an earlier edit by itself once Undo takes the replacement away", async () => {
+      const { draft, saves, stored } = open();
+      rename(draft, "Earlier edit");
+      replace(draft);
+      act(() => draft.undo());
+      expect(screen.queryByText(hint)).toBeNull();
+      await waitFor(() => expect(stored()).toContain("Earlier edit"), {
+        timeout: 3000,
+      });
+
+      act(() => draft.redo());
+      expect(screen.getByText(hint)).toBeVisible();
+      await pastAutosave();
+      expect(saves()).toBe(1);
+    });
+
+    it("still waits when a save from before it finishes after it", async () => {
+      const { server, draft, saves, stored } = open();
+      const gate = deferred<undefined>();
+      server.setIntercept((op) =>
+        op.type === "saveVersionedDraft" ? gate.promise : undefined,
+      );
+      rename(draft, "Earlier edit");
+      await waitFor(() => expect(saves()).toBe(1), { timeout: 3000 });
+      replace(draft);
+      await act(async () => {
+        gate.settle(undefined);
+        await gate.promise;
+      });
+      await waitFor(() => expect(stored()).toContain("Earlier edit"));
+      await pastAutosave();
+      expect(saves()).toBe(1);
+      expect(stored()).toContain("Earlier edit");
+      expect(draft.dirty.get()).toBe(true);
+    });
+  });
+
   it("enters deleted-draft recovery when PersonalLibrary hits 404 game_not_found after a cross-tab delete", async () => {
     const user = userEvent.setup();
     const server = createMockGamesServer([makeGame(GAME_1, "My Slot")]);

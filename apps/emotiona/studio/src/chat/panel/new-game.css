@@ -1,0 +1,61 @@
+/* The new-game card, as the approved mockup draws it. */
+
+.studio-chat-spec > li {
+  display: grid;
+  grid-template-columns: 132px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 4px 0;
+  border-top: 1px solid var(--color-line);
+  /* The mockup's size, between --text-label and --text-body. */
+  font-size: 12.5px;
+}
+
+.studio-chat-spec > li:first-child {
+  border-top: 0;
+}
+
+.studio-chat-spec > li > span:first-child {
+  color: var(--color-muted);
+  font-size: var(--text-label);
+  font-weight: var(--font-weight-medium);
+}
+
+.studio-chat-syms {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
+
+.studio-chat-syms > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--color-secondary);
+}
+
+.studio-chat-syms .studio-symbol-glyph {
+  width: 20px;
+  min-width: 20px;
+  height: 20px;
+  min-height: 20px;
+  font-size: var(--text-label);
+}
+
+.studio-chat-disclose {
+  padding: 8px 10px;
+  border-radius: var(--radius-control);
+  background: var(--color-raised-hover);
+  color: var(--color-secondary);
+  font-size: var(--text-label);
+  line-height: 17px;
+}
+
+@media (max-width: 640px) {
+  .studio-chat-spec > li {
+    grid-template-columns: 1fr;
+    gap: 2px;
+    padding: 8px 0;
+  }
+}

@@ -9,6 +9,8 @@ import {
 } from "react";
 import type { ComponentProps, ComponentType, ReactNode } from "react";
 import { Brand } from "../brand";
+import { GameOpenerContext } from "../chat/panel/open-game";
+import type { GameOpener } from "../chat/panel/open-game";
 import { clearMemoryGenerationState } from "../runs/live-state";
 import type { RunDraftIdentity } from "../runs/draft-identity";
 import { createDraftRuns, DraftRunsProvider } from "../runs/draft-runs";
@@ -78,14 +80,23 @@ function onDemandStages<Draft>(
   return stages;
 }
 
-/** What an open draft's stages share. A tour has no list of runs to link. */
+/**
+ * What an open draft's stages share. A tour has no list of runs to link and
+ * opens no other game.
+ */
 function DraftProviders({
   runs,
+  opener,
   ...selection
-}: ComponentProps<typeof GenerationSelectionProvider> & { runs: DraftRuns }) {
+}: ComponentProps<typeof GenerationSelectionProvider> & {
+  runs: DraftRuns;
+  opener: GameOpener;
+}) {
   return (
     <DraftRunsProvider value={runs}>
-      <GenerationSelectionProvider {...selection} />
+      <GameOpenerContext value={opener}>
+        <GenerationSelectionProvider {...selection} />
+      </GameOpenerContext>
     </DraftRunsProvider>
   );
 }
@@ -176,13 +187,16 @@ function openDraft<Draft>(
   registry: StudioRegistry<Draft>,
   source: StudioSource,
   requested: Stage,
+  unsaved = false,
 ): OpenDraft<Draft> {
   const initial = registry.decode(source.input());
   const modes = registry.modes(initial);
   return {
     id: crypto.randomUUID(),
     source,
-    draft: createStudioDraft(initial, registry.decode, modes[0]?.id ?? ""),
+    draft: createStudioDraft(initial, registry.decode, modes[0]?.id ?? "", {
+      unsaved,
+    }),
     requested,
     runs: createDraftRuns(),
   };
@@ -346,6 +360,8 @@ export function StudioHost<Draft>({
   } | null>(null);
   const replaceTrigger = useRef<HTMLElement | null>(null);
   const replaceCanceled = useRef(false);
+  // The control that opened the next draft goes with this one.
+  const focusOpened = useRef(false);
   const [sourceError, setSourceError] = useState("");
   const [archivedLink, setArchivedLink] = useState<ArchivedDraftInfo | null>(
     null,
@@ -910,6 +926,12 @@ export function StudioHost<Draft>({
     if (draftOpen) return preloadWhenIdle(onDemandStages(registry));
   }, [draftOpen, registry]);
 
+  useLayoutEffect(() => {
+    if (!focusOpened.current) return;
+    focusOpened.current = false;
+    draftShellRef.current?.focusHeading();
+  }, [draftId]);
+
   const onPopState = useEffectEvent(() => {
     if (route.arrived()) return;
     if (surface === "tour") {
@@ -992,7 +1014,20 @@ export function StudioHost<Draft>({
     return () => window.removeEventListener("popstate", onPop);
   }, [canEnter, draftId]);
 
-  function start(source: StudioSource, trigger: HTMLElement, reopen = false) {
+  function start(
+    source: StudioSource,
+    trigger: HTMLElement,
+    {
+      reopen = false,
+      unsaved = false,
+      opened: onOpened,
+    }: {
+      reopen?: boolean;
+      /** Nothing else holds this game, so leaving it asks first. */
+      unsaved?: boolean;
+      opened?: (() => void) | undefined;
+    } = {},
+  ) {
     const requested = landingStage(
       available,
       source.kind,
@@ -1002,9 +1037,11 @@ export function StudioHost<Draft>({
     if (!requested) return;
     choose();
     try {
-      const next = openDraft(registry, source, requested);
+      const next = openDraft(registry, source, requested, unsaved);
       replaceTrigger.current = trigger;
       replaceDraft(() => {
+        onOpened?.();
+        focusOpened.current = view.current.surface === "draft";
         remember(sourceKey, source.id);
         remember(nameKey, source.name);
         writeRoute(routeOf(next, requested), "pushState", directPath);
@@ -1017,6 +1054,16 @@ export function StudioHost<Draft>({
       setSourceError("This starting draft could not be validated.");
     }
   }
+
+  /** The chat opens a starter, or a game it described, which only it holds. */
+  const gameOpener: GameOpener = {
+    starters: registry.sources,
+    open: (source, trigger, onOpened) =>
+      start(source, trigger, {
+        unsaved: !registry.sources.includes(source),
+        opened: onOpened,
+      }),
+  };
 
   function exit() {
     choose();
@@ -1172,7 +1219,7 @@ export function StudioHost<Draft>({
       onClick={(event) =>
         unsavedBehind
           ? returnToDraft()
-          : start(recent, event.currentTarget, true)
+          : start(recent, event.currentTarget, { reopen: true })
       }
     >
       <ReturnIcon /> Reopen draft
@@ -1213,6 +1260,7 @@ export function StudioHost<Draft>({
         <div hidden={!showDraft} inert={!showDraft}>
           <DraftProviders
             key={viewer}
+            opener={gameOpener}
             runs={draftRuns}
             owner={viewer}
             draftScopeKey={opened.id}

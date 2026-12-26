@@ -26,6 +26,8 @@ import { buildRequest, describeGame, targets } from "../describe-game";
 import { draftFingerprint } from "../draft-fingerprint";
 import { checkChoice, checkEdit, choiceLabel } from "../exact-check";
 import type { EditOutcome } from "../exact-check";
+import { buildNewGame } from "../new-game";
+import type { BuiltGame, NewGameReply, NotBuilt } from "../new-game";
 import {
   isOutOfDate,
   proposeGoals,
@@ -39,6 +41,7 @@ import type { Answer, Subject } from "./answer";
 import { postChat } from "./client";
 import * as copy from "./copy";
 import type { Failure } from "./failure";
+import { newGameName, newGameSummary, replacedLines } from "./new-game-view";
 import { describeProposal, proposalName, rtpTarget } from "./proposal-view";
 import type { ProposalDetails } from "./proposal-view";
 
@@ -102,6 +105,34 @@ export interface ProposalEntry {
   readonly summary: string;
 }
 
+/**
+ * A whole game Studio built from a description. It isn't made from the open
+ * game, so changes there never put it out of date. Once settled it keeps only
+ * its name.
+ */
+export type NewGameEntry = {
+  readonly kind: "new-game";
+  readonly id: number;
+  readonly name: string;
+  readonly summary: string;
+} & (
+  | { readonly status: "waiting"; readonly game: BuiltGame }
+  | { readonly status: "created" | "replaced" | "discarded" }
+);
+
+/** The open game was replaced by a described one, as one undo step. */
+export interface ReplacedEntry extends UndoPoint {
+  readonly kind: "replaced";
+  readonly id: number;
+  /** The open game's name, which stays. */
+  readonly name: string;
+  readonly lines: readonly string[];
+  readonly figures: readonly Figure[];
+  readonly estimate: boolean;
+  /** The instant RTP, in percent, when it is off the target. */
+  readonly natural: number | null;
+}
+
 export interface InfoEntry {
   readonly kind: "info";
   readonly id: number;
@@ -110,6 +141,8 @@ export interface InfoEntry {
   /** The words to send again, when the source failed. */
   readonly again?: string;
   readonly failure?: Failure;
+  /** The starter game to offer, when Studio can't build the one described. */
+  readonly starter?: NotBuilt["template"];
   readonly summary?: string;
 }
 
@@ -162,6 +195,8 @@ export type Entry = (
   | UserEntry
   | NoteEntry
   | ProposalEntry
+  | NewGameEntry
+  | ReplacedEntry
   | InfoEntry
   | AnswerEntry
   | ChoiceEntry
@@ -235,22 +270,24 @@ const editsSummary = (verb: string, edits: readonly AwardEdit[]) =>
 
 const percent = (fraction: number) => `${(fraction * 100).toFixed(2)}%`;
 
+/** Nothing when Studio can't measure the game as it is after the change. */
 function figuresOf({ before, after }: PlannedChange["figures"]): Figure[] {
-  if (!before || !after) return [];
+  if (!after) return [];
+  const unmeasured = "Not measured";
   return [
     {
       label: "Natural RTP",
-      before: percent(before.rtp),
+      before: before ? percent(before.rtp) : unmeasured,
       after: percent(after.rtp),
     },
     {
       label: "Hit rate",
-      before: percent(before.hitRate),
+      before: before ? percent(before.hitRate) : unmeasured,
       after: percent(after.hitRate),
     },
     {
       label: "Volatility σ",
-      before: `${before.volatility.toFixed(2)}×`,
+      before: before ? `${before.volatility.toFixed(2)}×` : unmeasured,
       after: `${after.volatility.toFixed(2)}×`,
     },
   ];
@@ -292,7 +329,7 @@ export function createChatSession(
       revision.id > point.applied.id &&
       position <= point.index;
     const mark = (entry: Entry): Entry => {
-      if (entry.kind === "note" && gone(entry))
+      if ((entry.kind === "note" || entry.kind === "replaced") && gone(entry))
         return { ...entry, replaced: true };
       if (entry.kind === "proposal" && entry.applied && gone(entry.applied))
         return { ...entry, applied: { ...entry.applied, replaced: true } };
@@ -328,6 +365,28 @@ export function createChatSession(
       ? entry
       : undefined;
   };
+
+  const waitingGame = (id: number) => {
+    const entry = entries.get().find((item) => item.id === id);
+    return entry?.kind === "new-game" && entry.status === "waiting"
+      ? entry
+      : undefined;
+  };
+
+  /** The described game was created, replaced this one, or was let go. */
+  function settleGame(
+    { id, name, summary, cost }: NewGameEntry & Pick<Entry, "cost">,
+    status: Exclude<NewGameEntry["status"], "waiting">,
+  ) {
+    swap(id, {
+      kind: "new-game",
+      id,
+      name,
+      status,
+      summary,
+      ...(cost !== undefined && { cost }),
+    });
+  }
 
   function endPreview(id?: number) {
     if (id === undefined || preview.get()?.id === id) preview.set(null);
@@ -393,6 +452,68 @@ export function createChatSession(
       applied,
       summary: card.summary.replace("Proposed, not applied:", "Applied:"),
     });
+  }
+
+  /**
+   * Puts the described game in the open one's place. It needs no fresh check: it
+   * doesn't build on the open game, and Undo restores that as it is now.
+   */
+  function replaceGame(id: number) {
+    const card = waitingGame(id);
+    // Replacing the game under an unapplied inspector edit would lose it.
+    if (!card || draft.pending.get()) return;
+    const { game } = card;
+    const point = step("Chat: replaced the game", game.draft);
+    // A saved game keeps its content until the person saves this one over it.
+    draft.holdSaving("replaced");
+    const { natural, targets: asked } = game.figures;
+    const off =
+      natural &&
+      asked &&
+      copy.rtpNote(natural.rtp * 100, Number.parseFloat(asked.rtp)) !== null;
+    settleGame(
+      {
+        ...card,
+        summary: card.summary.replace(copy.notCreated, copy.replacedWith),
+      },
+      "replaced",
+    );
+    add({
+      kind: "replaced",
+      id: nextId++,
+      name: gameName(),
+      lines: replacedLines(point.before.value, point.applied.value),
+      figures: figuresOf({
+        before: describeGame(point.before.value, null).game.figures,
+        after: natural,
+      }),
+      estimate: natural?.estimate ?? false,
+      natural: off ? natural.rtp * 100 : null,
+      ...point,
+    });
+  }
+
+  /** The game a reply describes, or why Studio can't build it. */
+  async function describe(
+    reply: NewGameReply,
+    signalled: AbortSignal,
+  ): Promise<Entry | undefined> {
+    const outcome = await buildNewGame(reply, { signal: signalled });
+    if (outcome.kind === "cancelled") return undefined;
+    if (outcome.kind === "refused")
+      return info(outcome.reason, {
+        note: copy.nothingChanged,
+        starter: outcome.template,
+        summary: outcome.reason,
+      });
+    return {
+      kind: "new-game",
+      id: nextId++,
+      name: newGameName(outcome),
+      status: "waiting",
+      game: outcome,
+      summary: `${copy.notCreated} ${newGameSummary(reply)}`,
+    };
   }
 
   /**
@@ -517,18 +638,26 @@ export function createChatSession(
     }
   }
 
-  /** The last applied proposal that is still in effect, and what it changed. */
+  /**
+   * The last applied proposal that is still in effect, and what it changed. A
+   * described game that took this one's place is one too.
+   */
   function lastApplied(): Subject["earlier"] {
     const revision = draft.revision.get();
     const { position } = draft.history.get();
-    const found = [...entries.get()].reverse().find((entry) => {
-      if (entry.kind !== "proposal" || !entry.applied) return false;
-      const state = undoState(entry.applied, revision, position);
-      return state === "undo" || state === "buried";
-    });
-    return found?.kind === "proposal" && found.applied
-      ? { title: found.title, draft: found.applied.before.value }
-      : null;
+    for (const entry of [...entries.get()].reverse()) {
+      const [title, point] =
+        entry.kind === "proposal"
+          ? [entry.title, entry.applied]
+          : entry.kind === "replaced"
+            ? [copy.replacedGame, entry]
+            : [];
+      if (!title || !point) continue;
+      const state = undoState(point, revision, position);
+      if (state === "undo" || state === "buried")
+        return { title, draft: point.before.value };
+    }
+    return null;
   }
 
   /** The choices the game can take, or the words for why there are none. */
@@ -567,7 +696,7 @@ export function createChatSession(
 
   /** A reply that proposes nothing: an answer, choices, a stage or a refusal. */
   function respond(
-    reply: Exclude<Reply, { readonly kind: "edit" | "goals" }>,
+    reply: Exclude<Reply, { readonly kind: "edit" | "goals" | "new-game" }>,
     subject: Subject,
   ): Entry {
     const words = wordsOf(reply);
@@ -599,11 +728,10 @@ export function createChatSession(
         };
       }
       default: {
-        const note = reply.kind === "cant" ? copy.nothingChanged : copy.later;
         const said = sayLines(reply.say, subject).join(" ");
         return said
-          ? info(said, { note, summary: words })
-          : info(note, { summary: note });
+          ? info(said, { note: copy.nothingChanged, summary: words })
+          : info(copy.nothingChanged, { summary: copy.nothingChanged });
       }
     }
   }
@@ -613,7 +741,7 @@ export function createChatSession(
     let message: string | undefined;
     for (const entry of entries.get()) {
       if (entry.kind === "user") message = entry.told ?? entry.text;
-      else if (message !== undefined && entry.summary) {
+      else if (message !== undefined && "summary" in entry && entry.summary) {
         exchanges.push({ message, reply: entry.summary });
         message = undefined;
       }
@@ -670,9 +798,11 @@ export function createChatSession(
             summary: `Proposed, not applied: ${goals.map((goal) => JSON.stringify(goal)).join(" ")}`,
           });
         }
+        if (read.reply.kind === "new-game")
+          return describe(read.reply, signalled);
         const reply = read.reply as Exclude<
           Reply,
-          { readonly kind: "edit" | "goals" }
+          { readonly kind: "edit" | "goals" | "new-game" }
         >;
         return respond(reply, {
           draft: sent,
@@ -864,7 +994,22 @@ export function createChatSession(
       if (preview.get()?.id === id) endPreview(id);
       else show(id);
     },
+    replaceGame,
+    /** The host opened the described game as a new one. */
+    markCreated(id: number) {
+      const card = waitingGame(id);
+      if (!card) return;
+      settleGame(
+        {
+          ...card,
+          summary: card.summary.replace(copy.notCreated, copy.createdFrom),
+        },
+        "created",
+      );
+    },
     discard(id: number) {
+      const described = waitingGame(id);
+      if (described) settleGame(described, "discarded");
       const card = waiting(id);
       if (!card) return;
       endPreview(id);

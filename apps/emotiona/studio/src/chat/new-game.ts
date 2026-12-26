@@ -51,6 +51,7 @@ import {
   newId,
 } from "./goal-changes";
 import type { ChangeGoal } from "./goal-changes";
+import { rtpNote } from "./panel/copy";
 import { feasibility } from "./proposal";
 import type { Figures } from "./proposal";
 import { tooLong } from "./round-budget";
@@ -77,7 +78,10 @@ export interface BuiltGame {
   /** What the instant figures leave out. Show them beside the figures. */
   readonly figureNotes: readonly string[];
   readonly feasibility: FeasibilityReport | null;
+  /** What Studio changed or fell short of while building it. */
   readonly warnings: readonly string[];
+  /** What the panels ask about before they apply such a change. */
+  readonly payoutWarnings: readonly string[];
 }
 
 export interface NotBuilt {
@@ -467,15 +471,25 @@ const leftOutNames = {
   other: "Another feature you described",
 } as const;
 
-function figureNotes(draft: LinesDraft) {
+/** What the instant figures leave out, after what Natural RTP means. */
+function figureNotes(
+  { freeSpins, holdSpin }: LinesDraft,
+  { figures, targets }: GameDescription,
+) {
+  const natural =
+    figures &&
+    targets &&
+    rtpNote(figures.rtp * 100, Number.parseFloat(targets.rtp));
   const features = [
-    ...(draft.freeSpins ? ["Free Spins"] : []),
-    ...(draft.holdSpin ? ["Hold & Spin"] : []),
-  ].join(" and ");
+    ...(freeSpins ? ["Free Spins"] : []),
+    ...(holdSpin ? ["Hold & Spin"] : []),
+  ];
   return [
-    "Natural RTP measures the base game only, with each stop equally likely. It is not the finished game's return.",
-    ...(features
-      ? [`It leaves out ${features}, so the finished game will return more.`]
+    ...(natural ? [natural] : []),
+    ...(features.length > 0
+      ? [
+          `Studio’s instant synthesis doesn’t model ${features.join(" and ")}, so this RTP leaves ${features.length > 1 ? "them" : "the feature"} out.`,
+        ]
       : []),
   ];
 }
@@ -552,7 +566,7 @@ async function build(
     name: title(reply.name),
     leftOut: [...new Set(reply.features)].map((item) => leftOutNames[item]),
     figures: { natural: game.figures, targets: game.targets },
-    figureNotes: figureNotes(draft),
+    figureNotes: figureNotes(draft, game),
     feasibility: report,
     warnings: [
       ...(added.length > 0
@@ -561,8 +575,8 @@ async function build(
           ]
         : []),
       ...warnings,
-      ...(await applyPayoutWarnings(draft, signal)),
     ],
+    payoutWarnings: await applyPayoutWarnings(draft, signal),
   };
 }
 
