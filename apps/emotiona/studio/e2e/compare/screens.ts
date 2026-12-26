@@ -1015,6 +1015,20 @@ const mainScreens: Screen[] = [
     as: "member",
     path: "/",
     prepare: async (page) => {
+      // History and live status are read separately. Take the picture before
+      // the history sidebar picks up this first search.
+      await page.route("**/api/generation/history", (route) =>
+        route.fulfill({
+          json: {
+            runs: [],
+            measuredBytes: 0,
+            reservedBytes: 0,
+            ownerQuotaBytes: 1000000,
+            installationQuotaBytes: 1000000,
+            retentionSeconds: 86400,
+          },
+        }),
+      );
       // The real job can finish before the next paint. Keep its identity
       // and budget while holding its live status at the start.
       await page.route(
@@ -1048,9 +1062,7 @@ const mainScreens: Screen[] = [
       await startSearch(page);
     },
     shows: (page) =>
-      page
-        .getByRole("status")
-        .filter({ hasText: /^Discovering outcomes$/u }),
+      page.getByRole("status").filter({ hasText: /^Discovering outcomes$/u }),
   },
   {
     name: "generate-kept-seeds",
