@@ -903,7 +903,7 @@ docs_case "markdown, docs image and plan mockup" deploy \
   "$(files_out docs/a/b.md README.md docs/x/y.png docs/plans/mockups/01/page.html docs/deep/er/pic.svg)"
 docs_case "docs and runtime changed" skip "$(files_out AGENTS.md apps/api/main.rs)"
 docs_case "a rename from a runtime path to markdown" skip "$(files_out README.md apps/api/main.rs)"
-docs_case "an image under apps is runtime" skip "$(files_out apps/studio/public/a.png)"
+docs_case "an image under apps is runtime" skip "$(files_out apps/emotiona/studio/public/a.png)"
 docs_case "json under docs is runtime" skip "$(files_out docs/data.json)"
 docs_case "a mockup page deeper than the mockup folder is runtime" skip "$(files_out docs/plans/mockups/01/sub/x.html)"
 docs_case "markdown-like extension is runtime" skip "$(files_out notes.mdx)"
@@ -943,11 +943,11 @@ for sub in current activate; do
   expect_out "Skipping $SHA: the active release $NEW1 is newer."
 done
 
-start_case "docs: the pattern list matches the CI change check"
-ci_globs=$(grep -o "(exclude,glob)[^']*" "$HERE/../../scripts/ci/changes.sh" | sed 's/(exclude,glob)//')
+start_case "docs: the pattern list matches the CI route table"
+ci_globs=$(tr -d '\r' <"$HERE/../../scripts/ci/route-table.mjs" | sed -n "/^export const documentPaths = \[/,/^\];/p" | grep "^  '" | tr -d " ',")
 deploy_globs=$(sed -n "/^DOCS_ONLY_GLOBS=(/,/^)/p" "$DEPLOY" | grep "^  '" | tr -d " '")
-expect "the CI change check lists the docs-only globs" test -n "$ci_globs"
-expect "deploy.sh lists the same globs as the CI change check" test "$ci_globs" = "$deploy_globs"
+expect "the route table lists the document globs" test -n "$ci_globs"
+expect "deploy.sh lists the same globs as the route table" test "$ci_globs" = "$deploy_globs"
 
 # ---- rule B: the active release -----------------------------------------------
 
@@ -1543,7 +1543,7 @@ else
   ok
 fi
 hygiene=$(tr -d '\r' <"$workflow" | sed -n '/^  hygiene:$/,/^  [A-Za-z0-9_-]*:$/p')
-expect "hygiene reads the dev deploy switch" grep -qF 'DEPLOY_ENABLED: &deploy-enabled ${{ vars.EMOTIONA_DEV_DEPLOY_ENABLED }}' <<<"$hygiene"
+expect "hygiene reads the dev deploy switch" grep -qFx '          DEPLOY_ENABLED: ${{ vars.EMOTIONA_DEV_DEPLOY_ENABLED }}' <<<"$hygiene"
 expect "hygiene reads dev health" grep -qFx '          PUBLIC_URL: https://dev.emotiona.app' <<<"$hygiene"
 
 start_case "workflow: main release retention and verified dev provenance"

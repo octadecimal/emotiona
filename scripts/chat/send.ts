@@ -1,5 +1,5 @@
-// Sends one chat message to a local service and prints the reply, or connects
-// the account to OpenRouter. See README.md.
+// Sends one chat message to a local service and prints the reply, or sets up the
+// account's OpenRouter. See README.md.
 import { request } from 'node:http';
 import type { LookupFunction } from 'node:net';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -7,7 +7,8 @@ import { parseArgs } from 'node:util';
 
 const usage = `usage: node scripts/chat/send.ts [--url http://127.0.0.1:8080] [--user root]
        [--source subscription|openrouter] <message>
-       node scripts/chat/send.ts [--url ...] [--user root] --connect|--disconnect
+       node scripts/chat/send.ts [--url ...] [--user root] --connect|--disconnect|--models
+       node scripts/chat/send.ts [--url ...] [--user root] [--model <id>|default] [--private on|off]
 The password is asked for, or read from stdin. It is never an argument.`;
 
 const chatPath = '/api/studio/chat';
@@ -19,13 +20,16 @@ const waitMilliseconds = 90_000;
 
 class Usage extends Error {}
 
-type Action = 'send' | 'connect' | 'disconnect';
+type Action = 'send' | 'connect' | 'disconnect' | 'models' | 'choose';
+/** The account's OpenRouter settings. A null model is the default free one. */
+type Settings = { model: string | null; privateOnly: boolean };
 type Options = {
   url: URL;
   user: string;
   action: Action;
   source: string | null;
   message: string;
+  changes: Partial<Settings>;
 };
 type Answer = { status: number; body: unknown; cookie: string | undefined };
 
@@ -59,6 +63,9 @@ function options(args: string[]): Options {
         source: { type: 'string' },
         connect: { type: 'boolean', default: false },
         disconnect: { type: 'boolean', default: false },
+        models: { type: 'boolean', default: false },
+        model: { type: 'string' },
+        private: { type: 'string' },
       },
     });
   } catch {
@@ -67,15 +74,27 @@ function options(args: string[]): Options {
   const { values, positionals } = parsed;
   const message = positionals.join(' ');
   const source = values.source ?? null;
+  const { model, private: privateOnly } = values;
+  const changes: Partial<Settings> = {};
+  if (model !== undefined) changes.model = model === 'default' ? null : model;
+  if (privateOnly !== undefined) changes.privateOnly = privateOnly === 'on';
   const actions = new Set<Action>();
   if (message) actions.add('send');
   if (values.connect) actions.add('connect');
   if (values.disconnect) actions.add('disconnect');
+  if (values.models) actions.add('models');
+  if (Object.keys(changes).length > 0) actions.add('choose');
   const [action] = actions;
-  if (!action || actions.size > 1 || !['subscription', 'openrouter', null].includes(source)) {
+  if (
+    !action ||
+    actions.size > 1 ||
+    model === '' ||
+    !['on', 'off', undefined].includes(privateOnly) ||
+    !['subscription', 'openrouter', null].includes(source)
+  ) {
     throw new Usage(usage);
   }
-  return { url: localUrl(values.url), user: values.user, action, source, message };
+  return { url: localUrl(values.url), user: values.user, action, source, message, changes };
 }
 
 /** Asks without echo at a terminal, and otherwise reads stdin. */
@@ -201,6 +220,41 @@ async function disconnect(url: URL, cookie: string): Promise<void> {
   console.log('OpenRouter is disconnected');
 }
 
+async function readSettings(url: URL, cookie: string): Promise<Settings> {
+  const answer = await send(url, `${openrouterPath}/settings`, cookie);
+  if (answer.status !== 200) throw failed('asking for the settings', answer);
+  return answer.body as Settings;
+}
+
+function printSettings({ model, privateOnly }: Settings): void {
+  console.log(`chosen: ${model ?? 'the default'}`);
+  console.log(`private models only: ${privateOnly ? 'on' : 'off'}`);
+}
+
+async function listModels(url: URL, cookie: string): Promise<void> {
+  const answer = await send(url, `${openrouterPath}/models`, cookie);
+  if (answer.status !== 200) throw failed('asking for the models', answer);
+  const { defaultModel, models } = fields(answer.body);
+  const million = (price: unknown): string => `${Number((Number(price) * 1e6).toPrecision(6))} USD`;
+  for (const model of (models as unknown[]).map(fields)) {
+    const request = Number(model.requestPrice);
+    const price = model.free
+      ? 'free'
+      : `${million(model.promptPrice)} in and ${million(model.completionPrice)} out for a million tokens` +
+        (request > 0 ? `, and ${request} USD for each message` : '');
+    console.log(`${String(model.id)}: ${price}`);
+  }
+  console.log(`default: ${String(defaultModel ?? 'none is free now')}`);
+  printSettings(await readSettings(url, cookie));
+}
+
+async function choose(url: URL, cookie: string, { changes }: Options): Promise<void> {
+  const settings = { ...(await readSettings(url, cookie)), ...changes };
+  const answer = await send(url, `${openrouterPath}/settings`, cookie, settings);
+  if (answer.status !== 200) throw failed('changing the settings', answer);
+  printSettings(answer.body as Settings);
+}
+
 async function main(): Promise<void> {
   const chosen = options(process.argv.slice(2));
   const { url, user, action } = chosen;
@@ -211,6 +265,8 @@ async function main(): Promise<void> {
   try {
     if (action === 'send') await sendMessage(url, cookie, chosen);
     else if (action === 'connect') await connect(url, cookie);
+    else if (action === 'models') await listModels(url, cookie);
+    else if (action === 'choose') await choose(url, cookie, chosen);
     else await disconnect(url, cookie);
   } finally {
     await send(url, '/api/auth/logout', cookie, {});

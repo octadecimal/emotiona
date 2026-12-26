@@ -78,6 +78,20 @@ export function hasCustomCargoConfig({
   return false;
 }
 
+// The crates in apps/<product> and libs/<product>, and the folders between them and the root.
+// rustfmt and Clippy read their settings there too, and Nx loads a project's dotenv files.
+export function crateFolders(rootDir) {
+  const inside = (folder) => (exists(folder) ? readdirSync(folder, { withFileTypes: true }) : [])
+    .filter((entry) => entry.isDirectory()).map((entry) => join(folder, entry.name));
+  const crates = ["apps", "libs"].flatMap((area) => inside(join(rootDir, area)))
+    .flatMap((product) => [product, ...inside(product)]).filter((folder) => exists(join(folder, "Cargo.toml")));
+  const folders = new Set();
+  for (const crate of crates) {
+    for (let folder = crate; folder !== rootDir; folder = dirname(folder)) folders.add(folder);
+  }
+  return [...folders];
+}
+
 export function hasCustomConfig({
   rootDir = defaultRoot,
   env = process.env,
@@ -91,6 +105,8 @@ export function hasCustomConfig({
     if (toolConfigPaths.some((name) => exists(join(dir, name)))) return true;
     if (dirname(dir) === dir) break;
   }
+  const crates = crateFolders(resolve(rootDir));
+  if (crates.some((dir) => toolConfigPaths.some((name) => exists(join(dir, name))))) return true;
   for (const dir of [homeDir, readEnv(env, "XDG_CONFIG_HOME", platform) || join(homeDir, ".config")]) {
     if (["rustfmt.toml", ".rustfmt.toml", "rustfmt/rustfmt.toml", "rustfmt/.rustfmt.toml"].some((name) => exists(join(dir, name)))) {
       return true;
@@ -98,7 +114,8 @@ export function hasCustomConfig({
   }
 
   // Nx may load target-specific dotenv files into the task's environment.
-  return readdirSync(rootDir).some((name) => /^\.env(?:\.|$)|^\..+\.env$/.test(name));
+  return [rootDir, ...crates].some((dir) =>
+    readdirSync(dir).some((name) => /^\.env(?:\.|$)|^\..+\.env$/.test(name)));
 }
 
 export function parseRustcHost(rustcVerboseVersion) {
