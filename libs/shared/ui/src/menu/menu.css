@@ -8,6 +8,7 @@
 .ui-menu {
   padding: var(--space-4);
   border-radius: var(--radius-overlay);
+  font-size: var(--text-body);
 }
 .ui-menu-item {
   display: flex;

@@ -16,19 +16,14 @@ const meta = { title: "Parts/Menu", component: Menu } satisfies Meta<
 >;
 export default meta;
 
-function ActionsMenu({ stage = false }: { readonly stage?: boolean }) {
+function ActionsMenu() {
   const [open, setOpen] = useState(false);
   return (
     <Menu open={open} onOpenChange={setOpen}>
       <MenuTrigger asChild>
         <Button variant="secondary">Game actions</Button>
       </MenuTrigger>
-      <MenuContent
-        aria-label="Game actions"
-        align="start"
-        sideOffset={8}
-        style={stage ? { fontSize: "var(--text-body)" } : undefined}
-      >
+      <MenuContent aria-label="Game actions" align="start" sideOffset={8}>
         <MenuClose asChild>
           <MenuItem>
             Duplicate <MenuKey>D</MenuKey>
@@ -42,4 +37,3 @@ function ActionsMenu({ stage = false }: { readonly stage?: boolean }) {
 }
 
 export const Actions: StoryObj = { render: () => <ActionsMenu /> };
-export const StageActions: StoryObj = { render: () => <ActionsMenu stage /> };
