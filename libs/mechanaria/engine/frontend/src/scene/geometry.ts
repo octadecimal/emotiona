@@ -1,19 +1,10 @@
-import {
-  reelGrid,
-  type Box,
-  type ReelGrid,
+import type { Matrix } from "@slotbench/scene";
+import type {
+  Box,
+  ReelGrid,
 } from "mechanaria-engine-core/systems/frontend/stage";
-import type { Placement, Scene, SceneElement } from "./read-scene.ts";
-
-/** x' = a·x + c·y + tx, and y' = b·x + d·y + ty. */
-interface Matrix {
-  readonly a: number;
-  readonly b: number;
-  readonly c: number;
-  readonly d: number;
-  readonly tx: number;
-  readonly ty: number;
-}
+import { around, boxThrough, identity, relative } from "./matrix.ts";
+import type { Scene, SceneElement } from "./read-scene.ts";
 
 /** What an element is at rest, in its own coordinates. */
 export interface RestBox {
@@ -23,53 +14,67 @@ export interface RestBox {
   readonly grid: ReelGrid;
 }
 
-/** Measures every element of a scene, by id. */
+/** Measures every element of a scene, by id, from `drawScene`'s transforms and sprites. */
 export function restBoxes(scene: Scene): ReadonlyMap<string, RestBox> {
   const measured = new Map<string, { own: Box; toScene: Matrix }>();
-  const { opening, columns, rows } = scene.grid;
-  // The opening is where the reel area shows it when nothing is moved. So this is in
-  // the coordinates of the reel area, wherever the scene puts it.
-  const reels = reelGrid(
-    {
-      ...opening,
-      x: opening.x - scene.origin.x,
-      y: opening.y - scene.origin.y,
-    },
-    columns,
-    rows,
-  );
+  const { columns, rows } = scene.grid;
+
   let reelsToScene: Matrix | undefined;
+  let reels: ReelGrid | undefined;
+  const reelsGridIn = (toScene: Matrix): ReelGrid => {
+    const cells: Box[][] = Array.from({ length: columns }, () => []);
+    for (let row = 0; row < rows; row++) {
+      for (let col = 0; col < columns; col++) {
+        const sprite = scene.reelSprites[row * columns + col];
+        if (!sprite) throw new Error(`Missing reel sprite (${col}, ${row}).`);
+        const local = relative(toScene, sprite.transform);
+        cells[col]!.push(
+          boxThrough(local, {
+            x: 0,
+            y: 0,
+            width: sprite.size.width,
+            height: sprite.size.height,
+          }),
+        );
+      }
+    }
+    return { opening: around(cells.flat()), columns, rows, cells };
+  };
+
   const measure = (element: SceneElement, parent: Matrix): Box | undefined => {
-    const { id, kind, image, children, placement } = element;
-    const toParent = matrixOf(placement);
-    const toScene = multiply(parent, toParent);
+    const { id, kind, image, children } = element;
+    const node = scene.nodes.get(id);
+    if (!node) throw new Error(`"${id}" was not drawn.`);
+    const toScene = node.world;
+    const toParent = relative(parent, toScene);
     const inside = children.flatMap((child) => measure(child, toScene) ?? []);
-    if (kind === "reels") reelsToScene = toScene;
+    if (kind === "reels") {
+      reelsToScene = toScene;
+      reels = reelsGridIn(toScene);
+    }
     const own =
-      kind === "reels" ? reels.opening : (image?.box ?? around(inside));
+      kind === "reels" ? reels!.opening : (image?.box ?? around(inside));
     measured.set(id, { own, toScene });
     return kind === "glow" || kind === "shadow"
       ? undefined
       : boxThrough(toParent, own);
   };
-  const root = {
-    a: 1,
-    b: 0,
-    c: 0,
-    d: 1,
-    tx: scene.origin.x,
-    ty: scene.origin.y,
-  };
-  for (const element of scene.elements) measure(element, root);
 
+  for (const element of scene.elements) measure(element, identity);
+  if (!reels || !reelsToScene) {
+    throw new Error("The scene has no reel area.");
+  }
+
+  const resolvedReels = reels;
+  const resolvedReelsToScene = reelsToScene;
   const gridIn = (toScene: Matrix): ReelGrid => {
-    if (!reelsToScene || toScene === reelsToScene) return reels;
-    const fromReels = multiply(inverse(toScene), reelsToScene);
+    if (toScene === resolvedReelsToScene) return resolvedReels;
+    const fromReels = relative(toScene, resolvedReelsToScene);
     const seen = (box: Box) => boxThrough(fromReels, box);
     return {
-      ...reels,
-      opening: seen(reels.opening),
-      cells: reels.cells.map((reel) => reel.map(seen)),
+      ...resolvedReels,
+      opening: seen(resolvedReels.opening),
+      cells: resolvedReels.cells.map((reel) => reel.map(seen)),
     };
   };
   return new Map(
@@ -78,64 +83,4 @@ export function restBoxes(scene: Scene): ReadonlyMap<string, RestBox> {
       { own, grid: gridIn(toScene) },
     ]),
   );
-}
-
-function inverse({ a, b, c, d, tx, ty }: Matrix): Matrix {
-  const size = a * d - b * c;
-  return {
-    a: d / size,
-    b: -b / size,
-    c: -c / size,
-    d: a / size,
-    tx: (c * ty - d * tx) / size,
-    ty: (b * tx - a * ty) / size,
-  };
-}
-
-function matrixOf({ position, rotation, scaleX, scaleY }: Placement): Matrix {
-  const cos = Math.cos(rotation);
-  const sin = Math.sin(rotation);
-  return {
-    a: cos * scaleX,
-    b: sin * scaleX,
-    c: -sin * scaleY,
-    d: cos * scaleY,
-    tx: position.x,
-    ty: position.y,
-  };
-}
-
-function multiply(outer: Matrix, inner: Matrix): Matrix {
-  return {
-    a: outer.a * inner.a + outer.c * inner.b,
-    b: outer.b * inner.a + outer.d * inner.b,
-    c: outer.a * inner.c + outer.c * inner.d,
-    d: outer.b * inner.c + outer.d * inner.d,
-    tx: outer.a * inner.tx + outer.c * inner.ty + outer.tx,
-    ty: outer.b * inner.tx + outer.d * inner.ty + outer.ty,
-  };
-}
-
-/** The smallest upright box around a box that a matrix has turned or scaled. */
-function boxThrough({ a, b, c, d, tx, ty }: Matrix, box: Box): Box {
-  const corners = [box.x, box.x + box.width].flatMap((x) =>
-    [box.y, box.y + box.height].map((y) => ({
-      x: a * x + c * y + tx,
-      y: b * x + d * y + ty,
-      width: 0,
-      height: 0,
-    })),
-  );
-  return around(corners);
-}
-
-function around(boxes: readonly Box[]): Box {
-  const x = Math.min(...boxes.map((box) => box.x));
-  const y = Math.min(...boxes.map((box) => box.y));
-  return {
-    x,
-    y,
-    width: Math.max(...boxes.map((box) => box.x + box.width)) - x,
-    height: Math.max(...boxes.map((box) => box.y + box.height)) - y,
-  };
 }

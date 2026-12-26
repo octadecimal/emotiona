@@ -22,7 +22,8 @@
       "outputs": [],
       "options": {
         "cwd": "{projectRoot}"
-      }
+      },
+      "dependsOn": ["^build"]
     },
     "typecheck": {
       "command": "tsc && tsc --project tsconfig.src.json && tsc --project server/tsconfig.json",
@@ -31,7 +32,8 @@
       "outputs": [],
       "options": {
         "cwd": "{projectRoot}"
-      }
+      },
+      "dependsOn": ["^build"]
     },
     "test": {
       "command": "vitest run",
@@ -40,7 +42,8 @@
       "outputs": [],
       "options": {
         "cwd": "{projectRoot}"
-      }
+      },
+      "dependsOn": ["^build"]
     },
     "build": {
       "command": "vite build",
@@ -49,7 +52,8 @@
       "outputs": ["{projectRoot}/dist"],
       "options": {
         "cwd": "{projectRoot}"
-      }
+      },
+      "dependsOn": ["^build"]
     },
     "dev": {
       "command": "vite",
@@ -79,7 +83,8 @@
       "cache": false,
       "options": {
         "cwd": "{projectRoot}"
-      }
+      },
+      "dependsOn": ["^build"]
     }
   }
 }

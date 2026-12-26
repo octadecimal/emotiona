@@ -113,3 +113,25 @@ void test('all synthetic layer operations carry correlated evidence and reject b
     }
   }
 });
+
+void test('a stage requires the caller’s seed and does not accept pictures from another stage', async () => {
+  const dimensions = { width: 16, height: 16 };
+  const { signal } = new AbortController();
+  const rgba = new Uint8Array(dimensions.width * dimensions.height * 4).fill(255);
+  const original = await sharp(rgba, { raw: { ...dimensions, channels: 4 } }).png().toBuffer();
+  const operation = { kind: 'removeForeground', sourceId: 'painting', dimensions, prompt: 'Remove the vase' };
+  const request = { requestId: 'stage', workflow: { id: 'edit', version: 'v1' }, operation };
+  assert.equal(OperationInput.safeParse(request).success, false);
+  const input = { ...request, seed: 24 };
+  const result = OperationResult.parse({ requestId: input.requestId, workflow: input.workflow, provider: 'fake',
+    model: 'edit', dimensions, rgba, layer: { operation, original, seed: input.seed, processing: 'edit-v1', settings: {} } });
+  const provider = { ...fakeOperations, run: () => Promise.resolve(result) };
+  assert.deepEqual(await runOperation(provider, input, signal), result);
+  await assert.rejects(runOperation(provider, { ...input, seed: 25 }, signal), /Layer evidence mismatch/);
+  await assert.rejects(runOperation(provider, { ...input, operation: { ...operation, kind: 'removeFrame' } }, signal), /Layer evidence mismatch/);
+  const picture = { rgba, png: original };
+  const layer = { ...result.layer, operation: { ...operation, kind: 'splitImage' } };
+  assert.equal(OperationResult.safeParse({ ...result, layer }).success, false);
+  assert.equal(OperationResult.safeParse({ ...result, layer: { ...layer, additionalPictures: [picture, picture, picture] } }).success, true);
+  assert.equal(OperationResult.safeParse({ ...result, layer: { ...layer, additionalPictures: [picture, picture] } }).success, false);
+});

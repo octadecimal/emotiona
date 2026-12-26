@@ -1,3 +1,4 @@
+import pocketTable from "@slotbench/scene/fixtures/pocket-table.json" with { type: "json" };
 import { mustPass, check } from "mechanaria-engine-core/contract";
 import { assetManifestSchema } from "mechanaria-engine-core/systems/frontend/assets";
 import type {
@@ -11,7 +12,6 @@ import { createClock } from "mechanaria-engine-frontend/systems/clock";
 import { createInput } from "mechanaria-engine-frontend/systems/input";
 import { createStage } from "mechanaria-engine-frontend/systems/stage";
 import manifest from "mechanaria-pocket-lines/assets/manifest.json" with { type: "json" };
-import pocketTable from "mechanaria-pocket-lines/scene/pocket-table.json" with { type: "json" };
 
 /** The scenes of the game, by id. */
 export const scenes = { "pocket-table": readScene(pocketTable) };
