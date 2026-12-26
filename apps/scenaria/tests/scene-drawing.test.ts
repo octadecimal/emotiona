@@ -1,5 +1,10 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+import sharp from 'sharp';
+import { z } from 'zod';
+import { BuiltScene } from '../../../libs/scenaria/contracts/index.ts';
 import { scene, syntheticImages } from '../../../libs/scenaria/testing/index.ts';
 import {
   applyEdit, composite, drawScene, framePivot, gridCells, gridSprites, propPivot, symbolImage, transformPoint,
@@ -222,4 +227,44 @@ void test('source-over uses straight alpha, sprite opacity, tint and inverse sam
   const garden = composite(doc.layouts.landscape.size, drawScene(doc).sprites, syntheticImages());
   const edge = (22 * 320 + 52) * 4;
   assert.deepEqual(garden.slice(edge, edge + 4), Uint8Array.of(255, 211, 122, 255));
+});
+
+void test('the shared demo fixture matches its reference picture outside the reel area', async () => {
+  const fixture = (name: string) => fileURLToPath(import.meta.resolve(`@slotbench/scene/fixtures/${name}`));
+  const doc = BuiltScene.parse(JSON.parse(readFileSync(fixture('pocket-table.json'), 'utf8')));
+  const imageFiles = z.record(z.string(), z.string()).parse(JSON.parse(readFileSync(fixture('images.json'), 'utf8')));
+  const decoded = new Map<string, Uint8Array>();
+  const images = new Map<string, Uint8Array>();
+  for (const [id, file] of Object.entries(imageFiles)) {
+    let bytes = decoded.get(file);
+    if (!bytes) {
+      const { data } = await sharp(fixture(file)).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+      bytes = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+      decoded.set(file, bytes);
+    }
+    images.set(id, bytes);
+  }
+  const { size } = doc.layouts.landscape;
+  const drawn = composite(size, drawScene(doc).sprites, images);
+  const { data: reference, info } = await sharp(fixture('reference.png'))
+    .ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  assert.deepEqual({ width: info.width, height: info.height }, size);
+
+  const { opening } = doc.grid;
+  let compared = 0;
+  let largest = 0;
+  for (let y = 0; y < size.height; y++) {
+    for (let x = 0; x < size.width; x++) {
+      if (x >= opening.x && x < opening.x + opening.width
+        && y >= opening.y && y < opening.y + opening.height) continue;
+      compared++;
+      const offset = (y * size.width + x) * 4;
+      for (let channel = 0; channel < 4; channel++) {
+        const diff = Math.abs(drawn[offset + channel]! - reference[offset + channel]!);
+        if (diff > largest) largest = diff;
+      }
+    }
+  }
+  assert.equal(compared, size.width * size.height - opening.width * opening.height);
+  assert.ok(largest <= 2, `Expected reference match within 2 levels, got ${largest}`);
 });

@@ -1,9 +1,9 @@
+import pocketTable from "@slotbench/scene/fixtures/pocket-table.json" with { type: "json" };
 import { mustPass } from "mechanaria-engine-core/contract";
 import { checkRoundAnswer } from "mechanaria-engine-core/wire";
 import manifest from "mechanaria-pocket-lines/assets/manifest.json" with { type: "json" };
 import loss from "mechanaria-pocket-lines/math/rounds/loss.json" with { type: "json" };
 import win from "mechanaria-pocket-lines/math/rounds/win.json" with { type: "json" };
-import pocketTable from "mechanaria-pocket-lines/scene/pocket-table.json" with { type: "json" };
 import type { SampleRound } from "mechanaria-studio-editing/rounds";
 
 /** What the game's library brings besides its document. Vite serves the manifest's files. */

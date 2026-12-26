@@ -65,4 +65,5 @@ export const served = [
   ),
   join(repository, "node_modules"),
   join(repository, "libs/mechanaria"),
+  join(repository, "libs/shared/scene"),
 ];

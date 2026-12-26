@@ -1,5 +1,6 @@
 // The demo scene twice, under two ids, and once with its reel area moved and at half
 // its size. The test drives the stage from outside.
+import pocketTable from "@slotbench/scene/fixtures/pocket-table.json" with { type: "json" };
 import { readScene } from "mechanaria-engine-frontend/scene";
 import type { Assets } from "mechanaria-engine-core/systems/frontend/assets";
 import { createAssets } from "mechanaria-engine-frontend/systems/assets";
@@ -10,7 +11,6 @@ import {
   type StageOptions,
 } from "mechanaria-engine-frontend/systems/stage";
 import manifest from "mechanaria-pocket-lines/assets/manifest.json" with { type: "json" };
-import pocketTable from "mechanaria-pocket-lines/scene/pocket-table.json" with { type: "json" };
 import { scenes } from "../../src/start-systems.ts";
 
 declare global {
