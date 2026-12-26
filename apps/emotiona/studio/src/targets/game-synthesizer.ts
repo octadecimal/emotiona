@@ -71,6 +71,20 @@ export interface NaturalMetrics {
   readonly sampleCount: number;
 }
 
+/** What one symbol adds to the natural figures. */
+export interface SymbolWins {
+  readonly symbolId: string;
+  /** The share of spins this symbol paid most in. */
+  readonly hitRate: number;
+  /** What its lines return, as a fraction of the wager. */
+  readonly rtp: number;
+}
+
+export interface WinsBySymbol extends NaturalMetrics {
+  /** Their hit rates and RTPs add up to the game's. */
+  readonly symbols: readonly SymbolWins[];
+}
+
 export interface TargetMetrics {
   /** Target RTP as a fraction (e.g. 0.96 = 96%), or null if unresolved. */
   readonly rtp: number | null;
@@ -417,7 +431,16 @@ function compileLinesModel(draft: LinesDraft): CompiledLinesModel {
   };
 }
 
-function computeExactLinearMoments(model: CompiledLinesModel): {
+/** Filled in by symbol index while a model is evaluated. */
+interface SymbolSplit {
+  readonly hits: Float64Array;
+  readonly rtp: Float64Array;
+}
+
+function computeExactLinearMoments(
+  model: CompiledLinesModel,
+  split?: SymbolSplit,
+): {
   readonly exactRtp: number;
   readonly exactDiagSecondMoment: number;
   readonly singleLineHitProb: number;
@@ -445,6 +468,7 @@ function computeExactLinearMoments(model: CompiledLinesModel): {
         singleRtp += exactPrefixProb * pay;
         singleSecond += exactPrefixProb * pay * pay;
         singleHit += exactPrefixProb;
+        if (split) split.rtp[s]! += lineCount * exactPrefixProb * pay;
       }
     }
   }
@@ -614,12 +638,35 @@ function visitRuns(
   });
 }
 
+/**
+ * Counts a winning grid for the symbol whose lines paid most in all. On a tie
+ * it is the one with the lowest index, which the game lists first.
+ */
+function countTopSymbol(
+  grid: Int32Array,
+  model: CompiledLinesModel,
+  hits: Float64Array,
+) {
+  const paid = new Float64Array(model.symbolCount);
+  for (const line of model.lineRows) {
+    const { total } = evaluateGridLines(grid, [line], model.prefixAward);
+    if (total > 0) paid[grid[line[0] ?? 0]!]! += total;
+  }
+  // Whole award units, so rounding never settles a tie.
+  const units = paid.map((amount) => Math.round(amount * UNITS_PER_WAGER_NUM));
+  hits[units.indexOf(Math.max(...units))]! += 1;
+}
+
 function evaluateCompiledModel(
   model: CompiledLinesModel,
   sampleSpins: number,
   seed: number,
+  split?: SymbolSplit,
 ): NaturalMetrics {
-  const { exactRtp, exactDiagSecondMoment } = computeExactLinearMoments(model);
+  const { exactRtp, exactDiagSecondMoment } = computeExactLinearMoments(
+    model,
+    split,
+  );
   if (model.lineRows.length === 0) {
     return {
       rtp: 0,
@@ -644,6 +691,7 @@ function evaluateCompiledModel(
       );
       if (total > 0) {
         hits++;
+        if (split) countTopSymbol(grid, model, split.hits);
         sumX += total;
         sumX2 += total * total;
       }
@@ -670,6 +718,7 @@ function evaluateCompiledModel(
     );
     if (total > 0) {
       hits++;
+      if (split) countTopSymbol(grid, model, split.hits);
       sumCross += total * total - sumLineSq;
     }
   });
@@ -708,6 +757,34 @@ export function evaluateNaturalBaseLines(
   const sampleSpins = options?.sampleSpins ?? DEFAULT_SAMPLE_SPINS;
   const seed = options?.seed ?? DEFAULT_SEED;
   return evaluateCompiledModel(compileLinesModel(draft), sampleSpins, seed);
+}
+
+/**
+ * The same figures from the same spins, split by symbol. A winning spin counts
+ * once, for the symbol whose lines paid most in all. When symbols tie, it counts
+ * for the one the game lists first.
+ */
+export function evaluateWinsBySymbol(draft: LinesDraft): WinsBySymbol {
+  const model = compileLinesModel(draft);
+  const split = {
+    hits: new Float64Array(model.symbolCount),
+    rtp: new Float64Array(model.symbolCount),
+  };
+  const metrics = evaluateCompiledModel(
+    model,
+    DEFAULT_SAMPLE_SPINS,
+    DEFAULT_SEED,
+    split,
+  );
+  const spins = Math.max(1, metrics.sampleCount);
+  return {
+    ...metrics,
+    symbols: [...model.symbolIndex].map(([symbolId, index]) => ({
+      symbolId,
+      hitRate: (split.hits[index] ?? 0) / spins,
+      rtp: split.rtp[index] ?? 0,
+    })),
+  };
 }
 
 // ---------------------------------------------------------------------------

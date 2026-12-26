@@ -5,6 +5,7 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { FormEvent, KeyboardEvent } from "react";
 import { useStudioValue } from "../../model/draft";
+import { requestedBudget } from "../../generation/requested-budget";
 import { useDismissable } from "../../stage-kit/dismissal";
 import type { StudioDraft } from "../../model/draft";
 import type { LinesDraft } from "../../model/lines-draft";
@@ -43,6 +44,7 @@ export interface ChatDockProps {
   readonly sources: ChatState["sources"];
   readonly showAward?: CardActions["showAward"];
   readonly openOptimize?: CardActions["openOptimize"];
+  readonly openGenerate?: () => void;
   readonly showPreview?: CardActions["showPreview"];
 }
 
@@ -423,6 +425,7 @@ export default function ChatDock({
   sources,
   showAward,
   openOptimize,
+  openGenerate,
   showPreview,
 }: ChatDockProps) {
   const [account] = useState(() => accountFor(surface, sources));
@@ -463,6 +466,13 @@ export default function ChatDock({
         if (phone) surface.expanded.set(false);
         setUntilTarget(draft);
         openOptimize();
+      },
+    }),
+    ...(openGenerate && {
+      openGenerate: (rounds) => {
+        if (phone) surface.expanded.set(false);
+        requestedBudget(draft).set(rounds);
+        openGenerate();
       },
     }),
     ...(showPreview && {

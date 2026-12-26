@@ -16,6 +16,9 @@ export const DownIcon = icon("m6 9 6 6 6-6");
 export const CheckIcon = icon("m5 12.5 4.5 4.5L19 7.5");
 export const DashIcon = icon("M7 12h10");
 export const AttentionIcon = icon("M12 6v7 M12 17.5v.5");
+export const InfoIcon = icon(
+  "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z M12 11v5 M12 8v.5",
+);
 export const PlusIcon = icon("M12 5v14 M5 12h14");
 export const CloseIcon = icon("M6 6l12 12 M18 6 6 18");
 export const UndoIcon = icon("M9 7 4 12l5 5 M4 12h10a6 6 0 0 1 6 6");

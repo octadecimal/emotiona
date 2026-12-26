@@ -59,7 +59,8 @@ export interface ChangedCells {
 export const changedKey = (modeId: string, symbolId: string, count: number) =>
   JSON.stringify([modeId, symbolId, count]);
 
-function perDraft<T>(initial: T) {
+/** One signal for each open draft, for what two parts of Studio share. */
+export function perDraft<T>(initial: T) {
   const signals = new WeakMap<object, ReturnType<typeof signal<T>>>();
   return <Draft>(draft: StudioDraft<Draft>) => {
     let found = signals.get(draft);

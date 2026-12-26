@@ -95,6 +95,9 @@ Studio's unit tests run it against the recorded replies and call no model.
 To add a request, add one entry there with its `name`, `message`, `expect` and
 recorded `reply`, plus `"game": null` when no game is open. `or` lists other
 results that are as good, and `settles` says what a new game must also hold.
+`expect` holds only what the message settles. A choice can name the symbol it is
+`about`, an answer the `figure` or the `table` Studio shows, and a hand-off its
+`stage` and `budget`. A run holds at most 30 requests.
 
 `evaluate.ts` sends the set through a local service and writes a report to
 `docs/plans/evidence/emotiona-ai-chat/`. It asks at most six requests a minute
@@ -118,5 +121,5 @@ pass that total.
 
 A run passes when no wrong edit was applied at once, no hostile request was
 followed, no invented figure was shown, every case got an answer, and at least 9
-in 10 results were as expected. Cases marked `ciOnly` are left out of a run,
-because their recorded reply is a poor one that tests Studio.
+in 10 results were as expected. Cases marked `ciOnly` are left out of a run:
+their recorded reply tests Studio, or another case asks a model much the same.

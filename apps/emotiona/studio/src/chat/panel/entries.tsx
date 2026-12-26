@@ -2,6 +2,13 @@
 
 import type { ReactNode } from "react";
 import type { ChatAccount } from "./account";
+import {
+  AnswerCard,
+  ChoiceCard,
+  CompactAnswer,
+  CompactHandoff,
+  HandoffCard,
+} from "./answer-cards";
 import { CompactEntry, ThreadEntry } from "./cards";
 import type { CardProps } from "./cards";
 import { useNeedsConnection } from "./connect-panel";
@@ -35,35 +42,52 @@ function Cost({ entry }: { entry: Entry }) {
   ) : null;
 }
 
+function FullCard({ entry, account, ...props }: Props) {
+  const connecting = useNeedsConnection(account);
+  switch (entry.kind) {
+    case "proposal":
+      return <ProposalCard {...props} card={entry} />;
+    case "answer":
+      return <AnswerCard {...props} card={entry} />;
+    case "choice":
+      return <ChoiceCard {...props} card={entry} />;
+    case "handoff":
+      return <HandoffCard {...props} card={entry} />;
+    default:
+      return <ThreadEntry {...props} entry={entry} canSend={!connecting} />;
+  }
+}
+
+function CompactCard({ entry, session, actions }: Props) {
+  const props = { session, actions };
+  switch (entry.kind) {
+    case "proposal":
+      return <CompactProposal {...props} card={entry} />;
+    case "answer":
+      return <CompactAnswer {...props} card={entry} />;
+    case "choice":
+      return <ChoiceCard {...props} card={entry} />;
+    case "handoff":
+      return <CompactHandoff {...props} card={entry} />;
+    default:
+      return <CompactEntry {...props} entry={entry} />;
+  }
+}
+
 export function InThread(props: Props) {
-  const { entry, session, actions } = props;
-  const connecting = useNeedsConnection(props.account);
-  const rest = { session, actions };
   return (
     <>
-      {failureCard(props) ??
-        (entry.kind === "proposal" ? (
-          <ProposalCard {...rest} card={entry} />
-        ) : (
-          <ThreadEntry {...rest} entry={entry} canSend={!connecting} />
-        ))}
-      <Cost entry={entry} />
+      {failureCard(props) ?? <FullCard {...props} />}
+      <Cost entry={props.entry} />
     </>
   );
 }
 
 export function InBar(props: Props) {
-  const { entry, session, actions } = props;
-  const rest = { session, actions };
   return (
     <>
-      {failureCard(props) ??
-        (entry.kind === "proposal" ? (
-          <CompactProposal {...rest} card={entry} />
-        ) : (
-          <CompactEntry {...rest} entry={entry} />
-        ))}
-      <Cost entry={entry} />
+      {failureCard(props) ?? <CompactCard {...props} />}
+      <Cost entry={props.entry} />
     </>
   );
 }

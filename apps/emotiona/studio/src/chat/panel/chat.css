@@ -555,11 +555,18 @@
   color: var(--color-secondary);
   font: inherit;
   font-size: var(--text-label);
+  font-weight: var(--font-weight-medium);
   cursor: pointer;
 }
 
 .studio-chat-chip:hover {
   background: var(--color-raised);
+  color: var(--color-foreground);
+}
+
+.studio-chat-chip[aria-pressed="true"] {
+  background: var(--color-raised);
+  box-shadow: inset 0 -2px var(--color-action);
   color: var(--color-foreground);
 }
 
@@ -571,6 +578,7 @@
 @media (max-width: 640px) {
   .studio-chat-chip {
     min-height: var(--control-height-phone);
-    font-size: var(--text-body);
+    /* As for the small buttons. */
+    font-size: 13px;
   }
 }

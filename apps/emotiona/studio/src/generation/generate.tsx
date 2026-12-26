@@ -12,7 +12,7 @@ import {
 import { baseWager } from "../round-contract/composed";
 import { resolveLines } from "../round-contract/resolution";
 import { isCategoryAudible, unlockAudio } from "../preferences/sound-engine";
-import { useStudioSelector } from "../model/draft";
+import { useStudioSelector, useStudioValue } from "../model/draft";
 import { useRunMatch } from "../runs/draft-notice";
 import { useStudioSavedGameId } from "../stage-kit/saved-game-id";
 import { StageInspector, useStageInspector } from "../stage-kit/inspector-slot";
@@ -86,6 +86,7 @@ import {
   GenerateInspectorTabs,
   useIsPhoneViewport,
   useIsTabletViewport,
+  withRounds,
 } from "./generate/presets";
 import type {
   Budget,
@@ -98,6 +99,7 @@ import type { BudgetDraftState } from "./generate/rail";
 import { buildRecoveryModel } from "./generate/recovery-model";
 import { RunConsoleContent } from "./generate/run-console";
 import { SavedResultsPanel } from "./generate/saved-results-panel";
+import { requestedBudget } from "./requested-budget";
 import "./generation.css";
 
 export function retainedOutcomesFloor(
@@ -241,6 +243,28 @@ function GenerateWorkspace({
       setWeightTarget(undefined);
     }
   }, []);
+
+  // Another part of Studio may open Generate with a budget. It fills in the
+  // form and starts nothing.
+  const budgetRequest = requestedBudget(draft);
+  const requestedRounds = useStudioValue(budgetRequest);
+  useEffect(() => {
+    if (requestedRounds === null) return;
+    budgetRequest.set(null);
+    const { preset, budget } = withRounds(activePresetBudget, requestedRounds);
+    if (preset) setSelectedPreset(preset);
+    else setCustomBudget(budget);
+    setCustomMode(!preset);
+    handleSelectRailMode("run");
+    if (!isPhone) openInspector();
+  }, [
+    activePresetBudget,
+    budgetRequest,
+    handleSelectRailMode,
+    isPhone,
+    openInspector,
+    requestedRounds,
+  ]);
 
   const handleOpenWeightPayout = useCallback(
     (groupId: string, payout: bigint) => {

@@ -431,6 +431,119 @@
     "problem": null
   },
   {
+    "name": "an answer from the study's question",
+    "request": "orchard",
+    "reply": {
+      "reply": {
+        "kind": "answer",
+        "say": [
+          {
+            "kind": "symbol",
+            "symbol": "s1"
+          },
+          {
+            "kind": "words",
+            "words": "and"
+          },
+          {
+            "kind": "symbol",
+            "symbol": "s2"
+          },
+          {
+            "kind": "words",
+            "words": "win most often. Raising how often they land lifts the hit rate and lowers volatility."
+          }
+        ],
+        "table": "wins-by-symbol"
+      }
+    },
+    "problem": null
+  },
+  {
+    "name": "a choice from the study",
+    "request": "orchard",
+    "reply": {
+      "reply": {
+        "kind": "choice",
+        "say": [
+          {
+            "kind": "words",
+            "words": "Which"
+          },
+          {
+            "kind": "symbol",
+            "symbol": "s1"
+          },
+          {
+            "kind": "words",
+            "words": "awards, and by how much?"
+          }
+        ],
+        "choices": [
+          {
+            "edits": [
+              {
+                "symbol": "s1",
+                "count": 5,
+                "award": "12",
+                "mode": null
+              }
+            ]
+          },
+          {
+            "edits": [
+              {
+                "symbol": "s1",
+                "count": 3,
+                "award": "1.1",
+                "mode": null
+              },
+              {
+                "symbol": "s1",
+                "count": 4,
+                "award": "1.5",
+                "mode": null
+              },
+              {
+                "symbol": "s1",
+                "count": 5,
+                "award": "2",
+                "mode": null
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "problem": null
+  },
+  {
+    "name": "a hand-off to Optimize",
+    "request": "orchard",
+    "reply": {
+      "reply": {
+        "kind": "handoff",
+        "say": [],
+        "stage": "optimize",
+        "budget": null
+      }
+    },
+    "problem": null
+  },
+  {
+    "name": "a hand-off over Generate's limit",
+    "request": "orchard",
+    "reply": {
+      "reply": {
+        "kind": "handoff",
+        "say": [],
+        "stage": "generate",
+        "budget": 2000000
+      }
+    },
+    "problem": null
+  },
+  {
     "name": "cannot do it",
     "request": "orchard",
     "reply": {

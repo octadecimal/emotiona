@@ -12,6 +12,7 @@ import {
   highlightOf,
   previewOf,
 } from "../../model/proposal-preview";
+import { withinLimit } from "../../generation/requested-budget";
 import { awardEdits } from "../award-edit";
 import type { AwardChange, PlannedChange } from "../award-edit";
 import type {
@@ -22,7 +23,9 @@ import type {
   RetryReason,
 } from "../contract";
 import { buildRequest, describeGame, targets } from "../describe-game";
-import { checkEdit } from "../exact-check";
+import { draftFingerprint } from "../draft-fingerprint";
+import { checkChoice, checkEdit, choiceLabel } from "../exact-check";
+import type { EditOutcome } from "../exact-check";
 import {
   isOutOfDate,
   proposeGoals,
@@ -31,6 +34,8 @@ import {
 import type { Proposal, ProposalOutcome } from "../proposal";
 import { readReply } from "../validate";
 import type { Route } from "./account";
+import { answerQuestion, sayLines } from "./answer";
+import type { Answer, Subject } from "./answer";
 import { postChat } from "./client";
 import * as copy from "./copy";
 import type { Failure } from "./failure";
@@ -108,13 +113,60 @@ export interface InfoEntry {
   readonly summary?: string;
 }
 
+/** Studio's figures for a question. There is nothing to undo. */
+export interface AnswerEntry extends Answer {
+  readonly kind: "answer";
+  readonly id: number;
+  readonly summary: string;
+}
+
+/** Award values to pick from, for a request that could mean several. */
+export interface ChoiceEntry {
+  readonly kind: "choice";
+  readonly id: number;
+  readonly title: string;
+  readonly choices: readonly {
+    /** Studio's own words for what the choice holds. */
+    readonly label: string;
+    readonly edits: readonly AwardEdit[];
+  }[];
+  readonly symbolIds: ReadonlyMap<string, string>;
+  /** The fingerprint of the draft they were offered for. */
+  readonly base: string;
+  readonly picked: number | "none" | null;
+  readonly summary: string;
+}
+
+/** A long run, which the person starts on its own stage. */
+export interface HandoffEntry {
+  readonly kind: "handoff";
+  readonly id: number;
+  readonly stage: "generate" | "optimize";
+  /** Rounds for Generate's search. Null when the person gave none. */
+  readonly budget: number | null;
+  /** They asked for more rounds than Generate can search. */
+  readonly cut: boolean;
+  readonly lines: readonly string[];
+  readonly summary: string;
+}
+
 export interface UserEntry {
   readonly kind: "user";
   readonly id: number;
   readonly text: string;
+  /** What the model is told instead, when the text holds a game's own words. */
+  readonly told?: string;
 }
 
-export type Entry = (UserEntry | NoteEntry | ProposalEntry | InfoEntry) & {
+export type Entry = (
+  | UserEntry
+  | NoteEntry
+  | ProposalEntry
+  | InfoEntry
+  | AnswerEntry
+  | ChoiceEntry
+  | HandoffEntry
+) & {
   /** What the source says it charged for this reply, in US dollars. */
   readonly cost?: number;
 };
@@ -170,13 +222,16 @@ export function changeTitle(
 }
 
 /** What the model is told later. Symbols go by reference, never by name. */
-const editsSummary = (verb: string, edits: readonly AwardEdit[]) =>
-  `${verb} ${edits
+const editsText = (edits: readonly AwardEdit[]) =>
+  `${edits
     .map(
       ({ symbol, count, award, mode }) =>
         `${symbol}${mode ? ` in ${mode}` : ""}: ${count} matches now pay ${award}`,
     )
     .join("; ")}.`;
+
+const editsSummary = (verb: string, edits: readonly AwardEdit[]) =>
+  `${verb} ${editsText(edits)}`;
 
 const percent = (fraction: number) => `${(fraction * 100).toFixed(2)}%`;
 
@@ -205,6 +260,10 @@ const wordsOf = (reply: Exclude<Reply, { readonly kind: "edit" }>) =>
   reply.say
     .map((segment) => (segment.kind === "words" ? segment.words : "…"))
     .join(" ");
+
+/** Whether the game is no longer the one the choices were offered for. */
+export const choiceStale = (card: ChoiceEntry, draft: LinesDraft) =>
+  draftFingerprint(draft) !== card.base;
 
 export function createChatSession(
   draft: StudioDraft<LinesDraft>,
@@ -438,11 +497,122 @@ export function createChatSession(
     };
   }
 
+  /** What an award edit leads to once Studio has judged it. */
+  async function settle(
+    outcome: EditOutcome,
+    edits: readonly AwardEdit[],
+    symbolIds: ReadonlyMap<string, string>,
+    signalled: AbortSignal,
+  ): Promise<Entry | undefined> {
+    switch (outcome.kind) {
+      case "apply":
+        return commit(nextId++, outcome, edits);
+      case "proposal":
+        return fromGoals([{ goal: "awards", edits }], symbolIds, signalled, {
+          summary: editsSummary("Proposed, not applied:", edits),
+          reasons: outcome.reasons.map(({ text }) => text),
+        });
+      default:
+        return info(outcome.message, { summary: outcome.message });
+    }
+  }
+
+  /** The last applied proposal that is still in effect, and what it changed. */
+  function lastApplied(): Subject["earlier"] {
+    const revision = draft.revision.get();
+    const { position } = draft.history.get();
+    const found = [...entries.get()].reverse().find((entry) => {
+      if (entry.kind !== "proposal" || !entry.applied) return false;
+      const state = undoState(entry.applied, revision, position);
+      return state === "undo" || state === "buried";
+    });
+    return found?.kind === "proposal" && found.applied
+      ? { title: found.title, draft: found.applied.before.value }
+      : null;
+  }
+
+  /** The choices the game can take, or the words for why there are none. */
+  function offer(
+    reply: Extract<Reply, { readonly kind: "choice" }>,
+    subject: Subject,
+  ): Entry {
+    const { draft: value, symbolIds } = subject;
+    const found = new Map<string, readonly AwardEdit[]>();
+    for (const { edits } of reply.choices) {
+      const { kind } = checkChoice({
+        edits,
+        draft: value,
+        symbolIds,
+        pendingEdit: false,
+        changed: false,
+      });
+      const label = choiceLabel(edits, value, symbolIds);
+      if (label !== null && (kind === "apply" || kind === "proposal"))
+        found.set(label, edits);
+    }
+    if (found.size === 0)
+      return info(copy.noChoice, { summary: copy.noChoice });
+    const choices = [...found].map(([label, edits]) => ({ label, edits }));
+    return {
+      kind: "choice",
+      id: nextId++,
+      title: sayLines(reply.say, subject).join(" ") || copy.whichOne,
+      choices,
+      symbolIds,
+      base: draftFingerprint(value),
+      picked: null,
+      summary: `${wordsOf(reply)} Offered: ${choices.map(({ edits }) => editsText(edits)).join(" | ")}`,
+    };
+  }
+
+  /** A reply that proposes nothing: an answer, choices, a stage or a refusal. */
+  function respond(
+    reply: Exclude<Reply, { readonly kind: "edit" | "goals" }>,
+    subject: Subject,
+  ): Entry {
+    const words = wordsOf(reply);
+    switch (reply.kind) {
+      case "answer":
+        return {
+          kind: "answer",
+          id: nextId++,
+          ...answerQuestion(
+            reply,
+            subject,
+            draft.revision.get().value !== subject.draft,
+          ),
+          summary: words,
+        };
+      case "choice":
+        return offer(reply, subject);
+      case "handoff": {
+        const { stage, budget } = reply;
+        return {
+          kind: "handoff",
+          id: nextId++,
+          stage,
+          ...(stage === "generate" && budget !== null
+            ? withinLimit(budget)
+            : { budget: null, cut: false }),
+          lines: sayLines(reply.say, subject),
+          summary: `Offered to open ${stage}. Nothing started.`,
+        };
+      }
+      default: {
+        const note = reply.kind === "cant" ? copy.nothingChanged : copy.later;
+        const said = sayLines(reply.say, subject).join(" ");
+        return said
+          ? info(said, { note, summary: words })
+          : info(note, { summary: note });
+      }
+    }
+  }
+
   function history(): Exchange[] {
     const exchanges: Exchange[] = [];
     let message: string | undefined;
     for (const entry of entries.get()) {
-      if (entry.kind === "user") message = entry.text;
+      if (entry.kind === "user") message = entry.told ?? entry.text;
       else if (message !== undefined && entry.summary) {
         exchanges.push({ message, reply: entry.summary });
         message = undefined;
@@ -460,6 +630,7 @@ export function createChatSession(
   ): Promise<Entry | undefined> {
     const { signal: signalled } = turn;
     const sent = draft.revision.get().value;
+    const earlier = lastApplied();
     let retry: RetryReason | null = null;
     for (;;) {
       const built = buildRequest({
@@ -503,11 +674,11 @@ export function createChatSession(
           Reply,
           { readonly kind: "edit" | "goals" }
         >;
-        const words = wordsOf(reply);
-        const note = reply.kind === "cant" ? copy.nothingChanged : copy.later;
-        return words
-          ? info(words, { note, summary: words })
-          : info(note, { summary: note });
+        return respond(reply, {
+          draft: sent,
+          symbolIds: built.symbolIds,
+          earlier,
+        });
       }
       const outcome = checkEdit({
         message,
@@ -517,22 +688,7 @@ export function createChatSession(
         pendingEdit: draft.pending.get(),
         changed: draft.revision.get().value !== sent,
       });
-      switch (outcome.kind) {
-        case "apply":
-          return commit(nextId++, outcome, edits);
-        case "proposal":
-          return fromGoals(
-            [{ goal: "awards", edits }],
-            built.symbolIds,
-            signalled,
-            {
-              summary: editsSummary("Proposed, not applied:", edits),
-              reasons: outcome.reasons.map(({ text }) => text),
-            },
-          );
-        default:
-          return info(outcome.message, { summary: outcome.message });
-      }
+      return settle(outcome, edits, built.symbolIds, signalled);
     }
   }
 
@@ -540,12 +696,17 @@ export function createChatSession(
   async function run(
     message: string,
     answer: (turn: Running) => Promise<Entry | undefined>,
-    sentBy: Route | null = null,
+    { sentBy = null, told }: { sentBy?: Route | null; told?: string } = {},
   ): Promise<boolean> {
     if (!message || running) return false;
     const abort: Running = Object.assign(new AbortController(), { cost: 0 });
     running = abort;
-    add({ kind: "user", id: nextId++, text: message });
+    add({
+      kind: "user",
+      id: nextId++,
+      text: message,
+      ...(told !== undefined && { told }),
+    });
     busy.set({
       message,
       since: Date.now(),
@@ -581,7 +742,9 @@ export function createChatSession(
     const message = text.trim();
     const past = history();
     const sentBy = route();
-    return run(message, (turn) => ask(message, past, turn, sentBy), sentBy);
+    return run(message, (turn) => ask(message, past, turn, sentBy), {
+      sentBy,
+    });
   }
 
   /** The person gave the message up, for a reason that `text` says. */
@@ -590,6 +753,46 @@ export function createChatSession(
     const turn = running;
     stop();
     add(charged(info(text), turn));
+  }
+
+  /**
+   * Takes one of a card's choices, once, and only for the game it was offered
+   * for. It then goes the way of a typed edit.
+   */
+  async function choose(id: number, pick: number | "none") {
+    const card = entries.get().find((entry) => entry.id === id);
+    if (card?.kind !== "choice" || card.picked !== null || running) return;
+    if (pick === "none") {
+      swap(id, { ...card, picked: pick });
+      await run(copy.declined, () =>
+        Promise.resolve(
+          info(copy.nothingChanged, { summary: copy.nothingChanged }),
+        ),
+      );
+      return;
+    }
+    const chosen = card.choices[pick];
+    if (!chosen || choiceStale(card, draft.revision.get().value)) return;
+    const { label, edits } = chosen;
+    const { symbolIds } = card;
+    swap(id, { ...card, picked: pick });
+    await run(
+      label,
+      ({ signal: signalled }) =>
+        settle(
+          checkChoice({
+            edits,
+            draft: draft.revision.get().value,
+            symbolIds,
+            pendingEdit: draft.pending.get(),
+            changed: false,
+          }),
+          edits,
+          symbolIds,
+          signalled,
+        ),
+      { told: `Chose: ${editsText(edits)}` },
+    );
   }
 
   function stop() {
@@ -644,6 +847,7 @@ export function createChatSession(
       entries.set([]);
     },
     apply,
+    choose,
     recalculate,
     /** The Targets panel's Rebalance, as a proposal. The model isn't asked. */
     rebalance() {
