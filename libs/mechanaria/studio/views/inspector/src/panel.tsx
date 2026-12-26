@@ -34,7 +34,8 @@ export function Heading({
 }
 
 export function countOf(count: number, word: string): string {
-  return `${count} ${word}${count === 1 ? "" : "s"}`;
+  const ending = word.endsWith("ch") ? "es" : "s";
+  return `${count} ${word}${count === 1 ? "" : ending}`;
 }
 
 export function FaceRows({ face }: { readonly face: Face }) {
