@@ -158,9 +158,8 @@ export function createRunner({
             goOn();
             break;
           case "call": {
-            const made = call(branch, step);
-            if (step.wait) waitFor(made, branch, goOn);
-            else goOn();
+            call(branch, step, goOn);
+            if (!step.wait) goOn();
             break;
           }
           case "hear": {
@@ -212,8 +211,15 @@ export function createRunner({
 
       const call = (
         by: Branch,
-        { running, trigger, data, finishes }: Extract<Step, { do: "call" }>,
-      ): Call => {
+        {
+          running,
+          trigger,
+          data,
+          finishes,
+          wait,
+        }: Extract<Step, { do: "call" }>,
+        goOn: GoOn,
+      ) => {
         const made: Call = {
           by,
           running,
@@ -224,7 +230,9 @@ export function createRunner({
           waiter: undefined,
         };
         calls.add(made);
-        running.call(trigger, data).then(
+        // The trigger may wake up another branch, which must not take this call.
+        if (wait) waitFor(made, by, goOn);
+        callNow(running, trigger, data).then(
           (carried) => {
             made.settled = true;
             if (made.waiter) made.waiter.goOn(carried);
@@ -243,7 +251,6 @@ export function createRunner({
           unsnapped.add(running);
           snapUnused();
         }
-        return made;
       };
 
       /** Waits for the end of this one call, whatever else ends with the same event. */
@@ -290,6 +297,15 @@ function end(branch: Branch): void {
 function isWithin(branch: Branch | undefined, outer: Branch): boolean {
   for (let at = branch; at; at = at.parent) if (at === outer) return true;
   return false;
+}
+
+/** Calls a trigger at once. If that throws, it is a call that failed like any other. */
+async function callNow(
+  running: Running,
+  trigger: string,
+  data: Data,
+): Promise<Data> {
+  return await running.call(trigger, data);
 }
 
 /** Whether this trigger still has an end that no block has waited for. */
