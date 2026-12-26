@@ -32,27 +32,32 @@ for (const path of git(root, 'ls-files', '-z', '--cached', '--others', '--exclud
 git(workspace, 'init', '-q', '-b', 'main');
 git(workspace, 'add', '-A');
 git(workspace, 'commit', '-qm', 'base');
-const base = git(workspace, 'rev-parse', 'HEAD');
+const start = git(workspace, 'rev-parse', 'HEAD');
 
 let projects;
 let copies = 0;
 // Decides the route for one change, in a checkout of its own.
 // changes maps a path to its new content, or to a function of the old content.
-async function routeFor({ changes, event = 'pull_request', reshapes = false, unknownBase = false }) {
+// before holds changes that are on the base already.
+async function routeFor({ changes, before, event = 'pull_request', reshapes = false, unknownBase = false }) {
   const cwd = join(scratch, `case-${++copies}`);
-  git(workspace, 'worktree', 'add', '-q', '--detach', cwd, base);
+  git(workspace, 'worktree', 'add', '-q', '--detach', cwd, start);
   symlinkSync(join(root, 'node_modules'), join(cwd, 'node_modules'), 'junction');
-  for (const [path, change] of Object.entries(changes)) {
-    const file = join(cwd, path);
-    const old = existsSync(file) ? readFileSync(file, 'utf8') : undefined;
-    if (typeof change === 'function') assert.notEqual(old, undefined, `${path} has to exist`);
-    const content = typeof change === 'function' ? change(old) : change;
-    assert.notEqual(content, old, `${path} has to change`);
-    mkdirSync(dirname(file), { recursive: true });
-    writeFileSync(file, content);
-  }
-  git(cwd, 'add', '-A', '--', ...Object.keys(changes).filter((path) => !path.includes('/node_modules/')));
-  const tree = git(cwd, 'write-tree');
+  const treeWith = (files) => {
+    for (const [path, change] of Object.entries(files)) {
+      const file = join(cwd, path);
+      const old = existsSync(file) ? readFileSync(file, 'utf8') : undefined;
+      if (typeof change === 'function') assert.notEqual(old, undefined, `${path} has to exist`);
+      const content = typeof change === 'function' ? change(old) : change;
+      assert.notEqual(content, old, `${path} has to change`);
+      mkdirSync(dirname(file), { recursive: true });
+      writeFileSync(file, content);
+    }
+    git(cwd, 'add', '-A', '--', ...Object.keys(files).filter((path) => !path.includes('/node_modules/')));
+    return git(cwd, 'write-tree');
+  };
+  const base = before ? git(cwd, 'commit-tree', treeWith(before), '-p', start, '-m', 'before') : start;
+  const tree = treeWith(changes);
   const head = git(cwd, 'commit-tree', tree, '-p', base, '-m', 'change');
   const sha = event === 'push' ? head : git(cwd, 'commit-tree', tree, '-p', base, '-p', head, '-m', 'merge');
   git(cwd, 'checkout', '-q', '--detach', sha);
@@ -112,9 +117,9 @@ const site = ['site'];
 const mechanaria = ['mechanaria'];
 const studio = ['workspace', 'browser_api', 'browser', 'release_studio_preview'];
 const rust = ['workspace', 'browser_api', 'browser', 'release'];
-const everything = ['site', 'mechanaria', ...rust, 'deploy_checks'];
+const everything = ['site', 'mechanaria', ...rust, 'deploy_checks', 'other_projects'];
 const studioSource = 'apps/emotiona/studio/src/main.tsx';
-const consumerSource = 'libs/emotiona/consumer/src/index.ts';
+const consumerSource = 'libs/shared/emotiona-consumer/src/index.ts';
 
 // runs lists the jobs, and checks the projects of a job. Every case here runs in parallel.
 const cases = {
@@ -129,7 +134,27 @@ const cases = {
     changes: { 'pnpm-lock.yaml': updatePackage('react') }, runs: studio, checks: { workspace: 'emotiona-studio' }, rust: false,
   },
   'the consumer SDK': {
-    changes: { [consumerSource]: edit }, runs: studio, checks: { workspace: 'emotiona-consumer,emotiona-studio' }, rust: false,
+    changes: { [consumerSource]: edit }, runs: [...studio, 'other_projects'],
+    checks: { workspace: 'emotiona-studio', other_projects: 'emotiona-consumer' }, rust: false,
+  },
+  // A project of a second product that uses it, as Mechanaria's server will.
+  'the consumer SDK, once Mechanaria uses it': {
+    before: {
+      'libs/mechanaria/modules/round-picker/backend/project.json': JSON.stringify({
+        name: 'mechanaria-round-picker-backend', tags: ['product:mechanaria', 'type:module', 'side:backend'],
+      }),
+      'libs/mechanaria/modules/round-picker/backend/src/index.ts': 'export { verifyArchive } from "@emotiona/consumer";\n',
+    },
+    changes: { [consumerSource]: edit }, reshapes: true, runs: [...studio, 'mechanaria', 'other_projects'],
+    checks: { workspace: 'emotiona-studio', mechanaria: 'mechanaria-round-picker-backend', other_projects: 'emotiona-consumer' }, rust: false,
+  },
+  'an archive that the consumer SDK tests read': {
+    changes: { 'libs/emotiona/export/tests/fixtures/new.json': '{}\n' }, runs: [...rust, 'other_projects'],
+    checks: { other_projects: 'emotiona-consumer' }, rust: true,
+  },
+  'the shared lint rule': {
+    changes: { 'libs/shared/lint/src/product-boundaries.ts': edit }, runs: ['site', ...studio, 'other_projects'],
+    checks: { site: 'site', workspace: 'emotiona-studio', other_projects: 'emotiona-consumer,shared-lint' }, rust: false,
   },
   'a crate': {
     changes: { 'libs/emotiona/core/src/lib.rs': edit },
@@ -176,7 +201,7 @@ const cases = {
     changes: { 'apps/site/src/index.ts': edit, [studioSource]: edit, 'deploy/ci/deploy.sh': edit }, runs: ['site', ...studio, 'deploy_checks'],
   },
   'Studio and release scripts': { changes: { [studioSource]: edit, 'scripts/release/build.sh': edit }, runs: rust, rust: false },
-  'a package every product uses': { changes: { 'pnpm-lock.yaml': updatePackage('typescript') }, runs: ['site', 'mechanaria', ...studio] },
+  'a package every product uses': { changes: { 'pnpm-lock.yaml': updatePackage('typescript') }, runs: ['site', 'mechanaria', ...studio, 'other_projects'] },
 
   // A tag without a job of its own never leaves a project unchecked.
   'projects without a job of their own': {
@@ -196,7 +221,7 @@ const cases = {
   // Nx cannot read the projects, so the jobs select theirs by tag.
   'a broken project': {
     changes: { 'apps/site/project.json': '{' },
-    reshapes: true, runs: [...everything, 'other_projects'],
+    reshapes: true, runs: everything,
     checks: {
       workspace: 'tag:product:emotiona', site: 'tag:product:site', mechanaria: 'tag:product:mechanaria',
       other_projects: '*,!tag:product:emotiona,!tag:product:site,!tag:product:mechanaria',

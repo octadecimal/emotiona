@@ -101,10 +101,9 @@ test('a project uses only its own product and shared libraries', () => {
   });
   const project = (...list) => ({ data: { tags: list } });
   const uses = (name, target) => ({ [name]: [...(graph.dependencies[name] ?? []), { source: name, target }] });
-  const shared = { shared: project('product:shared') };
-  assert.deepEqual(change(shared, uses('site', 'shared')), []);
+  assert.deepEqual(change({}, uses('site', 'emotiona-consumer')), []);
   assert.deepEqual(change({}, uses('site', 'emotiona-core')), ['site must not use emotiona-core']);
   assert.deepEqual(change({}, uses('emotiona-studio', 'site')), ['emotiona-studio must not use site']);
-  assert.deepEqual(change(shared, uses('shared', 'emotiona-core')), ['shared must not use emotiona-core']);
+  assert.deepEqual(change({}, uses('emotiona-consumer', 'emotiona-export')), ['emotiona-consumer must not use emotiona-export']);
   assert.deepEqual(change({ untagged: project(), both: project('product:site', 'product:emotiona') }), ['untagged needs one product tag', 'both needs one product tag']);
 });
