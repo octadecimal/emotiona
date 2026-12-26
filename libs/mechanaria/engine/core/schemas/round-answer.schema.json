@@ -1,0 +1,354 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$ref": "#/$defs/RoundAnswer",
+  "$defs": {
+    "RoundAnswer": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "outcome": { "type": "string", "const": "settled" },
+            "requestId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{8,64}$"
+            },
+            "bet": { "type": "string", "pattern": "^[1-9][0-9]*$" },
+            "balance": {
+              "type": "string",
+              "pattern": "^(0|[1-9][0-9]*)$",
+              "description": "The balance after the round."
+            },
+            "round": { "$ref": "#/$defs/RecordedRound" }
+          },
+          "required": ["outcome", "requestId", "bet", "balance", "round"],
+          "additionalProperties": false,
+          "description": "The bet was taken and the win, which may be zero, paid."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "outcome": { "type": "string", "const": "pending" },
+            "requestId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{8,64}$"
+            },
+            "bet": { "type": "string", "pattern": "^[1-9][0-9]*$" }
+          },
+          "required": ["outcome", "requestId", "bet"],
+          "additionalProperties": false,
+          "description": "The round is not closed yet. The client asks again."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "outcome": { "type": "string", "const": "refused" },
+            "requestId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{8,64}$"
+            },
+            "bet": { "type": "string", "pattern": "^[1-9][0-9]*$" },
+            "balance": {
+              "type": "string",
+              "pattern": "^(0|[1-9][0-9]*)$",
+              "description": "The balance after the round."
+            }
+          },
+          "required": ["outcome", "requestId", "bet", "balance"],
+          "additionalProperties": false,
+          "description": "The wallet refused the debit. Nothing was picked."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "outcome": { "type": "string", "const": "voided" },
+            "requestId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{8,64}$"
+            },
+            "bet": { "type": "string", "pattern": "^[1-9][0-9]*$" },
+            "balance": {
+              "type": "string",
+              "pattern": "^(0|[1-9][0-9]*)$",
+              "description": "The balance after the round."
+            }
+          },
+          "required": ["outcome", "requestId", "bet", "balance"],
+          "additionalProperties": false,
+          "description": "The pick failed, and the debit was rolled back."
+        }
+      ],
+      "title": "Round answer"
+    },
+    "RecordedRound": {
+      "type": "object",
+      "properties": {
+        "version": { "type": "number", "const": 1 },
+        "streamVersion": { "type": "number", "const": 1 },
+        "evaluatorVersion": { "type": "number", "const": 4 },
+        "snapshotId": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "seed": {
+          "minItems": 32,
+          "maxItems": 32,
+          "type": "array",
+          "items": { "type": "integer", "minimum": 0, "maximum": 255 }
+        },
+        "wager": { "type": "string", "pattern": "^[1-9][0-9]*$" },
+        "rules": {
+          "type": "object",
+          "properties": {
+            "cap": {
+              "anyOf": [
+                { "type": "string", "pattern": "^(0|[1-9][0-9]*)$" },
+                { "type": "null" }
+              ]
+            },
+            "stepLimit": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            }
+          },
+          "required": ["cap", "stepLimit"],
+          "additionalProperties": false
+        },
+        "total": { "type": "string", "pattern": "^(0|[1-9][0-9]*)$" },
+        "events": {
+          "minItems": 2,
+          "type": "array",
+          "items": { "$ref": "#/$defs/RecordedEvent" }
+        }
+      },
+      "required": [
+        "version",
+        "streamVersion",
+        "evaluatorVersion",
+        "snapshotId",
+        "seed",
+        "wager",
+        "rules",
+        "total",
+        "events"
+      ],
+      "additionalProperties": false,
+      "title": "Recorded round"
+    },
+    "RecordedEvent": {
+      "type": "object",
+      "properties": {
+        "sequence": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "modePath": {
+          "minItems": 1,
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "delta": { "type": "string", "pattern": "^(0|[1-9][0-9]*)$" },
+        "runningTotal": { "type": "string", "pattern": "^(0|[1-9][0-9]*)$" },
+        "payload": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "kind": { "type": "string", "const": "round-started" }
+              },
+              "required": ["kind"],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": { "type": "string", "const": "spin-started" }
+              },
+              "required": ["kind"],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": { "type": "string", "const": "drawn" },
+                "id": { "type": "string", "minLength": 1 },
+                "bound": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "value": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "rejected": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": ["kind", "id", "bound", "value", "rejected"],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": { "type": "string", "const": "grid-revealed" },
+                "stops": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "columns": {
+                  "type": "array",
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "anyOf": [
+                        { "type": "string", "minLength": 1 },
+                        { "type": "null" }
+                      ]
+                    }
+                  },
+                  "description": "The symbols of each reel, from the top."
+                }
+              },
+              "required": ["kind", "stops", "columns"],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": { "type": "string", "const": "win-rules-evaluated" },
+                "candidates": {
+                  "type": "array",
+                  "items": { "$ref": "#/$defs/Candidate" }
+                }
+              },
+              "required": ["kind", "candidates"],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": { "type": "string", "const": "award-applied" },
+                "id": { "type": "string", "minLength": 1 },
+                "requested": {
+                  "type": "string",
+                  "pattern": "^(0|[1-9][0-9]*)$"
+                }
+              },
+              "required": ["kind", "id", "requested"],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": { "type": "string", "const": "round-completed" },
+                "reason": { "type": "string", "enum": ["finished", "hard-cap"] }
+              },
+              "required": ["kind", "reason"],
+              "additionalProperties": false
+            }
+          ]
+        }
+      },
+      "required": ["sequence", "modePath", "delta", "runningTotal", "payload"],
+      "additionalProperties": false
+    },
+    "Candidate": {
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "ruleId": { "type": "string", "minLength": 1 },
+        "lineId": {
+          "anyOf": [{ "type": "string", "minLength": 1 }, { "type": "null" }]
+        },
+        "symbolId": { "type": "string", "minLength": 1 },
+        "positions": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "prefixItems": [
+              { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+              { "type": "integer", "minimum": 0, "maximum": 9007199254740991 }
+            ],
+            "items": false,
+            "minItems": 2,
+            "maxItems": 2,
+            "description": "The reel, then the row."
+          }
+        },
+        "base": { "type": "string", "pattern": "^(0|[1-9][0-9]*)$" },
+        "bonuses": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "position": {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  }
+                ],
+                "items": false,
+                "minItems": 2,
+                "maxItems": 2,
+                "description": "The reel, then the row."
+              },
+              "factor": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": ["position", "factor"],
+            "additionalProperties": false
+          }
+        },
+        "multiplier": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]*)$",
+          "description": "A plain factor, not an amount."
+        },
+        "amount": { "type": "string", "pattern": "^(0|[1-9][0-9]*)$" },
+        "disposition": {
+          "type": "string",
+          "enum": [
+            "accepted",
+            "duplicate",
+            "stable-tie",
+            "lower-award",
+            "exclusive",
+            "overlap",
+            "other-rule"
+          ],
+          "description": "Only an `accepted` candidate is a win."
+        }
+      },
+      "required": [
+        "id",
+        "ruleId",
+        "lineId",
+        "symbolId",
+        "positions",
+        "base",
+        "bonuses",
+        "multiplier",
+        "amount",
+        "disposition"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

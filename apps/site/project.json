@@ -1,0 +1,66 @@
+{
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "name": "site",
+  "tags": ["product:site"],
+  "namedInputs": {
+    "siteWorkspace": [
+      "{workspaceRoot}/package.json",
+      "{workspaceRoot}/pnpm-lock.yaml",
+      "{workspaceRoot}/pnpm-workspace.yaml",
+      "{workspaceRoot}/tsconfig.base.json",
+      "{workspaceRoot}/.nvmrc",
+      { "runtime": "node -v" }
+    ],
+    "siteSources": [
+      "{projectRoot}/**/*",
+      "!{projectRoot}/.browser-state/**/*",
+      "!{projectRoot}/.cloudflare/**/*",
+      "!{projectRoot}/.preview/**/*",
+      "!{projectRoot}/test-results/**/*"
+    ],
+    "siteCheck": ["siteWorkspace", "siteSources"]
+  },
+  "targets": {
+    "lint": {
+      "command": "eslint .",
+      "cache": true,
+      "inputs": ["siteCheck"],
+      "outputs": [],
+      "options": { "cwd": "apps/site" }
+    },
+    "typecheck": {
+      "command": "cf workers types --quiet && tsc -p tsconfig.json && tsc -p tsconfig.node.json",
+      "cache": true,
+      "inputs": ["siteCheck"],
+      "outputs": [],
+      "options": { "cwd": "apps/site" }
+    },
+    "test": {
+      "command": "vitest run",
+      "cache": true,
+      "inputs": ["siteCheck"],
+      "outputs": [],
+      "options": { "cwd": "apps/site" }
+    },
+    "build": {
+      "command": "cf build",
+      "cache": false,
+      "options": { "cwd": "apps/site" }
+    },
+    "dev": {
+      "command": "node scripts/migrate-local.ts && cf dev",
+      "cache": false,
+      "options": { "cwd": "apps/site" }
+    },
+    "e2e": {
+      "command": "playwright test",
+      "cache": false,
+      "options": { "cwd": "apps/site" }
+    },
+    "compare": {
+      "command": "node scripts/compare-mockup.ts",
+      "cache": false,
+      "options": { "cwd": "apps/site" }
+    }
+  }
+}

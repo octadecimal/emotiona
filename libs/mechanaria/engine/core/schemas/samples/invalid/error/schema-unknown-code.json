@@ -1,0 +1,11 @@
+{
+  "fails": {
+    "rule": "schema",
+    "at": "error"
+  },
+  "why": "A refused debit is a round answer, not an error.",
+  "document": {
+    "error": "refused",
+    "message": "No."
+  }
+}
