@@ -54,73 +54,47 @@ export function RoundView({ studio }: { readonly studio: Studio }) {
   );
 }
 
-/** A step that was asked for, and the preview has not answered. */
-interface Asked {
-  readonly to: number;
-  /** The step the preview was at when it was asked. Missing until the next frame. */
-  readonly from?: number;
-}
-
 /**
- * Where the scrubber is: the step that was asked for until the preview answers, then the
- * preview's. A drag asks only once a frame, for the newest step, so no jumps queue up.
+ * Where the scrubber is: the preview's step, or the step a drag asked for until the next
+ * frame. A drag asks only for the newest one, so no jumps queue up.
  */
-function useScrubber(
-  studio: Studio,
-  round: string,
-  step: number,
-  stops: readonly number[],
-) {
+function useScrubber(studio: Studio, round: string, step: number) {
   const { preview } = studio;
-  const [asked, setAsked] = useState<Asked>();
-  const wanted = useRef(0);
+  const [dragged, setDragged] = useState<number>();
+  const wanted = useRef({ to: 0, playing: false });
   const frame = useRef<number>(undefined);
-  // A claim is passed in one go, so this is where the preview lands.
-  const landing = (to: number) => stops.find((stop) => stop >= to) ?? to;
-  const answered =
-    asked?.from !== undefined &&
-    (step !== asked.from || step === landing(asked.to));
-  if (answered) setAsked(undefined);
-  const cancel = () => {
+  const forget = () => {
     if (frame.current !== undefined) cancelAnimationFrame(frame.current);
     frame.current = undefined;
+    setDragged(undefined);
   };
   useEffect(
     () => () => {
       if (frame.current !== undefined) cancelAnimationFrame(frame.current);
       frame.current = undefined;
-      setAsked(undefined);
+      setDragged(undefined);
     },
     [round],
   );
-  const send = (to: number) => {
-    // The preview may have moved on to another round since this was asked for.
-    if (preview.read().round !== round) {
-      setAsked(undefined);
-      return;
-    }
-    setAsked({ to, from: preview.read().step });
-    preview.jumpTo(to);
-  };
   return {
-    position: asked && !answered ? asked.to : step,
-    waiting: asked !== undefined && !answered,
+    position: dragged ?? step,
     drag: (to: number) => {
-      wanted.current = to;
-      setAsked({ to });
+      wanted.current = { to, playing: preview.read().playing };
+      setDragged(to);
       frame.current ??= requestAnimationFrame(() => {
         frame.current = undefined;
-        send(wanted.current);
+        setDragged(undefined);
+        const now = preview.read();
+        // Not for another round, and not to stop one that started to play since.
+        const started = now.playing && !wanted.current.playing;
+        if (now.round === round && !started) preview.jumpTo(wanted.current.to);
       });
     },
     jump: (to: number) => {
-      cancel();
-      send(to);
+      forget();
+      preview.jumpTo(to);
     },
-    forget: () => {
-      cancel();
-      setAsked(undefined);
-    },
+    forget,
   };
 }
 
@@ -145,8 +119,10 @@ function stepForKey(
     End: stops.at(-1) ?? at,
   };
   if (!isKeyOf(to, event.key)) return;
+  // Also at an end, where there is nowhere to go, the page does not scroll.
   event.preventDefault();
-  return to[event.key];
+  // A jump to where it is would stop a round that plays.
+  return to[event.key] === at ? undefined : to[event.key];
 }
 
 function Timeline({
@@ -168,12 +144,7 @@ function Timeline({
     () => readRound(round, reading.graph),
     [round, reading.graph],
   );
-  const { position, waiting, drag, jump, forget } = useScrubber(
-    studio,
-    round.id,
-    step,
-    read.stops,
-  );
+  const { position, drag, jump, forget } = useScrubber(studio, round.id, step);
   const marks = useRef<HTMLDivElement>(null);
   // What the status speaks of: a step that a button asked for, or a round that played.
   const [heard, setHeard] = useState<"button" | "played">();
@@ -246,7 +217,7 @@ function Timeline({
         <StepInfo studio={studio} read={read} step={step} />
       </div>
       <div className="ui-sr-only" role="status">
-        {heard === "button" && !waiting && valueText(step, read)}
+        {heard === "button" && valueText(step, read)}
         {heard === "played" && !playing && ended && overText}
       </div>
       <div className="round-timeline">

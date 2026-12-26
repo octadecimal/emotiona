@@ -104,8 +104,8 @@ describe("the round view", () => {
   it("follows the preview, not what was asked for", async () => {
     const standIn = await open();
     await userEvent.click(button(/^Step 2,/));
-    // Asked, and not answered yet.
-    expect(scrubber().value).toBe("2");
+    // A step that the preview ignores leaves the scrubber where the preview is.
+    expect(scrubber().value).toBe("0");
     expect(button("Step 0, start").getAttribute("aria-current")).toBe("step");
     at(standIn, 3);
     expect(scrubber().value).toBe("3");
@@ -194,10 +194,7 @@ describe("the round view", () => {
     expect(scrubber().value).toBe("4");
     await frame();
     expect(jumps(standIn)).toEqual([4]);
-    // The preview has not answered yet, so the asked step stays.
-    expect(scrubber().value).toBe("4");
-    at(standIn, 4);
-    at(standIn, 0);
+    // The preview ignored it, so the scrubber is where the preview is.
     expect(scrubber().value).toBe("0");
   });
 
@@ -208,6 +205,38 @@ describe("the round view", () => {
     await frame();
     expect(scrubber().value).toBe("3");
   });
+
+  it("does not let a pending drag stop a round that starts to play", async () => {
+    const standIn = await open();
+    fireEvent.change(scrubber(), { target: { value: "4" } });
+    act(() => standIn.preview.set({ playing: true }));
+    await frame();
+    expect(jumps(standIn)).toEqual([]);
+    expect(scrubber().value).toBe("0");
+    // A drag while it plays is meant, and moves it.
+    fireEvent.change(scrubber(), { target: { value: "4" } });
+    await frame();
+    expect(jumps(standIn)).toEqual([4]);
+  });
+
+  it.each([
+    [0, ["ArrowLeft", "ArrowDown", "PageDown", "Home"]],
+    [4, ["ArrowRight", "ArrowUp", "PageUp", "End"]],
+  ])(
+    "does nothing at step %i for the keys that lead further",
+    async (end, keys) => {
+      const standIn = await open();
+      at(standIn, end);
+      act(() => standIn.preview.set({ playing: true }));
+      const mark = button(new RegExp(`^Step ${end},`));
+      for (const key of keys) {
+        // Not passed on, so that the page does not scroll.
+        expect(fireEvent.keyDown(scrubber(), { key }), key).toBe(false);
+        expect(fireEvent.keyDown(mark, { key }), key).toBe(false);
+      }
+      expect(jumps(standIn)).toEqual([]);
+    },
+  );
 
   it("gives up a drag that another move overtakes", async () => {
     const standIn = await open();
@@ -234,7 +263,6 @@ describe("the round view", () => {
     const standIn = await open();
     const status = () => screen.getByRole("status").textContent;
     await userEvent.click(button("Next event"));
-    expect(status()).toBe("");
     at(standIn, 3);
     expect(status()).toBe("Step 3 of 4, Base game, award applied");
     fireEvent.keyDown(scrubber(), { key: "End" });
