@@ -9,8 +9,11 @@
   },
   "prettier": "mechanaria-tools/prettier.json",
   "dependencies": {
+    "mechanaria-button-frontend": "workspace:*",
     "mechanaria-engine-core": "workspace:*",
     "mechanaria-engine-frontend": "workspace:*",
+    "mechanaria-hud-frontend": "workspace:*",
+    "mechanaria-label-frontend": "workspace:*",
     "mechanaria-pocket-lines": "workspace:*"
   },
   "devDependencies": {

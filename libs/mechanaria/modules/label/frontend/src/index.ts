@@ -1,0 +1,47 @@
+import {
+  createRunning,
+  defineModule,
+  type Json,
+} from "mechanaria-engine-core/contract";
+import { formatMoney } from "mechanaria-engine-core/money";
+import { stage } from "mechanaria-engine-core/systems/frontend/stage";
+import descriptor from "./descriptor.json" with { type: "json" };
+
+// The height of the letters, in scene pixels. The stage makes long text smaller.
+const wordLook = { size: 24, color: "#a9c6c0" };
+const valueLook = { size: 34, color: "#ffffff" };
+
+export const label = defineModule(descriptor, (context, descriptor) => {
+  const { model, references, settings } = context;
+  const { element } = context.system(stage);
+  const field = settings["shows"] as string;
+  const format = settings["format"];
+
+  const word = element(references["word"])?.attachText(wordLook);
+  const value =
+    format === "none"
+      ? undefined
+      : element(references["value"])?.attachText(valueLook);
+
+  const written = (shown: Json, language: string): string => {
+    if (format === "number") {
+      return new Intl.NumberFormat(language).format(shown as number);
+    }
+    if (format === "money") {
+      const currency = model.read("session.currency") as string;
+      return formatMoney(shown as string, { currency, language });
+    }
+    return String(shown);
+  };
+  const draw = () => {
+    const language = model.read("session.language") as string;
+    // Before the session starts, nobody knows how to say it.
+    const isKnown = language !== "";
+    word?.write(isKnown ? context.word(settings["word"] as string) : "");
+    value?.write(isKnown ? written(model.read(field), language) : "");
+  };
+  draw();
+  model.subscribe(["session.language", "session.currency", field], draw);
+
+  return createRunning(descriptor, () => ({ triggers: {}, snap: draw }));
+});

@@ -115,7 +115,10 @@ export interface ModuleContext {
   /** A reference that is not set is missing. The module skips that part. */
   readonly references: Readonly<Record<string, ReferenceTarget | undefined>>;
   readonly model: ModelReader;
-  /** The word for a key in the player's language, or the key when there is none. */
+  /**
+   * The word for a key in the player's language, or the key when there is none. A word
+   * that is missing is reported for the module.
+   */
   word(key: string): string;
   system<System>(contract: SystemContract<System>): System;
 }

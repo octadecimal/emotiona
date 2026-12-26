@@ -250,8 +250,19 @@
         "do": [
           {
             "block": "call",
-            "target": "input",
-            "trigger": "disable"
+            "target": "stage",
+            "trigger": "fade",
+            "with": {
+              "element": {
+                "value": {
+                  "scene": "day",
+                  "element": "hud"
+                }
+              },
+              "to": {
+                "value": 0.5
+              }
+            }
           },
           {
             "block": "wait-for-event",
@@ -260,8 +271,19 @@
           },
           {
             "block": "call",
-            "target": "input",
-            "trigger": "enable"
+            "target": "stage",
+            "trigger": "fade",
+            "with": {
+              "element": {
+                "value": {
+                  "scene": "day",
+                  "element": "hud"
+                }
+              },
+              "to": {
+                "value": 1
+              }
+            }
           }
         ]
       }

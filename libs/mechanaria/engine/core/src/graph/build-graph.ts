@@ -55,11 +55,15 @@ export interface GraphParts {
   readonly engineFields: Fields;
   /** The tree of each scene that a reference names. The backend has none. */
   readonly scenes?: SceneTrees;
-  /** The player's language, once it is known. Until then a word is shown by its key. */
+  /**
+   * The player's language, once it is known. Until then a word is shown by its key. It is
+   * the model's `session.language` when nothing is given.
+   */
   readonly language?: () => string | undefined;
   /**
    * Hears of a failure that nobody else is told of: in what answers an event from
-   * outside the round, in a trigger that nothing waits for, or in a snap.
+   * outside the round, in a trigger that nothing waits for, or in a snap. Also hears of
+   * each word that the player's language lacks, once.
    */
   readonly report: (failure: unknown) => void;
 }
@@ -144,8 +148,21 @@ function runGraph(
       };
     },
   });
-  const word = (key: string) =>
-    own(own(game.text, language?.() ?? ""), key) ?? key;
+  const languageNow = () => {
+    if (language) return language() ?? "";
+    const field = "session.language";
+    return own(model.fields, field) ? String(model.reader.read(field)) : "";
+  };
+  const missing = new Set<string>();
+  const word = (key: string) => {
+    const spoken = languageNow();
+    const found = own(own(game.text, spoken), key);
+    if (found !== undefined || spoken === "") return found ?? key;
+    const message = `The text table has no word "${key}" in "${spoken}".`;
+    if (!missing.has(message)) report(new Error(message));
+    missing.add(message);
+    return key;
+  };
 
   /** Every orchestration, the outer groups first. */
   const owned: Owned[] = [];
