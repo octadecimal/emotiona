@@ -74,6 +74,21 @@ test('every file that Rust code includes from outside its crate is an input', ()
   assert.ok(outside > 0, 'found no included file');
 });
 
+// Cargo compiles only main.rs and the modules it declares, so the tests in a file that it
+// does not declare would never run, without an error.
+test('every file in a tests/suite folder is a module of its program', () => {
+  let modules = 0;
+  for (const { folder } of crates) {
+    const suite = `${folder}/tests/suite/`;
+    for (const file of files.filter((path) => path.startsWith(suite) && path.endsWith('.rs') && path !== `${suite}main.rs`)) {
+      modules += 1;
+      const name = file.slice(suite.length, -'.rs'.length);
+      assert.ok(read(`${suite}main.rs`).split(/\r?\n/).includes(`mod ${name};`), `${suite}main.rs does not declare "mod ${name};"`);
+    }
+  }
+  assert.ok(modules > 0, 'found no module');
+});
+
 // Every project has one product, and uses only that product and shared libraries. A folder
 // named after a product with a job of its own holds only that product's projects.
 // Otherwise a wrong tag would send a project past the checks that its product adds.
