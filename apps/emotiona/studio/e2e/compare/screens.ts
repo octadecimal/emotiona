@@ -953,7 +953,7 @@ const mainScreens: Screen[] = [
       await stage("Targets")(page);
       await page.locator('[data-tour="targets-feature-tab"]').click();
     },
-    shows: (page) => page.getByRole("region", { name: "Round check" }),
+    shows: (page) => page.locator('[data-tour="targets-features-card"]'),
   },
   {
     name: "targets-shape",
@@ -992,16 +992,17 @@ const mainScreens: Screen[] = [
       await stage("Generate")(page);
       await startSearch(page);
     },
-    shows: (page) => page.getByText("Search complete", { exact: true }).first(),
+    shows: (page) => button(page, "Analyze result").first(),
   },
   {
     name: "generate-running",
     as: "member",
     path: "/",
-    prepare: (page) =>
-      page.route("**/api/generation/jobs/*/progress*", () => {
+    prepare: async (page) => {
+      await page.route("**/api/generation/jobs/*/progress*", () => {
         // Leave the poll pending while capturing the accepted search.
-      }),
+      });
+    },
     open: async (page) => {
       await stage("Generate")(page);
       await startSearch(page);
@@ -1087,7 +1088,7 @@ const mainScreens: Screen[] = [
     [
       ["edit", "make 5 cherries pay 10x", /Changed 5 × Cherry/u],
       ["choice", "make cherries pay more", /awards, and by how much/u],
-      ["answer", "why is my hit rate so low?", /win most often/u],
+      ["answer", "why is my hit rate so low?", /Read answer/u],
       ["handoff", "generate 10,000 rounds", /10,000 rounds/u],
       ["refused", "add sticky wilds", /Studio has no sticky wilds/u],
       ["failure", "reply with nonsense", /Nothing changed/u],
@@ -1101,8 +1102,7 @@ const mainScreens: Screen[] = [
       await openChat(page);
       await sendChat(page, message);
     },
-    shows: (page) =>
-      page.locator(".studio-chat-reply").getByText(ready).first(),
+    shows: (page) => page.getByRole("log").getByText(ready).first(),
   })),
 ];
 
