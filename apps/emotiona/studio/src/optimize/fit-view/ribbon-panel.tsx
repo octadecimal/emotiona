@@ -1,3 +1,5 @@
+import { Panel } from "@slotbench/ui/panel";
+import { Button, IconButton } from "@slotbench/ui/button";
 import { useMemo } from "react";
 import type { ReactNode } from "react";
 import { StrokeIcon } from "../../stage-kit/icons";
@@ -122,8 +124,8 @@ export function RibbonPanel({
   const shown = trace.filter((point) => isLattice || point.index <= playCursor);
   const last = shown.at(-1);
   return (
-    <section
-      className="opt-panel-card ui-panel"
+    <Panel
+      className="opt-panel-card"
       aria-label={isLattice ? "Lattice convergence" : "Fitness convergence"}
       data-tour="optimize-ribbon"
     >
@@ -263,15 +265,16 @@ export function RibbonPanel({
             {!openEnded && " / " + end}
           </span>
           <div className="opt-playback-util">
-            <button
+            <Button
               type="button"
-              className="button button-secondary opt-speed-btn"
+              variant="secondary"
+              className="opt-speed-btn"
               aria-label={"Playback speed " + speedLabel}
               title="Playback speed"
               onClick={onCycleSpeed}
             >
               {speedLabel}
-            </button>
+            </Button>
             <PlaybackButton
               label={chimes ? "Chimes on" : "Chimes off"}
               title="Milestone chimes"
@@ -290,7 +293,7 @@ export function RibbonPanel({
           </div>
         </div>
       )}
-    </section>
+    </Panel>
   );
 }
 
@@ -312,19 +315,17 @@ function PlaybackButton({
   path: ReactNode;
 }) {
   return (
-    <button
+    <IconButton
       type="button"
-      className={
-        "button button-secondary button-icon" +
-        (className ? " " + className : "")
-      }
-      aria-label={label}
+      variant="secondary"
+      className={className}
+      label={label}
       aria-pressed={pressed}
       title={title}
       disabled={disabled}
       onClick={onClick}
     >
       <StrokeIcon>{path}</StrokeIcon>
-    </button>
+    </IconButton>
   );
 }

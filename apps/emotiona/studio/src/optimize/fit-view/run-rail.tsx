@@ -1,3 +1,4 @@
+import { Button } from "@slotbench/ui/button";
 import { fitGoals, fitPresets } from "../../fit/fit-ranking";
 import type { FitPreset } from "../../fit/fit-ranking";
 import { Segmented as SegmentedRadioGroup } from "@slotbench/ui/segmented";
@@ -517,15 +518,16 @@ export function RunRail({
         )}
       </details>
 
-      <button
+      <Button
         type="button"
-        className="button button-secondary opt-run-from-tuning"
+        variant="secondary"
+        className="opt-run-from-tuning"
         style={{ width: "100%" }}
         disabled={!canStart}
         onClick={startRun}
       >
         {isLattice ? "Run step search" : "Run optimization"}
-      </button>
+      </Button>
     </>
   );
 }

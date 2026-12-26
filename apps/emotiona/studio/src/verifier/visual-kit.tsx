@@ -1,3 +1,4 @@
+import { Status } from "@slotbench/ui/status";
 import {
   createContext,
   useContext,
@@ -146,7 +147,7 @@ export function KitAssetImage({ assetId }: { readonly assetId: string }) {
       className="verifier-asset-preview"
       fallback={
         <div role="alert" className="verifier-inline-alert">
-          <span className="ui-status" data-status="failed" aria-hidden="true" />
+          <Status status="failed" />
           <div>
             <strong>No picture</strong>
             <p>This browser could not display the image.</p>

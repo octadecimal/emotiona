@@ -1,3 +1,4 @@
+import { Button } from "@slotbench/ui/button";
 import { useState } from "react";
 import { SymbolGlyph } from "../../stage-kit/symbol-glyph";
 import { multiplier } from "../../model/live-mix-display";
@@ -529,15 +530,15 @@ export function CandidateDiffList({
           <p className="opt-fine">No parameter changes from baseline.</p>
         )}
         {rows.length > limit && (
-          <button
+          <Button
             type="button"
-            className="button button-secondary"
+            variant="secondary"
             onClick={() => setShowAll(!showAll)}
           >
             {showAll
               ? "Show fewer edits"
               : "Show all " + rows.length + " edits"}
-          </button>
+          </Button>
         )}
         <p className="ui-label">
           Showing {visible.size} of {rows.length}. Locked values and tied awards

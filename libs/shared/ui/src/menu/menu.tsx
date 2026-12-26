@@ -18,16 +18,18 @@ export function Menu(props: MenuProps) {
   return <Popover.Root {...props} />;
 }
 
+/** The menu surface classes, including for a popover rendered in place. */
+export function menuClassName(className?: string): string {
+  return ["ui-menu", className].filter(Boolean).join(" ");
+}
+
 export function MenuContent({
   className,
   ...props
 }: ComponentPropsWithRef<typeof Popover.Content>) {
   return (
     <Popover.Portal>
-      <Popover.Content
-        {...props}
-        className={["ui-menu", className].filter(Boolean).join(" ")}
-      />
+      <Popover.Content {...props} className={menuClassName(className)} />
     </Popover.Portal>
   );
 }

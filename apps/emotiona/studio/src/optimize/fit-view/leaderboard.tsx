@@ -1,3 +1,5 @@
+import { panelClassName } from "@slotbench/ui/panel";
+import { Chip } from "@slotbench/ui/chip";
 import type { ReactNode } from "react";
 import { emitTourEvent } from "../../stage-kit/signals";
 import { metricsToHitPct, metricsToRtpPct } from "../evolution-timeline";
@@ -133,7 +135,7 @@ export function Leaderboard({
   ] as const;
   return (
     <>
-      <div className="ui-panel opt-figures">
+      <div className={panelClassName({ className: "opt-figures" })}>
         {figures.map(([label, value, detail, target]) => (
           <div key={label}>
             <div className="ui-label">{label}</div>
@@ -153,7 +155,7 @@ export function Leaderboard({
         aria-label={isLattice ? "Ranked trials" : "Top champions"}
         data-tour="optimize-candidates"
       >
-        <div className="ui-panel opt-champ-table">
+        <div className={panelClassName({ className: "opt-champ-table" })}>
           <div className="opt-champ-row opt-champ-hdr ui-label">
             <span>Candidate</span>
             <span>Found</span>
@@ -182,7 +184,7 @@ export function Leaderboard({
                 }}
               >
                 <span className="opt-rank-id">
-                  <span className="ui-chip">{rankCode(i)}</span>
+                  <Chip>{rankCode(i)}</Chip>
                   <span>
                     {row.name}{" "}
                     <span className="ui-label opt-phone-detail">
@@ -211,7 +213,7 @@ export function Leaderboard({
           {baseline && (
             <div className="opt-champ-row">
               <span className="opt-rank-id">
-                <span className="ui-chip">0</span>
+                <Chip>0</Chip>
                 <span>
                   Baseline
                   <span className="ui-label opt-phone-detail">

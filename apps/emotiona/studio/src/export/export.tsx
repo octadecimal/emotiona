@@ -1,3 +1,6 @@
+import { fieldClassName } from "@slotbench/ui/field";
+import { Button, IconButton, buttonClassName } from "@slotbench/ui/button";
+import { panelClassName } from "@slotbench/ui/panel";
 import { InspectorTabs } from "../stage-kit/inspector-tabs";
 import { TabPanel as SegmentedPanel } from "@slotbench/ui/tabs";
 import { Skeleton } from "@slotbench/ui/skeleton";
@@ -98,7 +101,7 @@ function OfflineVerifierLink() {
       href="/verify"
       target="_blank"
       rel="noopener noreferrer"
-      className="studio-preview-outline"
+      className={buttonClassName({ variant: "secondary", wrap: true })}
     >
       Open Offline Verifier
     </a>
@@ -122,7 +125,7 @@ function RunSelector({
       disabled={disabled}
       className={
         readiness
-          ? "ui-field studio-export-readiness-picker"
+          ? fieldClassName("studio-export-readiness-picker")
           : "studio-export-select"
       }
       data-empty={!run || undefined}
@@ -254,13 +257,14 @@ function DraftExport({
           </div>
           <div className="studio-preview-actions">
             {openPlaytest && (
-              <button
+              <Button
                 type="button"
-                className="studio-preview-outline"
+                variant="secondary"
+                wrap
                 onClick={() => openPlaytest({ fromStage: "export" })}
               >
                 ▶ Playtest
-              </button>
+              </Button>
             )}
             <OfflineVerifierLink />
             <RunSelector selection={selection} run={run} />
@@ -317,13 +321,9 @@ function DraftExport({
               Select a retained Generation run to review its export evidence.
             </p>
             <div>
-              <button
-                type="button"
-                className="studio-preview-soft"
-                onClick={() => openStage("generate")}
-              >
+              <Button type="button" wrap onClick={() => openStage("generate")}>
                 Go to Generate
-              </button>
+              </Button>
             </div>
           </section>
           <StageInspector title="Export settings">
@@ -427,14 +427,15 @@ function ReviewRun({
         <strong>{formatRunLabel({ ...run, source: "Run" })}</strong>
         <div className="studio-preview-actions">
           {openPlaytest && (
-            <button
+            <Button
               type="button"
-              className="studio-preview-outline"
+              variant="secondary"
+              wrap
               data-tour="export-playtest-run"
               onClick={() => openPlaytest({ fromStage: "export" })}
             >
               ▶ Playtest run
-            </button>
+            </Button>
           )}
           <OfflineVerifierLink />
           <RunSelector selection={selection} run={run} />
@@ -448,16 +449,17 @@ function ReviewRun({
               <strong>Export blocked.</strong> {state.error}
             </p>
             <div>
-              <button
+              <Button
                 type="button"
-                className="studio-preview-outline"
+                variant="secondary"
+                wrap
                 onClick={() => {
                   setState(null);
                   setAttempt(attempt + 1);
                 }}
               >
                 Recheck run
-              </button>
+              </Button>
             </div>
           </>
         ) : (
@@ -732,10 +734,10 @@ function RunEvidence({
           phone ? (
             <>
               {reason}
-              <button
+              <IconButton
                 type="button"
-                className="button button-secondary button-icon"
-                aria-label="Package settings"
+                variant="secondary"
+                label="Package settings"
                 disabled={disabled}
                 onClick={() => {
                   setInspectorTab("Package");
@@ -745,7 +747,7 @@ function RunEvidence({
                 <StrokeIcon>
                   <path d="M4 7h16M4 12h16M4 17h10" />
                 </StrokeIcon>
-              </button>
+              </IconButton>
             </>
           ) : (
             <>
@@ -842,14 +844,14 @@ function RunEvidence({
             Math <code>{math}</code>
           </span>
           {!shellSections && showDownload && (
-            <button
+            <Button
               type="button"
-              className="button button-primary"
+              variant="primary"
               disabled={actionIntent === "busy"}
               onClick={runPrimary}
             >
               {actionLabel}
-            </button>
+            </Button>
           )}
         </div>
       )}
@@ -885,14 +887,14 @@ function RunEvidence({
                 Math <code>{math}</code>
               </span>
               {!shellSections && (
-                <button
+                <Button
                   type="button"
-                  className="button button-primary"
+                  variant="primary"
                   disabled={actionIntent === "busy"}
                   onClick={runPrimary}
                 >
                   {actionLabel}
-                </button>
+                </Button>
               )}
             </div>
           )}
@@ -912,7 +914,10 @@ function RunEvidence({
         </div>
       )}
       {!readiness && mismatch && comparison.match !== "checking" && (
-        <div className="ui-panel studio-export-mismatch" role="status">
+        <div
+          className={panelClassName({ className: "studio-export-mismatch" })}
+          role="status"
+        >
           <MismatchFact
             mismatch={mismatch}
             onGenerate={
@@ -1157,7 +1162,7 @@ function ReadinessPackage({
                     disabled={review.blocked[id] !== null}
                     onChange={() => onKindChange(id)}
                   />
-                  <span className="button">{label}</span>
+                  <span className={buttonClassName()}>{label}</span>
                 </label>
               ))}
             </div>
@@ -1247,17 +1252,17 @@ function ReadinessPackage({
       )}
       <div className="studio-export-readiness-links">
         {onPlaytest && (
-          <button
+          <Button
             type="button"
-            className="button button-secondary"
+            variant="secondary"
             data-tour="export-playtest-run"
             onClick={onPlaytest}
           >
             <PlaytestIcon /> Playtest run
-          </button>
+          </Button>
         )}
         <a
-          className="button"
+          className={buttonClassName()}
           href="/verify"
           aria-label="Open Offline Verifier"
           target="_blank"

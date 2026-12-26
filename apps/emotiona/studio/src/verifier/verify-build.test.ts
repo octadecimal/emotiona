@@ -14,7 +14,8 @@ const REPO_ROOT = resolve(import.meta.dirname, "../../../../..").replaceAll(
 
 // The whole first load of Studio, uncompressed so the numbers don't depend on a
 // compressor. Raise them deliberately, in the pull request that needs it.
-const STUDIO_JS_BUDGET = 1_328_500;
+// Shared controls in the signed-in header moved into the first-load closure.
+const STUDIO_JS_BUDGET = 1_329_100;
 const STUDIO_CSS_BUDGET = 268_000;
 
 // Stages, the tour player and the account pages load on demand. The account
@@ -150,6 +151,11 @@ describe("connect.html production build isolation", () => {
       "styles.css",
     ]);
     expect(chunks.flatMap(({ dynamicImports }) => dynamicImports)).toEqual([]);
+    expect(
+      chunks
+        .flatMap(({ moduleIds }) => moduleIds)
+        .filter((id) => id.includes("@radix-ui")),
+    ).toEqual([]);
   });
 });
 

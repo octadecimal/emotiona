@@ -10,7 +10,13 @@ import {
   MenuItem,
   MenuKey,
   MenuTrigger,
+  menuClassName,
 } from "./index.ts";
+
+it("keeps the shared menu class and appends a caller class", () => {
+  expect(menuClassName()).toBe("ui-menu");
+  expect(menuClassName("inline-menu")).toBe("ui-menu inline-menu");
+});
 
 it("opens from its trigger and returns focus on Escape or item activation", async () => {
   const user = userEvent.setup();

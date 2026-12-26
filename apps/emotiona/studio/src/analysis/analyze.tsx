@@ -1,3 +1,7 @@
+import { SelectField } from "@slotbench/ui/field";
+import { Chip } from "@slotbench/ui/chip";
+import { Button } from "@slotbench/ui/button";
+import { panelClassName } from "@slotbench/ui/panel";
 import {
   useCallback,
   useEffect,
@@ -85,9 +89,8 @@ function RunPicker({ disabled = false }: { disabled?: boolean }) {
   return (
     <div className="analyze-run-field">
       <label htmlFor={label}>Run</label>
-      <select
+      <SelectField
         id={label}
-        className="ui-field"
         value={current?.id ?? ""}
         disabled={
           disabled || selection.settled === false || pending || !options.length
@@ -104,7 +107,7 @@ function RunPicker({ disabled = false }: { disabled?: boolean }) {
             {labels.get(id) ?? id.slice(0, 8)}
           </option>
         ))}
-      </select>
+      </SelectField>
       {issue && <span role="alert">{issue}</span>}
     </div>
   );
@@ -120,12 +123,12 @@ function MatchChip({
   phone?: boolean;
 }) {
   return matches ? (
-    <span className="ui-chip ui-chip-good" role="status" title={message}>
+    <Chip variant="good" role="status" title={message}>
       <StrokeIcon>
         <path d="m5 12 4.5 4.5L19 7.5" />
       </StrokeIcon>
       {phone ? "Matches plan" : "Matches current plan"}
-    </span>
+    </Chip>
   ) : null;
 }
 
@@ -218,13 +221,14 @@ function SelectedAnalysis({
     (state && "issue" in state ? (
       <div className="studio-preview-card">
         <p role="alert">{state.issue}</p>
-        <button
+        <Button
           type="button"
-          className="studio-preview-outline"
+          variant="secondary"
+          wrap
           onClick={() => setAttempt((value) => value + 1)}
         >
           Retry analysis
-        </button>
+        </Button>
       </div>
     ) : (
       <p role="status">Loading generation evidence…</p>
@@ -292,20 +296,18 @@ function SelectedAnalysis({
         <div className="analyze-run-field">{picker}</div>
       )}
       {view === "Parameter Sweep" && !run && selection?.settled !== false && (
-        <div className="ui-panel sweep-locked-description">
+        <div
+          className={panelClassName({ className: "sweep-locked-description" })}
+        >
           <p role="status">
             <strong>Generate or select a result first</strong> to unlock
             analysis of saved runs. You can sweep a parameter or open Compare
             runs now.
           </p>
           {openGenerate && (
-            <button
-              type="button"
-              className="button button-secondary"
-              onClick={openGenerate}
-            >
+            <Button type="button" variant="secondary" onClick={openGenerate}>
               Open Generate
-            </button>
+            </Button>
           )}
         </div>
       )}
@@ -398,13 +400,9 @@ export function Analyze({
         weighted returns.
       </p>
       {available.includes("generate") && (
-        <button
-          type="button"
-          className="studio-preview-soft"
-          onClick={() => openStage("generate")}
-        >
+        <Button type="button" wrap onClick={() => openStage("generate")}>
           Open Generate
-        </button>
+        </Button>
       )}
     </section>
   );

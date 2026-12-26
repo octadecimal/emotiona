@@ -1,3 +1,5 @@
+import { Chip } from "@slotbench/ui/chip";
+import { IconButton } from "@slotbench/ui/button";
 import {
   Fragment,
   memo,
@@ -235,7 +237,7 @@ const SceneReels = memo(function SceneReels() {
           </div>
         );
       })}
-      <span className="ui-chip ui-chip-win car-rl-pill">10×</span>
+      <Chip className="ui-chip-win car-rl-pill">10×</Chip>
     </div>
   );
 });
@@ -718,7 +720,7 @@ export function SignInCarousel({ cycleMs }: SignInCarouselProps) {
         <div className="car-h">
           <span className="ui-eyebrow">{currentSlide.eyebrow}</span>
           <span className="car-sp" />
-          <span className="ui-chip">{currentSlide.chip}</span>
+          <Chip>{currentSlide.chip}</Chip>
         </div>
 
         <div className="car-stage" aria-hidden="true">
@@ -747,10 +749,11 @@ export function SignInCarousel({ cycleMs }: SignInCarouselProps) {
               {currentSlide.description}
             </span>
           </div>
-          <button
+          <IconButton
             type="button"
-            className="button button-secondary button-icon car-pause"
-            aria-label={stopped ? "Play carousel" : "Pause carousel"}
+            variant="secondary"
+            className="car-pause"
+            label={stopped ? "Play carousel" : "Pause carousel"}
             aria-describedby={reducedMotion ? reducedReasonId : undefined}
             disabled={reducedMotion}
             title={
@@ -763,7 +766,7 @@ export function SignInCarousel({ cycleMs }: SignInCarouselProps) {
             onClick={handleTogglePause}
           >
             {stopped ? <PlayIcon /> : <PauseIcon />}
-          </button>
+          </IconButton>
           {reducedMotion && (
             <span id={reducedReasonId} className="sr-only">
               Playback is disabled because reduced motion is enabled.

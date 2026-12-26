@@ -1,3 +1,6 @@
+import { Status } from "@slotbench/ui/status";
+import { panelClassName } from "@slotbench/ui/panel";
+import { buttonClassName } from "@slotbench/ui/button";
 // The public page that OpenRouter returns to. It hands the sign-in code to the
 // service from our own site, because the browser sends no session cookie with
 // the return itself. It holds no Studio code.
@@ -98,20 +101,17 @@ function ReturnPage({ view }: { readonly view: View }) {
         <Brand />
       </header>
       <main className="sign-in-main">
-        <div className="ui-panel sign-in sign-in-panel">
+        <div className={panelClassName({ className: "sign-in sign-in-panel" })}>
           <h1 className="ui-title sign-in-heading">{view.heading}</h1>
           <p className="sign-in-error" role="status">
-            {view.status && (
-              <span
-                className="ui-status"
-                data-status={view.status}
-                aria-hidden="true"
-              />
-            )}
+            {view.status && <Status status={view.status} />}
             <span>{view.text}</span>
           </p>
           {view.signIn && (
-            <a className="button button-primary" href="/sign-in">
+            <a
+              className={buttonClassName({ variant: "primary" })}
+              href="/sign-in"
+            >
               Sign in
             </a>
           )}

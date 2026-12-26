@@ -1,3 +1,4 @@
+import { Button } from "@slotbench/ui/button";
 import type { ReactNode } from "react";
 import type { AllocationFraction } from "../../round-contract/allocation-fraction";
 import type { Breakdown } from "../breakdown";
@@ -108,13 +109,9 @@ export function Features({
             }
             action={
               payoutLabel && (
-                <button
-                  type="button"
-                  className="button button-secondary"
-                  onClick={showAll}
-                >
+                <Button type="button" variant="secondary" onClick={showAll}>
                   Show all payouts
-                </button>
+                </Button>
               )
             }
           >

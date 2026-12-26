@@ -1,3 +1,6 @@
+import { Chip } from "@slotbench/ui/chip";
+import { Button, IconButton } from "@slotbench/ui/button";
+import { Panel, PanelFooter, PanelHeader } from "@slotbench/ui/panel";
 import { InspectorTabs } from "../stage-kit/inspector-tabs";
 import { TabPanel as SegmentedPanel } from "@slotbench/ui/tabs";
 import type { ReactNode } from "react";
@@ -204,19 +207,19 @@ function ParEvidenceChip({
   isDraft?: boolean;
 }) {
   if (sheet?.scope === "draft-spec" || (!sheet && isDraft)) {
-    return <span className="ui-chip">Draft Math Spec — unverified</span>;
+    return <Chip>Draft Math Spec — unverified</Chip>;
   }
-  if (!sheet) return <span className="ui-chip">Run PAR sheet</span>;
+  if (!sheet) return <Chip>Run PAR sheet</Chip>;
 
   const eligibility = sheet.verification?.eligibility;
   if (sheet.scope === "verified-run" && eligibility === "verified") {
     return (
-      <span className="ui-chip ui-chip-good">
+      <Chip variant="good">
         <StrokeIcon size={15}>
           <path d="m5 12 5 5 10-10" />
         </StrokeIcon>
         Verified Run
-      </span>
+      </Chip>
     );
   }
 
@@ -224,9 +227,9 @@ function ParEvidenceChip({
     eligibility === "development" ||
     (sheet.scope === "development-run" && eligibility !== "blocked");
   return (
-    <span className="ui-chip ui-chip-attention">
+    <Chip variant="attention">
       {development ? "Development Run" : "Run PAR sheet · unverified"}
-    </span>
+    </Chip>
   );
 }
 
@@ -527,17 +530,17 @@ function ParSheetViewBody({
           : {}),
         accessory: (props) =>
           props.phone ? (
-            <button
+            <IconButton
               type="button"
-              className="button button-secondary button-icon"
+              variant="secondary"
+              label="Export & Print"
               disabled={props.disabled}
               onClick={openInspector}
-              aria-label="Export & Print"
             >
               <StrokeIcon>
                 <path d="M4 7h16M4 12h16M4 17h10" />
               </StrokeIcon>
-            </button>
+            </IconButton>
           ) : (
             desktopAccessory?.(props)
           ),
@@ -562,7 +565,7 @@ function ParSheetViewBody({
   return (
     <div className="studio-par-sheet" data-testid="par-sheet-workspace">
       {serializationError ? (
-        <section className="ui-panel studio-par-card">
+        <Panel className="studio-par-card">
           <div className="studio-par-header">
             <div className="studio-par-title-block">
               <ParEvidenceChip sheet={null} isDraft />
@@ -570,22 +573,22 @@ function ParSheetViewBody({
             </div>
             {!chromeDraft && (
               <div className="studio-par-header-actions">
-                <button
+                <Button
                   type="button"
-                  className="button button-primary"
+                  variant="primary"
                   onClick={() => openStage("generate")}
                 >
                   Go to Generate
-                </button>
+                </Button>
               </div>
             )}
           </div>
           <p role="alert" className="studio-export-note warn">
             {serializationError}
           </p>
-        </section>
+        </Panel>
       ) : loadState.kind === "loading" ? (
-        <section className="ui-panel studio-par-card">
+        <Panel className="studio-par-card">
           <div className="studio-par-header">
             <div className="studio-par-title-block">
               {isDraft && <ParEvidenceChip sheet={null} isDraft />}
@@ -593,13 +596,14 @@ function ParSheetViewBody({
             </div>
             {isDraft && !chromeDraft && (
               <div className="studio-par-header-actions">
-                <button
+                <Button
                   type="button"
-                  className="button button-secondary studio-par-touch"
+                  variant="secondary"
+                  className="studio-par-touch"
                   onClick={() => openStage("generate")}
                 >
                   Go to Generate
-                </button>
+                </Button>
               </div>
             )}
           </div>
@@ -612,9 +616,9 @@ function ParSheetViewBody({
             showIcon={false}
             className="studio-par-skeleton"
           />
-        </section>
+        </Panel>
       ) : loadState.kind === "error" ? (
-        <section className="ui-panel studio-par-card">
+        <Panel className="studio-par-card">
           <div className="studio-par-header">
             <div className="studio-par-title-block">
               {isDraft && <ParEvidenceChip sheet={null} isDraft />}
@@ -622,27 +626,29 @@ function ParSheetViewBody({
             </div>
             <div className="studio-par-header-actions">
               {isDraft && !chromeDraft && (
-                <button
+                <Button
                   type="button"
-                  className="button button-secondary studio-par-touch"
+                  variant="secondary"
+                  className="studio-par-touch"
                   onClick={() => openStage("generate")}
                 >
                   Go to Generate
-                </button>
+                </Button>
               )}
-              <button
+              <Button
                 type="button"
-                className="button button-secondary studio-par-touch"
+                variant="secondary"
+                className="studio-par-touch"
                 onClick={() => setAttempt((prev) => prev + 1)}
               >
                 Retry PAR sheet
-              </button>
+              </Button>
             </div>
           </div>
           <p role="alert" className="studio-export-note warn">
             {loadState.message}
           </p>
-        </section>
+        </Panel>
       ) : (
         <section className="studio-par-card studio-par-ready">
           <div className="studio-par-header">
@@ -673,21 +679,23 @@ function ParSheetViewBody({
             </div>
             {!chromeDraft && (
               <div className="studio-par-header-actions">
-                <button
+                <Button
                   type="button"
-                  className="button button-secondary studio-export-inspect-btn studio-par-touch"
+                  variant="secondary"
+                  className="studio-export-inspect-btn studio-par-touch"
                   onClick={openInspector}
                 >
                   Export &amp; Print
-                </button>
+                </Button>
                 {isDraft && !chromeDraft && (
-                  <button
+                  <Button
                     type="button"
-                    className="button button-secondary studio-par-touch"
+                    variant="secondary"
+                    className="studio-par-touch"
                     onClick={() => openStage("generate")}
                   >
                     Go to Generate
-                  </button>
+                  </Button>
                 )}
               </div>
             )}
@@ -699,10 +707,10 @@ function ParSheetViewBody({
             className="ui-segments studio-par-sections"
           >
             {parSheetSections.map((item) => (
-              <button
+              <Button
                 key={item}
                 type="button"
-                className="button studio-par-section-btn"
+                className="studio-par-section-btn"
                 aria-label={item}
                 aria-pressed={section === item}
                 onClick={() => setSection(item)}
@@ -711,7 +719,7 @@ function ParSheetViewBody({
                 <span className="studio-export-phone-only">
                   {phoneSectionLabels[item]}
                 </span>
-              </button>
+              </Button>
             ))}
           </div>
 
@@ -816,15 +824,15 @@ function ModePills({
       className="ui-segments studio-par-mode-pills"
     >
       {modes.map((mode) => (
-        <button
+        <Button
           key={mode.modeId}
           type="button"
-          className="button studio-par-mode-pill"
+          className="studio-par-mode-pill"
           aria-pressed={mode.modeId === activeModeId}
           onClick={() => onSelect(mode.modeId)}
         >
           {formatModeLabel(mode.modeId, mode.isBase)}
-        </button>
+        </Button>
       ))}
     </div>
   );
@@ -851,22 +859,22 @@ function ParPanel({
   const titleId = useId();
   const lines = notes.filter((note): note is string => Boolean(note));
   return (
-    <section className="ui-panel studio-par-panel" aria-labelledby={titleId}>
-      <div className="ui-panel-header studio-par-panel-header">
+    <Panel className="studio-par-panel" aria-labelledby={titleId}>
+      <PanelHeader className="studio-par-panel-header">
         <h3 id={titleId} className="ui-heading">
           {title}
         </h3>
         {evidence}
-      </div>
+      </PanelHeader>
       {children}
       {lines.length > 0 && (
-        <div className="ui-panel-footer">
+        <PanelFooter>
           {lines.map((line) => (
             <p key={line}>{line}</p>
           ))}
-        </div>
+        </PanelFooter>
       )}
-    </section>
+    </Panel>
   );
 }
 
@@ -1889,14 +1897,15 @@ function ParSheetInspector({
 
       {showPrint && (
         <div className="studio-export-line studio-par-actions">
-          <button
+          <Button
             type="button"
-            className="button button-secondary studio-par-touch"
+            variant="secondary"
+            className="studio-par-touch"
             disabled={actionsDisabled}
             onClick={() => onAction("print")}
           >
             {activeAction === "print" ? "Preparing print…" : "Print / Save PDF"}
-          </button>
+          </Button>
         </div>
       )}
 
@@ -1911,10 +1920,11 @@ function ParSheetInspector({
           </h3>
           <div className="studio-par-formats">
             {downloadFormats.map(([format, name, extension]) => (
-              <button
+              <Button
                 key={format}
                 type="button"
-                className="button button-secondary studio-par-touch"
+                variant="secondary"
+                className="studio-par-touch"
                 aria-label={
                   activeAction === format
                     ? undefined
@@ -1924,13 +1934,13 @@ function ParSheetInspector({
                 onClick={() => onAction(format)}
               >
                 {activeAction === format ? "Downloading…" : name}
-              </button>
+              </Button>
             ))}
           </div>
         </div>
-        <button
+        <Button
           type="button"
-          className="button studio-par-copy studio-par-touch"
+          className="studio-par-copy studio-par-touch"
           disabled={actionsDisabled}
           onClick={() => onAction("copy-markdown")}
         >
@@ -1938,7 +1948,7 @@ function ParSheetInspector({
             <path d="M9 9h11v11H9zM5 15H4V4h11v1" />
           </StrokeIcon>
           {activeAction === "copy-markdown" ? "Copying…" : "Copy Markdown"}
-        </button>
+        </Button>
       </div>
 
       {status && (

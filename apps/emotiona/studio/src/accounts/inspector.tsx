@@ -1,3 +1,4 @@
+import { buttonClassName } from "@slotbench/ui/button";
 import * as Dialog from "@radix-ui/react-dialog";
 import { useEffect, useRef } from "react";
 import type { ReactNode, RefObject } from "react";
@@ -93,7 +94,7 @@ export function AccountInspector({
 function CloseInspector(props: React.ComponentPropsWithRef<"button">) {
   return (
     <button
-      className="button button-icon"
+      className={buttonClassName({ icon: true })}
       type="button"
       aria-label="Close details"
       {...props}

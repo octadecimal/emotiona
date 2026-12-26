@@ -6,6 +6,8 @@ export type ButtonSize = "default" | "small";
 export interface ButtonStyle {
   readonly variant?: ButtonVariant | undefined;
   readonly size?: ButtonSize | undefined;
+  /** Use the control height as a minimum and allow the label to wrap. */
+  readonly wrap?: boolean | undefined;
 }
 
 export interface ButtonClassOptions extends ButtonStyle {
@@ -17,6 +19,7 @@ export interface ButtonClassOptions extends ButtonStyle {
 export function buttonClassName({
   variant = "quiet",
   size = "default",
+  wrap = false,
   icon = false,
   className,
 }: ButtonClassOptions = {}): string {
@@ -25,6 +28,7 @@ export function buttonClassName({
     variant === "quiet" ? undefined : `button-${variant}`,
     size === "small" ? "button-small" : undefined,
     icon ? "button-icon" : undefined,
+    wrap ? "button-wrap" : undefined,
     className,
   ]
     .filter(Boolean)
@@ -33,11 +37,17 @@ export function buttonClassName({
 
 export type ButtonProps = ComponentPropsWithRef<"button"> & ButtonStyle;
 
-export function Button({ variant, size, className, ...props }: ButtonProps) {
+export function Button({
+  variant,
+  size,
+  wrap,
+  className,
+  ...props
+}: ButtonProps) {
   return (
     <button
       {...props}
-      className={buttonClassName({ variant, size, className })}
+      className={buttonClassName({ variant, size, wrap, className })}
     />
   );
 }
@@ -51,6 +61,7 @@ export function IconButton({
   label,
   variant,
   size,
+  wrap,
   className,
   ...props
 }: IconButtonProps) {
@@ -58,7 +69,13 @@ export function IconButton({
     <button
       {...props}
       aria-label={label}
-      className={buttonClassName({ variant, size, className, icon: true })}
+      className={buttonClassName({
+        variant,
+        size,
+        wrap,
+        className,
+        icon: true,
+      })}
     />
   );
 }

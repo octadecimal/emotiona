@@ -26,6 +26,22 @@ describe("buttonClassName", () => {
 });
 
 describe("Button", () => {
+  it("opts into wrapping without emitting a DOM attribute", () => {
+    render(
+      <Button variant="secondary" wrap>
+        A longer button label
+      </Button>,
+    );
+    const button = screen.getByRole("button", {
+      name: "A longer button label",
+    });
+    expect(button.className).toBe(
+      buttonClassName({ variant: "secondary", wrap: true }),
+    );
+    expect(button).toHaveClass("button-wrap");
+    expect(button).not.toHaveAttribute("wrap");
+  });
+
   it("passes attributes, events and the ref to the button", async () => {
     const ref = createRef<HTMLButtonElement>();
     const onClick = vi.fn();

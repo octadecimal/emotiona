@@ -1,3 +1,4 @@
+import { IconButton } from "@slotbench/ui/button";
 import {
   createContext,
   useCallback,
@@ -57,15 +58,15 @@ export function SectionSheet({
     <PhoneSheet label={label} onClose={onClose} open>
       {(ref) => (
         <>
-          <button
+          <IconButton
             ref={ref}
             type="button"
-            className="button button-icon verifier-sheet-close"
-            aria-label="Close details"
+            className="verifier-sheet-close"
+            label="Close details"
             onClick={onClose}
           >
             <CloseIcon />
-          </button>
+          </IconButton>
           <div className="verifier-insp-body verifier-detail-sheet">
             {children}
           </div>
@@ -114,14 +115,14 @@ export function SectionInspector<T extends string>({
             </button>
           ))}
         </div>
-        <button
+        <IconButton
           type="button"
-          className="button button-icon verifier-insp-close"
-          aria-label="Hide panel"
+          className="verifier-insp-close"
+          label="Hide panel"
           onClick={chrome.closeInspector}
         >
           <CloseIcon />
-        </button>
+        </IconButton>
       </div>
       <div
         id={id}

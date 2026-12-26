@@ -1,3 +1,5 @@
+import { Button } from "@slotbench/ui/button";
+import { panelClassName } from "@slotbench/ui/panel";
 import type { DragEvent } from "react";
 import { SkylineArt } from "../skyline-art";
 import { BUNDLED_SAMPLES, type BundledSample } from "./samples";
@@ -74,13 +76,14 @@ export function Dropzone({
           <span className="ui-label">
             Archive versions 1 to 9, up to 150 MB
           </span>
-          <button
+          <Button
             type="button"
-            className="button button-primary verifier-choose-button"
+            variant="primary"
+            className="verifier-choose-button"
             onClick={onChooseFile}
           >
             Choose file
-          </button>
+          </Button>
         </section>
 
         <section
@@ -93,7 +96,9 @@ export function Dropzone({
               <button
                 key={sample.id}
                 type="button"
-                className="ui-panel verifier-sample-card"
+                className={panelClassName({
+                  className: "verifier-sample-card",
+                })}
                 onClick={() => onLoadSample(sample)}
                 title={sample.description}
               >

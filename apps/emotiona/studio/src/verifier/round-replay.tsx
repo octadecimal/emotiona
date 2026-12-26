@@ -1,3 +1,12 @@
+import { SelectField } from "@slotbench/ui/field";
+import {
+  Panel,
+  PanelBody,
+  PanelHeader,
+  panelClassName,
+} from "@slotbench/ui/panel";
+import { Button, IconButton, buttonClassName } from "@slotbench/ui/button";
+import { Chip, Dot } from "@slotbench/ui/chip";
 import {
   useEffect,
   useMemo,
@@ -277,8 +286,8 @@ export function RoundReplay({
     <>
       <label className="verifier-field">
         <span className="ui-label">{phone ? "Payout filter" : "Payout"}</span>
-        <select
-          className="ui-field verifier-filter-select"
+        <SelectField
+          className="verifier-filter-select"
           value={filter}
           onChange={(event) =>
             handleFilterChange(event.target.value as PayoutFilter)
@@ -289,14 +298,14 @@ export function RoundReplay({
               {payoutFilterLabel(id, wager)}
             </option>
           ))}
-        </select>
+        </SelectField>
       </label>
       <label className="verifier-field">
         <span className="ui-label">
           {phone ? "Round · " + matching : "Round"}
         </span>
-        <select
-          className="ui-field verifier-round-select"
+        <SelectField
+          className="verifier-round-select"
           value={safePoolIndex}
           onChange={(event) => onSelectPoolIndex(Number(event.target.value))}
         >
@@ -305,13 +314,12 @@ export function RoundReplay({
               {option.idLabel} · {formatWagerMultiplier(option.payout)}
             </option>
           ))}
-        </select>
+        </SelectField>
       </label>
     </>
   );
   function roundButtons(iconOnly: boolean) {
-    const className =
-      "button button-secondary" + (iconOnly ? " button-icon" : "");
+    const className = buttonClassName({ variant: "secondary", icon: iconOnly });
     return (
       <>
         <button
@@ -431,7 +439,9 @@ export function RoundReplay({
 
   return (
     <div className="verifier-section-stack verifier-replay">
-      <div className="ui-panel verifier-replay-selector">
+      <div
+        className={panelClassName({ className: "verifier-replay-selector" })}
+      >
         {phone ? (
           <div className="verifier-detail-label">
             <strong>
@@ -453,26 +463,26 @@ export function RoundReplay({
         )}
         {roundButtons(phone)}
         {phone && (
-          <button
+          <IconButton
             type="button"
-            className="button button-secondary button-icon"
-            aria-label="Choose a round"
+            variant="secondary"
+            label="Choose a round"
             onClick={(event) => sheet.open("round", event.currentTarget)}
           >
             <ToolsIcon />
-          </button>
+          </IconButton>
         )}
       </div>
-      <section className="ui-panel verifier-replay-panel">
-        <div className="ui-panel-header verifier-round-heading">
+      <Panel className="verifier-replay-panel">
+        <PanelHeader className="verifier-round-heading">
           <h2 className="ui-heading verifier-trunc">{frame.title}</h2>
-          {!phone && <span className="ui-chip">{frame.kind}</span>}
+          {!phone && <Chip>{frame.kind}</Chip>}
           <span className="verifier-spacer" />
           <span className="ui-label verifier-nowrap" data-replay-sequence>
             seq #{frame.sequence}
           </span>
-        </div>
-        <div className="ui-panel-body verifier-round-body">
+        </PanelHeader>
+        <PanelBody className="verifier-round-body">
           <div className="verifier-cabinet-stage" {...stage}>
             <KitLogo />
             {frame.transformation ? (
@@ -542,26 +552,26 @@ export function RoundReplay({
           <div className="verifier-vrow verifier-event-summary">
             <span className="ui-figure">{delta}</span>
             {frame.settlement.isCapped && (
-              <span className="ui-chip ui-chip-attention">
-                <span className="ui-dot" />
+              <Chip variant="attention">
+                <Dot aria-hidden={undefined} />
                 Capped
-              </span>
+              </Chip>
             )}
             <div className="verifier-detail-label">
               <strong>Running total {total}</strong>
               <span className="ui-label">{mode}</span>
             </div>
             {phone && (
-              <button
+              <Button
                 type="button"
-                className="button verifier-detail-open"
+                className="verifier-detail-open"
                 onClick={(event) => {
                   setTab("Event");
                   sheet.open("event", event.currentTarget);
                 }}
               >
                 Event <ChevronRightIcon />
-              </button>
+              </Button>
             )}
           </div>
           <div
@@ -570,10 +580,10 @@ export function RoundReplay({
             aria-label="Replay transport controls"
           >
             <div className="verifier-transport-buttons">
-              <button
+              <IconButton
                 type="button"
-                className="button button-secondary button-icon"
-                aria-label="Restart"
+                variant="secondary"
+                label="Restart"
                 title="Restart"
                 onClick={() => {
                   controllerRef.current?.pause();
@@ -582,20 +592,21 @@ export function RoundReplay({
                 disabled={playerState.atStart && !playerState.playing}
               >
                 <RestartIcon />
-              </button>
-              <button
+              </IconButton>
+              <IconButton
                 type="button"
-                className="button button-secondary button-icon"
-                aria-label="Step Back"
+                variant="secondary"
+                label="Step Back"
                 title="Step back"
                 onClick={() => controllerRef.current?.stepBackward()}
                 disabled={playerState.atStart}
               >
                 <StepBackIcon />
-              </button>
-              <button
+              </IconButton>
+              <Button
                 type="button"
-                className="button button-secondary verifier-replay-play"
+                variant="secondary"
+                className="verifier-replay-play"
                 onClick={() => {
                   if (playerState.playing) controllerRef.current?.pause();
                   else controllerRef.current?.play();
@@ -613,17 +624,17 @@ export function RoundReplay({
                     Play
                   </>
                 )}
-              </button>
-              <button
+              </Button>
+              <IconButton
                 type="button"
-                className="button button-secondary button-icon"
-                aria-label="Step Forward"
+                variant="secondary"
+                label="Step Forward"
                 title="Step forward"
                 onClick={() => controllerRef.current?.stepForward()}
                 disabled={playerState.atEnd}
               >
                 <StepForwardIcon />
-              </button>
+              </IconButton>
             </div>
             <div className="verifier-scrubber-row">
               <label
@@ -667,8 +678,8 @@ export function RoundReplay({
               ))}
             </div>
           </div>
-        </div>
-      </section>
+        </PanelBody>
+      </Panel>
       <SectionInspector
         tabs={["Event", "Raw event"]}
         active={tab}

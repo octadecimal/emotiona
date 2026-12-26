@@ -1,3 +1,5 @@
+import { Panel } from "@slotbench/ui/panel";
+import { Chip } from "@slotbench/ui/chip";
 import type { FitPreset } from "../../fit/fit-ranking";
 import { fitPresets } from "../../fit/fit-ranking";
 import {
@@ -110,7 +112,7 @@ export function PrerunPanel({
     : "";
   const confirm = stop?.confirmRounds ?? DEFAULT_CONFIRM_ROUNDS;
   return (
-    <section className="ui-panel opt-prerun" aria-label="Optimization summary">
+    <Panel className="opt-prerun" aria-label="Optimization summary">
       <div className="opt-prerun-head">
         <div className="opt-prerun-head-copy">
           <h2 className="ui-heading">Before you run</h2>
@@ -120,12 +122,11 @@ export function PrerunPanel({
           </span>
         </div>
         {!isLattice && (
-          <span
-            className="ui-chip"
+          <Chip
             title={`${adjustable} unlocked genetic algorithm (GA) gene parameters`}
           >
             {adjustable} adjustable {adjustable === 1 ? "value" : "values"}
-          </span>
+          </Chip>
         )}
       </div>
       <dl className="opt-prerun-list">
@@ -224,6 +225,6 @@ export function PrerunPanel({
         </span>
         <span>One Undo restores it.</span>
       </div>
-    </section>
+    </Panel>
   );
 }

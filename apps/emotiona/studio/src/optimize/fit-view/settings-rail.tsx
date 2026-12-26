@@ -1,3 +1,4 @@
+import { Button } from "@slotbench/ui/button";
 import { multiplier } from "../../model/live-mix-display";
 import {
   featureIndependentWeights,
@@ -367,14 +368,14 @@ export function SettingsRail({
                           />
                           Wager cost
                         </label>
-                        <button
+                        <Button
                           type="button"
-                          className="studio-preview-soft"
+                          wrap
                           disabled={activeRunning || applying}
                           onClick={() => actions.applyPriceDiscoveryPreset()}
                         >
                           Price discovery only
-                        </button>
+                        </Button>
                       </div>
                       {geneticScope.wagerCost && costBounds && (
                         <div className="opt-inline-select-row">

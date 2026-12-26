@@ -1,3 +1,8 @@
+import { Status } from "@slotbench/ui/status";
+import { FieldError } from "@slotbench/ui/field-error";
+import { Field } from "@slotbench/ui/field";
+import { Panel } from "@slotbench/ui/panel";
+import { Button } from "@slotbench/ui/button";
 import { useId, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import type { Account } from "../auth/client";
@@ -8,14 +13,14 @@ import "./accounts.css";
 
 const MAX_PASSWORD_BYTES = 1024;
 
-type Field = "current" | "next" | "confirm";
+type PasswordField = "current" | "next" | "confirm";
 
 type Outcome =
   | { readonly kind: "changed" }
   | {
       readonly kind: "error";
       readonly message: string;
-      readonly field?: Field | undefined;
+      readonly field?: PasswordField | undefined;
     };
 
 export function AccountPage({
@@ -32,12 +37,12 @@ export function AccountPage({
   const [pending, setPending] = useState(false);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
 
-  function fail(message: string, field?: Field) {
+  function fail(message: string, field?: PasswordField) {
     setOutcome({ kind: "error", message, field });
     if (field) ({ current, next, confirm })[field].current?.focus();
   }
 
-  function errorFor(field?: Field) {
+  function errorFor(field?: PasswordField) {
     return outcome?.kind === "error" && outcome.field === field
       ? outcome.message
       : null;
@@ -100,7 +105,7 @@ export function AccountPage({
         </p>
       }
     >
-      <section className="ui-panel account-password">
+      <Panel className="account-password">
         <h2 className="ui-heading">Change password</h2>
         <form
           className="account-form"
@@ -109,53 +114,44 @@ export function AccountPage({
         >
           <div className="account-field">
             <label htmlFor="current-password">Current password</label>
-            <input
+            <Field
               ref={current}
               id="current-password"
-              className="ui-field"
               type="password"
               autoComplete="current-password"
               aria-invalid={Boolean(errorFor("current"))}
               aria-describedby={errorFor("current") ? messageId : undefined}
             />
             {errorFor("current") && (
-              <p id={messageId} className="ui-field-error" role="alert">
-                {errorFor("current")}
-              </p>
+              <FieldError id={messageId}>{errorFor("current")}</FieldError>
             )}
           </div>
           <div className="account-field">
             <label htmlFor="new-password">New password</label>
-            <input
+            <Field
               ref={next}
               id="new-password"
-              className="ui-field"
               type="password"
               autoComplete="new-password"
               aria-invalid={Boolean(errorFor("next"))}
               aria-describedby={errorFor("next") ? messageId : undefined}
             />
             {errorFor("next") && (
-              <p id={messageId} className="ui-field-error" role="alert">
-                {errorFor("next")}
-              </p>
+              <FieldError id={messageId}>{errorFor("next")}</FieldError>
             )}
           </div>
           <div className="account-field">
             <label htmlFor="confirm-password">Confirm new password</label>
-            <input
+            <Field
               ref={confirm}
               id="confirm-password"
-              className="ui-field"
               type="password"
               autoComplete="new-password"
               aria-invalid={Boolean(errorFor("confirm"))}
               aria-describedby={errorFor("confirm") ? messageId : undefined}
             />
             {errorFor("confirm") && (
-              <p id={messageId} className="ui-field-error" role="alert">
-                {errorFor("confirm")}
-              </p>
+              <FieldError id={messageId}>{errorFor("confirm")}</FieldError>
             )}
           </div>
           {errorFor() && (
@@ -165,23 +161,20 @@ export function AccountPage({
           )}
           {outcome?.kind === "changed" && (
             <p id={messageId} className="account-status" role="status">
-              <span
-                className="ui-status"
-                aria-hidden="true"
-                data-status="passed"
-              />
+              <Status status="passed" />
               Password changed. Your other sessions were signed out.
             </p>
           )}
-          <button
-            className="button button-primary account-submit"
+          <Button
+            variant="primary"
+            className="account-submit"
             type="submit"
             disabled={pending}
           >
             {pending ? "Changing…" : "Change password"}
-          </button>
+          </Button>
         </form>
-      </section>
+      </Panel>
     </AccountPageFrame>
   );
 }

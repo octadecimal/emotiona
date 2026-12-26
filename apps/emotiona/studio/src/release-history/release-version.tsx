@@ -1,3 +1,5 @@
+import { menuClassName } from "@slotbench/ui/menu";
+import { buttonClassName } from "@slotbench/ui/button";
 import * as Dialog from "@radix-ui/react-dialog";
 import * as Popover from "@radix-ui/react-popover";
 import { useEffect } from "react";
@@ -28,7 +30,10 @@ export function ReleaseChangelog({
         <div className="changelog-heading">
           <Dialog.Title className="dialog-title">Changelog</Dialog.Title>
           <Dialog.Close asChild>
-            <button className="button button-quiet" type="button">
+            <button
+              className={buttonClassName({ className: "button-quiet" })}
+              type="button"
+            >
               Close
             </button>
           </Dialog.Close>
@@ -44,7 +49,9 @@ function DevelopmentBuild() {
     <Popover.Root>
       <Popover.Trigger asChild>
         <button
-          className="button button-quiet release-version release-version-dev"
+          className={buttonClassName({
+            className: "button-quiet release-version release-version-dev",
+          })}
           type="button"
         >
           Development
@@ -53,7 +60,7 @@ function DevelopmentBuild() {
       <Popover.Portal>
         {/* Menus that hold this button treat a marked click as inside. */}
         <Popover.Content
-          className="ui-menu release-build-popover"
+          className={menuClassName("release-build-popover")}
           data-studio-dialog=""
           align="end"
           sideOffset={6}
@@ -82,7 +89,9 @@ export function ReleaseVersion({
     <Dialog.Root {...(onOpenChange ? { onOpenChange } : {})}>
       <Dialog.Trigger asChild>
         <button
-          className="button button-quiet release-version"
+          className={buttonClassName({
+            className: "button-quiet release-version",
+          })}
           type="button"
           aria-label={`${releaseVersion} changelog`}
         >

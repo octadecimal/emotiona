@@ -1,3 +1,13 @@
+import { Status } from "@slotbench/ui/status";
+import { Button } from "@slotbench/ui/button";
+import {
+  Panel,
+  PanelBody,
+  PanelFooter,
+  PanelHeader,
+  panelClassName,
+} from "@slotbench/ui/panel";
+import { SelectField } from "@slotbench/ui/field";
 import { InspectorTabs } from "../stage-kit/inspector-tabs";
 import { TabPanel as SegmentedPanel } from "@slotbench/ui/tabs";
 import {
@@ -187,13 +197,9 @@ export function CompareRunsInspector({
             Select another saved generation run and compare it against your
             baseline to inspect configuration and RTP changes.
           </p>
-          <button
-            type="button"
-            className="button button-secondary"
-            onClick={onOpenSweep}
-          >
+          <Button type="button" variant="secondary" onClick={onOpenSweep}>
             Open Parameter sweep
-          </button>
+          </Button>
         </SegmentedPanel>
         <SegmentedPanel tabsId={tabsId} name="provenance" active={false}>
           {null}
@@ -255,25 +261,27 @@ export function CompareRunsInspector({
             Several settings can differ between saved runs. Use Parameter Sweep
             to isolate one award change at a time.
           </p>
-          <button
+          <Button
             type="button"
-            className="studio-preview-soft studio-preview-full"
+            wrap
+            className="studio-preview-full"
             onClick={onOpenSweep}
           >
             Sweep an award
-          </button>
+          </Button>
           <p className="ui-label">
             Natural figures use complete-round enumeration when available.
             Planned and final figures use exact allocation weights. Missing pool
             mass and different plans limit comparison.
           </p>
-          <button
+          <Button
             type="button"
-            className="button button-secondary sample-phone"
+            variant="secondary"
+            className="sample-phone"
             onClick={() => setView("provenance")}
           >
             Provenance of both runs
-          </button>
+          </Button>
         </>
       </SegmentedPanel>
       <SegmentedPanel
@@ -332,18 +340,16 @@ function ComparisonStatus({
   return (
     <div
       className={
-        match ? "ui-panel comparison-status" : "comparison-status-empty"
+        match
+          ? panelClassName({ className: "comparison-status" })
+          : "comparison-status-empty"
       }
     >
       <div role="status">
         {match && (
           <>
             <div className="comparison-status-line">
-              <span
-                className="ui-status"
-                data-status={compatible ? "passed" : "attention"}
-                aria-hidden="true"
-              />
+              <Status status={compatible ? "passed" : "attention"} />
               <div className="comparison-status-copy">
                 {compatible ? (
                   <>
@@ -402,7 +408,7 @@ function MissingNatural({
   if (!left && !right) return null;
   const both = "Natural odds are unknown for both runs.";
   return (
-    <div className="ui-panel-footer">
+    <PanelFooter>
       {!left ? (
         <NaturalReason
           natural={other}
@@ -424,7 +430,7 @@ function MissingNatural({
           <NaturalReason natural={other} lead="Other run:" />
         </>
       )}
-    </div>
+    </PanelFooter>
   );
 }
 
@@ -516,12 +522,12 @@ function Comparison({
   return (
     <>
       {compatible && rangeBars.length > 0 && (
-        <section className="ui-panel sample-chart">
-          <div className="ui-panel-header">
+        <Panel className="sample-chart">
+          <PanelHeader>
             <h3 className="ui-heading">Where return changed</h3>
             <span className="ui-label">RTP points</span>
-          </div>
-          <div className="ui-panel-body">
+          </PanelHeader>
+          <PanelBody>
             <div className="comparison-bars">
               <div className="comparison-axis" aria-hidden="true">
                 {Array.from(
@@ -579,10 +585,12 @@ function Comparison({
               </span>
               <span data-key="swatch">Other {compared.run.id.slice(0, 8)}</span>
             </div>
-          </div>
-        </section>
+          </PanelBody>
+        </Panel>
       )}
-      <div className="ui-panel sample-rows comparison-rows">
+      <div
+        className={panelClassName({ className: "sample-rows comparison-rows" })}
+      >
         <table aria-label="Compared metrics">
           <thead>
             <tr>
@@ -762,22 +770,28 @@ export function CompareRuns({
       aria-label="Compare Runs"
     >
       {phone && result && !changing ? (
-        <div className="ui-panel sample-setup comparison-setup comparison-summary">
+        <div
+          className={panelClassName({
+            className: "sample-setup comparison-setup comparison-summary",
+          })}
+        >
           <div className="sample-setup-summary">
             <span className="ui-label">Compared with</span>
             <strong>{result.compared.run.id.slice(0, 8)}</strong>
           </div>
-          <button
+          <Button
             type="button"
-            className="button button-secondary"
+            variant="secondary"
             onClick={() => setChanging(true)}
           >
             Change
-          </button>
+          </Button>
         </div>
       ) : (
         <form
-          className="ui-panel sample-setup comparison-setup"
+          className={panelClassName({
+            className: "sample-setup comparison-setup",
+          })}
           onSubmit={(event) => {
             event.preventDefault();
             void compare();
@@ -792,9 +806,8 @@ export function CompareRuns({
           <label htmlFor="analyze-other-run" className="ui-label">
             with
           </label>
-          <select
+          <SelectField
             id="analyze-other-run"
-            className="ui-field"
             aria-label="Other run"
             aria-describedby={describedBy}
             value={otherId}
@@ -815,15 +828,11 @@ export function CompareRuns({
                 </option>
               ));
             })()}
-          </select>
+          </SelectField>
           {result || !draft ? (
-            <button
-              type="submit"
-              className="button button-secondary"
-              disabled={!other || busy}
-            >
+            <Button type="submit" variant="secondary" disabled={!other || busy}>
               {result ? "Compare again" : "Compare"}
-            </button>
+            </Button>
           ) : (
             <span id={describedBy} className="ui-label">
               {waiting ??
@@ -840,28 +849,30 @@ export function CompareRuns({
         }}
       />
       {busy && (
-        <div className="ui-panel sample-loading" role="status">
+        <div
+          className={panelClassName({ className: "sample-loading" })}
+          role="status"
+        >
           Verifying both runs…
           <Skeleton showIcon={false} rows={3} />
         </div>
       )}
       {issue && (
-        <p className="ui-panel sample-empty" role="alert">
+        <p
+          className={panelClassName({ className: "sample-empty" })}
+          role="alert"
+        >
           {issue}
         </p>
       )}
       {!busy && !result && !issue && (
-        <div className="ui-panel sample-empty">
+        <div className={panelClassName({ className: "sample-empty" })}>
           <h3 className="ui-heading">{heading}</h3>
           <p>{message}</p>
           {(!baseline || !choices.length) && onOpenGenerate && (
-            <button
-              type="button"
-              className="button button-primary"
-              onClick={onOpenGenerate}
-            >
+            <Button type="button" variant="primary" onClick={onOpenGenerate}>
               Open Generate
-            </button>
+            </Button>
           )}
         </div>
       )}

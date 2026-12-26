@@ -1,3 +1,4 @@
+import { Button } from "@slotbench/ui/button";
 import { useMemo, useState, type ReactNode } from "react";
 import type { Breakdown } from "../breakdown";
 import type { LinesDraft } from "../../model/lines-draft";
@@ -78,13 +79,9 @@ export function Symbols({
             payout &&
             (!paylines ||
               draft?.lines.some((line) => line.enabled !== false)) ? (
-              <button
-                type="button"
-                className="button button-secondary"
-                onClick={showAll}
-              >
+              <Button type="button" variant="secondary" onClick={showAll}>
                 Show all payouts
-              </button>
+              </Button>
             ) : undefined
           }
         >
@@ -415,13 +412,9 @@ function Awards({
         )}
         {awards.length > limit && (
           <div className="breakdown-more">
-            <button
-              type="button"
-              className="button"
-              onClick={() => setLimit((n) => n + 8)}
-            >
+            <Button type="button" onClick={() => setLimit((n) => n + 8)}>
               Show more awards
-            </button>
+            </Button>
           </div>
         )}
         {report.tags.length === 0 && <PanelFooter>{coverage}</PanelFooter>}

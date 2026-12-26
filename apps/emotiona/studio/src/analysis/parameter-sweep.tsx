@@ -1,3 +1,8 @@
+import { MenuItem, menuClassName } from "@slotbench/ui/menu";
+import { Button, buttonClassName } from "@slotbench/ui/button";
+import { Field, SelectField } from "@slotbench/ui/field";
+import { PanelBody, PanelHeader, panelClassName } from "@slotbench/ui/panel";
+import { Chip } from "@slotbench/ui/chip";
 import * as Popover from "@radix-ui/react-popover";
 import {
   useCallback,
@@ -575,13 +580,15 @@ function SweepInspectorContent({
           Reels, Free Spins, Hold &amp; Spin, or Grid Effects and run a sweep to
           inspect how natural and final metrics respond across values.
         </p>
-        <button
+        <Button
           type="button"
-          className="studio-preview-outline studio-preview-full"
+          variant="secondary"
+          wrap
+          className="studio-preview-full"
           onClick={onOpenCompare}
         >
           Back to comparison
-        </button>
+        </Button>
       </div>
     );
   }
@@ -670,13 +677,15 @@ function SweepInspectorContent({
               Exploration only. The saved game and targets stay unchanged until
               you adopt a point.
             </p>
-            <button
+            <Button
               type="button"
-              className="studio-preview-outline studio-preview-full"
+              variant="secondary"
+              wrap
+              className="studio-preview-full"
               onClick={onOpenCompare}
             >
               Back to comparison
-            </button>
+            </Button>
           </>
         )}
       </div>
@@ -753,14 +762,14 @@ function SweepInspectorContent({
           )}
           {state.onReproduce && (
             <>
-              <button
+              <Button
                 type="button"
-                className="button button-secondary"
+                variant="secondary"
                 disabled={state.reproduceDisabled}
                 onClick={state.onReproduce}
               >
                 Reproduce {state.currentLabel}
-              </button>
+              </Button>
               <p className="ui-label">
                 Runs the current value again with the same{" "}
                 {state.budget.toLocaleString()} seeds and checks that both
@@ -1024,13 +1033,9 @@ function SweepInspectorContent({
             </p>
           )}
 
-          <button
-            type="button"
-            className="button button-secondary"
-            onClick={onOpenCompare}
-          >
+          <Button type="button" variant="secondary" onClick={onOpenCompare}>
             Back to comparison
-          </button>
+          </Button>
         </>
       )}
     </div>
@@ -1059,18 +1064,16 @@ function Point({
           {label} · {pointValueLabel(point)}
         </h3>
         {onSelect && (
-          <button
+          <Button
             type="button"
-            className={
-              selected
-                ? "studio-preview-soft analysis-small-btn"
-                : "studio-preview-outline analysis-small-btn"
-            }
+            variant={selected ? "quiet" : "secondary"}
+            wrap
+            className="analysis-small-btn"
             aria-pressed={selected}
             onClick={onSelect}
           >
             {selected ? "Inspecting" : "Inspect"}
-          </button>
+          </Button>
         )}
       </div>
       <p role="status">
@@ -1707,8 +1710,7 @@ export function ParameterSweep({
         {modeChoices.length > 1 && (
           <label>
             Mode
-            <select
-              className="ui-field"
+            <SelectField
               value={activeMode}
               disabled={busy}
               onChange={(event) => {
@@ -1720,14 +1722,13 @@ export function ParameterSweep({
                   {mode.label}
                 </option>
               ))}
-            </select>
+            </SelectField>
           </label>
         )}
 
         <label>
           Seeds per point
-          <select
-            className="ui-field"
+          <SelectField
             value={budget}
             disabled={busy}
             onChange={(event) => {
@@ -1741,7 +1742,7 @@ export function ParameterSweep({
                 {value}
               </option>
             ))}
-          </select>
+          </SelectField>
         </label>
       </div>
     ),
@@ -1973,23 +1974,22 @@ export function ParameterSweep({
       </div>
       <Popover.Root open={moreShown} onOpenChange={setMoreOpen}>
         <Popover.Trigger
-          className="button button-secondary"
+          className={buttonClassName({ variant: "secondary" })}
           aria-label="More sweep metrics"
         >
           More
         </Popover.Trigger>
         <Popover.Portal>
           <Popover.Content
-            className="studio-preview ui-menu sweep-metric-menu"
+            className={menuClassName("studio-preview sweep-metric-menu")}
             aria-label="Additional sweep metrics"
             align="end"
             sideOffset={4}
           >
             {additionalMetrics.map(([key, label, unavailable]) => (
-              <button
+              <MenuItem
                 type="button"
                 key={key}
-                className="ui-menu-item"
                 aria-pressed={effectiveMetric === key}
                 disabled={unavailable}
                 onClick={() => {
@@ -1998,7 +1998,7 @@ export function ParameterSweep({
                 }}
               >
                 {label}
-              </button>
+              </MenuItem>
             ))}
           </Popover.Content>
         </Popover.Portal>
@@ -2013,7 +2013,10 @@ export function ParameterSweep({
       }
       aria-label="Parameter Sweep"
     >
-      <div className="ui-panel sweep-setup" data-tour="analyze-parameter-sweep">
+      <div
+        className={panelClassName({ className: "sweep-setup" })}
+        data-tour="analyze-parameter-sweep"
+      >
         {showCapturedSetup && (
           <div
             className="sweep-setup-summary"
@@ -2038,14 +2041,14 @@ export function ParameterSweep({
               )}
             </div>
             {!editing && (
-              <button
+              <Button
                 type="button"
-                className="button button-secondary"
+                variant="secondary"
                 disabled={busy}
                 onClick={() => setEditing(true)}
               >
                 Edit
-              </button>
+              </Button>
             )}
           </div>
         )}
@@ -2067,14 +2070,14 @@ export function ParameterSweep({
                 {budget.toLocaleString()} seeds per point
               </span>
             </div>
-            <button
+            <Button
               type="button"
-              className="button button-secondary"
+              variant="secondary"
               disabled={!canRun}
               onClick={run}
             >
               Run next sweep
-            </button>
+            </Button>
           </div>
         )}
         <form
@@ -2100,8 +2103,7 @@ export function ParameterSweep({
                     <SymbolGlyph symbol={parameterSymbol} />
                   </span>
                 )}
-                <select
-                  className="ui-field"
+                <SelectField
                   aria-label="Parameter"
                   value={selected ? target : ""}
                   onChange={(event) => {
@@ -2130,13 +2132,12 @@ export function ParameterSweep({
                       ))}
                     </optgroup>
                   ))}
-                </select>
+                </SelectField>
               </label>
               <label>
                 <span aria-hidden="true">from</span>
                 <span className="sweep-bound">
-                  <input
-                    className="ui-field"
+                  <Field
                     aria-label={"Lower bound" + boundUnitSuffix(selected)}
                     inputMode={
                       selected?.inputKind === "integer" ? "numeric" : "decimal"
@@ -2155,8 +2156,7 @@ export function ParameterSweep({
               <label>
                 <span aria-hidden="true">to</span>
                 <span className="sweep-bound">
-                  <input
-                    className="ui-field"
+                  <Field
                     aria-label={"Upper bound" + boundUnitSuffix(selected)}
                     inputMode={
                       selected?.inputKind === "integer" ? "numeric" : "decimal"
@@ -2191,14 +2191,14 @@ export function ParameterSweep({
                 </div>
               </div>
               {study && !editing && (
-                <button
+                <Button
                   type="button"
-                  className="button button-secondary"
+                  variant="secondary"
                   disabled={!canRun}
                   onClick={run}
                 >
                   Run again
-                </button>
+                </Button>
               )}
             </div>
             {(showSetupDetails || needsPayoutConsent) && (
@@ -2216,16 +2216,16 @@ export function ParameterSweep({
                       {advancedSettings}
                     </details>
                   ) : (
-                    <button
+                    <Button
                       type="button"
-                      className="button button-secondary"
+                      variant="secondary"
                       onClick={() => {
                         requestInspectorTab("sweep");
                         openInspector();
                       }}
                     >
                       Sweep settings
-                    </button>
+                    </Button>
                   )
                 ) : (
                   advancedSettings
@@ -2282,13 +2282,13 @@ export function ParameterSweep({
                   </div>
                 )}
                 {study && editing && (
-                  <button
+                  <Button
                     type="button"
-                    className="button button-secondary"
+                    variant="secondary"
                     onClick={() => setEditing(false)}
                   >
                     Done editing
-                  </button>
+                  </Button>
                 )}
               </div>
             )}
@@ -2344,7 +2344,11 @@ export function ParameterSweep({
       </div>
 
       {!study && (
-        <div className="ui-panel sweep-explanation sample-empty">
+        <div
+          className={panelClassName({
+            className: "sweep-explanation sample-empty",
+          })}
+        >
           <h3 className="ui-heading">See what one setting does</h3>
           <p>
             Studio searches a small pool at each value with the same plan and
@@ -2354,7 +2358,10 @@ export function ParameterSweep({
         </div>
       )}
       {study && busy && (
-        <div className="ui-panel sweep-progress" role="status">
+        <div
+          className={panelClassName({ className: "sweep-progress" })}
+          role="status"
+        >
           <progress
             aria-label="Sweep seeds searched"
             value={progressSeeds}
@@ -2382,14 +2389,14 @@ export function ParameterSweep({
               {unavailableReason}
             </p>
           )}
-          <div className="ui-panel sweep-chart-panel">
-            <div className="ui-panel-header sweep-chart-header">
+          <div className={panelClassName({ className: "sweep-chart-panel" })}>
+            <PanelHeader className="sweep-chart-header">
               <h3 className="ui-heading">
                 {metricLabel.replace(/ \((?:exact|sampled)\)$/u, "")} by value
               </h3>
               {metricChoices}
-            </div>
-            <div className="ui-panel-body">
+            </PanelHeader>
+            <PanelBody>
               {canToggleSource && (
                 <div
                   className="ui-segments"
@@ -2439,7 +2446,7 @@ export function ParameterSweep({
                 unit={unit}
                 onSelect={inspect}
               />
-            </div>
+            </PanelBody>
           </div>
 
           {stale && (
@@ -2448,7 +2455,7 @@ export function ParameterSweep({
             </p>
           )}
 
-          <div className="ui-panel sweep-point-rows">
+          <div className={panelClassName({ className: "sweep-point-rows" })}>
             <table aria-label="Sensitivity comparison">
               <thead>
                 <tr>
@@ -2490,9 +2497,7 @@ export function ParameterSweep({
                         >
                           <span>
                             {pointValueLabel(point)}{" "}
-                            {index === centerIndex && (
-                              <span className="ui-chip">current</span>
-                            )}
+                            {index === centerIndex && <Chip>current</Chip>}
                           </span>
                           <span className="sweep-phone-weight ui-label">
                             largest weight {percent(point.largestWeight)}
@@ -2538,17 +2543,17 @@ export function ParameterSweep({
             </table>
           </div>
 
-          <details className="ui-panel sweep-evidence">
+          <details className={panelClassName({ className: "sweep-evidence" })}>
             <summary>Sweep evidence</summary>
-            <div className="ui-panel-body experiment-card">
+            <PanelBody className="experiment-card">
               {!phone && !editing && (
-                <button
+                <Button
                   type="button"
-                  className="button button-secondary"
+                  variant="secondary"
                   onClick={() => setEditing(true)}
                 >
                   Edit setup
-                </button>
+                </Button>
               )}
               {inspectedPoint && (
                 <p className="analysis-call" aria-live="polite">
@@ -2624,7 +2629,7 @@ export function ParameterSweep({
                   />
                 )}
               </ol>
-            </div>
+            </PanelBody>
           </details>
         </section>
       )}

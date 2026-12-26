@@ -1,3 +1,4 @@
+import { Button } from "@slotbench/ui/button";
 import { useEffect, useRef } from "react";
 import type { MouseEvent, ReactNode } from "react";
 
@@ -64,16 +65,12 @@ export function AccountPageFrame({
     <main className={`account-page${className ? ` ${className}` : ""}`}>
       <div className="account-page-main">
         <div className="account-page-top">
-          <button
-            className="button button-quiet"
-            type="button"
-            onClick={onBack}
-          >
+          <Button className="button-quiet" type="button" onClick={onBack}>
             <Icon size={14}>
               <path d="M19 12H5m7-7-7 7 7 7" />
             </Icon>
             Back to Studio
-          </button>
+          </Button>
         </div>
         {before}
         <div className="account-page-heading">
@@ -99,8 +96,8 @@ export function SignOutButton({
   onClick: ButtonHandler;
 }) {
   return (
-    <button
-      className="button button-quiet sign-out"
+    <Button
+      className="button-quiet sign-out"
       type="button"
       aria-label="Sign out"
       title={username ? `Signed in as ${username}` : undefined}
@@ -110,7 +107,7 @@ export function SignOutButton({
         <path d="M9 4H5v16h4M16 8l4 4-4 4M20 12H9" />
       </Icon>
       <span className="sign-out-label">Sign out</span>
-    </button>
+    </Button>
   );
 }
 
@@ -128,8 +125,8 @@ function NavButton({
   children: ReactNode;
 }) {
   return (
-    <button
-      className="button button-quiet account-nav-button"
+    <Button
+      className="button-quiet account-nav-button"
       type="button"
       aria-label={label}
       title={title}
@@ -137,7 +134,7 @@ function NavButton({
     >
       <Icon>{children}</Icon>
       <span className="account-nav-label">{visibleLabel}</span>
-    </button>
+    </Button>
   );
 }
 

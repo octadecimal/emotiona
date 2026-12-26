@@ -1,3 +1,5 @@
+import { Button } from "@slotbench/ui/button";
+import { Panel, PanelBody, PanelHeader } from "@slotbench/ui/panel";
 import { useMemo, useState } from "react";
 
 import type { ArchiveFileEntry } from "@emotiona/consumer";
@@ -177,23 +179,23 @@ export function ArchiveFilesPanel({
 
   const paging = (
     <div className="verifier-file-paging">
-      <button
+      <Button
         type="button"
-        className="button button-secondary"
+        variant="secondary"
         disabled={safePage === 0}
         onClick={() => setPage(safePage - 1)}
       >
         Previous
-      </button>
+      </Button>
 
-      <button
+      <Button
         type="button"
-        className="button button-secondary"
+        variant="secondary"
         disabled={safePage + 1 >= totalPages}
         onClick={() => setPage(safePage + 1)}
       >
         Next
-      </button>
+      </Button>
     </div>
   );
 
@@ -278,7 +280,7 @@ export function ArchiveFilesPanel({
 
   return (
     <div className="verifier-section-stack verifier-files">
-      <section className="ui-panel">
+      <Panel>
         <div className="verifier-panel-head verifier-list-head">
           <h2 className="ui-heading">Files</h2>
 
@@ -338,11 +340,11 @@ export function ArchiveFilesPanel({
             </button>
           ))}
         </div>
-      </section>
+      </Panel>
 
       {selectedFile && !phone && (
-        <section className="ui-panel verifier-file-contents">
-          <div className="ui-panel-header">
+        <Panel className="verifier-file-contents">
+          <PanelHeader>
             <h2 className="ui-heading verifier-trunc" title={selectedFile.path}>
               {displayPath(selectedFile.path)}
             </h2>
@@ -357,10 +359,10 @@ export function ArchiveFilesPanel({
             ) : (
               !isAsset && format
             )}
-          </div>
+          </PanelHeader>
 
-          <div className="ui-panel-body">{contents}</div>
-        </section>
+          <PanelBody>{contents}</PanelBody>
+        </Panel>
       )}
 
       <SectionInspector

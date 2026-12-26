@@ -1,3 +1,5 @@
+import { Button, buttonClassName } from "@slotbench/ui/button";
+import { Panel, PanelBody, PanelHeader } from "@slotbench/ui/panel";
 import { Skeleton } from "@slotbench/ui/skeleton";
 import type { SavedGenerationRun } from "../runs/selection";
 import { useDisplayFormatters } from "../preferences/format";
@@ -173,13 +175,9 @@ function FilePreview({ file, run, owner, review, onReplay }: FilePreviewProps) {
     <>
       <RoundFile run={run} owner={owner} review={review} />
       {review.rounds.length > 0 && (
-        <button
-          type="button"
-          className="button button-secondary"
-          onClick={onReplay}
-        >
+        <Button type="button" variant="secondary" onClick={onReplay}>
           Step through →
-        </button>
+        </Button>
       )}
     </>
   );
@@ -197,7 +195,7 @@ export function PackageFiles({
   const { file } = preview;
   return (
     <>
-      <section className="ui-panel studio-export-file-panel">
+      <Panel className="studio-export-file-panel">
         <div className="studio-export-file-header">
           <h2 className="ui-heading">Package contents</h2>
           <span className="studio-export-file-description">What it holds</span>
@@ -235,17 +233,17 @@ export function PackageFiles({
             </button>
           ))}
         </div>
-      </section>
+      </Panel>
       {file && !phone && (
-        <section className="ui-panel studio-export-file-preview">
-          <div className="ui-panel-header">
+        <Panel className="studio-export-file-preview">
+          <PanelHeader>
             <h3 className="ui-heading">{file.name}</h3>
             <span className="ui-label">Preview</span>
-          </div>
-          <div className="ui-panel-body">
+          </PanelHeader>
+          <PanelBody>
             <FilePreview {...preview} />
-          </div>
-        </section>
+          </PanelBody>
+        </Panel>
       )}
     </>
   );
@@ -367,7 +365,7 @@ export function PackageStatus({
         ? "The manifest discloses any distinct-seed shortfall."
         : `The server verifies and reopens the ${kind === "verified" ? "Verified" : "Development"} archive before download.`));
   return (
-    <section className="ui-panel studio-export-package-status">
+    <Panel className="studio-export-package-status">
       <div
         role={reason || save?.tone === "failed" ? "alert" : "status"}
         className="studio-export-package-status-message"
@@ -387,16 +385,12 @@ export function PackageStatus({
       )}
       {!pending &&
         (reason || waiting ? (
-          <button
-            type="button"
-            className="button button-secondary"
-            onClick={onReadiness}
-          >
+          <Button type="button" variant="secondary" onClick={onReadiness}>
             Open Readiness
-          </button>
+          </Button>
         ) : done ? (
           <a
-            className="button button-secondary"
+            className={buttonClassName({ variant: "secondary" })}
             href="/verify"
             target="_blank"
             rel="noopener noreferrer"
@@ -405,15 +399,11 @@ export function PackageStatus({
           </a>
         ) : (
           development && (
-            <button
-              type="button"
-              className="button button-secondary"
-              onClick={onGenerate}
-            >
+            <Button type="button" variant="secondary" onClick={onGenerate}>
               Review missing seeds →
-            </button>
+            </Button>
           )
         ))}
-    </section>
+    </Panel>
   );
 }

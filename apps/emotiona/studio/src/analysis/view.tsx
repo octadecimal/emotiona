@@ -1,3 +1,6 @@
+import { Panel, panelClassName } from "@slotbench/ui/panel";
+import { Chip } from "@slotbench/ui/chip";
+import { Button, IconButton } from "@slotbench/ui/button";
 import { InspectorTabs } from "../stage-kit/inspector-tabs";
 import { TabPanel as SegmentedPanel } from "@slotbench/ui/tabs";
 import { useCallback, useId, useMemo, useState } from "react";
@@ -446,7 +449,7 @@ function OverviewKpis({ analysis }: { analysis: Analysis }) {
   }
   return (
     <dl
-      className="ui-panel analysis-kpis result-kpis"
+      className={panelClassName({ className: "analysis-kpis result-kpis" })}
       data-tour="analyze-overview"
     >
       <Definition name={final.mean ? "Final RTP" : "Assigned RTP"}>
@@ -708,14 +711,14 @@ function PayoutRangesChart({
     activate: () => chooseRange(index),
   }));
   return (
-    <section className="ui-panel result-card" aria-labelledby="analysis-ranges">
+    <Panel className="result-card" aria-labelledby="analysis-ranges">
       <div className="result-card-header">
         <h2 id="analysis-ranges">Payout ranges</h2>
         <MetricSwitch metric={metric} setMetric={setMetric} />
       </div>
       <ResultsChart points={points} sources={sources} metric={metric} />
       <NaturalFooter natural={natural} />
-    </section>
+    </Panel>
   );
 }
 
@@ -794,16 +797,16 @@ function NaturalToFinalCard({
     },
   ];
   return (
-    <section className="ui-panel result-card" aria-labelledby="analysis-n2f">
+    <Panel className="result-card" aria-labelledby="analysis-n2f">
       <div className="result-card-header">
         <h2 id="analysis-n2f">{from} to final</h2>
         {final.missing.numerator === 0n && (
-          <span className="ui-chip ui-chip-good">
+          <Chip variant="good">
             <StrokeIcon>
               <path d="m5 12 4.5 4.5L19 7.5" />
             </StrokeIcon>
             Final matches plan
-          </span>
+          </Chip>
         )}
         <span className="result-n2f-phone">{from.toLowerCase()} → final</span>
       </div>
@@ -845,7 +848,7 @@ function NaturalToFinalCard({
           ))}
         </tbody>
       </table>
-    </section>
+    </Panel>
   );
 }
 
@@ -1071,8 +1074,8 @@ function ExactPayoutsTable({
   const byKey = new Map(points.map((point) => [point.key, point]));
   return (
     <>
-      <section
-        className="ui-panel result-card result-distribution"
+      <Panel
+        className="result-card result-distribution"
         aria-labelledby="analysis-exact-payouts"
         data-tour="analyze-distribution-chart"
       >
@@ -1099,8 +1102,8 @@ function ExactPayoutsTable({
           logarithmic
         />
         <NaturalFooter natural={natural} />
-      </section>
-      <section className="ui-panel result-card result-payout-card">
+      </Panel>
+      <Panel className="result-card result-payout-card">
         <table
           className="result-table result-payout-table"
           data-natural={natural.method === "enumerated" || undefined}
@@ -1145,17 +1148,17 @@ function ExactPayoutsTable({
                   <th scope="row">
                     <div className="result-range-row-controls">
                       {phone && keys.length > 0 && (
-                        <button
+                        <IconButton
                           type="button"
-                          className="button button-icon result-range-disclosure"
+                          className="result-range-disclosure"
+                          label={`${expanded ? "Collapse" : "Expand"} exact payouts in ${label}`}
                           aria-expanded={expanded}
-                          aria-label={`${expanded ? "Collapse" : "Expand"} exact payouts in ${label}`}
                           onClick={() =>
                             setPhoneExpanded(expanded ? null : index)
                           }
                         >
                           <ChevronDownIcon />
-                        </button>
+                        </IconButton>
                       )}
                       <button
                         type="button"
@@ -1228,7 +1231,7 @@ function ExactPayoutsTable({
             );
           })}
         </table>
-      </section>
+      </Panel>
     </>
   );
 }
@@ -1416,14 +1419,13 @@ function RangeInspectorBody({
                       {selection &&
                         round.traceHash &&
                         ordinal !== replayable?.[0] && (
-                          <button
+                          <IconButton
                             type="button"
-                            className="button button-icon"
-                            aria-label={`Replay #${ordinal}`}
+                            label={`Replay #${ordinal}`}
                             onClick={() => setReplay(ordinal)}
                           >
                             <PlaytestIcon />
-                          </button>
+                          </IconButton>
                         )}
                     </li>
                   ))}
@@ -1483,16 +1485,17 @@ function RangeInspectorBody({
             </>
           )}
           {selection && replayable && (
-            <button
+            <Button
               type="button"
-              className="button button-secondary result-replay"
+              variant="secondary"
+              className="result-replay"
               onClick={() => setReplay(replayable[0])}
             >
               <PlaytestIcon />
               {selectedPayout === null
                 ? `Replay #${replayable[0]}`
                 : `Replay a ${payout(selectedPayout)} round`}
-            </button>
+            </Button>
           )}
           {selection && replay !== null && (
             <EventInspector
@@ -1503,13 +1506,14 @@ function RangeInspectorBody({
               onClose={() => setReplay(null)}
             />
           )}
-          <button
+          <Button
             type="button"
-            className="button button-secondary result-replay"
+            variant="secondary"
+            className="result-replay"
             onClick={onToggleView}
           >
             {view === "Distribution" ? "Overview" : "All payouts →"}
-          </button>
+          </Button>
         </>
       </SegmentedPanel>
       <SegmentedPanel tabsId={tabsId} name="run" active={tab === "run"}>
@@ -1892,13 +1896,13 @@ export function AnalysisReport({
             )}
             {analysis.wagerMode && (
               <div>
-                <span className="ui-chip">
-                  {formatWagerModeBadge(analysis.wagerMode)}
-                </span>
+                <Chip>{formatWagerModeBadge(analysis.wagerMode)}</Chip>
               </div>
             )}
             {!shellSections && (
-              <details className="ui-panel analysis-math">
+              <details
+                className={panelClassName({ className: "analysis-math" })}
+              >
                 <summary role="button">Run details</summary>
                 <RunDetails analysis={analysis} runId={runId} />
               </details>

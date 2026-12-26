@@ -1,3 +1,4 @@
+import { PanelFooter } from "@slotbench/ui/panel";
 import type { Analysis } from "./evidence";
 
 type Natural = Analysis["natural"];
@@ -35,9 +36,9 @@ export function NaturalReason({
 export function NaturalFooter({ natural }: { natural: Natural }) {
   return (
     naturalReason(natural) && (
-      <div className="ui-panel-footer">
+      <PanelFooter>
         <NaturalReason natural={natural} />
-      </div>
+      </PanelFooter>
     )
   );
 }

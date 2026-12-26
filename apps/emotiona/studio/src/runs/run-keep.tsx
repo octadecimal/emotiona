@@ -1,3 +1,4 @@
+import { Button } from "@slotbench/ui/button";
 import {
   useEffect,
   useLayoutEffect,
@@ -279,21 +280,21 @@ export function RunKeep({
         >
           <p>{warning}</p>
           <div>
-            <button
+            <Button
               ref={cancel}
               type="button"
-              className="button button-secondary"
+              variant="secondary"
               onClick={close}
             >
               Cancel
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
-              className="button button-danger"
+              variant="danger"
               onClick={() => void send(false, true)}
             >
               Delete result
-            </button>
+            </Button>
           </div>
         </div>
       ) : shown ? (
@@ -312,16 +313,16 @@ export function RunKeep({
               {time}
             </span>
           )}
-          <button
+          <Button
             ref={action}
             type="button"
-            className="button button-secondary"
+            variant="secondary"
             aria-label={`${name} ${label}`}
             disabled={busy !== undefined}
             onClick={press}
           >
             {name}
-          </button>
+          </Button>
         </div>
       ) : null}
       {issue && (

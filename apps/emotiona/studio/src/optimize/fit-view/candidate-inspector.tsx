@@ -1,3 +1,5 @@
+import { Button } from "@slotbench/ui/button";
+import { Chip } from "@slotbench/ui/chip";
 import { maximumReturnLabels } from "../../round-contract/maximum-return";
 import { multiplier } from "../../model/live-mix-display";
 import { metricsToHitPct, metricsToRtpPct } from "../evolution-timeline";
@@ -211,14 +213,14 @@ export function GeneticCandidateInspector({
       />
 
       <div>
-        <button
+        <Button
           type="button"
-          className="button button-secondary"
+          variant="secondary"
           style={{ width: "100%" }}
           onClick={onBack}
         >
           Edit search tuning
-        </button>
+        </Button>
       </div>
     </>
   );
@@ -326,14 +328,14 @@ export function LatticeCandidateInspector({
       />
 
       <div>
-        <button
+        <Button
           type="button"
-          className="button button-secondary"
+          variant="secondary"
           style={{ width: "100%" }}
           onClick={onBack}
         >
           Edit search tuning
-        </button>
+        </Button>
       </div>
     </>
   );
@@ -357,9 +359,9 @@ function CandidateHeroHead({
         <div className="opt-cand-hero-title">
           <h2 className="ui-heading">{name}</h2>
           {chip && (
-            <span className="ui-chip ui-chip-good" title={chip.title}>
+            <Chip variant="good" title={chip.title}>
               {chip.text}
-            </span>
+            </Chip>
           )}
         </div>
         <div className="opt-cand-hero-sub">{sub}</div>

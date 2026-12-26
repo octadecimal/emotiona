@@ -1,3 +1,14 @@
+import { Status } from "@slotbench/ui/status";
+import {
+  Panel,
+  PanelBody,
+  PanelHeader,
+  panelClassName,
+} from "@slotbench/ui/panel";
+import { Button } from "@slotbench/ui/button";
+import { toggleClassName } from "@slotbench/ui/toggle";
+import { Field } from "@slotbench/ui/field";
+import { Chip, Dot, chipClassName } from "@slotbench/ui/chip";
 import { createPortal } from "react-dom";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -366,8 +377,11 @@ export function OfflinePlaytest({
 
   if (!sampler)
     return (
-      <div className="verifier-inline-alert ui-panel" role="alert">
-        <span className="ui-status" data-status="failed" aria-hidden="true" />
+      <div
+        className={panelClassName({ className: "verifier-inline-alert" })}
+        role="alert"
+      >
+        <Status status="failed" />
         <div>
           <strong>Offline playtest unavailable</strong>
           <p>{samplerResult.error}</p>
@@ -399,12 +413,10 @@ export function OfflinePlaytest({
     </div>
   );
   const spin = (
-    <button
+    <Button
       type="button"
-      className={
-        "button verifier-spin-button " +
-        (isPlaying ? "button-secondary" : "button-primary")
-      }
+      variant={isPlaying ? "secondary" : "primary"}
+      className="verifier-spin-button"
       data-verifier-spin=""
       onClick={() => executeSpins(1)}
     >
@@ -414,22 +426,18 @@ export function OfflinePlaytest({
           Space
         </kbd>
       )}
-    </button>
+    </Button>
   );
   const auto = (
-    <button
-      type="button"
-      className="button button-secondary"
-      onClick={() => executeSpins(100)}
-    >
+    <Button type="button" variant="secondary" onClick={() => executeSpins(100)}>
       {phone ? "Auto 100" : "Auto 100 spins"}
-    </button>
+    </Button>
   );
   const seedSwitch = (
     <label className="verifier-seed-switch">
       <input
         type="checkbox"
-        className="ui-toggle"
+        className={toggleClassName()}
         checked={deterministic}
         onChange={(event) => {
           setDeterministic(event.target.checked);
@@ -442,14 +450,13 @@ export function OfflinePlaytest({
   const seedInput = (
     <label className="verifier-seed-input">
       <span className={phone ? "ui-label" : "sr-only"}>Seed</span>
-      <input
+      <Field
         type="text"
         value={seedText}
         onChange={(event) => {
           setSeedText(event.target.value);
           setSeedCounter(0);
         }}
-        className="ui-field"
         aria-label="Deterministic seed value"
       />
     </label>
@@ -510,14 +517,14 @@ export function OfflinePlaytest({
               <button
                 key={item.spinNumber}
                 type="button"
-                className={
-                  "ui-chip " +
-                  (index === 0
-                    ? "ui-chip-win"
-                    : item.payout > 0n
-                      ? "verifier-recent-win"
-                      : "")
-                }
+                className={chipClassName({
+                  className:
+                    index === 0
+                      ? "ui-chip-win"
+                      : item.payout > 0n
+                        ? "verifier-recent-win"
+                        : undefined,
+                })}
                 onClick={() => {
                   if (phone) sheet.close();
                   onInspectRound(item.poolIndex);
@@ -533,50 +540,54 @@ export function OfflinePlaytest({
           <p className="verifier-text-secondary">None yet.</p>
         )}
       </div>
-      <button
+      <Button
         type="button"
-        className="button button-secondary verifier-insp-action"
+        variant="secondary"
+        className="verifier-insp-action"
         onClick={handleReset}
         disabled={spins === 0 && !isPlaying}
       >
         Reset session
-      </button>
+      </Button>
     </>
   );
   return (
     <div className="verifier-section-stack verifier-playtest">
       {spinError !== null && (
-        <div className="verifier-inline-alert ui-panel" role="alert">
-          <span className="ui-status" data-status="failed" aria-hidden="true" />
+        <div
+          className={panelClassName({ className: "verifier-inline-alert" })}
+          role="alert"
+        >
+          <Status status="failed" />
           <div>
             <strong>Sampling failed</strong>
             <p>{spinError}</p>
           </div>
         </div>
       )}
-      <section className="ui-panel verifier-playtest-panel">
-        <div className="ui-panel-header verifier-round-heading">
+      <Panel className="verifier-playtest-panel">
+        <PanelHeader className="verifier-round-heading">
           <h2 className="ui-heading">
             {displayedRecord
               ? "Spin " + displayedRecord.spinNumber
               : "Ready to playtest"}
           </h2>
-          <span
-            className="ui-chip verifier-beat"
+          <Chip
+            className="verifier-beat"
             role="status"
             data-motion-beat={activeBeat?.kind ?? "idle"}
           >
-            {activeBeat && <span className="ui-dot ui-dot-live" />}
+            {activeBeat && <Dot live aria-hidden={undefined} />}
             {activeBeat?.label ?? (settledSpin ? "Settled" : "Ready")}
-          </span>
+          </Chip>
           <span className="verifier-spacer" />
           <span className="ui-label verifier-nowrap">
             {phone
               ? displayedRecord && "Round " + displayedRecord.label
               : "Wager " + wagerLabel + " per round"}
           </span>
-        </div>
-        <div className="ui-panel-body verifier-round-body">
+        </PanelHeader>
+        <PanelBody className="verifier-round-body">
           <div className="verifier-cabinet-stage" {...stage}>
             <KitLogo />
             <GridCabinet
@@ -602,10 +613,10 @@ export function OfflinePlaytest({
                 {formatWagerMultiplier(settledSpin.record.payout)}
               </span>
               {settledSpin.finalFrame.settlement.isCapped && (
-                <span className="ui-chip ui-chip-attention">
-                  <span className="ui-dot" />
+                <Chip variant="attention">
+                  <Dot aria-hidden={undefined} />
                   Capped
-                </span>
+                </Chip>
               )}
               <div className="verifier-detail-label">
                 <strong>
@@ -618,14 +629,14 @@ export function OfflinePlaytest({
                     " · seed draw #" + settledSpin.record.seedCounter}
                 </span>
               </div>
-              <button
+              <Button
                 type="button"
-                className="button verifier-detail-open"
+                className="verifier-detail-open"
                 aria-label="Inspect in Replay"
                 onClick={() => onInspectRound(settledSpin.record.poolIndex)}
               >
                 {phone ? "Replay" : "Inspect in Replay"} <ChevronRightIcon />
-              </button>
+              </Button>
             </div>
           )}
           {!displayedRecord && (
@@ -656,14 +667,16 @@ export function OfflinePlaytest({
               </div>
             </>
           )}
-        </div>
-      </section>
+        </PanelBody>
+      </Panel>
 
       {phone && (
         <>
           <button
             type="button"
-            className="ui-panel verifier-session-summary"
+            className={panelClassName({
+              className: "verifier-session-summary",
+            })}
             aria-label="Open session"
             onClick={(event) => sheet.open("Session", event.currentTarget)}
           >
@@ -682,13 +695,13 @@ export function OfflinePlaytest({
           </button>
           <div className="verifier-vrow verifier-phone-play-options">
             {speedControl}
-            <button
+            <Button
               type="button"
-              className="button button-secondary"
+              variant="secondary"
               onClick={(event) => sheet.open("Seed", event.currentTarget)}
             >
               Seed
-            </button>
+            </Button>
           </div>
           {visible &&
             chrome?.dock &&
