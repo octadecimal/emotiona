@@ -2,21 +2,24 @@
   "name": "mechanaria-reels-frontend",
   "version": "0.1.0",
   "title": "Reels",
-  "about": "Moves the reel strips: spins them, and stops them one after the other.",
+  "about": "Moves the reel strips: spins them, and stops them one after the other. What is on them moves along.",
   "settings": {
     "speed": {
       "type": "number",
       "title": "Spin speed",
       "default": 28,
       "unit": "cells/s",
-      "min": 1
+      "min": 1,
+      "max": 100
     },
     "stagger": {
       "type": "number",
       "title": "Time between stops",
       "default": 120,
       "unit": "ms",
-      "min": 0
+      "min": 0,
+      "about": "0 stops all reels together.",
+      "max": 2000
     },
     "bounce": {
       "type": "number",
@@ -25,23 +28,19 @@
       "unit": "cells",
       "min": 0,
       "max": 1
-    },
-    "grid": {
-      "type": "field",
-      "title": "Shows",
-      "of": "data",
-      "default": "shown.grid"
     }
   },
   "triggers": {
     "spin": {
-      "finishes": "spinning"
+      "finishes": "spinning",
+      "about": "Speeds the reels up. Reels that are stopping are put at rest first."
     },
     "stop": {
-      "about": "Stops the reels in turn, on the grid that the model holds.",
+      "about": "Stops the reels one after the other, once they are at full speed.",
       "finishes": "stopped"
     },
     "stopAtOnce": {
+      "about": "Puts every reel at rest, at any moment.",
       "finishes": "stopped"
     }
   },
@@ -50,6 +49,7 @@
       "about": "Every reel is at full speed."
     },
     "reelStopped": {
+      "about": "One reel is at rest. The first is 0.",
       "with": {
         "reel": {
           "type": "number"
@@ -62,6 +62,7 @@
   },
   "reads": {
     "isSpinning": {
+      "about": "Whether any reel is not at rest.",
       "gives": "boolean"
     }
   },
@@ -82,13 +83,6 @@
     "stopSound": {
       "kind": "sound",
       "title": "A reel stops"
-    }
-  },
-  "fields": {
-    "shown.grid": {
-      "type": "data",
-      "about": "The symbols on screen: a list for each reel, from the top.",
-      "start": []
     }
   },
   "template": {
