@@ -1,7 +1,48 @@
-import { render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { ErrorState } from "./index.ts";
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+it("announces a title without a description", () => {
+  render(<ErrorState title="Draft unavailable" />);
+  expect(screen.getByRole("alert")).toHaveTextContent("Draft unavailable");
+});
+
+it.each(["allowed", "refused"])(
+  "shows copy feedback when clipboard access is %s",
+  async (access) => {
+    vi.useFakeTimers();
+    const writeText = vi.fn();
+    if (access === "allowed") writeText.mockResolvedValue(undefined);
+    else
+      writeText.mockRejectedValue(
+        new DOMException("Refused", "NotAllowedError"),
+      );
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    });
+    render(<ErrorState title="Draft unavailable" details="Request failed" />);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Copy details" }));
+    });
+    expect(writeText).toHaveBeenCalledExactlyOnceWith("Request failed");
+    if (access === "allowed") {
+      act(() => {
+        vi.advanceTimersByTime(1999);
+      });
+      expect(screen.getByRole("button", { name: "Copied" })).toBeVisible();
+      act(() => {
+        vi.advanceTimersByTime(1);
+      });
+    }
+    expect(screen.getByRole("button", { name: "Copy details" })).toBeVisible();
+  },
+);
 
 describe("ErrorState", () => {
   it("announces load failure, supports Try again and Copy details", async () => {

@@ -44,6 +44,8 @@
 
 .ui-status-row {
   display: flex;
+  font-size: var(--text-body);
+  line-height: 1.45;
   align-items: center;
   gap: 10px;
   min-height: 44px;

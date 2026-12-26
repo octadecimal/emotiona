@@ -9,16 +9,19 @@ const defaultStatusLabels: Readonly<Record<StatusValue, string>> = {
   skipped: "Skipped",
 };
 
+type StatusNameAttribute = "aria-label" | "aria-labelledby" | "aria-hidden";
+
 export function Status({
   status,
   label,
   className,
   ...props
-}: ComponentPropsWithRef<"span"> & {
-  readonly status: StatusValue;
-  /** Accessible name for the status icon. Omit when adjacent text already states it. */
-  readonly label?: string | undefined;
-}) {
+}: Omit<ComponentPropsWithRef<"span">, StatusNameAttribute | "role"> &
+  Partial<Record<StatusNameAttribute, never>> & {
+    readonly status: StatusValue;
+    /** Accessible name for the status icon. Omit when adjacent text already states it. */
+    readonly label?: string | undefined;
+  }) {
   const classes = className ? `ui-status ${className}` : "ui-status";
   if (label) {
     return (

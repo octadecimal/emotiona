@@ -14,6 +14,79 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+function advance(ms: number) {
+  act(() => {
+    vi.advanceTimersByTime(ms);
+  });
+}
+
+function pauseToast(interaction: "hover" | "focus") {
+  const dismiss = screen.getByRole("button", { name: "Dismiss" });
+  if (interaction === "hover") fireEvent.mouseEnter(dismiss);
+  else act(() => dismiss.focus());
+}
+
+it.each(["hover", "focus"] as const)(
+  "resumes after a host unmounts during %s",
+  (interaction) => {
+    vi.useFakeTimers();
+    const first = render(<ToastHost />);
+    act(() => {
+      showToast({ message: "Saved", durationMs: 1000 });
+    });
+    advance(400);
+    pauseToast(interaction);
+    advance(1000);
+    expect(screen.getByText("Saved")).toBeVisible();
+    first.unmount();
+    render(<ToastHost />);
+    advance(599);
+    expect(screen.getByText("Saved")).toBeVisible();
+    advance(1);
+    expect(screen.queryByText("Saved")).toBeNull();
+  },
+);
+
+it.each(["hover", "focus"] as const)(
+  "starts a new timer when replacing a toast during %s",
+  (interaction) => {
+    vi.useFakeTimers();
+    render(<ToastHost />);
+    act(() => {
+      showToast({ message: "First", durationMs: 1000 });
+    });
+    pauseToast(interaction);
+    act(() => {
+      showToast({ message: "Second", durationMs: 1000 });
+    });
+    expect(screen.queryByText("First")).toBeNull();
+    advance(400);
+    pauseToast("hover");
+    advance(1000);
+    expect(screen.getByText("Second")).toBeVisible();
+    fireEvent.mouseLeave(screen.getByRole("button", { name: "Dismiss" }));
+    advance(599);
+    expect(screen.getByText("Second")).toBeVisible();
+    advance(1);
+    expect(screen.queryByText("Second")).toBeNull();
+  },
+);
+
+it.each(["Undo", "Dismiss"])("closes the toast when clicking %s", (button) => {
+  const action = vi.fn();
+  render(<ToastHost />);
+  act(() => {
+    showToast({
+      message: "Archived",
+      durationMs: 0,
+      action: { label: "Undo", onClick: action },
+    });
+  });
+  fireEvent.click(screen.getByRole("button", { name: button }));
+  expect(action).toHaveBeenCalledTimes(button === "Undo" ? 1 : 0);
+  expect(screen.queryByText("Archived")).toBeNull();
+});
+
 describe("ToastHost", () => {
   it("announces once without stealing focus, replaces one at a time, and pauses on hover", () => {
     vi.useFakeTimers();

@@ -1,7 +1,33 @@
 import { render, screen } from "@testing-library/react";
 import { createRef } from "react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, expectTypeOf, it } from "vitest";
 import { Status, StatusRow } from "./index.ts";
+
+it("names the status using its label", () => {
+  type Props = Parameters<typeof Status>[0];
+  expectTypeOf<Props>().not.toHaveProperty("role");
+  expectTypeOf<Props["aria-label"]>().toEqualTypeOf<undefined>();
+  expectTypeOf<Props["aria-labelledby"]>().toEqualTypeOf<undefined>();
+  expectTypeOf<Props["aria-hidden"]>().toEqualTypeOf<undefined>();
+
+  render(<Status status="attention" label="Check the draft" />);
+  expect(screen.getByRole("img", { name: "Check the draft" })).toHaveAttribute(
+    "data-status",
+    "attention",
+  );
+});
+
+it("uses a custom status label or hides the icon for an empty one", () => {
+  const { rerender } = render(
+    <StatusRow status="failed" label="Validation" statusLabel="Check failed" />,
+  );
+  expect(screen.getByRole("img", { name: "Check failed" })).toBeVisible();
+  rerender(
+    <StatusRow status="failed" label="Validation failed" statusLabel="" />,
+  );
+  expect(screen.queryByRole("img")).toBeNull();
+  expect(screen.getByText("Validation failed")).toBeVisible();
+});
 
 describe("StatusRow", () => {
   it("renders all four Rule 3a status values with neutral label and value text", () => {
