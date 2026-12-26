@@ -14,7 +14,7 @@ concurrency:
 
 env:
   # The commit of octadecimal/scenaria to record.
-  SOURCE: 00b5c9c8c5cd4bf62a2d4f0cd2a62138f53ccf9b
+  SOURCE: e5589b48906e7ed295846bb28b6c2035d2a634a7
   # The branch of the move, which holds the import of that commit.
   MOVE: scenaria-move-2
   # The one package of the release whose version changes. Mechanaria uses the same pixi.js, and
