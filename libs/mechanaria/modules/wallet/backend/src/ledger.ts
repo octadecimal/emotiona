@@ -130,9 +130,8 @@ export function createLedger(
         await storage.append(record);
         return enter(record, after);
       }),
-    // eslint-disable-next-line @typescript-eslint/require-await
     balance: async (session) =>
-      String(balanceOf(recordedSessionSchema.parse(session))),
+      String(balanceOf(await recordedSessionSchema.parseAsync(session))),
   };
 }
 

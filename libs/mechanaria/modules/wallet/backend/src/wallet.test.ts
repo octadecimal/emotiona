@@ -81,6 +81,43 @@ it("answers each trigger with its event, and keeps the money in storage", async 
   expect(clock.waiting()).toBe(0);
 });
 
+describe("two wallets over one storage", () => {
+  const session = `sha256:${"c".repeat(64)}`;
+  beforeEach(() =>
+    start(wallet).call("credit", { id: "start", session, amount: "1000" }),
+  );
+  const restarted = async () => {
+    storage = createStandInStorage(storage.system.records());
+    return start(wallet).call("checkBalance", { session });
+  };
+
+  it("share one balance, so only one of two debits is taken", async () => {
+    const [one, two] = [start(wallet), start(wallet)];
+    const debits = await Promise.all([
+      one.call("debit", { id: "d1", session, amount: "700" }),
+      two.call("debit", { id: "d2", session, amount: "700" }),
+    ]);
+    expect(debits).toEqual([
+      { outcome: "done", balance: "300" },
+      { outcome: "refused", balance: "300" },
+    ]);
+    expect(await one.call("checkBalance", { session })).toEqual(
+      await two.call("checkBalance", { session }),
+    );
+    expect(await restarted()).toEqual({ balance: "300" });
+  });
+
+  it("record the same call once", async () => {
+    const call = { id: "c1", session, amount: "40" };
+    const credits = await Promise.all(
+      [start(wallet), start(wallet)].map((one) => one.call("credit", call)),
+    );
+    expect(credits).toEqual([{ balance: "1040" }, { balance: "1040" }]);
+    expect(storage.system.records()).toHaveLength(2);
+    expect(await restarted()).toEqual({ balance: "1040" });
+  });
+});
+
 it("does not try again when storage has failed", async () => {
   const running = start(wallet);
   storage.failNext(new Error("The disk is full."));

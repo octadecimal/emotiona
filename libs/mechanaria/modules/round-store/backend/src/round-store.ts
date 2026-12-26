@@ -8,6 +8,7 @@ import {
 import { random } from "mechanaria-engine-core/systems/backend/random";
 import {
   createQueue,
+  onePerStorage,
   recordedSessionSchema,
   storage,
 } from "mechanaria-engine-core/systems/backend/storage";
@@ -17,15 +18,22 @@ import { answerOf, isOpen, readRounds, type Round } from "./rounds.ts";
 // The ids of a round's wallet calls come from its own, so a repeat has the same one.
 const debitOf = ({ round }: Round) => `${round}-debit`;
 
+/**
+ * One set of rounds and one queue for each storage, so two round stores never open a
+ * round twice. In turn, because what a step may follow depends on the one before it.
+ */
+const roundsOf = onePerStorage((storage) => ({
+  rounds: readRounds(storage),
+  inTurn: createQueue(),
+}));
+
 /** Runs the round store. It never waits, so a snap has nothing to cut short. */
 export function createRoundStore(
   context: ModuleContext,
   descriptor: ModuleDescriptor,
 ): Running {
   const ids = context.system(random);
-  const rounds = readRounds(context.system(storage));
-  // In turn, because what a step may follow depends on the one before it.
-  const inTurn = createQueue();
+  const { rounds, inTurn } = roundsOf(context.system(storage));
 
   const found = (outcome: "new" | "repeated", round: Round): Data => ({
     outcome,

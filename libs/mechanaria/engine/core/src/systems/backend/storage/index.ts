@@ -80,6 +80,22 @@ export function recordsOf<Schema extends z.ZodType>(
   });
 }
 
+/**
+ * What a module makes of its records, made once for each storage. Every module over one
+ * storage gets the same, however many graphs there are, so no two decide apart. When it
+ * cannot be made, the next call tries again.
+ */
+export function onePerStorage<State extends object>(
+  make: (storage: Storage) => State,
+): (storage: Storage) => State {
+  const made = new WeakMap<Storage, State>();
+  return (storage) => {
+    const state = made.get(storage) ?? make(storage);
+    made.set(storage, state);
+    return state;
+  };
+}
+
 /** Runs tasks one after the other. One that fails does not hold up the next. */
 export function createQueue(): <Value>(
   task: () => Promise<Value>,

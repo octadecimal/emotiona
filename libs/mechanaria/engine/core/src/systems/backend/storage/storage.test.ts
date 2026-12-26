@@ -4,6 +4,7 @@ import { systemDescriptorSchema } from "../../../contract/index.ts";
 import { samplesIn } from "../../../document/samples.test-support.ts";
 import {
   createQueue,
+  onePerStorage,
   recordsOf,
   recordedSessionSchema,
   runStorage,
@@ -80,13 +81,13 @@ describe("storage", () => {
   });
 
   it.each([
-    { version: 1 },
-    { module: "notes" },
-    { module: "notes", version: 0 },
-  ])("refuses a record that does not say whose it is: %j", async (record) => {
+    '{"version":1}',
+    '{"module":"notes"}',
+    '{"module":"notes","version":0}',
+  ])("refuses a record that does not say whose it is: %s", async (text) => {
     const { system } = createStandInStorage();
     await expect(
-      system.append(record as unknown as StoredRecord),
+      system.append(JSON.parse(text) as StoredRecord),
     ).rejects.toThrow();
     expect(system.records()).toEqual([]);
     // Nothing was written, so storage still works.
@@ -125,6 +126,24 @@ it("refuses a session id where a record names a session", () => {
   expect(passes(`sha256:${"0a".repeat(32)}`)).toBe(true);
   expect(passes("0a".repeat(32))).toBe(false);
   expect(passes("c2Vzc2lvbi1vbmUtc2Vzc2lvbg")).toBe(false);
+});
+
+it("makes one state for each storage, and none from records it cannot read", () => {
+  const made: unknown[] = [];
+  const stateOf = onePerStorage((system) => {
+    if (system.records().length === 0) throw new Error("nothing");
+    const state = { records: system.records() };
+    made.push(state);
+    return state;
+  });
+  const one = createStandInStorage([note("a")]).system;
+  const two = createStandInStorage([note("a")]).system;
+  expect(stateOf(one)).toBe(stateOf(one));
+  expect(stateOf(two)).not.toBe(stateOf(one));
+  expect(made).toHaveLength(2);
+  const empty = createStandInStorage().system;
+  expect(() => stateOf(empty)).toThrow("nothing");
+  expect(() => stateOf(empty)).toThrow("nothing");
 });
 
 it("runs tasks in turn, also after one that fails", async () => {

@@ -34,10 +34,14 @@ let store: Running;
 
 const start = (records: readonly StoredRecord[] = []) => {
   storage = createStandInStorage(records);
+  store = create(records.length + 1);
+};
+/** One more round store over the storage of now. */
+const create = (seed: number) => {
   // A new seed each time, as a real source never repeats.
   const systems: readonly RunningSystem<unknown>[] = [
     storage,
-    createStandInRandom(records.length + 1),
+    createStandInRandom(seed),
   ];
   const context: ModuleContext = {
     settings: {},
@@ -47,7 +51,7 @@ const start = (records: readonly StoredRecord[] = []) => {
     system: <System>(contract: object) =>
       systems.find((one) => one.contract === contract)?.system as System,
   };
-  store = roundStore.create(context);
+  return roundStore.create(context);
 };
 const restart = () => start(storage.system.records());
 
@@ -344,6 +348,29 @@ describe("what a start needs", () => {
     expect(await store.call("findLast", { session: ann })).toEqual({
       answer: { outcome: "pending", requestId: "request-2", bet: "250" },
     });
+  });
+});
+
+describe("two round stores over one storage", () => {
+  it("open one round for one request, and go on with it together", async () => {
+    const [one, two] = [create(8), create(9)];
+    const [first, again] = await Promise.all([
+      one.call("open", asked),
+      two.call("open", asked),
+    ]);
+    expect([first["outcome"], again["outcome"]]).toEqual(["new", "repeated"]);
+    expect(again["round"]).toBe(first["round"]);
+    expect(await two.call("open", { ...asked, request: "request-2" })).toEqual({
+      outcome: "busy",
+    });
+    const step = { round: first["round"] ?? "", step: "debited" };
+    const both = await Promise.allSettled([
+      one.call("record", step),
+      two.call("record", step),
+    ]);
+    expect(both.map(({ status }) => status)).toEqual(["fulfilled", "rejected"]);
+    restart();
+    expect(await unfinished()).toMatchObject([{ step: "debited" }]);
   });
 });
 
