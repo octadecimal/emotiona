@@ -143,11 +143,6 @@ test("the board opens each group of Pocket Lines and keeps its lines attached", 
     });
   await expectAttached(page, 5);
 
-  // Another board starts at its left.
-  await panel.evaluate((element) => {
-    element.scrollTo(element.scrollWidth, 0);
-  });
-
   // By keyboard alone.
   const home = panel.getByRole("button", { name: "Pocket Lines" });
   await home.focus();
@@ -158,13 +153,6 @@ test("the board opens each group of Pocket Lines and keeps its lines attached", 
   await expect(
     page.getByRole("tab", { name: "Board", exact: true }),
   ).toBeVisible();
-  await expect
-    .poll(() =>
-      page
-        .getByRole("tabpanel", { name: "Board" })
-        .evaluate((element) => element.scrollLeft),
-    )
-    .toBe(0);
   await expect(
     board.getByText(/^Open a group to see inside it\./),
   ).toBeVisible();

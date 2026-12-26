@@ -191,6 +191,22 @@ describe("a group on the board", () => {
     expect(tab()).toHaveTextContent(/^Board$/);
   });
 
+  it("starts another board at its top left", async () => {
+    const studio = await shown();
+    // The tab's panel, which scrolls. The stand-in browser has no layout.
+    const panel = screen
+      .getByRole("heading", { level: 2 })
+      .closest(".ui-group-face")?.parentElement;
+    if (!panel) throw new Error("The board has no panel.");
+    for (const edge of ["scrollTop", "scrollLeft"]) {
+      Object.defineProperty(panel, edge, { writable: true, value: 40 });
+    }
+
+    open(studio, "Cabinet");
+
+    expect([panel.scrollTop, panel.scrollLeft]).toEqual([0, 0]);
+  });
+
   it("keeps the focus where it is after a press that opened nothing", async () => {
     let answers = false;
     const studio = await shown({ canOpen: () => answers });
