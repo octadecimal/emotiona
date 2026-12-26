@@ -1,3 +1,6 @@
+import { Field } from "@slotbench/ui/field";
+import { panelClassName } from "@slotbench/ui/panel";
+import { Button, buttonClassName } from "@slotbench/ui/button";
 import { useEffect, useId, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { Brand } from "../brand";
@@ -121,7 +124,7 @@ export function SignIn() {
           <Landscape />
         </div>
         <div className="sign-in-layout">
-          <div className="ui-panel sign-in-panel">
+          <div className={panelClassName({ className: "sign-in-panel" })}>
             <div className="sign-in-header">
               <h1 ref={heading} tabIndex={-1} className="sign-in-heading">
                 <span className="ui-label sign-in-heading-lead">
@@ -156,10 +159,10 @@ export function SignIn() {
                 >
                   Username
                 </label>
-                <input
+                <Field
                   ref={username}
                   id="sign-in-username"
-                  className="ui-field sign-in-input"
+                  className="sign-in-input"
                   name="username"
                   autoComplete="username"
                   autoCapitalize="none"
@@ -174,10 +177,10 @@ export function SignIn() {
                 >
                   Password
                 </label>
-                <input
+                <Field
                   ref={password}
                   id="sign-in-password"
-                  className="ui-field sign-in-input"
+                  className="sign-in-input"
                   name="password"
                   type="password"
                   autoComplete="current-password"
@@ -196,16 +199,22 @@ export function SignIn() {
                   <span>{message}</span>
                 </p>
               )}
-              <button
-                className="button button-primary sign-in-submit"
+              <Button
+                variant="primary"
+                className="sign-in-submit"
                 type="submit"
                 disabled={submitting}
               >
                 {submitting ? "Signing in…" : "Sign in"}
-              </button>
+              </Button>
             </form>
             <div className="sign-in-verify-footer">
-              <a className="button sign-in-verify-link" href="/verify">
+              <a
+                className={buttonClassName({
+                  className: "sign-in-verify-link",
+                })}
+                href="/verify"
+              >
                 <span>Verify an archive offline</span>
                 <svg
                   width="14"
