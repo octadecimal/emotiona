@@ -398,6 +398,20 @@ const editorScreens: readonly Screen[] = [
     }),
   ),
   {
+    name: "editor-reel-independent",
+    as: "member",
+    path: "/",
+    open: async (page) => {
+      await gameView("Reels")(page);
+      const inspector = await openUtilityPanel(page, "Inspector");
+      await inspector.getByText("Draw source", { exact: true }).click();
+      await inspector.getByLabel("Draw source").selectOption("independent");
+      await closePhonePanelSheet(page);
+    },
+    shows: (page) =>
+      page.getByRole("group", { name: "Independent weights", exact: true }),
+  },
+  {
     name: "editor-win-rules",
     as: "member",
     path: "/",
@@ -463,6 +477,32 @@ const editorScreens: readonly Screen[] = [
         shows: (page) =>
           utilityPanel(page, "Inspector").getByLabel("Entry threshold"),
       },
+      {
+        name: `editor-${slug}-rules`,
+        as: "member",
+        path: "/",
+        open: async (page) => {
+          await enableFeature(feature)(page);
+          await page.getByRole("tab", { name: "Rules", exact: true }).click();
+        },
+        shows: (page) =>
+          page.getByRole("list", {
+            name:
+              feature === "Free Spins"
+                ? "Ordered feature rules"
+                : "Ordered Hold & Spin rules",
+          }),
+      },
+      {
+        name: `editor-${slug}-test`,
+        as: "member",
+        path: "/",
+        open: async (page) => {
+          await enableFeature(feature)(page);
+          await page.getByRole("tab", { name: "Test", exact: true }).click();
+        },
+        shows: (page) => button(page, "Run seeded round"),
+      },
     ];
   }),
   {
@@ -489,6 +529,7 @@ const editorScreens: readonly Screen[] = [
         .getByRole("radio", { name: "10", exact: true })
         .click();
       await closePhonePanelSheet(page);
+      await page.getByRole("switch", { name: "Ante Bet", exact: true }).check();
       await page
         .getByRole("switch", { name: "Buy Free Spins", exact: true })
         .check();
