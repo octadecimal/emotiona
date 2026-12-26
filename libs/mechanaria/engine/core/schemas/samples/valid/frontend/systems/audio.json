@@ -3,67 +3,24 @@
   "about": "Plays sounds from the sound bank.",
   "triggers": {
     "play": {
-      "about": "A sound that loops ends when it is stopped.",
-      "with": {
-        "sound": {
-          "type": "sound"
-        }
-      },
+      "about": "Finishes when the sound ends. One that loops ends when it is stopped.",
+      "with": { "sound": { "type": "sound" } },
       "finishes": "ended"
     },
     "stop": {
-      "with": {
-        "sound": {
-          "type": "sound"
-        }
-      },
+      "about": "Ends a sound that orchestrations started.",
+      "with": { "sound": { "type": "sound" } },
       "finishes": "stopped"
-    },
-    "fadeTo": {
-      "with": {
-        "sound": {
-          "type": "sound"
-        },
-        "volume": {
-          "type": "number"
-        },
-        "ms": {
-          "type": "number"
-        }
-      },
-      "finishes": "faded"
     }
   },
   "events": {
-    "ended": {
-      "with": {
-        "sound": {
-          "type": "sound"
-        }
-      }
-    },
-    "stopped": {
-      "with": {
-        "sound": {
-          "type": "sound"
-        }
-      }
-    },
-    "faded": {
-      "with": {
-        "sound": {
-          "type": "sound"
-        }
-      }
-    }
+    "ended": { "with": { "sound": { "type": "sound" } } },
+    "stopped": { "with": { "sound": { "type": "sound" } } }
   },
   "reads": {
     "isPlaying": {
-      "with": {
-        "sound": {
-          "type": "sound"
-        }
-      },
+      "about": "Whether it can be heard now, whoever started it.",
+      "with": { "sound": { "type": "sound" } },
       "gives": "boolean"
     }
   }
