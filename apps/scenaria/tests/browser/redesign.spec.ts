@@ -19,7 +19,8 @@ import { openScene } from '../../../../libs/scenaria/revisions/index.ts';
 import type { Edit } from '../../../../libs/scenaria/scene/index.ts';
 import { composite } from '../../../../libs/scenaria/scene/composite.ts';
 import { drawScene, transformPoint } from '../../../../libs/scenaria/scene/drawing.ts';
-import { freePort, redesignPreview } from '../redesign-preview.ts';
+import { redesignPreview } from '../redesign-preview.ts';
+import { freePort } from '../scenaria-test-port.ts';
 import {
   baselineSeed, changedShapeSeed, colorPrompt, missedRequestSeed, redesignPrompt, redesignProvider,
   shiftedContactSeed, stripe,

@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
-import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -16,15 +15,7 @@ import { insertAccount } from '../../../libs/scenaria/projects/index.ts';
 import { frozen, type LocalDesign } from '../../../libs/scenaria/refinements/index.ts';
 import { seedRedesignScene } from '../tools/trial-scene.ts';
 import { baselineSeed, redesignProvider } from './redesign-provider.ts';
-
-export async function freePort() {
-  const socket = createServer();
-  await new Promise<void>((resolve, reject) => { socket.once('error', reject).listen(0, '127.0.0.1', resolve); });
-  const address = socket.address();
-  await new Promise<void>((resolve, reject) => { socket.close(error => error ? reject(error) : resolve()); });
-  assert.ok(address && typeof address === 'object');
-  return address.port;
-}
+import { freePort } from './scenaria-test-port.ts';
 
 export async function redesignPreview(port = 0, plannedSeeds?: readonly number[], mode?: LocalDesign['family'] | 'comparison' | 'default-routing',
   tightMethod?: LocalDesign['family']) {
