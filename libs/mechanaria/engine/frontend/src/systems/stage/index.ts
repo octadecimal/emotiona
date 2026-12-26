@@ -1,0 +1,180 @@
+import type {
+  ReferenceTarget,
+  RunningSystem,
+} from "mechanaria-engine-core/contract";
+import type { Clock } from "mechanaria-engine-core/systems/clock";
+import type { Assets } from "mechanaria-engine-core/systems/frontend/assets";
+import {
+  elementFinder,
+  runStage,
+  type Stage,
+} from "mechanaria-engine-core/systems/frontend/stage";
+import { Container, WebGLRenderer } from "pixi.js";
+import type { Scene } from "../../scene/index.ts";
+import { buildScene } from "./build-scene.ts";
+import { loadTextures } from "./textures.ts";
+
+export interface StageOptions {
+  /** The stage fills it, at the size that the page gives it. */
+  readonly canvas: HTMLCanvasElement;
+  readonly clock: Clock;
+  /** Must hold every image of the scenes. */
+  readonly assets: Assets;
+  /** Every scene that can be brought on, by the id that the game uses. */
+  readonly scenes: Readonly<Record<string, Scene>>;
+  /** The scenes that are on stage from the start, front first. */
+  readonly onStage: readonly string[];
+}
+
+export interface PageStage extends RunningSystem<Stage> {
+  /**
+   * Whether a point of the page, as a pointer event gives it, is on an element that is
+   * on stage and shown. It does not ask what is in front of the element.
+   */
+  isAt(
+    element: ReferenceTarget,
+    point: { readonly clientX: number; readonly clientY: number },
+  ): boolean;
+  /**
+   * Draws nothing more, and lets go of the images and the canvas. The browser does not
+   * draw on that canvas again, so the next stage needs a new one.
+   */
+  readonly stop: () => void;
+}
+
+/**
+ * Every canvas that a stage has tried to draw on. None of them can have another stage,
+ * also when the first one failed after it took the canvas. A stage that fails earlier,
+ * because of its images, leaves the canvas as it was.
+ */
+const used = new WeakSet<HTMLCanvasElement>();
+
+/**
+ * Draws scenes on a canvas, and keeps what it draws so that parts can move. When it
+ * rejects, it has let go of everything.
+ */
+export async function createStage(options: StageOptions): Promise<PageStage> {
+  const taken: (() => void)[] = [];
+  // The last first, as each may need those before it.
+  const stop = () => {
+    for (const letGo of taken.splice(0).toReversed()) letGo();
+  };
+  try {
+    return { ...(await openStage(options, taken)), stop };
+  } catch (error) {
+    stop();
+    throw error;
+  }
+}
+
+/** Adds how to let go of each thing to `taken`, as soon as it has the thing. */
+async function openStage(
+  { canvas, clock, assets, scenes, onStage }: StageOptions,
+  taken: (() => void)[],
+): Promise<Omit<PageStage, "stop">> {
+  const { textures, close } = await loadTextures(Object.values(scenes), assets);
+  taken.push(close);
+  if (used.has(canvas)) {
+    throw new Error(
+      "The canvas has had a stage, and the browser draws for one only. Give the next stage a new canvas.",
+    );
+  }
+  used.add(canvas);
+  const renderer = await createRenderer(canvas);
+  let stopped = false;
+  taken.push(() => {
+    stopped = true;
+    renderer.destroy();
+  });
+  const root = new Container();
+
+  let waiting = false;
+  // Draws once for everything that changes together, before the page is shown.
+  const changed = () => {
+    if (waiting) return;
+    waiting = true;
+    queueMicrotask(() => {
+      waiting = false;
+      if (!stopped) renderer.render(root);
+    });
+  };
+
+  const built = new Map(
+    Object.entries(scenes).map(([id, scene]) => [
+      id,
+      { size: scene.size, ...buildScene(scene, textures, changed) },
+    ]),
+  );
+  const element = elementFinder(
+    new Map([...built].map(([id, { elements }]) => [id, elements])),
+  );
+
+  const fit = () => {
+    const { clientWidth: width, clientHeight: height } = canvas;
+    // A canvas that is not shown has no size, and WebGL needs one.
+    renderer.resize(Math.max(1, width), Math.max(1, height), devicePixelRatio);
+    for (const { size, container } of built.values()) {
+      const scale = Math.min(width / size.width, height / size.height);
+      container.scale.set(scale);
+      container.position.set(
+        (width - size.width * scale) / 2,
+        (height - size.height * scale) / 2,
+      );
+    }
+    changed();
+  };
+  fit();
+  const resizes = new ResizeObserver(fit);
+  taken.push(() => resizes.disconnect());
+  resizes.observe(canvas);
+
+  const stage = runStage({
+    element,
+    clock,
+    scenes: Object.keys(scenes),
+    onStage,
+    arrange(ids) {
+      root.removeChildren();
+      for (const id of ids.toReversed()) {
+        const scene = built.get(id);
+        if (scene) root.addChild(scene.container);
+      }
+      changed();
+    },
+  });
+
+  // Ends its motions, so that the clock can rest.
+  taken.push(() => stage.running.snap());
+
+  return {
+    ...stage,
+    isAt(reference, { clientX, clientY }) {
+      const { left, top } = canvas.getBoundingClientRect();
+      return element(reference).isAt(root, clientX - left, clientY - top);
+    },
+  };
+}
+
+async function createRenderer(canvas: HTMLCanvasElement) {
+  const renderer = new WebGLRenderer();
+  try {
+    await renderer.init({
+      canvas,
+      backgroundAlpha: 0,
+      antialias: true,
+      resolution: devicePixelRatio,
+    });
+    return renderer;
+  } catch (error) {
+    // `renderer.destroy` gives up at the first system that never started, such as the
+    // one for WebGL. Those that did start would go on, and ask for every frame.
+    for (const system of renderer.runners.destroy.items.toReversed()) {
+      try {
+        (system as { destroy(): void }).destroy();
+      } catch {
+        // It never started.
+      }
+    }
+    throw error;
+  }
+}

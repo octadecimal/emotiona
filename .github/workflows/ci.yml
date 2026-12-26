@@ -291,6 +291,13 @@ jobs:
         env:
           PROJECTS: ${{ fromJSON(needs.hygiene.outputs.route).projects.mechanaria }}
         run: corepack pnpm check --projects="$PROJECTS"
+      - name: Install Chromium for the client's browser tests
+        working-directory: apps/mechanaria/client
+        run: corepack pnpm exec playwright install --with-deps --only-shell chromium
+      - name: Test the client in a browser
+        env:
+          PROJECTS: ${{ fromJSON(needs.hygiene.outputs.route).projects.mechanaria }}
+        run: corepack pnpm exec nx run-many --projects="$PROJECTS" --targets=e2e
 
   # Every affected project whose product has no job of its own, and shared libraries.
   # scripts/ci/route-table.mjs says how to give a product its own job.
