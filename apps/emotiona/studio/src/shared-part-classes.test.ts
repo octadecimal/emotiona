@@ -20,7 +20,7 @@ it("directs JSX class lists to the shared parts and allows Studio's classes", ()
           '<button className={busy ? "button-secondary" : "layout"} />',
           'const classes = ["layout", "ui-menu"]; <div className={classes.join(" ")} />;',
           'const classes = ["layout"]; classes.push("ui-field"); <div className={classes.join(" ")} />;',
-          '<div className="ui-heading account-row-button ui-panel-note" />',
+          '<div className="ui-heading account-row-button ui-panel-note org w3" />',
           '<Button className={buttonClassName({ className: "account-row-button" })} />',
           '<div className={kind === "button" && "account-row-button"} />',
           '<button title="button" />',

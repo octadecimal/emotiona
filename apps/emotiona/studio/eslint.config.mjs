@@ -27,8 +27,12 @@ for (const [, path, part] of readFileSync(sharedStyles, "utf8").matchAll(
     /\/\*[\s\S]*?\*\//gu,
     "",
   );
-  for (const [, name] of css.matchAll(/\.([a-z][\w-]*)/gu)) {
-    if (!partClasses.has(name)) partClasses.set(name, part);
+  for (const [, selector] of css.matchAll(/([^{}]+)\{/gu)) {
+    for (const [, name] of selector
+      .replace(/\[[^\]]*\]/gu, "")
+      .matchAll(/\.([a-z][\w-]*)/gu)) {
+      if (!partClasses.has(name)) partClasses.set(name, part);
+    }
   }
 }
 
