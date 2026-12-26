@@ -376,6 +376,11 @@ const forbidden: Record<string, Import & { readonly why: string }> = {
     code: '/// <reference lib="dom" />\nexport {};',
     why: reference,
   },
+  "editing asks for Node's types": {
+    from: editing,
+    code: '/// <reference types="node" />\nexport {};',
+    why: reference,
+  },
   "a .test.tsx file of a library without React imports the package reader": {
     from: reels,
     file: "reader.test.tsx",
