@@ -36,6 +36,25 @@ export interface ChatDockProps {
   readonly openOptimize?: CardActions["openOptimize"];
 }
 
+const chatParts = ".studio-chat-bar, .studio-chat-phone, .studio-chat-sheet";
+
+/**
+ * Opens the conversation for a card that waits. The controls that were focused
+ * may go with the old form, so focus moves to the field if it was in the chat
+ * or nowhere. Someone working elsewhere in Studio keeps it, and on a phone
+ * keeps the workspace too: the sheet would take both.
+ */
+function openForCard(surface: ChatSurface, phone: boolean) {
+  const focused = document.activeElement;
+  const here =
+    !focused ||
+    focused === document.body ||
+    focused.closest(chatParts) !== null;
+  if (!here && phone) return;
+  surface.expanded.set(true);
+  if (here) surface.focusOn("input");
+}
+
 /** The draft's conversation, which lasts as long as the surface. */
 function sessionFor(surface: ChatSurface, draft: StudioDraft<LinesDraft>) {
   if (surface.session?.draft === draft) return surface.session;
@@ -47,7 +66,10 @@ function sessionFor(surface: ChatSurface, draft: StudioDraft<LinesDraft>) {
     const last = session.entries.get().at(-1);
     if (last?.kind === "proposal" && last.id > seen) {
       seen = last.id;
-      surface.expanded.set(true);
+      openForCard(
+        surface,
+        document.querySelector(".studio-shell.is-phone") !== null,
+      );
     }
   });
   surface.session = session;
@@ -107,7 +129,7 @@ function SourceBadge({ sources }: { sources: ChatState["sources"] }) {
   return first ? (
     <span className="studio-chat-src">
       <span className="ui-dot" aria-hidden="true" />
-      {sourceNames[first.source]}
+      <span>{sourceNames[first.source]}</span>
     </span>
   ) : null;
 }
@@ -406,30 +428,32 @@ export default function ChatDock({
     <Latest surface={surface} session={session} actions={actions} />
   );
 
+  // The desktop's two forms share one section and keep the field in place, so
+  // focus and the caret stay through the change.
+  if (!phone)
+    return (
+      <div className="studio-chat-anchor">
+        <section
+          className={`studio-chat-bar${expanded ? " is-expanded" : ""}`}
+          aria-label="Ask Studio"
+          onKeyDown={escape}
+        >
+          {expanded && head}
+          {expanded ? <Thread session={session} actions={actions} /> : latest}
+          {row}
+        </section>
+      </div>
+    );
   if (!expanded)
     return (
       <div className="studio-chat-anchor">
         <section
-          className={phone ? "studio-chat-phone" : "studio-chat-bar"}
+          className="studio-chat-phone"
           data-pending={pending || undefined}
           aria-label="Ask Studio"
           onKeyDown={escape}
         >
           {latest}
-          {row}
-        </section>
-      </div>
-    );
-  if (!phone)
-    return (
-      <div className="studio-chat-anchor">
-        <section
-          className="studio-chat-bar is-expanded"
-          aria-label="Ask Studio"
-          onKeyDown={escape}
-        >
-          {head}
-          <Thread session={session} actions={actions} />
           {row}
         </section>
       </div>

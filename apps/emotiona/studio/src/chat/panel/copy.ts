@@ -3,13 +3,12 @@
 import type { ChatError, ChatState } from "../contract";
 
 /**
- * How far the instant figure is from the target. Studio measures it as if every
- * stop were equally likely, so it is often far off until the game is fitted.
+ * Why the instant figure can be far from the target: Studio measures it before
+ * the stops are weighted. Nothing to say when the two match.
  */
 export function rtpNote(natural: number, target: number): string | null {
-  const gap = natural - target;
-  if (Math.abs(gap) < 0.005) return null;
-  return `Natural RTP is ${Math.abs(gap).toFixed(2)} points ${gap > 0 ? "above" : "below"} the ${target.toFixed(2)}% target. The finished game is fitted to its target.`;
+  if (Math.abs(natural - target) < 0.005) return null;
+  return `Natural RTP counts every reel stop as equally likely. The finished game is fitted to your ${target}% target.`;
 }
 
 export function lockNote(names: readonly string[]) {

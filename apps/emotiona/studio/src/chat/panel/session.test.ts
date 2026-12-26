@@ -109,7 +109,7 @@ describe("an exact message", () => {
       "Volatility σ",
     ]);
     expect(note.rtp).toMatch(
-      /^Natural RTP is [\d.]+ points (above|below) the 96\.00% target\. The finished game is fitted to its target\.$/u,
+      /^Natural RTP counts every reel stop as equally likely\. The finished game is fitted to your 96% target\.$/u,
     );
   });
 

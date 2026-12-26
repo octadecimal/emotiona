@@ -93,9 +93,7 @@ export function AskStudioButton({
       ref={surface.button}
       type="button"
       className={
-        phone
-          ? "button button-icon studio-shell-ptop-btn studio-ask-phone"
-          : "studio-ask"
+        phone ? "button button-icon studio-shell-ptop-btn" : "studio-ask"
       }
       aria-label="Ask Studio"
       aria-keyshortcuts="/"

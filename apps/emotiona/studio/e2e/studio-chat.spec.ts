@@ -79,6 +79,45 @@ async function holdMessages(page: Page, answer: (route: Route) => unknown) {
   return { release, sent: () => sent };
 }
 
+/** An award edit, which waits on a card while another edit is unapplied. */
+const waitingCard = (route: Route) =>
+  route.fulfill({
+    json: {
+      version: 1,
+      status: "reply",
+      source: "recorded",
+      reply: JSON.stringify({
+        reply: {
+          kind: "edit",
+          edits: [{ symbol: "s1", count: 5, award: "10", mode: null }],
+        },
+      }),
+      model: null,
+      cost: null,
+    },
+  });
+
+const gameView = (page: Page, name: string) =>
+  page
+    .getByRole("group", { name: "Game views" })
+    .getByRole("button", { name, exact: true });
+
+/** Leaves a win rule changed and not yet applied. */
+async function leaveEditUnapplied(page: Page) {
+  await gameView(page, "Win rules").click();
+  await page.getByLabel("Award resolution").selectOption("highest");
+}
+
+/** What the browser computes for one of Studio's colour tokens. */
+const token = (page: Page, name: string) =>
+  page.evaluate((property) => {
+    const probe = document.body.appendChild(document.createElement("div"));
+    probe.style.color = `var(${property})`;
+    const color = getComputedStyle(probe).color;
+    probe.remove();
+    return color;
+  }, name);
+
 const refuse = (error: string) => (route: Route) =>
   route.fulfill({
     status: 503,
@@ -109,7 +148,7 @@ test.describe("on a desktop", () => {
       bar(page).getByText("Natural RTP", { exact: false }).first(),
     ).toBeVisible();
     await expect(
-      bar(page).getByText("The finished game is fitted to its target.", {
+      bar(page).getByText("The finished game is fitted to your 96% target.", {
         exact: false,
       }),
     ).toBeVisible();
@@ -196,6 +235,77 @@ test.describe("on a desktop", () => {
       .click();
     await proposal.getByRole("button", { name: "Apply" }).click();
     await expect(cherryFive(page, "10")).toBeVisible();
+  });
+
+  test("draws the pressed button and the Esc key as the mockup does", async ({
+    page,
+  }) => {
+    await openOrchard(page);
+    await askButton(page).click();
+    await expect(askButton(page)).toHaveAttribute("aria-pressed", "true");
+    await expect(askButton(page)).toHaveCSS(
+      "background-color",
+      await token(page, "--color-raised"),
+    );
+    await expect(askButton(page)).toHaveCSS(
+      "color",
+      await token(page, "--color-foreground"),
+    );
+    await expect(
+      bar(page).getByRole("button", { name: "Close Ask Studio" }),
+    ).toHaveCSS("height", "18px");
+  });
+
+  test("keeps the field focused when a waiting card opens the conversation", async ({
+    page,
+  }) => {
+    await openOrchard(page);
+    const held = await holdMessages(page, waitingCard);
+    await leaveEditUnapplied(page);
+    await askButton(page).click();
+    await send(page, step);
+    await page.keyboard.type("next");
+    held.release();
+
+    await expect(
+      bar(page).getByRole("article", { name: "Proposal" }),
+    ).toBeVisible();
+    await expect(field(page)).toBeFocused();
+    await expect(field(page)).toHaveValue("next");
+    await field(page).press("Escape");
+    await expect(
+      bar(page).getByRole("button", { name: "Collapse" }),
+    ).toHaveCount(0);
+    await expect(field(page)).toBeFocused();
+    await expect(field(page)).toHaveValue("next");
+  });
+
+  test("keeps the focus on the conversation when its Cancel button goes", async ({
+    page,
+  }) => {
+    await openOrchard(page);
+    const held = await holdMessages(page, waitingCard);
+    await leaveEditUnapplied(page);
+    await askButton(page).click();
+    await send(page, step);
+    await bar(page).getByRole("button", { name: "Cancel" }).focus();
+    held.release();
+    await expect(field(page)).toBeFocused();
+  });
+
+  test("leaves the focus alone elsewhere in Studio", async ({ page }) => {
+    await openOrchard(page);
+    await leaveEditUnapplied(page);
+    const held = await holdMessages(page, waitingCard);
+    await askButton(page).click();
+    await send(page, step);
+    const elsewhere = gameView(page, "Win rules");
+    await elsewhere.focus();
+    held.release();
+    await expect(
+      bar(page).getByRole("article", { name: "Proposal" }),
+    ).toBeVisible();
+    await expect(elsewhere).toBeFocused();
   });
 
   test("sends one message at a time, and Cancel gives it up", async ({
@@ -333,6 +443,66 @@ test.describe("on a phone", () => {
     const action = (await apply.boundingBox())!;
     const card = (await bar(page).boundingBox())!;
     expect(card.y + card.height).toBeLessThanOrEqual(action.y);
+  });
+
+  test("keeps the sheet's header inside the screen", async ({ page }) => {
+    await openOrchard(page);
+    await askButton(page).click();
+    await send(page, step);
+    await bar(page)
+      .getByRole("button", { name: "Open the conversation" })
+      .click();
+    const newChat = sheet(page).getByRole("button", { name: "New chat" });
+    const collapse = sheet(page).getByRole("button", { name: "Collapse" });
+    await expect(newChat).toHaveCSS("font-size", "13px");
+    for (const width of [320, 390]) {
+      await page.setViewportSize({ width, height: 640 });
+      await expectInside(collapse, page);
+      expect(
+        await sheet(page)
+          .locator(".studio-chat-head")
+          .evaluate((head) => head.scrollWidth - head.clientWidth),
+      ).toBeLessThanOrEqual(0);
+    }
+  });
+
+  test("moves the focus into the sheet a waiting card opens", async ({
+    page,
+  }) => {
+    await openOrchard(page);
+    await leaveEditUnapplied(page);
+    const held = await holdMessages(page, waitingCard);
+    await askButton(page).click();
+    await send(page, step);
+    await page.keyboard.type("next");
+    held.release();
+
+    const composer = sheet(page).getByRole("textbox", {
+      name: "Message Studio",
+    });
+    await expect(composer).toBeFocused();
+    await expect(composer).toHaveValue("next");
+    await page.keyboard.press("Escape");
+    await expect(sheet(page)).toHaveCount(0);
+    await expect(field(page)).toBeFocused();
+    await expect(field(page)).toHaveValue("next");
+  });
+
+  test("doesn't open the sheet over someone working elsewhere", async ({
+    page,
+  }) => {
+    await openOrchard(page);
+    await leaveEditUnapplied(page);
+    const held = await holdMessages(page, waitingCard);
+    await askButton(page).click();
+    await send(page, step);
+    const tab = gameView(page, "Win rules");
+    await tab.focus();
+    held.release();
+
+    await expect(bar(page).getByText(/^Waiting:/u)).toBeVisible();
+    await expect(sheet(page)).toHaveCount(0);
+    await expect(tab).toBeFocused();
   });
 
   test("changes an award from the bar and its sheet", async ({ page }) => {
