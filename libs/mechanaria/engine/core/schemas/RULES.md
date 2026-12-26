@@ -1,13 +1,14 @@
 # Schemas, samples and rules
 
-The JSON Schema files here are written from the Zod schemas in `src/contract` and `src/document`. Another language can check the same documents with these files, the rules below and the samples.
+The JSON Schema files here are written from the Zod schemas in `src/contract`, `src/document` and, for the asset manifest, `src/systems/frontend/assets`. Another language can check the same documents with these files, the rules below and the samples.
 
-| Schema                       | Describes                           |
-| ---------------------------- | ----------------------------------- |
-| [module](module.schema.json) | A module's `descriptor.json`        |
-| [system](system.schema.json) | What a system offers orchestrations |
-| [group](group.schema.json)   | A library group's `group.json`      |
-| [game](game.schema.json)     | A game document                     |
+| Schema                       | Describes                             |
+| ---------------------------- | ------------------------------------- |
+| [module](module.schema.json) | A module's `descriptor.json`          |
+| [system](system.schema.json) | What a system offers orchestrations   |
+| [group](group.schema.json)   | A library group's `group.json`        |
+| [game](game.schema.json)     | A game document                       |
+| [assets](assets.schema.json) | Which file holds each image and sound |
 
 ## Rules
 
