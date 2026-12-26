@@ -6,6 +6,7 @@ import sharp from 'sharp';
 import type { Region } from '../../contracts/index.ts';
 import { prepareUploadedLayer } from './upload.ts';
 import { selectLayerWorkflow } from '../workflows.ts';
+import { promiseOf } from '../../testing/async.ts';
 
 const dimensions = { width: 384, height: 240 };
 const { width, height } = dimensions;
@@ -31,7 +32,7 @@ function prepare(source: Uint8Array, regions = removals) {
   return prepareUploadedLayer({ requestId: 'plate', seed: 23, workflow: selectLayerWorkflow('reconstruct'),
     operation: { kind: 'inpaint', sourceId: 'source', dimensions, regions,
       prompt: 'Empty scenery only, no props, frame, reels or symbols. Turquoise courtyard' } },
-  'proof', async () => ({ source }), new AbortController().signal);
+  'proof', () => promiseOf(() => ({ source })), new AbortController().signal);
 }
 const at = (data: Uint8Array, x: number, y: number) => Array.from(data.subarray((y * width + x) * 4, (y * width + x) * 4 + 3));
 const occluded = (x: number, y: number) => removals.some(r => inside(r, x, y));
@@ -39,7 +40,7 @@ const occluded = (x: number, y: number) => removals.some(r => inside(r, x, y));
 const joined = [removals[0]!, { x: 70, y: 104, width: 54, height: 114 }];
 const gray = (level: number) => [level, level, level];
 
-test('the sampler blend follows the inside corner of the union along both rays', async () => {
+void test('the sampler blend follows the inside corner of the union along both rays', async () => {
   const job = await prepare(paint(() => gray(100)), joined);
   const { result } = await job.finish(paint(() => gray(113)));
   for (let d = 0; d <= 16; d++) {
@@ -54,7 +55,7 @@ test('the sampler blend follows the inside corner of the union along both rays',
 });
 
 for (const textured of [false, true]) {
-  test('the guide continues both rays of a ' + (textured ? 'textured' : 'flat') + ' inside corner', async () => {
+  void test('the guide continues both rays of a ' + (textured ? 'textured' : 'flat') + ' inside corner', async () => {
     const source = paint((x, y) => gray((x < 98 && y < 104 ? 140 : 100)
       + (textured ? 3 * Math.cos(x / 2 + y / 3) : 0)));
     const job = await prepare(source, joined);
@@ -74,7 +75,7 @@ for (const textured of [false, true]) {
   });
 }
 
-test('a narrow donor between removals cannot color the interiors and prompts inspection', async () => {
+void test('a narrow donor between removals cannot color the interiors and prompts inspection', async () => {
   const boxes = [removals[0]!, { x: 16, y: 104, width: 80, height: 114 }];
   const source = paint(x => gray(x === 96 || x === 97 ? 180 : 100));
   const job = await prepare(source, boxes);
@@ -91,7 +92,7 @@ test('a narrow donor between removals cannot color the interiors and prompts ins
 });
 
 for (const h of [114, 136]) {
-  test('a lone two-pixel strip stays at the seam of an edge removal of height ' + h, async () => {
+  void test('a lone two-pixel strip stays at the seam of an edge removal of height ' + h, async () => {
     const boxes = [removals[0]!, { x: 0, y: 104, width: 96, height: h }];
     const source = paint(x => gray(x === 96 || x === 97 ? 180 : 100));
     const job = await prepare(source, boxes);
@@ -110,7 +111,7 @@ for (const h of [114, 136]) {
   });
 }
 
-test('one short vertical donor warns even when the sampler and the strip have similar colors', async () => {
+void test('one short vertical donor warns even when the sampler and the strip have similar colors', async () => {
   const boxes = [{ x: 130, y: 0, width: 100, height: 96 }, { x: 130, y: 98, width: 100, height: 80 }];
   const source = paint((_, y) => gray(y === 96 || y === 97 ? 116 : 100));
   const job = await prepare(source, boxes);
@@ -121,7 +122,7 @@ test('one short vertical donor warns even when the sampler and the strip have si
   assert.deepEqual(settings.repairedRegions, []);
 });
 
-test('a seam-only donor cannot become an interior fallback when both axes lack support', async () => {
+void test('a seam-only donor cannot become an interior fallback when both axes lack support', async () => {
   const boxes = [{ x: 0, y: 0, width: 96, height }, { x: 98, y: 0, width: width - 98, height }];
   const source = paint(x => gray(x === 96 || x === 97 ? 180 : 100));
   const job = await prepare(source, boxes);
@@ -132,7 +133,7 @@ test('a seam-only donor cannot become an interior fallback when both axes lack s
   assert.deepEqual(provenance.settings.uncertainRegions, [0, 1]);
 });
 
-test('repair threshold counts a 24-level change on strictly more than 5% independently of uncertainty', async () => {
+void test('repair threshold counts a 24-level change on strictly more than 5% independently of uncertainty', async () => {
   // One-pixel-high masks keep the blend at the boundary so every
   // submitted change is measured exactly against the same guide.
   const box = { x: 120, y: 130, width: 100, height: 1 };
@@ -149,7 +150,7 @@ test('repair threshold counts a 24-level change on strictly more than 5% indepen
   }
 });
 
-test('masks only the approved union, excludes hidden RGB and preserves holes', async () => {
+void test('masks only the approved union, excludes hidden RGB and preserves holes', async () => {
   const source = paint((x, y) => [x % 197, y, 144]);
   const boxes = [...removals, { x: 0, y: 110, width, height: 26 }];
   boxes.push({ x: 112, y: 0, width: 8, height });
@@ -181,7 +182,7 @@ test('masks only the approved union, excludes hidden RGB and preserves holes', a
   assert.deepEqual(unanchored.provenance.settings.uncertainRegions, [0]);
 });
 
-test('surface grain survives, unsupported banding is suppressed and the decoded exterior is ignored', async () => {
+void test('surface grain survives, unsupported banding is suppressed and the decoded exterior is ignored', async () => {
   const muted = paint((x, y) => [32, 83 + 8 * Math.sin(x / 4 + y / 6), 111]);
   const job = await prepare(muted);
   for (const thickness of [2, 12, 20, 24]) {
@@ -199,7 +200,7 @@ test('surface grain survives, unsupported banding is suppressed and the decoded 
   assert.ok(Math.abs(at(a.result.rgba, 141, 80)[1]! - at(a.result.rgba, 142, 80)[1]!) >= 12);
 });
 
-test('when directions compete, bars supported above and below keep their contrast and original color', async () => {
+void test('when directions compete, bars supported above and below keep their contrast and original color', async () => {
   const crop = removals[0]!;
   const bar = (p: number) => p % 4 < 2 ? 130 : 51;
   const source = paint((x, y) => [32, bar(y < crop.y || y >= crop.y + crop.height ? x : y), 111]);
@@ -290,7 +291,7 @@ function score(truth: Uint8Array, output: Uint8Array) {
 }
 
 for (const name of ['courtyard', 'greenhouse', 'estuary']) {
-  test(name + ' held-out gradient, color and duplicated vessel across local fill revisions', async () => {
+  void test(name + ' held-out gradient, color and duplicated vessel across local fill revisions', async () => {
     const truth = scene(name);
     const source = paint((x, y) => occluded(x, y) ? [230, 22, 190] : at(truth, x, y));
     // Identical adverse sample for both workflows, independent of their

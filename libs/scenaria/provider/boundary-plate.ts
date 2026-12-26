@@ -255,7 +255,7 @@ export function boundaryPlate(input: ReturnType<typeof boundaryGuide>, sample: U
       const residual = sample[j]! - guide[j]! - mean;
       const correction = guide[j]! - pixels[j]! + trust * (clamp(residual, 24) + mean * lighting);
       pixels[j] = byte(pixels[j]! + seam * correction);
-      if (Math.abs(pixels[j]! - sample[j]!) >= 24) repaired[i] = 1;
+      if (Math.abs(pixels[j] - sample[j]!) >= 24) repaired[i] = 1;
     }
     pixels[4 * i + 3] = sample[4 * i + 3]!;
     if (drift >= 48 || input.weak[i]) suspect[i] = 1;

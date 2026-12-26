@@ -5,9 +5,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import sharp from 'sharp';
+import { z } from 'zod';
+import { CropTransform } from '../../contracts/index.ts';
 import { createComfyProvider, ProviderError } from '../index.ts';
 import { recordSmoke } from '../smoke-record.ts';
 import { endpoint } from './endpoint.ts';
+import { promiseOf } from '../../testing/async.ts';
 
 const size = { width: 32, height: 32 };
 const input = {
@@ -15,19 +18,20 @@ const input = {
   operation: { kind: 'extract' as const, dimensions: size, sourceId: 'painting', region: { x: 0, y: 0, ...size } },
 };
 
-test('smoke records the request before dispatch and keeps the provider matte beside the processed prop', async t => {
+void test('smoke records the request before dispatch and keeps the provider matte beside the processed prop', async t => {
   const root = mkdtempDisposableSync(join(tmpdir(), 'scenaria-proof-'));
   t.after(() => root.remove());
   const read = (suffix: string) => readFileSync(join(root.path, 'prop' + suffix));
   const matte = await sharp({ create: { ...size, channels: 3, background: '#777' } }).png().toBuffer();
   const { origin, requests } = await endpoint(t, matte, 'flux1-dev-fp8.safetensors');
   const source = new Uint8Array(32 * 32 * 4).fill(255);
-  const provider = createComfyProvider(origin, { resolve: async () => ({ source }) });
+  const provider = createComfyProvider(origin, { resolve: () => promiseOf(() => ({ source })) });
   await recordSmoke(root.path, input, async () => {
     assert.deepEqual(JSON.parse(read('-request.json').toString()), input);
     return provider.run(input, new AbortController().signal);
   });
-  const record = JSON.parse(read('.json').toString());
+  const record = z.object({ outcome: z.string(), lightingClearance: z.string(), crop: CropTransform })
+    .parse(JSON.parse(read('.json').toString()));
   assert.equal(record.outcome, 'success');
   assert.equal(record.lightingClearance, 'tight');
   assert.deepEqual(record.crop.region, input.operation.region);
@@ -36,26 +40,28 @@ test('smoke records the request before dispatch and keeps the provider matte bes
   assert.equal(requests.filter(r => r.pathname === '/prompt').length, 1);
 });
 
-test('smoke retains the request and failure without retrying or fabricating a PNG', async t => {
+void test('smoke retains the request and failure without retrying or fabricating a PNG', async t => {
   const root = mkdtempDisposableSync(join(tmpdir(), 'scenaria-proof-'));
   t.after(() => root.remove());
   const error = new ProviderError('interrupted', 'Lost response');
   let calls = 0;
-  await assert.rejects(recordSmoke(root.path, input, async () => {
-    calls++;
-    throw error;
+  await assert.rejects(recordSmoke(root.path, input, () => {
+    return promiseOf(() => {
+      calls++;
+      throw error;
+    });
   }), e => e === error);
   assert.equal(calls, 1);
-  const read = (name: string) => JSON.parse(readFileSync(join(root.path, name), 'utf8'));
+  const read = (name: string): unknown => JSON.parse(readFileSync(join(root.path, name), 'utf8'));
   assert.deepEqual(read('prop-request.json'), input);
-  const record = read('prop.json');
+  const record = z.object({ outcome: z.string(), error: z.object({ kind: z.string(), message: z.string() }) }).parse(read('prop.json'));
   assert.equal(record.outcome, 'error');
   assert.equal(record.error.kind, 'interrupted');
   assert.equal(record.error.message, error.message);
   assert.equal(existsSync(join(root.path, 'prop-original.png')), false);
 });
 
-test('smoke preserves the original concept PNG before running the layer requests', async t => {
+void test('smoke preserves the original concept PNG before running the layer requests', async t => {
   const root = mkdtempDisposableSync(join(tmpdir(), 'scenaria-proof-'));
   t.after(() => root.remove());
   const png = await sharp({ create: { ...size, channels: 3, background: '#468' } }).png().toBuffer();
@@ -74,7 +80,7 @@ function smoke(args: string[], ci: string) {
   });
 }
 
-test('layer smoke refuses live CI and missing opt-in before dispatch', () => {
+void test('layer smoke refuses live CI and missing opt-in before dispatch', () => {
   for (const [args, ci] of [[['--live'], 'true'], [[], ''], [['--live'], '']] as const) {
     const run = smoke([...args], ci);
     assert.notEqual(run.status, 0);
@@ -82,7 +88,7 @@ test('layer smoke refuses live CI and missing opt-in before dispatch', () => {
   }
 });
 
-test('offline smoke validates both documented prompt sets and current workflows', () => {
+void test('offline smoke validates both documented prompt sets and current workflows', () => {
   const proof = readFileSync(new URL('../layer-proof.md', import.meta.url), 'utf8');
   const run = smoke(['--dry-run'], 'true');
   assert.equal(run.status, 0, run.stderr);

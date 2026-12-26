@@ -126,7 +126,7 @@ function blurRadius({ width, height }: Dimensions) {
   return Math.max(1, Math.round(Math.min(width, height) / 40));
 }
 
-export function lightingClearance(alpha: Uint8Array, size: Dimensions) {
+export function lightingClearance(alpha: Uint8Array, size: Dimensions): 'tight' | 'clear' {
   const margin = 8 * blurRadius(size);
   const { width, height } = size;
   const tight = alpha.some((coverage, i) => {

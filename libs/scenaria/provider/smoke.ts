@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { z } from 'zod';
 import { createComfyProvider, selectConceptWorkflow } from './index.ts';
 
 const origin = process.env.SCENARIA_COMFY_ORIGIN;
@@ -12,7 +13,8 @@ const workflow = selectConceptWorkflow();
 assert.ok(await provider.available(workflow), 'Required nodes or model unavailable');
 const response = await fetch(new URL('/prompt', origin), { redirect: 'error', signal: AbortSignal.timeout(5000) });
 assert.ok(response.ok);
-assert.equal((await response.json()).exec_info.queue_remaining, 0, 'ComfyUI is busy');
+const queueStatus = z.object({ exec_info: z.object({ queue_remaining: z.number() }) });
+assert.equal(queueStatus.parse(await response.json()).exec_info.queue_remaining, 0, 'ComfyUI is busy');
 const prompt = 'A floating tea garden above amber clouds, cobalt ceramic teapot on the left, ' +
   'a copper wind chime on the right, ivory tiled terrace, bright painterly game concept art.';
 const instructions = 'Wide front view, open center with one ornate rectangular brass frame, no text.';

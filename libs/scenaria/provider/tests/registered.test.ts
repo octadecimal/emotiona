@@ -5,6 +5,7 @@ import type { Region } from '../../contracts/index.ts';
 import { prepareLayer } from '../layers.ts';
 import { prepareUploadedLayer } from './upload.ts';
 import { selectLayerWorkflow } from '../workflows.ts';
+import { promiseOf } from '../../testing/async.ts';
 
 const dimensions = { width: 192, height: 128 };
 const { width, height } = dimensions;
@@ -31,10 +32,10 @@ const scene = paint((x, y) => hidden(x, y) ? [255, 0, 0] : glass(x, y));
 function plate(id: string, source = scene, boxes = regions, version = 'v6') {
   return prepareUploadedLayer({ requestId: 'plate', seed: 7, workflow: { id, version },
     operation: { ...common, kind: 'inpaint', regions: boxes, prompt: 'An empty glasshouse' } },
-  'proof', async () => ({ source }), signal);
+  'proof', () => promiseOf(() => ({ source })), signal);
 }
 
-test('Local fill preserves registered scenery and masks exactly the union, independent of the hidden artwork', async () => {
+void test('Local fill preserves registered scenery and masks exactly the union, independent of the hidden artwork', async () => {
   const job = await plate('flux-plate');
   const alternate = paint((x, y) => hidden(x, y) ? [0, 255, 0] : glass(x, y));
   const other = await plate('flux-plate', alternate, regions.toReversed());
@@ -61,7 +62,7 @@ test('Local fill preserves registered scenery and masks exactly the union, indep
   assert.equal(result.rgba[center + 1], glass(105, 72)[1]);
 });
 
-test('Local fill replaces a low-detail gray panel and broad streaks using visible texture, including full-width gaps', async () => {
+void test('Local fill replaces a low-detail gray panel and broad streaks using visible texture, including full-width gaps', async () => {
   const job = await plate('flux-plate');
   for (const damaged of [
     paint((x, y) => [125 + x % 3, 126 + y % 3, 128]),
@@ -81,7 +82,7 @@ test('Local fill replaces a low-detail gray panel and broad streaks using visibl
   }
 });
 
-test('visible strips above and below supply texture when the side margins are featureless', async () => {
+void test('visible strips above and below supply texture when the side margins are featureless', async () => {
   const source = paint((x, y) => y < crop.y || y >= crop.y + crop.height ? glass(x, y) : [15, 100, 120]);
   const job = await plate('flux-plate', source, [crop]);
   const guide = await sharp(job.upload.bytes).raw().toBuffer();
@@ -90,7 +91,7 @@ test('visible strips above and below supply texture when the side margins are fe
 });
 
 const muted = paint((x, y) => [32, 83 + Math.round(8 * Math.sin(x / 4 + y / 6)), 111]);
-test('low-contrast surroundings also displace strong sampler streaks in either direction', async () => {
+void test('low-contrast surroundings also displace strong sampler streaks in either direction', async () => {
   const job = await plate('flux-plate', muted, [crop]);
   for (const axis of ['x', 'y']) {
     const damaged = paint((x, y) => [32, (axis === 'x' ? x : y) % 4 < 2 ? 130 : 51, 111]);
@@ -104,7 +105,7 @@ for (const [name, sample] of [
   ['tinted panel', paint(() => [95, 105, 120])],
   ['wide bands', paint((_, y) => [32, y % 24 < 12 ? 130 : 51, 111])],
 ] as const) {
-  test('reports and corrects ' + name + ' against muted scenery', async () => {
+  void test('reports and corrects ' + name + ' against muted scenery', async () => {
     const job = await plate('flux-plate', muted, [crop]);
     const { result, provenance } = await job.finish(sample);
     assert.ok(provenance.settings && 'repairedRegions' in provenance.settings);
@@ -117,7 +118,7 @@ for (const [name, sample] of [
   });
 }
 
-test('color corrections against neutral donors still request inspection', async () => {
+void test('color corrections against neutral donors still request inspection', async () => {
   for (const level of [92, 96]) {
     const job = await plate('flux-plate', paint(() => [level, level, level]), [crop]);
     const { result, provenance } = await job.finish(paint(() => [128, 128, 128]));
@@ -129,7 +130,7 @@ test('color corrections against neutral donors still request inspection', async 
 
 for (const thickness of [20, 24]) {
   for (const axis of ['x', 'y']) {
-    test(`flag ${thickness}px bands across ${axis} on muted scenery but preserve matching architecture`, async () => {
+    void test(`flag ${thickness}px bands across ${axis} on muted scenery but preserve matching architecture`, async () => {
       const bars = paint((x, y) => [32, Math.floor((axis === 'x' ? x : y) / thickness) % 2 ? 65 : 101, 111]);
       const job = await plate('flux-plate', muted, [crop]);
       const { provenance } = await job.finish(bars.slice());
@@ -149,7 +150,7 @@ for (const thickness of [20, 24]) {
   }
 }
 
-test('a panel replaced with uncertain striped texture is flagged for inspection', async () => {
+void test('a panel replaced with uncertain striped texture is flagged for inspection', async () => {
   const job = await plate('flux-plate', paint((_, y) => [32, y % 4 < 2 ? 130 : 51, 111]), [crop]);
   const { result, provenance } = await job.finish(paint(() => [95, 105, 120]));
   const green = result.rgba[(width * 60 + 90) * 4 + 1]!;
@@ -163,7 +164,7 @@ const panes = (x: number, y: number) => {
   return [20, 124 + light, 150 + light].map(v => x % 26 < 2 || y % 20 < 2 ? v / 2 : v);
 };
 
-test('glass bars cannot justify unrelated sampler stripes', async () => {
+void test('glass bars cannot justify unrelated sampler stripes', async () => {
   const job = await plate('flux-plate', paint(panes), [crop]);
   const damaged = paint((_, y) => [18, 75 + 18 * (y % 4), 143]);
   const { result } = await job.finish(damaged);
@@ -177,14 +178,14 @@ test('glass bars cannot justify unrelated sampler stripes', async () => {
   assert.ok(retained < 10, String(retained));
 });
 
-test('without donors, keep the sampler result and expose holes for worker rejection', async () => {
+void test('without donors, keep the sampler result and expose holes for worker rejection', async () => {
   const job = await plate('flux-plate', scene, [{ x: 0, y: 0, ...dimensions }]);
   const generated = paint(glass);
   generated[3] = 0;
   assert.deepEqual((await job.finish(generated.slice())).result.rgba, generated);
 });
 
-test('a neutral panel needs evidence of a mismatch', async () => {
+void test('a neutral panel needs evidence of a mismatch', async () => {
   const neutral = paint(() => [128, 128, 128]);
   const dark = paint(() => [52, 54, 55]);
   const job = await plate('flux-plate', dark, [crop]);
@@ -195,14 +196,14 @@ test('a neutral panel needs evidence of a mismatch', async () => {
   assert.deepEqual(provenance.settings.repairedRegions, []);
 });
 
-test('an unsupported inset stays untouched even if segmentation touches it at two depths', async () => {
+void test('an unsupported inset stays untouched even if segmentation touches it at two depths', async () => {
   const source = paint((x, y) => inside(crop, x, y) ? [31, 68, 152] : glass(x, y));
   const matte = new Uint8Array(crop.width * crop.height * 4);
   for (const y of [4, 5]) {
     for (let x = 36; x <= 58; x += 2) matte[(y * crop.width + x) * 4] = 255;
   }
   const job = await prepareLayer({ requestId: 'frame', workflow: selectLayerWorkflow('extract'),
-    operation: { ...common, kind: 'extract', region: crop } }, 'proof', async () => ({ source, opening }), signal);
+    operation: { ...common, kind: 'extract', region: crop } }, 'proof', () => promiseOf(() => ({ source, opening })), signal);
   const { variant } = await job.finish(matte);
   assert.equal(variant!.alpha.filter(Boolean).length, 24);
   // Even a locally dense patch cannot establish thousands of connected
@@ -216,7 +217,7 @@ test('an unsupported inset stays untouched even if segmentation touches it at tw
   // columns. Neither side nor the opposite rail has evidence.
   const rim = paint((x, y) => inside(crop, x, y) && !inside(opening, x, y) ? [31, 68, 152] : glass(x, y));
   const partial = await prepareLayer({ requestId: 'frame', workflow: selectLayerWorkflow('extract'),
-    operation: { ...common, kind: 'extract', region: crop } }, 'proof', async () => ({ source: rim, opening }), signal);
+    operation: { ...common, kind: 'extract', region: crop } }, 'proof', () => promiseOf(() => ({ source: rim, opening })), signal);
   const recovered = (await partial.finish(matte)).variant!.alpha;
   assert.ok(recovered.filter(Boolean).length > 50);
   for (let i = 0; i < recovered.length; i++) {
@@ -225,7 +226,7 @@ test('an unsupported inset stays untouched even if segmentation touches it at tw
 });
 
 for (const color of [[230, 162, 65], [190, 194, 214]]) {
-  test('ragged segmentation restores alternating rail materials without filling scenery or a missing sill ' + color[0], async () => {
+  void test('ragged segmentation restores alternating rail materials without filling scenery or a missing sill ' + color[0], async () => {
     const outer = { x: 40, y: 18, width: 112, height: 82 };
     const rail = (x: number, y: number) => inside(outer, x, y) && !inside(opening, x, y);
     const source = paint((x, y) => rail(x, y) ? ((x + y) % 3 === 0 ? [92, 58, 33] : color)
@@ -238,7 +239,7 @@ for (const color of [[230, 162, 65], [190, 194, 214]]) {
     }
     const workflow = selectLayerWorkflow('extract');
     const job = await prepareLayer({ requestId: 'frame', workflow,
-      operation: { ...common, kind: 'extract', region: crop } }, 'proof', async () => ({ source, opening }), signal);
+      operation: { ...common, kind: 'extract', region: crop } }, 'proof', () => promiseOf(() => ({ source, opening })), signal);
     const { variant, provenance } = await job.finish(matte.slice());
     assert.ok(variant);
     let missing = 0, spill = 0;
@@ -253,7 +254,7 @@ for (const color of [[230, 162, 65], [190, 194, 214]]) {
   });
 }
 
-test('only Local fill masks the sampler and explicit regeneration can replace exterior pixels', async () => {
+void test('only Local fill masks the sampler and explicit regeneration can replace exterior pixels', async () => {
   for (const kind of ['extract', 'inpaint', 'reconstruct'] as const) {
     const latest = selectLayerWorkflow(kind);
     assert.equal(latest.version, kind === 'inpaint' ? 'v2' : kind === 'reconstruct' ? 'v6' : 'v4');

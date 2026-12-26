@@ -25,7 +25,8 @@ export function checkReels({ grid, size, mask, offset = 0, sprites }: {
   const solid = new Uint8Array(symbolSize.width * symbolSize.height * 4).fill(255);
   const images = new Map([[tile, solid], [maskId, picture]]);
   const uncut = (sprite: Sprite) => {
-    const { clip: _clip, ...whole } = sprite;
+    const whole = { ...sprite };
+    delete whole.clip;
     return whole;
   };
   const strip = gridSprites({ ...grid, maskId }, size, 'reels', offset);

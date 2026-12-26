@@ -6,6 +6,7 @@ import { matchesDesign } from '../design.ts';
 import { createComfyProvider, selectLayerWorkflow } from '../index.ts';
 import { prepareLayer } from '../layers.ts';
 import { endpoint } from './endpoint.ts';
+import { promiseOf } from '../../testing/async.ts';
 
 const checkpoint = 'flux1-dev-fp8.safetensors';
 const controlNet = 'flux1-dev-controlnet-union-pro-2.0.safetensors';
@@ -27,13 +28,13 @@ for (let y = crop.y; y < crop.y + crop.height; y++) {
   source.fill(Buffer.of(200, 30, 30, 255), 4 * (y * dimensions.width + crop.x), 4 * (y * dimensions.width + crop.x + crop.width));
 }
 const prior = { sourceId: 'tile', region: crop, maskId: 'coverage', alpha: Buffer.alloc(crop.width * crop.height, 255) };
-const resolve = async () => ({ source, prior: { ...prior, alpha: Uint8Array.from(prior.alpha) } });
+const resolve = () => promiseOf(() => ({ source, prior: { ...prior, alpha: Uint8Array.from(prior.alpha) } }));
 const signal = new AbortController().signal;
 const pixels = Buffer.alloc(render.width * render.height * 4, Buffer.of(8, 40, 150, 0));
 for (let y = 96; y < 480; y++) pixels.fill(Buffer.of(0, 0, 255, 255), 4 * (y * render.width + 96), 4 * (y * render.width + 672));
 const png = await sharp(pixels, { raw: { ...render, channels: 4 } }).png().toBuffer();
 
-test('the redrawn outline is its own family and never a default', async t => {
+void test('the redrawn outline is its own family and never a default', async t => {
   const { provider, requests, origin } = await endpoint(t, png, checkpoint);
   assert.deepEqual(selectLayerWorkflow('regenerate', workflow), workflow);
   assert.deepEqual(selectLayerWorkflow('regenerate', workflow, 'latest'), workflow);
@@ -46,7 +47,7 @@ test('the redrawn outline is its own family and never a default', async t => {
 });
 
 for (const [name, ops, denoise] of [['a stretch', [stretch], 0.74], ['a brush stroke', [stretch, leaf], 0.8]] as [string, ShapeOp[], number][]) {
-  test(name + ' paints from the altered picture at its tested denoise', async t => {
+  void test(name + ' paints from the altered picture at its tested denoise', async t => {
     const { origin, uploads, submitted } = await endpoint(t, png, checkpoint);
     const provider = createComfyProvider(origin, { resolve, localRedesign: true });
     const drawing = { room, ops: [...ops] };
@@ -87,16 +88,17 @@ for (const [name, ops, denoise] of [['a stretch', [stretch], 0.74], ['a brush st
     assert.equal(matchesDesign(evidence, { id: 'flux-control', version: 'v1' }, prompt, prior.maskId), false);
     assert.equal(matchesDesign({ ...evidence, settings: { ...evidence.settings, denoise: denoise === 0.8 ? 0.74 : 0.8 } },
       workflow, prompt, prior.maskId), false);
-    const { drawing: _, ...plain } = (provenance as { operation: Record<string, unknown> }).operation;
+    const plain = { ...provenance.operation };
+    Reflect.deleteProperty(plain, 'drawing');
     assert.equal(matchesDesign({ ...provenance, operation: plain }, workflow, prompt, prior.maskId), false);
   });
 }
 
-test('a drawing belongs to the redrawn outline and to its room', async t => {
+void test('a drawing belongs to the redrawn outline and to its room', async t => {
   const { origin, uploads } = await endpoint(t, png, checkpoint);
   const provider = createComfyProvider(origin, { resolve, localRedesign: true });
   const run = (id: string, operation: object) => provider.runLayer(
-    { workflow: { id, version: 'v1' }, operation, requestId: 'sample' } as never, signal);
+    { workflow: { id, version: 'v1' }, operation, requestId: 'sample' }, signal);
   await assert.rejects(run('flux-outline', request()), { kind: 'failed' });
   await assert.rejects(run('flux-control', request({ room, ops: [stretch] })), { kind: 'failed' });
   // The prop must have room inside the picture it is painted in.
@@ -113,7 +115,7 @@ test('a drawing belongs to the redrawn outline and to its room', async t => {
 // Resizing an opaque picture can round its alpha to 254 at these sizes. The result's
 // hidden pixels must stay fully opaque, or the worker rejects a good painting.
 for (const [width, height] of [[193, 165], [165, 193], [151, 214], [214, 151], [193, 207], [207, 193], [128, 96]] as const) {
-  test(`a painted ${width} by ${height} room keeps every hidden pixel opaque`, async () => {
+  void test(`a painted ${width} by ${height} room keeps every hidden pixel opaque`, async () => {
     const size = { width: width + 40, height: height + 40 };
     const area = { x: 20, y: 20, width, height };
     const prop = { x: 50, y: 50, width: width - 60, height: height - 60 };
@@ -124,8 +126,8 @@ for (const [width, height] of [[193, 165], [165, 193], [151, 214], [214, 151], [
     const widen: ShapeOp = { tool: 'stretch', box: { ...prop, y: prop.y + prop.height - 16, height: 16 }, width: prop.width + 20 };
     const job = await prepareLayer({ workflow, requestId: 'sample', seed: 42, operation: {
       kind: 'regenerate', sourceId: 'tile', dimensions: size, region: area, prompt, drawing: { room: area, ops: [widen] } } },
-    'proof', async () => ({ source: picture,
-      prior: { sourceId: 'tile', region: prop, maskId: 'coverage', alpha: new Uint8Array(prop.width * prop.height).fill(255) } }), signal);
+    'proof', () => promiseOf(() => ({ source: picture,
+      prior: { sourceId: 'tile', region: prop, maskId: 'coverage', alpha: new Uint8Array(prop.width * prop.height).fill(255) } })), signal);
     const decoded = Buffer.alloc(job.size.width * job.size.height * 4, Buffer.of(8, 40, 150, 0));
     for (let y = Math.round(job.size.height / 4); y < job.size.height; y++) {
       decoded.fill(Buffer.of(200, 30, 30, 255), 4 * (y * job.size.width + Math.round(job.size.width / 4)),

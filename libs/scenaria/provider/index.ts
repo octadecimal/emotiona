@@ -206,7 +206,7 @@ export function createComfyProvider(endpoint: string, {
           const transient = response.status >= 500 || response.status === 408 || response.status === 429;
           throw new ProviderError(transient ? 'unavailable' : 'failed', 'Upload rejected before submission');
         }
-        const reply = JSON.parse((await bounded(response, 'json')).toString('utf8'));
+        const reply: unknown = JSON.parse((await bounded(response, 'json')).toString('utf8'));
         z.object({ name: z.literal(upload.image), subfolder: z.literal(''), type: z.literal('input') }).parse(reply);
       }
       // A dropped acknowledgement may still mean work started. Never POST twice.

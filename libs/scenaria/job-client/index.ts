@@ -64,14 +64,24 @@ interface Sink {
   progress?(state: LiveJobProgress): void;
 }
 
-const browser = {
+interface ProjectStream {
+  close(): void;
+  addEventListener: EventTarget['addEventListener'];
+  onerror: ((event: Event) => void) | null;
+  onmessage: ((event: MessageEvent<unknown>) => void) | null;
+}
+
+const browser: {
+  read(path: string, signal: AbortSignal): Promise<JobSnapshot>;
+  open(path: string): ProjectStream;
+} = {
   read: (path: string, signal: AbortSignal) => read(path, JobSnapshot, { signal }),
   open: (path: string) => new EventSource(path),
 };
 
 export function followProject(project: string, sink: Sink, signal: AbortSignal, transport = browser) {
   const base = projectPath(project);
-  let current: EventSource | undefined;
+  let current: ProjectStream | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   function close() {
     clearTimeout(timer);
@@ -94,7 +104,7 @@ export function followProject(project: string, sink: Sink, signal: AbortSignal, 
         return;
       }
       sink.reconnecting?.();
-      timer = setTimeout(connect, 1500);
+      timer = setTimeout(() => { void connect(); }, 1500);
       return;
     }
     if (signal.aborted) return;
@@ -112,9 +122,11 @@ export function followProject(project: string, sink: Sink, signal: AbortSignal, 
     }
     source.addEventListener('reset', refresh);
     if (sink.progress) source.addEventListener('job-progress', message => {
-      if (current !== source) return;
+      if (current !== source || !(message instanceof MessageEvent)) return;
       try {
-        const progress = LiveJobProgress.parse(JSON.parse(message.data));
+        const data: unknown = message.data;
+        if (typeof data !== 'string') return;
+        const progress = LiveJobProgress.parse(JSON.parse(data));
         if (progress.projectId === project) sink.progress?.(progress);
       } catch {
         // An optional update never invalidates the durable project cursor.
@@ -124,13 +136,15 @@ export function followProject(project: string, sink: Sink, signal: AbortSignal, 
       if (current !== source) return;
       close();
       sink.reconnecting?.();
-      timer = setTimeout(connect, 1000);
+      timer = setTimeout(() => { void connect(); }, 1000);
     };
     source.onmessage = message => {
       if (current !== source) return;
       let item: ProjectEvent;
       try {
-        item = ProjectEvent.parse(JSON.parse(message.data));
+        const data: unknown = message.data;
+        if (typeof data !== 'string') return refresh();
+        item = ProjectEvent.parse(JSON.parse(data));
       } catch {
         return refresh();
       }

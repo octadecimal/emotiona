@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { z } from 'zod';
 import { OperationInput, type LayerEvidence, type Region, type Workflow } from '../contracts/index.ts';
 import { createComfyProvider, selectConceptWorkflow, selectLayerWorkflow, selectRepairWorkflow } from './index.ts';
 import { prepareLayer, type LayerResolver } from './layers.ts';
@@ -61,7 +62,7 @@ const { signal } = new AbortController();
 type Assets = Awaited<ReturnType<LayerResolver>>;
 async function run(requestId: string, workflow: Workflow, operation: unknown, seed?: number, assets?: Assets) {
   const input = OperationInput.parse({ requestId, workflow, operation, seed });
-  const resolve = async () => { assert.ok(assets); return assets; };
+  const resolve = () => assets ? Promise.resolve(assets) : Promise.reject(new Error('Missing layer assets'));
   if (!directory) {
     console.log(requestId, workflow.id + '/' + workflow.version, JSON.stringify(input));
     if (input.operation.kind === 'concept') {
@@ -77,7 +78,8 @@ async function run(requestId: string, workflow: Workflow, operation: unknown, se
     assert.equal(await provider.probe(workflow), 'ready');
     const status = await fetch(new URL('/prompt', origin), { redirect: 'error', signal: AbortSignal.timeout(5000) });
     assert.ok(status.ok);
-    assert.equal((await status.json()).exec_info.queue_remaining, 0, 'ComfyUI is busy');
+    const queueStatus = z.object({ exec_info: z.object({ queue_remaining: z.number() }) });
+    assert.equal(queueStatus.parse(await status.json()).exec_info.queue_remaining, 0, 'ComfyUI is busy');
     console.log('Submitting once', requestId, workflow);
     return provider.run(input, signal);
   });

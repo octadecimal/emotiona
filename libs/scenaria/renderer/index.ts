@@ -167,7 +167,7 @@ export async function createSceneRenderer(canvas: HTMLCanvasElement) {
     }
     return {
       reels: current.reels,
-      hitTest(point: Point) {
+      hitTest(this: void, point: Point) {
         if (point.x < 0 || point.y < 0 || point.x >= crop.width || point.y >= crop.height) return [];
         // Invert the same pixel centre used by the rasterizer, even at integer pointer coordinates.
         const centre = { x: Math.floor(point.x) + 0.5, y: Math.floor(point.y) + 0.5 };

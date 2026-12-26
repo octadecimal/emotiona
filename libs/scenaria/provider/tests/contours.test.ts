@@ -5,6 +5,7 @@ import type { Region } from '../../contracts/index.ts';
 import { prepareLayer } from '../layers.ts';
 import { recoverMolding } from '../molding.ts';
 import { selectLayerWorkflow } from '../workflows.ts';
+import { promiseOf } from '../../testing/async.ts';
 
 const dimensions = { width: 268, height: 226 };
 const region = { x: 49, y: 18, width: 173, height: 194 };
@@ -38,11 +39,11 @@ function painting(kind: 'molding' | 'no sill' | 'tiles' | 'inset' | 'bars') {
 function extraction(source: Uint8Array, workflow = selectLayerWorkflow('extract'), prop = false) {
   return prepareLayer({ requestId: 'proof', workflow, operation: {
     kind: 'extract', sourceId: 'painting', dimensions, region,
-  } }, 'proof', async () => prop ? { source } : { source, opening }, new AbortController().signal);
+  } }, 'proof', () => promiseOf(() => prop ? { source } : { source, opening }), new AbortController().signal);
 }
 
 for (const fragment of [false, true]) {
-  test('recovers molded rails from the source with ' + (fragment ? 'only a corner' : 'no foreground'), async () => {
+  void test('recovers molded rails from the source with ' + (fragment ? 'only a corner' : 'no foreground'), async () => {
     const source = painting('molding');
     const matte = new Uint8Array(region.width * region.height * 4);
     if (fragment) {
@@ -71,7 +72,7 @@ for (const fragment of [false, true]) {
   });
 }
 
-test('a missing sill, disconnected bars, tiled wall or plain inset cannot establish a frame', async () => {
+void test('a missing sill, disconnected bars, tiled wall or plain inset cannot establish a frame', async () => {
   for (const kind of ['no sill', 'tiles', 'inset', 'bars'] as const) {
     const job = await extraction(painting(kind));
     const { variant } = await job.finish(new Uint8Array(region.width * region.height * 4));
@@ -92,7 +93,7 @@ for (const [label, start, end, row, thickness = 1] of [
   ['the left crop edge only', 0, outer.x + outer.width, 202, 3],
   ['the right crop edge only', outer.x, dimensions.width, 202, 3],
 ] as const) {
-  test('a detached floor line across ' + label + ' cannot extend the sill', async () => {
+  void test('a detached floor line across ' + label + ' cannot extend the sill', async () => {
     const source = painting('molding');
     for (let y = row; y < row + thickness; y++) {
       for (let x = start; x < end; x++) source.set([227, 223, 220], (y * dimensions.width + x) * 4);
@@ -110,7 +111,7 @@ function uncovered(source: Uint8Array) {
   assert.ok(alpha.every(a => !a));
 }
 
-test('distant floor stripes cannot establish a sill after an initial gap', () => {
+void test('distant floor stripes cannot establish a sill after an initial gap', () => {
   const source = painting('no sill');
   for (let y = 190; y < 210; y++) {
     const shade = Math.floor((y - 190) / 4) % 2 ? 146 : 220;
@@ -137,22 +138,22 @@ function gradient(panel: boolean, slope: number, length: number) {
 
 for (const panel of [false, true]) {
   const subject = panel ? 'a molded inset' : 'a missing sill';
-  test('one continuous gradient cannot establish ' + subject, () => uncovered(gradient(panel, 12, 7)));
+  void test('one continuous gradient cannot establish ' + subject, () => uncovered(gradient(panel, 12, 7)));
   for (const slope of [11.25, 11.4, 11.6, 11.75, 11.9, 12.1, -11.6, -11.75]) {
-    test('rounding a gradient of ' + slope + ' levels per pixel cannot establish ' + subject, () => {
+    void test('rounding a gradient of ' + slope + ' levels per pixel cannot establish ' + subject, () => {
       uncovered(gradient(panel, slope, 10));
     });
   }
 }
 
-test('opposite slopes in different color channels are still one continuous gradient', () => {
+void test('opposite slopes in different color channels are still one continuous gradient', () => {
   const source = gradient(false, 11.5, 10);
   const rising = gradient(false, -11.5, 10);
   for (let i = 1; i < source.length; i += 4) source[i] = rising[i]!;
   uncovered(source);
 });
 
-test('the sill can have flat steps or a sustained reversal of contrast', () => {
+void test('the sill can have flat steps or a sustained reversal of contrast', () => {
   for (const levels of [
     [210, 210, 210, 165, 165, 165, 165, 125, 125, 125, 125, 125, 125],
     [180, 160, 140, 160, 180, 200, 180, 160, 160, 160, 160, 160, 160],
@@ -172,7 +173,7 @@ test('the sill can have flat steps or a sustained reversal of contrast', () => {
   }
 });
 
-test('textured wall in all four corners cannot connect separate bars', () => {
+void test('textured wall in all four corners cannot connect separate bars', () => {
   const source = painting('bars');
   for (let y = outer.y; y < outer.y + outer.height; y++) {
     for (let x = outer.x; x < outer.x + outer.width; x++) {
@@ -185,7 +186,7 @@ test('textured wall in all four corners cannot connect separate bars', () => {
   uncovered(source);
 });
 
-test('the fallback preserves detail when most of the molding is already segmented', () => {
+void test('the fallback preserves detail when most of the molding is already segmented', () => {
   const alpha = new Uint8Array(region.width * region.height);
   for (let i = 0; i < alpha.length; i++) {
     const x = region.x + i % region.width, y = region.y + Math.floor(i / region.width);
@@ -197,7 +198,7 @@ test('the fallback preserves detail when most of the molding is already segmente
   assert.deepEqual(alpha, original);
 });
 
-test('even a molded prop keeps the supplied coverage', async () => {
+void test('even a molded prop keeps the supplied coverage', async () => {
   const job = await extraction(painting('molding'), undefined, true);
   const matte = new Uint8Array(region.width * region.height * 4);
   matte[0] = 73;
