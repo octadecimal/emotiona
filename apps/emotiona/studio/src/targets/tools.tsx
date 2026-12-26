@@ -129,14 +129,14 @@ export function TargetTools({
       >
         <Dialog.Portal>
           <Dialog.Overlay
-            className={dialogClassName("modalBackdrop")}
+            className={dialogClassName({ part: "modalBackdrop" })}
             data-studio-dialog=""
           />
           <Dialog.Content
-            className={dialogClassName(
-              "sheet",
-              "studio-preview studio-target-tool-dialog",
-            )}
+            className={dialogClassName({
+              part: "sheet",
+              className: "studio-preview studio-target-tool-dialog",
+            })}
             data-tool={active ?? undefined}
             data-studio-dialog=""
             aria-describedby={undefined}

@@ -1211,10 +1211,10 @@ export function SamplingView({
           </div>
           <Dialog.Portal>
             <Dialog.Overlay
-              className={dialogClassName(
-                "backdrop",
-                "studio-preview-sheet-scrim",
-              )}
+              className={dialogClassName({
+                part: "backdrop",
+                className: "studio-preview-sheet-scrim",
+              })}
             />
             <Dialog.Content
               className="studio-preview ui-sheet studio-preview-sheet sample-edit-sheet"

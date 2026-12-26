@@ -38,20 +38,22 @@ export function RenameDialog({
     >
       <Dialog.Portal>
         <Dialog.Overlay
-          className={dialogClassName("modalBackdrop")}
+          className={dialogClassName({ part: "modalBackdrop" })}
           data-studio-dialog=""
         />
         <Dialog.Content
-          className={dialogClassName("sheet")}
+          className={dialogClassName({ part: "sheet" })}
           data-studio-dialog=""
           onEscapeKeyDown={(event) => {
             if (pending) event.preventDefault();
           }}
         >
-          <Dialog.Title className={dialogClassName("title")}>
+          <Dialog.Title className={dialogClassName({ part: "title" })}>
             Rename game
           </Dialog.Title>
-          <Dialog.Description className={dialogClassName("description")}>
+          <Dialog.Description
+            className={dialogClassName({ part: "description" })}
+          >
             Choose a new title for this saved game.
           </Dialog.Description>
           <form

@@ -37,12 +37,12 @@ export function ShareFrame({
     >
       <Dialog.Portal>
         <Dialog.Overlay
-          className={dialogClassName("modalBackdrop")}
+          className={dialogClassName({ part: "modalBackdrop" })}
           data-studio-dialog=""
         />
         <Dialog.Content
           ref={content}
-          className={dialogClassName("sheet", className)}
+          className={dialogClassName({ part: "sheet", className: className })}
           data-studio-dialog=""
           aria-describedby={undefined}
           tabIndex={-1}
@@ -68,7 +68,7 @@ export function ShareFrame({
         >
           {close ? (
             <header>
-              <Dialog.Title className={dialogClassName("title")}>
+              <Dialog.Title className={dialogClassName({ part: "title" })}>
                 {heading}
               </Dialog.Title>
               <IconButton
@@ -82,7 +82,7 @@ export function ShareFrame({
               </IconButton>
             </header>
           ) : (
-            <Dialog.Title className={dialogClassName("title")}>
+            <Dialog.Title className={dialogClassName({ part: "title" })}>
               {heading}
             </Dialog.Title>
           )}

@@ -551,10 +551,10 @@ export function PreferencesMenu({
         <Dialog.Root open={resolvedOpen} modal onOpenChange={setOpen}>
           <Dialog.Portal>
             <Dialog.Overlay
-              className={dialogClassName(
-                "backdrop",
-                "studio-preview-sheet-scrim",
-              )}
+              className={dialogClassName({
+                part: "backdrop",
+                className: "studio-preview-sheet-scrim",
+              })}
             />
             <Dialog.Content
               className="studio-preview ui-sheet studio-preview-sheet studio-prefs-sheet"
@@ -587,12 +587,13 @@ export function PreferencesMenu({
     return (
       <Dialog.Root open={resolvedOpen} modal onOpenChange={setOpen}>
         <Dialog.Portal>
-          <Dialog.Overlay className={dialogClassName("backdrop")} />
+          <Dialog.Overlay className={dialogClassName({ part: "backdrop" })} />
           <Dialog.Content
-            className={dialogClassName(
-              "surface",
-              "studio-preview studio-prefs-popover studio-prefs-dialog",
-            )}
+            className={dialogClassName({
+              part: "surface",
+              className:
+                "studio-preview studio-prefs-popover studio-prefs-dialog",
+            })}
             data-studio-dialog=""
             aria-label="Studio preferences"
             aria-labelledby={undefined}

@@ -78,17 +78,25 @@ export function Dialog({
       <RadixDialog.Portal>
         <RadixDialog.Overlay
           {...backdropProps}
-          className={dialogClassName("modalBackdrop", backdropProps.className)}
+          className={dialogClassName({
+            part: "modalBackdrop",
+            className: backdropProps.className,
+          })}
         />
         <RadixDialog.Content
           {...dialogProps}
           {...focus}
-          className={dialogClassName("sheet", dialogProps.className)}
+          className={dialogClassName({
+            part: "sheet",
+            className: dialogProps.className,
+          })}
         >
-          <RadixDialog.Title className={dialogClassName("title")}>
+          <RadixDialog.Title className={dialogClassName({ part: "title" })}>
             {title}
           </RadixDialog.Title>
-          <RadixDialog.Description className={dialogClassName("description")}>
+          <RadixDialog.Description
+            className={dialogClassName({ part: "description" })}
+          >
             {description}
           </RadixDialog.Description>
           {children}

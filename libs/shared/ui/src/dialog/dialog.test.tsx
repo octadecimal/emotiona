@@ -12,11 +12,13 @@ import {
 } from "./index.ts";
 
 it("styles hand-built sheets, backdrops and action rows", () => {
-  expect(dialogClassName("sheet", "extra")).toBe(
+  expect(dialogClassName({ part: "sheet", className: "extra" })).toBe(
     "ui-dialog ui-dialog-sheet extra",
   );
-  expect(dialogClassName("modalBackdrop")).toBe("ui-scrim ui-confirm-scrim");
-  expect(dialogClassName("backdrop")).toBe("ui-scrim");
+  expect(dialogClassName({ part: "modalBackdrop" })).toBe(
+    "ui-scrim ui-confirm-scrim",
+  );
+  expect(dialogClassName({ part: "backdrop" })).toBe("ui-scrim");
   expect(dialogActionsClassName("extra")).toBe("ui-dialog-actions extra");
 });
 

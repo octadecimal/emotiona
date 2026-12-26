@@ -508,7 +508,7 @@ export function ShareDialog({
     heading = `Make “${title}” private?`;
     body = (
       <>
-        <p className={dialogClassName("description")}>
+        <p className={dialogClassName({ part: "description" })}>
           Every shared link to this game stops working. Making the game public
           again doesn’t bring them back. You would need to share each revision
           again. Copies that other members already made stay theirs.

@@ -7,10 +7,13 @@ const dialogClasses = {
   description: "ui-dialog-description",
 } as const;
 
-export function dialogClassName(
-  part: keyof typeof dialogClasses,
-  className?: string,
-): string {
+export function dialogClassName({
+  part,
+  className,
+}: {
+  readonly part: keyof typeof dialogClasses;
+  readonly className?: string | undefined;
+}): string {
   return [dialogClasses[part], className].filter(Boolean).join(" ");
 }
 

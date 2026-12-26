@@ -941,18 +941,20 @@ function DisableDialog({
     >
       <AlertDialog.Portal>
         <AlertDialog.Overlay
-          className={dialogClassName("modalBackdrop")}
+          className={dialogClassName({ part: "modalBackdrop" })}
           data-studio-dialog=""
         />
         <AlertDialog.Content
-          className={dialogClassName("sheet")}
+          className={dialogClassName({ part: "sheet" })}
           data-studio-dialog=""
           onCloseAutoFocus={onCloseAutoFocus}
         >
-          <AlertDialog.Title className={dialogClassName("title")}>
+          <AlertDialog.Title className={dialogClassName({ part: "title" })}>
             Disable {username}?
           </AlertDialog.Title>
-          <AlertDialog.Description className={dialogClassName("description")}>
+          <AlertDialog.Description
+            className={dialogClassName({ part: "description" })}
+          >
             {username} is signed out everywhere and cannot sign in until you
             enable the account.
           </AlertDialog.Description>
@@ -1023,21 +1025,23 @@ function ResetDialog({
     >
       <Dialog.Portal>
         <Dialog.Overlay
-          className={dialogClassName("modalBackdrop")}
+          className={dialogClassName({ part: "modalBackdrop" })}
           data-studio-dialog=""
         />
         <Dialog.Content
-          className={dialogClassName("sheet")}
+          className={dialogClassName({ part: "sheet" })}
           data-studio-dialog=""
           onCloseAutoFocus={onCloseAutoFocus}
           onEscapeKeyDown={(event) => {
             if (pending) event.preventDefault();
           }}
         >
-          <Dialog.Title className={dialogClassName("title")}>
+          <Dialog.Title className={dialogClassName({ part: "title" })}>
             Reset password for {username}
           </Dialog.Title>
-          <Dialog.Description className={dialogClassName("description")}>
+          <Dialog.Description
+            className={dialogClassName({ part: "description" })}
+          >
             {username} is signed out everywhere and signs in with the new
             password.
           </Dialog.Description>

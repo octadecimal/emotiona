@@ -47,11 +47,17 @@ export function AccountInspector({
       >
         <Dialog.Portal>
           <Dialog.Overlay
-            className={dialogClassName("backdrop", "account-inspector-scrim")}
+            className={dialogClassName({
+              part: "backdrop",
+              className: "account-inspector-scrim",
+            })}
             data-studio-dialog=""
           />
           <Dialog.Content
-            className={dialogClassName("sheet", "account-inspector-sheet")}
+            className={dialogClassName({
+              part: "sheet",
+              className: "account-inspector-sheet",
+            })}
             data-studio-dialog=""
             aria-describedby={undefined}
             onCloseAutoFocus={(event) => {

@@ -44,11 +44,14 @@ export function NewGameDialog({
     >
       <Dialog.Portal>
         <Dialog.Overlay
-          className={dialogClassName("modalBackdrop")}
+          className={dialogClassName({ part: "modalBackdrop" })}
           data-studio-dialog=""
         />
         <Dialog.Content
-          className={dialogClassName("sheet", "studio-new-game")}
+          className={dialogClassName({
+            part: "sheet",
+            className: "studio-new-game",
+          })}
           data-studio-dialog=""
           onOpenAutoFocus={(event) => {
             event.preventDefault();
@@ -71,11 +74,13 @@ export function NewGameDialog({
           <Dialog.Title
             ref={title}
             tabIndex={-1}
-            className={dialogClassName("title")}
+            className={dialogClassName({ part: "title" })}
           >
             New game
           </Dialog.Title>
-          <Dialog.Description className={dialogClassName("description")}>
+          <Dialog.Description
+            className={dialogClassName({ part: "description" })}
+          >
             Opens a new draft. Save it to keep your changes.
           </Dialog.Description>
           <form

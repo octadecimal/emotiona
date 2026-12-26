@@ -280,14 +280,15 @@ export function VolatilityProfileBar({
           {!phone && !editing && error}
           <Dialog.Portal>
             <Dialog.Overlay
-              className={dialogClassName("modalBackdrop")}
+              className={dialogClassName({ part: "modalBackdrop" })}
               data-studio-dialog=""
             />
             <Dialog.Content
-              className={dialogClassName(
-                "sheet",
-                "studio-preview studio-payout-shape-dialog studio-mix-vol-card",
-              )}
+              className={dialogClassName({
+                part: "sheet",
+                className:
+                  "studio-preview studio-payout-shape-dialog studio-mix-vol-card",
+              })}
               aria-describedby={undefined}
               data-studio-dialog=""
             >

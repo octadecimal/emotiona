@@ -92,7 +92,10 @@ export function PhoneSheet({
   return (
     <>
       <div
-        className={dialogClassName("backdrop", "verifier-sheet-scrim")}
+        className={dialogClassName({
+          part: "backdrop",
+          className: "verifier-sheet-scrim",
+        })}
         aria-hidden="true"
         onClick={onClose}
       />

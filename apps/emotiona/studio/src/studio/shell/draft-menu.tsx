@@ -396,10 +396,10 @@ export function DraftMenu<Draft>({
         <Dialog.Portal>
           {phone && (
             <Dialog.Overlay
-              className={dialogClassName(
-                "backdrop",
-                "studio-preview-sheet-scrim",
-              )}
+              className={dialogClassName({
+                part: "backdrop",
+                className: "studio-preview-sheet-scrim",
+              })}
             />
           )}
           <Dialog.Content
