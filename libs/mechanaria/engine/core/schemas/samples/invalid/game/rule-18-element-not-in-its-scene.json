@@ -1,0 +1,61 @@
+{
+  "fails": {
+    "rule": 18,
+    "at": "frontend/children/win/references/value/element"
+  },
+  "why": "The scene `table` has no element `win-amount`. The part named `value` does not take its place.",
+  "scenes": {
+    "table": {
+      "elements": [
+        {
+          "id": "win-readout",
+          "name": "win readout",
+          "children": [
+            {
+              "id": "win-label",
+              "name": "label",
+              "children": []
+            },
+            {
+              "id": "win-value",
+              "name": "value",
+              "children": []
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "document": {
+    "schemaVersion": 1,
+    "title": "Probe",
+    "math": {
+      "identity": "0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    "scenes": {
+      "table": {
+        "revision": "1"
+      }
+    },
+    "stage": ["table"],
+    "frontend": {
+      "children": {
+        "win": {
+          "library": "mechanaria-label-frontend",
+          "version": "0.1.0",
+          "references": {
+            "root": {
+              "scene": "table",
+              "element": "win-readout"
+            },
+            "value": {
+              "scene": "table",
+              "element": "win-amount"
+            }
+          }
+        }
+      }
+    },
+    "backend": {}
+  }
+}

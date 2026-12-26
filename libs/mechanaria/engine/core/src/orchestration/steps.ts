@@ -15,6 +15,48 @@ import { holds, needed, valueOf, type Sources } from "./values.ts";
 export interface Target {
   readonly offer: Offer;
   readonly running: Running;
+  /** Only for a group. */
+  readonly behind?: Behind;
+}
+
+/**
+ * What is behind the names that a group shows. A run goes straight to it, so that every
+ * run knows a module by the same `Running`.
+ */
+export interface Behind {
+  /** The triggers of its children that it exposes, by the name it gives them. */
+  readonly triggers: Readonly<Record<string, Exposed>>;
+  /** The events of its children that it shows. */
+  readonly events: Readonly<Record<string, Exposed>>;
+  /** The children that it exposes whole. */
+  readonly children: Readonly<Record<string, Target>>;
+  /** What one of its own triggers does. */
+  answer(trigger: string, data: Data): Inside;
+}
+
+/** A trigger or an event of a child, by the name that the child gives it. */
+export interface Exposed {
+  readonly target: Target;
+  readonly name: string;
+}
+
+/** A group's own trigger: the orchestrations that answer it. */
+export interface Inside {
+  /** Their steps, for going through them in another way than calling the trigger. */
+  steps(): Steps;
+  /**
+   * Starts them. `before` gets the call before their first step, so that even that step
+   * can stop it. The group announces the event that finishes the trigger.
+   */
+  begin(before: (begun: Begun) => void): void;
+}
+
+/** One call of a group's own trigger. */
+export interface Begun {
+  /** As `Running.call` resolves. */
+  readonly done: Promise<Data>;
+  /** Stops this call and no other, and draws what it touched from the model. */
+  snap(): void;
 }
 
 /** Everything that the orchestrations of one group can reach. */
@@ -44,6 +86,8 @@ export type Step =
       /** The event that finishes the trigger. */
       readonly finishes: string;
       readonly wait: boolean;
+      /** Only for a group's own trigger. It takes the place of calling it. */
+      readonly inside: Inside | undefined;
     }
   | { readonly do: "hear"; readonly running: Running; readonly event: string }
   | { readonly do: "wait"; readonly ms: number }
@@ -102,8 +146,10 @@ function* blockSteps(
         break;
       }
       case "wait-for-event": {
-        const { running } = reach(block.target, scope);
-        const data = yield { do: "hear", running, event: block.event };
+        const data = yield {
+          do: "hear",
+          ...eventOf(block.target, block.event, scope),
+        };
         if (block.into && data) {
           yield { do: "set", field: block.into, value: data };
         }
@@ -169,13 +215,33 @@ function reach(name: string, { targets }: Scope): Target {
   return target;
 }
 
+/** Who announces an event that a target shows, and under what name. */
+export function eventOf(
+  target: string,
+  event: string,
+  scope: Scope,
+): { readonly running: Running; readonly event: string } {
+  const found = follow({ target: reach(target, scope), name: event }, "events");
+  return { running: found.target.running, event: found.name };
+}
+
+/** Goes from a name that a group exposes to the child that has it, however deep. */
+function follow(from: Exposed, kind: "triggers" | "events"): Exposed {
+  const next = own(from.target.behind?.[kind], from.name);
+  return next ? follow(next, kind) : from;
+}
+
 function callStep(
   { target, trigger, with: values, wait }: Extract<Block, { block: "call" }>,
   scope: Scope,
   sources: Sources,
 ): Step {
-  const { offer, running } = reach(target, scope);
-  const offered = own(offer.triggers, trigger);
+  const found = follow(
+    { target: reach(target, scope), name: trigger },
+    "triggers",
+  );
+  const { offer, running, behind } = found.target;
+  const offered = own(offer.triggers, found.name);
   if (!offered) throw new Error(`${target} has no trigger "${trigger}".`);
 
   const data: Record<string, Json> = {};
@@ -190,6 +256,13 @@ function callStep(
     }
     data[name] = given;
   }
-  const { finishes } = offered;
-  return { do: "call", running, trigger, data, finishes, wait };
+  return {
+    do: "call",
+    running,
+    trigger: found.name,
+    data,
+    finishes: offered.finishes,
+    wait,
+    inside: behind?.answer(found.name, data),
+  };
 }

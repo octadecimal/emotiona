@@ -10,6 +10,7 @@ import {
   systemDescriptorSchema,
   type Problem,
 } from "../contract/index.ts";
+import { resolveGraph, type SceneTrees } from "../graph/index.ts";
 import { clock } from "../systems/clock/index.ts";
 import { wire } from "../wire/wire.test-support.ts";
 import {
@@ -37,7 +38,10 @@ const sideOf = (json: unknown) =>
     : "frontend";
 
 /** Everything wrong with a document, checked as its kind is checked for real. */
-const problemsOf: Record<string, (json: unknown) => readonly Problem[]> = {
+const problemsOf: Record<
+  string,
+  (json: unknown, scenes?: SceneTrees) => readonly Problem[]
+> = {
   ...Object.fromEntries(
     Object.entries(wire).map(([kind, { problems }]) => [kind, problems]),
   ),
@@ -57,11 +61,15 @@ const problemsOf: Record<string, (json: unknown) => readonly Problem[]> = {
       ? libraryGroupProblems(checked.value, worlds[sideOf(json)])
       : checked.problems;
   },
-  game(json) {
+  game(json, scenes) {
     const checked = checkGame(json);
-    return checked.ok
-      ? sides.flatMap((side) => checkGraph(checked.value, side, worlds[side]))
-      : checked.problems;
+    if (!checked.ok) return checked.problems;
+    return sides.flatMap((side) => {
+      const world = worlds[side];
+      if (!scenes) return checkGraph(checked.value, side, world);
+      const resolved = resolveGraph(checked.value, side, world, scenes);
+      return [...resolved.problems, ...resolved.warnings];
+    });
   },
 };
 
@@ -81,6 +89,8 @@ interface Invalid {
   readonly fails: { readonly rule: "schema" | number; readonly at: string };
   readonly why: string;
   readonly document: unknown;
+  /** For a game whose references are checked too. */
+  readonly scenes?: SceneTrees;
 }
 
 const invalid = readdirSync(new URL("samples/invalid/", schemas)).flatMap(
@@ -99,9 +109,9 @@ describe("a valid sample passes", () => {
 });
 
 describe("an invalid sample fails for its one reason", () => {
-  it.each(invalid)("$kind $name", ({ kind, document, fails, why }) => {
+  it.each(invalid)("$kind $name", ({ kind, document, scenes, fails, why }) => {
     expect(why).not.toBe("");
-    const problems = problemsOf[kind]?.(document) ?? [];
+    const problems = problemsOf[kind]?.(document, scenes) ?? [];
     expect([
       ...new Set(problems.map(({ rule, at }) => `${rule} at ${at}`)),
     ]).toEqual([`${fails.rule} at ${fails.at}`]);
@@ -114,7 +124,7 @@ it("has a sample for every numbered rule, and a rule for every sample", () => {
   const sampled = invalid.flatMap(({ fails: { rule } }) =>
     rule === "schema" ? [] : [rule],
   );
-  expect(numbered).toEqual(numbered.map((_, index) => index + 1));
+  // The numbers go up, and none is there twice. There may be gaps.
   expect([...new Set(sampled)].sort((a, b) => a - b)).toEqual(numbered);
 });
 

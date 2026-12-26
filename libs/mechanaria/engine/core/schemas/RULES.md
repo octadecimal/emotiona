@@ -45,12 +45,16 @@ A JSON Schema cannot express these. Each has at least one sample in `samples/inv
 15. A group exposes only what its children have. Each trigger and event it shows has a name of its own, and it names an event of a child once. Exposing a trigger also exposes the event that finishes it, under the name the group gives that event or else its own.
 16. An orchestration of the group answers each of the group's own triggers.
 17. The orchestrations of a locked group cannot be replaced.
-18. The scenes, elements and sounds that a game names are in its document. This covers a reference, a call, a block that sets a field, and the start of a field, also inside a linked library group. The references that a library group sets itself are left out, because a link can replace them. They count once the graph has followed every link.
+18. The scenes, elements and sounds that a game names are in its document. This covers a reference, a call, a block that sets a field, and the start of a field, also inside a linked library group. The references that a library group sets itself are left out, because a link can replace them. They count once the graph has followed every link. Each element that a module is given is then also in the tree of its scene.
 19. The events of a recorded round are numbered from 0 in order. The first is `round-started`, the last is `round-completed`, and no other event is either.
 20. The running total of each event is the one before it plus its delta, starting from 0. The round's total is that of its last event. Only an `award-applied` has a delta above 0.
 21. An `award-applied` names an accepted candidate of the last `win-rules-evaluated` before it, and no other award names the same one of that list. Its `requested` is that candidate's amount, and more than 0. Its delta is `requested`, or what is left under the round's cap when that is less.
 22. The bet levels go from the lowest to the highest, and none is there twice.
 23. The bet of a settled round turns every amount of its events into whole minor units. An amount in minor units is the recorded amount times the bet, divided by the wager.
+
+This one needs the scenes too, and what it finds is a warning. The game still runs.
+
+30. A reference is set. An element that is not takes the part that its descriptor names: the nearest one of that name under the module's root. It stays unset when there is no such part, when two are as near, or when the root is not set. A sound that is not set stays unset.
 
 ## Where a problem is
 
@@ -70,7 +74,7 @@ A library group is checked again in every document that links to it, because onl
 - `samples/valid` holds draft descriptors of the systems, modules and groups of the first library, by side, and two games. `pocket-lines` uses the drafts as the demo will. `every-part` uses the parts of the format that the demo does not.
 - The drafts are not the final names. The slice that builds a library replaces its draft with the real descriptor. `valid/frontend/fields/engine.json` holds the model fields that the engine declares. It is written from `src/engine`.
 - `samples/valid/wire/<schema>` holds wire messages and math facts. The two rounds under `recorded-round` are copies of the Pocket Lines sample rounds, and a test of the game's library keeps them equal.
-- `samples/invalid/<schema>` holds documents that fail for one reason. `fails` gives the rule, or `schema`, and where. `why` gives the reason in words. The group and module samples are checked with the valid samples of their side.
+- `samples/invalid/<schema>` holds documents that fail for one reason. `fails` gives the rule, or `schema`, and where. `why` gives the reason in words. The group and module samples are checked with the valid samples of their side. A game with `scenes` beside it is checked with those scenes: the tree of each, as `id`, `name` and `children`.
 
 After a change to a schema, run this in `libs/mechanaria/engine/core` to write the files again, and commit them:
 

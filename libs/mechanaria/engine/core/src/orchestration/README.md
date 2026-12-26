@@ -20,6 +20,12 @@ What an orchestration may read is in the [rules for documents](../../schemas/RUL
 - Such calls to one module may overlap. Each wait takes the oldest one that no wait has taken yet, whichever finishes first. A wait that is cancelled gives its call back. When every call has been taken, a wait hears the next announcement, whoever caused it.
 - The branches of `together` and `first-of` start in order. When a branch of `first-of` takes no time, those after it never start.
 
+## Groups
+
+- A run that names a trigger or an event which a group exposes goes to the child that has it. A child that is exposed whole is that child. So all runs know a module by one `Running`, and the rules for sharing a module below hold through groups.
+- A group's own trigger is a run of its own, inside the one that calls it. A cancel stops that call at once, also when another run has the same trigger going. It then draws everything that the call touched, also when it had finished.
+- Its step has the steps `inside` it. A jump goes through those, because they may set fields. It does not begin them.
+
 ## Failing
 
 - A trigger that fails ends the whole run, also inside `together` and `first-of`. It then stops as if it was cancelled, and `done` rejects. A module or a listener that fails to draw what a block set does the same.
