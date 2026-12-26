@@ -429,6 +429,8 @@ const editorScreens: readonly Screen[] = [
       await expect(
         inspector.getByRole("button", { name: "Cover", exact: true }),
       ).toBeVisible();
+      await saveDraft(page);
+      if (isPhoneViewport(page)) await openDiamond(page);
     },
     shows: (page) => button(page, "Remove artwork"),
   },
