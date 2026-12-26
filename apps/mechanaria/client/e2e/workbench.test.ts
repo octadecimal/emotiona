@@ -79,11 +79,35 @@ const startAgain = async (card: Locator, name: string, value: string) => {
 /** A difference in a color that anyone sees, of 255. */
 const clearly = 100;
 
+test("the list of libraries starts none of them", async ({ page }) => {
+  await ready(page, `${libraries}?only=systems`);
+  const systems = await page.getByRole("article").count();
+  const empty = await picture(page);
+  await ready(page, libraries);
+  await expect(page.getByRole("article")).toHaveCount(systems + 6);
+  // Those that cannot run too, because nothing has tried.
+  for (const name of ["Readout", "Deaf", "Inner", "Both", "Lost"]) {
+    const card = cardOf(page, name);
+    await expect(card).toContainText("Only for this test.");
+    await expect(card.getByRole("link")).toHaveText("Run it");
+    await expect(card.locator("form, button, details, p")).toHaveCount(1);
+  }
+  const { different } = await compare(
+    page,
+    await picture(page),
+    empty,
+    nothing,
+  );
+  expect(different).toBe(0);
+});
+
 test("a registered library shows up and runs, from its descriptor alone", async ({
   page,
 }) => {
   await ready(page, libraries);
   const readout = cardOf(page, "Readout");
+  await readout.getByRole("link", { name: "Run it" }).click();
+  await expect(page.getByRole("article")).toHaveCount(4);
   const changed = async (from: Buffer) =>
     (await compare(page, await picture(page), from, nothing)).largest;
   const rest = await picture(page);
@@ -108,11 +132,17 @@ test("a registered library shows up and runs, from its descriptor alone", async 
   await expect(page.getByRole("log")).toContainText(
     'The field "shown.win" takes only the type money.',
   );
+});
 
-  await expect(cardOf(page, "Deaf").getByRole("alert")).toContainText("smell");
-  await expect(cardOf(page, "Lost").getByRole("alert")).toContainText(
-    "mechanaria-gone-frontend",
-  );
+test("a library that cannot run says why", async ({ page }) => {
+  for (const [name, why] of [
+    ["Deaf", "smell"],
+    ["Lost", "mechanaria-gone-frontend"],
+  ] as const) {
+    await ready(page, libraries);
+    await cardOf(page, name).getByRole("link", { name: "Run it" }).click();
+    await expect(cardOf(page, name).getByRole("alert")).toContainText(why);
+  }
 });
 
 test("a person starts a library again on another element, with other settings", async ({
@@ -156,12 +186,13 @@ test("a person starts a library again on another element, with other settings", 
 test("choices that the address has wrong are refused, and can be changed", async ({
   page,
 }) => {
+  const alone = `${libraries}?only=mechanaria-readout-frontend`;
   const wrong = {
     references: { root: { scene: "pocket-table", element: "x" } },
   };
   await ready(
     page,
-    `${libraries}?mechanaria-readout-frontend=${JSON.stringify(wrong)}`,
+    `${alone}&mechanaria-readout-frontend=${JSON.stringify(wrong)}`,
   );
   const readout = cardOf(page, "Readout");
   const works = async () => {
@@ -171,7 +202,7 @@ test("choices that the address has wrong are refused, and can be changed", async
   await expect(readout.getByRole("alert")).toContainText('no element "x"');
   await startAgain(readout, "root", "win-readout");
   await works();
-  await ready(page, `${libraries}?mechanaria-readout-frontend=oops`);
+  await ready(page, `${alone}&mechanaria-readout-frontend=oops`);
   await expect(readout.getByRole("alert")).toContainText("JSON");
   await startAgain(readout, "root", "win-readout");
   await works();
@@ -181,7 +212,7 @@ test("a group runs with its own triggers, on an element for each module", async 
   page,
 }) => {
   await ready(page, libraries);
-  await cardOf(page, "Both").getByRole("link", { name: "alone" }).click();
+  await cardOf(page, "Both").getByRole("link", { name: "Run it" }).click();
   await expect(page.getByRole("article")).toHaveCount(4);
   const both = cardOf(page, "Both");
   const form = both.getByRole("form", { name: "Start again" });
@@ -268,12 +299,22 @@ test("a snap in the middle of a round cuts one event short, and the next can fol
   await expect(latest).toHaveText("Both the round has ended");
 });
 
-test("the workbench fits a phone", async ({ page }) => {
+test("the workbench fits a phone, with any text", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await ready(page, "/workbench.html");
   const overflow = () =>
     page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
-  expect(await overflow()).toBeLessThanOrEqual(0);
+  for (const address of [
+    "/workbench.html",
+    "/workbench.html?only=mechanaria-reel-set-frontend",
+    libraries,
+    `${libraries}?only=mechanaria-wordy-frontend`,
+  ]) {
+    await ready(page, address);
+    for (const model of await page.getByText("Model").all()) {
+      await model.click();
+    }
+    expect([address, await overflow()]).toEqual([address, 0]);
+  }
   await page.getByRole("article", { name: "clock" }).scrollIntoViewIfNeeded();
   await expect(page.locator("canvas")).toBeInViewport();
 });
