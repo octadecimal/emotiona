@@ -1,6 +1,7 @@
 import { expect } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
 import {
+  closePhonePanelSheet,
   isPhoneViewport,
   openAccountMenu,
   openDraftMenu,
@@ -55,8 +56,28 @@ const stage = (name: string) => async (page: Page) => {
   if (name !== "Game") await openStage(page, name);
 };
 
-async function search(page: Page) {
-  await button(page, "Start search").click();
+async function search(page: Page, repeat = false) {
+  let start = button(page, "Start search");
+  if (repeat) {
+    const again = button(page, "Search again");
+    if (await again.isVisible()) {
+      start = again;
+    } else {
+      await page
+        .getByRole("region", { name: "Live search" })
+        .getByRole("button", { name: "Budget", exact: true })
+        .click();
+    }
+  }
+  const submitted = page.waitForResponse(
+    (reply) =>
+      new URL(reply.url()).pathname === "/api/generation/jobs" &&
+      reply.request().method() === "POST",
+  );
+  await start.click();
+  const reply = await submitted;
+  expect(reply.ok()).toBe(true);
+  await closePhonePanelSheet(page);
   await expect(page.getByText("Search complete").first()).toBeVisible({
     timeout: 120_000,
   });
@@ -100,7 +121,7 @@ const accounts = (page: Page) => button(page, "Accounts").click();
 async function compareRuns(page: Page, tab: "Differences" | "Provenance") {
   await withResult("Analyze")(page);
   await openStage(page, "Generate");
-  await search(page);
+  await search(page, true);
   await openAnalysisView(page, "Compare runs");
   const other = page.getByLabel("Other run", { exact: true });
   await expect(other).toBeEnabled();
@@ -278,10 +299,12 @@ export const screens: readonly Screen[] = [
         .click();
       await sweep.getByLabel(/Lower bound/u).fill("0.5");
       await sweep.getByLabel(/Upper bound/u).fill("1.5");
-      await sweep
-        .getByLabel("Sweep payout targets only for this draft revision")
-        .check();
       await button(page, "Run sweep").click();
+      await expect(
+        sweep.getByText("Sweep finished.", { exact: true }),
+      ).toBeVisible({
+        timeout: 30_000,
+      });
     },
     shows: (page) =>
       page.getByRole("table", { name: "Sensitivity comparison" }),
