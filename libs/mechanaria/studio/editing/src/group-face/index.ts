@@ -8,7 +8,9 @@ import {
 import { nameOutside, own, type Game } from "mechanaria-engine-core/document";
 import type { ResolvedGroup } from "mechanaria-engine-core/graph";
 import type { ModuleNode, Reading, ReferenceRow } from "../document/index.ts";
-import type { StudioElement, StudioScene } from "../scenes/index.ts";
+import { elementPath } from "../controls/index.ts";
+import { writtenAt } from "../reading/index.ts";
+import type { StudioScene } from "../scenes/index.ts";
 
 /** What is behind an edge: a row of a child, or an orchestration of the group. */
 export type Behind =
@@ -127,17 +129,8 @@ function resolvedAt(
 /** The orchestrations that the game writes on its own link to a group. */
 function replacedBy(game: Game, { place }: ResolvedGroup): readonly string[] {
   if (place.inside !== "") return [];
-  // Every third step is a name: `frontend/children/<name>/group/children/<name>`.
-  const names = place.at.split("/").filter((_, index) => index % 3 === 2);
-  const last = names.pop() ?? "";
-  let group = game.frontend;
-  for (const name of names) {
-    const child = own(group.children, name);
-    if (!child || !("group" in child)) return [];
-    group = child.group;
-  }
-  const link = own(group.children, last);
-  return link && "library" in link ? Object.keys(link.orchestrations) : [];
+  const link = writtenAt(game, place.at);
+  return link ? Object.keys(link.orchestrations) : [];
 }
 
 function textOf(
@@ -332,19 +325,6 @@ export function groupBoard(
   };
 }
 
-/** The scene's name and the names down to the element, or undefined when it is not there. */
-function wayTo(
-  elements: readonly StudioElement[],
-  id: string,
-): readonly string[] | undefined {
-  for (const element of elements) {
-    if (element.id === id) return [element.name];
-    const rest = wayTo(element.children, id);
-    if (rest) return [element.name, ...rest];
-  }
-  return undefined;
-}
-
 /** Every module under a node, with the titles of the groups between them. */
 function modulesUnder(
   node: ModuleNode,
@@ -390,8 +370,8 @@ function targetOf(
   scenes: Readonly<Record<string, StudioScene>>,
 ): readonly string[] | undefined {
   if (!target || !("element" in target)) return undefined;
-  const way = wayTo(own(scenes, target.scene)?.elements ?? [], target.element);
-  return way && [target.scene, ...way].slice(-2);
+  const way = elementPath(scenes, target).map(({ name }) => name);
+  return way.length > 0 ? [target.scene, ...way].slice(-2) : undefined;
 }
 
 export function gameBoard(

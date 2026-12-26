@@ -66,9 +66,35 @@ test("the board opens each group of Pocket Lines and keeps its lines attached", 
       .click();
   };
 
+  // Open on a group's row in the rail brings both of its panels to the front, and
+  // leaves the focus on the row.
+  const modules = page.getByRole("tree", { name: "Module graph" });
+  const inspector = page.getByRole("tabpanel", { name: "Inspector" });
+  for (const group of ["Reel set", "Win presentation", "HUD"]) {
+    await page.getByRole("tab", { name: "Preview" }).click();
+    const open = modules
+      .getByRole("treeitem", { name: new RegExp(`^${group}`) })
+      .getByRole("button", { name: "Open" });
+    // By pointer, and the last by keyboard.
+    if (group === "HUD") await open.press("Enter");
+    else await open.click();
+    await expect(
+      page.getByRole("tab", { name: `Board · ${group}` }),
+    ).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByRole("tab", { name: "Inspector" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    await expect(page.getByRole("heading", { name: group })).toHaveCount(2);
+    await expect(inspector.getByRole("heading", { name: group })).toBeVisible();
+    await expect(open).toBeFocused();
+  }
+  await back();
+
   await board.getByRole("button", { name: "Open HUD" }).click();
   await expect(page.getByRole("tab", { name: "Board · HUD" })).toBeVisible();
   await expect(board.getByRole("heading", { name: "HUD" })).toBeFocused();
+  await expect(inspector.getByRole("heading", { name: "HUD" })).toBeVisible();
   await back();
 
   await board.getByRole("button", { name: "Open Win presentation" }).click();
