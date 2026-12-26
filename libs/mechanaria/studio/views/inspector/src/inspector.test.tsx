@@ -194,7 +194,13 @@ it("renders and edits every setting type in a new module descriptor", async () =
     fireEvent.blur(field);
   };
   edit("spinbutton", "Duration", "6");
+  const bank = screen.getByRole("textbox", { name: "Bank" });
+  fireEvent.change(bank, { target: { value: "05" } });
+  expect(bank).toHaveAccessibleDescription("minor units");
+  fireEvent.blur(bank);
+  expect(bank).toHaveAttribute("aria-invalid", "true");
   edit("textbox", "Bank", "90071992547409930");
+  expect(screen.getByTitle("$900,719,925,474,099.30")).toBeVisible();
   fireEvent.click(screen.getByRole("switch", { name: "Enabled" }));
   edit("combobox", "Mode", "B");
   edit("textbox", "Caption", "Bye");
@@ -223,8 +229,9 @@ it("applies pointer steps as one undo gesture and rounds decimal arrow steps", a
   render(<Inspector studio={studio} />);
   const field = screen.getByRole("spinbutton", { name: "Brightness" });
   fireEvent.pointerDown(field, { button: 0 });
-  fireEvent.change(field, { target: { value: "4" } });
-  fireEvent.change(field, { target: { value: "5" } });
+  fireEvent.input(field, { target: { value: "4" } });
+  fireEvent.pointerUp(field);
+  fireEvent.input(field, { target: { value: "5" } });
   expect(screen.getByText(/Setting “Brightness”: 5/)).toBeVisible();
   fireEvent.pointerUp(field);
   act(() => studio.document.undo());
@@ -378,4 +385,34 @@ it("lists a written setting once across aliases and keeps overrides on the outer
     }),
   );
   expect(screen.queryByText("Overrides in this game")).toBeNull();
+});
+
+it("drops a refused draft after an external edit and keeps a refusal after its own step", async () => {
+  const user = userEvent.setup();
+  const { studio } = await openStandIn();
+  studio.selection.select({ kind: "module", path: meter });
+  render(<Inspector studio={studio} />);
+  const field = screen.getByRole("spinbutton", { name: "Brightness" });
+  await user.click(field);
+  fireEvent.change(field, { target: { value: "9" } });
+  await user.keyboard("{Enter}");
+  act(() => {
+    studio.document.run({
+      command: "set-setting",
+      at: { link: "frontend/children/meter", name: "brightness" },
+      value: 4,
+    });
+  });
+  expect(field).toHaveValue(9);
+  await user.tab();
+  expect(field).toHaveValue(4);
+  expect(screen.queryByRole("alert")).toBeNull();
+
+  await user.click(field);
+  await user.keyboard("{ArrowUp}");
+  expect(field).toHaveValue(5);
+  fireEvent.change(field, { target: { value: "9" } });
+  await user.tab();
+  expect(field).toHaveValue(9);
+  expect(screen.getByRole("alert")).toHaveTextContent(/The most is 5/);
 });

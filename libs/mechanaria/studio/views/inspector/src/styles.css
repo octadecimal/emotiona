@@ -70,3 +70,14 @@
 .studio-inspector-panel [data-repointed] .ui-property-label::after {
   content: "↷" / "";
 }
+
+.studio-inspector-panel [data-money] .ui-field {
+  flex: 1 0 64px;
+  width: auto;
+}
+
+.studio-inspector-panel [data-money] .ui-property-unit {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
