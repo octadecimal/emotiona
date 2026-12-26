@@ -1,4 +1,5 @@
 import { FieldError } from "@slotbench/ui/field-error";
+import { Field } from "@slotbench/ui/field";
 import { Panel } from "@slotbench/ui/panel";
 import { Button } from "@slotbench/ui/button";
 import { useId, useRef, useState } from "react";
@@ -11,14 +12,14 @@ import "./accounts.css";
 
 const MAX_PASSWORD_BYTES = 1024;
 
-type Field = "current" | "next" | "confirm";
+type PasswordField = "current" | "next" | "confirm";
 
 type Outcome =
   | { readonly kind: "changed" }
   | {
       readonly kind: "error";
       readonly message: string;
-      readonly field?: Field | undefined;
+      readonly field?: PasswordField | undefined;
     };
 
 export function AccountPage({
@@ -35,12 +36,12 @@ export function AccountPage({
   const [pending, setPending] = useState(false);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
 
-  function fail(message: string, field?: Field) {
+  function fail(message: string, field?: PasswordField) {
     setOutcome({ kind: "error", message, field });
     if (field) ({ current, next, confirm })[field].current?.focus();
   }
 
-  function errorFor(field?: Field) {
+  function errorFor(field?: PasswordField) {
     return outcome?.kind === "error" && outcome.field === field
       ? outcome.message
       : null;
@@ -112,10 +113,9 @@ export function AccountPage({
         >
           <div className="account-field">
             <label htmlFor="current-password">Current password</label>
-            <input
+            <Field
               ref={current}
               id="current-password"
-              className="ui-field"
               type="password"
               autoComplete="current-password"
               aria-invalid={Boolean(errorFor("current"))}
@@ -127,10 +127,9 @@ export function AccountPage({
           </div>
           <div className="account-field">
             <label htmlFor="new-password">New password</label>
-            <input
+            <Field
               ref={next}
               id="new-password"
-              className="ui-field"
               type="password"
               autoComplete="new-password"
               aria-invalid={Boolean(errorFor("next"))}
@@ -142,10 +141,9 @@ export function AccountPage({
           </div>
           <div className="account-field">
             <label htmlFor="confirm-password">Confirm new password</label>
-            <input
+            <Field
               ref={confirm}
               id="confirm-password"
-              className="ui-field"
               type="password"
               autoComplete="new-password"
               aria-invalid={Boolean(errorFor("confirm"))}
