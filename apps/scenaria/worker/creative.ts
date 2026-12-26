@@ -6,6 +6,7 @@ import type { Job } from '../../../libs/scenaria/queue/index.ts';
 import { buildHandler, buildResolver } from './build.ts';
 import { conceptHandler } from './concepts.ts';
 import { layerProvider, type JobLayerResolver } from './layer-provider.ts';
+import { splitHandler, splitResolver } from './split-build.ts';
 import { refinementHandler, refinementResolver } from './refinements.ts';
 import type { Handler } from './runner.ts';
 
@@ -16,17 +17,21 @@ export function creativeWorker(db: Database, root: string, {
 } = {}) {
   const trial = localControl ? 'material' : localComparison ? 'appearance' : undefined;
   if ([localRedesign, localComparison, localControl].filter(Boolean).length > 1) throw new Error('Use only one local design mode');
-  const concept = conceptHandler(db, root);
+  const concept = conceptHandler(db, root, localMaterialRouting);
   const build = buildHandler(db, root, currentApproval);
+  // The local app's flag also grants the splitting workflows. See `provider` below.
+  const split = splitHandler(db, root, currentApproval, localMaterialRouting);
   const refine = refinementHandler(db, root, localRedesign, trial, localMaterialRouting);
   const resolveBuild = buildResolver(db, root, currentApproval);
+  const resolveSplit = splitResolver(db, root, currentApproval);
   const resolveRefinement = refinementResolver(db, root);
 
   function handlerFor(job: Job) {
     if (job.comparisonId) return refine;
-    switch (JobPayload.parse(job.payload).kind) {
+    const payload = JobPayload.parse(job.payload);
+    switch (payload.kind) {
       case 'concept': return concept;
-      case 'build': return build;
+      case 'build': return payload.method ? split : build;
       case 'refine':
       case 'retryElement': return refine;
     }
@@ -37,11 +42,14 @@ export function creativeWorker(db: Database, root: string, {
     prepare: (job, result) => handlerFor(job).prepare(job, result),
     canPublish: (tx, job, step) => handlerFor(job).canPublish(tx, job, step),
     publish: (tx, job, step) => handlerFor(job).publish(tx, job, step),
-    stopped: (tx, job, now, reason) => handlerFor(job).stopped?.(tx, job, now, reason),
+    stopped: (tx, job, now, reason, message) => handlerFor(job).stopped?.(tx, job, now, reason, message),
     exhausted: job => handlerFor(job).exhausted?.(job),
   };
-  const resolve: JobLayerResolver = (job, operation, signal) =>
-    (JobPayload.parse(job.payload).kind === 'build' ? resolveBuild : resolveRefinement)(job, operation, signal);
+  const resolve: JobLayerResolver = (job, operation, signal) => {
+    const payload = JobPayload.parse(job.payload);
+    const resolver = payload.kind !== 'build' ? resolveRefinement : payload.method ? resolveSplit : resolveBuild;
+    return resolver(job, operation, signal);
+  };
 
   return {
     handler, resolve,
