@@ -246,7 +246,7 @@ belongs to slice 20. See the [HTTP and worker examples](../tests/refinements.tes
   `npm run build:scene` and `node --test --test-name-pattern="comparison " tests/refinements.test.ts`.
   After `npm run build`, run `npm run test:browser -- redesign.spec.ts -g "paired API"`
   to exercise the packaged route and reconnect with the synthetic provider.
-  For an interactive synthetic API, after `npm run build:scene`, use
+  For an interactive synthetic API, after `npm run build`, use
   `node tests/redesign-preview.ts 4493 comparison`
   and sign in as `artist` with password `test`. Use the HTTP action above.
   The editor button and real-model launcher belong to slice 5.
