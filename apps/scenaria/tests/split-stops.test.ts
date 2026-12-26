@@ -3,7 +3,7 @@ import test from 'node:test';
 import { MissingReference, submitJob } from '../../../libs/scenaria/jobs/index.ts';
 import { freezeRetry, requestRefinement } from '../../../libs/scenaria/refinements/index.ts';
 import { editScene, RevisionConflict } from '../../../libs/scenaria/revisions/index.ts';
-import { controlJob } from '../../../libs/scenaria/queue/index.ts';
+import { claimNext, controlJob, settle } from '../../../libs/scenaria/queue/index.ts';
 import { concepts } from '../../../libs/scenaria/concepts/index.ts';
 import { creativeWorker } from '../worker/creative.ts';
 import { builtScene, splitSetup } from './split-setup.ts';
@@ -80,6 +80,19 @@ void test('an interrupted stage resumes with its own seed, and no finished stage
   await f.until(() => f.job().state === 'completed');
   assert.deepEqual(f.stages(), ['splitImage', 'reelArea']);
   assert.equal(f.calls.at(-1)!.seed, seed);
+});
+
+void test('a build that stops after its scene is saved keeps the scene and says so', async t => {
+  const f = await splitSetup(t, { method: 'one-pass' });
+  await f.until(() => f.scene().state === 'built');
+  const before = f.scene();
+  f.db.write(tx => {
+    const now = Date.now();
+    settle(tx, claimNext(tx, now)!, { kind: 'blocked' }, f.worker.handler, now);
+  });
+  assert.equal(f.job().state, 'blocked');
+  assert.deepEqual(f.scene(), before);
+  assert.equal(f.said(), 'Review incomplete. Keep editing, and compare the layers with the approved concept.');
 });
 
 void test('a worker without the local app’s grant refuses a method in plain words', async t => {
