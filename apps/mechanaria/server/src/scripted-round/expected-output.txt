@@ -1,0 +1,21 @@
+A round with play money. Amounts are in cents.
+The session starts with 1000, bets 250 and wins 750, so it must end with 1500.
+
+1. A process plays the round. It is killed right after the win is paid.
+
+2. A new process reads the journal.
+   1  wallet       credit    amount 1000
+   2  round-store  opened    bet 250
+   3  wallet       debit     amount 250 outcome done
+   4  round-store  debited
+   5  round-store  picked
+   6  wallet       credit    amount 750
+   Records: 6. Balance: 1500. The round is not closed: picked.
+
+3. It finishes the round. The win is asked for again, and paid once.
+   7  round-store  credited
+   8  round-store  closed    as settled balance 1500
+   Records: 8. Balance: 1500. No round is open.
+
+4. A third process reads the journal once more.
+   Records: 8. Balance: 1500. No round is open.
