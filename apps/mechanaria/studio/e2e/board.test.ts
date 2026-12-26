@@ -27,11 +27,24 @@ function ends(page: Page): Promise<number[]> {
   );
 }
 
+/** Waits until the browser has drawn, and so has told of every size that changed. */
+function painted(page: Page): Promise<void> {
+  return page.evaluate(
+    () =>
+      new Promise<void>((done) => {
+        requestAnimationFrame(() => requestAnimationFrame(() => done()));
+      }),
+  );
+}
+
+/** All lines are there and each ends at its boxes, both as of one moment. */
 async function expectAttached(page: Page, lines: number) {
-  await expect.poll(async () => (await ends(page)).length).toBe(lines * 2);
   await expect
-    .poll(async () => Math.max(...(await ends(page))))
-    .toBeLessThan(1);
+    .poll(async () => {
+      const off = await ends(page);
+      return { ends: off.length, loose: off.filter((by) => !(by < 1)).length };
+    })
+    .toEqual({ ends: lines * 2, loose: 0 });
 }
 
 test("the board opens each group of Pocket Lines and keeps its lines attached", async ({
@@ -64,6 +77,21 @@ test("the board opens each group of Pocket Lines and keeps its lines attached", 
   ).toBeVisible();
   // Its own trigger to the orchestration and on to its event, and the whole counter.
   await expectAttached(page, 3);
+  // The whole header of a card selects it, and its line lies on the others.
+  const card = board.getByRole("article", { name: "Counter" });
+  const head = await card.locator(".ui-group-face-card-head").boundingBox();
+  if (!head) throw new Error("The card has no header.");
+  await page.mouse.click(head.x + head.width - 30, head.y + head.height / 2);
+  await expect(card).toHaveAttribute("data-selected", "true");
+  await expect
+    .poll(() =>
+      board
+        .locator("svg.ui-group-face-lines g")
+        .evaluateAll((lines) =>
+          lines.map((line) => line.hasAttribute("data-selected")),
+        ),
+    )
+    .toEqual([false, false, true]);
   await back();
 
   await board.getByRole("button", { name: "Open Reel set" }).click();
@@ -99,6 +127,27 @@ test("the board opens each group of Pocket Lines and keeps its lines attached", 
   await page.getByRole("tab", { name: "Board · Reel set" }).click();
   await expectAttached(page, 5);
 
+  // A card grows while another column sets the frame's height.
+  await panel
+    .locator(".ui-group-face-edge[data-side=out]")
+    .evaluate((column) => {
+      column.setAttribute("style", "min-height: 1600px");
+    });
+  await painted(page);
+  await expectAttached(page, 5);
+  await panel
+    .locator(".ui-group-face-card-body")
+    .first()
+    .evaluate((body) => {
+      body.setAttribute("style", "padding-top: 80px");
+    });
+  await expectAttached(page, 5);
+
+  // Another board starts at its left.
+  await panel.evaluate((element) => {
+    element.scrollTo(element.scrollWidth, 0);
+  });
+
   // By keyboard alone.
   const home = panel.getByRole("button", { name: "Pocket Lines" });
   await home.focus();
@@ -109,5 +158,26 @@ test("the board opens each group of Pocket Lines and keeps its lines attached", 
   await expect(
     page.getByRole("tab", { name: "Board", exact: true }),
   ).toBeVisible();
+  await expect
+    .poll(() =>
+      page
+        .getByRole("tabpanel", { name: "Board" })
+        .evaluate((element) => element.scrollLeft),
+    )
+    .toBe(0);
+  await expect(
+    board.getByText(/^Open a group to see inside it\./),
+  ).toBeVisible();
+  await board.getByRole("button", { name: "Open HUD" }).click();
+  await expect(page.getByRole("tab", { name: "Board · HUD" })).toBeVisible();
+  // The sizes of the study.
+  await expect(board.getByText("None").first()).toHaveCSS("font-size", "12px");
+  await expect(board.getByText("None").first()).toHaveCSS(
+    "line-height",
+    "16px",
+  );
+  await expect(
+    board.getByText("sealed", { exact: true }).locator("svg"),
+  ).toHaveCSS("width", "12px");
   expect(errors).toEqual([]);
 });

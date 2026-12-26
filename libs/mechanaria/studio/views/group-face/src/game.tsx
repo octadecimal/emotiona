@@ -4,10 +4,11 @@ import type { BoardReference } from "mechanaria-studio-editing/group-face";
 import type { Target } from "mechanaria-studio-editing/selection";
 import type { Studio } from "mechanaria-studio-editing/studio";
 import { Icon } from "mechanaria-studio-parts/icon";
+import { CheckMark, Note } from "mechanaria-studio-parts/inspector";
 import { useReadable } from "mechanaria-studio-parts/use-readable";
 import { useId } from "react";
 import type { Ref } from "react";
-import { NodeName, OpenGroup, Spoken } from "./parts.tsx";
+import { NodeName, OpenGroup, Separator } from "./parts.tsx";
 
 function Reference({ reference }: { readonly reference: BoardReference }) {
   const { label, byName, moved, target } = reference;
@@ -18,11 +19,14 @@ function Reference({ reference }: { readonly reference: BoardReference }) {
         {label}
         {moved && <span aria-hidden="true"> ↷</span>}
       </span>
-      {moved && <Spoken>, set by hand</Spoken>}
+      {moved && <span className="ui-sr-only">, set by hand</span>}
       {byName > 0 && (
-        <span className="ui-group-face-muted"> +{byName} by name</span>
+        <>
+          <Separator />
+          <span className="ui-group-face-muted">+{byName} by name</span>
+        </>
       )}
-      <Spoken> points at </Spoken>
+      <span className="ui-sr-only"> points at </span>
       <span className="ui-group-face-space" />
       {target ? (
         <span title={target.join(" › ")}>{target.join(" › ")}</span>
@@ -52,6 +56,7 @@ export function GameForm({
     <>
       <Icon name="orch" />
       <b>Orchestrations</b>
+      <Separator />
       <span className="ui-group-face-kind">
         {orchestrations.count} on the mode map
       </span>
@@ -68,13 +73,14 @@ export function GameForm({
         </span>
         <Chip>top group</Chip>
         <span className="ui-group-face-space" />
-        <span className="ui-group-face-note">
+        <Note>
           Open a group to see inside it. References run to the Scenes panel.
-        </span>
+        </Note>
       </div>
       <div className="ui-group-face-game">
         <h3 className="ui-group-face-column">
           <span id={modules}>Modules</span>
+          <Separator />
           <Chip>game document</Chip>
         </h3>
         <ul aria-labelledby={modules}>
@@ -91,6 +97,7 @@ export function GameForm({
                 <div className="ui-group-face-card-head">
                   <Icon name={node.kind === "module" ? "module" : "group"} />
                   <NodeName studio={studio} node={node} />
+                  <Separator />
                   <span className="ui-group-face-kind">
                     {node.kind === "module"
                       ? type
@@ -140,10 +147,14 @@ export function GameForm({
 function Problem({ shown }: { readonly shown: boolean }) {
   return (
     shown && (
-      <span className="ui-group-face-problem">
-        <Icon name="error" />
-        <Spoken>Has problems</Spoken>
-      </span>
+      <>
+        <Separator />
+        <CheckMark
+          status="error"
+          aria-label="Has problems"
+          className="ui-group-face-problem"
+        />
+      </>
     )
   );
 }

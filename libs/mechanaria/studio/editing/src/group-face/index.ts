@@ -416,8 +416,11 @@ export function gameBoard(
     }),
     orchestrations: {
       count: top.orchestrations.length,
-      problem: errors.some(({ at }) =>
-        at.startsWith("frontend/orchestrations/"),
+      // An event that nothing answers is missing from the list itself.
+      problem: errors.some(
+        ({ at }) =>
+          at === "frontend/orchestrations" ||
+          at.startsWith("frontend/orchestrations/"),
       ),
     },
   };

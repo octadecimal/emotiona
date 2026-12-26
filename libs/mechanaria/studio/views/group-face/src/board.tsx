@@ -38,6 +38,16 @@ function useShownPath(studio: Studio): string {
       if (next !== undefined) setPath(next);
     });
   }, [studio]);
+  // A group that leaves the game is forgotten, so that one of its name does not
+  // bring the board back to it.
+  useEffect(
+    () =>
+      studio.document.subscribe(() => {
+        const { top } = studio.document.read().reading;
+        setPath((now) => (groupTrail(top, now).length > 0 ? now : top.path));
+      }),
+    [studio],
+  );
   return path;
 }
 
@@ -60,15 +70,24 @@ export function Board({ studio }: { readonly studio: Studio }) {
   const board = trail.length > 1 ? groupBoard(game, reading, path) : undefined;
 
   useEffect(() => {
-    // The tab's panel scrolls, and another group starts at its top.
-    if (root.current?.parentElement) root.current.parentElement.scrollTop = 0;
+    // The tab's panel scrolls, and another group starts at its top left.
+    const panel = root.current?.parentElement;
+    if (panel) {
+      panel.scrollTop = 0;
+      panel.scrollLeft = 0;
+    }
     if (leading.current) heading.current?.focus();
     leading.current = false;
   }, [path]);
 
   const go = (target: Target) => {
-    leading.current = studio.selection.read().pick === undefined;
+    const before = studio.selection.read().opened;
     studio.selection.open(target);
+    // Only a press that brings another group takes the focus along.
+    const { opened } = studio.selection.read();
+    const next =
+      opened && opened !== before ? groupAsked(opened, studio) : undefined;
+    leading.current = next !== undefined && next !== path;
   };
 
   return (

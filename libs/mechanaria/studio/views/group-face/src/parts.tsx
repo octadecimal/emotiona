@@ -5,9 +5,9 @@ import type { Studio } from "mechanaria-studio-editing/studio";
 import { Icon } from "mechanaria-studio-parts/icon";
 import { useReadable } from "mechanaria-studio-parts/use-readable";
 
-/** Text for a reader who sees no layout and no lines. */
-export function Spoken({ children }: { readonly children: string }) {
-  return <span className="ui-group-face-spoken">{children}</span>;
+/** Keeps a reader from running two texts together that the layout holds apart. */
+export function Separator() {
+  return <span className="ui-sr-only">, </span>;
 }
 
 /** A module's or group's name, which selects it. */

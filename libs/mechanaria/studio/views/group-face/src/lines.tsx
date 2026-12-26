@@ -1,4 +1,4 @@
-import { useLayoutEffect, useState } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 
 export interface Line {
   /** The `data-port` of the box it leaves to the right, and of the one it reaches. */
@@ -45,7 +45,7 @@ function curve({ start: [x1, y1], end: [x2, y2] }: Drawn): string {
 
 /**
  * The lines lie inside the frame, so they scroll with its boxes. They are measured again
- * when a box changes its size and when a font arrives.
+ * when the board is drawn, when a box or a card changes its size and when a font arrives.
  */
 export function Lines({
   frame,
@@ -55,33 +55,53 @@ export function Lines({
   readonly lines: readonly Line[];
 }) {
   const [drawn, setDrawn] = useState<readonly Drawn[]>([]);
+  // What can move the end of a line by changing its size.
+  const [boxes, setBoxes] = useState<readonly Element[]>([]);
+  const latest = useRef(lines);
+
+  const draw = useCallback(() => {
+    if (!frame) return;
+    const next = measure(frame, latest.current);
+    setDrawn((now) =>
+      JSON.stringify(now) === JSON.stringify(next) ? now : next,
+    );
+  }, [frame]);
+
+  useLayoutEffect(() => {
+    latest.current = lines;
+    if (!frame) return;
+    draw();
+    const found = [
+      ...frame.querySelectorAll("[data-port], .ui-group-face-card"),
+    ];
+    setBoxes((now) =>
+      now.length === found.length && now.every((box, at) => box === found[at])
+        ? now
+        : found,
+    );
+  });
 
   useLayoutEffect(() => {
     if (!frame) return;
-    let active = true;
-    const draw = () => {
-      if (!active) return;
-      const next = measure(frame, lines);
-      setDrawn((now) =>
-        JSON.stringify(now) === JSON.stringify(next) ? now : next,
-      );
-    };
-    draw();
     const sizes = new ResizeObserver(draw);
     sizes.observe(frame);
-    for (const box of frame.querySelectorAll("[data-port]")) sizes.observe(box);
+    for (const box of boxes) sizes.observe(box);
     void document.fonts.ready.then(draw);
     document.fonts.addEventListener("loadingdone", draw);
     return () => {
-      active = false;
       sizes.disconnect();
       document.fonts.removeEventListener("loadingdone", draw);
     };
-  }, [frame, lines]);
+  }, [frame, boxes, draw]);
+
+  // The lines of the selection are drawn last, so that they lie on the others.
+  const layered = drawn.toSorted(
+    (one, other) => Number(one.selected) - Number(other.selected),
+  );
 
   return (
     <svg className="ui-group-face-lines" aria-hidden="true">
-      {drawn.map((line) => (
+      {layered.map((line) => (
         <g
           key={`${line.from} ${line.to}`}
           data-selected={line.selected || undefined}

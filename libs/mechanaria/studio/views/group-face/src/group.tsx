@@ -10,12 +10,13 @@ import type { Target } from "mechanaria-studio-editing/selection";
 import type { Studio } from "mechanaria-studio-editing/studio";
 import { Icon } from "mechanaria-studio-parts/icon";
 import type { IconName } from "mechanaria-studio-parts/icon";
+import { Banner, Note } from "mechanaria-studio-parts/inspector";
 import { useReadable } from "mechanaria-studio-parts/use-readable";
-import { useId, useState } from "react";
+import { Fragment, useId, useState } from "react";
 import type { ReactNode, Ref } from "react";
 import { Lines } from "./lines.tsx";
 import type { Line } from "./lines.tsx";
-import { NodeName, OpenGroup, Spoken } from "./parts.tsx";
+import { NodeName, OpenGroup, Separator } from "./parts.tsx";
 
 /** Where a line ends inside the group. */
 function inside(behind: Behind, side: "in" | "out"): string {
@@ -130,14 +131,11 @@ export function GroupForm({
         )}
         {node.library && <Chip>library v{node.library.version}, pinned</Chip>}
       </div>
-      <div className="ui-group-face-banner">
-        <Icon name="lock" />
-        <span>
-          {sealed
-            ? "Linked to the library. Nothing inside is reachable from outside unless it is exposed on an edge. The inside is read-only here; this game keeps only its overrides."
-            : "Part of the game document. Nothing inside is reachable from outside unless it is exposed on an edge. The inside is read-only here."}
-        </span>
-      </div>
+      <Banner>
+        {sealed
+          ? "Linked to the library. Nothing inside is reachable from outside unless it is exposed on an edge. The inside is read-only here; this game keeps only its overrides."
+          : "Part of the game document. Nothing inside is reachable from outside unless it is exposed on an edge. The inside is read-only here."}
+      </Banner>
       <div ref={setFrame} className="ui-group-face-frame">
         <Lines
           frame={frame}
@@ -159,10 +157,11 @@ export function GroupForm({
                 data-port={`in:${name}`}
               >
                 <code title={text}>{text}</code>
+                <Separator />
                 <small>ends: {finishes}</small>
-                <Spoken>
+                <span className="ui-sr-only">
                   {`. ${behind.map(triggerBehind).join(" ") || "Nothing is behind it."}`}
-                </Spoken>
+                </span>
               </li>
             ))}
             {board.whole.map(({ name, child }) => (
@@ -173,8 +172,9 @@ export function GroupForm({
               >
                 <Icon name="module" />
                 <code title={name}>{name}</code>
+                <Separator />
                 <small>whole module</small>
-                <Spoken>{`. This is ${titleOf(child)} inside.`}</Spoken>
+                <span className="ui-sr-only">{`. This is ${titleOf(child)} inside.`}</span>
               </li>
             ))}
           </Ports>
@@ -182,6 +182,7 @@ export function GroupForm({
             {board.settings.map(({ name, title, from }) => (
               <li key={name} className="ui-group-face-port">
                 <span title={title}>{title}</span>
+                <Separator />
                 <small>{from}</small>
               </li>
             ))}
@@ -213,9 +214,9 @@ export function GroupForm({
                 data-port={`out:${name}`}
               >
                 <code title={name}>{name}</code>
-                <Spoken>
+                <span className="ui-sr-only">
                   {`. ${behind.map(eventBehind).join(" ") || "Nothing is behind it."}`}
-                </Spoken>
+                </span>
               </li>
             ))}
           </Ports>
@@ -244,7 +245,7 @@ function Ports({
         {title}
       </h3>
       {empty ? (
-        <p className="ui-group-face-muted">None</p>
+        <Note>None</Note>
       ) : (
         <ul aria-labelledby={heading}>{children}</ul>
       )}
@@ -265,7 +266,7 @@ function Child({
   const { name, node, whole, triggers, events } = child;
   const exposed = (outside: readonly string[]) =>
     outside.length > 0 && (
-      <Spoken>{`, outside the group as ${outside.join(" and ")}`}</Spoken>
+      <span className="ui-sr-only">{`, outside the group as ${outside.join(" and ")}`}</span>
     );
   return (
     <article
@@ -279,14 +280,20 @@ function Child({
         <Icon name={node.kind === "module" ? "module" : "group"} />
         <NodeName studio={studio} node={node} />
         {node.library && (
-          <span className="ui-group-face-kind">v{node.library.version}</span>
+          <>
+            <Separator />
+            <span className="ui-group-face-kind">v{node.library.version}</span>
+          </>
         )}
         <span className="ui-group-face-space" />
         {whole.length > 0 && (
-          <span className="ui-group-face-kind">
-            whole
-            <Spoken>{` module is outside the group as ${whole.join(" and ")}`}</Spoken>
-          </span>
+          <>
+            <Separator />
+            <span className="ui-group-face-kind">
+              whole
+              <span className="ui-sr-only">{` module is outside the group as ${whole.join(" and ")}`}</span>
+            </span>
+          </>
         )}
         {node.kind === "group" && <OpenGroup node={node} go={go} />}
       </div>
@@ -365,12 +372,15 @@ function Answer({
           </span>
         )}
         {overridden && (
-          <Chip
-            variant="attention"
-            title="This game replaces the library's version"
-          >
-            overridden
-          </Chip>
+          <>
+            <Separator />
+            <Chip
+              variant="attention"
+              title="This game replaces the library's version"
+            >
+              overridden
+            </Chip>
+          </>
         )}
       </div>
       {(on !== undefined || announces !== undefined) && (
@@ -390,6 +400,7 @@ function Answer({
           >
             {announces !== undefined && (
               <>
+                {on !== undefined && <Separator />}
                 <span className="ui-group-face-muted">announces </span>
                 <code title={announces}>{announces}</code>
               </>
@@ -414,8 +425,11 @@ function Chips({
     names.length > 0 && (
       <div className="ui-group-face-calls">
         <span className="ui-group-face-muted">{label} </span>
-        {names.map((one) => (
-          <Chip key={one}>{one}</Chip>
+        {names.map((one, index) => (
+          <Fragment key={one}>
+            {index > 0 && <Separator />}
+            <Chip>{one}</Chip>
+          </Fragment>
         ))}
       </div>
     )
