@@ -88,14 +88,16 @@ test("text and drawings go in front of an element, and move with it", async ({
     // Far too long for the plate, so it is drawn smaller.
     text.write("█".repeat(40));
   });
-  // The plate goes from 140 to 380. Its middle is at 260, 770.
-  const points = [130, 145, 260, 375, 390].map((x) => [x, 770] as const);
-  const inside = [130, 390].map(() => panel);
-  const colors = await colorsAt(page, points);
-  expect([colors[0], colors[4]]).toEqual(inside);
-  expect(colors.slice(1, 4)).toEqual(
-    colors.slice(1, 4).map(() => [255, 255, 255]),
-  );
+  // The plate goes from 140 to 380, and the text fills it from side to side.
+  const across = Array.from({ length: 320 }, (_, x) => [x + 100, 770] as const);
+  const colors = await colorsAt(page, across);
+  const letters = across
+    .filter((_, index) => (colors[index]?.[0] ?? 0) > 200)
+    .map(([x]) => x);
+  expect(Math.min(...letters)).toBeGreaterThanOrEqual(140);
+  expect(Math.min(...letters)).toBeLessThan(150);
+  expect(Math.max(...letters)).toBeGreaterThan(370);
+  expect(Math.max(...letters)).toBeLessThan(380);
 });
 
 test("a reel moves behind the frame, inside the opening only", async ({
