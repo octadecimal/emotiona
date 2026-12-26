@@ -1,8 +1,8 @@
 # Scenaria release and activation
 
 One instance uses the GitHub environment `scenaria-dev` and the VPS prefix
-`scenaria-dev`. The [switch runbook](switch-to-slotbench.md) moves its deployments
-here from the old repository. SSH goes to the existing host's Tailscale IP. Browser DNS,
+`scenaria-dev`. The [switch runbook](switch-to-slotbench.md) records how its deployments
+moved here from the old repository on Dec 26, 2026. SSH goes to the existing host's Tailscale IP. Browser DNS,
 the edge redirect to the canonical origin and tunnel configuration are
 separate. There is no promotion job or public deploy port. The archive
 includes the worker. Its [private activation](../dev/README.md#opt-in-one-private-development-account)

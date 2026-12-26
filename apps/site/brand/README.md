@@ -1,7 +1,7 @@
 # Brand
 
-Marks for Slotbench, Emotiona and Mechanaria. Scenaria's mark lives in the
-[Scenaria repository](https://github.com/octadecimal/scenaria) and is unchanged.
+Marks for Slotbench, Emotiona and Mechanaria. Scenaria's mark lives in
+[its app](../../scenaria/studio/brand) and is unchanged.
 
 All rights in the names, logos and artwork here are reserved. See
 [NOTICE.md](../../../NOTICE.md).
