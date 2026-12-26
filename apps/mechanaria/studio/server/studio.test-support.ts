@@ -14,8 +14,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { text } from "node:stream/consumers";
 import { createServer } from "vite";
-import { onTestFinished } from "vitest";
+import { onTestFinished, vi } from "vitest";
 import { gameFile } from "./index.ts";
+
+// These tests start real servers and write real files, which takes a busy machine longer
+// than the usual five seconds.
+vi.setConfig({ testTimeout: 30_000 });
 
 /** The engine's Pocket Lines sample, which the studio opens for now. */
 export const sample = join(

@@ -110,7 +110,7 @@ it("opens and saves a game that has problems of its own", async () => {
   expect(await readFile(file, "utf8")).toBe(withStagger(text, 200));
 });
 
-it("saves while the file is being read", { timeout: 30_000 }, async () => {
+it("saves while the file is being read", async () => {
   const text = await sampleText();
   const { repository, file } = await makeRepository(text);
   const game = await openGameFile(repository, file);
