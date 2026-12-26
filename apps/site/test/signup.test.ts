@@ -1,19 +1,23 @@
 import { env } from "cloudflare:workers";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import worker from "../src/index.ts";
 
 const ORIGIN = "https://slotbench.com";
 const ENDPOINT = `${ORIGIN}/api/signup`;
 const FORM = "application/x-www-form-urlencoded";
 
-const send = (request: Request, bindings: Env = env): Promise<Response> =>
-  worker.fetch(request as Request<unknown, IncomingRequestCfProperties>, bindings);
+/** A request typed as the Worker receives it. */
+const incoming = (url: string, init?: RequestInit<IncomingRequestCfProperties>) =>
+  new Request<unknown, IncomingRequestCfProperties>(url, init);
+
+const send = (request: ReturnType<typeof incoming>, bindings: Env = env): Promise<Response> =>
+  worker.fetch(request, bindings);
 
 function post(
   body: BodyInit,
   headers: Record<string, string> = { "content-type": "application/json" },
-): Request {
-  return new Request(ENDPOINT, { method: "POST", body, headers });
+) {
+  return incoming(ENDPOINT, { method: "POST", body, headers });
 }
 
 const postJson = (value: unknown) => post(JSON.stringify(value));
@@ -25,6 +29,10 @@ async function rows() {
 
 beforeEach(async () => {
   await env.DB.prepare("DELETE FROM signups").run();
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
 });
 
 describe("a valid signup", () => {
@@ -41,7 +49,8 @@ describe("a valid signup", () => {
     expect(response.status).toBe(200);
     expect(await response.text()).toBe('{"ok":true}');
     const stored = await rows();
-    expect(stored).toEqual([{ email: "ada@studio.com", created_at: expect.any(String) }]);
+    const someText: unknown = expect.any(String);
+    expect(stored).toEqual([{ email: "ada@studio.com", created_at: someText }]);
     const createdAt = String(stored[0]?.created_at);
     expect(createdAt).toMatch(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/);
     expect(Date.parse(createdAt)).toBeGreaterThanOrEqual(before);
@@ -146,7 +155,7 @@ describe("the honeypot", () => {
 
 describe("what the endpoint refuses", () => {
   it.each(["GET", "HEAD", "PUT", "PATCH", "DELETE", "OPTIONS"])("%s", async (method) => {
-    const response = await send(new Request(ENDPOINT, { method }));
+    const response = await send(incoming(ENDPOINT, { method }));
     expect(response.status).toBe(405);
     expect(response.headers.get("allow")).toBe("POST");
   });
@@ -210,7 +219,7 @@ describe("what the endpoint refuses", () => {
   });
 
   it("unknown API paths", async () => {
-    const response = await send(new Request(`${ORIGIN}/api/other`));
+    const response = await send(incoming(`${ORIGIN}/api/other`));
     expect(response.status).toBe(404);
   });
 });
@@ -276,23 +285,32 @@ describe("a form post without JavaScript", () => {
 
 const DATABASE_ERROR = new Error("D1_ERROR: secret detail about ada@studio.com");
 
-it.each<[string, () => unknown]>([
-  ["running the query", () => ({ bind: () => ({ run: () => Promise.reject(DATABASE_ERROR) }) })],
+it.each<[string, () => void]>([
+  [
+    "running the query",
+    () => {
+      const statement = env.DB.prepare("SELECT 1");
+      vi.spyOn(statement, "bind").mockReturnValue(statement);
+      vi.spyOn(statement, "run").mockRejectedValue(DATABASE_ERROR);
+      vi.spyOn(env.DB, "prepare").mockReturnValue(statement);
+    },
+  ],
   [
     "preparing the query",
     () => {
-      throw DATABASE_ERROR;
+      vi.spyOn(env.DB, "prepare").mockImplementation(() => {
+        throw DATABASE_ERROR;
+      });
     },
   ],
-])("answers a database failure while %s with a generic error", async (_name, prepare) => {
+])("answers a database failure while %s with a generic error", async (_name, breakDatabase) => {
   const logged = vi.spyOn(console, "error").mockImplementation(() => {});
-  const failing = { ...env, DB: { prepare } as unknown as D1Database };
-  const response = await send(postJson({ email: "ada@studio.com" }), failing);
+  breakDatabase();
+  const response = await send(postJson({ email: "ada@studio.com" }));
   expect(response.status).toBe(500);
   expect(await response.text()).toBe('{"ok":false,"error":"server_error"}');
   expect(logged).toHaveBeenCalledOnce();
   expect(JSON.stringify(logged.mock.calls)).not.toContain("ada@studio.com");
-  logged.mockRestore();
 });
 
 describe("the page", () => {
@@ -303,9 +321,14 @@ describe("the page", () => {
   const withPage = (status = 200) => ({
     ...env,
     ASSETS: {
-      fetch: async () =>
-        new Response(page, { status, headers: { "content-type": "text/html", etag: '"page"' } }),
-    } as unknown as Fetcher,
+      fetch: () =>
+        Promise.resolve(
+          new Response(page, { status, headers: { "content-type": "text/html", etag: '"page"' } }),
+        ),
+      connect: (): never => {
+        throw new Error("The Worker only fetches its assets.");
+      },
+    },
   });
 
   it.each([
@@ -314,14 +337,14 @@ describe("the page", () => {
     ["when the asset is not found", "/?joined=1", 404],
     ["when the asset response fails", "/?joined=1", 500],
   ])("is served untouched %s", async (_name, path, statusCode) => {
-    const response = await send(new Request(ORIGIN + path), withPage(statusCode));
+    const response = await send(incoming(ORIGIN + path), withPage(statusCode));
     expect(response.status).toBe(statusCode);
     expect(await response.text()).toBe(page);
     expect(response.headers.get("etag")).toBe('"page"');
   });
 
   it("shows the success line at #access after a form post, with no script", async () => {
-    const response = await send(new Request(`${ORIGIN}/?joined=1`), withPage());
+    const response = await send(incoming(`${ORIGIN}/?joined=1`), withPage());
     expect(await response.text()).toBe(
       `<form class="signup" data-signup>${status("")}</form>
     <section id="access"><form class="signup sent" data-signup>${status("Thanks. You’re on the list.")}</form></section>`,

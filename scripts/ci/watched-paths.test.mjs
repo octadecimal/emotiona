@@ -47,13 +47,11 @@ for (const [folder, expected] of [
   ...['apps/emotiona/api', 'libs/emotiona/contract', 'libs/emotiona/core', 'libs/emotiona/export']
     .map((crate) => [crate, [new RegExp(`ci\\.yml: hashFiles.*'${crate}/`), new RegExp(`bin-cache\\.ts.*${crate}`)]]),
   ['libs/emotiona/contract', [/studio\/project\.json: .*libs\/emotiona\/contract/]],
-  // Its own project.json moves with it; only the routing table goes stale.
-  ['apps/emotiona/studio', [/changes\.sh: .*apps\/emotiona\/studio/]],
-  ['libs/emotiona/consumer', [/changes\.sh: .*libs\/emotiona\/consumer/]],
+  ['libs/emotiona/consumer', [/studio\/project\.json: .*libs\/emotiona\/consumer/]],
   ['docs/emotiona/solar-ridge', [/project\.json: .*docs\/emotiona\/solar-ridge/]],
-  ['libs/emotiona', [/changes\.sh: watched folder 'libs\/emotiona' /]],
-  ['deploy', [/changes\.sh: .*deploy/]],
-  ['scripts/release', [/changes\.sh: .*scripts\/release/]],
+  ['deploy', [/route-table\.mjs: .*deploy/]],
+  ['scripts/release', [/route-table\.mjs: .*scripts\/release/]],
+  ['.github', [/route-table\.mjs: .*\.github/]],
 ]) {
   test(`renaming ${folder} fails the guard`, () => {
     withRenamed(folder, (problems) => {
@@ -76,12 +74,20 @@ function withFile(file, content, check) {
   }
 }
 
+test('renaming a file that the route table names fails the guard', () => {
+  renameSync(join(copy, '.nvmrc'), join(copy, '.nvmrc-moved'));
+  git('add', '-A', '-f');
+  try {
+    assert.match(findStalePaths(copy).join('\n'), /route-table\.mjs: '\.nvmrc' is not a tracked file/);
+  } finally {
+    renameSync(join(copy, '.nvmrc-moved'), join(copy, '.nvmrc'));
+    git('add', '-A', '-f');
+  }
+});
+
 test('the guard fails closed on what it cannot read', () => {
   withFile('.github/workflows/ci.yml', "key: ${{ hashFiles(format('{0}', 'x')) }}\n", (problems) => {
     assert.match(problems.join('\n'), /ci\.yml: cannot check hashFiles/);
-  });
-  withFile('scripts/ci/changes.sh', '#!/usr/bin/env bash\n', (problems) => {
-    assert.match(problems.join('\n'), /changes\.sh: found no watched folders/);
   });
   withFile('apps/emotiona/studio/e2e/bin-cache.ts', 'export {};\n', (problems) => {
     assert.match(problems.join('\n'), /bin-cache\.ts: found no crate folder/);

@@ -23,14 +23,18 @@ function target(command: string) {
   };
 }
 
-/**
- * Every library depends on the tools, so what they list here re-checks every library:
- * the TypeScript options of every product, the Node version, and the workflow that runs
- * the checks.
- */
-const toolsInputs = [
+/** A library's own files, and the TypeScript options of every product that it extends. */
+const libraryInputs = [
   "{projectRoot}/**/*",
   "{workspaceRoot}/tsconfig.base.json",
+];
+
+/**
+ * Every library depends on the tools, so what they list here re-checks every library:
+ * the Node version, and the workflow that runs the checks.
+ */
+const toolsInputs = [
+  ...libraryInputs,
   "{workspaceRoot}/.nvmrc",
   "{workspaceRoot}/.github/workflows/ci.yml",
   { runtime: "node -v" },
@@ -68,8 +72,7 @@ export function sharedSettings(library: Library) {
       name: library.name,
       tags: tagsOf(library),
       namedInputs: {
-        library:
-          library.type === "tools" ? toolsInputs : ["{projectRoot}/**/*"],
+        library: library.type === "tools" ? toolsInputs : libraryInputs,
       },
       targets: {
         format: target("prettier --check ."),
