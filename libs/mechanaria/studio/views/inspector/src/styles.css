@@ -81,3 +81,18 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+.studio-inspector-panel .ui-key-value-row .ui-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 6px;
+}
+
+.studio-inspector-math {
+  color: var(--color-emotiona);
+}
+
+.studio-inspector-scenaria {
+  color: var(--color-scenaria);
+}
