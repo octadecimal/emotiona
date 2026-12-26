@@ -326,10 +326,14 @@ export function frameFromEdit(bare: Rgba, edited: Rgba, size: Dimensions, reel: 
   let count = 0, gone = 0;
   inside.forEach((value, i) => { if (value) { count++; if (difference[i]! > 13) gone++; } });
   const whole = grow(fillHoles(frame.map((value, i) => value || inside[i] ? 1 : 0), size), size, 1);
-  // Known fault, kept as it ran: the edit's pixels belong only where the frame was, and `bare` everywhere else.
-  // See the limits of "Layer split comparison" in docs/journey-verification.md.
-  return { frame: { coverage: picture(size, soften(whole, size)), fill: picture(size, bare) }, carriesPanel: gone > count / 2,
-    background: picture(size, matchColors(edited, bare, grow(whole, size, rim), size)) };
+  const coverage = soften(whole, size);
+  const matched = matchColors(edited, bare, grow(whole, size, rim), size);
+  const background = bare.slice();
+  coverage.forEach((value, i) => {
+    if (value) background.set(matched.subarray(i * 4, i * 4 + 4), i * 4);
+  });
+  return { frame: { coverage: picture(size, coverage), fill: picture(size, bare) },
+    carriesPanel: gone > count / 2, background: picture(size, background) };
 }
 
 const rim = 3;
