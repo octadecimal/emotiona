@@ -1,0 +1,326 @@
+import { describe, expect, it } from "vitest";
+import { defineGroup, type Problem } from "../contract/index.ts";
+import { gameSchema, type Game } from "../document/index.ts";
+import {
+  sampleWorld,
+  samplesIn,
+  sides,
+} from "../document/samples.test-support.ts";
+import { demo, math, scenes, world } from "./demo.test-support.ts";
+import { gameCheck, modeMap } from "./index.ts";
+
+const places = (problems: readonly Problem[]) =>
+  problems.map(({ rule, at }) => `${rule} at ${at}`);
+const check = (more: Partial<Parameters<typeof gameCheck>[0]> = {}) =>
+  gameCheck({ game: demo, side: "frontend", world, math, scenes, ...more });
+
+/** The demo with other orchestrations in its top group. */
+const answering = (
+  orchestrations: Game["frontend"]["orchestrations"],
+): Game => ({
+  ...demo,
+  frontend: { ...demo.frontend, orchestrations },
+});
+
+describe("the demo", () => {
+  it("passes, with a warning for each of its three looks", () => {
+    const { errors, warnings } = check();
+    expect(errors).toEqual([]);
+    expect(places(warnings)).toEqual([
+      "54 at frontend/children/reelSet",
+      "54 at frontend/children/winPresentation",
+      "54 at frontend/children/winPresentation",
+    ]);
+    expect(warnings.map(({ message }) => message).join()).toContain(
+      "The text (Counter, Label)",
+    );
+  });
+
+  it("fails without one orchestration, and names the event", () => {
+    const { drawn, ...rest } = demo.frontend.orchestrations;
+    const { errors } = check({ game: answering(rest) });
+    expect(places(errors)).toEqual(["51 at frontend/orchestrations"]);
+    expect(errors[0]?.message).toContain('"drawn"');
+    // It is there again as "answer with nothing".
+    expect(drawn && "nothing" in drawn).toBe(true);
+    expect(check().errors).toEqual([]);
+  });
+
+  it("warns of a reference that is not set", () => {
+    const [scene] = Object.values(scenes);
+    if (!scene) throw new Error("There is no scene.");
+    const { errors, warnings } = check({
+      scenes: {
+        "pocket-table": {
+          ...scene,
+          elements: scene.elements.map((element) =>
+            element.id === "spin-button"
+              ? { ...element, children: [] }
+              : element,
+          ),
+        },
+      },
+    });
+    expect(errors).toEqual([]);
+    expect(places(warnings)).toContain(
+      "30 at frontend/children/hud/references/spinButton.face",
+    );
+  });
+
+  it("gives every problem at once", () => {
+    const [name, scene] = Object.entries(scenes)[0] ?? [];
+    if (!name || !scene) throw new Error("There is no scene.");
+    const { errors } = check({
+      game: { ...answering({}), math: { identity: "0".repeat(64) } },
+      scenes: { [name]: { ...scene, grid: { columns: 5, rows: 4 } } },
+    });
+    expect(places(errors)).toEqual([
+      "50 at math/identity",
+      "51 at frontend/orchestrations",
+      "51 at frontend/orchestrations",
+      "51 at frontend/orchestrations",
+      "53 at scenes/pocket-table",
+    ]);
+  });
+});
+
+describe("when a link leads nowhere, what answers is not known, and nothing is said of it", () => {
+  const link = (library: string) => ({
+    library,
+    version: "0.1.0",
+    settings: {},
+    references: {},
+    orchestrations: {},
+  });
+  const holding = (library: string, child: string) =>
+    defineGroup({
+      name: library,
+      version: "0.1.0",
+      title: library,
+      about: library,
+      children: { inner: { library: child, version: "0.1.0" } },
+    });
+
+  it.each([
+    ["in the document", "test-gone-frontend", []],
+    [
+      "inside a library group",
+      "test-box-frontend",
+      [holding("test-box-frontend", "test-gone-frontend")],
+    ],
+    [
+      "in a circle",
+      "test-one-frontend",
+      [
+        holding("test-one-frontend", "test-two-frontend"),
+        holding("test-two-frontend", "test-one-frontend"),
+      ],
+    ],
+  ])("%s", (_, library, groups) => {
+    const { children } = demo.frontend;
+    const { errors } = check({
+      game: {
+        ...demo,
+        frontend: {
+          ...demo.frontend,
+          children: { ...children, more: link(library) },
+          orchestrations: {},
+        },
+      },
+      world: { ...world, libraries: [...world.libraries, ...groups] },
+    });
+    expect(errors.length).toBeGreaterThan(0);
+    expect(errors.map(({ rule }) => rule)).not.toContain(51);
+  });
+});
+
+it.each([
+  { columns: 5, rows: 4 },
+  { columns: 6, rows: 3 },
+])("fails for a scene of $columns reels of $rows", (grid) => {
+  const [scene] = Object.values(scenes);
+  if (!scene) throw new Error("There is no scene.");
+  const { errors } = check({ scenes: { "pocket-table": { ...scene, grid } } });
+  expect(places(errors)).toEqual(["53 at scenes/pocket-table"]);
+  expect(errors[0]?.message).toContain(`${grid.columns} reels of ${grid.rows}`);
+});
+
+it("fails for a scene that nobody gave", () => {
+  const { errors } = check({ scenes: {} });
+  expect(places(errors)).toContain("53 at scenes/pocket-table");
+});
+
+describe("a symbol in a condition", () => {
+  const path = "event.payload.columns";
+  const problemsWith = (left: string, right: string, loops = 0) => {
+    let blocks: object[] = [
+      {
+        block: "if",
+        condition: {
+          left: { value: right },
+          is: "equal",
+          right: { from: left },
+        },
+        then: [{ block: "wait-for-time", ms: 1 }],
+      },
+    ];
+    const lists = [
+      ["cell", "reel"],
+      ["reel", path],
+    ].slice(2 - loops);
+    for (const [item, from] of lists) {
+      blocks = [{ block: "for-each", item, in: { from }, do: blocks }];
+    }
+    const { orchestrations } = gameSchema.parse({
+      ...demo,
+      frontend: {
+        orchestrations: {
+          look: { title: "Look", on: { round: "grid-revealed" }, do: blocks },
+        },
+      },
+    }).frontend;
+    const { errors } = check({
+      game: answering({ ...demo.frontend.orchestrations, ...orchestrations }),
+    });
+    return places(errors);
+  };
+
+  it.each([
+    ["a cell", `${path}.0.1`, 0],
+    ["a cell of each reel", "reel.1", 1],
+    ["each cell", "cell", 2],
+    ["a win ahead", "round.events.8.payload.candidates.0.symbolId", 0],
+  ])("is in the math when it is compared with %s", (_, left, loops) => {
+    expect(problemsWith(left, "cherry", loops)).toEqual([]);
+    expect(problemsWith(left, "wild", loops)).toEqual([
+      `52 at frontend/orchestrations/look/do/0${"/do/0".repeat(loops)}/condition/left`,
+    ]);
+  });
+
+  it("is not taken for one when it is compared with something else", () => {
+    expect(problemsWith("lifecycle", "wild")).toEqual([]);
+    expect(problemsWith("event.payload.kind", "wild")).toEqual([]);
+  });
+});
+
+it("asks nothing of a backend graph but the math's identity", () => {
+  const parts = { side: "backend", world: sampleWorld("backend") } as const;
+  expect(gameCheck({ game: demo, math, ...parts })).toEqual({
+    errors: [],
+    warnings: [],
+  });
+  const other = { ...math, identity: "1".repeat(64) };
+  const { errors } = gameCheck({ game: demo, ...parts, math: other });
+  expect(places(errors)).toEqual(["50 at math/identity"]);
+});
+
+it("never throws, whatever a document that passes the schema holds", () => {
+  let checked = 0;
+  for (const { json } of samplesIn("invalid/game")) {
+    const { document } = json as { document: unknown };
+    const parsed = gameSchema.safeParse(document);
+    if (!parsed.success) continue;
+    checked += 1;
+    for (const side of sides) {
+      const { errors, warnings } = gameCheck({
+        game: parsed.data,
+        side,
+        world: sampleWorld(side),
+        math,
+      });
+      for (const { at } of [...errors, ...warnings]) expect(at).not.toBe("");
+    }
+    modeMap(parsed.data, world, math);
+  }
+  expect(checked).toBeGreaterThan(10);
+
+  // The same with what the group samples do wrong.
+  for (const { json } of samplesIn("invalid/group")) {
+    const { document } = json as { document: Record<string, unknown> };
+    const { children, orchestrations, exposes, triggers, fields } = document;
+    const parsed = gameSchema.safeParse({
+      ...demo,
+      frontend: { children, orchestrations, exposes, triggers, fields },
+    });
+    if (!parsed.success) continue;
+    expect(check({ game: parsed.data }).errors).not.toEqual([]);
+    modeMap(parsed.data, world, math);
+  }
+});
+
+describe("the mode map", () => {
+  it("has the demo's one mode, with every kind of event", () => {
+    const { modes, lifecycle } = modeMap(demo, world, math);
+    expect(lifecycle.map(({ state }) => state)).toEqual([
+      "loading",
+      "idle",
+      "waiting",
+      "presenting",
+    ]);
+    expect(modes).toHaveLength(1);
+    expect(modes[0]?.mode).toBe("base");
+    expect(
+      modes[0]?.events.map(({ kind, answered, by }) => [
+        kind,
+        answered,
+        by.map(({ title, phase }) => `${phase}: ${title}`),
+      ]),
+    ).toEqual([
+      ["round-started", "nothing", []],
+      [
+        "spin-started",
+        "answered",
+        ["main: Spin the reels", "before: Clear the last round"],
+      ],
+      ["drawn", "nothing", []],
+      ["grid-revealed", "answered", ["main: Stop on the grid"]],
+      ["win-rules-evaluated", "answered", ["main: Mark the wins"]],
+      ["award-applied", "answered", ["main: Count the award up"]],
+      ["round-completed", "nothing", []],
+    ]);
+    expect(modes[0]?.events[3]?.by[0]?.at).toBe(
+      "frontend/children/reelSet/orchestrations/stopOnGrid",
+    );
+  });
+
+  it("shows what is missing, what is claimed and what starts outside", () => {
+    const every = samplesIn("valid/games").find(
+      ({ name }) => name === "every-part",
+    );
+    const map = modeMap(gameSchema.parse(every?.json), world, {
+      ...math,
+      modes: ["base", "free-spins"],
+    });
+    expect(map.modes.map(({ mode }) => mode)).toEqual(["base", "free-spins"]);
+    const events = map.modes[1]?.events ?? [];
+    expect(events.find(({ kind }) => kind === "drawn")).toEqual({
+      kind: "drawn",
+      answered: "missing",
+      by: [],
+      claimedBy: [],
+    });
+    expect(
+      events.find(({ kind }) => kind === "award-applied")?.claimedBy,
+    ).toEqual([
+      {
+        title: "Show the wins until a press",
+        phase: "after",
+        at: "frontend/orchestrations/showWins",
+      },
+    ]);
+    expect(map.outside).toEqual([
+      {
+        title: "Hold while disconnected",
+        phase: "main",
+        at: "frontend/orchestrations/holdWhileAway",
+        target: "network",
+        event: "disconnected",
+      },
+    ]);
+  });
+
+  it("is plain data", () => {
+    const map = modeMap(demo, world, math);
+    expect(JSON.parse(JSON.stringify(map))).toEqual(map);
+  });
+});

@@ -70,10 +70,10 @@
       "kind": "element",
       "title": "Reel area"
     },
-    "mask": {
+    "cells": {
       "kind": "element",
-      "title": "Mask",
-      "part": "mask"
+      "title": "Cells",
+      "part": "cells"
     },
     "spinLoop": {
       "kind": "sound",

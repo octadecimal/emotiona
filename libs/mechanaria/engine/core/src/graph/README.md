@@ -17,6 +17,7 @@ These are the rules that the documents do not say. The tests beside this file co
 - A group's orchestrations reach its own children, what those expose, and the systems. Nothing else is in their scope.
 - A group has the interface of a module: it calls, tells events and snaps. A run goes past that interface to the child itself, as [the rules for running](../orchestration/README.md#groups) say.
 - A group's own trigger is finished when everything in the group that answers it is. The event that says so carries nothing.
+- A snap of the graph draws every system and every module once, together with what a run that it stops had left to draw. So a sound that a finished run left playing ends there too. Nothing may depend on their order. When what comes first in a snap fails, all is drawn from the model as it is then, and the failure goes to the caller.
 - A snap of a group draws every module inside it, and cuts its triggers short. A module that a run still has a trigger going on is drawn when that trigger is done.
 - Two links to one library are two groups. They share only the model, and so any field that both show or set.
 
@@ -31,5 +32,5 @@ These are the rules that the documents do not say. The tests beside this file co
 ## Stopping
 
 - `stop` ends every run, then snaps every system and every module once, and leaves no listener on a module, a system or the model.
-- Nothing may depend on the order of those snaps. So a system's snap undoes only what its own triggers did, and not what a module drew through it.
+- As nothing may depend on the order of those snaps, a system's snap undoes only what its own triggers did, and not what a module drew through it.
 - A module cannot be told that it is stopped. What it asked of a system itself, such as a call on each frame, ends only with the system. So a graph has systems of its own, and the app lets go of both together.

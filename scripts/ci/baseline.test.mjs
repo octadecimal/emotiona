@@ -23,6 +23,9 @@ test('runs are sorted by the jobs that ran', () => {
   assert.equal(runKind('push', [job('hygiene'), job('workspace'), job('browser_api'), job('release', 'skipped')]), null);
   assert.equal(runKind('pull_request', [job('workspace'), job('release_studio_preview')]), 'studio');
   assert.equal(runKind('pull_request', [job('workspace', 'success', cargo), job('release')]), 'rust');
+  // The workspace job has run in parts since then.
+  assert.equal(runKind('pull_request', [job('workspace (web)'), job('workspace (rust-apps)', 'success', cargo), job('release')]), 'rust');
+  assert.equal(runKind('pull_request', [job('hygiene'), job('workspace (rust-apps)', 'success', cargo), job('check')]), null);
   assert.equal(runKind('pull_request', [job('hygiene'), job('workspace', 'skipped'), job('check')]), 'docs');
   assert.equal(runKind('pull_request', [job('hygiene'), job('workspace'), job('release')]), null);
 });

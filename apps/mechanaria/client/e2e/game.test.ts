@@ -1,0 +1,58 @@
+import { readFileSync } from "node:fs";
+import { expect, test } from "@playwright/test";
+import { colorsAt, compare } from "./pictures.ts";
+
+const game = "../../../../libs/mechanaria/games/pocket-lines/";
+const reference = readFileSync(
+  new URL(`${game}scene/reference.png`, import.meta.url),
+);
+const opening = { x: 400, y: 130, width: 800, height: 480 };
+
+test("the game page shows the scene as Scenaria draws it", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByRole("progressbar")).toHaveCount(0);
+  const difference = await compare(
+    page,
+    await page.screenshot(),
+    reference,
+    opening,
+  );
+  expect(difference).toMatchObject({
+    sizes: [1600, 900, 1600, 900],
+    compared: 1600 * 900 - 800 * 480,
+  });
+  // Of 255, in a color of a pixel. Images are premultiplied once more here.
+  expect(difference.largest).toBeLessThanOrEqual(1);
+  // The symbols of the scene are provisional, so the reel area is empty.
+  expect(await colorsAt(page, [[480, 210]])).toEqual([[20, 27, 43]]);
+});
+
+test("the scene fits a narrow window whole", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByRole("progressbar")).toHaveCount(0);
+  await page.setViewportSize({ width: 400, height: 800 });
+  // The scene is 400 by 225 now, in the middle, with the page above and below it.
+  await expect
+    .poll(() =>
+      colorsAt(page, [
+        [200, 280],
+        [2, 290],
+        [397, 510],
+        [200, 520],
+      ]),
+    )
+    .toEqual([
+      [11, 20, 22],
+      [23, 64, 60],
+      [23, 64, 60],
+      [11, 20, 22],
+    ]);
+});
+
+test("the game page says which file is missing", async ({ page }) => {
+  await page.route("**/images/spin.png", (route) =>
+    route.fulfill({ status: 404 }),
+  );
+  await page.goto("/");
+  await expect(page.getByRole("alert")).toContainText("images/spin.png");
+});

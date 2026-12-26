@@ -126,7 +126,20 @@ const mechanariaProjects = git(root, 'ls-files', 'apps/mechanaria/**/project.jso
   .map((file) => JSON.parse(readFileSync(join(root, file), 'utf8')).name);
 const usingMechanariaCore = mechanariaProjects.filter((name) => name !== 'mechanaria-tools');
 
-// runs lists the jobs, and checks the projects of a job. Every case here runs in parallel.
+// Every Emotiona project, by the part of the workspace job that checks it.
+const emotionaFolders = git(root, 'ls-files', '*/project.json').split('\n').map(dirname)
+  .filter((folder) => JSON.parse(readFileSync(join(root, folder, 'project.json'), 'utf8')).tags?.includes('product:emotiona'));
+const namesIn = (takes) => emotionaFolders.filter(takes)
+  .map((folder) => JSON.parse(readFileSync(join(root, folder, 'project.json'), 'utf8')).name).join();
+const isCrate = (folder) => existsSync(join(root, folder, 'Cargo.toml'));
+const allParts = {
+  'rust-apps': namesIn((folder) => isCrate(folder) && folder.startsWith('apps/')),
+  'rust-libs': namesIn((folder) => isCrate(folder) && !folder.startsWith('apps/')),
+  web: namesIn((folder) => !isCrate(folder)),
+};
+
+// runs lists the jobs, checks the projects of a job, and parts the projects of each part of
+// the workspace job. Every case here runs in parallel.
 const cases = {
   // One or more for each row of the table in docs/plans/slotbench-monorepo.md.
   documents: { changes: { 'README.md': edit, 'apps/emotiona/studio/README.md': '# Studio\n', 'docs/plans.md': edit }, runs: [] },
@@ -134,7 +147,9 @@ const cases = {
   'a package only the site uses': {
     changes: { 'apps/site/package.json': edit, 'pnpm-lock.yaml': updatePackage('@cloudflare/vite-plugin') }, runs: site,
   },
-  Studio: { changes: { [studioSource]: edit }, runs: studio, checks: { workspace: 'emotiona-studio' }, rust: false },
+  Studio: {
+    changes: { [studioSource]: edit }, runs: studio, checks: { workspace: 'emotiona-studio' }, parts: { web: 'emotiona-studio' }, rust: false,
+  },
   'a package only Studio uses': {
     changes: { 'pnpm-lock.yaml': updatePackage('react') }, runs: studio, checks: { workspace: 'emotiona-studio' }, rust: false,
   },
@@ -164,6 +179,7 @@ const cases = {
   'a crate': {
     changes: { 'libs/emotiona/core/src/lib.rs': edit },
     runs: rust, checks: { workspace: 'emotiona-api,emotiona-core,emotiona-studio' }, rust: true,
+    parts: { 'rust-apps': 'emotiona-api', 'rust-libs': 'emotiona-core', web: 'emotiona-studio' },
   },
   'a Cargo file': { changes: { 'Cargo.lock': edit }, runs: rust, rust: true },
   'a shared fixture': {
@@ -173,6 +189,7 @@ const cases = {
   // A crate with a workspace of its own, which the browser tests and the release leave out.
   'the chat worker': {
     changes: { 'apps/emotiona/chat-worker/src/main.rs': edit }, runs: ['workspace'], checks: { workspace: 'emotiona-chat-worker' }, rust: true,
+    parts: { 'rust-apps': 'emotiona-chat-worker' },
   },
   'the chat scripts': { changes: { 'scripts/chat/send.ts': edit }, runs: ['workspace'], checks: { workspace: 'chat-scripts' }, rust: false },
   'a Mechanaria library': {
@@ -193,7 +210,17 @@ const cases = {
   'release scripts': { changes: { 'scripts/release/build.sh': edit }, runs: ['release'] },
   'a workflow': { changes: { '.github/workflows/promote.yml': edit }, runs: everything },
   'a CI script': { changes: { 'scripts/ci/check.mjs': edit }, runs: everything },
-  'nx.json': { changes: { 'nx.json': edit }, runs: everything },
+  'nx.json': { changes: { 'nx.json': edit }, runs: everything, parts: allParts },
+  // New Emotiona projects land in a part without an entry in a list.
+  'a new crate and a new library of Emotiona': {
+    changes: {
+      'libs/emotiona/new-crate/project.json': JSON.stringify({ name: 'new-crate', tags: ['product:emotiona'] }),
+      'libs/emotiona/new-crate/Cargo.toml': '[package]\nname = "new-crate"\n',
+      'libs/emotiona/new-library/project.json': JSON.stringify({ name: 'new-library', tags: ['product:emotiona'] }),
+    },
+    reshapes: true, runs: rust, rust: true,
+    parts: { ...allParts, 'rust-libs': `${allParts['rust-libs']},new-crate`, web: `${allParts.web},new-library` },
+  },
   'the root package.json': { changes: { 'package.json': edit }, runs: everything },
   'pnpm-workspace.yaml': { changes: { 'pnpm-workspace.yaml': edit }, runs: everything },
   '.nvmrc': { changes: { '.nvmrc': edit }, runs: everything },
@@ -231,6 +258,7 @@ const cases = {
       workspace: 'tag:product:emotiona', site: 'tag:product:site', mechanaria: 'tag:product:mechanaria',
       other_projects: '*,!tag:product:emotiona,!tag:product:site,!tag:product:mechanaria',
     },
+    parts: { all: 'tag:product:emotiona' },
   },
 
   // A push that counts runs all of Emotiona and builds the release, whatever Nx says.
@@ -259,11 +287,15 @@ const cases = {
 
 const sorted = (list) => list.split(',').sort().join();
 describe('the route of a change to', { concurrency: Math.min(8, availableParallelism()) }, () => {
-  for (const [name, { runs, checks = {}, version, rust: checksRust, ...change }] of Object.entries(cases)) {
+  for (const [name, { runs, checks = {}, parts, version, rust: checksRust, ...change }] of Object.entries(cases)) {
     test(name, async () => {
       const { change: { version: state }, route } = await routeFor(change);
       assert.deepEqual(jobNames.filter((job) => route.jobs[job]).sort(), [...runs].sort());
       for (const [job, names] of Object.entries(checks)) assert.equal(sorted(route.projects[job]), sorted(names), job);
+      if (parts) {
+        const found = route.parts.map(({ name: part, projects: names }) => [part, sorted(names)]);
+        assert.deepEqual(Object.fromEntries(found), Object.fromEntries(Object.entries(parts).map(([part, names]) => [part, sorted(names)])));
+      }
       if (checksRust !== undefined) assert.equal(route.rust, checksRust, 'Rust checks');
       if (version) assert.equal(state, version);
       if (state === 'counted') {

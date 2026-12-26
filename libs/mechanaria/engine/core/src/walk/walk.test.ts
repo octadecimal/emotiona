@@ -1,0 +1,344 @@
+import { describe, expect, it } from "vitest";
+import { mustPass } from "../contract/index.ts";
+import {
+  keep,
+  move,
+  lamp,
+  onRound,
+  set,
+  shown,
+  wait,
+} from "../graph/stand-ins.test-support.ts";
+import { checkRecordedRound } from "../wire/index.ts";
+import { answer, everything, play, rounds } from "./stage.test-support.ts";
+
+const { frontend, options } = everything;
+
+describe.each(["win", "loss"] as const)("the sample %s", (name) => {
+  it("walks to its end with shown equal to settled", async () => {
+    const stage = play(frontend, options);
+    stage.engine.present(answer(rounds[name]));
+    expect(stage.read("lifecycle")).toBe("presenting");
+    await stage.untilIdle();
+    // Three wagers at a bet of 200, or nothing.
+    const win = name === "win" ? "600" : "0";
+    expect(stage.all()).toMatchObject({
+      "round.cursor": rounds[name].events.length,
+      "settled.win": win,
+      "shown.win": win,
+      "settled.bet": "200",
+      "shown.bet": "200",
+      "settled.balance": "5000",
+      "shown.balance": "5000",
+      "shown.wins": win,
+      paid: win,
+      drawn: rounds[name].events[6]?.payload,
+    });
+    expect(stage.reported).toEqual([]);
+  });
+});
+
+it("has the whole round in the model from the start, in minor units", () => {
+  const stage = play(frontend, options);
+  stage.engine.present(answer(rounds.win));
+  expect(stage.all()).toMatchObject({
+    "settled.win": "600",
+    "shown.win": "0",
+    "round.cursor": 0,
+  });
+  expect(stage.read("round.events")).toHaveLength(12);
+  expect(stage.read("round.events")).toMatchObject({
+    9: { runningTotal: "400", payload: { requested: "400" } },
+  });
+  // An answer to the first event has already read ahead of it.
+  expect(stage.read("ahead")).toEqual([0, 0, 0, 1, 3]);
+});
+
+it("walks once, also when it is told to walk on", async () => {
+  const stage = play({
+    children: { one: lamp("one") },
+    fields: shown("one"),
+    orchestrations: { it: onRound("round-started", [move("one", "on")]) },
+  });
+  stage.engine.present(answer(rounds.win));
+  stage.engine.walkOn();
+  await stage.untilIdle();
+  expect(stage.lamp("one").calls).toHaveLength(1);
+});
+
+it("takes the bet at the start, and adds each win once it was shown", async () => {
+  const stage = play({
+    orchestrations: { award: onRound("award-applied", [wait(5)]) },
+  });
+  const seen: unknown[] = [];
+  stage.graph.model.reader.subscribe(["round.cursor"], () => {
+    const [at, win, balance] = ["round.cursor", "shown.win", "shown.balance"];
+    seen.push([stage.read(at), stage.read(win), stage.read(balance)]);
+  });
+  stage.engine.present(answer(rounds.win));
+  // The balance is 5000 after a win of 600, so it is 4400 without it.
+  expect(stage.read("shown.balance")).toBe("4400");
+  await stage.untilIdle();
+  expect(seen.slice(-4)).toEqual([
+    [9, "0", "4400"],
+    [10, "400", "4800"],
+    [11, "600", "5000"],
+    [12, "600", "5000"],
+  ]);
+});
+
+describe("a round that its cap ends", () => {
+  /** Two wins are accepted, and the first already pays all that the cap leaves. */
+  const events = rounds.capped.events.map((event) =>
+    event.payload.kind === "win-rules-evaluated"
+      ? {
+          ...event,
+          payload: {
+            ...event.payload,
+            candidates: event.payload.candidates.map((one) => ({
+              ...one,
+              disposition: "accepted" as const,
+            })),
+          },
+        }
+      : event,
+  );
+  const twoWins = mustPass(
+    "The round",
+    checkRecordedRound({ ...rounds.capped, events }),
+  );
+  const game = {
+    fields: {
+      asked: { type: "data", start: null },
+      awards: { type: "data", start: null },
+    },
+    orchestrations: {
+      win: onRound(
+        "win-rules-evaluated",
+        [
+          wait(2),
+          keep("awards", "claimed.count"),
+          {
+            block: "for-each",
+            item: "award",
+            in: { from: "claimed" },
+            do: [keep("asked", "award.payload.requested")],
+          },
+        ],
+        { claims: ["award-applied"] },
+      ),
+    },
+  };
+
+  it("shows what was paid, and not what the win asked for", async () => {
+    const stage = play(game);
+    const shows: unknown[] = [];
+    stage.graph.model.reader.subscribe(["shown.win", "shown.balance"], () =>
+      shows.push([stage.read("shown.win"), stage.read("shown.balance")]),
+    );
+    stage.engine.present(answer(twoWins));
+    await stage.untilIdle();
+    expect(stage.all()).toMatchObject({
+      awards: 1,
+      asked: "200",
+      "shown.win": "120",
+      "settled.win": "120",
+      "shown.balance": "5000",
+    });
+    expect(shows).toContainEqual(["0", "4880"]);
+    expect(shows.at(-1)).toEqual(["120", "5000"]);
+    expect(stage.reported).toEqual([]);
+  });
+
+  it("ends the same from any step", async () => {
+    const walked = play(game);
+    walked.engine.present(answer(twoWins));
+    await walked.untilIdle();
+    for (let step = 0; step <= twoWins.events.length; step += 1) {
+      const stage = play(game);
+      stage.engine.resumeAt(answer(twoWins), step);
+      stage.engine.walkOn();
+      await stage.untilIdle();
+      expect(stage.all(), `step ${step}`).toEqual(walked.all());
+    }
+  });
+});
+
+describe("claimed events", () => {
+  const claiming = (claims: string[]) => ({
+    fields: {
+      taken: { type: "data", start: null },
+      own: { type: "number", start: 0 },
+    },
+    orchestrations: {
+      win: onRound("win-rules-evaluated", [keep("taken", "claimed")], {
+        claims,
+      }),
+      award: onRound("award-applied", [set("own", 1)]),
+    },
+  });
+
+  it("do not run their own answers, and are passed together", async () => {
+    const stage = play(claiming(["award-applied"]));
+    const cursors: unknown[] = [];
+    stage.graph.model.reader.subscribe(["round.cursor"], () =>
+      cursors.push(stage.read("round.cursor")),
+    );
+    stage.engine.present(answer(rounds.win));
+    await stage.untilIdle();
+    expect(stage.read("taken")).toMatchObject([
+      { payload: { id: "win-0" }, runningTotal: "400" },
+      { payload: { id: "win-1" }, runningTotal: "600" },
+    ]);
+    expect(stage.read("own")).toBe(0);
+    expect(cursors).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 11, 12]);
+    expect(stage.read("shown.win")).toBe("600");
+  });
+
+  it("run their own answers when no claim reaches them", async () => {
+    const [start, spin, ...rest] = rounds.win.events;
+    if (!start || !spin) throw new Error("The sample is too short.");
+    const stage = play(claiming(["drawn"]));
+    stage.engine.present(
+      answer({ ...rounds.win, events: [start, spin, ...rest] }),
+    );
+    await stage.untilIdle();
+    expect(stage.read("taken")).toEqual([]);
+    expect(stage.read("own")).toBe(1);
+  });
+});
+
+describe("what goes wrong", () => {
+  const broken = {
+    children: { one: lamp("one"), two: lamp("two") },
+    fields: { ...shown("one", "two"), last: { type: "text", start: "" } },
+    orchestrations: {
+      stop: onRound("grid-revealed", [
+        move("two", "lit"),
+        { block: "call", target: "one", trigger: "fail" },
+        set("shown.one", "stopped"),
+      ]),
+      end: onRound("round-completed", [set("last", "over")]),
+    },
+  };
+
+  it("in an answer is reported, and the round ends with what is true", async () => {
+    const stage = play(broken);
+    stage.engine.present(answer(rounds.win));
+    await stage.untilIdle();
+    expect(stage.reported.map(String)).toEqual(["Error: it broke"]);
+    expect(stage.all()).toMatchObject({
+      "shown.win": "600",
+      "shown.balance": "5000",
+      "round.cursor": 12,
+      "shown.one": "stopped",
+      last: "over",
+    });
+    expect(stage.allDrawn()).toBe(true);
+    // The next round walks as if nothing had happened.
+    stage.engine.present(answer(rounds.loss));
+    expect(stage.read("lifecycle")).toBe("presenting");
+    await stage.untilIdle();
+    expect(stage.read("shown.balance")).toBe("5000");
+  });
+
+  it("in an answer that a jump has already left does not end the round", async () => {
+    const stage = play({
+      ...broken,
+      children: {
+        one: lamp("one", { settings: { speaks: true } }),
+        two: lamp("two"),
+      },
+    });
+    stage.engine.present(answer(rounds.win));
+    await stage.untilCursor(7);
+    // The failed answer has its modules drawn, and one of them says so.
+    let asked = false;
+    stage.child("one").listen(() => {
+      if (!asked) stage.engine.jumpTo(2);
+      asked = true;
+    });
+    await stage.advance(50);
+    expect(stage.reported.map(String)).toEqual(["Error: it broke"]);
+    expect(stage.read("round.cursor")).toBe(2);
+  });
+
+  it("in a balance that is less than the win is reported, and never shows more", async () => {
+    const stage = play({});
+    const balances: unknown[] = [];
+    stage.graph.model.reader.subscribe(["shown.balance"], () =>
+      balances.push(stage.read("shown.balance")),
+    );
+    // The awards pay 400 and then 200.
+    stage.engine.present(answer(rounds.win, { balance: "500" }));
+    await stage.untilIdle();
+    expect(balances).toEqual(["0", "400", "500"]);
+    expect(stage.reported.map(String)).toEqual([
+      "Error: The balance of 500 is less than the win of 600.",
+    ]);
+  });
+
+  it("in a block that cannot be done is reported, also at the end of a jump", async () => {
+    const stage = play({
+      fields: broken.fields,
+      orchestrations: {
+        broken: onRound("drawn", [keep("last", "event.payload.nothing")]),
+        end: onRound("round-completed", [set("last", "over")]),
+      },
+    });
+    stage.engine.present(answer(rounds.win));
+    await stage.untilIdle();
+    expect(stage.reported.length).toBeGreaterThan(0);
+    expect(stage.all()).toMatchObject({ last: "over", "shown.win": "600" });
+  });
+
+  it("in a module that draws the model is reported, and the walk goes on", async () => {
+    const stage = play({});
+    stage.graph.model.reader.subscribe(["shown.win"], () => {
+      throw new Error("no such element");
+    });
+    stage.engine.present(answer(rounds.win));
+    await stage.untilIdle();
+    expect(stage.read("shown.win")).toBe("600");
+    // At each of the two awards.
+    expect(stage.reported).toHaveLength(2);
+  });
+
+  it("in a total that the events do not reach is reported, and the total shown", async () => {
+    for (const end of ["walk", "skip"]) {
+      const stage = play({
+        ...broken,
+        orchestrations: {
+          end: onRound("round-completed", [move("one", "lit")]),
+        },
+      });
+      const wrong = { ...rounds.win, total: "4000000" };
+      stage.engine.present(answer(wrong));
+      if (end === "skip") stage.engine.skip();
+      await stage.untilIdle();
+      const failures = stage.reported.map(String).join();
+      expect(failures).toContain("shown.win at 600, and settled.win is 800");
+      expect(failures).toContain("shown.balance at 4800");
+      expect(stage.all()).toMatchObject({
+        "shown.win": "800",
+        "shown.balance": "5000",
+      });
+      expect(stage.allDrawn()).toBe(true);
+    }
+  });
+
+  it("in a round that its bet does not divide is reported, and is not walked", () => {
+    const stage = play(broken);
+    stage.engine.wait();
+    stage.engine.present(
+      answer({ ...rounds.win, wager: "7" }, { balance: "4900" }),
+    );
+    expect(stage.reported).toHaveLength(1);
+    expect(stage.all()).toMatchObject({
+      lifecycle: "idle",
+      "shown.balance": "4900",
+      "settled.balance": "4900",
+      "round.events": [],
+    });
+  });
+});

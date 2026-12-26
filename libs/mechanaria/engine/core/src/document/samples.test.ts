@@ -10,7 +10,9 @@ import {
   systemDescriptorSchema,
   type Problem,
 } from "../contract/index.ts";
+import { gameCheck, type CheckedScene } from "../game-check/index.ts";
 import { resolveGraph, type SceneTrees } from "../graph/index.ts";
+import type { MathFacts } from "../math/index.ts";
 import { clock } from "../systems/clock/index.ts";
 import { wire } from "../wire/wire.test-support.ts";
 import {
@@ -37,10 +39,16 @@ const sideOf = (json: unknown) =>
     ? "backend"
     : "frontend";
 
+/** What a game is checked with. Without math, only its references are. */
+interface Beside {
+  readonly scenes?: SceneTrees;
+  readonly math?: MathFacts;
+}
+
 /** Everything wrong with a document, checked as its kind is checked for real. */
 const problemsOf: Record<
   string,
-  (json: unknown, scenes?: SceneTrees) => readonly Problem[]
+  (json: unknown, beside: Beside) => readonly Problem[]
 > = {
   ...Object.fromEntries(
     Object.entries(wire).map(([kind, { problems }]) => [kind, problems]),
@@ -61,12 +69,22 @@ const problemsOf: Record<
       ? libraryGroupProblems(checked.value, worlds[sideOf(json)])
       : checked.problems;
   },
-  game(json, scenes) {
+  game(json, { scenes, math }) {
     const checked = checkGame(json);
     if (!checked.ok) return checked.problems;
     return sides.flatMap((side) => {
       const world = worlds[side];
       if (!scenes) return checkGraph(checked.value, side, world);
+      if (math) {
+        const { errors, warnings } = gameCheck({
+          game: checked.value,
+          side,
+          world,
+          math,
+          scenes: scenes as Record<string, CheckedScene>,
+        });
+        return [...errors, ...warnings];
+      }
       const resolved = resolveGraph(checked.value, side, world, scenes);
       return [...resolved.problems, ...resolved.warnings];
     });
@@ -85,12 +103,10 @@ const valid = [
   samples.map(({ name, json }) => ({ kind, name, json })),
 );
 
-interface Invalid {
+interface Invalid extends Beside {
   readonly fails: { readonly rule: "schema" | number; readonly at: string };
   readonly why: string;
   readonly document: unknown;
-  /** For a game whose references are checked too. */
-  readonly scenes?: SceneTrees;
 }
 
 const invalid = readdirSync(new URL("samples/invalid/", schemas)).flatMap(
@@ -104,18 +120,21 @@ const invalid = readdirSync(new URL("samples/invalid/", schemas)).flatMap(
 
 describe("a valid sample passes", () => {
   it.each(valid)("$kind $name", ({ kind, json }) => {
-    expect(problemsOf[kind]?.(json)).toEqual([]);
+    expect(problemsOf[kind]?.(json, {})).toEqual([]);
   });
 });
 
 describe("an invalid sample fails for its one reason", () => {
-  it.each(invalid)("$kind $name", ({ kind, document, scenes, fails, why }) => {
-    expect(why).not.toBe("");
-    const problems = problemsOf[kind]?.(document, scenes) ?? [];
-    expect([
-      ...new Set(problems.map(({ rule, at }) => `${rule} at ${at}`)),
-    ]).toEqual([`${fails.rule} at ${fails.at}`]);
-  });
+  it.each(invalid)(
+    "$kind $name",
+    ({ kind, document, fails, why, ...beside }) => {
+      expect(why).not.toBe("");
+      const problems = problemsOf[kind]?.(document, beside) ?? [];
+      expect([
+        ...new Set(problems.map(({ rule, at }) => `${rule} at ${at}`)),
+      ]).toEqual([`${fails.rule} at ${fails.at}`]);
+    },
+  );
 });
 
 it("has a sample for every numbered rule, and a rule for every sample", () => {

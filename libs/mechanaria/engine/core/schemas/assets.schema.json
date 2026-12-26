@@ -1,0 +1,78 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "$schema": { "type": "string" },
+    "images": {
+      "type": "object",
+      "propertyNames": { "type": "string", "minLength": 1 },
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "levels": {
+            "minItems": 1,
+            "maxItems": 1,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "file": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_-][A-Za-z0-9._-]*(\\/[A-Za-z0-9_-][A-Za-z0-9._-]*)*$",
+                  "description": "A path beside the manifest, as in `images/table.png`."
+                }
+              },
+              "required": ["file"],
+              "additionalProperties": false
+            },
+            "description": "The same content at each level of quality, best first."
+          }
+        },
+        "required": ["levels"],
+        "additionalProperties": false
+      },
+      "description": "By the image id that a scene uses."
+    },
+    "sounds": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "levels": {
+            "minItems": 1,
+            "maxItems": 1,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "file": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_-][A-Za-z0-9._-]*(\\/[A-Za-z0-9_-][A-Za-z0-9._-]*)*$",
+                  "description": "A path beside the manifest, as in `images/table.png`."
+                }
+              },
+              "required": ["file"],
+              "additionalProperties": false
+            },
+            "description": "The same content at each level of quality, best first."
+          },
+          "seconds": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "description": "How long it plays."
+          }
+        },
+        "required": ["levels", "seconds"],
+        "additionalProperties": false
+      },
+      "description": "By the id in the sound bank."
+    }
+  },
+  "required": ["images", "sounds"],
+  "additionalProperties": false,
+  "title": "Asset manifest"
+}

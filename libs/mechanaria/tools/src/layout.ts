@@ -3,6 +3,7 @@ import { join, posix } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { libraryAt, tagsOf, type Library } from "./libraries.ts";
 import {
+  browserTests,
   publishedData,
   settingPackages,
   sharedSettings,
@@ -107,7 +108,15 @@ function libraryProblems(
     }
   }
 
-  const { "project.json": shared, ...files } = sharedSettings(library);
+  const { "project.json": shared, ...always } = sharedSettings(library);
+  const files: Readonly<Record<string, string | object>> =
+    library.type === "app" && existsSync(join(folder, browserTests.folder))
+      ? {
+          ...always,
+          [`${browserTests.folder}/tsconfig.json`]:
+            browserTests.settings(library),
+        }
+      : always;
   const own = json("project.json");
   same(
     "the input list named library",

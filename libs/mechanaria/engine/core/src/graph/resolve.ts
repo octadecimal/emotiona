@@ -28,8 +28,19 @@ import {
   type SceneTrees,
 } from "./scene-tree.ts";
 
+/** Where the document holds something. */
+export interface Place {
+  /** The thing itself, or the link through which the document has it. */
+  readonly at: string;
+  /** For something inside a link, the path from there, as in `counter.`. */
+  readonly inside?: string;
+  /** The way to it, also through libraries, as the check of the document writes it. */
+  readonly path: string;
+}
+
 /** A module with everything that its links and the scenes give it. */
 export interface ResolvedModule {
+  readonly place: Place;
   readonly library: ModuleLibrary;
   readonly settings: ModuleContext["settings"];
   readonly references: ModuleContext["references"];
@@ -37,6 +48,7 @@ export interface ResolvedModule {
 
 /** A group with every link inside it followed. */
 export interface ResolvedGroup {
+  readonly place: Place;
   /** With the orchestrations of its link in place. */
   readonly group: Group;
   readonly children: Readonly<Record<string, ResolvedModule | ResolvedGroup>>;
@@ -73,16 +85,6 @@ interface Overrides {
   readonly references: Entries<Given>;
 }
 
-/** Where the document holds a group. */
-interface Place {
-  /** The group itself, or the link through which the document has it. */
-  readonly at: string;
-  /** For something inside a link, the path from there, as in `counter.`. */
-  readonly inside?: string;
-  /** The way to it, also through libraries, as the check of the document writes it. */
-  readonly path: string;
-}
-
 /** Checks one graph of the document, and works out what each of its modules is given. */
 export function resolveGraph(
   game: Game,
@@ -94,7 +96,11 @@ export function resolveGraph(
   const warnings: Problem[] = [];
   // The check has reported each circle. Following one would never end.
   if (circularLinks(game[side], side, world).length > 0) {
-    const top = { group: game[side], children: {} };
+    const top = {
+      place: { at: side, path: side },
+      group: game[side],
+      children: {},
+    };
     return { top, fields: {}, problems, warnings };
   }
 
@@ -109,7 +115,7 @@ export function resolveGraph(
       const resolved = resolveChild(name, child, inner, place);
       if (resolved) children[name] = resolved;
     }
-    return { group, children };
+    return { place, group, children };
   };
 
   const resolveChild = (
@@ -160,7 +166,7 @@ export function resolveGraph(
       Object.fromEntries(overrides.references),
       `${place.at}/references/${place.inside}`,
     );
-    return { library, settings, references };
+    return { place, library, settings, references };
   };
 
   const resolveReferences = (

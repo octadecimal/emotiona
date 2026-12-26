@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { browserShards, checkBrowser, checkJobs, checkShardJobs, readRoute, skipExceptions } from './check.mjs';
-import { jobNames, jobPurposes, otherProjectsJob, productJobs } from './route-table.mjs';
+import { browserShards, checkBrowser, checkJobs, checkPartJobs, partJobs, readRoute, skipExceptions } from './check.mjs';
+import { jobNames, jobPurposes, otherProjectsJob, productJobs, workspaceParts, workspaceTasks } from './route-table.mjs';
 
 const workflow = readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const jobBlock = (name) => {
@@ -19,11 +19,17 @@ const live = 'a'.repeat(40);
 // A valid route that runs these jobs.
 function routeOf(jobs, { version = 'counted', documentsOnly = false, checksRust = true, rustReference = '' } = {}) {
   const works = jobs.includes('workspace') || jobs.includes('workspace_trusted');
+  const web = { name: 'web', projects: 'chat-scripts,emotiona-studio', rust: false, tasks: ['studio-cache-test', ...(jobs.includes('browser') ? ['browser-list'] : [])] };
+  const crates = [
+    { name: 'rust-apps', projects: 'emotiona-api', rust: true, tasks: [] },
+    { name: 'rust-libs', projects: 'emotiona-contract,emotiona-core', rust: true, tasks: ['remote-cache-test', 'cargo-cache-test'] },
+  ];
+  const parts = works ? [...(checksRust ? crates : []), web] : [];
   return {
-    base: 'b'.repeat(40), version, documentsOnly, rust: works && checksRust, rustReference,
+    base: 'b'.repeat(40), version, documentsOnly, rust: works && checksRust, rustReference, parts,
     jobs: Object.fromEntries(jobNames.map((job) => [job, jobs.includes(job)])),
     projects: {
-      workspace: works ? 'emotiona-studio' : '', site: jobs.includes('site') ? 'site' : '',
+      workspace: parts.map(({ projects }) => projects).join(','), site: jobs.includes('site') ? 'site' : '',
       mechanaria: jobs.includes('mechanaria') ? 'mechanaria-tools' : '',
       other_projects: jobs.includes('other_projects') ? 'new-game' : '',
     },
@@ -145,6 +151,49 @@ test('required check rejects a missing, invalid or contradictory route', () => {
   }
 });
 
+test('required check rejects workspace parts that do not add up to the route', () => {
+  const [route, event] = valid['a counted push'];
+  const [apps, libs, web] = route.parts;
+  const refused = (parts, reason, edits = {}) => assert.throws(
+    () => checkJobs(needsOf({ ...route, ...edits, parts }), contextOf(route, event)), reason,
+  );
+  assert.doesNotThrow(() => checkJobs(needsOf({ ...route, parts: [web, libs, apps] }), contextOf(route, event)));
+  for (const [parts, reason] of [
+    // A project that no part checks, that two parts check, or that the route does not name.
+    [[apps, web], /miss the project "emotiona-contract"/],
+    [[apps, { ...libs, projects: 'emotiona-contract' }, web], /miss the project "emotiona-core"/],
+    [[apps, libs, { ...web, projects: `${web.projects},emotiona-core` }], /have the project "emotiona-core" twice/],
+    [[apps, libs, { ...web, projects: `${web.projects},site` }], /have the project "site", which the route does not name/],
+    [[apps, libs, { ...web, projects: 'tag:product:emotiona' }], /miss the project/],
+    // The job's own tests and the list of browser tests.
+    [[apps, { ...libs, tasks: ['cargo-cache-test'] }, web], /miss the task "remote-cache-test"/],
+    [[{ ...apps, tasks: ['cargo-cache-test'] }, libs, web], /have the task "cargo-cache-test" twice/],
+    [[apps, libs, { ...web, tasks: ['studio-cache-test'] }], /miss the task "browser-list"/],
+    [[{ ...apps, tasks: ['new-test'] }, libs, web], /have the task "new-test", which/],
+    // Nothing, or something that is not a part.
+    [[], /miss the project/],
+    [undefined, /no list of workspace parts/],
+    ['web', /no list of workspace parts/],
+    [[apps, libs, web, null], /is not a workspace part/],
+    [[apps, { ...libs, name: 'new' }, web], /"new" is not a workspace part/],
+    [[apps, { ...libs, name: 'rust-apps' }, web], /have the name "rust-apps" twice/],
+    [[apps, libs, { ...web, projects: '' }], /web has no projects/],
+    [[apps, libs, { ...web, projects: ['emotiona-studio'] }], /web has no projects/],
+    [[apps, libs, { ...web, projects: `${web.projects},` }], /have the project "", which/],
+    [[apps, libs, { ...web, rust: 'false' }], /web is incomplete/],
+    [[apps, libs, { ...web, tasks: undefined }], /web is incomplete/],
+    [[{ ...apps, rust: false }, { ...libs, rust: false }, web], /Rust answer disagree/],
+  ]) refused(parts, reason);
+  // Without a workspace job there are no parts.
+  const [site] = valid['the site'];
+  assert.throws(() => checkJobs(needsOf({ ...site, parts: [web] }), contextOf(site, 'pull_request')), /which the route does not name/);
+  // Without a list from Nx, one part checks everything by its tag.
+  const all = { name: 'all', projects: 'tag:product:emotiona', rust: true, tasks: Object.keys(workspaceTasks) };
+  const byTag = { projects: { ...route.projects, workspace: all.projects } };
+  assert.doesNotThrow(() => checkJobs(needsOf({ ...route, ...byTag, parts: [all] }), contextOf(route, event)));
+  refused([all, { ...web, projects: all.projects, tasks: [] }], /have the project "tag:product:emotiona" twice/, byTag);
+});
+
 test('ci.yml runs each job of the route when the route says so, and check waits for all of them', () => {
   const inWorkflow = [...workflow.slice(workflow.indexOf('\njobs:\n')).matchAll(/^  ([A-Za-z0-9_-]+):\n/gm)].map(([, name]) => name);
   assert.deepEqual(inWorkflow.filter((name) => !['hygiene', 'check', 'deploy_dev'].includes(name)).sort(), [...jobNames].sort());
@@ -171,7 +220,8 @@ test('ci.yml runs each job of the route when the route says so, and check waits 
   // Every job for projects checks the ones that the route names for it.
   for (const job of [...Object.values(productJobs), otherProjectsJob]) {
     assert.ok(Object.hasOwn(jobPurposes, job), job);
-    if (job === 'site') continue; // Its product is a single project.
+    // The site is a single project, and the workspace job has a list for each part.
+    if (job === 'site' || job === 'workspace') continue;
     assert.match(jobBlock(job), new RegExp(
       `^          PROJECTS: \\$\\{\\{ fromJSON\\(needs\\.hygiene\\.outputs\\.route\\)\\.projects\\.${job} \\}\\}\\n        run: corepack pnpm check --projects="\\$PROJECTS"$`, 'm',
     ));
@@ -180,6 +230,29 @@ test('ci.yml runs each job of the route when the route says so, and check waits 
   assert.match(jobBlock('mechanaria'), /^        run: corepack pnpm exec nx run mechanaria-tools:layout$/m);
   const { scripts } = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8'));
   for (const script of ['check', 'check:site']) assert.match(scripts[script], / --targets=format,lint,typecheck,test,build /, script);
+});
+
+test('ci.yml runs the parts of the workspace job that the route names, each with its projects and tasks', () => {
+  const job = jobBlock('workspace');
+  assert.match(job, /^    strategy: &workspace-strategy\n      fail-fast: false\n      matrix:\n        part: \$\{\{ fromJSON\(needs\.hygiene\.outputs\.route\)\.parts \}\}\n    steps: &workspace-steps$/m);
+  assert.match(jobBlock('workspace_trusted'), /^    strategy: \*workspace-strategy\n    steps: \*workspace-steps$/m);
+  for (const name of ['workspace', 'workspace_trusted']) {
+    assert.ok(jobBlock(name).startsWith(`    name: ${name} (\${{ matrix.part.name }})\n`), name);
+  }
+  assert.match(job, /^          PROJECTS: \$\{\{ matrix\.part\.projects \}\}\n        run: corepack pnpm check --projects="\$PROJECTS"$/m);
+  // Every test of the job and the browser list belong to a task, and every task has a step.
+  const steps = job.split(/^      - /m).slice(1);
+  const inPart = steps.map((step) => [/^        if: contains\(matrix\.part\.tasks, '([^']+)'\)$/m.exec(step)?.[1], step]);
+  assert.deepEqual([...new Set(inPart.flatMap(([task]) => task ?? []))].sort(), Object.keys(workspaceTasks).sort());
+  for (const [task, step] of inPart) assert.equal(task !== undefined, /node --test|playwright test|studio-inventory/.test(step), step);
+  for (const { part } of Object.values(workspaceTasks)) assert.ok(workspaceParts.some(({ name }) => name === part), part);
+  // The parts share a Rust cache. Its key follows the Cargo profiles, which each of the two
+  // Cargo workspaces has in its root manifest. Only the part with both apps saves it.
+  const cache = steps.find((step) => step.includes('uses: Swatinem/rust-cache@'));
+  assert.match(cache, /^          key: \$\{\{ hashFiles\('Cargo\.toml', 'apps\/emotiona\/chat-worker\/Cargo\.toml'\) \}\}$/m);
+  const apps = [...cache.match(/^          save-if: \$\{\{ (.*) \}\}$/m)[1].matchAll(/contains\(matrix\.part\.projects, '([^']+)'\)( && )?/g)];
+  assert.deepEqual(apps.map(([, name, and]) => [name, and]), [['emotiona-api', ' && '], ['emotiona-chat-worker', undefined]]);
+  assert.doesNotMatch(job, /fromJSON\(needs\.hygiene\.outputs\.route\)\.(?:rust|jobs\.browser)/);
 });
 
 test('ci.yml runs the site apart from Emotiona, without a deploy or a Cloudflare credential', () => {
@@ -260,19 +333,34 @@ test('ci.yml runs, names and verifies exactly the browser shards that the guard 
   );
 });
 
-test('individual shard jobs must have a successful latest result, including after a partial rerun', () => {
-  const job = (shard, attempt, conclusion) => ({
-    name: `browser (${shard}/${browserShards})`, run_attempt: attempt, status: 'completed', conclusion,
-  });
+test('ci.yml gives the check job the route, to confirm every part by its name', () => {
+  const step = jobBlock('check').split('      - name: Require every part of the workspace and browser jobs\n')[1].split('      - name: ')[0];
+  for (const job of ['workspace', 'workspace_trusted', 'browser']) assert.match(step, new RegExp(`outputs\\.route\\)\\.jobs\\.${job}\\b`));
+  assert.match(step, /^          ROUTE: \$\{\{ needs\.hygiene\.outputs\.route \}\}$/m);
+  assert.match(step, /jobs\?filter=all&per_page=100" \\\n            \| node scripts\/ci\/check\.mjs part-jobs$/m);
+  const names = (jobs, options) => partJobs(routeOf(jobs, options));
+  assert.deepEqual(names(['workspace'], { checksRust: false }), ['workspace (web)']);
+  assert.deepEqual(names(['workspace_trusted']), ['workspace_trusted (rust-apps)', 'workspace_trusted (rust-libs)', 'workspace_trusted (web)']);
+  assert.deepEqual(names(studio, { checksRust: false }), ['workspace (web)', ...Array.from({ length: browserShards }, (_, index) => `browser (${index + 1}/${browserShards})`)]);
+  assert.deepEqual(names(['site']), []);
+});
+
+test('individual part jobs must have a successful latest result, including after a partial rerun', () => {
+  const named = (name, attempt, conclusion) => ({ name, run_attempt: attempt, status: 'completed', conclusion });
+  const job = (shard, ...rest) => named(`browser (${shard}/${browserShards})`, ...rest);
+  const check = (jobs) => checkPartJobs(jobs, partJobs(routeOf(studio, { checksRust: false })));
+  const web = named('workspace (web)', 1, 'success');
   const first = job(1, 1, 'success');
-  const others = Array.from({ length: browserShards - 2 }, (_, index) => job(index + 3, 1, 'success'));
+  const others = [web, ...Array.from({ length: browserShards - 2 }, (_, index) => job(index + 3, 1, 'success'))];
   const second = job(2, 1, 'success');
-  checkShardJobs([...others, first, second, job(2, 2, 'success')]);
-  checkShardJobs([...others, first, job(2, 2, 'success'), job(2, 1, 'failure')]);
+  check([...others, first, second, job(2, 2, 'success')]);
+  check([...others, first, job(2, 2, 'success'), job(2, 1, 'failure')]);
   for (const conclusion of ['cancelled', 'skipped', 'failure', null]) {
-    assert.throws(() => checkShardJobs([...others, first, second, job(2, 2, conclusion)]), /browser \(2\/\d\).*success/);
+    assert.throws(() => check([...others, first, second, job(2, 2, conclusion)]), /browser \(2\/\d\).*success/);
+    assert.throws(() => check([...others, first, second, named('workspace (web)', 2, conclusion)]), /workspace \(web\).*success/);
   }
-  assert.throws(() => checkShardJobs([...others, first]), /browser \(2\/\d\).*missing/);
+  assert.throws(() => check([...others, first]), /browser \(2\/\d\).*missing/);
+  assert.throws(() => check([...others.slice(1), first, second]), /workspace \(web\).*missing/);
 });
 
 const setup = { project: 'setup', id: 'auth', status: 'passed', file: 'auth.setup.ts', title: 'sign in' };

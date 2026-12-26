@@ -9,7 +9,7 @@
 | `EMOTIONA_CACHE_TAILNET_CLIENT_ID` | Dedicated cache-only Tailscale federated identity |
 | `EMOTIONA_CACHE_TAILNET_AUDIENCE` | Audience issued for that federated identity |
 
-Only the trusted workspace job requests `id-token: write`. If joining the tailnet fails, workspace checks run with an empty cache URL. The regular workspace job runs the same checks, including the disposable cache tests, on code PRs without GitHub OIDC or tailnet credentials. Nx release builds continue to use `--skip-nx-cache`.
+Only the trusted workspace job requests `id-token: write`. Each of its parts joins the tailnet for itself. If joining the tailnet fails, workspace checks run with an empty cache URL. The regular workspace job runs the same checks, including the disposable cache tests, on code PRs without GitHub OIDC or tailnet credentials. Nx release builds continue to use `--skip-nx-cache`.
 
 Infrastructure and activation require separate approval. Before enabling the flag, verify disk headroom, the filesystem quota, and TLS. Configure the [Tailscale federated identity](https://tailscale.com/docs/features/workload-identity-federation?tab=github+actions) with Auth Keys write scoped to `tag:emotiona-cache-ci`. Require the repository and its numeric ID, the `.github/workflows/ci.yml` workflow ref on main, and the protected main push claims. Grant that runner tag access only to the cache listener on its dedicated port. Use the cache identity's Tailscale audience for joining and the separate `emotiona-nx-cache` audience for cache requests.
 

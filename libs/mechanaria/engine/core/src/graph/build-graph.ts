@@ -34,6 +34,7 @@ import {
   type RoundAnswers,
   type RoundEvent,
 } from "./answers.ts";
+import { fieldsSetByRound } from "./blocks-in.ts";
 import {
   resolveGraph,
   type ResolvedGroup,
@@ -71,6 +72,8 @@ export interface Graph {
   readonly scope: Scope;
   /** The references that are not set. */
   readonly warnings: readonly Problem[];
+  /** The model fields that the answers to the recorded round may set. */
+  readonly fieldsSetByRound: readonly string[];
   /**
    * What answers a recorded event, and how many of those that follow it claims. The
    * amounts in the events are already in minor units.
@@ -81,8 +84,12 @@ export interface Graph {
   ) => RoundAnswers;
   /** Starts all answers, phase by phase, as one run. Whoever starts it handles `done`. */
   readonly start: (phases: Phases) => Run;
-  /** Draws every module from the model, each once no run has a trigger going on it. */
-  readonly snap: () => void;
+  /**
+   * Draws every system and then every module from the model, each once no run has a
+   * trigger going on it. What `first` stops and sets is drawn along with them, and not
+   * one more time.
+   */
+  readonly snap: (first?: () => void) => void;
   /** Ends every run and listens to nothing any more. It cannot start again. */
   readonly stop: () => void;
 }
@@ -143,8 +150,18 @@ function runGraph(
   /** Every orchestration, the outer groups first. */
   const owned: Owned[] = [];
 
-  const runModule = ({ library, ...given }: ResolvedModule): Target => {
-    const context: ModuleContext = { ...given, model: reader, word, system };
+  const runModule = ({
+    library,
+    settings,
+    references,
+  }: ResolvedModule): Target => {
+    const context: ModuleContext = {
+      settings,
+      references,
+      model: reader,
+      word,
+      system,
+    };
     return { offer: library.descriptor, running: library.create(context) };
   };
 
@@ -206,7 +223,7 @@ function runGraph(
     return { target, scope, everything };
   };
 
-  const { target, scope, everything } = runInside(top);
+  const { scope, everything } = runInside(top);
   const start = (phases: Phases) =>
     runner.startSteps(stepsOfAnswers(phases, model));
   for (const [running, answered] of eventsOutsideTheRound(owned)) {
@@ -219,18 +236,21 @@ function runGraph(
     listening.add(stop);
   }
 
+  const drawn = [...systems.map(({ running }) => running), ...everything];
+
   return {
     model,
     scope,
     warnings,
+    fieldsSetByRound: fieldsSetByRound(top),
     answersTo: (event, following = []) => answersTo(event, following, owned),
     start,
-    snap: () => target.running.snap(),
+    snap: (first) => runner.snap(drawn, first),
     stop() {
       if (stopped) return;
       stopped = true;
       for (const stop of listening) stop();
-      runner.stop([...systems.map(({ running }) => running), ...everything]);
+      runner.stop(drawn);
     },
   };
 }

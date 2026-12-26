@@ -74,13 +74,20 @@ test('every file that Rust code includes from outside its crate is an input', ()
   assert.ok(outside > 0, 'found no included file');
 });
 
-// Every project has one product, and uses only that product and shared libraries.
+// Every project has one product, and uses only that product and shared libraries. A folder
+// named after a product with a job of its own holds only that product's projects.
+// Otherwise a wrong tag would send a project past the checks that its product adds.
 function boundaryProblems({ nodes, dependencies }) {
   const products = Object.fromEntries(Object.entries(nodes).map(([name, { data }]) => [
     name, (data.tags ?? []).filter((tag) => tag.startsWith('product:')),
   ]));
   return [
     ...Object.entries(products).filter(([, tags]) => tags.length !== 1).map(([name]) => `${name} needs one product tag`),
+    ...Object.entries(nodes).flatMap(([name, { data }]) => {
+      const tag = `product:${/^(?:apps|libs)\/([^/]+)/.exec(data.root ?? '')?.[1]}`;
+      return tag in productJobs && products[name].length === 1 && products[name][0] !== tag
+        ? [`${name} is in a folder of ${tag}`] : [];
+    }),
     ...Object.entries(dependencies).flatMap(([name, edges]) => edges
       .filter(({ target }) => products[target] && ![products[name][0], 'product:shared'].includes(products[target][0]))
       .map(({ target }) => `${name} must not use ${target}`)),
@@ -106,4 +113,8 @@ test('a project uses only its own product and shared libraries', () => {
   assert.deepEqual(change({}, uses('emotiona-studio', 'site')), ['emotiona-studio must not use site']);
   assert.deepEqual(change({}, uses('emotiona-consumer', 'emotiona-export')), ['emotiona-consumer must not use emotiona-export']);
   assert.deepEqual(change({ untagged: project(), both: project('product:site', 'product:emotiona') }), ['untagged needs one product tag', 'both needs one product tag']);
+  const inFolder = (folder, tag) => ({ moved: { data: { root: folder, tags: [tag] } } });
+  assert.deepEqual(change(inFolder('libs/mechanaria/modules/moved/frontend', 'product:site')), ['moved is in a folder of product:mechanaria']);
+  assert.deepEqual(change(inFolder('apps/mechanaria/moved', 'product:shared')), ['moved is in a folder of product:mechanaria']);
+  assert.deepEqual(change(inFolder('libs/shared/moved', 'product:shared')), []);
 });

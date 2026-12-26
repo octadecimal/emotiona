@@ -1,0 +1,57 @@
+{
+  "fails": {
+    "rule": 51,
+    "at": "frontend/orchestrations"
+  },
+  "why": "The math records `drawn`, and no orchestration answers it.",
+  "math": {
+    "identity": "0000000000000000000000000000000000000000000000000000000000000000",
+    "symbols": ["cherry", "lemon"],
+    "grid": {
+      "reels": 5,
+      "rows": 3
+    },
+    "modes": ["base"],
+    "events": ["round-started", "drawn"]
+  },
+  "scenes": {
+    "table": {
+      "grid": {
+        "columns": 5,
+        "rows": 3
+      },
+      "elements": [
+        {
+          "id": "readout",
+          "name": "readout",
+          "children": []
+        }
+      ]
+    }
+  },
+  "document": {
+    "schemaVersion": 1,
+    "title": "Probe",
+    "math": {
+      "identity": "0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    "scenes": {
+      "table": {
+        "revision": "1"
+      }
+    },
+    "stage": ["table"],
+    "frontend": {
+      "orchestrations": {
+        "quiet": {
+          "title": "Quiet",
+          "on": {
+            "round": "round-started"
+          },
+          "nothing": true
+        }
+      }
+    },
+    "backend": {}
+  }
+}
