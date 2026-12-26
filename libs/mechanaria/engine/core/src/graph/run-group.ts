@@ -93,6 +93,7 @@ export function runGroup({
         },
         (failure: unknown) => {
           going.delete(begun);
+          if (snapped) return new Promise<never>(() => {});
           throw failure;
         },
       ),

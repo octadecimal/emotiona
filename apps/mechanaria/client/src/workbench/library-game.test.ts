@@ -5,7 +5,7 @@ import {
 } from "mechanaria-engine-core/contract";
 import type { SceneElement } from "mechanaria-engine-frontend/scene";
 import { expect, it } from "vitest";
-import { child, defaultRoots, gameOf } from "./library-game.ts";
+import { child, defaultRoots, gameOf, type Choices } from "./library-game.ts";
 
 const element = (
   id: string,
@@ -117,6 +117,117 @@ it("makes a game of one library, where what a person chose wins", () => {
   });
   const chosen = { settings: { time: 9 }, references: { root: on("bet") } };
   expect(gameOf(readout, world(), scenes, chosen).choices).toEqual(chosen);
+});
+
+it("keeps what a group sets for what is in it, at any depth", () => {
+  const chime = defineModule(
+    {
+      name: "test-chime-frontend",
+      version,
+      title: "Chime",
+      about,
+      references: {
+        root,
+        ring: { kind: "sound", title: "Ring" },
+        hum: { kind: "sound", title: "Hum" },
+      },
+      template: {
+        sounds: {
+          ring: { title: "Ring", kind: "effect", file: "sounds/ring.wav" },
+          hum: { title: "Hum", kind: "effect", file: "sounds/hum.wav" },
+        },
+      },
+    },
+    () => {
+      throw new Error("Nothing runs here.");
+    },
+  );
+  const link = { library: "test-chime-frontend", version };
+  const quiet = { root: on("bet-label"), ring: { sound: "hum" } };
+  const inner = group("test-inner-frontend", {
+    children: {
+      near: { ...link, references: { ring: { sound: "hum" } } },
+      far: { ...link, references: quiet },
+    },
+  });
+  const outer = group("test-outer-frontend", {
+    children: {
+      deep: {
+        library: "test-inner-frontend",
+        version,
+        references: { "far.root": on("bet"), "far.hum": { sound: "ring" } },
+      },
+      own: {
+        title: "Own",
+        group: {
+          children: { chime: { ...link, references: { root: on("hud") } } },
+        },
+      },
+    },
+  });
+  const all = { ...world(inner, outer), libraries: [chime, inner, outer] };
+  const referencesOf = (references: Choices["references"]) =>
+    gameOf(outer, all, scenes, { settings: {}, references }).choices.references;
+  const given = {
+    "deep.near.root": on("lamp"),
+    "deep.near.ring": { sound: "hum" },
+    "deep.near.hum": { sound: "hum" },
+    // Here the outer group has set two of the three again or for the first time.
+    "deep.far.root": on("bet"),
+    "deep.far.ring": { sound: "hum" },
+    "deep.far.hum": { sound: "ring" },
+    "own.chime.root": on("hud"),
+    "own.chime.ring": { sound: "ring" },
+    "own.chime.hum": { sound: "hum" },
+  };
+  expect(referencesOf({})).toEqual(given);
+  // What a person chose still wins over both.
+  const chosen = { "deep.far.root": on("win") };
+  expect(referencesOf(chosen)).toEqual({ ...given, ...chosen });
+});
+
+it("gives each sound reference the template sound of its module", () => {
+  const ringing = defineModule(
+    {
+      name: "test-bell-frontend",
+      version,
+      title: "Bell",
+      about,
+      references: {
+        ring: { kind: "sound", title: "Ring" },
+        hum: { kind: "sound", title: "Hum" },
+      },
+      template: {
+        sounds: {
+          ring: { title: "Ring", kind: "effect", file: "sounds/bell-ring.wav" },
+        },
+      },
+    },
+    () => {
+      throw new Error("Nothing runs here.");
+    },
+  );
+  const inner = group("test-inner-frontend", {
+    children: { bell: { library: "test-bell-frontend", version } },
+  });
+  const outer = group("test-outer-frontend", {
+    children: { deep: { library: "test-inner-frontend", version } },
+  });
+  const all = { ...world(inner, outer), libraries: [ringing, inner, outer] };
+  const nothing = { settings: {}, references: {} };
+  const { game, choices } = gameOf(outer, all, scenes, nothing);
+  expect(game.sounds).toEqual({
+    "bell-ring": {
+      title: "Ring",
+      kind: "effect",
+      loops: false,
+      volume: 1,
+      placeholder: true,
+    },
+  });
+  expect(choices.references).toEqual({
+    "deep.bell.ring": { sound: "bell-ring" },
+  });
 });
 
 it("has a word for each key that a module names, also inside a group", () => {

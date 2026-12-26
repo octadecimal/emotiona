@@ -28,7 +28,7 @@ function settingFiles(folder: string, below = ""): string[] {
     (entry) => {
       const path = posix.join(below, entry.name);
       if (entry.isDirectory()) {
-        return ["node_modules", "dist"].includes(entry.name)
+        return ["node_modules", "dist"].includes(path)
           ? []
           : settingFiles(folder, path);
       }
@@ -91,8 +91,10 @@ function libraryProblems(
 
   const manifest = json("package.json");
   same("the package name", manifest["name"], library.name);
-  if (typeof manifest["version"] !== "string") {
-    problems.push("package.json has no version");
+  // A link in a document names one exact version, so nothing else can be linked to.
+  const { version } = manifest;
+  if (typeof version !== "string" || !/^\d+\.\d+\.\d+$/.test(version)) {
+    problems.push("package.json has no version such as 0.1.0");
   }
   same(
     "the prettier setting in package.json",

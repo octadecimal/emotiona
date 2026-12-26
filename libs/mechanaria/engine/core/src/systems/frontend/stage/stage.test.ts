@@ -222,3 +222,22 @@ it("refuses to write to a node that was removed", () => {
   text.remove();
   drawing.remove();
 });
+
+it("tells a follower of its scenes at once, now and at each change, until it leaves", () => {
+  const clock = createStandInClock();
+  const { running, followScenes } = createStandInStage(
+    clock.system,
+    { table: { elements: {} }, end: { elements: {} } },
+    ["table"],
+  );
+  const seen: string[] = [];
+  const leave = followScenes((onStage) => seen.push(onStage.join()));
+  expect(seen).toEqual(["table"]);
+  void running.call("bringOn", { scene: "end" });
+  void running.call("reorder", { scene: "end", position: 1 });
+  void running.call("takeOff", { scene: "table" });
+  expect(seen).toEqual(["table", "end,table", "table,end", "end"]);
+  leave();
+  void running.call("takeOff", { scene: "end" });
+  expect(seen).toHaveLength(4);
+});

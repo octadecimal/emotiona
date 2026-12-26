@@ -143,6 +143,24 @@ describe("words and money", () => {
   });
 });
 
+describe("a language that the browser refuses", () => {
+  it.each([
+    ["money", "shown.balance", "300", "500", "US$5.00"],
+    ["number", "rounds", 1000, 2000, "2,000"],
+  ])("still shows new %s", (format, shows, before, after, text) => {
+    const { set, shown, reported } = open(
+      { word: "balance", format, shows },
+      { ...session("zh-cmn", "USD"), [shows]: before },
+    );
+    set({ [shows]: after });
+    expect(shown()[1]).toBe(text);
+    // The text table has no such language, and nothing else is wrong.
+    expect(reported).toEqual([
+      'Error: The text table has no word "balance" in "zh-cmn".',
+    ]);
+  });
+});
+
 describe("other values", () => {
   it("writes a number as the language does", () => {
     const number = { format: "number", shows: "rounds" };

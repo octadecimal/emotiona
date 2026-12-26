@@ -109,6 +109,8 @@ progress {
   padding: 0.75rem;
   border: 1px solid #29403f;
   border-radius: 8px;
+  /* Names and places have no spaces to break at. */
+  overflow-wrap: anywhere;
 }
 .workbench form {
   display: flex;

@@ -15,11 +15,9 @@
       "default": "en"
     },
     "startBalance": {
-      "type": "number",
+      "type": "money",
       "title": "Starting balance",
-      "default": 100000,
-      "unit": "minor units",
-      "min": 0
+      "default": "100000"
     },
     "minimumSpinMs": {
       "type": "number",

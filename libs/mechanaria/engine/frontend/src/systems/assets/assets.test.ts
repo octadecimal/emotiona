@@ -48,6 +48,21 @@ it("loads each file once, and says how far it is", async () => {
   expect(() => system.image("chime")).toThrow("chime");
 });
 
+it("goes on without a sound that is missing, and says which", async () => {
+  const { load, system, running, heard, answer } = serve();
+  const loading = load();
+  answer("sounds/chime.wav", new Response("", { status: 404 }));
+  answer("images/table.png", new Response(new Uint8Array([1])));
+  answer("images/clear.png", new Response(new Uint8Array([2])));
+  await loading;
+  expect(heard).toEqual([
+    ["failed", { file: "sounds/chime.wav" }],
+    ["loaded", {}],
+  ]);
+  expect(running.read("progress")).toBe(1);
+  expect(() => system.sound("chime")).toThrow("chime");
+});
+
 it("says which file is missing", async () => {
   const { load, heard, answer } = serve();
   const loading = load();

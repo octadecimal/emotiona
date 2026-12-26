@@ -82,6 +82,11 @@ export function misfit(
   if (setting.type === "boolean") {
     return typeof value === "boolean" ? undefined : "True or false is needed.";
   }
+  if (setting.type === "money") {
+    return fitsType("money", value)
+      ? undefined
+      : "Whole minor units are needed, as a string of digits.";
+  }
   if (typeof value !== "string") return "Text is needed.";
   return setting.type === "choice" && !setting.options.includes(value)
     ? `"${value}" is not one of the options.`

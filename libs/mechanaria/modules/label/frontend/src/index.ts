@@ -3,12 +3,13 @@ import {
   defineModule,
   type Json,
 } from "mechanaria-engine-core/contract";
-import { formatMoney } from "mechanaria-engine-core/money";
+import { formatMoney, languagesForIntl } from "mechanaria-engine-core/money";
 import { stage } from "mechanaria-engine-core/systems/frontend/stage";
 import descriptor from "./descriptor.json" with { type: "json" };
 
 // The height of the letters, in scene pixels. The stage makes long text smaller.
 const wordLook = { size: 24, color: "#a9c6c0" };
+// The amount of a counter looks the same.
 const valueLook = { size: 34, color: "#ffffff" };
 /** What a long value leaves free at each side of its element. */
 const margin = 12;
@@ -33,7 +34,9 @@ export const label = defineModule(descriptor, (context, descriptor) => {
 
   const written = (shown: Json, language: string): string => {
     if (format === "number") {
-      return new Intl.NumberFormat(language).format(shown as number);
+      return new Intl.NumberFormat(languagesForIntl(language)).format(
+        shown as number,
+      );
     }
     if (format === "money") {
       const currency = model.read("session.currency") as string;

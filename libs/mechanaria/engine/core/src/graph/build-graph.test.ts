@@ -407,6 +407,40 @@ it("snaps each system and module once as it stops, however deep a run is in them
   expect(door.snaps()).toBe(1);
 });
 
+it("ends a run that waits for a trigger which somebody else cut short", async () => {
+  const box = library("test-box-frontend", {
+    children: { it: lampOf("in") },
+    fields: shown("in"),
+    triggers: { play: { finishes: "played" } },
+    orchestrations: { play: onTrigger("play", move("it", "on")) },
+  });
+  const { graph, child, clock, advance } = run(
+    {
+      children: { box: link("test-box-frontend"), out: lampOf("out") },
+      fields: shown("out"),
+      orchestrations: {
+        module: onRound("drawn", [move("out", "on")]),
+        group: onRound("grid-revealed", [call("box", "play")]),
+      },
+    },
+    { groups: [box] },
+  );
+  const ended: string[] = [];
+  for (const kind of ["drawn", "grid-revealed"]) {
+    const { done } = graph.start(graph.answersTo(event(kind)).phases);
+    void done.then((how) => ended.push(how));
+  }
+  await advance(5);
+  child("out").snap();
+  child("box").snap();
+  await advance(50);
+  expect(ended).toEqual([]);
+  graph.stop();
+  await settle();
+  expect(ended).toEqual(["cancelled", "cancelled"]);
+  expect(clock.waiting()).toBe(0);
+});
+
 it("can be stopped from inside an event that it answers", async () => {
   const { graph, door, lamp, read, reported } = open();
   graph.model.reader.subscribe(["taps", "by"], () => graph.stop());

@@ -14,6 +14,30 @@ const minorDigits: Readonly<Record<string, number>> = Object.fromEntries(
 );
 
 /**
+ * What to give `Intl` for the language of a session, which may be a tag that `Intl`
+ * throws for, such as `zh-cmn-Hans-CN`. It has every shorter tag that `Intl` takes, down
+ * to the language alone, and English for a language that it does not know.
+ */
+export function languagesForIntl(language: string): string[] {
+  const parts = language.split("-");
+  return [
+    ...parts
+      .map((_, dropped) => parts.slice(0, parts.length - dropped).join("-"))
+      .filter(isTagForIntl),
+    "en",
+  ];
+}
+
+function isTagForIntl(tag: string): boolean {
+  try {
+    return Intl.getCanonicalLocales(tag).length > 0;
+  } catch {
+    // There is no other way to ask, and this is the answer.
+    return false;
+  }
+}
+
+/**
  * An amount in whole minor units as the player reads it, as in `$3.00` for `"300"`.
  * Empty while the session has no language or no currency yet.
  */
@@ -27,7 +51,7 @@ export function formatMoney(
   const point = padded.length - digits;
   // As text, so that no digit is lost in a floating-point number.
   const units = `${padded.slice(0, point)}.${padded.slice(point)}`;
-  return new Intl.NumberFormat(language, {
+  return new Intl.NumberFormat(languagesForIntl(language), {
     style: "currency",
     currency,
     minimumFractionDigits: digits,
