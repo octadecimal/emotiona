@@ -1,3 +1,6 @@
+import { Chip } from "@slotbench/ui/chip";
+import { Button, buttonClassName } from "@slotbench/ui/button";
+import { panelClassName } from "@slotbench/ui/panel";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { ChangeEvent, DragEvent, KeyboardEvent } from "react";
 import {
@@ -421,25 +424,25 @@ export function VerifierApp() {
     if (verdict === null) return null;
     if (verdict.tone === "failed") {
       return (
-        <span className="ui-chip verifier-chip-failed">
+        <Chip className="verifier-chip-failed">
           <CloseIcon size={14} className="verifier-chip-danger-icon" />
           <span>{verdict.chipLabel}</span>
-        </span>
+        </Chip>
       );
     }
     if (verdict.tone === "development") {
       return (
-        <span className="ui-chip ui-chip-attention">
+        <Chip variant="attention">
           <span className="ui-dot" aria-hidden="true" />
           <span>{verdict.chipLabel}</span>
-        </span>
+        </Chip>
       );
     }
     return (
-      <span className="ui-chip ui-chip-good">
+      <Chip variant="good">
         <CheckIcon size={14} />
         <span>{verdict.chipLabel}</span>
-      </span>
+      </Chip>
     );
   }
 
@@ -507,16 +510,19 @@ export function VerifierApp() {
 
       <header className="verifier-top">
         <Brand />
-        <span className="ui-chip verifier-top-badge">Offline verifier</span>
+        <Chip className="verifier-top-badge">Offline verifier</Chip>
         <span className="verifier-spacer" />
         {!isPhone && (
-          <span className="ui-chip verifier-offline-chip">
+          <Chip className="verifier-offline-chip">
             <OfflineIcon size={14} />
             <span>Runs in this browser · nothing is uploaded</span>
-          </span>
+          </Chip>
         )}
         <a
-          className="button button-secondary verifier-signin-link"
+          className={buttonClassName({
+            variant: "secondary",
+            className: "verifier-signin-link",
+          })}
           href="/sign-in"
         >
           {isPhone ? "Sign in" : "Sign in to Studio"}
@@ -558,21 +564,21 @@ export function VerifierApp() {
                   </div>
                 </div>
                 <div className="verifier-shead-actions">
-                  <button
+                  <Button
                     type="button"
-                    className="button"
+
                     onClick={handleClear}
                   >
                     Clear
-                  </button>
-                  <button
+                  </Button>
+                  <Button
                     type="button"
-                    className="button button-secondary"
+                    variant="secondary"
                     onClick={handleChooseFile}
                   >
                     <UploadIcon size={14} />
                     <span>Load another</span>
-                  </button>
+                  </Button>
                 </div>
               </div>
             )}
@@ -582,14 +588,14 @@ export function VerifierApp() {
                 <div className="verifier-section-bar">
                   {renderSectionTabs()}
                   {!inspectorOpen && (
-                    <button
+                    <Button
                       type="button"
-                      className="button verifier-reopen-insp"
+                      className="verifier-reopen-insp"
                       onClick={() => setInspectorOpen(true)}
                     >
                       <PanelIcon size={14} />
                       <span>Inspector</span>
-                    </button>
+                    </Button>
                   )}
                 </div>
               )}
@@ -719,7 +725,11 @@ export function VerifierApp() {
                   aria-labelledby={"verifier-tab-" + activeSection}
                   className="verifier-tabpanel verifier-unavailable"
                 >
-                  <div className="ui-panel verifier-failed-panel">
+                  <div
+                    className={panelClassName({
+                      className: "verifier-failed-panel",
+                    })}
+                  >
                     <div className="ui-empty">
                       <span
                         className="ui-status verifier-verdict-status"
@@ -733,16 +743,16 @@ export function VerifierApp() {
                         {checks.find((check) => check.status === "fail")
                           ?.message ?? "Verification failed for this archive."}
                       </p>
-                      <button
+                      <Button
                         type="button"
-                        className="button button-secondary"
+                        variant="secondary"
                         onClick={() => {
                           setActiveSection("checks");
                           tabRefs.current.checks?.focus();
                         }}
                       >
                         See the checks
-                      </button>
+                      </Button>
                     </div>
                   </div>
                 </div>
@@ -786,17 +796,18 @@ export function VerifierApp() {
           )}
           {isPhone && !showPlaytestDock && (
             <div className="verifier-dock">
-              <button
+              <Button
                 type="button"
-                className="button button-secondary verifier-dock-primary"
+                variant="secondary"
+                className="verifier-dock-primary"
                 onClick={handleChooseFile}
               >
                 <UploadIcon size={14} />
                 <span>Load another</span>
-              </button>
-              <button type="button" className="button" onClick={handleClear}>
+              </Button>
+              <Button type="button" onClick={handleClear}>
                 Clear
-              </button>
+              </Button>
             </div>
           )}
 

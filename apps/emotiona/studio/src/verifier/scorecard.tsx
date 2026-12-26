@@ -1,3 +1,5 @@
+import { panelClassName } from "@slotbench/ui/panel";
+import { IconButton } from "@slotbench/ui/button";
 import { useEffect, useRef, useState } from "react";
 import type { PoolStats, VerificationResult } from "@emotiona/consumer";
 import {
@@ -97,7 +99,9 @@ export function Scorecard({
       aria-label="Verification scorecard"
     >
       <div
-        className={`ui-panel verifier-verdict-panel${isPhone ? " is-phone" : ""}`}
+        className={panelClassName({
+          className: `verifier-verdict-panel${isPhone ? " is-phone" : ""}`,
+        })}
         data-verdict={verdict.tone}
       >
         <div className="verifier-verdict-top">
@@ -165,7 +169,7 @@ export function Scorecard({
         )}
       </div>
 
-      <div className="ui-panel verifier-checks-panel">
+      <div className={panelClassName({ className: "verifier-checks-panel" })}>
         <div className="verifier-panel-head">
           <h2 className="ui-heading">Checks</h2>
           {isPhone && <span className="verifier-spacer" />}
@@ -211,7 +215,7 @@ export function Scorecard({
 
       {hashes.length > 0 && (
         <div
-          className="ui-panel verifier-identities-panel"
+          className={panelClassName({ className: "verifier-identities-panel" })}
           aria-label="Cryptographic identities"
         >
           <div className="verifier-panel-head">
@@ -242,17 +246,17 @@ export function Scorecard({
                   >
                     {formatShortHash(item.value)}
                   </code>
-                  <button
+                  <IconButton
                     type="button"
-                    className="button button-icon verifier-hash-copy"
-                    onClick={() => handleCopy(item.key, item.value)}
-                    title={copied ? "Copied" : `Copy ${item.label}`}
-                    aria-label={
+                    className="verifier-hash-copy"
+                    label={
                       copied ? `${item.label} copied` : `Copy ${item.label}`
                     }
+                    onClick={() => handleCopy(item.key, item.value)}
+                    title={copied ? "Copied" : `Copy ${item.label}`}
                   >
                     {copied ? <CheckIcon size={14} /> : <CopyIcon size={14} />}
-                  </button>
+                  </IconButton>
                 </div>
               );
             })}

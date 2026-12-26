@@ -1,3 +1,4 @@
+import { IconButton, Button } from "@slotbench/ui/button";
 import type { PoolStats, VerificationResult } from "@emotiona/consumer";
 import { buildCheckFacts, listChecks, type CheckRow } from "./checks-model";
 import { PhoneSheet } from "./phone-sheet";
@@ -71,16 +72,16 @@ export function CheckInspectorContent({
             Scope
           </button>
         </div>
-        <button
+        <IconButton
           ref={closeButtonRef}
           type="button"
-          className="button button-icon verifier-insp-close"
+          className="verifier-insp-close"
+          label={closeLabel}
           onClick={onClose}
           title={closeLabel}
-          aria-label={closeLabel}
         >
           <CloseIcon size={14} />
-        </button>
+        </IconButton>
       </div>
 
       {activeTab === "check" ? (
@@ -131,14 +132,15 @@ export function CheckInspectorContent({
           {check.id === "eventLedger" &&
             result.ok &&
             onReplayFirstRound !== undefined && (
-              <button
+              <Button
                 type="button"
-                className="button button-secondary verifier-insp-action"
+                variant="secondary"
+                className="verifier-insp-action"
                 onClick={onReplayFirstRound}
               >
                 <PlayIcon size={14} />
                 <span>Replay round 1</span>
-              </button>
+              </Button>
             )}
 
           <div className="verifier-insp-hr" />

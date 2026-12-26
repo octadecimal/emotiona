@@ -1,3 +1,6 @@
+import { Chip } from "@slotbench/ui/chip";
+import { Panel, panelClassName } from "@slotbench/ui/panel";
+import { Button } from "@slotbench/ui/button";
 import { useState } from "react";
 import {
   getArchiveDimensions,
@@ -109,9 +112,7 @@ function ArchiveDetails({
               <dd className="verifier-wrap">
                 {run.requiredEventCapabilities.length
                   ? run.requiredEventCapabilities.map((capability) => (
-                      <span className="ui-chip" key={capability}>
-                        {capability}
-                      </span>
+                      <Chip key={capability}>{capability}</Chip>
                     ))
                   : "Core lines (no extended capabilities)"}
               </dd>
@@ -197,7 +198,10 @@ function StatsVitals({ stats }: { readonly stats: PoolStats }) {
     ],
   ];
   return (
-    <dl className="ui-panel verifier-pool-vitals" aria-label="Exact pool math">
+    <dl
+      className={panelClassName({ className: "verifier-pool-vitals" })}
+      aria-label="Exact pool math"
+    >
       {metrics.map(([label, value, detail], index) => (
         <div key={label}>
           <dt className="ui-label">{label}</dt>
@@ -223,7 +227,7 @@ function StatsVitals({ stats }: { readonly stats: PoolStats }) {
 
 function PoolBands({ stats }: { readonly stats: PoolStats }) {
   return (
-    <section className="ui-panel verifier-pool-bands">
+    <Panel className="verifier-pool-bands">
       <div className="verifier-vrow">
         <h2 className="ui-heading">Payout bands</h2>
         <span className="ui-label verifier-desktop-only">
@@ -257,7 +261,7 @@ function PoolBands({ stats }: { readonly stats: PoolStats }) {
           </div>
         ))}
       </div>
-    </section>
+    </Panel>
   );
 }
 
@@ -340,13 +344,14 @@ export function PoolPanel({
         </dl>
         {index >= 0 && (
           <>
-            <button
+            <Button
               type="button"
-              className="button button-secondary verifier-insp-action"
+              variant="secondary"
+              className="verifier-insp-action"
               onClick={() => onInspectRound(index)}
             >
               <PlayIcon /> Replay round {label}
-            </button>
+            </Button>
             <p className="ui-label">The first round that pays {payout}.</p>
           </>
         )}
@@ -357,7 +362,7 @@ export function PoolPanel({
   return (
     <div className="verifier-section-stack verifier-pool">
       {shortfalls.length > 0 && (
-        <section className="ui-panel verifier-shortfalls">
+        <Panel className="verifier-shortfalls">
           <div className="verifier-panel-head verifier-list-head">
             <h2 className="ui-heading">Seed shortfalls</h2>
             <span className="ui-label">why this is a development package</span>
@@ -384,11 +389,11 @@ export function PoolPanel({
               <strong>{item.actual.toString()}</strong>
             </div>
           ))}
-        </section>
+        </Panel>
       )}
       <StatsVitals stats={stats} />
       <PoolBands stats={stats} />
-      <section className="ui-panel verifier-payouts">
+      <Panel className="verifier-payouts">
         <div className="verifier-panel-head verifier-list-head">
           <h2 className="ui-heading">Payouts</h2>
           <span className="ui-label">
@@ -469,9 +474,9 @@ export function PoolPanel({
             </tbody>
           </table>
         )}
-      </section>
+      </Panel>
       {phone && (
-        <div className="ui-panel verifier-pool-details">
+        <div className={panelClassName({ className: "verifier-pool-details" })}>
           <DetailRow
             title="Archive details"
             subtitle={
