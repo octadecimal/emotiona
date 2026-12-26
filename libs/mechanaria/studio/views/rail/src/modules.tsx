@@ -1,6 +1,11 @@
+import { useMemo } from "react";
 import { Chip } from "@slotbench/ui/chip";
 import type { ModuleNode } from "mechanaria-studio-editing/document";
-import { elementKey, railLinks } from "mechanaria-studio-editing/rail-links";
+import {
+  elementKey,
+  railLinks,
+  railProblems,
+} from "mechanaria-studio-editing/rail-links";
 import type { Target } from "mechanaria-studio-editing/selection";
 import type { Studio } from "mechanaria-studio-editing/studio";
 import { Icon } from "mechanaria-studio-parts/icon";
@@ -20,20 +25,19 @@ export function Modules({ studio }: { readonly studio: Studio }) {
       : [],
   );
 
-  function problemAt(...places: readonly string[]) {
-    const problems = reading.errors.filter(({ at }) =>
-      places.some((place) => at === place || at.startsWith(place + "/")),
-    );
+  const problemsByRow = useMemo(() => railProblems(reading), [reading]);
+  function problemAt(place: string) {
+    const problems = [...(problemsByRow.get(place) ?? [])];
+    if (!problems.length) return;
+    const error = problems.some(({ severity }) => severity === "error");
     return (
-      problems.length > 0 && (
-        <span
-          className="ui-studio-rail-warning"
-          title={problems.map(({ message }) => message).join("\n")}
-        >
-          <Icon name="warn" />
-          <span className="ui-studio-rail-visually-hidden">Has problems</span>
-        </span>
-      )
+      <span
+        className={error ? "ui-studio-rail-error" : "ui-studio-rail-warning"}
+        title={problems.map(({ message }) => message).join("\n")}
+      >
+        <Icon name={error ? "error" : "warn"} />
+        <span className="ui-sr-only">Has problems</span>
+      </span>
     );
   }
 
@@ -70,10 +74,7 @@ export function Modules({ studio }: { readonly studio: Studio }) {
     }
     const linked =
       controlling.has(node.path) || children.some((child) => child.linked);
-    const warning = problemAt(
-      node.path.replace(/\/$/, ""),
-      ...node.references.map(({ at }) => at.link + "/references/" + at.name),
-    );
+    const warning = problemAt(node.path);
     return {
       id: targetId(target),
       target,
@@ -102,6 +103,7 @@ export function Modules({ studio }: { readonly studio: Studio }) {
     moduleRow(reading.top),
     {
       id: "systems",
+      selectable: false,
       label: "Systems",
       kind: "engine, always present",
       children: reading.systems.map(({ name }) => {

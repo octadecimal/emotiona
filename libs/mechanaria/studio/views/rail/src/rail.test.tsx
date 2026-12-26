@@ -2,7 +2,7 @@ import "@testing-library/jest-dom/vitest";
 import { act, render, screen, within } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { openStandIn, standInGame } from "mechanaria-studio-editing/stand-in";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { Modules, Scenes } from "./index.ts";
 
 it("shows the game, sealed groups, modules, orchestrations, and engine systems", async () => {
@@ -68,6 +68,7 @@ it("shows the game, sealed groups, modules, orchestrations, and engine systems",
   const systems = screen.getByRole("treeitem", {
     name: "Systems engine, always present",
   });
+  expect(systems).not.toHaveAttribute("aria-selected");
   act(() => systems.focus());
   await user.keyboard("{ArrowRight}{ArrowRight}{Enter}");
   expect(
@@ -161,6 +162,9 @@ it("picks from the tree and cancels with Escape, while fields and dialogs keep E
       <div role="dialog" aria-label="Dialog">
         <button>Inside</button>
       </div>
+      <div role="menu">
+        <button role="menuitem">Item</button>
+      </div>
       <Scenes studio={studio} />
     </>,
   );
@@ -171,10 +175,9 @@ it("picks from the tree and cancels with Escape, while fields and dialogs keep E
         title: "Lamp › Root",
       }),
     );
+  const status = screen.getByRole("status");
   start();
-  expect(screen.getByRole("status")).toHaveTextContent(
-    "Pick the element for Lamp › Root.",
-  );
+  expect(status).toHaveTextContent("Pick the element for Lamp › Root.");
   const stage = screen.getByRole("treeitem", { name: "main front" });
   act(() => stage.focus());
   await user.keyboard("{Enter}{ArrowDown}");
@@ -191,13 +194,21 @@ it("picks from the tree and cancels with Escape, while fields and dialogs keep E
   await user.keyboard("{Escape}");
   act(() => screen.getByRole("button", { name: "Inside" }).focus());
   await user.keyboard("{Escape}");
-  expect(screen.getByRole("status")).toBeVisible();
+  act(() => screen.getByRole("menuitem").focus());
+  await user.keyboard("{Escape}");
+  expect(screen.getByRole("status")).toHaveTextContent("Pick the element");
   act(() => screen.getByRole("button", { name: "Outside" }).focus());
   await user.keyboard("{Escape}");
-  expect(screen.queryByRole("status")).not.toBeInTheDocument();
+  expect(status).toHaveTextContent("No element pick is active.");
+  start();
+  const cancel = screen.getByRole("button", { name: "Cancel" });
+  act(() => cancel.focus());
+  await user.keyboard("{Escape}");
+  expect(screen.getByRole("treeitem", { name: /^spare / })).toHaveFocus();
   start();
   await user.click(screen.getByRole("button", { name: "Cancel" }));
-  expect(screen.queryByRole("status")).not.toBeInTheDocument();
+  expect(screen.getByRole("treeitem", { name: /^spare / })).toHaveFocus();
+  expect(status).toHaveTextContent("No element pick is active.");
 });
 
 it("keeps focus and folds when the preview changes depth or takes a scene off stage", async () => {
@@ -236,10 +247,82 @@ it("keeps focus and folds when the preview changes depth or takes a scene off st
   expect(back).toHaveAccessibleName("back front");
   expect(back).toHaveFocus();
   expect(back).toHaveAttribute("aria-expanded", "true");
-  expect(screen.getByText("front to back · step 2")).toBeVisible();
+  expect(screen.getByText("front to back · step 1")).toBeVisible();
 
   act(() => preview.set({ onStage: ["main"] }));
   expect(back).toHaveAccessibleDescription("Off stage");
   expect(back).toHaveFocus();
   expect(back).toHaveAttribute("aria-expanded", "true");
+
+  const scroller = back.closest(".ui-studio-rail-scroll");
+  const row = back.firstElementChild;
+  if (!scroller || !row)
+    throw new Error("The off-stage scene needs a scrollable row.");
+  vi.spyOn(scroller, "getBoundingClientRect").mockReturnValue(
+    new DOMRect(0, 25, 275, 250),
+  );
+  vi.spyOn(back, "getBoundingClientRect").mockReturnValue(
+    new DOMRect(0, 10, 275, 100),
+  );
+  vi.spyOn(row, "getBoundingClientRect").mockReturnValue(
+    new DOMRect(0, 40, 275, 28),
+  );
+  scroller.scrollTop = 100;
+  act(() => studio.selection.select({ kind: "scene", scene: "back" }));
+  expect(scroller.scrollTop).toBe(85);
+  expect(back).toHaveFocus();
+});
+
+it("marks cleared references but ignores the lasting draws-in-code notice", async () => {
+  const { studio } = await openStandIn();
+  render(<Modules studio={studio} />);
+  const group = screen.getByRole("treeitem", { name: /^Meter v/ });
+  expect(group).toHaveAccessibleName("Meter v1.0.0");
+  act(() => {
+    expect(
+      studio.document.run({
+        command: "clear-reference",
+        at: { link: "frontend/children/meter", name: "lamp.root" },
+      }),
+    ).toEqual([]);
+  });
+  expect(group).toHaveAccessibleName("Meter v1.0.0 Has problems");
+});
+
+it("marks a plain group whose name collides with the engine's self target", async () => {
+  const { studio } = await openStandIn({
+    document: {
+      ...standInGame,
+      frontend: {
+        ...standInGame.frontend,
+        children: {
+          ...standInGame.frontend.children,
+          self: { title: "Plain", group: {} },
+        },
+      },
+    },
+  });
+  render(<Modules studio={studio} />);
+  expect(
+    screen.getByRole("treeitem", { name: "Plain Has problems" }),
+  ).toBeVisible();
+});
+
+it("uses the error marker on the mode map row when a recorded event has no answer", async () => {
+  const { studio } = await openStandIn({
+    document: {
+      ...standInGame,
+      frontend: {
+        ...standInGame.frontend,
+        orchestrations: {
+          started: standInGame.frontend.orchestrations.started,
+        },
+      },
+    },
+  });
+  render(<Modules studio={studio} />);
+  const row = screen.getByRole("treeitem", {
+    name: /Orchestrations 1 Has problems/,
+  });
+  expect(row.querySelector(".ui-studio-rail-error")).toBeInTheDocument();
 });

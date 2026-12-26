@@ -26,6 +26,7 @@ export interface TreeNode {
   readonly linked?: "name" | "override";
   readonly dimmed?: boolean;
   readonly picking?: boolean;
+  readonly selectable?: false;
   readonly action?: { readonly label: string; readonly run: () => void };
   readonly children?: readonly TreeNode[];
 }
@@ -155,7 +156,9 @@ export function Tree({
             .join(" ")}
           aria-level={level}
           aria-expanded={branch ? open : undefined}
-          aria-selected={node.id === selected}
+          aria-selected={
+            node.selectable === false ? undefined : node.id === selected
+          }
           aria-description={
             [
               node.countLabel,

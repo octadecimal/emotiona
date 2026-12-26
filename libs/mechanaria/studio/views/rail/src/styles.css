@@ -34,8 +34,8 @@
 
 .ui-studio-rail-section,
 .ui-studio-rail-scenes
-  > .ui-tree-item:has(> .ui-tree-row[data-dimmed="true"]):not(
-    .ui-tree-item:has(> .ui-tree-row[data-dimmed="true"]) ~ .ui-tree-item
+  > .ui-tree-item:nth-child(
+    1 of :has(> .ui-tree-row[data-dimmed="true"])
   )::before {
   display: flex;
   align-items: center;
@@ -50,8 +50,8 @@
 }
 
 .ui-studio-rail-scenes
-  > .ui-tree-item:has(> .ui-tree-row[data-dimmed="true"]):not(
-    .ui-tree-item:has(> .ui-tree-row[data-dimmed="true"]) ~ .ui-tree-item
+  > .ui-tree-item:nth-child(
+    1 of :has(> .ui-tree-row[data-dimmed="true"])
   )::before {
   content: "Off stage" / "";
 }
@@ -60,15 +60,16 @@
 .ui-studio-rail-panel [data-node-id="systems"] > .ui-tree-row > .ui-tree-label {
   color: var(--color-muted);
   font-size: 11px;
-  font-weight: 650;
+  font-weight: 550;
   line-height: 16px;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.07em;
   text-transform: uppercase;
 }
 
 .ui-studio-rail-panel [data-node-id="systems"] > .ui-tree-row {
-  height: auto;
-  min-height: 34px;
+  height: 35px;
+  border: 0;
+  background: transparent;
   padding: 10px 12px 4px;
 }
 
@@ -78,7 +79,7 @@
 
 .ui-studio-rail-revision.ui-chip {
   background: var(--color-scenaria-soft);
-  color: color-mix(in srgb, var(--color-scenaria) 64%, var(--color-cream));
+  color: var(--color-scenaria-label);
 }
 
 .ui-studio-rail-pick {
@@ -98,17 +99,29 @@
   margin-left: auto;
 }
 
+.ui-studio-rail-warning,
+.ui-studio-rail-error {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+}
+
 .ui-studio-rail-warning {
-  display: flex;
+  background: var(--color-warning-soft);
   color: var(--color-warning);
 }
 
-.ui-studio-rail-visually-hidden {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
+.ui-studio-rail-error {
+  background: var(--color-danger-soft);
+  color: var(--color-danger);
+}
+
+.ui-studio-rail-warning .ui-editor-icon,
+.ui-studio-rail-error .ui-editor-icon {
+  width: 12px;
+  height: 12px;
 }
 
 .ui-studio-rail-sounds {
