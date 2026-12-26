@@ -1,4 +1,4 @@
-// The core's types that a view needs. A view does not import the core itself.
+// The core's types and helpers that a view needs. A view does not import the core itself.
 export type {
   Block,
   Fields,
@@ -16,3 +16,4 @@ export type { Lifecycle } from "mechanaria-engine-core/engine";
 export type { ResolvedGroup } from "mechanaria-engine-core/graph";
 export type { MathFacts } from "mechanaria-engine-core/math";
 export type { RoundAnswer, Session } from "mechanaria-engine-core/wire";
+export { formatMoney } from "mechanaria-engine-core/money";
