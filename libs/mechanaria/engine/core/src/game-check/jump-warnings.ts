@@ -8,6 +8,7 @@ import {
   valuesOf,
   type FoundBlock,
   type ResolvedGroup,
+  type Written,
 } from "../graph/index.ts";
 
 const readsWhatIsKept = 55;
@@ -20,32 +21,32 @@ const oneAtATime = 57;
  * and does one after the other what the walk does at the same time.
  */
 export function jumpWarnings(top: ResolvedGroup): Problem[] {
-  const answers = answersIn(top).map((one) => ({
-    ...one,
-    found: blocksOf(one),
-  }));
-  const all = answers.flatMap(({ found }) => found);
+  const answers = answersIn(top);
+  const all = answers.flatMap(blocksOf);
   const kept = all.flatMap(({ block }) =>
     "into" in block && block.into ? [block.into] : [],
   );
-  const kinds = new Map<string, Line[]>();
-  for (const { orchestration, at, found } of answers) {
-    if (!("do" in orchestration)) continue;
-    const { on, phase } = orchestration;
-    const together = `${on && "round" in on ? on.round : ""} ${phase}`;
-    kinds.set(together, [
-      ...(kinds.get(together) ?? []),
-      { at, ...effectsOf(found) },
-    ]);
-  }
   return [
     ...all.flatMap((found) => [
       ...keptProblems(found, kept),
       ...branchProblems(found),
-      ...leftAloneProblems(found),
+      ...callProblems(found),
     ]),
-    ...[...kinds.values()].flatMap(clashes),
+    ...sameTimeProblems(answers),
   ];
+}
+
+/** Between the answers to one thing in one phase, which all run at the same time. */
+function sameTimeProblems(answers: readonly Written[]): Problem[] {
+  const lines = new Map<string, Line[]>();
+  for (const one of answers) {
+    if (!("do" in one.orchestration)) continue;
+    const { on, phase } = one.orchestration;
+    const when = JSON.stringify([on && "round" in on ? on.round : "", phase]);
+    const line = { at: one.at, ...effectsOf(blocksOf(one)) };
+    lines.set(when, [...(lines.get(when) ?? []), line]);
+  }
+  return [...lines.values()].flatMap(clashes);
 }
 
 /** What some blocks do to the model. */
@@ -159,12 +160,15 @@ function clashes(lines: readonly Line[]): Problem[] {
   );
 }
 
-/** A group's trigger that sets fields, and that nobody waits for. */
-function leftAloneProblems({ block, at, group }: FoundBlock): Problem[] {
-  if (block.block !== "call" || block.wait) return [];
-  const { sets } = effectsOf(answersToCall(block, group).flatMap(blocksOf));
-  if (sets.size === 0) return [];
+/** What answers a group's own trigger, and that trigger when nobody waits for it. */
+function callProblems({ block, at, group }: FoundBlock): Problem[] {
+  if (block.block !== "call") return [];
+  const answers = answersToCall(block, group);
+  const problems = sameTimeProblems(answers);
+  const { sets } = effectsOf(answers.flatMap(blocksOf));
+  if (block.wait || sets.size === 0) return problems;
   return [
+    ...problems,
     {
       rule: oneAtATime,
       at,

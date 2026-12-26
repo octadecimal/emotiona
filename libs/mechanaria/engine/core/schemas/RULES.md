@@ -68,7 +68,7 @@ What the game check finds by these is a warning.
 54. A look comes from the scene, and not from code.
 55. An answer to the round does not read a field that keeps what an event carried. A jump to a step of the round has no such event.
 56. The branches of a `first-of` set the same fields to the same values, or none. A jump takes the first branch.
-57. What runs at the same time does not set the same field, or read what the other sets. This covers the branches of a `together`, the answers to one event in one phase, and a group's trigger that nothing waits for.
+57. What runs at the same time does not set the same field, or read what the other sets. This covers the branches of a `together`, the answers to one event in one phase, the answers to one trigger of a group in one phase, and a group's trigger that nothing waits for.
 
 ## What an orchestration reads
 

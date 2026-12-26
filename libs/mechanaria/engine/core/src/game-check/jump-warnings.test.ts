@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Json } from "../contract/index.ts";
+import type { Json, Registry } from "../contract/index.ts";
 import { engineFields } from "../engine/index.ts";
 import {
   createLamps,
@@ -20,26 +20,50 @@ import { answer, play, rounds } from "../walk/stage.test-support.ts";
 import { math } from "./demo.test-support.ts";
 import { gameCheck } from "./index.ts";
 
-const fields = Object.fromEntries(
-  ["a", "b", "c", "d", "kept"].map((name) => [
-    name,
-    { type: "data", start: 0 } as const,
-  ]),
-);
-const box = library("test-box-frontend", {
-  fields,
-  triggers: { put: { with: { it: { type: "data" } }, finishes: "wasPut" } },
-  orchestrations: {
-    put: onTrigger("put", wait(3), keep("d", "event.it")),
-  },
-});
+const fieldsOf = (...names: readonly string[]) =>
+  Object.fromEntries(
+    names.map((name) => [name, { type: "data", start: 0 } as const]),
+  );
+const fields = fieldsOf("a", "b", "c", "d", "kept");
+const given = { with: { it: { type: "data" } } };
+const numbered = (name: string, answers: readonly object[]) =>
+  Object.fromEntries(answers.map((one, index) => [`${name}${index}`, one]));
 
-function warningsOf(orchestrations: Record<string, unknown>) {
+/** A group whose trigger `put` has these answers. */
+const boxWith = (...puts: readonly object[]) =>
+  library("test-box-frontend", {
+    fields: { ...fields, ...fieldsOf("x") },
+    triggers: { put: { ...given, finishes: "wasPut" } },
+    orchestrations: numbered("put", puts),
+  });
+const box = boxWith(onTrigger("put", wait(3), keep("d", "event.it")));
+
+/** A group that holds a box, with these answers to its own trigger `load`. */
+const crateWith = (...loads: readonly object[]) =>
+  library("test-crate-frontend", {
+    children: { inner: link("test-box-frontend") },
+    fields: fieldsOf("x", "e"),
+    triggers: { load: { ...given, finishes: "loaded" } },
+    exposes: { triggers: { drop: { child: "inner", trigger: "put" } } },
+    orchestrations: numbered("load", loads),
+  });
+const putInside = {
+  block: "call",
+  target: "inner",
+  trigger: "put",
+  with: { it: { from: "event.it" } },
+};
+const crate = crateWith(onTrigger("load", putInside));
+
+function warningsOf(
+  orchestrations: Record<string, unknown>,
+  groups: Registry = [box, crate],
+) {
   const { warnings } = gameCheck({
     game: gameOf(frontendOf(orchestrations)),
     side: "frontend",
     world: {
-      libraries: [createLamps().library, box],
+      libraries: [createLamps().library, ...groups],
       systems: [clock.descriptor],
       engineFields,
     },
@@ -51,7 +75,11 @@ function warningsOf(orchestrations: Record<string, unknown>) {
 }
 
 const frontendOf = (orchestrations: Record<string, unknown>) => ({
-  children: { one: lamp("lamp"), box: link("test-box-frontend") },
+  children: {
+    one: lamp("lamp"),
+    box: link("test-box-frontend"),
+    crate: link("test-crate-frontend"),
+  },
   fields,
   orchestrations,
 });
@@ -208,6 +236,45 @@ describe("a jump that may end otherwise than the walk is warned of", () => {
     expect(warningsOf({ one, other })).toEqual([]);
   });
 
+  describe("answers to one trigger of a group", () => {
+    const slow = onTrigger("put", wait(5), set("x", 1));
+    const quick = onTrigger("put", wait(1), set("x", 2));
+    const of = (block: object, ...puts: readonly object[]) =>
+      warningsOf(it1(block), [boxWith(...puts), crate]);
+    const second = "frontend/children/box/orchestrations/put1";
+
+    it("that set one field in one phase, but not in two", () => {
+      expect(of(put(1), slow, quick)).toEqual([`57 at ${second}`]);
+      expect(of(put(1), slow, { ...quick, phase: "after" })).toEqual([]);
+    });
+
+    it("of which one reads what the other sets", () => {
+      const reads = onTrigger("put", wait(1), keep("a", "x"));
+      expect(of(put(1), slow, reads)).toEqual([`57 at ${second}`]);
+      const apart = onTrigger("put", wait(1), keep("a", "event.it"));
+      expect(of(put(1), slow, apart)).toEqual([]);
+    });
+
+    it("in a group inside another, through its own trigger or an exposed one", () => {
+      const inside = "frontend/children/crate/orchestrations/inner.put1";
+      for (const trigger of ["load", "drop"]) {
+        const block = put(1, { target: "crate", trigger });
+        expect(of(block, slow, quick)).toEqual([`57 at ${inside}`]);
+      }
+    });
+
+    it("also when nothing waits for the trigger, which is one more", () => {
+      expect(of(put(1, { wait: false }), slow, quick)).toEqual([
+        `57 at ${second}`,
+        `57 at ${at}/it/do/0`,
+      ]);
+    });
+
+    it("only when the round calls it", () => {
+      expect(of(wait(1), slow, quick)).toEqual([]);
+    });
+  });
+
   it("not in what starts outside the round, which no jump goes through", () => {
     const press = {
       title: "Press",
@@ -270,7 +337,14 @@ function anyBlocks(pick: (below: number) => number) {
         return move("one", 1, { into: "kept" });
       case 5:
         return own.includes("d")
-          ? put(pick(3), { wait: pick(20) > 0 })
+          ? put(pick(3), {
+              ...one([
+                { target: "box", trigger: "put" },
+                { target: "crate", trigger: "load" },
+                { target: "crate", trigger: "drop" },
+              ]),
+              wait: pick(20) > 0,
+            })
           : wait(1);
       case 6:
         return pick(20) ? wait(2) : when("kept", set(one(mine), 1));
@@ -325,7 +399,19 @@ it("without a warning, a jump to any step of any game gives the walk's model", a
       }),
       last: onRound("round-completed", blocks(0, ["a", "b", "c", "d"])),
     };
-    const start = () => play(frontendOf(orchestrations), { groups: [box] });
+    // Now and then, two answers to one trigger set the same field.
+    const other = () => (pick(4) ? "x" : "d");
+    const groups = [
+      boxWith(
+        onTrigger("put", wait(pick(6)), keep("d", "event.it")),
+        onTrigger("put", wait(pick(6)), set(other(), pick(3))),
+      ),
+      crateWith(
+        onTrigger("load", putInside),
+        onTrigger("load", wait(pick(6)), set(pick(4) ? "e" : "x", pick(3))),
+      ),
+    ];
+    const start = () => play(frontendOf(orchestrations), { groups });
 
     const walked = start();
     // What a jump cannot keep is left out. Only reading it is warned of.
@@ -345,7 +431,7 @@ it("without a warning, a jump to any step of any game gives the walk's model", a
       return seen(jumped);
     });
     expect([...walked.reported, ...jumped.reported]).toEqual([]);
-    if (warningsOf(orchestrations).length === 0) {
+    if (warningsOf(orchestrations, groups).length === 0) {
       count.clean += 1;
       expect(jumps, `game ${seed}`).toEqual(stops);
     } else if (JSON.stringify(jumps) !== JSON.stringify(stops)) {

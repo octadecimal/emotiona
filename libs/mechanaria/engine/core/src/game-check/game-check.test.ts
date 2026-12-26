@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Problem } from "../contract/index.ts";
+import { defineGroup, type Problem } from "../contract/index.ts";
 import { gameSchema, type Game } from "../document/index.ts";
 import {
   sampleWorld,
@@ -81,6 +81,56 @@ describe("the demo", () => {
       "51 at frontend/orchestrations",
       "53 at scenes/pocket-table",
     ]);
+  });
+});
+
+describe("when a link leads nowhere, what answers is not known, and nothing is said of it", () => {
+  const link = (library: string) => ({
+    library,
+    version: "0.1.0",
+    settings: {},
+    references: {},
+    orchestrations: {},
+  });
+  const holding = (library: string, child: string) =>
+    defineGroup({
+      name: library,
+      version: "0.1.0",
+      title: library,
+      about: library,
+      children: { inner: { library: child, version: "0.1.0" } },
+    });
+
+  it.each([
+    ["in the document", "test-gone-frontend", []],
+    [
+      "inside a library group",
+      "test-box-frontend",
+      [holding("test-box-frontend", "test-gone-frontend")],
+    ],
+    [
+      "in a circle",
+      "test-one-frontend",
+      [
+        holding("test-one-frontend", "test-two-frontend"),
+        holding("test-two-frontend", "test-one-frontend"),
+      ],
+    ],
+  ])("%s", (_, library, groups) => {
+    const { children } = demo.frontend;
+    const { errors } = check({
+      game: {
+        ...demo,
+        frontend: {
+          ...demo.frontend,
+          children: { ...children, more: link(library) },
+          orchestrations: {},
+        },
+      },
+      world: { ...world, libraries: [...world.libraries, ...groups] },
+    });
+    expect(errors.length).toBeGreaterThan(0);
+    expect(errors.map(({ rule }) => rule)).not.toContain(51);
   });
 });
 

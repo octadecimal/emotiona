@@ -68,7 +68,8 @@ export function gameCheck({
   // Only the frontend presents the recorded round and has scenes.
   if (side === "backend") return { errors, warnings };
 
-  const unanswered = answersByKind(top, math.events)
+  const kinds = isWhole(top) ? answersByKind(top, math.events) : [];
+  const unanswered = kinds
     .filter(({ answered }) => answered === "missing")
     .map(({ kind, claimedBy }) => ({
       rule: isAnswered,
@@ -88,6 +89,14 @@ export function gameCheck({
     ],
     warnings: [...warnings, ...looks(top), ...once(jumpWarnings(top))],
   };
+}
+
+/** Whether every link led somewhere. What is missing may be what answers an event. */
+function isWhole({ group, children }: ResolvedGroup): boolean {
+  return Object.keys(group.children).every((name) => {
+    const child = own(children, name);
+    return child && (!("group" in child) || isWhole(child));
+  });
 }
 
 function gridProblems(
