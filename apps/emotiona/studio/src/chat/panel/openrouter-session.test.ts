@@ -95,6 +95,39 @@ describe("the reported cost", () => {
     expect(session.spent()).toBe(0);
   });
 
+  it("is on an answer, choices and a hand-off, but not on what is picked", async () => {
+    const say = [{ kind: "words", words: "Which one?" }];
+    const replies = [
+      { kind: "answer", say, table: null },
+      {
+        kind: "choice",
+        say,
+        choices: ["12", "15"].map((award) => ({
+          edits: [{ symbol: "s1", count: 5, award, mode: null }],
+        })),
+      },
+      { kind: "handoff", say, stage: "optimize", budget: null },
+    ];
+    server(
+      ...replies.flatMap((reply) => [
+        answered("not JSON", "0.001"),
+        answered(JSON.stringify({ reply }), "0.003"),
+      ]),
+    );
+    const session = open();
+    for (const { kind } of replies) {
+      await session.send("which one?");
+      expect(last(session)).toMatchObject({ kind, cost: 0.004 });
+    }
+    const offered = session.entries
+      .get()
+      .find((entry) => entry.kind === "choice");
+    await session.choose(offered?.id ?? 0, "none");
+    expect(last(session)).toMatchObject({ kind: "info" });
+    expect(last(session)).not.toHaveProperty("cost");
+    expect(session.spent()).toBeCloseTo(0.012);
+  });
+
   it("is left out when none is reported", async () => {
     server(answered(cant, null));
     const session = open();

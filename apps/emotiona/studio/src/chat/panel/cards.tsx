@@ -11,6 +11,7 @@ import {
   AttentionIcon,
   CheckIcon,
   DashIcon,
+  InfoIcon,
   RedoIcon,
   UndoIcon,
 } from "./icons";
@@ -19,12 +20,11 @@ import { undoState } from "./session";
 import type {
   AwardRow,
   ChatSession,
-  Entry,
   Figure,
   InfoEntry,
   NoteEntry,
-  ProposalEntry,
   UndoPoint,
+  UserEntry,
 } from "./session";
 
 export interface CardActions {
@@ -32,6 +32,8 @@ export interface CardActions {
   readonly showAward?: (cell: NoteEntry["cell"]) => void;
   /** Absent when Optimize can't be opened. */
   readonly openOptimize?: () => void;
+  /** Opens Generate with this search budget filled in. It starts nothing. */
+  readonly openGenerate?: (rounds: number | null) => void;
   /** Opens Optimize set to run until the target. It starts nothing. */
   readonly optimizeUntilTarget?: () => void;
   /** Brings the stage a preview shows on into view. */
@@ -52,13 +54,17 @@ export const Arrow = ({ before, after }: { before: string; after: string }) => (
   </>
 );
 
-export function Status({ tone }: { tone: "passed" | "attention" | "skipped" }) {
-  const Glyph =
-    tone === "passed"
-      ? CheckIcon
-      : tone === "attention"
-        ? AttentionIcon
-        : DashIcon;
+type Tone = "passed" | "attention" | "skipped" | "info";
+
+const glyphs = {
+  passed: CheckIcon,
+  attention: AttentionIcon,
+  skipped: DashIcon,
+  info: InfoIcon,
+};
+
+export function Status({ tone }: { tone: Tone }) {
+  const Glyph = glyphs[tone];
   return (
     <span className={`studio-chat-status is-${tone}`} aria-hidden="true">
       <Glyph />
@@ -70,10 +76,12 @@ export function Head({
   tone,
   title,
   small,
+  children,
 }: {
-  tone: "passed" | "attention" | "skipped";
+  tone: Tone;
   title: string;
   small?: string | undefined;
+  children?: ReactNode;
 }) {
   return (
     <div className="studio-chat-rhead">
@@ -82,6 +90,7 @@ export function Head({
         {title}
         {small && <small>{small}</small>}
       </p>
+      {children}
     </div>
   );
 }
@@ -162,7 +171,7 @@ function CompactFigures({ note }: { note: NoteEntry }) {
   );
 }
 
-function Unmeasured({ actions }: { actions: CardActions }) {
+export function Unmeasured({ actions }: { actions: CardActions }) {
   return (
     <div className="studio-chat-follow">
       <p className="studio-chat-note">
@@ -443,12 +452,14 @@ function InfoCard({
   );
 }
 
+type PlainEntry = UserEntry | NoteEntry | InfoEntry;
+
 export function ThreadEntry({
   entry,
   canSend,
   ...props
 }: CardProps & {
-  entry: Exclude<Entry, ProposalEntry>;
+  entry: PlainEntry;
   /** False while the panel asks the person to connect. */
   canSend: boolean;
 }): ReactNode {
@@ -467,7 +478,7 @@ export function ThreadEntry({
 export function CompactEntry({
   entry,
   ...props
-}: CardProps & { entry: Exclude<Entry, ProposalEntry> }): ReactNode {
+}: CardProps & { entry: PlainEntry }): ReactNode {
   switch (entry.kind) {
     case "user":
       return null;

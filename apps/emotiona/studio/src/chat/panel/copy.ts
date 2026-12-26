@@ -3,13 +3,17 @@
 import type { ChatError, ChatState, WorkerState } from "../contract";
 import type { Flow } from "./account";
 
+/** What every instant figure leaves out, and what the finished game is fitted to. */
+export const naturalNote = (name: string, target: string) =>
+  `${name} counts every reel stop as equally likely. The finished game is fitted to your ${target} target.`;
+
 /**
  * Why the instant figure can be far from the target: Studio measures it before
  * the stops are weighted. Nothing to say when the two match.
  */
 export function rtpNote(natural: number, target: number): string | null {
   if (Math.abs(natural - target) < 0.005) return null;
-  return `Natural RTP counts every reel stop as equally likely. The finished game is fitted to your ${target}% target.`;
+  return naturalNote("Natural RTP", `${target}%`);
 }
 
 export function lockNote(names: readonly string[]) {
@@ -30,6 +34,17 @@ export const notUnderstood =
 export const later =
   "Studio can't act on this kind of reply yet. Nothing changed.";
 export const nothingChanged = "Nothing changed.";
+
+export const aboutGame = "About this game";
+export const noFigures = "No instant figures for this game";
+export const nothingToCompare = "There is no applied proposal to compare with.";
+export const changedSince =
+  "The game changed after you asked. These are its figures from before that.";
+
+export const whichOne = "Which did you mean?";
+export const noChoice =
+  "Studio found no award values this game can take. Type the exact value.";
+export const declined = "Never mind";
 export const unreachable =
   "Studio couldn't reach the server. Check your connection and send again.";
 

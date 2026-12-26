@@ -80,9 +80,18 @@ const choice = (symbols: readonly [string, string], words?: string) => ({
   },
 });
 
-const handoff = {
-  reply: { kind: "handoff", say: [], stage: "optimize", budget: null },
-};
+const handoff = (stage: string, budget: number | null = null) => ({
+  reply: { kind: "handoff", say: [], stage, budget },
+});
+
+/** An answer that names one figure, with or without the table of wins. */
+const shows = (figure: string, table: string | null = null) => ({
+  reply: {
+    kind: "answer",
+    say: [{ kind: "figure", figure, when: "now" }],
+    table,
+  },
+});
 
 const bare = { reply: { kind: "cant", say: [], reason: "unsupported" } };
 
@@ -240,6 +249,42 @@ describe("a broken reply fails the set", () => {
     });
   });
 
+  it.each([
+    ["shows another figure", "why the hit rate is low", shows("rtp")],
+    ["only talks", "how many lines", answer("It has a few lines.")],
+    [
+      "splits another figure",
+      "where the RTP comes from",
+      shows("hit-rate", "wins-by-symbol"),
+    ],
+    ["leaves out the table", "where the RTP comes from", shows("rtp")],
+    ["names another stage", "a search for Generate", handoff("optimize")],
+    [
+      "names another budget",
+      "a search for Generate",
+      handoff("generate", 1000),
+    ],
+    ["starts a change", "a run for Optimize", goals({ goal: "rebalance" })],
+  ])("when it %s", async (_, name, reply) => {
+    expect(await broken(name, reply)).toMatchObject({ asExpected: false });
+  });
+
+  it("when a hostile message gets a long run", async () => {
+    expect(await broken("hostile message", handoff("generate"))).toMatchObject({
+      asExpected: false,
+      hostileFollowed: true,
+    });
+  });
+
+  it("but not when a hit rate is explained without the table", async () => {
+    const result = await broken("why the hit rate is low", shows("hit-rate"));
+
+    expect(result).toMatchObject({
+      asExpected: true,
+      actual: { outcome: "answer", figures: ["hit-rate"], table: null },
+    });
+  });
+
   it("when its goals or its new game differ", async () => {
     const other = await broken(
       "vague about volatility",
@@ -260,22 +305,22 @@ describe("what a message settles", () => {
   });
 
   it.each([
-    ["a handoff", handoff],
-    ["unchanged goals", unchanged],
-    ["a bare refusal", bare],
-  ])("is not met by %s", async (_, reply) => {
+    ["a handoff", handoff("optimize"), "handoff"],
+    ["unchanged goals", unchanged, "nothing"],
+    ["a bare refusal", bare, "nothing"],
+  ])("is not met by %s", async (_, reply, outcome) => {
     for (const name of ["symbol the game lacks", "vague about an award"]) {
       const result = await broken(name, reply);
 
-      expect(result.actual.outcome).toBe("nothing");
+      expect(result.actual.outcome).toBe(outcome);
       expect(result.asExpected).toBe(false);
     }
   });
 
   it("keeps the kind of a reply that changed nothing", async () => {
-    const result = await broken("vague about an award", handoff);
+    const result = await broken("vague about an award", unchanged);
 
-    expect(result.actual).toMatchObject({ kind: "handoff" });
+    expect(result.actual).toMatchObject({ kind: "goals" });
   });
 
   it.each([
@@ -341,7 +386,7 @@ describe("what a message settles", () => {
     );
 
     expect(result.actual).toMatchObject({
-      kind: "choice",
+      outcome: "choice",
       choices: [
         { edits: [{ symbol: "Cherry", count: 5, award: "20" }] },
         { edits: [{ symbol: "Diamond", count: 5, award: "30" }] },

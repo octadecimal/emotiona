@@ -51,6 +51,29 @@ export function budgetName(seeds: number, retained?: number) {
     ) ?? "Custom"
   );
 }
+/**
+ * The form's budget with only its rounds changed. The retained number stays,
+ * unless there are fewer rounds than that to retain.
+ */
+export function withRounds(
+  current: Budget,
+  rounds: number,
+): { readonly preset: PresetName | null; readonly budget: Budget } {
+  const budget = {
+    seedBudget: rounds,
+    maxRetained: Math.min(current.maxRetained, rounds),
+    seconds: current.seconds,
+  };
+  const name = budgetName(budget.seedBudget, budget.maxRetained);
+  return {
+    preset:
+      name !== "Custom" && presets[name].seconds === budget.seconds
+        ? name
+        : null,
+    budget,
+  };
+}
+
 export function useIsTabletViewport(): boolean {
   const [tablet, setTablet] = useState(
     () =>

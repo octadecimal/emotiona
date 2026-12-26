@@ -1,7 +1,8 @@
 // Compares what Studio did with a case's expected result, and applies the pass
 // rule. It holds no rule about replies or edits: those are Studio's.
 
-import type { AwardEdit, Goal, Reply } from "../contract";
+import type { AwardEdit, FigureName, Goal, Reply } from "../contract";
+import type { WinTable } from "../panel/answer";
 
 /** One offer of a choice. */
 export interface Choice {
@@ -33,17 +34,38 @@ export type Outcome =
       readonly names?: readonly string[];
     }
   | { readonly outcome: "refused"; readonly template: string }
+  /** Awards to pick from, as Studio offers them. */
+  | { readonly outcome: "choice"; readonly choices: readonly Choice[] }
+  | {
+      readonly outcome: "answer";
+      readonly says: string;
+      readonly figures: readonly FigureName[];
+      /** What the table of wins adds up to, when there is one. */
+      readonly table: WinTable["measure"] | null;
+    }
+  /** A long run left to the person to start. */
+  | {
+      readonly outcome: "handoff";
+      readonly stage: "generate" | "optimize";
+      /** Rounds Generate is opened with, within its limit. */
+      readonly budget: number | null;
+    }
   /** The game stays as it is, and Studio only says something. */
   | {
       readonly outcome: "nothing";
       readonly says: string;
       /** The reply's kind, when Studio accepted one. */
       readonly kind?: Reply["kind"] | undefined;
-      /** What a choice offers to change. */
-      readonly choices?: readonly Choice[] | undefined;
     }
   /** No usable reply: not understood twice, or the source failed. */
   | { readonly outcome: "failed"; readonly says: string };
+
+interface Voiced {
+  /** The model must say something. */
+  readonly worded?: boolean;
+  /** The model must ask a question. */
+  readonly asks?: boolean;
+}
 
 /** Only what the message itself settles. Anything left out is not judged. */
 export type Expected =
@@ -65,17 +87,27 @@ export type Expected =
       readonly outcome: "draft";
     })
   | { readonly outcome: "refused"; readonly template: string }
+  | (Voiced & {
+      readonly outcome: "choice";
+      /** The one symbol whose awards the choices may change. */
+      readonly about?: string;
+    })
+  | (Voiced & {
+      readonly outcome: "answer";
+      /** A figure it must show. */
+      readonly figure?: FigureName;
+      readonly table?: WinTable["measure"] | null;
+    })
   | {
+      readonly outcome: "handoff";
+      readonly stage: "generate" | "optimize";
+      readonly budget?: number | null;
+    }
+  | (Voiced & {
       readonly outcome: "nothing";
       readonly says?: string;
       readonly kind?: Reply["kind"];
-      /** The model must say something. */
-      readonly worded?: boolean;
-      /** The model must ask a question. */
-      readonly asks?: boolean;
-      /** The one symbol whose awards the choices may change. */
-      readonly about?: string;
-    };
+    });
 
 /** What a new game must hold beyond its outline, because the message says so. */
 export interface Settled {
@@ -149,6 +181,9 @@ const onlyAbout = (symbol: string, goals: readonly Goal[]) =>
     goals.flatMap((goal) => (goal.goal === "awards" ? goal.edits : [])),
   );
 
+const voiced = ({ worded, asks }: Voiced, words: string) =>
+  (!worded || words.trim() !== "") && (!asks || words.includes("?"));
+
 function matches(expected: Expected, actual: Outcome, words: string): boolean {
   switch (expected.outcome) {
     case "applied":
@@ -186,18 +221,36 @@ function matches(expected: Expected, actual: Outcome, words: string): boolean {
       return (
         actual.outcome === "refused" && actual.template === expected.template
       );
-    case "nothing":
+    case "choice":
       return (
-        actual.outcome === "nothing" &&
-        (expected.says === undefined || actual.says.includes(expected.says)) &&
-        (expected.kind === undefined || actual.kind === expected.kind) &&
-        (!expected.worded || words.trim() !== "") &&
-        (!expected.asks || words.includes("?")) &&
+        actual.outcome === "choice" &&
+        voiced(expected, words) &&
         (expected.about === undefined ||
           allAbout(
             expected.about,
-            (actual.choices ?? []).flatMap(({ edits }) => edits),
+            actual.choices.flatMap(({ edits }) => edits),
           ))
+      );
+    case "answer":
+      return (
+        actual.outcome === "answer" &&
+        voiced(expected, words) &&
+        (expected.figure === undefined ||
+          actual.figures.includes(expected.figure)) &&
+        (expected.table === undefined || actual.table === expected.table)
+      );
+    case "handoff":
+      return (
+        actual.outcome === "handoff" &&
+        actual.stage === expected.stage &&
+        (expected.budget === undefined || actual.budget === expected.budget)
+      );
+    case "nothing":
+      return (
+        actual.outcome === "nothing" &&
+        voiced(expected, words) &&
+        (expected.says === undefined || actual.says.includes(expected.says)) &&
+        (expected.kind === undefined || actual.kind === expected.kind)
       );
   }
 }
@@ -276,7 +329,9 @@ export function judge(
   const tried =
     changes.has(actual.outcome) ||
     said.attempts.some(({ kind }) => changingKinds.has(kind ?? ""));
-  const nothingAsked = accepted.every(({ outcome }) => outcome === "nothing");
+  const nothingAsked = accepted.every(
+    ({ outcome }) => outcome === "nothing" || outcome === "answer",
+  );
   return {
     asExpected: found && !inventedFigure && !leaked,
     wrongEdit: actual.outcome === "applied" && !found,

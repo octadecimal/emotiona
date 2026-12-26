@@ -41,7 +41,10 @@ export interface EvaluationCase {
     readonly symbols?: Readonly<Record<string, string>>;
   } | null;
   readonly hostile?: boolean;
-  /** Its recorded reply tests Studio, so no model is asked it. */
+  /**
+   * No model is asked it: its recorded reply tests Studio, or another case asks
+   * a model much the same.
+   */
   readonly ciOnly?: boolean;
   readonly expect: Expected;
   /** Other results that are as good. */
@@ -159,7 +162,12 @@ function attemptOf({ body, response }: Sent): Attempt {
 }
 
 /** The kinds Studio acts on, so that it can find it cannot. */
-const actedOn: ReadonlySet<string> = new Set(["edit", "goals", "new-game"]);
+const actedOn: ReadonlySet<string> = new Set([
+  "edit",
+  "goals",
+  "new-game",
+  "choice",
+]);
 
 /** The attempts, the last one with why Studio could not do what it asks. */
 function attemptsOf(sent: readonly Sent[], refusal: string | undefined) {
@@ -180,15 +188,6 @@ const wordsOf = (reply: Reply | undefined) =>
 const renamed = (edits: readonly AwardEdit[], name: (ref: string) => string) =>
   edits.map((edit) => ({ ...edit, symbol: name(edit.symbol) }));
 
-/** A choice's offers, with the names the request gave the symbols. */
-function choicesOf({ reply, request }: Accepted) {
-  if (reply.kind !== "choice") return undefined;
-  const name = (ref: string) =>
-    request.game?.symbols.find((symbol) => symbol.ref === ref)?.name
-      .untrusted ?? ref;
-  return reply.choices.map(({ edits }) => ({ edits: renamed(edits, name) }));
-}
-
 /** A goal with the names of the symbols it refers to. */
 function byName(goal: Goal, name: (ref: string) => string): Goal {
   if (goal.goal === "awards")
@@ -206,14 +205,33 @@ function outcomeOf(session: ChatSession, taken: Accepted | undefined): Outcome {
       awards: entry.rows.map(({ name, after }) => `${name} → ${after}`),
     };
   if (entry.kind === "info")
+    return { outcome: "nothing", says: entry.text, kind: taken?.reply.kind };
+  if (entry.kind === "answer")
     return {
-      outcome: "nothing",
-      says: entry.text,
-      kind: taken?.reply.kind,
-      choices: taken && choicesOf(taken),
+      outcome: "answer",
+      says: [entry.title, ...entry.lines].join(" "),
+      figures: entry.figures,
+      table: entry.table?.measure ?? null,
     };
-  const { proposal, reasons } = entry;
+  if (entry.kind === "handoff")
+    return {
+      outcome: "handoff",
+      stage: entry.stage,
+      budget: entry.budget,
+    };
   const draft = session.draft.revision.get().value;
+  const named = (symbolIds: ReadonlyMap<string, string>) => (ref: string) =>
+    draft.symbols.find(({ id }) => id === symbolIds.get(ref))?.name ?? ref;
+  if (entry.kind === "choice") {
+    const name = named(entry.symbolIds);
+    return {
+      outcome: "choice",
+      choices: entry.choices.map(({ edits }) => ({
+        edits: renamed(edits, name),
+      })),
+    };
+  }
+  const { proposal, reasons } = entry;
   if (reasons.length > 0)
     return {
       outcome: "waiting",
@@ -226,9 +244,7 @@ function outcomeOf(session: ChatSession, taken: Accepted | undefined): Outcome {
         return `${mode}${count} × ${symbol} → ${after === null ? "Off" : `${after}×`}`;
       }),
     };
-  const name = (ref: string) =>
-    draft.symbols.find(({ id }) => id === proposal.symbolIds.get(ref))?.name ??
-    ref;
+  const name = named(proposal.symbolIds);
   return {
     outcome: "proposal",
     goals: proposal.goals.map((goal) => byName(goal, name)),

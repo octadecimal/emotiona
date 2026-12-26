@@ -26,7 +26,11 @@
       "reply": {
         "reply": {
           "kind": "choice",
-          "say": [{ "kind": "words", "words": "Which did you mean?" }],
+          "say": [
+            { "kind": "words", "words": "Which" },
+            { "kind": "symbol", "symbol": "s1" },
+            { "kind": "words", "words": "awards, and by how much?" }
+          ],
           "choices": [
             {
               "edits": [
@@ -36,10 +40,40 @@
             {
               "edits": [
                 { "symbol": "s1", "count": 3, "award": "1.1", "mode": null },
-                { "symbol": "s1", "count": 4, "award": "1.5", "mode": null }
+                { "symbol": "s1", "count": 4, "award": "1.5", "mode": null },
+                { "symbol": "s1", "count": 5, "award": "2", "mode": null }
               ]
             }
           ]
+        }
+      }
+    },
+    {
+      "message": "why is my hit rate so low?",
+      "reply": {
+        "reply": {
+          "kind": "answer",
+          "say": [
+            { "kind": "symbol", "symbol": "s1" },
+            { "kind": "words", "words": "and" },
+            { "kind": "symbol", "symbol": "s2" },
+            {
+              "kind": "words",
+              "words": "win most often. Raising how often they land lifts the hit rate and lowers volatility."
+            }
+          ],
+          "table": "wins-by-symbol"
+        }
+      }
+    },
+    {
+      "message": "generate 10,000 rounds",
+      "reply": {
+        "reply": {
+          "kind": "handoff",
+          "say": [],
+          "stage": "generate",
+          "budget": 10000
         }
       }
     },

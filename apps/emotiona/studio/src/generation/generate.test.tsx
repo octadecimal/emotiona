@@ -28,6 +28,8 @@ import { starterMix, wagerUnits } from "../model/live-mix-starter";
 import * as generationClient from "../runs/client";
 import type { GenerationJob, RetentionPolicy } from "../runs/client";
 import { Generate } from "./generate";
+import { withRounds } from "./generate/presets";
+import { requestedBudget, withinLimit } from "./requested-budget";
 import { DraftRunsProvider } from "../runs/draft-runs";
 import type { DraftRuns, TrackRun } from "../runs/draft-runs";
 import { readLiveGeneration } from "../runs/live-state";
@@ -812,6 +814,53 @@ describe("Generate extension bounds and defaults", () => {
     expect(submitBtn).toBeDisabled();
     fireEvent.click(screen.getByLabelText("Search payout targets only"));
     expect(submitBtn).toBeEnabled();
+  });
+
+  it.each([
+    [10_000, 10_000, 2048, "Standard"],
+    [25_000, 25_000, 2048, null],
+    [300, 300, 300, null],
+  ] as const)(
+    "fills in a budget of %d rounds from elsewhere and starts nothing",
+    (rounds, seeds, retained, preset) => {
+      vi.mocked(readLiveGeneration).mockReturnValue(null);
+      const submit = vi.spyOn(generationClient, "submitGeneration");
+      requestedBudget(draftProp).set(rounds);
+      render(
+        <InspectorShell>
+          <Generate
+            draft={draftProp}
+            stage="generate"
+            available={["generate"]}
+            openStage={vi.fn()}
+            inspect={vi.fn()}
+          />
+        </InspectorShell>,
+      );
+
+      expect(screen.getByLabelText("Seed limit")).toHaveValue(seeds);
+      expect(screen.getByLabelText("Retained seed limit")).toHaveValue(
+        retained,
+      );
+      expect(
+        screen.queryByRole("button", { name: "Standard", pressed: true }) !==
+          null,
+      ).toBe(preset === "Standard");
+      // Taken, so coming back to Generate leaves the form alone.
+      expect(requestedBudget(draftProp).get()).toBeNull();
+      expect(submit).not.toHaveBeenCalled();
+    },
+  );
+
+  it("keeps what the form already holds beside the rounds", () => {
+    expect(
+      withRounds({ seedBudget: 512, maxRetained: 512, seconds: 15 }, 10_000),
+    ).toEqual({
+      preset: null,
+      budget: { seedBudget: 10_000, maxRetained: 512, seconds: 15 },
+    });
+    expect(withinLimit(500_000)).toEqual({ budget: 500_000, cut: false });
+    expect(withinLimit(500_001)).toEqual({ budget: 500_000, cut: true });
   });
 
   it("closes the inspector on mobile when starting a search", async () => {

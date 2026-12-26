@@ -1569,6 +1569,9 @@ export function StudioShell<Draft>({
                   {...(available.includes("optimize") && {
                     openOptimize: () => openStage("optimize"),
                   })}
+                  {...(available.includes("generate") && {
+                    openGenerate: () => openStage("generate"),
+                  })}
                 />
               </DraftLayers>
             )}
