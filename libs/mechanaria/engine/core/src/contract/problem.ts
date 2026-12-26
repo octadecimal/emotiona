@@ -19,6 +19,8 @@ export function check<Schema extends z.ZodType>(
   json: unknown,
   rules: (value: z.output<Schema>) => readonly Problem[] = () => [],
 ): Checked<z.output<Schema>> {
+  const lost = lostKeys(json);
+  if (lost.length > 0) return { ok: false, problems: lost };
   const parsed = schema.safeParse(json);
   const problems = parsed.success
     ? rules(parsed.data)
@@ -30,6 +32,18 @@ export function check<Schema extends z.ZodType>(
   return parsed.success && problems.length === 0
     ? { ok: true, value: parsed.data }
     : { ok: false, problems };
+}
+
+/** Zod drops a key that is called `__proto__` without a word, so it is found first. */
+function lostKeys(json: unknown, path: readonly string[] = []): Problem[] {
+  if (typeof json !== "object" || json === null) return [];
+  return Object.entries(json).flatMap(([key, value]) => {
+    const here = [...path, key];
+    const message = "JavaScript loses a key with this name.";
+    return key === "__proto__"
+      ? [{ rule: "schema" as const, at: here.join("/"), message }]
+      : lostKeys(value, here);
+  });
 }
 
 /** For data that ships with the code, where a problem is a mistake in the library. */

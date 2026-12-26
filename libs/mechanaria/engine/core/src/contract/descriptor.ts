@@ -4,6 +4,7 @@ import {
   fieldNameSchema,
   fieldsSchema,
   libraryNameSchema,
+  moneySchema,
   nameSchema,
   parametersSchema,
   soundSchema,
@@ -47,6 +48,14 @@ export const settingSchema = z
       unit: z.string().optional(),
       min: z.number().optional(),
       max: z.number().optional(),
+    }),
+    z.strictObject({
+      type: z.literal("money"),
+      title,
+      about,
+      default: moneySchema.describe(
+        "Whole minor units, as a string of digits.",
+      ),
     }),
     z.strictObject({
       type: z.literal("boolean"),
