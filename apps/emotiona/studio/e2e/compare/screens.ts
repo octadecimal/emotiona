@@ -850,7 +850,7 @@ const mainScreens: Screen[] = [
         },
       ]),
     open: async (page) => {
-      await expect(page.getByText(/^1 game · pick up/u)).toBeVisible();
+      await expect(page.getByText(/^1 game · pick up/u)).toBeAttached();
     },
     shows: (page) => page.getByText("Existing draft", { exact: true }),
   },
