@@ -14,7 +14,7 @@ concurrency:
 
 env:
   # The commit of octadecimal/scenaria to record.
-  SOURCE: 29fc7271f2d1f0d9d783e0ba7d7f833724842ccc
+  SOURCE: b6e38ffbcfa36319ff6627273a478d7eaf7724dd
 
 jobs:
   # The old side, built twice from nothing. Each job uses the old repository's own packaging.
@@ -105,10 +105,10 @@ jobs:
           cp -r scripts/scenaria-import "$RUNNER_TEMP/tool"
           mv scenaria "$RUNNER_TEMP/scenaria"
           git switch --quiet one
-          npm run upshot -- plans check
       - name: Make the smallest hand edits and add the packages to the lockfile
         run: |
-          node "$RUNNER_TEMP/tool/trial-edits.mjs"
+          node "$RUNNER_TEMP/tool/trial-edits.mjs" "$RUNNER_TEMP/scenaria"
+          npm run upshot -- plans check
           bash "$RUNNER_TEMP/tool/workspace.sh" "$RUNNER_TEMP/scenaria"
           corepack pnpm install --frozen-lockfile --filter ./apps/scenaria --filter ./libs/scenaria
       - run: npx playwright install --with-deps chromium --only-shell

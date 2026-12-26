@@ -1,5 +1,6 @@
 // Trial: the smallest hand edits that let an imported tree install, compile and run its unit tests.
-// Slice 2 makes these properly. Use from the repository's root, on a checkout of an import.
+// Slice 2 makes these properly. Use from the repository's root, on a checkout of an import:
+// trial-edits.mjs <old Scenaria checkout>
 import { readFileSync, writeFileSync } from 'node:fs';
 
 const edit = (path, change) => {
@@ -13,6 +14,7 @@ const swap = (text, from, to) => {
   return text.replace(from, to);
 };
 const app = 'apps/scenaria';
+const [source] = process.argv.slice(2);
 
 edit(`${app}/tsconfig.json`, text => swap(swap(text, '"rootDir": "."', '"rootDir": "../.."'),
   '"include": ["apps", "libs", "tests", "playwright.config.ts"]',
@@ -36,3 +38,6 @@ writeFileSync('libs/scenaria/package.json', `${JSON.stringify({
   devDependencies: pick(devDependencies, ['@types/react', '@types/ws']),
 }, null, 2)}\n`);
 edit('pnpm-workspace.yaml', text => text.replace(/^ {2}- apps\/site\r?$/m, '  - apps/site\n  - apps/scenaria\n  - libs/scenaria'));
+// The old planning index has one row for each plan. Here they go below the last table.
+const rows = readFileSync(`${source}/docs/plans.md`, 'utf8').match(/^\| \[.*\]\(plans\/.*$/gm);
+edit('docs/plans.md', text => `${text.trimEnd()}\n\n| Document | Read when |\n| --- | --- |\n${rows.join('\n')}\n`);
