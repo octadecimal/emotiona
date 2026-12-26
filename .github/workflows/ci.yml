@@ -91,7 +91,7 @@ jobs:
                 vars.EMOTIONA_CACHE_TAILNET_AUDIENCE != '' && 'true' || 'false' }}
         run: node scripts/ci/check.mjs workspace "$DOCS_ONLY" >> "$GITHUB_OUTPUT"
       - name: Test CI change detection and required check guards
-        run: node --test scripts/ci/changes.test.mjs scripts/ci/check.test.mjs scripts/ci/undeployed.test.mjs scripts/ci/watched-paths.test.mjs scripts/ci/baseline.test.mjs
+        run: node --test scripts/ci/changes.test.mjs scripts/ci/check.test.mjs scripts/ci/undeployed.test.mjs scripts/ci/watched-paths.test.mjs scripts/ci/baseline.test.mjs scripts/ci/site-packages.test.mjs
       - name: Test release history and stamping offline
         run: node --test scripts/release/history.test.ts scripts/release/rule.test.ts scripts/release/stamp.test.ts
       - name: Check the runtime package list
@@ -208,7 +208,7 @@ jobs:
           if [[ "$RUST_CHANGED" == false ]]; then
             corepack pnpm check:studio
           else
-            corepack pnpm check
+            corepack pnpm check:emotiona
           fi
       - name: List unsharded Studio browser test IDs
         working-directory: apps/emotiona/studio
@@ -235,6 +235,37 @@ jobs:
       contents: read
       id-token: write
     steps: *workspace-steps
+
+  # The landing page: its checks, and its signup journey against a local database.
+  # No job deploys the site or has a Cloudflare credential.
+  site:
+    needs: hygiene
+    if: needs.hygiene.outputs.docs_only == 'false'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      CF_SEND_TELEMETRY: 'false'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+      - name: Install Corepack
+        run: npm install --global corepack@0.35.0
+      - name: Install dependencies
+        run: corepack pnpm install --frozen-lockfile
+      # The site pins its own Playwright, so it needs its own Chromium.
+      - name: Install Chromium
+        working-directory: apps/site
+        run: corepack pnpm exec playwright install --with-deps --only-shell chromium
+      - name: Run site checks
+        run: corepack pnpm check:site
+      - name: Test the signup journey
+        timeout-minutes: 5
+        run: corepack pnpm exec nx run site:e2e
 
   browser_api:
     outputs:
@@ -345,7 +376,7 @@ jobs:
           if-no-files-found: ignore
 
   check:
-    needs: [hygiene, deploy_checks, workspace, workspace_trusted, browser_api, browser, release, release_studio_preview]
+    needs: [hygiene, deploy_checks, workspace, workspace_trusted, browser_api, browser, release, release_studio_preview, site]
     if: always()
     runs-on: ubuntu-latest
     permissions:
@@ -380,7 +411,8 @@ jobs:
           BROWSER_API: ${{ needs.browser_api.result }}
           RELEASE: ${{ needs.release.result }}
           RELEASE_STUDIO_PREVIEW: ${{ needs.release_studio_preview.result }}
-        run: node scripts/ci/check.mjs jobs "$DOCS_ONLY" "$WORKSPACE_PATH" "$HYGIENE" "$WORKSPACE" "$TRUSTED_WORKSPACE" "$BROWSER" "$DEPLOY_CHECKS" "$BROWSER_API" "$RELEASE" "$RELEASE_STUDIO_PREVIEW" "$RUST_CHANGED" "$DEPLOY_CHANGED" "$RELEASE_CHANGED" "$GITHUB_EVENT_NAME" "$RUST_REFERENCE" "$VERSION_STATE"
+          SITE: ${{ needs.site.result }}
+        run: node scripts/ci/check.mjs jobs "$DOCS_ONLY" "$WORKSPACE_PATH" "$HYGIENE" "$WORKSPACE" "$TRUSTED_WORKSPACE" "$BROWSER" "$DEPLOY_CHECKS" "$BROWSER_API" "$RELEASE" "$RELEASE_STUDIO_PREVIEW" "$SITE" "$RUST_CHANGED" "$DEPLOY_CHANGED" "$RELEASE_CHANGED" "$GITHUB_EVENT_NAME" "$RUST_REFERENCE" "$VERSION_STATE"
       - name: Require all individual browser jobs
         if: needs.hygiene.outputs.docs_only == 'false'
         shell: bash

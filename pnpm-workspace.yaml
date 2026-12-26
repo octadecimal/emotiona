@@ -1,6 +1,15 @@
 packages:
+  - apps/site
   - apps/*/*
   - libs/*/*
 
+overrides:
+  # Otherwise pnpm gives Studio's Vite the site's esbuild, an optional peer.
+  # This names Studio's Vite version and must follow it.
+  'vite@8.4.2>esbuild': '-'
+
 allowBuilds:
   nx@24.1.1: true
+  # The site's tools run without these packages' install scripts.
+  esbuild: false
+  workerd: false

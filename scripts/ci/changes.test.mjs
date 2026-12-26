@@ -729,7 +729,7 @@ test('a push to main skips Rust only when nothing but listed paths differ from a
     // The check job runs confirm-rust-skip itself and refuses a flag it cannot confirm.
     const jobs = (reference, env = {}) => start(process.execPath, [
       resolve('scripts/ci/check.mjs'), 'jobs', 'false', 'trusted', 'success', 'skipped', 'success', 'success', 'success',
-      'success', 'success', 'skipped', 'false', 'true', 'true', 'push', reference, 'off',
+      'success', 'success', 'skipped', 'success', 'false', 'true', 'true', 'push', reference, 'off',
     ], { PATH: `${dirname(bash)}${delimiter}${process.env.PATH}`, ...env });
     let result = await jobs(base);
     assert.equal(result.status, 0, result.stderr);
@@ -948,11 +948,14 @@ test('with the version rule on, only a counted push releases, and documents keep
     assert.ok(result.log.includes(`::warning::App change ${a} is not live yet`), result.log);
 
     // The check job judges the commit again.
-    const jobs = (release, state) => spawnSync(process.execPath, [
+    const jobs = (release, state, site = 'success') => spawnSync(process.execPath, [
       resolve('scripts/ci/check.mjs'), 'jobs', 'false', 'regular', 'success', 'success', 'skipped', 'success', 'success',
-      'success', release, 'skipped', 'true', 'true', 'true', 'push', '', state,
+      'success', release, 'skipped', site, 'true', 'true', 'true', 'push', '', state,
     ], { cwd: repoDir, encoding: 'utf8' });
     assert.equal(jobs('skipped', 'uncounted').status, 0);
+    for (const site of ['failure', 'cancelled', 'skipped', '']) {
+      assert.match(jobs('skipped', 'uncounted', site).stderr, /Required CI jobs/, `site ${site}`);
+    }
     assert.match(jobs('success', 'uncounted').stderr, /Required CI jobs/);
     assert.match(jobs('success', 'counted').stderr, /reported version state "counted", but this commit is uncounted/);
     assert.match(jobs('skipped', '').stderr, /reported version state ""/);
