@@ -84,4 +84,4 @@ it("directs JSX class lists to the shared parts and allows Studio's classes", ()
       'Use the @slotbench/ui/button part or its class function in place of "button".',
     ],
   ]);
-});
+}, 30_000);

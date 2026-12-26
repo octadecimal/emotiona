@@ -152,7 +152,7 @@ it("names no product's class", () => {
 
 // The forms the two checks above must catch, and those they must leave alone.
 it.each([
-  'const dialogClasses = { sheet: "ui-dialog studio-custom-dialog" } as const;',
+  'const dialogClasses = { sheet: "ui-dialog dialog-card" } as const;',
   'const a = <i className={className ? `dialog-card ${className}` : "dialog-card"} />;',
   'function toneClassName() { return ["button", "dialog-card"].join(" "); }',
   'const a = <i className={active ? "flex gap-2" : "hidden"} />;',
