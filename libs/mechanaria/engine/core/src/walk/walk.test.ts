@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { mustPass } from "../contract/index.ts";
 import {
   keep,
   move,
@@ -8,6 +9,7 @@ import {
   shown,
   wait,
 } from "../graph/stand-ins.test-support.ts";
+import { checkRecordedRound } from "../wire/index.ts";
 import { answer, everything, play, rounds } from "./stage.test-support.ts";
 
 const { frontend, options } = everything;
@@ -83,6 +85,83 @@ it("takes the bet at the start, and adds each win once it was shown", async () =
     [11, "600", "5000"],
     [12, "600", "5000"],
   ]);
+});
+
+describe("a round that its cap ends", () => {
+  /** Two wins are accepted, and the first already pays all that the cap leaves. */
+  const events = rounds.capped.events.map((event) =>
+    event.payload.kind === "win-rules-evaluated"
+      ? {
+          ...event,
+          payload: {
+            ...event.payload,
+            candidates: event.payload.candidates.map((one) => ({
+              ...one,
+              disposition: "accepted" as const,
+            })),
+          },
+        }
+      : event,
+  );
+  const twoWins = mustPass(
+    "The round",
+    checkRecordedRound({ ...rounds.capped, events }),
+  );
+  const game = {
+    fields: {
+      asked: { type: "data", start: null },
+      awards: { type: "data", start: null },
+    },
+    orchestrations: {
+      win: onRound(
+        "win-rules-evaluated",
+        [
+          wait(2),
+          keep("awards", "claimed.count"),
+          {
+            block: "for-each",
+            item: "award",
+            in: { from: "claimed" },
+            do: [keep("asked", "award.payload.requested")],
+          },
+        ],
+        { claims: ["award-applied"] },
+      ),
+    },
+  };
+
+  it("shows what was paid, and not what the win asked for", async () => {
+    const stage = play(game);
+    const shows: unknown[] = [];
+    stage.graph.model.reader.subscribe(["shown.win", "shown.balance"], () =>
+      shows.push([stage.read("shown.win"), stage.read("shown.balance")]),
+    );
+    stage.engine.present(answer(twoWins));
+    await stage.untilIdle();
+    expect(stage.all()).toMatchObject({
+      awards: 1,
+      asked: "200",
+      "shown.win": "120",
+      "settled.win": "120",
+      "shown.balance": "5000",
+    });
+    expect(shows).toContainEqual(["0", "4880"]);
+    expect(shows.at(-1)).toEqual(["120", "5000"]);
+    expect(stage.reported).toEqual([]);
+  });
+
+  it("ends the same from any step", async () => {
+    const walked = play(game);
+    walked.engine.present(answer(twoWins));
+    await walked.untilIdle();
+    for (let step = 0; step <= twoWins.events.length; step += 1) {
+      const stage = play(game);
+      stage.engine.resumeAt(answer(twoWins), step);
+      stage.engine.walkOn();
+      await stage.untilIdle();
+      expect(stage.all(), `step ${step}`).toEqual(walked.all());
+    }
+  });
 });
 
 describe("claimed events", () => {
@@ -184,13 +263,19 @@ describe("what goes wrong", () => {
     expect(stage.read("round.cursor")).toBe(2);
   });
 
-  it("in a balance that is less than the win is reported at the end", async () => {
+  it("in a balance that is less than the win is reported, and never shows more", async () => {
     const stage = play({});
-    stage.engine.present(answer(rounds.win, { balance: "100" }));
-    expect(stage.read("shown.balance")).toBe("0");
+    const balances: unknown[] = [];
+    stage.graph.model.reader.subscribe(["shown.balance"], () =>
+      balances.push(stage.read("shown.balance")),
+    );
+    // The awards pay 400 and then 200.
+    stage.engine.present(answer(rounds.win, { balance: "500" }));
     await stage.untilIdle();
-    expect(stage.read("shown.balance")).toBe("100");
-    expect(stage.reported).toHaveLength(1);
+    expect(balances).toEqual(["0", "400", "500"]);
+    expect(stage.reported.map(String)).toEqual([
+      "Error: The balance of 500 is less than the win of 600.",
+    ]);
   });
 
   it("in a block that cannot be done is reported, also at the end of a jump", async () => {

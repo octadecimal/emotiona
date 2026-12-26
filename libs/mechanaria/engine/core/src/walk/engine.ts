@@ -51,8 +51,10 @@ export interface Engine {
 /** The recorded round that the model holds. */
 interface Round {
   readonly events: readonly RecordedEvent[];
-  /** The balance without the win. */
+  /** The settled balance. */
   readonly balance: bigint;
+  /** The part of it that is there without the win. */
+  readonly rest: bigint;
   /** What the fields that its answers set were before it. */
   readonly before: readonly (readonly [field: string, value: Json])[];
 }
@@ -74,7 +76,7 @@ export function createEngine({
   let cursor = 0;
   /** The answers to the event at the cursor, while it walks. */
   let walking: Run | undefined;
-  /** When the spin was sent. */
+  /** When the spin was sent, until its own round is over. */
   let spunAt: number | undefined;
   let stopHolding = () => {};
   let stopped = false;
@@ -122,7 +124,9 @@ export function createEngine({
     cursor = to;
     const win = round?.events[to - 1]?.runningTotal ?? "0";
     write("shown.win", win);
-    write("shown.balance", String((round?.balance ?? 0n) + BigInt(win)));
+    const { balance = 0n, rest = 0n } = round ?? {};
+    const there = rest + BigInt(win);
+    write("shown.balance", String(there < balance ? there : balance));
     write("round.cursor", to);
   };
 
@@ -160,24 +164,25 @@ export function createEngine({
   };
 
   const goTo = (step: number) => {
-    halt();
-    enter("presenting");
-    for (const [field, value] of round?.before ?? []) write(field, value);
-    pass(0);
-    for (
-      let next = nextAnswers();
-      next && cursor < step;
-      next = nextAnswers()
-    ) {
-      try {
-        goThrough(stepsOfAnswers(next.phases, model), write);
-      } catch (failure) {
-        report(failure);
+    graph.snap(() => {
+      halt();
+      enter("presenting");
+      for (const [field, value] of round?.before ?? []) write(field, value);
+      pass(0);
+      for (
+        let next = nextAnswers();
+        next && cursor < step;
+        next = nextAnswers()
+      ) {
+        try {
+          goThrough(stepsOfAnswers(next.phases, model), write);
+        } catch (failure) {
+          report(failure);
+        }
+        pass(next.to);
       }
-      pass(next.to);
-    }
-    if (isOver()) agree();
-    graph.snap();
+      if (isOver()) agree();
+    });
     if (isOver()) end();
   };
 
@@ -207,10 +212,14 @@ export function createEngine({
     enter("idle");
   };
 
-  /** Ends the round on screen, so that its answers have set all they set. */
+  /**
+   * Ends the round on screen, so that its answers have set all they set. Does not hold
+   * it for the shortest spin time, and does nothing to a spin that waits.
+   */
   const leave = () => {
     if (!isOver()) goTo(Infinity);
     halt();
+    if (isIn("presenting")) beIdle();
   };
 
   /** Is idle with a balance and no round. */
@@ -242,9 +251,14 @@ export function createEngine({
     }
     leave();
     const rest = BigInt(balance) - BigInt(win);
+    if (rest < 0n) {
+      const message = `The balance of ${balance} is less than the win of ${win}.`;
+      report(new Error(message));
+    }
     round = {
       events,
-      balance: rest < 0n ? 0n : rest,
+      balance: BigInt(balance),
+      rest: rest < 0n ? 0n : rest,
       before: graph.fieldsSetByRound.map((field) => [field, read(field)]),
     };
     write("settled.bet", bet);
@@ -315,7 +329,8 @@ export function createEngine({
       }),
     stop: () =>
       act(() => {
-        halt();
+        stopHolding();
+        walking = undefined;
         graph.stop();
         stopped = true;
       }),

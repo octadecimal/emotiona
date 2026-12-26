@@ -181,6 +181,29 @@ describe("a jump", () => {
     }
   });
 
+  it("in the middle of a walk draws each module once too, after all is set", async () => {
+    const stage = play({
+      children: {
+        one: lamp("one", { settings: { speaks: true } }),
+        two: lamp("two"),
+      },
+      fields: { ...shown("one", "two"), heard: { type: "data", start: null } },
+      orchestrations: {
+        begin: onRound("round-started", [move("one", "on")]),
+        end: onRound("round-completed", [set("shown.two", "over")]),
+        speak: onEvent("one", "pressed", keep("heard", "shown.two")),
+      },
+    });
+    const snaps = () => ["one", "two"].map((name) => stage.lamp(name).snaps());
+    stage.engine.present(answer(rounds.loss));
+    await stage.advance(3);
+    const before = snaps();
+    stage.engine.skip();
+    expect(snaps()).toEqual(before.map((count) => count + 1));
+    await stage.advance(1);
+    expect(stage.read("heard")).toBe("over");
+  });
+
   it("takes the first branch of a first-of, and nothing of the others", () => {
     const stage = play({
       fields: { by: { type: "text", start: "" } },

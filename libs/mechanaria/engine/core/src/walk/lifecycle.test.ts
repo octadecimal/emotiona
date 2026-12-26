@@ -204,6 +204,56 @@ describe("the shortest spin time", () => {
     expect(stage.read("lifecycle")).toBe("idle");
   });
 
+  it("is not that of a round that no spin asked for, and that comes after it", async () => {
+    const stage = play(slow, { minimumSpinMs: 40 });
+    stage.engine.wait();
+    stage.engine.present(answer(rounds.win));
+    stage.engine.skip();
+    expect(stage.read("lifecycle")).toBe("presenting");
+    stage.engine.resumeAt(answer(rounds.loss));
+    expect(stage.read("lifecycle")).toBe("idle");
+    expect(stage.clock.waiting()).toBe(0);
+
+    stage.engine.wait();
+    stage.engine.present(answer(rounds.win));
+    await stage.advance(3);
+    const states = follow(stage);
+    stage.engine.present(answer(rounds.loss));
+    await stage.advance(60);
+    expect(states).toEqual(["3 idle", "3 presenting", "13 idle"]);
+  });
+
+  it("goes on while the answer is pending", async () => {
+    const stage = play(slow, { minimumSpinMs: 40 });
+    const states = follow(stage);
+    stage.engine.wait();
+    await stage.advance(5);
+    stage.engine.present({
+      outcome: "pending",
+      requestId: "request-1",
+      bet: "200",
+    });
+    await stage.advance(5);
+    stage.engine.present(answer(rounds.win));
+    await stage.advance(60);
+    expect(states).toEqual(["0 waiting", "10 presenting", "40 idle"]);
+  });
+
+  it("of a round that is over does not go on for a pending one", () => {
+    const stage = play(slow, { minimumSpinMs: 40 });
+    stage.engine.wait();
+    stage.engine.present(answer(rounds.win));
+    stage.engine.skip();
+    const states = follow(stage);
+    stage.engine.present({
+      outcome: "pending",
+      requestId: "request-2",
+      bet: "200",
+    });
+    stage.engine.resumeAt(answer(rounds.loss));
+    expect(states).toEqual(["0 idle", "0 waiting", "0 presenting", "0 idle"]);
+  });
+
   it("is called off by a jump back", async () => {
     const stage = play(slow, { minimumSpinMs: 40 });
     stage.engine.wait();
@@ -272,6 +322,35 @@ it("a stop ends the shortest spin time and what a press starts", () => {
   expect(stage.clock.waiting()).toBe(0);
   stage.lamp("one").press();
   expect(stage.read("pressed")).toBe(false);
+});
+
+it("a stop draws each module once, and starts nothing from what they say", async () => {
+  const stage = play({
+    children: {
+      one: lamp("one", { settings: { speaks: true } }),
+      two: lamp("two", { settings: { speaks: true } }),
+    },
+    fields: {
+      ...shown("one", "two"),
+      pressed: { type: "boolean", start: false },
+    },
+    orchestrations: {
+      begin: onRound("round-started", [move("one", "on")]),
+      press: onEvent("one", "pressed", set("pressed", true)),
+    },
+  });
+  const snaps = () => ["one", "two"].map((name) => stage.lamp(name).snaps());
+  stage.engine.present(answer(rounds.win));
+  await stage.advance(3);
+  // The start of the session had them speak too.
+  const before = snaps();
+  const model = stage.all();
+  stage.log.length = 0;
+  stage.engine.stop();
+  await stage.advance(20);
+  expect(snaps()).toEqual(before.map((count) => count + 1));
+  expect(stage.log).toEqual([]);
+  expect(stage.all()).toEqual(model);
 });
 
 it("a stop ends all of it, and nothing works after it", async () => {

@@ -86,9 +86,10 @@ export interface Graph {
   readonly start: (phases: Phases) => Run;
   /**
    * Draws every system and then every module from the model, each once no run has a
-   * trigger going on it.
+   * trigger going on it. What `first` stops and sets is drawn along with them, and not
+   * one more time.
    */
-  readonly snap: () => void;
+  readonly snap: (first?: () => void) => void;
   /** Ends every run and listens to nothing any more. It cannot start again. */
   readonly stop: () => void;
 }
@@ -244,7 +245,7 @@ function runGraph(
     fieldsSetByRound: fieldsSetByRound(top),
     answersTo: (event, following = []) => answersTo(event, following, owned),
     start,
-    snap: () => runner.snap(drawn),
+    snap: (first) => runner.snap(drawn, first),
     stop() {
       if (stopped) return;
       stopped = true;
