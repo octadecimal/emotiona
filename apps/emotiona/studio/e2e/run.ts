@@ -14,10 +14,10 @@ import {
 } from "./bin-cache.ts";
 import type { BuiltBinaries } from "./bin-cache.ts";
 import { flakyLogLine, flakySummary, flakyTests } from "./flaky.ts";
+import { createTestAccounts } from "./test-accounts.ts";
 
 const repoRoot = fileURLToPath(new URL("../../../../", import.meta.url));
 const studioRoot = fileURLToPath(new URL("../", import.meta.url));
-const password = "test";
 const accounts = [
   ["create-root", "studio-root"],
   ["create-member", "studio-member"],
@@ -165,17 +165,7 @@ try {
     throw new Error(`The Studio build did not write ${staticDir}/index.html`);
   }
   await mkdir(dataDir);
-  for (const [command, name] of accounts) {
-    const result = spawnSync(binary, [command, name], {
-      env: { ...process.env, EMOTIONA_DATA_DIR: dataDir },
-      input: `${password}\n`,
-      stdio: ["pipe", "inherit", "inherit"],
-    });
-    if (result.error) throw result.error;
-    if (result.status !== 0) {
-      throw new Error(`${command} ${name} exited with ${result.status}`);
-    }
-  }
+  createTestAccounts(binary, dataDir, accounts);
 
   // In CI, Playwright also writes a JSON report so flaky tests can be listed.
   const summaryFile = process.env.CI

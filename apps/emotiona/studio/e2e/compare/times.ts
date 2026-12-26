@@ -1,0 +1,33 @@
+/** What the page's clock says, and what the server's recent times become. */
+export const fixedTime = new Date("2030-01-15T12:00:00Z");
+
+/** Times this close to the real time were set during the run. */
+const recent = 2 * 86_400_000;
+const hour = 3_600_000;
+
+/**
+ * Replaces the times a JSON reply took from the server's clock, which differs
+ * between two runs. Each keeps its distance from now in whole hours, so that
+ * "expires in a day" stays a day.
+ */
+export function pinTimes(json: string, now: number): string {
+  const pin = (time: number) =>
+    fixedTime.getTime() + Math.round((time - now) / hour) * hour;
+  return (
+    json
+      // Unix seconds or milliseconds, as a whole value.
+      .replace(/(?<=[:[,]\s*)(?:\d{13}|\d{10})(?=\s*[,}\]])/gu, (found) => {
+        const scale = found.length === 10 ? 1000 : 1;
+        const time = Number(found) * scale;
+        return Math.abs(time - now) < recent
+          ? String(pin(time) / scale)
+          : found;
+      })
+      .replace(/(?<=")\d{4}-\d\d-\d\dT[\d:.]+Z(?=")/gu, (found) => {
+        const time = Date.parse(found);
+        return Math.abs(time - now) < recent
+          ? new Date(pin(time)).toISOString()
+          : found;
+      })
+  );
+}
