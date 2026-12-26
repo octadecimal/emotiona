@@ -5,24 +5,9 @@ import {
   type ReactElement,
   type ReactNode,
 } from "react";
+import { dialogActionsClassName, dialogClassName } from "./classes/index.ts";
 
 export { Close as DialogClose } from "@radix-ui/react-dialog";
-
-const dialogClasses = {
-  surface: "ui-dialog",
-  sheet: "ui-dialog ui-dialog-sheet",
-  backdrop: "ui-scrim",
-  modalBackdrop: "ui-scrim ui-confirm-scrim",
-  title: "ui-heading ui-dialog-title",
-  description: "ui-dialog-description",
-} as const;
-
-export function dialogClassName(
-  part: keyof typeof dialogClasses,
-  className?: string,
-): string {
-  return [dialogClasses[part], className].filter(Boolean).join(" ");
-}
 
 export interface DataAttributes {
   readonly [attribute: `data-${string}`]: string | number | boolean | undefined;
@@ -118,8 +103,4 @@ export function DialogActions({
   ...props
 }: ComponentPropsWithRef<"div">) {
   return <div {...props} className={dialogActionsClassName(className)} />;
-}
-
-export function dialogActionsClassName(className?: string): string {
-  return ["ui-dialog-actions", className].filter(Boolean).join(" ");
 }

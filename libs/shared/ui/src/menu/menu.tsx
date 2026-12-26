@@ -1,5 +1,6 @@
 import * as Popover from "@radix-ui/react-popover";
 import type { ComponentProps, ComponentPropsWithRef } from "react";
+import { menuKeyClassName } from "./classes/index.ts";
 
 export {
   Trigger as MenuTrigger,
@@ -63,10 +64,6 @@ export function MenuDivider({
 
 export function menuDividerClassName(className?: string): string {
   return ["ui-menu-divider", className].filter(Boolean).join(" ");
-}
-
-export function menuKeyClassName(className?: string): string {
-  return ["ui-key", className].filter(Boolean).join(" ");
 }
 
 export function MenuKey({ className, ...props }: ComponentPropsWithRef<"kbd">) {

@@ -1,4 +1,4 @@
-import { menuKeyClassName } from "@slotbench/ui/menu";
+import { menuKeyClassName } from "@slotbench/ui/menu/classes";
 import { Status } from "@slotbench/ui/status";
 import {
   Panel,

@@ -1,4 +1,4 @@
-import { dialogClassName } from "@slotbench/ui/dialog";
+import { dialogClassName } from "@slotbench/ui/dialog/classes";
 import { useEffect, useRef, type ReactNode, type RefObject } from "react";
 
 const FOCUSABLE_SELECTOR = [
