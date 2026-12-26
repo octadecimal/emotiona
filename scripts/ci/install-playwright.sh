@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-corepack pnpm exec playwright install-deps chromium
-
+# The runner image has Chromium's libraries, and the Ubuntu package mirror once took 13 minutes.
 install_browser() {
   timeout --kill-after=5s 90s corepack pnpm exec playwright install "$@"
 }
