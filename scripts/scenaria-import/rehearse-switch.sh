@@ -15,9 +15,10 @@ step() { printf '\n== %s\n' "$*"; }
 trap 'status=$?; ((status == 0)) || sudo journalctl --no-pager -n 40 -u scenaria-dev-api -u ssh; exit $status' EXIT
 
 runbook() { # <name> [commit]
+  # Two steps may run at the same time, so each has a file of its own.
   python3 -B "$tools/rehearse_switch.py" runbook "$new/release/switch-to-slotbench.md" "$1" \
-    | sed "s/<\(old\|merged\) commit>/${2-}/" > "$work/step.sh"
-  bash -euo pipefail "$work/step.sh"
+    | sed "s/<\(old\|merged\) commit>/${2-}/" > "$work/step-$1.sh"
+  bash -euo pipefail "$work/step-$1.sh"
 }
 # What the steps may change. A step that stops must leave all of it alone.
 things() {
@@ -207,7 +208,7 @@ done
 kill -0 "$race"
 runbook check > "$work/check" 2>&1 &
 check=$!
-if runbook undo > "$work/undo" 2>&1; then echo 'the undo went ahead' >&2; exit 1; fi
+if runbook undo > "$work/undo" 2>&1; then cat "$work/undo"; echo 'the undo went ahead' >&2; exit 1; fi
 grep -F 'An activation is running. Waiting for it.' "$work/undo"
 grep -F 'Run point-back first' "$work/undo"
 wait "$race"
