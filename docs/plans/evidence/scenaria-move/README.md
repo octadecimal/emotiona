@@ -1,14 +1,25 @@
 # Evidence for Scenaria's move
 
-This folder records Scenaria before the [move](../../scenaria-move.md), so that the move can be compared with it. The tools are on the branch [`scenaria-import`](https://github.com/octadecimal/slotbench/tree/scenaria-import/scripts/scenaria-import), which never merges. Its README has the commands.
+This folder records Scenaria before the [move](../../scenaria-move.md), so that the move could be compared with it, and [how the move went](#how-the-move-went). The tools are on the branch [`scenaria-import`](https://github.com/octadecimal/slotbench/tree/scenaria-import/scripts/scenaria-import), which never merges. Its README has the commands.
 
 | File | Content |
 | --- | --- |
 | [`baseline.md`](baseline.md) | The old side at `octadecimal/scenaria` commit `2d57895265dc728e9454e96762e962e64aec6fc3` |
 | [`ci.md`](ci.md) | Times of the old repository's checks |
-| [`inventory.md`](inventory.md) | Unmerged work, by branch name and count |
+| [`inventory.md`](inventory.md) | Unmerged work, and where each branch went |
 
-Scenaria's `master` keeps moving until the freeze. Slice 2 sets `SOURCE` in the branch's workflow to the final commit, runs it again and compares with that record.
+## How the move went
+
+| What | Result |
+| --- | --- |
+| Final commit of the old repository | `b84182fb2ffb692eed132bd1ed569dd85e4af58d` |
+| Merged here | #658 as `c89919207fd7419ddba16680e4de400e271cc6ca`, on Dec 26, 2026 |
+| [Comparison](https://github.com/octadecimal/slotbench/actions/runs/51950738892) with a fresh record of that commit | No unexplained difference, 18 explained. The database fingerprint is the same |
+| Rehearsal of the switch, in the same run | Passed: each step twice, an undo at each stage, and each way in which a step has to stop |
+| [First deploy from here](https://github.com/octadecimal/slotbench/actions/runs/51963842328) | Activated on the first attempt, 22 minutes after the merge |
+| Old deploy key | Removed right after that deploy |
+
+The reasons for the 18 differences are in [`explained.json`](https://github.com/octadecimal/slotbench/blob/scenaria-import/scripts/scenaria-import/explained.json). The sections below describe the state on Dec 25, before the move was built.
 
 ## The old side
 

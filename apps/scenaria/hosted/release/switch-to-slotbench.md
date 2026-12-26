@@ -1,5 +1,9 @@
 # Switch deployments to this repository
 
+**Done on Dec 26, 2026.** Checklists A and B are complete, and the old key is out. This stays as the record of
+the switch. [Going back](#going-back) to the old repository's last release was possible only until the second
+deploy from here. After that, go back by reverting a change here.
+
 The owner's steps for checklists A and B of [Scenaria's move](../../../../docs/plans/scenaria-move.md#owner-checklist).
 Only the owner takes them. The site stays up throughout. Replace every `<...>` on your own machine, and
 keep the values out of files, chats and pull requests.
