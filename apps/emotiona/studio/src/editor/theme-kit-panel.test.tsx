@@ -9,7 +9,7 @@ import {
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createStudioDraft } from "../model/draft";
-import { resetToasts, ToastHost } from "../stage-kit/toast";
+import { resetToasts, ToastHost } from "@slotbench/ui/toast";
 import { StudioSavedGameIdProvider } from "../stage-kit/saved-game-id";
 import { decodeLinesDraft, linesAuthoringJson } from "../model/lines-draft";
 import { gameView } from "../model/lines-game-view";

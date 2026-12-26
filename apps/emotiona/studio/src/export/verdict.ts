@@ -1,5 +1,5 @@
 import type { DraftBlockerKind } from "../model/registry";
-import type { StatusValue } from "../stage-kit/status-row";
+import type { StatusValue } from "@slotbench/ui/status";
 import type { PackageKind } from "./client";
 
 export type ExportFlow =

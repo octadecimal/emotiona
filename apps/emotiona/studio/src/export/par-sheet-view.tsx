@@ -1,4 +1,5 @@
-import { InspectorTabs, SegmentedPanel } from "../stage-kit/segmented";
+import { InspectorTabs } from "../stage-kit/inspector-tabs";
+import { TabPanel as SegmentedPanel } from "@slotbench/ui/tabs";
 import type { ReactNode } from "react";
 import { usePhoneLayout } from "../stage-kit/sticky-chrome";
 import {
@@ -17,10 +18,10 @@ import type { LinesDraft } from "../model/lines-draft";
 import type { Stage, StageActions } from "../model/registry";
 import { exportChrome } from "../model/export-view";
 import { StrokeIcon } from "../stage-kit/icons";
-import { StatusIcon } from "../stage-kit/status-row";
+import { StatusIcon } from "@slotbench/ui/status";
 import { useStudioSavedGameId } from "../stage-kit/saved-game-id";
 import { formatWagerModeBadge } from "../model/wager-modes";
-import { Skeleton } from "../stage-kit/skeleton";
+import { Skeleton } from "@slotbench/ui/skeleton";
 import {
   PAR_SHEET_ABSENT,
   copyParSheetMarkdown,

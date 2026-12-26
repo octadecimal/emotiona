@@ -1,8 +1,8 @@
-import { Skeleton } from "../stage-kit/skeleton";
+import { Skeleton } from "@slotbench/ui/skeleton";
 import type { SavedGenerationRun } from "../runs/selection";
 import { useDisplayFormatters } from "../preferences/format";
 import { StrokeIcon } from "../stage-kit/icons";
-import { StatusIcon } from "../stage-kit/status-row";
+import { StatusIcon } from "@slotbench/ui/status";
 import { usePhoneLayout } from "../stage-kit/sticky-chrome";
 import { emitTourEvent } from "../stage-kit/signals";
 import {

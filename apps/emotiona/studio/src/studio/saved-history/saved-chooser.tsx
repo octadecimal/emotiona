@@ -13,14 +13,14 @@ import type { OwnedGamePage } from "../../games/revision-client";
 import { ArchivedGame, operationId } from "../../games/revision-client";
 import type { LibraryClient } from "../../library/client";
 import { PersonalLibrary } from "../../library/library";
-import { EmptyState } from "../../stage-kit/empty-state";
-import { ErrorState } from "../../stage-kit/error-state";
-import { FieldError } from "../../stage-kit/field-error";
+import { EmptyState } from "@slotbench/ui/empty-state";
+import { ErrorState } from "@slotbench/ui/error-state";
+import { FieldError } from "@slotbench/ui/field-error";
 import { StrokeIcon } from "../../stage-kit/icons";
 import { isUnseen } from "../../stage-kit/dismissal";
-import { showUnfinished } from "../../stage-kit/toast";
+import { showUnfinished } from "@slotbench/ui/toast";
 import { symbolVectors } from "../../showcase/symbol-vectors";
-import { Skeleton } from "../../stage-kit/skeleton";
+import { Skeleton } from "@slotbench/ui/skeleton";
 import type { ArchivedDraftInfo, BeginOpening } from "../host";
 import {
   ArchiveConfirmDialog,

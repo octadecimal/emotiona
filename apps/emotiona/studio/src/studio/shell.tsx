@@ -38,14 +38,14 @@ import type {
   StudioRegistry,
   StudioSource,
 } from "../model/registry";
-import { ConfirmDialog } from "../stage-kit/confirm-dialog";
+import { ConfirmDialog } from "../stage-kit/draft-confirm-dialog";
 import { DraftLayers } from "../stage-kit/dismissal";
 import { ConnectionStrip } from "../stage-kit/connection-strip";
 import { PreferencesMenu } from "../stage-kit/preferences-menu";
 import { useWideToggleAvailable } from "../stage-kit/sticky-chrome";
 import { useTourHost } from "../stage-kit/signals";
-import { Skeleton } from "../stage-kit/skeleton";
-import { ToastHost } from "../stage-kit/toast";
+import { Skeleton } from "@slotbench/ui/skeleton";
+import { ToastHost } from "@slotbench/ui/toast";
 import { WagerModeSwitcher } from "../stage-kit/wager-mode-switcher";
 import { WAGER_MODES_UI_ENABLED } from "../model/wager-modes";
 import { WorkflowHelp } from "./workflow-help";

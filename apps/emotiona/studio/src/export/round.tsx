@@ -13,8 +13,8 @@ import { formatWagerModeName } from "../model/wager-modes";
 import { emitTourEvent } from "../stage-kit/signals";
 import { StrokeIcon } from "../stage-kit/icons";
 import { RoundPicker } from "./round-picker";
-import { ErrorState } from "../stage-kit/error-state";
-import { Skeleton } from "../stage-kit/skeleton";
+import { ErrorState } from "@slotbench/ui/error-state";
+import { Skeleton } from "@slotbench/ui/skeleton";
 import { percentage, readReplay, searchedRoundCount } from "./client";
 import type { Readiness, Replay } from "./client";
 

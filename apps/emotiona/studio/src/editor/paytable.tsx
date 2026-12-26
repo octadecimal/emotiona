@@ -10,7 +10,7 @@ import { useStudioValue } from "../model/draft";
 import type { StudioSelection } from "../model/draft";
 import { StageInspector } from "../stage-kit/inspector-slot";
 import { StrokeIcon } from "../stage-kit/icons";
-import { StatusIcon, StatusRow } from "../stage-kit/status-row";
+import { StatusIcon, StatusRow } from "@slotbench/ui/status";
 import { draftDimensions } from "../model/lines-draft";
 import type { LinesDraft, LinesSymbol } from "../model/lines-draft";
 import { ModeInheritanceBar } from "../stage-kit/mode-inheritance-bar";

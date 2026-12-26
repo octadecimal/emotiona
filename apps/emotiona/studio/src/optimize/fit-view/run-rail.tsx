@@ -1,6 +1,6 @@
 import { fitGoals, fitPresets } from "../../fit/fit-ranking";
 import type { FitPreset } from "../../fit/fit-ranking";
-import { SegmentedRadioGroup } from "../../stage-kit/segmented";
+import { Segmented as SegmentedRadioGroup } from "@slotbench/ui/segmented";
 import { count } from "./copy";
 import {
   DEFAULT_CONFIRM_ROUNDS,

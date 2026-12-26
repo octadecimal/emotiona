@@ -1,4 +1,5 @@
-import { InspectorTabs, SegmentedPanel } from "../stage-kit/segmented";
+import { InspectorTabs } from "../stage-kit/inspector-tabs";
+import { TabPanel as SegmentedPanel } from "@slotbench/ui/tabs";
 import { useCallback, useId, useMemo, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
 import { useDisplayFormatters } from "../preferences/format";

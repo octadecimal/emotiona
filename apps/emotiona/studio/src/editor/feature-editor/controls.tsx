@@ -1,4 +1,4 @@
-import { SegmentedRadioGroup } from "../../stage-kit/segmented";
+import { Segmented as SegmentedRadioGroup } from "@slotbench/ui/segmented";
 import { useState } from "react";
 import { freeSpinsFields } from "../../round-contract/free-spins";
 import { formatAmount } from "../../round-player/frame";

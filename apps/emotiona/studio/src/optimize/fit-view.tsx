@@ -1,4 +1,5 @@
-import { InspectorTabs, SegmentedPanel } from "../stage-kit/segmented";
+import { InspectorTabs } from "../stage-kit/inspector-tabs";
+import { TabPanel as SegmentedPanel } from "@slotbench/ui/tabs";
 import { useCallback, useEffect, useId, useMemo, useState } from "react";
 import { useReducedMotion } from "../preferences/motion";
 import { usePreference } from "../preferences/store";

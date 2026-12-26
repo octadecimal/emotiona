@@ -1,6 +1,6 @@
 import type { ComponentType } from "react";
-import { ErrorState } from "../stage-kit/error-state";
-import { Skeleton } from "../stage-kit/skeleton";
+import { ErrorState } from "@slotbench/ui/error-state";
+import { Skeleton } from "@slotbench/ui/skeleton";
 import { LazyBoundary } from "./lazy-boundary";
 import { onDemand } from "./on-demand";
 import {

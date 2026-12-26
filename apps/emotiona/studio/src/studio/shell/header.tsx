@@ -5,7 +5,7 @@ import { defaultDimensions } from "../../round-contract/composed";
 import { activeCells, isFullLayout } from "../../round-contract/topology";
 import { useStudioSelector, useStudioValue } from "../../model/draft";
 import type { StudioDraft } from "../../model/draft";
-import { SegmentedRadioGroup } from "../../stage-kit/segmented";
+import { Segmented as SegmentedRadioGroup } from "@slotbench/ui/segmented";
 import type { DraftDimensionShape } from "../../model/grid-dimensions";
 import type {
   PlaytestLaunchOptions,

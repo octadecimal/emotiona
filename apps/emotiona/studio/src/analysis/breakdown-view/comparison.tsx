@@ -1,4 +1,4 @@
-import { Skeleton } from "../../stage-kit/skeleton";
+import { Skeleton } from "@slotbench/ui/skeleton";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { LinesDraft } from "../../model/lines-draft";
 import { bucketColor } from "../../model/bucket-color";

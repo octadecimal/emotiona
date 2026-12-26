@@ -1,6 +1,6 @@
 import { RunKeepError } from "../runs/history";
 import type { KeepRun } from "../runs/run-keep";
-import { showUnfinished } from "./toast";
+import { showUnfinished } from "@slotbench/ui/toast";
 
 /** Says that a Keep or Release failed, if its line is no longer on screen. */
 export function reportUnseenKeep(

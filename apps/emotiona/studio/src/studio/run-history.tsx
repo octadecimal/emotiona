@@ -21,8 +21,8 @@ import { useLinkedRuns } from "../runs/draft-runs";
 import { formatRunLabels } from "../runs/run-label";
 import { useClosed } from "../stage-kit/dismissal";
 import { reportUnseenKeep } from "../stage-kit/report-keep";
-import { Skeleton } from "../stage-kit/skeleton";
-import { showUnfinished } from "../stage-kit/toast";
+import { Skeleton } from "@slotbench/ui/skeleton";
+import { showUnfinished } from "@slotbench/ui/toast";
 
 const count = new Intl.NumberFormat("en-US");
 const tenths = new Intl.NumberFormat("en-US", { maximumFractionDigits: 1 });

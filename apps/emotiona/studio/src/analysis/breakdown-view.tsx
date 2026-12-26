@@ -7,7 +7,7 @@ import type {
 import type { Analysis } from "./evidence";
 import type { SampleSelection } from "./sampling";
 import type { LinesDraft } from "../model/lines-draft";
-import { Skeleton } from "../stage-kit/skeleton";
+import { Skeleton } from "@slotbench/ui/skeleton";
 import { useStageInspector } from "../stage-kit/inspector-slot";
 import { useState, useEffect } from "react";
 import { loadBreakdown } from "./breakdown";

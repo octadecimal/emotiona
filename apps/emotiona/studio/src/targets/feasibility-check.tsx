@@ -3,7 +3,7 @@ import type { StudioDraft } from "../model/draft";
 import type { LinesDraft } from "../model/lines-draft";
 import type { FeasibilityReport } from "../runs/feasibility-client";
 import { ChevronDownIcon } from "../stage-kit/icons";
-import { StatusIcon, type StatusValue } from "../stage-kit/status-row";
+import { StatusIcon, type StatusValue } from "@slotbench/ui/status";
 import {
   runFeasibilityCheck,
   setFeasibilityDetails,

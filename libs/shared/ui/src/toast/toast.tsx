@@ -136,7 +136,10 @@ export function dismissToast(id?: number): void {
   notify();
 }
 
-export { dismissToast as resetToasts };
+/** Resets toast state between tests. */
+export function resetToasts(): void {
+  dismissToast();
+}
 
 export function Toast({
   message,

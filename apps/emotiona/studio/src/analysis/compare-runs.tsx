@@ -1,4 +1,5 @@
-import { InspectorTabs, SegmentedPanel } from "../stage-kit/segmented";
+import { InspectorTabs } from "../stage-kit/inspector-tabs";
+import { TabPanel as SegmentedPanel } from "@slotbench/ui/tabs";
 import {
   useCallback,
   useEffect,
@@ -13,7 +14,7 @@ import type { StudioDraft } from "../model/draft";
 import type { StageAction, StageActions } from "../model/registry";
 import { ChevronDownIcon } from "../stage-kit/icons";
 import { usePhoneLayout } from "../stage-kit/sticky-chrome";
-import { Skeleton } from "../stage-kit/skeleton";
+import { Skeleton } from "@slotbench/ui/skeleton";
 import { useStageInspector } from "../stage-kit/inspector-slot";
 import { generationMessage } from "../runs/client";
 import { formatRunLabel, formatRunLabels } from "../runs/run-label";

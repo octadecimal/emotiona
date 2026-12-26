@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import type { ReactNode } from "react";
 import { StrokeIcon } from "../../stage-kit/icons";
-import { SegmentedRadioGroup } from "../../stage-kit/segmented";
+import { Segmented as SegmentedRadioGroup } from "@slotbench/ui/segmented";
 import { metricsToHitPct, metricsToRtpPct } from "../evolution-timeline";
 import type { EvolutionFrame, EvolutionTimeline } from "../evolution-timeline";
 import type { FitReport } from "../../fit/fit-service";

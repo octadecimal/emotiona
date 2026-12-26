@@ -4,7 +4,7 @@ import {
   modeLabel,
 } from "../../model/mode-overrides";
 import type { FitStrategy } from "../../fit/fit-session";
-import { SegmentedRadioGroup } from "../../stage-kit/segmented";
+import { Segmented as SegmentedRadioGroup } from "@slotbench/ui/segmented";
 import { strategyNames } from "./copy";
 import {
   defaultWagerCostBounds,
@@ -66,15 +66,19 @@ export function SettingsRail({
             {
               value: "genetic",
               label: strategyNames.genetic,
-              title:
-                "Genetic algorithm (GA) — evolves candidates across generations and verifies finalists on independent rounds",
+              attributes: {
+                title:
+                  "Genetic algorithm (GA) — evolves candidates across generations and verifies finalists on independent rounds",
+              },
               disabled: activeRunning || applying,
             },
             {
               value: "lattice",
               label: strategyNames.lattice,
-              title:
-                "Breadth-first lattice search (BFS) — tests deterministic 1–2 step neighbors around the current draft",
+              attributes: {
+                title:
+                  "Breadth-first lattice search (BFS) — tests deterministic 1–2 step neighbors around the current draft",
+              },
               disabled: activeRunning || applying,
             },
           ]}

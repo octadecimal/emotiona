@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type { Revision } from "../../games/revision-client";
-import { Skeleton } from "../../stage-kit/skeleton";
+import { Skeleton } from "@slotbench/ui/skeleton";
 import { useCopy } from "../../stage-kit/use-copy";
 import { formatTimestamp, sharedLink } from "./helpers";
 import { ShareFrame } from "./share-frame";

@@ -24,7 +24,7 @@ import {
 import { useGameDeleted } from "../../runs/draft-runs";
 import { copyReferencedAssetsOrStrip } from "../../stage-kit/asset-client";
 import { DraftLayers } from "../../stage-kit/dismissal";
-import { showUnfinished } from "../../stage-kit/toast";
+import { showUnfinished } from "@slotbench/ui/toast";
 import type { PreviewHistoryProps } from "../host";
 import {
   clearSavedDraftStorage,

@@ -3,7 +3,7 @@ import { deleteGameAsset, listGameAssets } from "../stage-kit/asset-client";
 import type { GameAssetList, StoredGameAsset } from "../stage-kit/asset-client";
 import { useStudioSelector, useStudioValue } from "../model/draft";
 import type { StudioDraft } from "../model/draft";
-import { ConfirmDialog } from "../stage-kit/confirm-dialog";
+import { ConfirmDialog } from "../stage-kit/draft-confirm-dialog";
 import type { LinesDraft } from "../model/lines-draft";
 import { assetFormatLabels, extractDraftAssetIds } from "../model/theme-kit";
 import "../stage-kit/theme-kit.css";

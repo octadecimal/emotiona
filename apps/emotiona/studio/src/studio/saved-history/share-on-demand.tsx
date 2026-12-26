@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import type { ComponentProps, ReactNode } from "react";
-import { Skeleton } from "../../stage-kit/skeleton";
+import { Skeleton } from "@slotbench/ui/skeleton";
 import { LazyBoundary } from "../lazy-boundary";
 import { onDemand, preloadWhenIdle } from "../on-demand";
 import type { ShareDialog } from "./share-dialog";

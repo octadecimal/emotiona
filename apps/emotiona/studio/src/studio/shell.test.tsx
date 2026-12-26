@@ -13,7 +13,7 @@ import { flushSync } from "react-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createStudioDraft, signal } from "../model/draft";
 import { StudioHost } from "./host";
-import { ConfirmDialog } from "../stage-kit/confirm-dialog";
+import { ConfirmDialog } from "../stage-kit/draft-confirm-dialog";
 import { StageInspector, useStageInspector } from "../stage-kit/inspector-slot";
 import { TourHostContext } from "../stage-kit/signals";
 import { decodeLinesDraft } from "../model/lines-draft";
