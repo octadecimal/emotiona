@@ -19,13 +19,12 @@ reopens the project with both versions of the artwork intact.
 
 ## Local contract checks
 
-Use Node.js 24.10 or later for SQLite transaction authorization and npm 11
-or later. From a clean checkout, install the locked dependencies and
-Chromium headless shell once.
+Set up the workspace as the [root README](../../README.md#setup) says. Then
+install this app's Chromium headless shell once. Every command in this guide
+runs in `apps/scenaria`.
 
 ```sh
-npm ci
-npx playwright install --with-deps chromium --only-shell
+corepack pnpm exec playwright install --with-deps chromium --only-shell
 ```
 
 The following checks work offline after installation. Playwright starts a

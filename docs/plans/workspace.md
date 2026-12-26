@@ -8,6 +8,8 @@ are proposals. This plan authorizes no implementation or deployment.
 
 [Planning index](../plans.md)
 
+Pull request numbers below 200 in this plan belong to [the old repository](https://github.com/octadecimal/scenaria).
+
 **Goal** An artist can turn a prompt into a scene, move one prop, hide the
 other, correct a cutout, ask for a different version and come back tomorrow
 to keep editing. Repeat the entire journey with a new theme in Scenerra.

@@ -9,6 +9,8 @@ these PRs. Build records the slice pick after this plan merges.
 
 [Planning index](../plans.md)
 
+Pull request numbers below 200 in this plan belong to [the old repository](https://github.com/octadecimal/scenaria).
+
 **Goal** An artist can find an earlier prompt in a busy project, compare
 its results on a large canvas and tell which artwork is in the saved scene
 before making a change.

@@ -1,12 +1,13 @@
-# Scenaria contributor guide
+# Scenaria instructions
+
+The [root instructions](../../AGENTS.md) apply here too. The app's libraries are in [`libs/scenaria`](../../libs/scenaria/AGENTS.md).
 
 Read the [design brief](../../docs/scenaria/design/README.md) for the product decisions,
 first milestone, mockups, and feasibility findings. Start planning work at the
 [planning index](../../docs/plans.md), then read the relevant plans and their
 dependencies.
 
-The product is Scenaria and the repository is `octadecimal/scenaria`. Use
-`scenaria` in every new name. The product's earlier name remains only where
+Use `scenaria` in every new name. The product's earlier name remains only where
 the [rename plan](../../docs/plans/scenaria-rename.md#scope) lists an exception, such
 as history, redirects and reading old recovery points.
 
@@ -35,22 +36,23 @@ production default. Keep engineering results separate from artist acceptance.
 
 ## Checks
 
-From the repository root, run `npm run upshot -- plans check` with Node.js 24
-and npm 11 or later. The first run needs access to GitHub to fetch the revision
-pinned in [package.json](package.json). For slice state and readiness, run
-`npm run upshot -- plans status` and `npm run upshot -- plans ready`.
+The app and its libraries are one TypeScript program. Its commands run in
+`apps/scenaria`, and paths in its tests, tools and guides start there.
 
-Run `node tools/check-mockups.mjs` to check local mockup links, inline resources,
-and JavaScript syntax. Keep mockups self-contained using synthetic data. Record
-only owner-approved states as accepted, and identify exploratory states as such.
+- `corepack pnpm check --projects=scenaria` runs lint, type checks, unit tests and the build.
+- `corepack pnpm exec nx run scenaria:e2e` runs the browser tests on that build. Install
+  their Chromium once with `corepack pnpm exec playwright install --only-shell chromium`.
+- `node apps/scenaria/tools/check-mockups.mjs` checks the links to Scenaria's mockups, their
+  inline resources and their JavaScript syntax. CI runs it for every change, documents
+  included. Keep mockups self-contained using synthetic data. Record only
+  owner-approved states as accepted, and identify exploratory states as such.
+- Use synthetic fixtures in CI.
 
-When introducing TypeScript, enable `strict`, `noUncheckedIndexedAccess`, and
-`exactOptionalPropertyTypes`. Use synthetic fixtures in CI.
+## Deployment
 
-Run both checks before pushing. The Plans workflow runs them on pull requests
-to the protected default branch. After the first successful run and before
-the first merge, add the GitHub Actions `check` job as a required status check
-while preserving existing branch protection. Merge requires the owner's
-explicit approval of the revision and hands-on testing for changes to behavior.
-Deployment requires separate authorization. Use Conventional Commits without
-attribution trailers.
+- Merge approval also authorizes the automatic deployment to www.scenaria.app. A push to
+  `main` deploys only if it changes a file in `apps/scenaria` or `libs/scenaria` that is
+  not a document. The [release guide](hosted/release/README.md) explains it.
+- The server refuses a release that changes the database's migrations. Such a change needs
+  a [maintenance window](hosted/release/README.md#changing-the-database-contract) with the owner.
+- The worker runs from its own copy, which no deployment replaces.

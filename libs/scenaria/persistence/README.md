@@ -1,7 +1,7 @@
 # Shared SQLite persistence
 
 Use Node 24.10 or later for the built-in `node:sqlite` transaction authorizer.
-Run `npm --prefix ../../libs/scenaria/persistence test` from the repository root. The standalone
+Run `npm --prefix libs/scenaria/persistence test` from the repository root. The standalone
 Node tests create disposable databases and fork two local processes. They need
 no application services or external packages.
 

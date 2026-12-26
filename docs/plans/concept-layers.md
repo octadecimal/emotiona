@@ -11,6 +11,8 @@ Slice 5's comparison and the owner's pick.
 
 [Planning index](../plans.md)
 
+Pull request numbers below 200 in this plan belong to [the old repository](https://github.com/octadecimal/scenaria).
+
 **Goal** After an artist chooses a concept, Build Scene turns that one picture
 into a slot game screen that looks as good as the concept, in three layers. The
 first useful milestone is a scene built in the app from a chosen concept, where

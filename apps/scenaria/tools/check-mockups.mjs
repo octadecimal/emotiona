@@ -3,15 +3,24 @@ import { globSync, readFileSync, statSync } from 'node:fs';
 import { resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-const root = fileURLToPath(new URL('..', import.meta.url));
-const mockupRoot = resolve(root, '../../docs/plans/mockups');
+const root = fileURLToPath(new URL('../../..', import.meta.url));
+const mockupRoot = resolve(root, 'docs/plans/mockups');
+// The other products' plans are in the same folder. These are older than the rule that a plan's
+// name starts with its product.
+const plans = [
+  'concept-layers', 'generation-fidelity', 'guided-tours', 'prompted-redesign', 'ui-revision-v2', 'workspace',
+];
+for (const plan of plans) {
+  if (!statSync(resolve(root, `docs/plans/${plan}.md`), { throwIfNoEntry: false })) report(plan, 'no such plan');
+}
+const ours = `{${plans.join()},scenaria-*}`;
 
 function report(file, message) {
   console.error(`${file}: ${message}`);
   process.exitCode = 1;
 }
 
-for (const file of globSync('docs/**/*.md', { cwd: root })) {
+for (const file of globSync(['docs/scenaria/**/*.md', `docs/plans/${ours}.md`, `docs/plans/mockups/${ours}/**/*.md`], { cwd: root })) {
   const path = resolve(root, file);
   const markdown = readFileSync(path, 'utf8');
   for (const [, link] of markdown.matchAll(/\]\(<?([^\s<>)]+)/g)) {
@@ -24,7 +33,7 @@ for (const file of globSync('docs/**/*.md', { cwd: root })) {
   }
 }
 
-for (const file of globSync('../../docs/plans/mockups/**/*.html', { cwd: root })) {
+for (const file of globSync(`docs/plans/mockups/${ours}/**/*.html`, { cwd: root })) {
   const html = readFileSync(resolve(root, file), 'utf8').replace(/<!--[\s\S]*?-->/g, '');
   const scriptBlocks = /(<script\b([^>]*)>)([\s\S]*?)<\/script\s*>/gi;
   const markup = html.replace(scriptBlocks, '$1</script>');

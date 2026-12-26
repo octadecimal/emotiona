@@ -21,7 +21,7 @@ R2 access need separate authorization.
    the journal and jobs, and reopen current and superseded concept approvals.
 3. On a disposable Linux runner with Node, iproute2, util-linux, iptables,
    ip6tables and passwordless sudo, use `bash tests/hosted-network.sh`.
-   CI runs this inside the Plans check. It creates a new network namespace
+   CI runs this in the `scenaria` job. It creates a new network namespace
    with only loopback, stands in for tailscale0 with that interface and
    checks two listening ports before filtering. Only the worker UID can
    reach the service afterward. Inserting an earlier accept must fail the
@@ -36,7 +36,7 @@ credentials. Rehearse the same artifact in development before any separately
 approved promotion. The editor at `/` uses the packaged API and creative
 worker. The worker template runs `dist/node/apps/scenaria/worker/server.js`.
 The
-[packaged recovery workflow](../../.github/workflows/packaged-recovery.yml)
+`scenaria_recovery` job in the [CI workflow](../../../.github/workflows/ci.yml)
 rehearses a restore of the built editor, API and worker on a disposable
 runner.
 

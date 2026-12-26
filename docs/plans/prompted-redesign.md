@@ -11,6 +11,8 @@ separate decisions.
 
 [Planning index](../plans.md)
 
+Pull request numbers below 200 in this plan belong to [the old repository](https://github.com/octadecimal/scenaria).
+
 **Goal** An artist can select one prop, prompt a visible change to its
 surface and compare the result in place. The prop keeps its shape and
 placement, the rest of the scene stays intact and both versions survive

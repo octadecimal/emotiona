@@ -9,7 +9,7 @@ files. The node API did not report a package revision. See the
 
 ## Reproducing the checks
 
-After `npm ci`, run `node ../../libs/scenaria/provider/layer-smoke.ts --dry-run` to validate
+In `apps/scenaria`, run `node ../../libs/scenaria/provider/layer-smoke.ts --dry-run` to validate
 the study prompts, crops and masks on the current workflows with synthetic
 pixels. This does not contact ComfyUI. The broad and tight rectangles use
 Local fill (`flux-plate/v6`), and the empty comparison uses Regenerate

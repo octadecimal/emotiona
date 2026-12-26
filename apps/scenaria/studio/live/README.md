@@ -2,7 +2,7 @@
 
 ## Workbench comparison demo
 
-From the repository root, run `node --import tsx tests/workbench-preview.ts 4335`
+In `apps/scenaria`, run `node --import tsx tests/workbench-preview.ts 4335`
 with an unused port. Open the URL labeled **Scenaria Workbench synthetic demo**.
 The demo bundles the real Workbench with the Saffron Quay fixture. It serves
 read-only fixture artwork, candidates, blocked workflow details, and scene history.
@@ -26,7 +26,7 @@ through the preview relay, unshare that port when the demo ends.
 ## Live refinement demo
 
 Run `npm run build` and `node --import tsx tests/live-preview.ts 4320`
-from the repository root. Open [Scenaria](http://127.0.0.1:4320/) and
+in `apps/scenaria`. Open [Scenaria](http://127.0.0.1:4320/) and
 sign in as `artist` with password `test`. Choose **Lantern garden**.
 The demo uses synthetic artwork in a temporary project. It runs the
 private API, event stream and refinement worker locally. The image
@@ -133,7 +133,7 @@ Run the build again after changing revisions so the packaged API and editor
 match the worker source in the checkout.
 
 ```powershell
-npm ci
+corepack pnpm install --frozen-lockfile
 npm run build
 npm run trial:redesign -- --api-trial --worker-trial --comfy http://127.0.0.1:8197
 ```

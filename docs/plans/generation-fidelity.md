@@ -13,6 +13,8 @@ Slices 6, 7 and 2 are therefore not kept.
 
 [Planning index](../plans.md)
 
+Pull request numbers below 200 in this plan belong to [the old repository](https://github.com/octadecimal/scenaria).
+
 **Goal** A built frame keeps its four rails with no leftover backdrop, and a
 prompt that asks for a different shape gives one.
 Built props look like the approved concept. Only the shape changes were

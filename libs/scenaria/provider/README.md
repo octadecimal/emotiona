@@ -46,7 +46,7 @@ five minutes, with a five-second probe and a bounded native decode.
 
 ## Verification
 
-After `npm ci`, run `node --test tests/provider/concept.test.ts`.
+In `apps/scenaria`, run `node --test tests/provider/concept.test.ts`.
 The tests use only a loopback HTTP double and synthetic pixels.
 
 On an authorized machine outside CI, set `SCENARIA_COMFY_ORIGIN` in the

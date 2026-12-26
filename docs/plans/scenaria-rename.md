@@ -8,6 +8,8 @@ finished on 23 and 24 December. The old installation, its data and its backups
 are retained, and deleting them needs a separate decision. See the
 [planning index](../plans.md).
 
+Pull request numbers below 200 in this plan belong to [the old repository](https://github.com/octadecimal/scenaria).
+
 **Goal** Contributors and operators see Scenaria in every current name, from
 the repository to the running services and stored state. Existing projects and
 artwork move with it, and older recovery points can still be restored.
@@ -171,7 +173,7 @@ below and the holds in Slices 3, 4 and 8 to 12 still apply, and it authorizes no
 deployment or live switch.
 
 Slice 10 owns `apps/scenaria/hosted/dev/`, Slice 11 owns `apps/scenaria/hosted/release/` and
-[Plans](../../.github/workflows/plans.yml) after Slice 3, and Slice 6 owns the
+[Plans](https://github.com/octadecimal/scenaria/blob/461ce0734796fb5f2b45057f586b4447c4ae1ee9/.github/workflows/plans.yml) after Slice 3, and Slice 6 owns the
 general templates. Slices 4, 9 and 10 change parts of the same lines in the dev
 files. Until they are integrated, each tests only the part it owns: variable
 names in Slice 4, the database file name in Slice 9, and directories, accounts
@@ -246,7 +248,7 @@ Rules:
 the owner approves [Switch 1](#switch-1-the-github-repository),
 `SCENERRA_DEV_DEPLOY_ENABLED` is off and deployments are drained.
 
-Updated the `deploy_dev` repository guard in [Plans](../../.github/workflows/plans.yml),
+Updated the `deploy_dev` repository guard in [Plans](https://github.com/octadecimal/scenaria/blob/461ce0734796fb5f2b45057f586b4447c4ae1ee9/.github/workflows/plans.yml),
 the receiver provenance check in [activate.py](../../apps/scenaria/hosted/release/activate.py),
 the synthetic archive and provenance regressions in `test_release.py`, the
 [release runbook](../../apps/scenaria/hosted/release/README.md) and the repository naming
@@ -471,7 +473,7 @@ update this PR from master, require its checks again and merge it last.
 Install only the final artifact built from that merge.
 
 Renamed the receiver, bootstrap installer, forced command, deploy script,
-packaging archive, release guide and [Plans](../../.github/workflows/plans.yml)
+packaging archive, release guide and [Plans](https://github.com/octadecimal/scenaria/blob/461ce0734796fb5f2b45057f586b4447c4ae1ee9/.github/workflows/plans.yml)
 delivery names to Scenaria, added the disposable-runner installer test
 (`apps/scenaria/hosted/release/test-install.sh`), and documented distinct key
 provisioning, `sshd -T -C` comparisons and manual first activation.

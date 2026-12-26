@@ -2,7 +2,7 @@
 
 ## Synthetic checks
 
-With dependencies and Chromium installed, run `npm run build` and
+With dependencies and Chromium installed, run in `apps/scenaria` `npm run build` and
 `npm run test:browser -- tests/browser/journeys.spec.ts tests/browser/journey-entrypoints.spec.ts`.
 The browser tests create
 two projects from public fixture prompts. The fixtures generate different

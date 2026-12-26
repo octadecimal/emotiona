@@ -8,6 +8,8 @@ gate.
 
 [Planning index](../plans.md)
 
+Pull request numbers below 200 in this plan belong to [the old repository](https://github.com/octadecimal/scenaria).
+
 **Goal** Anyone can open Tours and watch a short tour of a current workflow in
 the real editor, on a sample scene. They can take over at any moment, and come
 away able to do it on their own project. The first useful milestone is the

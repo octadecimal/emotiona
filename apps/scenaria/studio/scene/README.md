@@ -1,7 +1,7 @@
 # Saved scene editor
 
 After `npm run build`, use `node --import tsx tests/scene-preview.ts 4316`
-from the repository root. Open [Lantern garden](http://127.0.0.1:4316/scene.html).
+in `apps/scenaria`. Open [Lantern garden](http://127.0.0.1:4316/scene.html).
 The standalone preview seeds temporary SQLite and artwork, signs in a synthetic
 owner internally and passes scene requests to the Nest revision endpoints.
 Two tabs share the scene. Reloading reopens it with fresh undo and redo.
