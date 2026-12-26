@@ -1,6 +1,6 @@
 import { randomInt } from 'node:crypto';
 import { z } from 'zod';
-import { GenerationProvenance, OperationInput, Workflow } from '../contracts/index.ts';
+import { GenerationProvenance, OperationInput, Workflow, type ConceptLayerOperation, type Dimensions } from '../contracts/index.ts';
 import { outlineDenoise } from '../shapes/index.ts';
 
 export class ProviderError extends Error {
@@ -57,7 +57,8 @@ export type Graph = Record<string, { class_type: string; inputs: Record<string, 
 const fluxNodes = ['CheckpointLoaderSimple', 'CLIPTextEncode', 'FluxGuidance', 'KSampler', 'VAEDecode', 'SaveImage'];
 export const segmenter = 'BiRefNet-general';
 const layerIds = { extract: 'biref-cut', refine: 'guided-mask', regenerate: 'flux-variant',
-  inpaint: 'flux-empty', reconstruct: 'flux-plate', reelArea: 'flux-reel-area' } as const;
+  inpaint: 'flux-empty', reconstruct: 'flux-plate', reelArea: 'flux-reel-area',
+  removeForeground: 'flux-remove-foreground', removeFrame: 'flux-remove-frame', splitImage: 'qwen-image-layered' } as const;
 const sceneryId = 'flux-scenery';
 const artworkId = 'flux-artwork';
 const controlId = 'flux-control';
@@ -86,7 +87,8 @@ export function selectLayerWorkflow(kind: keyof typeof layerIds, recorded?: Work
     throw new ProviderError('failed', 'Mismatched layer workflow');
   }
   if (parsed.data && choice !== 'latest') return parsed.data;
-  if ([sceneryId, controlId, kontextId, outlineId, layerIds.reelArea].includes(id)) return { id, version: 'v1' };
+  if ([sceneryId, controlId, kontextId, outlineId, layerIds.reelArea,
+    layerIds.removeForeground, layerIds.removeFrame, layerIds.splitImage].includes(id)) return { id, version: 'v1' };
   if (id === 'biref-cut' || id === 'flux-variant') return { id, version: 'v4' };
   const version = id === 'flux-plate' ? 'v6' : 'v2';
   return { id, version };
@@ -103,7 +105,7 @@ type Entry = {
   settings: typeof settings;
   localRedesign?: { checkpoints: string; controlnet?: string; diffusion_models?: string };
   /** Model files of the concept-layer workflows, which have their own grant. */
-  conceptLayers?: { checkpoints: string; diffusion_models: string };
+  conceptLayers?: Readonly<Record<string, string>>;
   nodes: string[];
   graph: (input: FluxInputs, prefix: string) => Graph;
 };
@@ -149,6 +151,8 @@ const control = {
 const kontext = {
   ...settings, guidance: 2.5, checkpoint: model, unet: 'flux1-dev-kontext_fp8_scaled.safetensors', weightDtype: 'default',
 };
+const kontextFiles = { checkpoints: model, diffusion_models: kontext.unet };
+const kontextNodes = [...concept.nodes, 'LoadImage', 'UNETLoader', 'VAEEncode', 'ReferenceLatent'];
 const redesignNodes = [...isolatedArtwork.nodes, 'LoadImage'];
 
 const localFill: Entry = {
@@ -166,8 +170,7 @@ const layers = new Map<string, Entry & LocalProcessing>([
   [sceneryId + '/v1', { ...concept, processing: 'scenery-v1' }],
   [layerIds.reelArea + '/v1', {
     model: kontext.unet, settings: kontext, processing: 'reel-area-v1', graph: kontextEdit,
-    conceptLayers: { checkpoints: model, diffusion_models: kontext.unet },
-    nodes: [...concept.nodes, 'LoadImage', 'UNETLoader', 'VAEEncode', 'ReferenceLatent'],
+    conceptLayers: kontextFiles, nodes: kontextNodes,
   }],
   [artworkId + '/v2', { ...isolatedArtwork, processing: 'artwork-v2', lighting: 'silhouette-v1' }],
   ['flux-plate/v6', { ...localFill, processing: 'plate-v8' }],
@@ -197,6 +200,67 @@ const layers = new Map<string, Entry & LocalProcessing>([
 
 export function lookupLayer(workflow: Workflow) {
   return layers.get(workflow.id + '/' + workflow.version);
+}
+
+type StageInputs = Pick<FluxInputs, 'prompt' | 'seed' | 'dimensions'>;
+type ConceptLayerStage = Pick<Entry, 'model' | 'nodes' | 'localRedesign'> & {
+  kind: ConceptLayerOperation['kind'];
+  conceptLayers: Readonly<Record<string, string>>;
+  settings: Pick<FluxInputs['settings'], 'sampler' | 'scheduler'> & Record<string, z.JSONType>;
+  graph: (input: StageInputs, prefix: string) => Graph;
+  timeoutMs: number;
+  size?: Dimensions;
+  pictures: 1 | 4;
+};
+
+const removal = {
+  model: kontext.unet, nodes: kontextNodes, conceptLayers: kontextFiles, settings: kontext,
+  graph: (input: StageInputs, prefix: string) => kontextEdit({ ...input, model: kontext.unet, settings: kontext }, prefix),
+  timeoutMs: 300_000, pictures: 1,
+} as const;
+const splitSize = Object.freeze({ width: 768, height: 448 });
+const splitFiles = {
+  diffusion_models: 'qwen_image_layered_fp8mixed.safetensors',
+  text_encoders: 'qwen_2.5_vl_7b_fp8_scaled.safetensors',
+  vae: 'qwen_image_layered_vae.safetensors',
+};
+const splitSettings = { layers: 3, steps: 20, cfg: 2.5, shift: 1, sampler: 'euler', scheduler: 'simple', denoise: 1 };
+
+function splitImageGraph({ prompt, seed }: StageInputs, prefix: string): Graph {
+  const { layers, steps, cfg, shift, sampler, scheduler, denoise } = splitSettings;
+  return {
+    '1': { class_type: 'UNETLoader', inputs: { unet_name: splitFiles.diffusion_models, weight_dtype: 'default' } },
+    '2': { class_type: 'CLIPLoader', inputs: { clip_name: splitFiles.text_encoders, type: 'qwen_image', device: 'default' } },
+    '3': { class_type: 'VAELoader', inputs: { vae_name: splitFiles.vae } },
+    '4': { class_type: 'CLIPTextEncode', inputs: { clip: ['2', 0], text: prompt } },
+    '5': { class_type: 'CLIPTextEncode', inputs: { clip: ['2', 0], text: '' } },
+    '9': { class_type: 'LoadImage', inputs: { image: prefix + '.png' } },
+    '10': { class_type: 'VAEEncode', inputs: { pixels: ['9', 0], vae: ['3', 0] } },
+    '11': { class_type: 'ReferenceLatent', inputs: { conditioning: ['4', 0], latent: ['10', 0] } },
+    '12': { class_type: 'ReferenceLatent', inputs: { conditioning: ['5', 0], latent: ['10', 0] } },
+    '13': { class_type: 'ModelSamplingAuraFlow', inputs: { model: ['1', 0], shift } },
+    '14': { class_type: 'EmptyQwenImageLayeredLatentImage', inputs: { ...splitSize, layers, batch_size: 1 } },
+    '6': { class_type: 'KSampler', inputs: { model: ['13', 0], positive: ['11', 0], negative: ['12', 0], latent_image: ['14', 0],
+      seed, steps, cfg, sampler_name: sampler, scheduler, denoise } },
+    '15': { class_type: 'LatentCutToBatch', inputs: { samples: ['6', 0], dim: 't', slice_size: 1 } },
+    '7': { class_type: 'VAEDecode', inputs: { samples: ['15', 0], vae: ['3', 0] } },
+    '8': { class_type: 'SaveImage', inputs: { images: ['7', 0], filename_prefix: prefix } },
+  };
+}
+
+const stages = new Map<string, ConceptLayerStage>([
+  [layerIds.removeForeground + '/v1', { ...removal, kind: 'removeForeground' }],
+  [layerIds.removeFrame + '/v1', { ...removal, kind: 'removeFrame' }],
+  [layerIds.splitImage + '/v1', {
+    kind: 'splitImage', model: splitFiles.diffusion_models, conceptLayers: splitFiles,
+    graph: splitImageGraph, settings: splitSettings, size: splitSize, pictures: 4, timeoutMs: 600_000,
+    nodes: [...new Set(Object.values(splitImageGraph({ prompt: '', seed: 0, dimensions: splitSize }, 'probe'))
+      .map(node => node.class_type))],
+  }],
+]);
+
+export function lookupConceptLayerStage(workflow: Workflow) {
+  return stages.get(workflow.id + '/' + workflow.version);
 }
 
 function segment(id: string) {

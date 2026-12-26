@@ -1,6 +1,6 @@
 import { randomInt } from 'node:crypto';
 import sharp from 'sharp';
-import { OperationInput, OperationResult, Region, contains } from '../contracts/index.ts';
+import { OperationInput, OperationResult, Region, contains, isConceptLayerOperation } from '../contracts/index.ts';
 import { expandCrop, guidance, lighting, lightingClearance, punch, type PriorMask } from './masks.ts';
 import { lookupLayer, ProviderError, reelAreaPrompt, segmenter, selectLayerWorkflow } from './workflows.ts';
 import { recoverRails } from './rails.ts';
@@ -50,24 +50,8 @@ export class ReelAreaRefused extends ProviderError {
   }
 }
 
-export async function prepareLayer(raw: unknown, prefix: string, resolve: LayerResolver | undefined, signal: AbortSignal,
-  find: typeof lookupLayer = lookupLayer) {
-  const parsed = OperationInput.safeParse(raw);
-  if (!parsed.success || parsed.data.operation.kind === 'concept') reject('Invalid layer request');
-  const { workflow, operation, requestId } = parsed.data;
-  selectLayerWorkflow(operation.kind, workflow);
-  const entry = find(workflow);
-  if (!entry) throw new ProviderError('unavailable', 'Recorded layer workflow unavailable');
+export async function readLayerSource(operation: Layer, resolve: LayerResolver | undefined, signal: AbortSignal) {
   if (typeof resolve !== 'function') reject('Missing layer source resolver');
-  const size = operation.dimensions;
-  const { width, height } = size;
-  if (width > 2048 || height > 2048 || width * height > 1_572_864
-    || ('prompt' in operation && operation.prompt.length > 8192)
-    || (operation.kind === 'inpaint' && (width % 16 || height % 16 || operation.regions.length > 64))
-    || (operation.kind === 'reelArea' && (width % 16 || height % 16))
-    || (operation.kind === 'refine' && operation.marks.reduce((n, m) => n + m.points.length, 0) > 16384)) {
-    reject('Unsupported layer inputs');
-  }
   let resolved: Awaited<ReturnType<LayerResolver>>;
   try {
     resolved = await resolve(structuredClone(operation), signal);
@@ -77,11 +61,36 @@ export async function prepareLayer(raw: unknown, prefix: string, resolve: LayerR
     if (error instanceof ProviderError && error.kind === 'failed') reject('Invalid layer source');
     throw new ProviderError('unavailable', 'Layer source unavailable');
   }
-  const { source, opening } = resolved;
-  let { prior } = resolved;
+  const { source } = resolved;
+  const { width, height } = operation.dimensions;
   if (!(source instanceof Uint8Array) || source.length !== width * height * 4
     || source.some((v, i) => i % 4 === 3 && v !== 255)) reject('Expected an opaque source');
   signal.throwIfAborted();
+  return resolved;
+}
+
+export async function prepareLayer(raw: unknown, prefix: string, resolve: LayerResolver | undefined, signal: AbortSignal,
+  find: typeof lookupLayer = lookupLayer) {
+  const parsed = OperationInput.safeParse(raw);
+  if (!parsed.success || parsed.data.operation.kind === 'concept' || isConceptLayerOperation(parsed.data.operation)) {
+    reject('Invalid layer request');
+  }
+  const { workflow, operation, requestId } = parsed.data;
+  selectLayerWorkflow(operation.kind, workflow);
+  const entry = find(workflow);
+  if (!entry) throw new ProviderError('unavailable', 'Recorded layer workflow unavailable');
+  const size = operation.dimensions;
+  const { width, height } = size;
+  if (width > 2048 || height > 2048 || width * height > 1_572_864
+    || ('prompt' in operation && operation.prompt.length > 8192)
+    || (operation.kind === 'inpaint' && (width % 16 || height % 16 || operation.regions.length > 64))
+    || (operation.kind === 'reelArea' && (width % 16 || height % 16))
+    || (operation.kind === 'refine' && operation.marks.reduce((n, m) => n + m.points.length, 0) > 16384)) {
+    reject('Unsupported layer inputs');
+  }
+  const resolved = await readLayerSource(operation, resolve, signal);
+  const { source, opening } = resolved;
+  let { prior } = resolved;
   const seed = parsed.data.seed ?? randomInt(2 ** 32);
   const { model, processing } = entry;
   const drawing = operation.kind === 'regenerate' ? operation.drawing : undefined;

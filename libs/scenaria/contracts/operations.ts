@@ -89,6 +89,17 @@ export type ShapeDrawing = z.infer<typeof ShapeDrawing>;
 export const Workflow = z.strictObject({ id: Id, version: Id });
 export type Workflow = z.infer<typeof Workflow>;
 
+const ConceptLayerOperation = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('removeForeground'), ...source, prompt }),
+  z.strictObject({ kind: z.literal('removeFrame'), ...source, prompt }),
+  z.strictObject({ kind: z.literal('splitImage'), ...source, prompt }),
+]);
+export type ConceptLayerOperation = z.infer<typeof ConceptLayerOperation>;
+
+export function isConceptLayerOperation<T extends { kind: string }>(operation: T): operation is T & ConceptLayerOperation {
+  return operation.kind === 'removeForeground' || operation.kind === 'removeFrame' || operation.kind === 'splitImage';
+}
+
 export const OperationInput = z.strictObject({
   requestId: Id,
   workflow: Workflow,
@@ -101,16 +112,21 @@ export const OperationInput = z.strictObject({
     z.strictObject({ kind: z.literal('extract'), ...source, region: Region }),
     // The source is a picture with its foreground removed. The result is the reel mask, as gray.
     z.strictObject({ kind: z.literal('reelArea'), ...source }),
+    ...ConceptLayerOperation.options,
     z.strictObject({ kind: z.literal('inpaint'), ...source, regions: z.array(Region).min(1), prompt }),
     z.strictObject({ kind: z.literal('refine'), ...source, maskId: Id, marks: z.array(mark).min(1) }),
     z.strictObject({ kind: z.literal('regenerate'), ...source, region: Region, prompt,
       drawing: ShapeDrawing.exactOptional() }),
   ]),
-}).refine(({ operation }) => {
+}).refine(({ operation, seed }) => !isConceptLayerOperation(operation) || seed !== undefined,
+  { path: ['seed'], message: 'Provide a seed for the concept layer stage' }).refine(({ operation }) => {
   const { dimensions } = operation;
   switch (operation.kind) {
     case 'concept':
-    case 'reelArea': return true;
+    case 'reelArea':
+    case 'removeForeground':
+    case 'removeFrame':
+    case 'splitImage': return true;
     case 'extract': return contains(dimensions, operation.region);
     // A drawing's room is the region that is painted again.
     case 'regenerate': return contains(dimensions, operation.region) && (!operation.drawing
@@ -146,6 +162,12 @@ const bytes = z.instanceof(Uint8Array);
 export const LayerEvidence = z.strictObject({
   operation: OperationInput.shape.operation.refine(operation => operation.kind !== 'concept'),
   original: bytes,
+  // The layered model saves the composite first, followed by three layers back to front.
+  additionalPictures: z.tuple([
+    z.strictObject({ png: bytes, rgba: bytes }),
+    z.strictObject({ png: bytes, rgba: bytes }),
+    z.strictObject({ png: bytes, rgba: bytes }),
+  ]).optional(),
   processing: Id,
   seed: seed.optional(),
   settings: z.record(z.string().min(1), z.json()).optional(),
@@ -165,6 +187,13 @@ export type LayerEvidence = z.infer<typeof LayerEvidence>;
 
 // Validate the header at the shared boundary. The provider decodes the full PNG.
 const pngSignature = [137, 80, 78, 71, 13, 10, 26, 10];
+function pngAtSize(png: Uint8Array, dimensions: Dimensions) {
+  if (png.byteLength < 33 || !pngSignature.every((byte, i) => png[i] === byte)) return false;
+  const header = new DataView(png.buffer, png.byteOffset, png.byteLength);
+  return header.getUint32(12) === 0x49484452 // IHDR
+    && header.getUint32(16) === dimensions.width && header.getUint32(20) === dimensions.height;
+}
+
 export const OperationResult = z.strictObject({
   ...identity,
   rgba: z.instanceof(Uint8Array),
@@ -176,9 +205,17 @@ export const OperationResult = z.strictObject({
   .refine(({ layer, dimensions, rgba, png }) => {
     if (!layer) return true;
     if (png || layer.original.length === 0) return false;
-    const { operation, variant, opening } = layer;
+    const { operation, variant, opening, additionalPictures } = layer;
     const source = operation.dimensions;
     if ('prompt' in operation && (layer.seed === undefined || !layer.settings)) return false;
+    if (isConceptLayerOperation(operation)) {
+      if (variant || opening || !pngAtSize(layer.original, dimensions)) return false;
+      if (operation.kind === 'splitImage') {
+        return additionalPictures?.every(picture => picture.rgba.length === rgba.length && pngAtSize(picture.png, dimensions)) ?? false;
+      }
+      return !additionalPictures && source.width === dimensions.width && source.height === dimensions.height;
+    }
+    if (additionalPictures) return false;
     // A whole-picture mask: no crop, no sprites.
     if (operation.kind === 'reelArea') {
       return !variant && !opening && layer.seed !== undefined && !!layer.settings
@@ -202,10 +239,7 @@ export const OperationResult = z.strictObject({
   }, 'Layer evidence mismatch')
   .refine(({ png, provenance, requestId, dimensions, workflow, provider, model }) => {
     if (!png || !provenance) return !png && !provenance;
-    if (png.byteLength < 33 || !pngSignature.every((byte, i) => png[i] === byte)) return false;
-    const header = new DataView(png.buffer, png.byteOffset, png.byteLength);
-    return header.getUint32(12) === 0x49484452 // IHDR
-      && header.getUint32(16) === dimensions.width && header.getUint32(20) === dimensions.height
+    return pngAtSize(png, dimensions)
       && provenance.requestId === requestId && provenance.provider === provider && provenance.model === model
       && provenance.workflow.id === workflow.id && provenance.workflow.version === workflow.version
       && provenance.dimensions.width === dimensions.width && provenance.dimensions.height === dimensions.height;
@@ -213,6 +247,10 @@ export const OperationResult = z.strictObject({
 export type OperationResult = z.infer<typeof OperationResult>;
 
 export type ProbeResult = 'ready' | 'offline' | 'unknown_workflow' | 'missing_dependency';
+export interface WorkflowDependencies {
+  status: ProbeResult;
+  missingFiles: readonly string[];
+}
 
 export const OperationSteps = z.strictObject({ step: z.int().nonnegative(), total: z.int().positive() })
   .refine(({ step, total }) => step <= total);
@@ -221,6 +259,7 @@ export type ReportOperationSteps = (steps: OperationSteps | null) => void;
 
 export interface ImageOperations {
   probe?(workflow: Workflow, signal?: AbortSignal): Promise<ProbeResult>;
+  dependencies?(workflow: Workflow, signal?: AbortSignal): Promise<WorkflowDependencies>;
   available(this: void, workflow: Workflow): Promise<boolean>;
   run(this: void, input: OperationInput, signal: AbortSignal, report?: ReportOperationSteps): Promise<OperationResult>;
 }
