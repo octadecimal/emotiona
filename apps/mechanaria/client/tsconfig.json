@@ -1,0 +1,7 @@
+{
+  "extends": "mechanaria-tools/tsconfig/frontend.json",
+  "compilerOptions": {
+    "types": ["node"]
+  },
+  "include": ["src"]
+}

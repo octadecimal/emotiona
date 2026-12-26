@@ -1,0 +1,70 @@
+{
+  "$schema": "../../../node_modules/nx/schemas/project-schema.json",
+  "name": "mechanaria-client",
+  "tags": ["product:mechanaria", "type:app", "side:frontend"],
+  "namedInputs": {
+    "library": ["{projectRoot}/**/*"]
+  },
+  "targets": {
+    "format": {
+      "command": "prettier --check .",
+      "cache": true,
+      "inputs": ["library", "^library"],
+      "outputs": [],
+      "options": {
+        "cwd": "{projectRoot}"
+      }
+    },
+    "lint": {
+      "command": "eslint .",
+      "cache": true,
+      "inputs": ["library", "^library"],
+      "outputs": [],
+      "options": {
+        "cwd": "{projectRoot}"
+      }
+    },
+    "typecheck": {
+      "command": "tsc && tsc --project tsconfig.src.json",
+      "cache": true,
+      "inputs": ["library", "^library"],
+      "outputs": [],
+      "options": {
+        "cwd": "{projectRoot}"
+      }
+    },
+    "test": {
+      "command": "vitest run",
+      "cache": true,
+      "inputs": ["library", "^library"],
+      "outputs": [],
+      "options": {
+        "cwd": "{projectRoot}"
+      }
+    },
+    "build": {
+      "command": "vite build",
+      "cache": true,
+      "inputs": ["library", "^library"],
+      "outputs": ["{projectRoot}/dist"],
+      "options": {
+        "cwd": "{projectRoot}"
+      }
+    },
+    "dev": {
+      "command": "vite",
+      "cache": false,
+      "continuous": true,
+      "options": {
+        "cwd": "{projectRoot}"
+      }
+    },
+    "e2e": {
+      "command": "tsc --project e2e/tsconfig.json && playwright test",
+      "cache": false,
+      "options": {
+        "cwd": "{projectRoot}"
+      }
+    }
+  }
+}
