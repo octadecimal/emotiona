@@ -13,6 +13,19 @@ import {
 } from "mechanaria-engine-core/systems/frontend/stage";
 import { Container, Graphics, Text } from "pixi.js";
 
+interface CanvasPoint {
+  readonly x: number;
+  readonly y: number;
+}
+
+/** The rest box in canvas pixels, starting at its local top left and going clockwise. */
+export type CanvasCorners = readonly [
+  CanvasPoint,
+  CanvasPoint,
+  CanvasPoint,
+  CanvasPoint,
+];
+
 /** Where the scene puts a part, and whom to tell when something about it changes. */
 export interface AtRest extends Pose {
   readonly changed: () => void;
@@ -114,12 +127,7 @@ export class DrawnPart implements StagePart {
 
   /** Whether a point of `root` is on its rest box, while it is shown there. */
   isAt(root: Container, x: number, y: number): boolean {
-    let above: Container | null = this.container;
-    while (above && above !== root) {
-      if (!above.visible) return false;
-      above = above.parent;
-    }
-    if (!above) return false;
+    if (!this.#isShownIn(root)) return false;
     const point = this.container.toLocal({ x, y }, root);
     return (
       point.x >= this.rest.x &&
@@ -127,6 +135,27 @@ export class DrawnPart implements StagePart {
       point.y >= this.rest.y &&
       point.y < this.rest.y + this.rest.height
     );
+  }
+
+  corners(root: Container): CanvasCorners | undefined {
+    if (!this.#isShownIn(root)) return undefined;
+    const { x, y, width, height } = this.rest;
+    const at = (x: number, y: number) => root.toLocal({ x, y }, this.container);
+    return [
+      at(x, y),
+      at(x + width, y),
+      at(x + width, y + height),
+      at(x, y + height),
+    ];
+  }
+
+  #isShownIn(root: Container): boolean {
+    let above: Container | null = this.container;
+    while (above && above !== root) {
+      if (!above.visible) return false;
+      above = above.parent;
+    }
+    return above === root;
   }
 }
 

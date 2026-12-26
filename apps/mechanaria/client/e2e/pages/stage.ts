@@ -16,6 +16,7 @@ import { scenes } from "../../src/start-systems.ts";
 declare global {
   interface Window {
     stage: PageStage;
+    stageDraws: number;
     openStage: (
       canvas: HTMLCanvasElement,
       change?: Partial<StageOptions>,
@@ -34,6 +35,11 @@ const moved = structuredClone(pocketTable);
 const { placements } = moved.layouts.landscape;
 placements["reel-area"].position = { x: 50, y: 20 };
 Object.assign(placements["reel-cells"], { scaleX: 0.5, scaleY: 0.5 });
+const turned = structuredClone(moved);
+Object.assign(turned.layouts.landscape.placements["reel-area"], {
+  position: { x: 450, y: 20 },
+  rotation: Math.PI / 2,
+});
 
 window.images = assets.system;
 window.openStage = (canvas, change) =>
@@ -41,9 +47,19 @@ window.openStage = (canvas, change) =>
     canvas,
     clock,
     assets: assets.system,
-    scenes: { first: scene, second: scene, moved: readScene(moved) },
+    scenes: {
+      first: scene,
+      second: scene,
+      moved: readScene(moved),
+      turned: readScene(turned),
+    },
     onStage: ["first", "second"],
     ...change,
   });
-window.stage = await window.openStage(canvas);
+window.stageDraws = 0;
+window.stage = await window.openStage(canvas, {
+  afterDraw: () => {
+    window.stageDraws += 1;
+  },
+});
 document.title = "Ready";

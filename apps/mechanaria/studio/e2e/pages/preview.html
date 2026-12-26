@@ -13,10 +13,26 @@
         height: 100dvh;
         overflow: hidden;
       }
+      #outlines-demo {
+        position: absolute;
+        z-index: 2;
+        top: 8px;
+        left: 8px;
+        color: white;
+        font:
+          14px system-ui,
+          sans-serif;
+      }
     </style>
   </head>
   <body>
     <div id="place"></div>
+    <div id="outlines-demo" hidden>
+      <button type="button" id="play">Play round</button>
+      <button type="button" id="restart">Jump to start</button>
+      <button type="button" id="rebuild">Change bet label</button>
+      <output id="picked">Press the game picture to select an element.</output>
+    </div>
     <script type="module" src="./preview.ts"></script>
   </body>
 </html>

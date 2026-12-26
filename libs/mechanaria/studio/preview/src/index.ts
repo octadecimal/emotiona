@@ -15,7 +15,9 @@ import {
 import { createAssets } from "mechanaria-engine-frontend/systems/assets";
 import type { StudioElement } from "mechanaria-studio-editing/scenes";
 import type { Studio } from "mechanaria-studio-editing/studio";
+import { marksIn } from "./marks.ts";
 import { buildsIn } from "./open-build.ts";
+import { pointingIn } from "./pointing.ts";
 import { runPreview, type PagePreview } from "./run-preview.ts";
 
 export type { PagePreview };
@@ -51,11 +53,28 @@ export function createPreview(options: PreviewOptions): PagePreview {
     await assets.load();
     return assets.system;
   };
-  return runPreview(
+  const scenes = read(options.scenes);
+  const marks = marksIn(place);
+  const pointing = pointingIn(scenes);
+  const preview = runPreview(
     buildsIn({
       place,
       libraries,
-      scenes: read(options.scenes),
+      scenes,
+      onAppear(canvas, stage) {
+        const unmark = marks.show(stage);
+        const pointer = pointing.show(canvas, stage);
+        return {
+          refresh() {
+            marks.refresh();
+            pointer.refresh();
+          },
+          stop() {
+            pointer.stop();
+            unmark();
+          },
+        };
+      },
       load: () => {
         files ??= load().catch((error: unknown) => {
           // So that the next build tries again.
@@ -66,6 +85,16 @@ export function createPreview(options: PreviewOptions): PagePreview {
       },
     }),
   );
+  return {
+    ...preview,
+    mark: marks.mark,
+    onElement: pointing.onElement,
+    stop() {
+      pointing.stop();
+      marks.stop();
+      preview.stop();
+    },
+  };
 }
 
 /** The scenes as views show them. They do not change yet. */

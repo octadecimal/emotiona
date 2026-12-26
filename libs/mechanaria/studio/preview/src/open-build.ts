@@ -16,7 +16,10 @@ import { createStandInNetwork } from "mechanaria-engine-core/systems/frontend/ne
 import { createEngine } from "mechanaria-engine-core/walk";
 import type { Scene } from "mechanaria-engine-frontend/scene";
 import { createClock } from "mechanaria-engine-frontend/systems/clock";
-import { createStage } from "mechanaria-engine-frontend/systems/stage";
+import {
+  createStage,
+  type PageStage,
+} from "mechanaria-engine-frontend/systems/stage";
 import { endAll } from "./end-all.ts";
 import type { OpenBuild } from "./run-preview.ts";
 
@@ -34,6 +37,11 @@ export interface BuildParts {
   readonly scenes: Readonly<Record<string, Scene>>;
   /** The files, which every build shares. */
   readonly load: () => Promise<Assets>;
+  /** Attaches the preview's tools only while this picture is shown. */
+  readonly onAppear?: (
+    canvas: HTMLCanvasElement,
+    stage: PageStage,
+  ) => { refresh: () => void; stop: () => void };
 }
 
 /** Builds games with the real engine, each on a canvas of its own in `place`. */
@@ -42,8 +50,10 @@ export function buildsIn({
   libraries,
   scenes,
   load,
+  onAppear,
 }: BuildParts): OpenBuild {
   return async (game, round, changed) => {
+    let tools: ReturnType<NonNullable<BuildParts["onAppear"]>> | undefined;
     const taken: (() => void)[] = [];
     // The last first, as each may need those before it.
     const stop = () => endAll(taken.splice(0).toReversed());
@@ -68,6 +78,7 @@ export function buildsIn({
         assets: files,
         scenes,
         onStage: game.stage,
+        afterDraw: () => tools?.refresh(),
       });
       taken.push(stage.stop);
       // Silent. The preview's sound comes with Slice 3b.
@@ -139,6 +150,13 @@ export function buildsIn({
         appear() {
           stage.draw();
           canvas.style.removeProperty("visibility");
+          if (onAppear) {
+            tools = onAppear(canvas, stage);
+            taken.push(() => {
+              tools?.stop();
+              tools = undefined;
+            });
+          }
         },
         stop,
       };

@@ -9,7 +9,10 @@ import {
 import { Container, WebGLRenderer } from "pixi.js";
 import type { Scene } from "../../scene/index.ts";
 import { buildScene } from "./build-scene.ts";
+import type { CanvasCorners } from "./drawn-part.ts";
 import { loadTextures } from "./textures.ts";
+
+export type { CanvasCorners };
 
 export interface StageOptions {
   /** The stage fills it, at the size that the page gives it. */
@@ -21,6 +24,8 @@ export interface StageOptions {
   readonly scenes: Readonly<Record<string, Scene>>;
   /** The scenes that are on stage from the start, front first. */
   readonly onStage: readonly string[];
+  /** Called after the stage renders, including on resize and context restoration. */
+  readonly afterDraw?: () => void;
 }
 
 export interface PageStage extends StageRun {
@@ -32,6 +37,8 @@ export interface PageStage extends StageRun {
     elements: readonly ReferenceTarget[],
     point: { readonly clientX: number; readonly clientY: number },
   ): ReferenceTarget | undefined;
+  /** An element's transformed rest box in CSS pixels from the canvas's top left. */
+  corners(reference: ReferenceTarget): CanvasCorners | undefined;
   /**
    * Draws now what it shows, and not only just before the page is next shown. Throws when
    * the drawing fails, also because the browser has taken the graphics context away. Does
@@ -72,7 +79,7 @@ export async function createStage(options: StageOptions): Promise<PageStage> {
 
 /** Adds how to let go of each thing to `taken`, as soon as it has the thing. */
 async function openStage(
-  { canvas, clock, assets, scenes, onStage }: StageOptions,
+  { canvas, clock, assets, scenes, onStage, afterDraw }: StageOptions,
   taken: (() => void)[],
 ): Promise<Omit<PageStage, "stop">> {
   const { textures, close } = await loadTextures(Object.values(scenes), assets);
@@ -94,7 +101,9 @@ async function openStage(
   let waiting = false;
   const draw = () => {
     waiting = false;
-    if (!stopped) renderer.render(root);
+    if (stopped) return;
+    renderer.render(root);
+    if (afterDraw && !renderer.context.isLost) afterDraw();
   };
   // Draws once for everything that changes together, before the page is shown.
   const changed = () => {
@@ -164,6 +173,13 @@ async function openStage(
       if (!stopped && renderer.context.isLost) {
         throw new Error("The browser has taken the graphics context away.");
       }
+    },
+    corners(reference) {
+      if (stopped || !("element" in reference)) return undefined;
+      return built
+        .get(reference.scene)
+        ?.elements.get(reference.element)
+        ?.corners(root);
     },
     frontAt(references, { clientX, clientY }) {
       const { left, top } = canvas.getBoundingClientRect();

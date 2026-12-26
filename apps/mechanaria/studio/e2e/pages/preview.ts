@@ -6,6 +6,7 @@ import { createPreview, type PagePreview } from "mechanaria-studio-preview";
 import sample from "../../sample/pocket-lines.json" with { type: "json" };
 import { manifest, rounds, scenes } from "../../src/pocket-lines.ts";
 import { registry } from "../../src/registry.ts";
+import { tryOutlines } from "./try-outlines.ts";
 
 /** A picture of the canvas, small enough to compare and to tell from an empty one. */
 export interface Picture {
@@ -25,7 +26,9 @@ declare global {
   interface Window {
     preview: PagePreview;
     /** Makes another one in the same place. */
-    openPreview: () => PagePreview;
+    openPreview: (
+      editScene?: (scene: (typeof scenes)["pocket-table"]) => void,
+    ) => PagePreview;
     game: Game;
     /** Nothing in it draws, so the only drawing is that of the scene. */
     bareGame: Game;
@@ -53,15 +56,18 @@ declare global {
 const place = document.querySelector<HTMLElement>("#place");
 if (!place) throw new Error("The page has no place for a preview.");
 
-window.openPreview = () =>
-  createPreview({
+window.openPreview = (editScene) => {
+  const documents = structuredClone(scenes);
+  editScene?.(documents["pocket-table"]);
+  return createPreview({
     place,
     libraries: registry,
-    scenes,
+    scenes: documents,
     manifest,
     // Vite serves the game's assets folder at the root.
     assetsAt: new URL("/", location.href).href,
   });
+};
 window.preview = window.openPreview();
 window.game = mustPass("The sample game", checkGame(sample));
 window.bareGame = {
@@ -162,3 +168,8 @@ window.until = (isSo) =>
     });
   });
 document.title = "Ready";
+if (new URLSearchParams(location.search).has("outlines")) {
+  const round = window.rounds["win"];
+  if (!round) throw new Error("The win round is missing.");
+  tryOutlines(window.preview, window.game, round, window.gameWith);
+}
